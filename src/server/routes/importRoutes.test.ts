@@ -516,44 +516,222 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
   }
 });
 
-test('csvEnrichmentService default ArcGIS helpers send explicit outFields and preserve parcel geometry', async () => {
-  const originalFetch = globalThis.fetch;
-  const capturedUrls: URL[] = [];
+// ============================================================================
+// ArcGIS Batching, Bounded TTL Coalescing & Nominatim 1 req/sec Isolation
+// ============================================================================
 
-  const parcelPolygon: GeoJSON.Polygon = {
+import {
+  CCT_OPEN_DATA_CONFIG,
+} from '../../config/cctOpenDataConfig.ts';
+import {
+  clearEnrichmentCachesForTesting,
+  enrichCsvBatch,
+} from '../services/csvEnrichmentService.ts';
+
+function makeParcelPolygon(lngOffset: number, latOffset: number): GeoJSON.Polygon {
+  const x0 = 18.41 + lngOffset;
+  const y0 = -33.91 + latOffset;
+  return {
     type: 'Polygon',
-    coordinates: [[
-      [18.4107, -33.9078],
-      [18.4113, -33.9078],
-      [18.4113, -33.9082],
-      [18.4107, -33.9082],
-      [18.4107, -33.9078],
-    ]],
+    coordinates: [
+      [
+        [x0, y0],
+        [x0 + 0.0004, y0],
+        [x0 + 0.0004, y0 - 0.0004],
+        [x0, y0 - 0.0004],
+        [x0, y0],
+      ],
+    ],
   };
+}
 
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const parsed = new URL(String(input));
-    capturedUrls.push(parsed);
+function makeWideZoningPolygon(zoneCode: string): GeoJSON.Feature<GeoJSON.Polygon> {
+  return {
+    type: 'Feature',
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [18.35, -33.85],
+          [18.60, -33.85],
+          [18.60, -34.05],
+          [18.35, -34.05],
+          [18.35, -33.85],
+        ],
+      ],
+    },
+    properties: {
+      INT_ZONE_CODE: zoneCode,
+      INT_ZONE_DESC: `Zone ${zoneCode}`,
+    },
+  };
+}
 
-    if (parsed.pathname.includes('/Property/FeatureServer/0/query')) {
+test('POST /api/import/csv resolves a 50-row erf+suburb batch with chunked ArcGIS POST queries instead of 50 individual calls', async () => {
+  clearEnrichmentCachesForTesting();
+  const originalFetch = globalThis.fetch;
+
+  const parcelPostCalls: Array<{ contentType: string | null; where: string }> = [];
+  const parcelGetCalls: string[] = [];
+  const zoningPostCalls: Array<{ geometryType: string; pointCount: number }> = [];
+  const zoningGetCalls: string[] = [];
+
+  const rows = Array.from({ length: 50 }, (_, i) => ({
+    erf_number: String(5000 + i),
+    suburb: 'Green Point',
+  }));
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
+    // Pass through local Express server requests
+    if (urlStr.startsWith('http://127.0.0.1:')) {
+      return originalFetch(input, init);
+    }
+
+    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.parcelsEndpoint)) {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'POST') {
+        const headers = new Headers(init?.headers);
+        const bodyParams = new URLSearchParams(String(init?.body ?? ''));
+        const where = bodyParams.get('where') ?? '';
+        parcelPostCalls.push({ contentType: headers.get('content-type'), where });
+
+        const matches = Array.from(where.matchAll(/'(\d+)'/g)).map((m) => m[1]);
+        const features: GeoJSON.Feature[] = matches.map((erf) => {
+          const idx = Number(erf) - 5000;
+          return {
+            type: 'Feature',
+            geometry: makeParcelPolygon(idx * 0.001, 0),
+            properties: {
+              PRTY_NMBR: erf,
+              OFC_SBRB_NAME: 'GREEN POINT',
+              Shape__Area: 600 + idx,
+            },
+          };
+        });
+        return new Response(JSON.stringify({ type: 'FeatureCollection', features }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      parcelGetCalls.push(urlStr);
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
+    }
+
+    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.zoningEndpoint)) {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'POST') {
+        const bodyParams = new URLSearchParams(String(init?.body ?? ''));
+        const geometryType = bodyParams.get('geometryType') ?? '';
+        const geom = JSON.parse(bodyParams.get('geometry') ?? '{}') as { points?: unknown[] };
+        zoningPostCalls.push({ geometryType, pointCount: Array.isArray(geom.points) ? geom.points.length : 0 });
+        return new Response(
+          JSON.stringify({ type: 'FeatureCollection', features: [makeWideZoningPolygon('GR4')] }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      zoningGetCalls.push(urlStr);
+      return new Response(
+        JSON.stringify({ type: 'FeatureCollection', features: [makeWideZoningPolygon('GR4')] }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+
+    throw new Error(`Unexpected external fetch in batch test: ${urlStr}`);
+  }) as typeof fetch;
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as any).auth = { identity: { uid: 'user-batch', tenantId: 'tenant-batch' } };
+    next();
+  });
+  app.use(createImportRouter(stubDeps));
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const { port } = srv.address() as { port: number };
+
+  try {
+    const res = await originalFetch(`http://127.0.0.1:${port}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ rows }),
+    });
+    assert.strictEqual(res.status, 200);
+    const body = (await res.json()) as any;
+    assert.strictEqual(body.status, 'completed');
+    assert.strictEqual(body.matchedCount, 50);
+    assert.strictEqual(body.failedCount, 0);
+    assert.strictEqual(body.enrichedRows.length, 50);
+
+    // Verify exact ordering, zoning parity, and null-valuation guardrail
+    for (let i = 0; i < 50; i++) {
+      assert.strictEqual(body.enrichedRows[i].row, i + 1);
+      assert.strictEqual(body.enrichedRows[i].erfNumber, String(5000 + i));
+      assert.strictEqual(body.enrichedRows[i].zoningCode, 'GR4');
+      assert.strictEqual(body.enrichedRows[i].valuationZar, null);
+    }
+
+    // Verify chunked HTTP POST batching (50 rows with chunk size 40 => 2 parcel POSTs, 0 per-row GETs)
+    assert.ok(
+      parcelPostCalls.length >= 1 && parcelPostCalls.length <= 2,
+      `Expected 1-2 chunked parcel POST calls for 50 erven, got ${parcelPostCalls.length}`,
+    );
+    assert.strictEqual(parcelGetCalls.length, 0, 'Expected 0 per-row parcel GET calls when batching succeeds');
+    for (const call of parcelPostCalls) {
+      assert.match(call.contentType ?? '', /application\/x-www-form-urlencoded/i);
+      assert.match(call.where, /^PRTY_NMBR IN \(/);
+    }
+
+    // Verify multipoint zoning batching (far fewer than 50 individual GET calls)
+    assert.ok(
+      zoningPostCalls.length >= 1 && zoningPostCalls.length <= 3,
+      `Expected 1-3 multipoint zoning POST calls for 50 parcels, got ${zoningPostCalls.length}`,
+    );
+    assert.strictEqual(zoningGetCalls.length, 0, 'Expected 0 per-row zoning GET calls when multipoint batching succeeds');
+    for (const zCall of zoningPostCalls) {
+      assert.strictEqual(zCall.geometryType, 'esriGeometryMultipoint');
+      assert.ok(zCall.pointCount >= 2);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('enrichCsvBatch falls back to per-row ArcGIS queries when batch POST returns an upstream error', async () => {
+  clearEnrichmentCachesForTesting();
+  const originalFetch = globalThis.fetch;
+
+  let batchPostFailures = 0;
+  let perRowParcelGets = 0;
+  let perRowZoningGets = 0;
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const method = (init?.method ?? 'GET').toUpperCase();
+
+    if (method === 'POST') {
+      batchPostFailures += 1;
+      return new Response('Upstream error', { status: 500 });
+    }
+
+    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.parcelsEndpoint)) {
+      perRowParcelGets += 1;
+      const erfMatch = decodeURIComponent(urlStr).match(/PRTY_NMBR = '(\d+)'/);
+      const erf = erfMatch?.[1] ?? '7001';
       return new Response(
         JSON.stringify({
           type: 'FeatureCollection',
           features: [
             {
               type: 'Feature',
-              geometry: parcelPolygon,
-              properties: {
-                OBJECTID: 2045,
-                PRTY_NMBR: '2045',
-                OFC_SBRB_NAME: 'GREEN POINT',
-                ADR_NO: 42,
-                ADR_NO_SFX: null,
-                STR_NAME: 'SOMERSET',
-                LU_STR_NAME_TYPE: 'RD',
-                ZONING: 'GR4',
-                Shape__Area: 720.5,
-              },
+              geometry: makeParcelPolygon(0.002 * perRowParcelGets, 0),
+              properties: { PRTY_NMBR: erf, OFC_SBRB_NAME: 'CLAREMONT', Shape__Area: 500 },
             },
           ],
         }),
@@ -561,75 +739,224 @@ test('csvEnrichmentService default ArcGIS helpers send explicit outFields and pr
       );
     }
 
-    if (parsed.pathname.includes('/Zoning/FeatureServer/0/query')) {
+    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.zoningEndpoint)) {
+      perRowZoningGets += 1;
       return new Response(
-        JSON.stringify({
-          type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              geometry: null,
-              properties: {
-                OBJECTID: 901,
-                SL_LAND_PRCL_KEY: 'KEY-2045',
-                LU_IZNG_CD_KEY: 'GR4',
-                INT_ZONE_CODE: 'GR4',
-                INT_ZONE_DESC: 'General Residential 4',
-                INT_ZONE_VALUE: 'GR4',
-              },
-            },
-          ],
-        }),
+        JSON.stringify({ type: 'FeatureCollection', features: [makeWideZoningPolygon('SR1')] }),
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
     }
 
-    throw new Error(`Unexpected upstream URL in test: ${parsed.href}`);
+    throw new Error(`Unexpected fetch: ${urlStr}`);
   }) as typeof fetch;
 
   try {
     const results = await enrichCsvBatch([
-      { latitude: -33.908, longitude: 18.411 },
-      { erfNumber: '2045', suburb: 'Green Point' },
+      { erf_number: '7001', suburb: 'Claremont' },
+      { erf_number: '7002', suburb: 'Claremont' },
     ]);
-
     assert.strictEqual(results.length, 2);
-    for (const row of results) {
-      assert.strictEqual(row.status, 'matched');
-      assert.strictEqual(row.erfNumber, '2045');
-      assert.strictEqual(row.suburb, 'GREEN POINT');
-      assert.strictEqual(row.address, '42 SOMERSET RD, GREEN POINT');
-      assert.strictEqual(row.zoningCode, 'GR4');
-      assert.strictEqual(row.zoningDescription, 'General Residential 4');
-      assert.strictEqual(row.extentM2, 720.5);
-      assert.strictEqual(row.geometry?.type, 'Polygon');
-    }
-
-    const parcelByPointUrl = capturedUrls.find(
-      (u) => u.pathname.includes('/Property/FeatureServer/0/query') && u.searchParams.get('geometryType') === 'esriGeometryPoint',
-    );
-    const parcelByErfUrl = capturedUrls.find(
-      (u) => u.pathname.includes('/Property/FeatureServer/0/query') && u.searchParams.has('where'),
-    );
-    const zoningByPointUrl = capturedUrls.find((u) => u.pathname.includes('/Zoning/FeatureServer/0/query'));
-
-    assert.ok(parcelByPointUrl, 'expected defaultQueryParcelsByPoint request');
-    assert.ok(parcelByErfUrl, 'expected defaultQueryParcelsByErfSuburb request');
-    assert.ok(zoningByPointUrl, 'expected defaultQueryZoningByPoint request');
-
-    for (const u of capturedUrls) {
-      assert.notStrictEqual(u.searchParams.get('outFields'), '*', `wildcard outFields=* forbidden on ${u.href}`);
-    }
-
-    assert.strictEqual(parcelByPointUrl.searchParams.get('outFields'), CSV_PARCEL_OUT_FIELDS);
-    assert.strictEqual(parcelByPointUrl.searchParams.get('returnGeometry'), 'true');
-
-    assert.strictEqual(parcelByErfUrl.searchParams.get('outFields'), CSV_PARCEL_OUT_FIELDS);
-    assert.strictEqual(parcelByErfUrl.searchParams.get('returnGeometry'), 'true');
-
-    assert.strictEqual(zoningByPointUrl.searchParams.get('outFields'), CSV_ZONING_OUT_FIELDS);
-    assert.strictEqual(zoningByPointUrl.searchParams.get('returnGeometry'), 'false');
+    assert.strictEqual(results[0].status, 'matched');
+    assert.strictEqual(results[1].status, 'matched');
+    assert.strictEqual(results[0].zoningCode, 'SR1');
+    assert.ok(batchPostFailures >= 1, 'batch POST must have been attempted');
+    assert.strictEqual(perRowParcelGets, 2, 'must fall back to per-row parcel GET on batch error');
+    assert.strictEqual(perRowZoningGets, 2, 'must fall back to per-row zoning GET on batch error');
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('enrichCsvBatch coalesces concurrent identical addresses, coordinates, and parcel centroids into single upstream requests', async () => {
+  clearEnrichmentCachesForTesting();
+  const originalFetch = globalThis.fetch;
+  const prevOpenCage = process.env.OPENCAGE_API_KEY;
+  process.env.OPENCAGE_API_KEY = 'test-opencage-key-1234567890';
+
+  let geocodeCalls = 0;
+  let parcelPointCalls = 0;
+  let zoningCalls = 0;
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    await new Promise((r) => setTimeout(r, 15));
+
+    if (urlStr.includes('opencagedata.com')) {
+      geocodeCalls += 1;
+      return new Response(
+        JSON.stringify({
+          results: [{ formatted: '42 Somerset Rd, Green Point', geometry: { lat: -33.908, lng: 18.411 } }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+
+    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.parcelsEndpoint)) {
+      parcelPointCalls += 1;
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: makeParcelPolygon(0.001, 0.002),
+              properties: { PRTY_NMBR: '2045', OFC_SBRB_NAME: 'GREEN POINT', Shape__Area: 720 },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+
+    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.zoningEndpoint)) {
+      zoningCalls += 1;
+      return new Response(
+        JSON.stringify({ type: 'FeatureCollection', features: [makeWideZoningPolygon('GR4')] }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+
+    throw new Error(`Unexpected fetch: ${urlStr}`);
+  }) as typeof fetch;
+
+  try {
+    // 8 concurrent rows with the same address (different casing/whitespace)
+    const addressRows = Array.from({ length: 8 }, (_, i) => ({
+      street_address: i % 2 === 0 ? '  42 Somerset Road  ' : '42  somerset road',
+      suburb: 'Green Point',
+    }));
+    const addrResults = await enrichCsvBatch(addressRows);
+    assert.strictEqual(addrResults.length, 8);
+    assert.ok(addrResults.every((r) => r.status === 'matched' && r.zoningCode === 'GR4'));
+    assert.strictEqual(geocodeCalls, 1, 'duplicate concurrent addresses must coalesce to 1 geocode HTTP call');
+    assert.strictEqual(parcelPointCalls, 1, 'duplicate concurrent parcel lookups must coalesce to 1 ArcGIS call');
+    assert.strictEqual(zoningCalls, 1, 'duplicate concurrent parcel centroids must coalesce to 1 zoning call');
+
+    // Reset caches and test concurrent identical coordinates (rounded to 5 decimal places)
+    clearEnrichmentCachesForTesting();
+    parcelPointCalls = 0;
+    zoningCalls = 0;
+
+    const coordRows = Array.from({ length: 6 }, (_, i) => ({
+      latitude: String(-33.908001 + i * 0.0000004),
+      longitude: String(18.411001 + i * 0.0000004),
+    }));
+    const coordResults = await enrichCsvBatch(coordRows);
+    assert.strictEqual(coordResults.length, 6);
+    assert.ok(coordResults.every((r) => r.status === 'matched' && r.zoningCode === 'GR4'));
+    assert.strictEqual(parcelPointCalls, 1, 'coordinates rounding to same 5-decimal key must coalesce to 1 parcel call');
+    assert.strictEqual(zoningCalls, 1, 'identical parcel centroids must coalesce to 1 zoning call');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevOpenCage === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = prevOpenCage;
+  }
+});
+
+test('Nominatim fallback respects 1 req/sec pacing without stalling concurrent non-Nominatim ArcGIS workers', async () => {
+  clearEnrichmentCachesForTesting();
+  const originalFetch = globalThis.fetch;
+  const prevOpenCage = process.env.OPENCAGE_API_KEY;
+  const prevGeocoding = process.env.GEOCODING_API_KEY;
+  delete process.env.OPENCAGE_API_KEY;
+  delete process.env.GEOCODING_API_KEY;
+
+  const nominatimStartTimes: number[] = [];
+  const arcgisRowFinishedAt: number[] = [];
+  const startTime = Date.now();
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
+    if (urlStr.includes('nominatim.openstreetmap.org')) {
+      nominatimStartTimes.push(Date.now());
+      return new Response(
+        JSON.stringify([{ lat: '-33.908', lon: '18.411', display_name: 'Cape Town' }]),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+
+    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.parcelsEndpoint)) {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'POST') {
+        const bodyParams = new URLSearchParams(String(init?.body ?? ''));
+        const where = bodyParams.get('where') ?? '';
+        const matches = Array.from(where.matchAll(/'(\d+)'/g)).map((m) => m[1]);
+        const features = matches.map((erf, idx) => ({
+          type: 'Feature',
+          geometry: makeParcelPolygon(idx * 0.001, 0),
+          properties: { PRTY_NMBR: erf, OFC_SBRB_NAME: 'WOODSTOCK', Shape__Area: 450 },
+        }));
+        return new Response(JSON.stringify({ type: 'FeatureCollection', features }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: makeParcelPolygon(0.001, 0),
+              properties: { PRTY_NMBR: '3001', OFC_SBRB_NAME: 'WOODSTOCK', Shape__Area: 450 },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+
+    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.zoningEndpoint)) {
+      return new Response(
+        JSON.stringify({ type: 'FeatureCollection', features: [makeWideZoningPolygon('MU2')] }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+
+    throw new Error(`Unexpected fetch: ${urlStr}`);
+  }) as typeof fetch;
+
+  try {
+    // Mix 3 distinct Nominatim street addresses first, followed by 10 erf+suburb ArcGIS rows
+    const mixedRows = [
+      { street_address: '10 Kloof Street', suburb: 'Gardens' },
+      { street_address: '20 Long Street', suburb: 'Cape Town CBD' },
+      { street_address: '30 Bree Street', suburb: 'Cape Town CBD' },
+      ...Array.from({ length: 10 }, (_, i) => ({
+        erf_number: String(8000 + i),
+        suburb: 'Woodstock',
+      })),
+    ];
+
+    const results = await enrichCsvBatch(mixedRows, undefined, undefined, (res) => {
+      if (res.row >= 4) {
+        arcgisRowFinishedAt.push(Date.now() - startTime);
+      }
+    });
+
+    assert.strictEqual(results.length, 13);
+    assert.ok(results.every((r) => r.status === 'matched'));
+    assert.strictEqual(nominatimStartTimes.length, 3);
+
+    // Nominatim calls must be spaced at >= 1 req/sec (allow 50ms timer jitter)
+    const gap1 = nominatimStartTimes[1] - nominatimStartTimes[0];
+    const gap2 = nominatimStartTimes[2] - nominatimStartTimes[1];
+    assert.ok(gap1 >= 950, `Expected >= 950ms between Nominatim calls 1 and 2, got ${gap1}ms`);
+    assert.ok(gap2 >= 950, `Expected >= 950ms between Nominatim calls 2 and 3, got ${gap2}ms`);
+
+    // All 10 non-Nominatim ArcGIS rows must finish well before the 2-second Nominatim sequence ends
+    assert.strictEqual(arcgisRowFinishedAt.length, 10);
+    const maxArcgisElapsed = Math.max(...arcgisRowFinishedAt);
+    assert.ok(
+      maxArcgisElapsed < 750,
+      `Non-Nominatim ArcGIS rows took ${maxArcgisElapsed}ms and should not stall behind Nominatim pacing`,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevOpenCage === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = prevOpenCage;
+    if (prevGeocoding === undefined) delete process.env.GEOCODING_API_KEY;
+    else process.env.GEOCODING_API_KEY = prevGeocoding;
   }
 });

@@ -55,6 +55,12 @@ import {
   buildEnrichedImportCsvContent,
   type EnrichedImportExportRow,
 } from '@/services/cadastreExportService';
+import {
+  POLL_INTERVAL_MS,
+  STALL_TIMEOUT_MS,
+  createStallTracker,
+  runStallAwarePolling,
+} from '@/utils/importPolling';
 
 test('parseCsvText strips UTF-8 BOM and parses RFC4180 quoted commas and quotes', () => {
   const raw = '\uFEFFclient_ref,street_address,suburb\r\nREF-1,"42 Somerset Road, ""Unit 2""",Green Point\r\nREF-2,180 Albert Road,Woodstock\r\n';
@@ -193,4 +199,79 @@ test('apiConfig.ts installApiFetchInterceptor does not skip fetch wrapping when 
     'installApiFetchInterceptor must still patch window.fetch when apiBase is empty in same-origin deployments',
   );
   assert.match(apiConfigSrc, /if\s*\(\s*!headers\.has\(['"]Authorization['"]\)\s*\)/);
+});
+
+test('runStallAwarePolling continues past 90 attempts while processedRows advances and completes', async () => {
+  let fakeNow = 0;
+  let pollCount = 0;
+
+  const result = await runStallAwarePolling({
+    intervalMs: POLL_INTERVAL_MS,
+    stallTimeoutMs: STALL_TIMEOUT_MS,
+    now: () => fakeNow,
+    sleep: async (ms) => {
+      fakeNow += ms;
+    },
+    fetchStatus: async () => {
+      pollCount += 1;
+      // Advance processedRows every 2 polls up to 120 polls (> 90 previous cap)
+      const processedRows = Math.floor(pollCount / 2);
+      return {
+        status: pollCount >= 120 ? 'completed' : 'running',
+        processedRows,
+      };
+    },
+  });
+
+  assert.strictEqual(result.outcome, 'completed');
+  assert.strictEqual(result.attempts, 120, 'polling must continue past 90 attempts when processedRows advances');
+  assert.strictEqual(result.lastSnapshot?.processedRows, 60);
+});
+
+test('runStallAwarePolling resets stall timer on progress and enters stalled error state only when processedRows stops advancing', async () => {
+  let fakeNow = 0;
+  let pollCount = 0;
+
+  // Verify tracker resets stall timer when processedRows advances
+  const tracker = createStallTracker(10_000, () => fakeNow);
+  assert.strictEqual(tracker.record(0).stalled, false);
+  fakeNow += 9_000;
+  assert.strictEqual(tracker.record(0).stalled, false);
+  // Advance processedRows right before stall threshold -> resets stall duration to 0
+  assert.strictEqual(tracker.record(1).progressed, true);
+  fakeNow += 9_000;
+  assert.strictEqual(tracker.record(1).stalled, false);
+  fakeNow += 1_000;
+  assert.strictEqual(tracker.record(1).stalled, true);
+
+  // Full polling loop stalls after processedRows freezes past stallTimeoutMs
+  fakeNow = 0;
+  const result = await runStallAwarePolling({
+    intervalMs: 1000,
+    stallTimeoutMs: 5000,
+    now: () => fakeNow,
+    sleep: async (ms) => {
+      fakeNow += ms;
+    },
+    fetchStatus: async () => {
+      pollCount += 1;
+      // Progress for first 4 attempts, then freeze at processedRows = 4
+      const processedRows = Math.min(4, pollCount);
+      return { status: 'running', processedRows };
+    },
+  });
+
+  assert.strictEqual(result.outcome, 'stalled');
+  assert.strictEqual(result.lastSnapshot?.processedRows, 4);
+  // 4 progressing polls (t=0,1000,2000,3000) + 5 stalled polls (t=4000,5000,6000,7000,8000 => 5000ms stalled)
+  assert.strictEqual(result.attempts, 9);
+});
+
+test('ImportPage replaces fixed MAX_POLL_ATTEMPTS cap with stall-based polling and renders Retry button on stall', () => {
+  const importPageSrc = fs.readFileSync(path.resolve('src/pages/app/ImportPage.tsx'), 'utf8');
+  assert.ok(!/\bconst\s+MAX_POLL_ATTEMPTS\b/.test(importPageSrc), 'ImportPage must not declare a fixed MAX_POLL_ATTEMPTS cap');
+  assert.ok(!/\bpollAttemptsRef\b/.test(importPageSrc), 'ImportPage must not gate polling on pollAttemptsRef');
+  assert.match(importPageSrc, /createStallTracker/);
+  assert.match(importPageSrc, /handleRetryPolling/);
+  assert.match(importPageSrc, /Retry Status Check/);
 });
