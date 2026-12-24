@@ -28,6 +28,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 
 const serverPath = path.resolve(process.cwd(), 'server.ts');
 const serverContent = fs.readFileSync(serverPath, 'utf8');
@@ -149,5 +150,87 @@ test('PBI-015: Administrative scheme ingestion must require adminRequireRole', (
     `POST /api/schemes/ingest must have adminRequireRole guard. Got: ${middlewareChain.trim()}`
   );
 });
+
+const EXPRESS_ROUTE_METHODS = new Set([
+  'get',
+  'post',
+  'put',
+  'patch',
+  'delete',
+  'options',
+  'head',
+  'all',
+]);
+
+interface DuplicateRouteEntry {
+  method: string;
+  path: string;
+  lines: number[];
+}
+
+function findDuplicateStaticRoutes(sourceText: string, fileName = 'server.ts'): DuplicateRouteEntry[] {
+  const sourceFile = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true);
+  const seen = new Map<string, { method: string; path: string; lines: number[] }>();
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'app' &&
+      node.arguments.length >= 2
+    ) {
+      const methodName = node.expression.name.text.toLowerCase();
+      const firstArg = node.arguments[0];
+      if (
+        EXPRESS_ROUTE_METHODS.has(methodName) &&
+        (ts.isStringLiteral(firstArg) || ts.isNoSubstitutionTemplateLiteral(firstArg))
+      ) {
+        const routePath = firstArg.text;
+        const method = methodName.toUpperCase();
+        const key = `${method} ${routePath}`;
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        const existing = seen.get(key);
+        if (existing) {
+          existing.lines.push(line);
+        } else {
+          seen.set(key, { method, path: routePath, lines: [line] });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+
+  return Array.from(seen.values()).filter((entry) => entry.lines.length > 1);
+}
+
+test('server.ts must not register duplicate static Express routes', () => {
+  const duplicates = findDuplicateStaticRoutes(serverContent, 'server.ts');
+  assert.equal(
+    duplicates.length,
+    0,
+    `Duplicate static Express route registrations detected in server.ts:\n${duplicates
+      .map((d) => `  - ${d.method} ${d.path} (lines ${d.lines.join(', ')})`)
+      .join('\n')}`
+  );
+});
+
+test('Duplicate route AST guard detects duplicated app.<method> registrations and ignores setting reads', () => {
+  const sampleWithDuplicate = `
+    app.get('trust proxy');
+    app.get('trust proxy');
+    app.post('/api/example', handlerA);
+    app.get('/api/example', handlerB);
+    app.post('/api/example', handlerC);
+  `;
+  const duplicates = findDuplicateStaticRoutes(sampleWithDuplicate, 'sample.ts');
+  assert.equal(duplicates.length, 1);
+  assert.equal(duplicates[0].method, 'POST');
+  assert.equal(duplicates[0].path, '/api/example');
+  assert.deepEqual(duplicates[0].lines, [4, 6]);
+});
+
 
 
