@@ -237,6 +237,19 @@ test('index.html carries no inline script, inline style or style attribute', () 
   );
 });
 
+test('server.ts delegates its Content-Security-Policy header to contentSecurityPolicyForMode', () => {
+  const serverSrc = readFileSync(resolve(ROOT, 'server.ts'), 'utf8');
+  assert.match(
+    serverSrc,
+    /contentSecurityPolicyForMode\s*\(/,
+    'server.ts must build its Content-Security-Policy via contentSecurityPolicyForMode',
+  );
+  assert.ok(
+    !serverSrc.includes("script-src 'self' 'unsafe-inline'"),
+    "server.ts must not hardcode script-src 'self' 'unsafe-inline'",
+  );
+});
+
 test('index.html loads the boot shell and theme seed from external files', () => {
   const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
   const markup = html.replace(/<!--[\s\S]*?-->/g, '');
