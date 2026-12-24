@@ -74,6 +74,9 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Support `?importLayer=<layerId>` deep links from `/app/import`:
+ *     activates `imported_geojson`, preserves it across profile defaults without
+ *     overriding viewState, and fits bounds once the target layer loads.
  *   - 2026-11-13 (Phase 4): passes getSelectionFeatures (collectAllVectorFeatures over
  *     imported layers + drawings) into MapToolsZone for the selection workbench.
  *   - 2026-11-06 (refactor slice E, duplicate collapse): the planning-overlay loader
@@ -571,6 +574,11 @@ export {
  * one mapping.
  */
 import { applyDrawModeToControl } from './map/mapDrawModeControl';
+import {
+  parseImportLayerParam,
+  mergeImportLayerIntoActiveLayers,
+  computeImportedLayerFitBounds,
+} from './map/importLayerDeepLink';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const DEFAULT_STYLE: DrawingStyle = {
@@ -613,6 +621,10 @@ export const MapPage = () => {
     initialSession,
     activeLayers, setActiveLayersRaw,
   } = useMapSessionBinding();
+  const importLayerParam = useMemo(
+    () => parseImportLayerParam(searchParams),
+    [searchParams],
+  );
   const { fetchErfDetails } = useErfSearch();
   const { projects } = useProjects();
   const { activeProject, exportProjectGeoJSON } = useWorkspace();
@@ -1614,6 +1626,54 @@ export const MapPage = () => {
     { enabled: importedGeoJsonActive },
   );
 
+  // Deep link from /app/import ("View on Map"): /app/map?importLayer=<layerId>
+  // Fits bounds once when the target imported layer finishes loading, and marks
+  // the ID as handled so subsequent Firestore snapshot updates do not snap back.
+  const handledImportLayerRef = useRef<string | null>(null);
+  const importLayerLoadObservedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!importLayerParam) return;
+    if (handledImportLayerRef.current === importLayerParam) return;
+
+    if (profile?.tenantId && importedGeoJsonActive && importedLayersLoading) {
+      importLayerLoadObservedRef.current = importLayerParam;
+    }
+
+    const targetLayer = importedLayers.find((layer) => layer.id === importLayerParam);
+    if (targetLayer) {
+      if (!isMapReady) return;
+      const bounds = computeImportedLayerFitBounds(targetLayer);
+      if (bounds) {
+        try {
+          mapRef.current?.fitBounds(bounds, { padding: 50, maxZoom: 16 });
+        } catch {
+          // Bounds fit fallback
+        }
+      }
+      handledImportLayerRef.current = importLayerParam;
+      return;
+    }
+
+    // If the subscription ran and finished loading without returning the target
+    // layer (deleted or belongs to another tenant), mark handled and leave default viewport.
+    if (
+      profile?.tenantId &&
+      importedGeoJsonActive &&
+      !importedLayersLoading &&
+      importLayerLoadObservedRef.current === importLayerParam
+    ) {
+      handledImportLayerRef.current = importLayerParam;
+    }
+  }, [
+    importLayerParam,
+    importedGeoJsonActive,
+    importedLayers,
+    importedLayersLoading,
+    isMapReady,
+    profile?.tenantId,
+  ]);
+
 
   
   // Aerial basemap raster mount is deferred one idle beat past style readiness. Immediately on
@@ -1965,6 +2025,13 @@ export const MapPage = () => {
     });
   }, [setActiveLayersRaw]);
 
+  // Activate imported_geojson when navigating via /app/map?importLayer=<layerId>.
+  // Cold-start loads without ?importLayer keep imported_geojson disabled.
+  useEffect(() => {
+    if (!importLayerParam) return;
+    setActiveLayers((prev) => mergeImportLayerIntoActiveLayers(prev, true));
+  }, [importLayerParam, setActiveLayers]);
+
   useEffect(() => {
     const handleAddCustomSource = (e: any) => {
       const source = e.detail;
@@ -2315,9 +2382,9 @@ export const MapPage = () => {
     if (mapInitRef.current) return;
     if (profile && profile.defaultMapCenter) {
       mapInitRef.current = true;
-      // Only apply defaults if location.state didn't override it bounds
+      // Only apply defaults if location.state or ?importLayer didn't override its bounds
       const state = location.state as any;
-      if (!state?.focusErf && !state?.focusDrawing && !state?.savedMapId) {
+      if (!state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam) {
         if (layerPrefs?.viewState) {
           setViewState((prev) => ({
             ...prev,
@@ -2343,7 +2410,9 @@ export const MapPage = () => {
           // Do not auto-expand to 50+ layers after 3s, which causes network storms and crashes LCP.
           const CRITICAL_LAYER_COUNT = 5;
           const criticalLayers = allDesiredLayers.slice(0, CRITICAL_LAYER_COUNT);
-          setActiveLayers(criticalLayers);
+          setActiveLayers(
+            mergeImportLayerIntoActiveLayers(criticalLayers, Boolean(importLayerParam)),
+          );
         }
       } else {
         // Lean Core Default: Keep initial active layers lean on cold start.
@@ -2360,7 +2429,7 @@ export const MapPage = () => {
       }
       initialLockRef.current = true;
     }
-  }, [profile, layerPrefs, location.state, setActiveLayers, setLayerOpacities, setMapTheme, setViewState]);
+  }, [importLayerParam, profile, layerPrefs, location.state, setActiveLayers, setLayerOpacities, setMapTheme, setViewState]);
 
   const handleToggleLayer = useCallback((layerId: string) => {
     setActiveLayers((prev) => {

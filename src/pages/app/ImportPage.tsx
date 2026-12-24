@@ -42,6 +42,8 @@
  *   Output: polled job progress -> persisted tenant layer + enriched CSV export
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Pass encoded resultLayerId via `?importLayer=` in View on Map
+ *     link so MapPage activates imported_geojson and fits bounds to the layer.
  *   - 2026-12-21: Upgraded to full bulk address/erf CSV import workflow with
  *     fetchWithAuthRetry, sample template, schema guide, interactive column
  *     mapper, live matched/ambiguous/failed progress, and enriched CSV export.
@@ -92,6 +94,7 @@ import {
   type EnrichedImportExportRow,
 } from '@/services/cadastreExportService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { buildImportLayerMapHref } from '@/pages/app/map/importLayerDeepLink';
 
 export type { CsvRow };
 
@@ -721,7 +724,7 @@ export const ImportPage = () => {
                   </span>
                 </div>
                 <Link
-                  to="/app/map"
+                  to={buildImportLayerMapHref(jobResult.resultLayerId)}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-600 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded px-2 py-1"
                 >
                   <MapPin className="h-3.5 w-3.5" /> View on Map
