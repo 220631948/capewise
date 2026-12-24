@@ -383,6 +383,7 @@ import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
 import { useScenarioEngine } from "@/hooks/useScenarioEngine";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
 import { useCompareState } from "@/contexts/CompareContext";
+import { useDestructiveAction } from "@/contexts/DestructiveActionContext";
 import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
 import { mergeParcelGeometries } from "@/services/siteAssemblyService";
 
@@ -489,7 +490,6 @@ import { useMapSessionPersistence, migrateLegacyLayerId } from "@/hooks/useMapSe
 
 
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useDeals } from "@/hooks/useDeals";
 import { resolveApiUrl } from "@/utils/apiConfig";
 
@@ -623,6 +623,7 @@ export const MapPage = () => {
   // the renderer receives them. Absent key = registry default rendering.
   const layerSymbologyConfigs = useLayerSymbologyStore((state) => state.configs);
   const { compareItems, addToCompare } = useCompareState();
+  const { deferDelete, isPendingDelete } = useDestructiveAction();
   const {
     activeScenario,
     scenarioModeEnabled,
@@ -699,13 +700,6 @@ export const MapPage = () => {
   } = useDrawSession();
   // Task-2 perf: handleDrawReady lives just above handleModeChange (needs
   // setActiveLayers, declared below) — see there.
-
-  const [confirmDialog, setConfirmDialog] = useState<{
-    open: boolean;
-    title: string;
-    description: string;
-    onConfirm: () => void;
-  }>({ open: false, title: '', description: '', onConfirm: () => {} });
 
   const { createDeal } = useDeals();
   const throttledCoords = useCoordinateThrottling(viewState.latitude, viewState.longitude, 0.00001);
@@ -1133,10 +1127,27 @@ export const MapPage = () => {
   } = useBookmarks(activeProject?.id);
   const { validateAddress } = useAddressValidation();
 
+  const activeDrawings = useMemo(
+    () => drawings.filter((d) => !isPendingDelete(`drawing:${d.id}`)),
+    [drawings, isPendingDelete],
+  );
+  const activeAnnotations = useMemo(
+    () => annotations.filter((a) => !isPendingDelete(`annotation:${a.id}`)),
+    [annotations, isPendingDelete],
+  );
+  const activeBookmarks = useMemo(
+    () => bookmarks.filter((b) => !isPendingDelete(`bookmark:${b.id}`)),
+    [bookmarks, isPendingDelete],
+  );
+  const activeSavedMaps = useMemo(
+    () => savedMaps.filter((m) => !isPendingDelete(`saved-map:${m.id}`)),
+    [savedMaps, isPendingDelete],
+  );
+
   // 4. Client-side Spatial Bounding Box (BBOX) Optimizations to prevent map lag and database streaming bloat
   const visibleDrawings = useMemo(() => {
-    if (!viewportBBox) return drawings;
-    return drawings.filter((d) => {
+    if (!viewportBBox) return activeDrawings;
+    return activeDrawings.filter((d) => {
       try {
         const geom = typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry;
         return isFeatureInBBox(geom, viewportBBox);
@@ -1144,11 +1155,11 @@ export const MapPage = () => {
         return true;
       }
     });
-  }, [drawings, viewportBBox]);
+  }, [activeDrawings, viewportBBox]);
 
   const visibleAnnotations = useMemo(() => {
-    if (!viewportBBox) return annotations;
-    return annotations.filter((a) => {
+    if (!viewportBBox) return activeAnnotations;
+    return activeAnnotations.filter((a) => {
       try {
         if (!a.geometry) return true;
         const geom = typeof a.geometry === 'string' ? JSON.parse(a.geometry) : a.geometry;
@@ -1157,7 +1168,7 @@ export const MapPage = () => {
         return true;
       }
     });
-  }, [annotations, viewportBBox]);
+  }, [activeAnnotations, viewportBBox]);
 
   // 5. Visual Centroid Markers for Annotations Overlay
   // Delegates to the pure, unit-tested buildDrawingAnnotationMarkers (centroid/pointOnFeature
@@ -2041,18 +2052,30 @@ export const MapPage = () => {
 
   useEffect(() => {
     const handleDeleteEvent = (e: any) => {
-      const id = e.detail.id;
+      const id = e.detail?.id;
       if (id) {
-         fetchDrawings();
-         drawRef.current?.delete(id);
-         setSelectedErf(null);
-         setDrawerOpen(false);
-         setSelectedDrawingId(null);
+        const target = drawings.find((d) => d.id === id);
+        const title = target?.title || 'Untitled Drawing';
+        deferDelete({
+          key: `drawing:${id}`,
+          title: 'Drawing deleted',
+          description: `"${title}" has been removed.`,
+          undoAltText: 'Undo drawing deletion',
+          errorTitle: 'Failed to delete drawing',
+          errorDescriptionFallback: 'Failed to delete drawing.',
+          onOptimisticHide: () => {
+            drawRef.current?.delete(id);
+            setSelectedErf(null);
+            setDrawerOpen(false);
+            setSelectedDrawingId((prev) => (prev === id ? null : prev));
+          },
+          onCommit: () => deleteDrawing(id),
+        });
       }
     };
     window.addEventListener('drawing:delete', handleDeleteEvent);
     return () => window.removeEventListener('drawing:delete', handleDeleteEvent);
-  }, [fetchDrawings, setDrawerOpen, setSelectedDrawingId, setSelectedErf]);
+  }, [deferDelete, deleteDrawing, drawings, setDrawerOpen, setSelectedDrawingId, setSelectedErf]);
 
   useEffect(() => {
     const handleBufferEvent = async (e: any) => {
@@ -2800,16 +2823,20 @@ export const MapPage = () => {
   );
 
   const handleDeleteBookmark = useCallback(
-    async (id: string) => {
-      try {
-        await deleteBookmark(id);
-        toast({ title: 'Bookmark deleted', description: 'Removed bookmark from your workspace.' });
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Failed to delete bookmark.';
-        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
-      }
+    (id: string) => {
+      const target = bookmarks.find((b) => b.id === id);
+      const label = target?.label || 'Untitled Bookmark';
+      deferDelete({
+        key: `bookmark:${id}`,
+        title: 'Bookmark deleted',
+        description: `"${label}" has been removed.`,
+        undoAltText: 'Undo bookmark deletion',
+        errorTitle: 'Failed to delete bookmark',
+        errorDescriptionFallback: 'Failed to delete bookmark.',
+        onCommit: () => deleteBookmark(id),
+      });
     },
-    [deleteBookmark, toast],
+    [bookmarks, deferDelete, deleteBookmark],
   );
 
   const handleRenameSavedMap = useCallback(
@@ -2826,16 +2853,20 @@ export const MapPage = () => {
   );
 
   const handleDeleteSavedMap = useCallback(
-    async (id: string) => {
-      try {
-        await deleteSavedMap(id);
-        toast({ title: 'Saved map deleted', description: 'Removed saved map from your workspace.' });
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Failed to delete saved map.';
-        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
-      }
+    (id: string) => {
+      const target = savedMaps.find((m) => m.id === id);
+      const title = target?.title || 'Untitled Map';
+      deferDelete({
+        key: `saved-map:${id}`,
+        title: 'Saved map deleted',
+        description: `"${title}" has been removed.`,
+        undoAltText: 'Undo saved map deletion',
+        errorTitle: 'Failed to delete saved map',
+        errorDescriptionFallback: 'Failed to delete saved map.',
+        onCommit: () => deleteSavedMap(id),
+      });
     },
-    [deleteSavedMap, toast],
+    [deferDelete, deleteSavedMap, savedMaps],
   );
 
   const handleFocusDrawing = useCallback(
@@ -2866,18 +2897,24 @@ export const MapPage = () => {
   );
 
   const handleDeleteRailDrawing = useCallback(
-    async (id: string) => {
-      try {
-        await deleteDrawing(id);
-        drawRef.current?.delete(id);
-        setSelectedDrawingId((prev) => (prev === id ? null : prev));
-        toast({ title: 'Drawing deleted', description: 'Removed drawing from the active project.' });
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Failed to delete drawing.';
-        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
-      }
+    (id: string) => {
+      const target = drawings.find((d) => d.id === id);
+      const title = target?.title || 'Untitled Drawing';
+      deferDelete({
+        key: `drawing:${id}`,
+        title: 'Drawing deleted',
+        description: `"${title}" has been removed.`,
+        undoAltText: 'Undo drawing deletion',
+        errorTitle: 'Failed to delete drawing',
+        errorDescriptionFallback: 'Failed to delete drawing.',
+        onOptimisticHide: () => {
+          drawRef.current?.delete(id);
+          setSelectedDrawingId((prev) => (prev === id ? null : prev));
+        },
+        onCommit: () => deleteDrawing(id),
+      });
     },
-    [deleteDrawing, setSelectedDrawingId, toast],
+    [deferDelete, deleteDrawing, drawings, setSelectedDrawingId],
   );
 
   const handleFocusAnnotation = useCallback(
@@ -2930,16 +2967,20 @@ export const MapPage = () => {
   );
 
   const handleDeleteAnnotation = useCallback(
-    async (id: string) => {
-      try {
-        await deleteAnnotation(id);
-        toast({ title: 'Annotation deleted', description: 'Removed annotation from the active project.' });
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Failed to delete annotation.';
-        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
-      }
+    (id: string) => {
+      const target = annotations.find((a) => a.id === id);
+      const title = target?.title || 'Untitled Annotation';
+      deferDelete({
+        key: `annotation:${id}`,
+        title: 'Annotation deleted',
+        description: `"${title}" has been removed.`,
+        undoAltText: 'Undo annotation deletion',
+        errorTitle: 'Failed to delete annotation',
+        errorDescriptionFallback: 'Failed to delete annotation.',
+        onCommit: () => deleteAnnotation(id),
+      });
     },
-    [deleteAnnotation, toast],
+    [annotations, deferDelete, deleteAnnotation],
   );
 
   // Focus ERF handling from Search, Planning Studio, or Saved Map
@@ -3154,18 +3195,18 @@ export const MapPage = () => {
     };
   }, [setDrawerOpen, setIsToolsOpen, setSelectedErf, setShowGisAgent, setShowMarketChat]);
 
-  // Sync existing drawings with MapboxDraw
+  // Sync existing drawings with MapboxDraw (excluding pending-delete drawings so Undo restores geometry)
   useEffect(() => {
-    if (drawRef.current && drawings) {
+    if (drawRef.current && activeDrawings) {
       const draw = drawRef.current;
       const currentIds = draw.getAll().features.map((f) => f.id);
-      const dbDrawingIds = drawings.map((d) => d.id);
+      const dbDrawingIds = activeDrawings.map((d) => d.id);
 
       const showDrawings = activeLayers.includes("user_drawings");
 
       if (showDrawings) {
         // Add or update existing drawings
-        drawings.forEach((d) => {
+        activeDrawings.forEach((d) => {
           if (!currentIds.includes(d.id)) {
             draw.add({
               id: d.id,
@@ -3190,7 +3231,7 @@ export const MapPage = () => {
           }
         });
 
-        // Remove deleted drawings
+        // Remove deleted or pending-delete drawings
         currentIds.forEach((id) => {
           if (id && !dbDrawingIds.includes(id as string)) {
             draw.delete(id as string);
@@ -3203,7 +3244,7 @@ export const MapPage = () => {
         });
       }
     }
-  }, [drawings, activeLayers, drawEpoch]);
+  }, [activeDrawings, activeLayers, drawEpoch]);
 
   const commitViewStateIfDrifted = useCallback((next: typeof viewState) => {
     if (!hasMeaningfulViewStateChange(committedViewStateRef.current, next)) {
@@ -3678,29 +3719,9 @@ export const MapPage = () => {
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, [spatialSelection, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf, setContextMenu, setDrawerOpen, setPopupInfo, setSelectedErf]);
-  const { execute: executeDeleteDrawing, isPending: isDeletingDrawing } = useAsyncAction(
-    async (drawingId: string) => {
-      await deleteDrawing(drawingId);
-      drawRef.current?.delete(drawingId);
-      setSelectedDrawingId(null);
-      setConfirmDialog(prev => ({ ...prev, open: false }));
-    },
-    {
-      errorTitle: 'Failed to Delete Drawing',
-    },
-  );
-
-  const handleDeleteDrawing = async () => {
-    if (selectedDrawingId && !isDeletingDrawing) {
-      const targetDrawingId = selectedDrawingId;
-      setConfirmDialog({
-        open: true,
-        title: 'Delete Drawing',
-        description: 'Are you sure you want to delete this drawing? This action cannot be undone.',
-        onConfirm: async () => {
-          await executeDeleteDrawing(targetDrawingId);
-        },
-      });
+  const handleDeleteDrawing = () => {
+    if (selectedDrawingId) {
+      handleDeleteRailDrawing(selectedDrawingId);
     }
   };
 
@@ -4513,8 +4534,8 @@ export const MapPage = () => {
             }
             bookmarksContent={
               <RailBookmarksPanel
-                bookmarks={bookmarks}
-                savedMaps={savedMaps}
+                bookmarks={activeBookmarks}
+                savedMaps={activeSavedMaps}
                 isLoadingBookmarks={isLoadingBookmarks}
                 isLoadingSavedMaps={isLoadingSavedMaps}
                 bookmarksError={bookmarksError}
@@ -4532,8 +4553,8 @@ export const MapPage = () => {
             }
             projectsContent={
               <RailProjectsPanel
-                drawings={drawings}
-                annotations={annotations}
+                drawings={activeDrawings}
+                annotations={activeAnnotations}
                 isLoadingDrawings={isLoadingDrawings}
                 isLoadingAnnotations={isLoadingAnnotations}
                 drawingsError={drawingsError}
@@ -4602,14 +4623,13 @@ export const MapPage = () => {
                 onSelectRadius={handleSelectRadius}
                 onSelectPoint={handleSelectPoint}
                 projects={projects}
-                annotations={annotations}
+                annotations={activeAnnotations}
                 selectedDrawingId={selectedDrawingId}
                 editingNote={editingNote}
                 drawingAnnotations={drawingAnnotations}
                 setEditingNote={setEditingNote}
                 setShowAnnotationEditor={setShowAnnotationEditor}
                 onSaveAnnotation={handleSaveAnnotation}
-                onDeleteAnnotation={deleteAnnotation}
                 onOpenRatesCalculator={openRatesCalculator}
               />
             }
@@ -6949,18 +6969,6 @@ export const MapPage = () => {
           lng={viewState.longitude}
         />
       </Suspense>
-      <ConfirmDialog
-        open={confirmDialog.open}
-        onOpenChange={(open) => {
-          if (!isDeletingDrawing) setConfirmDialog(prev => ({ ...prev, open }));
-        }}
-        title={confirmDialog.title}
-        description={confirmDialog.description}
-        confirmText="Delete"
-        variant="destructive"
-        isLoading={isDeletingDrawing}
-        onConfirm={confirmDialog.onConfirm}
-      />
       </div>
     </MapWorkspaceProvider>
   );

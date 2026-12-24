@@ -197,7 +197,6 @@ const BASE_WORKSPACE_PROPS: MapWorkspacePanelsProps = {
   setEditingNote: (() => {}) as unknown as MapWorkspacePanelsProps['setEditingNote'],
   setShowAnnotationEditor: () => {},
   onSaveAnnotation: () => {},
-  onDeleteAnnotation: () => {},
 };
 
 describe('Map workspace panel memoization and interaction guards', () => {

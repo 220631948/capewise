@@ -75,7 +75,6 @@ const BASE_PROPS: MapWorkspacePanelsProps = {
   setEditingNote: (() => {}) as any,
   setShowAnnotationEditor: () => {},
   onSaveAnnotation: () => {},
-  onDeleteAnnotation: () => {},
 };
 
 test('MapWorkspacePanels renders collapsed quick action rail when isExpanded is false', () => {

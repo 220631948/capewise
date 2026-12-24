@@ -153,7 +153,6 @@ export interface MapWorkspacePanelsProps {
   setEditingNote: Dispatch<SetStateAction<Annotation>>;
   setShowAnnotationEditor: (open: boolean) => void;
   onSaveAnnotation: (data: any) => void;
-  onDeleteAnnotation: (id: string) => void;
   onOpenRatesCalculator?: () => void;
 }
 
@@ -219,7 +218,6 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
   setEditingNote,
   setShowAnnotationEditor,
   onSaveAnnotation,
-  onDeleteAnnotation,
   onOpenRatesCalculator,
 }) => {
   const toggleAccordion = (key: keyof MapWorkspacePanelsProps["accordionOpen"]) => {

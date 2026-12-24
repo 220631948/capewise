@@ -126,6 +126,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   const { act } = ReactMod;
   const { createRoot } = await import('react-dom/client');
   const { MemoryRouter } = await import('react-router');
+  const { DestructiveActionProvider } = await import('@/contexts/DestructiveActionContext');
   const { WatchlistsPage } = await import('@/pages/app/WatchlistsPage');
   const { Toaster } = await import('@/components/ui/Toaster');
   const { useToast } = await import('@/components/ui/useToast');
@@ -148,9 +149,13 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
           ReactMod.createElement(
             MemoryRouter,
             null,
-            ReactMod.createElement(ToastCleaner),
-            ReactMod.createElement(WatchlistsPage, { watchlistsHook: hook, deleteDelayMs }),
-            ReactMod.createElement(Toaster)
+            ReactMod.createElement(
+              DestructiveActionProvider,
+              { defaultDelayMs: deleteDelayMs },
+              ReactMod.createElement(ToastCleaner),
+              ReactMod.createElement(WatchlistsPage, { watchlistsHook: hook, deleteDelayMs }),
+              ReactMod.createElement(Toaster)
+            )
           )
         );
       });
@@ -225,37 +230,8 @@ function makeWatchlistsHook(options: {
   });
 }
 
-describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
-  it('opens ConfirmDialog on delete click and preserves watchlist on Cancel', async () => {
-    const deletedIds: string[] = [];
-    const hook = makeWatchlistsHook({
-      deleteWatchlist: async (id) => {
-        deletedIds.push(id);
-      },
-    });
-
-    await withDom(async (h) => {
-      await h.mountPage(hook, 80);
-
-      assert.ok(h.doc.body.textContent?.includes('Camps Bay Luxury'));
-
-      const deleteBtn = h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]');
-      await h.click(deleteBtn);
-
-      assert.equal(deletedIds.length, 0, 'deleteWatchlist must not run on initial click');
-      assert.ok(h.doc.body.textContent?.includes('Delete Watchlist'), 'ConfirmDialog title should render');
-      assert.ok(h.doc.body.textContent?.includes('Camps Bay Luxury'), 'ConfirmDialog should mention watchlist name');
-
-      const cancelBtn = h.findButtonByText('Cancel');
-      await h.click(cancelBtn);
-
-      assert.equal(deletedIds.length, 0, 'deleteWatchlist must not run after Cancel');
-      assert.ok(!h.doc.body.textContent?.includes('Delete Watchlist'), 'ConfirmDialog should close on Cancel');
-      assert.ok(h.doc.body.textContent?.includes('Camps Bay Luxury'), 'Watchlist should remain visible');
-    });
-  });
-
-  it('defers deletion on Confirm and restores watchlist + dismisses toast promptly on Undo', async () => {
+describe('WatchlistsPage shared deferred undo delete', () => {
+  it('hides watchlist immediately without a blocking dialog and restores + dismisses toast promptly on Undo', async () => {
     const deletedIds: string[] = [];
     const hook = makeWatchlistsHook({
       deleteWatchlist: async (id) => {
@@ -266,11 +242,13 @@ describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
     await withDom(async (h) => {
       await h.mountPage(hook, 250);
 
+      assert.ok(h.doc.body.textContent?.includes('Camps Bay Luxury'));
+
       await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       // Hidden immediately, toast with Undo visible, Firestore delete not yet called
       assert.equal(deletedIds.length, 0, 'deleteWatchlist must be deferred during undo window');
+      assert.ok(!h.doc.body.textContent?.includes('Delete Watchlist'), 'Should not render a blocking ConfirmDialog');
       assert.ok(!h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'), 'Watchlist should be hidden immediately');
       const undoBtn = h.findButtonByText('Undo');
       assert.ok(undoBtn, 'Undo ToastAction button should be rendered');
@@ -300,7 +278,6 @@ describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
       await h.mountPage(hook, 250);
 
       await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       assert.equal(deletedIds.length, 0, 'Should not commit before timer expires');
 
@@ -321,7 +298,6 @@ describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
       await h.mountPage(hook, 150);
 
       await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       assert.ok(!h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'), 'Watchlist hidden during pending window');
 
@@ -346,11 +322,9 @@ describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
 
       // Delete first watchlist
       await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       // Immediately delete second watchlist
       await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Claremont Infill"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       // Two Undo buttons exist; click Undo specifically on the Claremont Infill (wl-2) toast
       const undoButtons = (Array.from(h.doc.querySelectorAll('button')) as HTMLButtonElement[]).filter(
@@ -381,7 +355,6 @@ describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
       await h.mountPage(hook, 5000);
 
       await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       assert.equal(deletedIds.length, 0, 'Should still be pending before unmount');
 

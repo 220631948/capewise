@@ -44,7 +44,8 @@
 import React, { useState, useEffect } from 'react';
 import { useTasks, Task } from '@/hooks/useTasks';
 import { CheckSquare, GripVertical, Plus, Trash2, Edit2, Check, AlertTriangle, Calendar, Flag, Search, ChevronDown, ChevronRight, ListChecks } from 'lucide-react';
-import { Button, Card, Input, Textarea, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, Badge } from '@/components/ui';
+import { Button, Card, Input, Textarea, Badge } from '@/components/ui';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -366,6 +367,7 @@ export const TasksPage = () => {
     reorderTasks 
   } = useTasks();
   const [localTasks, setLocalTasks] = useState<Task[]>([]);
+  const { deferDelete, isPendingDelete } = useDestructiveAction();
   
   // Create Form State
   const [isCreating, setIsCreating] = useState(false);
@@ -378,7 +380,6 @@ export const TasksPage = () => {
   // Filter & Search State
   const [statusFilter, setStatusFilter] = useState<'all' | 'todo' | 'in_progress' | 'done'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [taskToDelete, setTaskToDelete] = useState<string | null>(null);
   const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -426,14 +427,26 @@ export const TasksPage = () => {
     setActiveParentId(null);
   };
 
-  const confirmDelete = async () => {
-    if (taskToDelete) {
-      await deleteTask(taskToDelete);
-      setTaskToDelete(null);
-    }
+  const handleDeleteTask = (taskId: string) => {
+    const target = localTasks.find((t) => t.id === taskId);
+    const title = target?.title || 'Untitled Task';
+    deferDelete({
+      key: `task:${taskId}`,
+      title: 'Task deleted',
+      description: `"${title}" has been removed.`,
+      undoAltText: 'Undo task deletion',
+      errorTitle: 'Failed to delete task',
+      errorDescriptionFallback: 'Failed to delete task.',
+      onCommit: () => deleteTask(taskId),
+      onCommitted: () => {
+        setLocalTasks((prev) => prev.filter((t) => t.id !== taskId));
+      },
+    });
   };
 
-  const filteredTasks = localTasks
+  const visibleTasks = localTasks.filter((t) => !isPendingDelete(`task:${t.id}`));
+
+  const filteredTasks = visibleTasks
     .filter(t => {
       // Status filter
       if (statusFilter !== 'all' && t.status !== statusFilter) return false;
@@ -629,7 +642,7 @@ export const TasksPage = () => {
 
       {/* Task List */}
       <div className="flex-1">
-        {localTasks.length === 0 && !isCreating ? (
+        {visibleTasks.length === 0 && !isCreating ? (
           <div className="text-center p-12 bg-surface-50 border border-surface-200 rounded-xl border-dashed relative overflow-hidden">
             {isLoading && (
               <div className="absolute top-0 inset-x-0 h-0.5 bg-primary-500/20">
@@ -665,7 +678,7 @@ export const TasksPage = () => {
                       <SortableTaskItem 
                         task={task} 
                         onUpdate={updateTask}
-                        onDeleteRequest={setTaskToDelete}
+                        onDeleteRequest={handleDeleteTask}
                         onAddSubtask={handleAddSubtask}
                         subtaskCount={subTasks.length}
                         incompleteSubtaskCount={incompleteSubtasks.length}
@@ -678,7 +691,7 @@ export const TasksPage = () => {
                           key={subTask.id}
                           task={subTask}
                           onUpdate={updateTask}
-                          onDeleteRequest={setTaskToDelete}
+                          onDeleteRequest={handleDeleteTask}
                           isSubtask
                         />
                       ))}
@@ -690,28 +703,6 @@ export const TasksPage = () => {
           </DndContext>
         )}
       </div>
-
-      <Dialog open={!!taskToDelete} onOpenChange={(open) => !open && setTaskToDelete(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <div className="mx-auto w-12 h-12 rounded-full bg-state-error-bg flex items-center justify-center mb-4">
-              <AlertTriangle className="h-6 w-6 text-state-error" />
-            </div>
-            <DialogTitle className="text-center text-xl">Delete Task</DialogTitle>
-            <DialogDescription className="text-center pt-2">
-              Are you sure you want to delete this task? This action cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="mt-6 gap-3 sm:gap-0">
-            <Button variant="outline" onClick={() => setTaskToDelete(null)}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={confirmDelete}>
-              Delete Task
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 };

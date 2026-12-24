@@ -46,7 +46,7 @@ import React, { useState } from 'react';
 import { LayoutDashboard, Search, FolderKanban, Layers, Map as MapIcon } from 'lucide-react';
 import { EmptyState, ErrorState, Button } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { Link, useNavigate } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
@@ -54,18 +54,27 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const SavedMapsPage = () => {
   useRouteMeta({ title: 'Saved Maps — CapeWise GIS' });
-  const [confirmDialog, setConfirmDialog] = useState<{
-    open: boolean;
-    title: string;
-    description: string;
-    onConfirm: () => void;
-  }>({ open: false, title: '', description: '', onConfirm: () => {} });
   const { savedMaps, isLoading, error, deleteSavedMap } = useSavedMaps();
+  const { deferDelete, isPendingDelete } = useDestructiveAction();
   const [searchQuery, setSearchQuery] = useState('');
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
   const navigate = useNavigate();
 
-  const filteredMaps = savedMaps.filter(m => m.title.toLowerCase().includes(searchQuery.toLowerCase()));
+  const visibleMaps = savedMaps.filter((m) => !isPendingDelete(`saved-map:${m.id}`));
+  const filteredMaps = visibleMaps.filter((m) => m.title.toLowerCase().includes(searchQuery.toLowerCase()));
+
+  const handleDeleteSavedMap = (map: { id: string; title?: string }) => {
+    const title = map.title || 'Untitled Map';
+    deferDelete({
+      key: `saved-map:${map.id}`,
+      title: 'Saved map deleted',
+      description: `"${title}" has been removed.`,
+      undoAltText: 'Undo saved map deletion',
+      errorTitle: 'Failed to delete saved map',
+      errorDescriptionFallback: 'Failed to delete saved map.',
+      onCommit: () => deleteSavedMap(map.id),
+    });
+  };
 
   const handleCompareClick = (map: any) => {
     if (isComparing(map.id)) {
@@ -179,14 +188,8 @@ export const SavedMapsPage = () => {
                            variant="ghost" 
                            size="sm" 
                            className="min-h-[44px] text-xs px-2 text-state-error hover:text-state-error hover:bg-state-error/15"
-                           onClick={() => {
-                              setConfirmDialog({
-                                open: true,
-                                title: 'Delete Saved Map',
-                                description: 'Are you sure you want to delete this saved map? This action cannot be undone.',
-                                onConfirm: async () => { await deleteSavedMap(map.id); },
-                              });
-                           }}
+                           onClick={() => handleDeleteSavedMap(map)}
+                           aria-label={`Delete saved map ${map.title}`}
                         >
                            Delete
                         </Button>
@@ -199,15 +202,6 @@ export const SavedMapsPage = () => {
             ))}
          </div>
       )}
-      <ConfirmDialog
-        open={confirmDialog.open}
-        onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}
-        title={confirmDialog.title}
-        description={confirmDialog.description}
-        confirmText="Delete"
-        variant="destructive"
-        onConfirm={confirmDialog.onConfirm}
-      />
     </div>
   );
 };

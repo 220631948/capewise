@@ -41,15 +41,16 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { Bookmark, Search, FolderKanban, ShieldCheck, Layers, RefreshCw } from 'lucide-react';
+import { Bookmark, Search, FolderKanban, ShieldCheck, Layers, RefreshCw, Trash2 } from 'lucide-react';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { ErrorState, Button } from '@/components/ui';
 import { Link } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { getLiveErfRecord } from '@/source_connectors/cctOpenDataClient';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
+const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: any) => {
    const [liveData, setLiveData] = useState<any>(null);
    const [isUpgrading, setIsUpgrading] = useState(false);
 
@@ -115,6 +116,17 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
                      <Link to={`/app/map`} state={bookmark.mapState ? { focusErf: { center: bookmark.mapState } } : undefined}>Open Map</Link>
                   </Button>
                )}
+               <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-surface-500 hover:text-state-error hover:bg-state-error/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  onClick={() => onDelete(bookmark)}
+                  aria-label={`Delete bookmark ${bookmark.label}`}
+                  title="Delete bookmark"
+               >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+               </Button>
             </div>
          </div>
       </div>
@@ -123,11 +135,26 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
 
 export const BookmarksPage = () => {
    useRouteMeta({ title: 'Bookmarks — CapeWise GIS' });
-   const { bookmarks, isLoading, error } = useBookmarks();
+   const { bookmarks, isLoading, error, deleteBookmark } = useBookmarks();
+   const { deferDelete, isPendingDelete } = useDestructiveAction();
    const [searchQuery, setSearchQuery] = useState('');
    const { addToCompare, isComparing, removeFromCompare } = useCompareState();
 
-   const filteredBookmarks = bookmarks.filter(b => b.label.toLowerCase().includes(searchQuery.toLowerCase()));
+   const visibleBookmarks = bookmarks.filter((b) => !isPendingDelete(`bookmark:${b.id}`));
+   const filteredBookmarks = visibleBookmarks.filter((b) => b.label.toLowerCase().includes(searchQuery.toLowerCase()));
+
+   const handleDeleteBookmark = (bookmark: { id: string; label?: string }) => {
+      const label = bookmark.label || 'Untitled Bookmark';
+      deferDelete({
+         key: `bookmark:${bookmark.id}`,
+         title: 'Bookmark deleted',
+         description: `"${label}" has been removed.`,
+         undoAltText: 'Undo bookmark deletion',
+         errorTitle: 'Failed to delete bookmark',
+         errorDescriptionFallback: 'Failed to delete bookmark.',
+         onCommit: () => deleteBookmark(bookmark.id),
+      });
+   };
 
    const handleCompareClick = (bookmark: any) => {
       if (isComparing(bookmark.id)) {
@@ -207,7 +234,8 @@ export const BookmarksPage = () => {
                     key={bookmark.id} 
                     bookmark={bookmark} 
                     onCompareClick={handleCompareClick} 
-                    isComparing={isComparing} 
+                    isComparing={isComparing}
+                    onDelete={handleDeleteBookmark}
                   />
                ))}
             </div>

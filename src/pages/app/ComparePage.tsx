@@ -52,6 +52,7 @@ import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ArrowLeft, Trash2, Map, LayoutDashboard, Component, Bookmark, Building2, MapPin, Tag, MessageSquare, Plus, ShieldCheck, Info } from 'lucide-react';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { Button, EmptyState } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useProjects } from '@/hooks/useProjects';
@@ -138,6 +139,7 @@ export const ComparePage = () => {
   useRouteMeta({ title: 'Compare Targets — CapeWise GIS' });
   const navigate = useNavigate();
   const { compareItems, removeFromCompare, clearCompare } = useCompareState();
+  const { confirmAction } = useDestructiveAction();
   const { projects } = useProjects();
   const [weights, setWeights] = useState<ScenarioWeights>({ extent: 4, affordability: 3, evidence: 3 });
 
@@ -193,7 +195,21 @@ export const ComparePage = () => {
                </div>
             </div>
             {compareItems.length > 0 && (
-              <Button variant="outline" size="sm" onClick={clearCompare} className="text-state-error hover:text-state-error hover:bg-state-error/15">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  confirmAction({
+                    title: 'Clear All Comparison Items',
+                    description: `Are you sure you want to remove all ${compareItems.length} comparison ${compareItems.length === 1 ? 'item' : 'items'}?`,
+                    confirmText: 'Clear All',
+                    cancelText: 'Cancel',
+                    variant: 'destructive',
+                    onConfirm: clearCompare,
+                  })
+                }
+                className="text-state-error hover:text-state-error hover:bg-state-error/15"
+              >
                 <Trash2 className="w-4 h-4 mr-2" /> Clear All
               </Button>
             )}
