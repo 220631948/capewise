@@ -21,14 +21,14 @@
  *   (and npm run test:all). Runs via node:test with zero network or Firebase deps.
  *
  * KEY ELEMENTS:
- *   - extractAppRoutes(): parses the <Route path="/app" element={<AppLayout />}> block
+ *   - extractMountedAppRoutePatterns(): parses the <Route path="/app" element={<AppRouteShell />}> block
  *   - APP_ROUTE_TITLES, resolveAppRouteTitle, formatAppTitle
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:path
  *   - src/config/appRouteTitles.ts
- *   - src/App.tsx, src/layouts/AppLayout.tsx, src/hooks/useAppRouteTitle.ts,
- *     src/pages/NotFoundPage.tsx (read as text for static invariants)
+ *   - src/App.tsx, src/layouts/AppRouteShell.tsx, src/layouts/AppLayout.tsx,
+ *     src/hooks/useAppRouteTitle.ts, src/pages/NotFoundPage.tsx (read as text for static invariants)
  *
  * DATA FLOW:
  *   Input: route declarations in src/App.tsx and registry in appRouteTitles.ts
@@ -37,6 +37,8 @@
  * CHANGE NOTES:
  *   - 2026-12-21: Created to prevent silent regressions whenever new /app/* routes
  *     are added to src/App.tsx.
+ *   - 2026-12-24: Updated /app route block anchor to accept AppRouteShell (introduced
+ *     in #694) alongside AppLayout and assert that AppRouteShell renders <AppLayout />.
  *
  * AI AGENT NOTES:
  *   - If this test fails after adding a new /app/* route in src/App.tsx, add a
@@ -59,6 +61,7 @@ import {
 
 const ROOT = process.cwd();
 const APP_TSX_PATH = path.resolve(ROOT, 'src/App.tsx');
+const APP_ROUTE_SHELL_PATH = path.resolve(ROOT, 'src/layouts/AppRouteShell.tsx');
 const APP_LAYOUT_PATH = path.resolve(ROOT, 'src/layouts/AppLayout.tsx');
 const APP_TITLE_HOOK_PATH = path.resolve(ROOT, 'src/hooks/useAppRouteTitle.ts');
 const APP_ROUTE_TITLES_PATH = path.resolve(ROOT, 'src/config/appRouteTitles.ts');
@@ -66,15 +69,19 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
 
 /**
  * Extracts all non-redirect route paths declared inside
- * `<Route path="/app" element={<AppLayout />}>` in src/App.tsx.
+ * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMarker = '<Route path="/app" element={<AppLayout />}>';
-  const startIdx = appTsxSource.indexOf(startMarker);
-  assert.ok(startIdx !== -1, 'Could not find <Route path="/app" element={<AppLayout />}> in src/App.tsx');
+  const startMatch = /<Route\s+path="\/app"\s+element=\{<(?:AppRouteShell|AppLayout)\s*\/>\}>/.exec(
+    appTsxSource,
+  );
+  assert.ok(
+    startMatch !== null,
+    'Could not find <Route path="/app" element={<AppRouteShell />}> or <Route path="/app" element={<AppLayout />}> in src/App.tsx',
+  );
 
-  // Slice until the direct root aliases comment or closing Routes block after AppLayout
-  const afterStart = appTsxSource.slice(startIdx + startMarker.length);
+  // Slice until the direct root aliases comment or closing Routes block after AppRouteShell
+  const afterStart = appTsxSource.slice(startMatch.index + startMatch[0].length);
   const endMarker = '{/* Direct root aliases for admin routes */}';
   const endIdx = afterStart.indexOf(endMarker);
   assert.ok(endIdx !== -1, 'Could not locate end of /app route block in src/App.tsx');
@@ -104,6 +111,13 @@ function materializePattern(pattern: string): string {
 
 test('Every non-redirect /app/* route in src/App.tsx is registered in APP_ROUTE_TITLES', () => {
   const appSource = fs.readFileSync(APP_TSX_PATH, 'utf8');
+  if (appSource.includes('<Route path="/app" element={<AppRouteShell />}>')) {
+    const shellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
+    assert.ok(
+      shellSource.includes('<AppLayout />'),
+      'AppRouteShell.tsx must render <AppLayout /> so useAppRouteTitle applies to all /app/* routes',
+    );
+  }
   const mountedPatterns = extractMountedAppRoutePatterns(appSource);
 
   assert.ok(
