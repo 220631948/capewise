@@ -340,6 +340,11 @@ service cloud.firestore {
         allow write: if false; // Server-only via Admin SDK
       }
 
+      match /apiKeys/{keyId} {
+        allow read: if false; // Server Admin SDK only (contains keyHash)
+        allow write: if false; // Server Admin SDK only
+      }
+
       match /users/{userId}/mapPresets/{presetId} {
         allow read, write: if isOwner(userId) && isTenantMember(tenantId);
       }
@@ -568,6 +573,11 @@ service cloud.firestore {
     match /report_seals/{sealId} {
       allow read: if isSuperAdmin(); // Verification routes through server API (/api/reports/verify/:sealId)
       allow write: if false; // Server-only via Admin SDK
+    }
+
+    // ─── API Key Hash Lookup (server Admin SDK only) ─────────────────
+    match /api_key_hashes/{keyHash} {
+      allow read, write: if false; // Server-only via Admin SDK
     }
 
     // ─── Diagnostics ─────────────────────────────────────────────────

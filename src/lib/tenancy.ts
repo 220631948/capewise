@@ -62,6 +62,20 @@ export interface Tenant {
   // neither until an admin sets one. Do not turn this into a required field.
   tier?: 'pilot' | 'standard' | 'enterprise';
   contactEmail?: string;
+  // Workspace configuration & branding fields persisted from TenantSettingsPage
+  primaryDomain?: string;
+  currency?: string;
+  language?: string;
+  timezone?: string;
+  mfaEnabled?: boolean;
+  passwordExpiration?: string;
+  sessionTimeout?: string;
+  auditLogEnabled?: boolean;
+  themeAccent?: string;
+  whiteLabeling?: boolean;
+  defaultZoom?: string;
+  logoUrl?: string;
+  logoPath?: string;
 }
 
 export enum PermissionFlags {

@@ -201,6 +201,29 @@ test('Firestore Rules: /tenants/{tenantId}/system_internal/quotaUsage allows ten
   );
 });
 
+test('Firestore Rules: /tenants/{tenantId}/apiKeys/{keyId} and /api_key_hashes/{keyHash} deny all client reads and writes', () => {
+  const apiKeysMatch = rulesContent.match(/match\s+\/apiKeys\/\{keyId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(apiKeysMatch, 'match /apiKeys/{keyId} rule block must exist in firestore.rules');
+  assert.match(
+    apiKeysMatch[1],
+    /allow read:\s*if\s+false;/,
+    '/tenants/{tenantId}/apiKeys/{keyId} must deny client reads'
+  );
+  assert.match(
+    apiKeysMatch[1],
+    /allow write:\s*if\s+false;/,
+    '/tenants/{tenantId}/apiKeys/{keyId} must deny client writes'
+  );
+
+  const hashMatch = rulesContent.match(/match\s+\/api_key_hashes\/\{keyHash\}\s*\{([\s\S]*?)\}/);
+  assert.ok(hashMatch, 'match /api_key_hashes/{keyHash} rule block must exist in firestore.rules');
+  assert.match(
+    hashMatch[1],
+    /allow read,\s*write:\s*if\s+false;/,
+    '/api_key_hashes/{keyHash} must deny all client reads and writes'
+  );
+});
+
 test('Firestore Rules: /ai_configurations/{docId} restricts writes to isSuperAdmin() only', () => {
   const aiMatch = rulesContent.match(/match\s+\/ai_configurations\/\{docId\}\s*\{([\s\S]*?)\}/);
   assert.ok(aiMatch, 'match /ai_configurations/{docId} rule block must exist in firestore.rules');
