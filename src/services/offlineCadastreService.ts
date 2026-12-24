@@ -51,7 +51,11 @@
  *   - Enabled id or erfNumber dual lookup in getOfflineRecordById.
  *   - Precomputed normalized address/suburb strings and lowercase fields at hydration and IndexedDB
  *     warm load; added in-memory secondary indexes (exact erf, erf prefix, token, token prefix,
- *     suburb) and bounded top-K heap selection to eliminate linear scans and per-query regex passes.
+ *     token suffix, suburb) and bounded top-K heap selection to eliminate linear scans and per-query
+ *     regex passes.
+ *   - Narrowed multi-word address substring candidate collection by indexing token suffixes for
+ *     normWords[0] and intersecting all word posting groups from smallest to largest, preventing
+ *     common street suffixes (e.g. 'road') from inflating candidate sets under concurrent test load.
  *
  * AI AGENT NOTES:
  *   - Never flip coordinates: EPSG:4326 format is strictly [longitude, latitude].
@@ -206,6 +210,7 @@ const erfExactIndex = new Map<string, Set<string>>();
 const erfPrefixIndex = new Map<string, Set<string>>();
 const tokenIndex = new Map<string, Set<string>>();
 const tokenPrefixIndex = new Map<string, Set<string>>();
+const tokenSuffixIndex = new Map<string, Set<string>>();
 const suburbIndex = new Map<string, SuburbBucket>();
 
 let nextInsertionOrder = 0;
@@ -259,6 +264,9 @@ function removeEntryFromIndexes(entry: IndexedParcelEntry): void {
     if (emptied) {
       for (let len = 1; len <= token.length; len++) {
         removeFromMapSet(tokenPrefixIndex, token.slice(0, len), token);
+      }
+      for (let start = 0; start < token.length; start++) {
+        removeFromMapSet(tokenSuffixIndex, token.slice(start), token);
       }
     }
   }
@@ -317,13 +325,16 @@ function indexRecord(record: OfflineParcelMetadata): IndexedParcelEntry {
     }
   }
 
-  // 2. Token and token-prefix indexes
+  // 2. Token, token-prefix, and token-suffix indexes
   for (const token of tokenSet) {
     if (!token) continue;
     const isNewToken = addToMapSet(tokenIndex, token, record.id);
     if (isNewToken) {
       for (let len = 1; len <= token.length; len++) {
         addToMapSet(tokenPrefixIndex, token.slice(0, len), token);
+      }
+      for (let start = 0; start < token.length; start++) {
+        addToMapSet(tokenSuffixIndex, token.slice(start), token);
       }
     }
   }
@@ -892,47 +903,87 @@ export async function searchOfflineCadastre(
   }
 
   // 3. Multi-word address substring candidates (recordAddressNorm.includes(normalizedQueryString))
-  // For multi-word normalized queries, any matching address must contain every interior word
-  // as an exact token and the final word as a token prefix, so it must belong to the smallest
-  // posting list among normalizedWords[1..end].
+  // For multi-word normalized queries, any matching address must contain the first word as a token
+  // suffix, every interior word as an exact token, and the final word as a token prefix. Intersecting
+  // all word posting groups from smallest to largest is lossless and prevents broad street-type
+  // tokens (e.g. "road" in "kloof road") from inflating candidateIds.
   if (normalizedQueryString.length >= 2) {
     const normWords = normalizedQueryString.split(' ');
     if (normWords.length >= 2) {
-      let smallestWordIdx = -1;
-      let smallestSize = Infinity;
+      const wordGroups: { sets: Set<string>[]; estimatedSize: number }[] = [];
+      let allWordsHaveMatches = true;
 
-      for (let i = 1; i < normWords.length; i++) {
+      for (let i = 0; i < normWords.length; i++) {
         const word = normWords[i];
-        const isLast = i === normWords.length - 1;
-        let size = 0;
-        if (isLast) {
+        const sets: Set<string>[] = [];
+        let estimatedSize = 0;
+
+        if (i === 0) {
+          const matchingTokens = tokenSuffixIndex.get(word);
+          if (matchingTokens) {
+            for (const mt of matchingTokens) {
+              const posting = tokenIndex.get(mt);
+              if (posting && posting.size > 0) {
+                sets.push(posting);
+                estimatedSize += posting.size;
+              }
+            }
+          }
+        } else if (i === normWords.length - 1) {
           const matchingTokens = tokenPrefixIndex.get(word);
           if (matchingTokens) {
             for (const mt of matchingTokens) {
-              size += tokenIndex.get(mt)?.size || 0;
+              const posting = tokenIndex.get(mt);
+              if (posting && posting.size > 0) {
+                sets.push(posting);
+                estimatedSize += posting.size;
+              }
             }
           }
         } else {
-          size = tokenIndex.get(word)?.size || 0;
+          const posting = tokenIndex.get(word);
+          if (posting && posting.size > 0) {
+            sets.push(posting);
+            estimatedSize = posting.size;
+          }
         }
-        if (size < smallestSize) {
-          smallestSize = size;
-          smallestWordIdx = i;
+
+        if (estimatedSize === 0) {
+          allWordsHaveMatches = false;
+          break;
         }
+        wordGroups.push({ sets, estimatedSize });
       }
 
-      if (smallestWordIdx >= 1 && smallestSize > 0) {
-        const word = normWords[smallestWordIdx];
-        const isLast = smallestWordIdx === normWords.length - 1;
-        if (isLast) {
-          const matchingTokens = tokenPrefixIndex.get(word);
-          if (matchingTokens) {
-            for (const mt of matchingTokens) {
-              addSetWithFilter(tokenIndex.get(mt), candidateIds, allowedSuburbIds);
+      if (allWordsHaveMatches && wordGroups.length > 0) {
+        wordGroups.sort((a, b) => a.estimatedSize - b.estimatedSize);
+        const smallest = wordGroups[0];
+
+        for (const posting of smallest.sets) {
+          for (const id of posting) {
+            if (candidateIds.has(id)) continue;
+            if (allowedSuburbIds && !allowedSuburbIds.has(id)) continue;
+
+            let matchesAll = true;
+            for (let g = 1; g < wordGroups.length; g++) {
+              const groupSets = wordGroups[g].sets;
+              let inGroup = false;
+              for (let s = 0; s < groupSets.length; s++) {
+                if (groupSets[s].has(id)) {
+                  inGroup = true;
+                  break;
+                }
+              }
+              if (!inGroup) {
+                matchesAll = false;
+                break;
+              }
+            }
+
+            if (matchesAll) {
+              candidateIds.add(id);
             }
           }
-        } else {
-          addSetWithFilter(tokenIndex.get(word), candidateIds, allowedSuburbIds);
         }
       }
     }
@@ -1166,6 +1217,7 @@ export async function clearOfflineCadastre(): Promise<void> {
   erfPrefixIndex.clear();
   tokenIndex.clear();
   tokenPrefixIndex.clear();
+  tokenSuffixIndex.clear();
   suburbIndex.clear();
   nextInsertionOrder = 0;
   lastSearchMetrics = {
