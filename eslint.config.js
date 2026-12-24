@@ -107,6 +107,7 @@ export default defineConfig(
       'custom-rules/no-undefined-firestore-payload': 'error',
       'custom-rules/require-explicit-null-for-ids': 'error',
       'custom-rules/no-clickable-non-semantic': 'error',
+      'custom-rules/no-bare-outline-none': 'error',
     },
   },
   {

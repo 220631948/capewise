@@ -1038,7 +1038,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                               readOnly
                               value={key.token}
                               aria-label={`API Token value for ${key.name}`}
-                              className="bg-transparent text-xs font-mono text-surface-700 w-full border-none focus:outline-none focus:ring-0 leading-relaxed outline-none select-all select-none"
+                              className="bg-transparent text-xs font-mono text-surface-700 w-full border-none leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1 select-all select-none"
                             />
                             <button
                               type="button"
