@@ -302,8 +302,7 @@ export const ValuationAppealsPage: React.FC = () => {
   };
 
   return (
-    <main
-      role="main"
+    <div
       className="min-h-screen bg-surface-50 text-surface-900 transition-colors"
     >
       {/* Top Banner & Navigation Header */}
@@ -774,6 +773,6 @@ export const ValuationAppealsPage: React.FC = () => {
           </section>
         </div>
       </div>
-    </main>
+    </div>
   );
 };
