@@ -289,6 +289,7 @@ import {
   DEFAULT_PROXY_CACHE_MAX_ENTRY_BYTES,
   DEFAULT_PROXY_CACHE_TTL_MS,
 } from './src/server/http/proxyCoordinator.ts';
+import { createCctCadastreProxyHandler } from './src/server/routes/cctCadastreProxyRoute.ts';
 import {
   type McpSseSessionRecord,
   DEFAULT_MCP_SSE_SESSION_TTL_MS,
@@ -1129,63 +1130,12 @@ async function startServer() {
 
   // City of Cape Town Cadastre Upstream Proxy (live ODP FeatureServers;
   // citymaps EGISViewer MapServer 57/59 is dead: 499 Token Required /
-  // 500 Service not started). Select via ?upstream=parcels|zoning.
-  const CCT_UPSTREAMS: Record<string, string> = {
-    parcels: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
-    zoning: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
-    provincial: 'https://gis.westerncape.gov.za/server2/rest/services',
-  };
-  app.all(['/api/cct-cadastre', '/api/cct-cadastre/*splat'], cctCadastreLimiter, async (req, res) => {
-    const rawPath = req.url
-      .replace(/^\/api\/cct-cadastre\/?/, '')
-      .replace(/([?&])upstream=[^&]*&?/, '$1')
-      .replace(/[?&]$/, '');
-    const upstreamKey = (((req.query as Record<string, unknown>).upstream as string) || 'parcels').toLowerCase();
-    const upstreamBase = CCT_UPSTREAMS[upstreamKey];
-    if (!upstreamBase) {
-      return res.status(400).json({ error: `Unknown upstream '${upstreamKey}'. Use upstream=parcels|zoning.`, features: [], fallback: true });
-    }
-    const targetUrl = rawPath ? `${upstreamBase}/${rawPath.replace(/^\//, '')}` : upstreamBase;
-    console.log(`[CCT_CADASTRE_PROXY] Requesting: ${targetUrl}`);
-    
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
-      const response = await fetch(targetUrl, {
-        method: req.method,
-        headers: {
-          'Accept': 'application/json, text/plain, */*',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-        },
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
-
-      const contentType = response.headers.get('content-type') || '';
-      const text = await response.text();
-      
-      if (!response.ok) {
-        return res.status(200).json({ error: `Upstream status ${response.status}`, features: [], fallback: true });
-      }
-
-      if (contentType.includes('json')) {
-        try {
-          return res.json(JSON.parse(text));
-        } catch {
-          return res.status(200).json({ error: 'JSON parse failure', features: [], fallback: true });
-        }
-      }
-      res.setHeader('content-type', contentType);
-      return res.send(text);
-    } catch (err: any) {
-      console.warn('[CCT_CADASTRE_PROXY_WARN] Upstream CoCT server note:', err?.message || err);
-      return res.status(200).json({ 
-        error: err?.name === 'AbortError' ? 'Timeout reaching CoCT MapServer' : (err?.message || 'Upstream unavailable'),
-        features: [],
-        fallback: true
-      });
-    }
-  });
+  // 500 Service not started). Select via ?upstream=parcels|zoning|provincial.
+  app.get(
+    ['/api/cct-cadastre', '/api/cct-cadastre/*splat'],
+    cctCadastreLimiter,
+    createCctCadastreProxyHandler()
+  );
 
   // Health Check — registered unconditionally before the dev/prod branch so
   // /api/health answers in production (dist) as well as dev (Vite middleware).
