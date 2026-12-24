@@ -9,6 +9,11 @@
  *   - Assert audit/impersonation log collections deny client create/update/delete
  *   - Assert tenant invite redemption stays server-only
  * CHANGE NOTES:
+ *   - 2026-12-24: Added static contract assertions for isTenantUnchanged() and
+ *     isRequestTenantMatch() on allow update across /saved_projects, /drawings,
+ *     /annotations, /saved_views, /bookmarks, /imported_geojson,
+ *     /imported_geojson/{layerId}/features, /jobs, /participatory_submissions,
+ *     and /gis_reports.
  *   - 2026-12-21: Added static contract assertions for hardened tenant-scoped
  *     write guards on /erfs, /source_catalog, /property_notes,
  *     /field_observations, /property_leads, /propertyEnrichment, /placeCache,
@@ -289,4 +294,132 @@ test('Firestore Rules: /property_notes, /field_observations, and /property_leads
     );
   }
 });
+
+test('Firestore Rules: isTenantUnchanged() helper enforces tenantId immutability for non-super-admins', () => {
+  const helperMatch = rulesContent.match(/function\s+isTenantUnchanged\(\)\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(helperMatch, 'isTenantUnchanged() helper must exist in firestore.rules');
+  const body = helperMatch[1];
+
+  assert.ok(
+    body.includes("request.resource.data.get('tenantId', '') == resource.data.get('tenantId', '')"),
+    'isTenantUnchanged() must compare incoming and stored tenantId values'
+  );
+  assert.ok(
+    body.includes('isSuperAdmin()'),
+    'isTenantUnchanged() must preserve isSuperAdmin() cross-tenant maintenance access'
+  );
+});
+
+test('Firestore Rules: saved_projects, drawings, annotations, saved_views, bookmarks, imported_geojson, jobs, and participatory_submissions enforce isRequestTenantMatch() and isTenantUnchanged() on update', () => {
+  const docMemberCollections = [
+    { name: '/saved_projects/{projectId}', pattern: /match\s+\/saved_projects\/\{projectId\}\s*\{([\s\S]*?)\n\s*\}/ },
+    { name: '/drawings/{drawingId}', pattern: /match\s+\/drawings\/\{drawingId\}\s*\{([\s\S]*?)\n\s*\}/ },
+    { name: '/annotations/{annotationId}', pattern: /match\s+\/annotations\/\{annotationId\}\s*\{([\s\S]*?)\n\s*\}/ },
+    { name: '/saved_views/{viewId}', pattern: /match\s+\/saved_views\/\{viewId\}\s*\{([\s\S]*?)\n\s*\}/ },
+    { name: '/bookmarks/{bookmarkId}', pattern: /match\s+\/bookmarks\/\{bookmarkId\}\s*\{([\s\S]*?)\n\s*\}/ },
+    { name: '/imported_geojson/{layerId}', pattern: /match\s+\/imported_geojson\/\{layerId\}\s*\{([\s\S]*?)\n\s*match\s+\/features\/\{featureId\}/ },
+    { name: '/jobs/{jobId}', pattern: /match\s+\/jobs\/\{jobId\}\s*\{([\s\S]*?)\n\s*\}/ },
+  ];
+
+  for (const col of docMemberCollections) {
+    const match = rulesContent.match(col.pattern);
+    assert.ok(match, `match ${col.name} rule block must exist in firestore.rules`);
+    const body = match[1];
+    const updateLine = body.match(/allow update:\s*if\s+[^;]+;/);
+    assert.ok(updateLine, `${col.name} must define an allow update rule`);
+    assert.ok(
+      updateLine[0].includes('isDocTenantMember()'),
+      `${col.name} update must enforce isDocTenantMember()`
+    );
+    assert.ok(
+      updateLine[0].includes('isRequestTenantMatch()'),
+      `${col.name} update must enforce isRequestTenantMatch()`
+    );
+    assert.ok(
+      updateLine[0].includes('isTenantUnchanged()'),
+      `${col.name} update must enforce isTenantUnchanged()`
+    );
+  }
+
+  const subMatch = rulesContent.match(/match\s+\/participatory_submissions\/\{submissionId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(subMatch, 'match /participatory_submissions/{submissionId} rule block must exist in firestore.rules');
+  const subUpdate = subMatch[1].match(/allow update:\s*if\s+[^;]+;/);
+  assert.ok(subUpdate, '/participatory_submissions/{submissionId} must define an allow update rule');
+  assert.ok(
+    subUpdate[0].includes("isTenantAdmin(resource.data.get('tenantId', ''))"),
+    '/participatory_submissions/{submissionId} update must check isTenantAdmin on stored tenantId'
+  );
+  assert.ok(
+    subUpdate[0].includes('isRequestTenantMatch()'),
+    '/participatory_submissions/{submissionId} update must enforce isRequestTenantMatch()'
+  );
+  assert.ok(
+    subUpdate[0].includes('isTenantUnchanged()'),
+    '/participatory_submissions/{submissionId} update must enforce isTenantUnchanged()'
+  );
+  assert.ok(
+    subUpdate[0].includes('isSuperAdmin()'),
+    '/participatory_submissions/{submissionId} update must preserve isSuperAdmin()'
+  );
+});
+
+test('Firestore Rules: /imported_geojson/{layerId}/features/{featureId} splits update and delete and enforces tenant validation on update only', () => {
+  const featuresMatch = rulesContent.match(/match\s+\/features\/\{featureId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(featuresMatch, 'match /features/{featureId} rule block must exist under imported_geojson');
+  const body = featuresMatch[1];
+
+  assert.ok(
+    !body.includes('allow update, delete:'),
+    '/imported_geojson/{layerId}/features/{featureId} must split update and delete into separate rules'
+  );
+
+  const updateLine = body.match(/allow update:\s*if\s+[^;]+;/);
+  assert.ok(updateLine, '/imported_geojson/{layerId}/features/{featureId} must define allow update');
+  assert.ok(
+    updateLine[0].includes('isDocTenantMember()'),
+    'features update must enforce isDocTenantMember()'
+  );
+  assert.ok(
+    updateLine[0].includes('isRequestTenantMatch()'),
+    'features update must enforce isRequestTenantMatch()'
+  );
+  assert.ok(
+    updateLine[0].includes('isTenantUnchanged()'),
+    'features update must enforce isTenantUnchanged()'
+  );
+  assert.ok(
+    updateLine[0].includes("isTenantAdmin(resource.data.get('tenantId', ''))"),
+    'features update must enforce isTenantAdmin on stored tenantId'
+  );
+
+  const deleteLine = body.match(/allow delete:\s*if\s+[^;]+;/);
+  assert.ok(deleteLine, '/imported_geojson/{layerId}/features/{featureId} must define allow delete');
+  assert.ok(
+    !deleteLine[0].includes('request.resource') && !deleteLine[0].includes('isRequestTenantMatch') && !deleteLine[0].includes('isTenantUnchanged'),
+    'features delete must not reference request.resource'
+  );
+});
+
+test('Firestore Rules: /gis_reports/{reportId} update enforces isRequestTenantMatch(), isTenantUnchanged(), and solo-owner empty/null request tenantId', () => {
+  const gisMatch = rulesContent.match(/match\s+\/gis_reports\/\{reportId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(gisMatch, 'match /gis_reports/{reportId} rule block must exist in firestore.rules');
+  const updateBlock = gisMatch[1].match(/allow update:\s*if\s+[\s\S]*?;/);
+  assert.ok(updateBlock, '/gis_reports/{reportId} must define allow update');
+  const updateRule = updateBlock[0];
+
+  assert.ok(
+    updateRule.includes('isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged()'),
+    '/gis_reports/{reportId} tenant-scoped update must enforce isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged()'
+  );
+  assert.ok(
+    updateRule.includes("request.resource.data.get('tenantId', '') == ''") &&
+    updateRule.includes("request.resource.data.get('tenantId', null) == null"),
+    '/gis_reports/{reportId} solo-owner update must require incoming tenantId to remain empty or null'
+  );
+  assert.ok(
+    updateRule.includes('isSuperAdmin()'),
+    '/gis_reports/{reportId} update must preserve isSuperAdmin() access'
+  );
+});
+
 
