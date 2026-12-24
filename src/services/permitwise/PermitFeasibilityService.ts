@@ -26,6 +26,8 @@
  *
  * DEPENDENCIES:
  *   - ./dms2015RulesMatrix (getDmsZoningRules, DmsZoneRules, DmsUseEntry)
+ *   - ./sg26 (isValidSg26, normalizeSg26)
+ *   - ./permitwiseRouteAuth (resolvePermitwiseRouteAuth)
  *
  * DATA FLOW:
  *   Input: Parcel SG26, zoning code, optional extent and erf details
@@ -51,6 +53,10 @@ import {
   type DmsZoneRules,
   type DmsUseEntry,
 } from './dms2015RulesMatrix';
+import { isValidSg26, normalizeSg26 } from './sg26';
+import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
+
+export { isValidSg26 };
 
 export interface EvaluateZoningFeasibilityOptions {
   sg26: string;
@@ -148,15 +154,6 @@ export interface FeasibilityRouteDeps {
 }
 
 /**
- * Validates South African cadastre SG26 identifiers.
- */
-export function isValidSg26(code: string): boolean {
-  if (!code || typeof code !== 'string') return false;
-  const clean = code.trim().toUpperCase();
-  return /^[A-Z0-9]{18,26}$/.test(clean);
-}
-
-/**
  * Express route handler for GET /api/permitwise/parcels/:sg26/zoning-feasibility.
  */
 export async function handleZoningFeasibilityRequest(
@@ -184,41 +181,17 @@ export async function handleZoningFeasibilityRequest(
       return;
     }
 
-    const cleanSg26 = rawSg26.trim().toUpperCase();
+    const cleanSg26 = normalizeSg26(rawSg26);
 
-    // Check authentication
-    const authHeader = req.headers?.authorization ?? req.headers?.Authorization;
-    const bearerToken = typeof authHeader === 'string'
-      ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1]
-      : undefined;
-
-    const middlewareUid = req.auth?.decodedToken?.uid;
-    let isAuthenticated = typeof middlewareUid === 'string' && !!middlewareUid.trim();
-    if (!isAuthenticated && bearerToken) {
-      try {
-        if (deps?.verifyToken) {
-          const user = await deps.verifyToken(bearerToken);
-          if (typeof user?.uid !== 'string' || !user.uid.trim()) throw new Error('Invalid principal');
-          isAuthenticated = true;
-        } else if (deps?.adminApp) {
-          const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
-          if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) throw new Error('Invalid principal');
-          isAuthenticated = true;
-        } else {
-          console.warn(
-            '[PERMITWISE] Auth provider unconfigured for GET feasibility check; falling back to unauthenticated guest view.'
-          );
-          isAuthenticated = false;
-        }
-      } catch (_err) {
-        res.status(401).json({
-          success: false,
-          error: 'Invalid or expired Bearer authentication token',
-          code: 'UNAUTHENTICATED',
-        });
-        return;
-      }
-    }
+    // Check authentication (optional guest-fallback mode)
+    const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
+      mode: 'optional',
+      includeSuccessField: true,
+      unconfiguredGuestWarning:
+        '[PERMITWISE] Auth provider unconfigured for GET feasibility check; falling back to unauthenticated guest view.',
+    });
+    if (auth.handled) return;
+    const isAuthenticated = auth.isAuthenticated;
 
     // Resolve parcel details from store if available.
     // An absent zoning code is never defaulted to a real DMS zone: fabricating a

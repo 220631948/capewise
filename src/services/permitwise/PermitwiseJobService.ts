@@ -15,11 +15,15 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-31: Authored for PBI-034 under QDR-101..107 and QDR-109.
+ *   - Delegates SG26 validation to ./sg26 (canonical 18-26 alphanumeric characters).
  * ============================================================
  */
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
+import { isValidSg26, normalizeSg26 } from './sg26';
+
+export { isValidSg26 };
 
 export type PermitwiseJobStatus = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
 
@@ -150,13 +154,8 @@ export const STAGE_PROGRESS_MAP: Record<PermitwiseJobStage, number> = {
   FINISHED: 100,
 };
 
-export function isValidSg26(code: string): boolean {
-  if (typeof code !== 'string') return false;
-  return /^[A-Za-z0-9]{21,26}$/.test(code.trim());
-}
-
 export function computeDedupeHash(tenantId: string, sg26: string, proposal?: Record<string, unknown>): string {
-  const normalizedSg26 = sg26.trim().toUpperCase();
+  const normalizedSg26 = normalizeSg26(sg26);
   const normalizedProposal = proposal ? JSON.stringify(proposal, Object.keys(proposal).sort()) : '{}';
   return crypto
     .createHash('sha256')
