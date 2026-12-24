@@ -65,6 +65,7 @@
  *   - 2026-10-03: WCAG 2.2 AA color contrast hardening: geometry badges and legend overflows updated to text-surface-600 dark:text-surface-300; section helpers updated to text-surface-600 dark:text-surface-400.
  *   - 2026-10-26: Normalized sticky header border and background tokens to surface-200/dark:surface-100 to eliminate dark-mode white inversion.
  *   - 2026-12-05: Cadastral symbology slice — per-layer palette button opens SymbologyPanel in a dialog; configs live in the shared layerSymbologyStore so ActiveVectorLayer receives them; entry gated by layerDataRights (fail closed).
+ *   - 2026-12-24: Replaced JSON.parse(JSON.stringify(layerData)) deep clone and linear override scan in handleExportLayer with single-pass Map-indexed shallow cloning via prepareLayerExportGeoJSON.
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
@@ -127,6 +128,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useVerifiedLocations } from "@/hooks/useVerifiedLocations";
+import { prepareLayerExportGeoJSON } from "@/lib/verifiedOverrides";
 import { SymbologyPanel, type LayerSymbologyConfig } from "./SymbologyPanel";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLayerSymbology } from "@/hooks/useLayerSymbology";
@@ -415,115 +417,9 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
     }
 
     try {
-      // Deep clone layerData to avoid modifying the active map state
-      const clonedData = JSON.parse(JSON.stringify(layerData));
-      
-      // Ensure features collection exists
-      if (clonedData && Array.isArray(clonedData.features)) {
-        const overrides = (verifiedLocations || []).filter((v: any) => v.layerId === id);
-        
-        // Filter out helper features like transient override lines and ghost/original points
-        clonedData.features = clonedData.features.filter((f: any) => {
-          if (!f || !f.properties) return false;
-          if (f.properties.isOverrideLine || f.properties.isGhostPoint) {
-            return false;
-          }
-          return true;
-        });
+      const exportedData = prepareLayerExportGeoJSON(layerData, id, verifiedLocations);
 
-        // Apply overrides and serialize flattened attributes for enterprise GIS ingestion
-        clonedData.features = clonedData.features.map((f: any) => {
-          const fId = f.properties.OBJECTID?.toString() || f.properties.id?.toString();
-          const expectedDocId = `${id}_${fId}`;
-          const override = overrides.find((o: any) => o.id === expectedDocId);
-
-          f.properties = f.properties || {};
-
-          // Parse and expand OSINT metadata to flat, queryable attributes for QGIS or ArcGIS Desktop
-          if (f.properties._osint) {
-            try {
-              const parsedOsint = typeof f.properties._osint === 'string' 
-                ? JSON.parse(f.properties._osint) 
-                : f.properties._osint;
-              
-              if (parsedOsint && typeof parsedOsint === 'object') {
-                Object.entries(parsedOsint).forEach(([key, value]) => {
-                  if (typeof value === 'object' && value !== null) {
-                    f.properties[`osint_${key}`] = JSON.stringify(value);
-                  } else {
-                    f.properties[`osint_${key}`] = value;
-                  }
-                });
-              }
-            } catch (err) {
-              console.warn("Failed to parse OSINT prefix for serialization:", err);
-            }
-          }
-
-          if (id === 'imported_geojson' || id.includes('imported_geojson')) {
-            // Flatten OSINT properties specifically for imported_geojson layer
-            const osintKeys = ['osint', '_osint', 'provenance'];
-            osintKeys.forEach(ok => {
-              if (f.properties[ok]) {
-                try {
-                  const val = typeof f.properties[ok] === 'string'
-                    ? JSON.parse(f.properties[ok])
-                    : f.properties[ok];
-                  if (val && typeof val === 'object') {
-                    Object.entries(val).forEach(([k, v]) => {
-                      if (v !== undefined && v !== null) {
-                        f.properties[k] = typeof v === 'object' ? JSON.stringify(v) : v;
-                      }
-                    });
-                  }
-                } catch (e) {
-                  console.warn(`Error flattening ${ok}:`, e);
-                }
-              }
-            });
-            
-            // Explicitly ensure verificationStatus and verifiedBy are populated nicely
-            if (!f.properties.verificationStatus && f.properties.isVerified) {
-              f.properties.verificationStatus = 'verified-source-record';
-            }
-            if (!f.properties.verificationStatus) {
-              f.properties.verificationStatus = 'live-open-context-layer';
-            }
-            if (!f.properties.verifiedBy) {
-              f.properties.verifiedBy = f.properties.osint_verifiedBy || f.properties.verified_by || 'analyst-system';
-            }
-          }
-
-          if (override) {
-            // Apply coordinates override correction
-            if (f.geometry && f.geometry.type === 'Point') {
-              f.geometry.coordinates = override.newCoords;
-            }
-
-            // Standardize verification status fields
-            f.properties.isVerified = true;
-            f.properties.verifiedReason = override.reason;
-            f.properties.verifiedBy = override.verifiedBy;
-            
-            let verifiedAtStr = new Date().toISOString();
-            if (override.verifiedAt) {
-              if (typeof override.verifiedAt.toDate === 'function') {
-                verifiedAtStr = override.verifiedAt.toDate().toISOString();
-              } else if (override.verifiedAt.seconds) {
-                verifiedAtStr = new Date(override.verifiedAt.seconds * 1000).toISOString();
-              } else {
-                verifiedAtStr = String(override.verifiedAt);
-              }
-            }
-            f.properties.verifiedAt = verifiedAtStr;
-            f.properties.coordinate_correction_applied = "verified_analyst_override";
-          }
-
-          return f;
-        });
-      }
-
-      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(clonedData, null, 2));
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(exportedData, null, 2));
       const downloadAnchor = document.createElement('a');
       downloadAnchor.setAttribute("href", dataStr);
       downloadAnchor.setAttribute("download", `${name.toLowerCase().replace(/\s+/g, '_')}_export.geojson`);
