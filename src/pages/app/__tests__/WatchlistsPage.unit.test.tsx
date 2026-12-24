@@ -85,6 +85,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     Element: g.Element,
     Node: g.Node,
     Event: g.Event,
+    EventTarget: g.EventTarget,
     CustomEvent: g.CustomEvent,
     MouseEvent: g.MouseEvent,
     KeyboardEvent: g.KeyboardEvent,
@@ -103,6 +104,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
   g.Event = dom.window.Event;
+  g.EventTarget = dom.window.EventTarget;
   g.CustomEvent = dom.window.CustomEvent;
   g.MouseEvent = dom.window.MouseEvent;
   g.KeyboardEvent = dom.window.KeyboardEvent;
@@ -192,6 +194,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     g.Element = prev.Element;
     g.Node = prev.Node;
     g.Event = prev.Event;
+    g.EventTarget = prev.EventTarget;
     g.CustomEvent = prev.CustomEvent;
     g.MouseEvent = prev.MouseEvent;
     g.KeyboardEvent = prev.KeyboardEvent;
