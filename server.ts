@@ -526,7 +526,6 @@ import {
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
 import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
-import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 import {
@@ -5562,16 +5561,6 @@ async function startServer() {
       sendSafeError(res, err);
     }
   });
-
-  app.post(
-    '/api/provision-personal-workspace',
-    requireAuth(),
-    registerTenantLimiter,
-    createProvisionPersonalWorkspaceHandler({
-      getDb,
-      getAdminApp: () => adminApp,
-    }),
-  );
 
   app.post(
     '/api/workspace/auto-provision',

@@ -118,6 +118,7 @@ interface AuthContextType {
   signInWithGoogle: () => Promise<User>;
   signUpWithEmail: (email: string, pass: string) => Promise<void>;
   signInWithEmail: (email: string, pass: string) => Promise<void>;
+  provisionPersonalWorkspace?: (firebaseUser?: User | null) => Promise<void>;
   logout: () => Promise<void>;
   isSuperAdmin: () => boolean;
   hasPermission: (permission: string) => boolean;
@@ -269,6 +270,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [claims, setClaims] = useState<Record<string, any> | null>(null);
   const [loading, setLoading] = useState(true);
   const [isProvisioningWorkspace, setIsProvisioningWorkspace] = useState(false);
+  const provisioningDepthRef = React.useRef(0);
   const [isAuthReady, setIsAuthReady] = useState(false);
   const claimsRef = React.useRef<Record<string, any> | null>(null);
   claimsRef.current = claims;
@@ -645,9 +647,29 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     };
   }, [initializeAuthListener]);
 
-  const provisionPersonalWorkspace = useCallback(async (firebaseUser: User) => {
+  const beginWorkspaceProvisioning = useCallback(() => {
+    provisioningDepthRef.current += 1;
+    if (isMountedRef.current) {
+      setIsProvisioningWorkspace(true);
+    }
+  }, []);
+
+  const endWorkspaceProvisioning = useCallback(() => {
+    provisioningDepthRef.current = Math.max(0, provisioningDepthRef.current - 1);
+    if (provisioningDepthRef.current === 0 && isMountedRef.current) {
+      setIsProvisioningWorkspace(false);
+    }
+  }, []);
+
+  const provisionPersonalWorkspace = useCallback(async (firebaseUser?: User | null) => {
+    beginWorkspaceProvisioning();
     try {
-      const tokenResult = await firebaseUser.getIdTokenResult();
+      const targetUser = firebaseUser ?? getLoadedFirebaseModule()?.auth.currentUser ?? userRef.current;
+      if (!targetUser) {
+        throw new Error('Authentication session could not be verified.');
+      }
+
+      const tokenResult = await targetUser.getIdTokenResult();
       const existingClaims = tokenResult?.claims || {};
       if (
         existingClaims.tenantId ||
@@ -657,7 +679,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         return;
       }
 
-      const idToken = await firebaseUser.getIdToken();
+      const idToken = await targetUser.getIdToken();
       const response = await fetch('/api/workspace/auto-provision', {
         method: 'POST',
         headers: {
@@ -666,19 +688,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         },
       });
 
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         console.warn('[AuthContext] Personal workspace auto-provisioning returned status:', response.status);
-        return;
+        throw new Error(data?.error || 'Failed to set up personal workspace.');
       }
 
-      const data = await response.json();
       if (data?.customToken) {
         const [{ auth }, { signInWithCustomToken }] = await Promise.all([
           loadFirebaseModule(),
           loadFirebaseAuth(),
         ]);
         await signInWithCustomToken(auth, data.customToken);
-        const refreshedUser = auth.currentUser || firebaseUser;
+        const refreshedUser = auth.currentUser || targetUser;
         const refreshedResult = await refreshedUser.getIdTokenResult(true);
         const refreshedClaims = refreshedResult?.claims || null;
         if (refreshedClaims && (refreshedClaims.role || refreshedClaims.tenantId)) {
@@ -696,11 +718,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
     } catch (err) {
       console.warn('[AuthContext] Personal workspace auto-provisioning failed:', err);
+      throw err;
+    } finally {
+      endWorkspaceProvisioning();
     }
-  }, []);
+  }, [beginWorkspaceProvisioning, endWorkspaceProvisioning]);
 
   const signInWithGoogle = useCallback(async () => {
-    setIsProvisioningWorkspace(true);
+    beginWorkspaceProvisioning();
     try {
       await initializeAuthListener();
       const { auth, signInWithGoogle: firebaseSignInWithGoogle, getCachedGoogleAccessToken } = await loadFirebaseModule();
@@ -711,14 +736,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
       return auth.currentUser || resultUser;
     } finally {
-      if (isMountedRef.current) {
-        setIsProvisioningWorkspace(false);
-      }
+      endWorkspaceProvisioning();
     }
-  }, [initializeAuthListener, provisionPersonalWorkspace]);
+  }, [initializeAuthListener, provisionPersonalWorkspace, beginWorkspaceProvisioning, endWorkspaceProvisioning]);
 
   const signUpWithEmail = useCallback(async (email: string, pass: string) => {
-    setIsProvisioningWorkspace(true);
+    beginWorkspaceProvisioning();
     try {
       await initializeAuthListener();
       const [{ auth, ensureUserDocuments }, { createUserWithEmailAndPassword }] = await Promise.all([
@@ -736,11 +759,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         await provisionPersonalWorkspace(result.user);
       }
     } finally {
-      if (isMountedRef.current) {
-        setIsProvisioningWorkspace(false);
-      }
+      endWorkspaceProvisioning();
     }
-  }, [initializeAuthListener, provisionPersonalWorkspace]);
+  }, [initializeAuthListener, provisionPersonalWorkspace, beginWorkspaceProvisioning, endWorkspaceProvisioning]);
   
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
     await initializeAuthListener();
@@ -869,13 +890,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     signInWithGoogle,
     signUpWithEmail,
     signInWithEmail,
+    provisionPersonalWorkspace,
     logout,
     isSuperAdmin,
     hasPermission,
     role,
     refreshCustomClaims,
     logPermissionDeniedError,
-  }), [user, claims, loading, isProvisioningWorkspace, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
+  }), [user, claims, loading, isProvisioningWorkspace, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, provisionPersonalWorkspace, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
 
   return (
     <AuthContext.Provider value={value}>
