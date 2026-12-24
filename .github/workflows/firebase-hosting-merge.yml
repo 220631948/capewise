@@ -67,7 +67,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm install -g npm@11.14.1 && npm ci
-      - run: npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
+      - run: npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
       - run: npx tsc --noEmit
       - run: npm run build
       - uses: FirebaseExtended/action-hosting-deploy@v0

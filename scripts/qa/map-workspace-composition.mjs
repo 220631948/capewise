@@ -461,8 +461,8 @@ const STATES = {
     label: 'major overlay (geoprocessing HUD)',
     groups: [GEOPROCESSING_MARKER],
     drive: async (page, notes) => {
-      await waitForMarker(page, DRAW_MARKER, 1500) ||
-        (await activateControl(
+      if (!(await waitForMarker(page, DRAW_MARKER, 1500))) {
+        await activateControl(
           page,
           {
             label: 'gis tools',
@@ -470,7 +470,8 @@ const STATES = {
             selectors: ['[aria-label="GIS Tools — Draw and Measure"]', '[title="Open GIS Drawing & Measure Tools"]'],
           },
           notes
-        ));
+        );
+      }
       await wait(700);
       await activateControl(
         page,
