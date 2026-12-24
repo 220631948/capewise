@@ -64,10 +64,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
- *   - 2026-12-24 (bounded dossier ledger): replaced unbounded DOSSIER_VERIFICATION_LEDGER
- *     Map and O(N) linear scans with DossierVerificationLedger (1,000-entry / 24h LRU+TTL
- *     cache with O(1) prefix and shortCode indexes) and added Firestore ReportSealStore
- *     fallback on GET /api/planning/dossier/verify/:sha256.
+ *   - 2026-12-24 (static-thumbnail async deflate + LRU): extracted GET /api/map/static-thumbnail
+ *     into src/server/routes/staticThumbnailRoute.ts with direct scanline rasterization,
+ *     async zlib.deflate, 64-entry LRU dimension chunk cache, and in-flight miss coalescing.
  *   - 2026-12-21 (proxy coalescing + LRU): extracted byte-bounded UTF-8 Buffer
  *     ProxyLruCache (64 MiB cap, true LRU recency refresh) and single-flight
  *     GET coordinator into src/server/http/proxyCoordinator.ts; concurrent GET
@@ -343,7 +342,6 @@ import {
 import { BigQuery } from '@google-cloud/bigquery';
 import fs from 'fs';
 import crypto from 'crypto';
-import zlib from 'zlib';
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
@@ -406,6 +404,7 @@ import {
 } from './src/services/solar/solarReportHandlers.ts';
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
 import { createPropertiesTileFallbackHandler } from './src/server/routes/propertiesTileFallbackRoute.ts';
+import { createStaticThumbnailHandler } from './src/server/routes/staticThumbnailRoute.ts';
 import {
   createTenantOverlayDescriptorHandler,
   createTenantOverlayRebuildHandler,
@@ -1755,187 +1754,10 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // STATIC MAP THUMBNAIL FALLBACK (CW-PAR-004-ENH Task 1)
-  // Tenant-agnostic PNG placeholder for PDF dossier export when client WebGL
-  // capture fails. Pure-Node render (no native deps): cadastral-style grid +
-  // bbox outline with the bbox label embedded as a PNG tEXt chunk. If a
-  // headless MapLibre render becomes available it can replace
-  // buildStaticThumbnailPng without changing the route contract.
+  // Extracted to src/server/routes/staticThumbnailRoute.ts with async deflate,
+  // 64-entry LRU dimension chunk caching, and in-flight miss coalescing.
   // ---------------------------------------------------------------------------
-  const STATIC_THUMB_CRC_TABLE: number[] = (() => {
-    const table: number[] = new Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-      table[n] = c >>> 0;
-    }
-    return table;
-  })();
-
-  function staticThumbCrc32(buf: Buffer): number {
-    let crc = 0xffffffff;
-    for (let i = 0; i < buf.length; i++) {
-      crc = STATIC_THUMB_CRC_TABLE[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
-    }
-    return (crc ^ 0xffffffff) >>> 0;
-  }
-
-  function staticThumbChunk(type: string, data: Buffer): Buffer {
-    const typeBuf = Buffer.from(type, 'ascii');
-    const len = Buffer.alloc(4);
-    len.writeUInt32BE(data.length, 0);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(staticThumbCrc32(Buffer.concat([typeBuf, data])), 0);
-    return Buffer.concat([len, typeBuf, data, crc]);
-  }
-
-  type StaticThumbBboxResult =
-    | { ok: true; bbox: [number, number, number, number] }
-    | { ok: false; error: string; code: string };
-
-  function parseStaticThumbnailBbox(raw: unknown): StaticThumbBboxResult {
-    const str = Array.isArray(raw) ? raw[0] : raw;
-    if (typeof str !== 'string' || str.trim() === '') {
-      return { ok: false, error: 'Missing bbox. Expected bbox=minLng,minLat,maxLng,maxLat in EPSG:4326.', code: 'missing_bbox' };
-    }
-    const parts = str.split(',').map((p) => parseFloat(p.trim()));
-    if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) {
-      return { ok: false, error: 'Invalid bbox. Expected four finite numbers: minLng,minLat,maxLng,maxLat.', code: 'invalid_bbox' };
-    }
-    const [minLng, minLat, maxLng, maxLat] = parts;
-    if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90) {
-      return { ok: false, error: `SpatialBoundaryFailure: bbox [${str}] out of EPSG:4326 bounds (lng [-180,180], lat [-90,90]).`, code: 'spatial_boundary_failure' };
-    }
-    if (minLng >= maxLng || minLat >= maxLat) {
-      return { ok: false, error: 'Invalid bbox. Require minLng<maxLng and minLat<maxLat (non-zero area).', code: 'invalid_bbox' };
-    }
-    const centerLng = (minLng + maxLng) / 2;
-    const centerLat = (minLat + maxLat) / 2;
-    if (Math.abs(centerLng) < 0.0001 && Math.abs(centerLat) < 0.0001) {
-      return { ok: false, error: 'SpatialThresholdFailure: Null-Island [0,0] bbox strictly rejected.', code: 'spatial_threshold_failure' };
-    }
-    return { ok: true, bbox: [minLng, minLat, maxLng, maxLat] };
-  }
-
-  function buildStaticThumbnailPng(width: number, height: number, bboxLabel: string): Buffer {
-    const BG = [241, 245, 249];
-    const GRID = [203, 213, 225];
-    const FRAME = [15, 23, 42];
-    const ACCENT = [14, 152, 217];
-    const pixels = Buffer.alloc(width * height * 3);
-    for (let i = 0; i < width * height; i++) {
-      pixels[i * 3] = BG[0];
-      pixels[i * 3 + 1] = BG[1];
-      pixels[i * 3 + 2] = BG[2];
-    }
-    const setPx = (x: number, y: number, c: number[]): void => {
-      if (x < 0 || y < 0 || x >= width || y >= height) return;
-      const o = (y * width + x) * 3;
-      pixels[o] = c[0];
-      pixels[o + 1] = c[1];
-      pixels[o + 2] = c[2];
-    };
-    for (let x = 0; x < width; x += 40) {
-      for (let y = 0; y < height; y++) setPx(x, y, GRID);
-    }
-    for (let y = 0; y < height; y += 40) {
-      for (let x = 0; x < width; x++) setPx(x, y, GRID);
-    }
-    for (let x = 0; x < width; x++) {
-      for (let t = 0; t < 3; t++) {
-        setPx(x, t, FRAME);
-        setPx(x, height - 1 - t, FRAME);
-      }
-    }
-    for (let y = 0; y < height; y++) {
-      for (let t = 0; t < 3; t++) {
-        setPx(t, y, FRAME);
-        setPx(width - 1 - t, y, FRAME);
-      }
-    }
-    const mx = Math.floor(width * 0.1);
-    const my = Math.floor(height * 0.12);
-    const x0 = mx;
-    const x1 = width - 1 - mx;
-    const y0 = my;
-    const y1 = height - 1 - my;
-    for (let x = x0; x <= x1; x++) {
-      for (let t = 0; t < 2; t++) {
-        setPx(x, y0 + t, ACCENT);
-        setPx(x, y1 - t, ACCENT);
-      }
-    }
-    for (let y = y0; y <= y1; y++) {
-      for (let t = 0; t < 2; t++) {
-        setPx(x0 + t, y, ACCENT);
-        setPx(x1 - t, y, ACCENT);
-      }
-    }
-    const cx = Math.floor(width / 2);
-    const cy = Math.floor(height / 2);
-    for (let x = cx - 12; x <= cx + 12; x++) setPx(x, cy, ACCENT);
-    for (let y = cy - 12; y <= cy + 12; y++) setPx(cx, y, ACCENT);
-    const stride = 1 + width * 3;
-    const raw = Buffer.alloc(height * stride);
-    for (let y = 0; y < height; y++) {
-      raw[y * stride] = 0;
-      pixels.copy(raw, y * stride + 1, y * width * 3, (y + 1) * width * 3);
-    }
-    const ihdr = Buffer.alloc(13);
-    ihdr.writeUInt32BE(width, 0);
-    ihdr.writeUInt32BE(height, 4);
-    ihdr[8] = 8;
-    ihdr[9] = 2;
-    ihdr[10] = 0;
-    ihdr[11] = 0;
-    ihdr[12] = 0;
-    const textData = Buffer.concat([
-      Buffer.from('Description\0', 'latin1'),
-      Buffer.from(bboxLabel.slice(0, 200), 'latin1'),
-    ]);
-    return Buffer.concat([
-      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-      staticThumbChunk('IHDR', ihdr),
-      staticThumbChunk('tEXt', textData),
-      staticThumbChunk('IDAT', zlib.deflateSync(raw)),
-      staticThumbChunk('IEND', Buffer.alloc(0)),
-    ]);
-  }
-
-  app.get('/api/map/static-thumbnail', mapsLimiter, (req, res) => {
-    const { bbox, width = '600', height = '400', label = '' } = req.query;
-    const parsed = parseStaticThumbnailBbox(bbox);
-    if (parsed.ok !== true) {
-      const errResult: { ok: false; error: string; code: string } = parsed;
-      return res.status(400).json({ error: errResult.error, code: errResult.code, statusCode: 400 });
-    }
-    const wRaw = Array.isArray(width) ? width[0] : width;
-    const hRaw = Array.isArray(height) ? height[0] : height;
-    const w = Number.parseInt(String(wRaw), 10);
-    const h = Number.parseInt(String(hRaw), 10);
-    if (!Number.isInteger(w) || !Number.isInteger(h) || w < 300 || w > 1200 || h < 200 || h > 800) {
-      return res.status(400).json({
-        error: 'Invalid dimensions. width must be 300-1200 and height 200-800.',
-        code: 'invalid_dimensions',
-        statusCode: 400,
-      });
-    }
-    const labelRaw = Array.isArray(label) ? label[0] ?? '' : label;
-    const safeLabel = String(labelRaw).replace(/[^ -~]/g, '').slice(0, 64);
-    const [minLng, minLat, maxLng, maxLat] = parsed.bbox;
-    const bboxLabel =
-      `CapeWise static overview bbox=${minLng},${minLat},${maxLng},${maxLat}` +
-      (safeLabel ? ` label=${safeLabel}` : '');
-    try {
-      const png = buildStaticThumbnailPng(w, h, bboxLabel);
-      res.setHeader('Content-Type', 'image/png');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      res.setHeader('X-BBox', `${minLng},${minLat},${maxLng},${maxLat}`);
-      return res.send(png);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to render static thumbnail';
-      return res.status(500).json({ error: message, code: 'thumbnail_render_failure', statusCode: 500 });
-    }
-  });
+  app.get('/api/map/static-thumbnail', mapsLimiter, createStaticThumbnailHandler());
 
   app.get('/api/property/streetview-availability', mapsLimiter, async (req, res) => {
     const { lat, lng } = req.query;
