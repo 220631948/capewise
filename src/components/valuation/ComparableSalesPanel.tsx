@@ -81,6 +81,7 @@ import {
 } from '@/hooks/useCadastreComparables';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { cn } from '@/lib/utils';
+import { formatCurrency } from '@/utils/formatters';
 
 export interface ComparableSalesPanelProps {
   className?: string;
@@ -220,14 +221,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
     externalCandidates,
   });
 
-  const formatCurrency = useCallback((val: number | null) => {
-    if (val === null || !Number.isFinite(val)) return 'R --';
-    return new Intl.NumberFormat('en-ZA', {
-      style: 'currency',
-      currency: 'ZAR',
-      maximumFractionDigits: 0,
-    }).format(val);
-  }, []);
+  const salesFallbackOptions = { fallback: 'R --' } as const;
 
   const handleSelectComparable = useCallback(
     (comp: CadastreComparable) => {
@@ -398,10 +392,10 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             Peer Roll Benchmark
           </div>
           <div className="text-base font-bold font-mono tabular-nums text-primary-600 dark:text-primary-400 mt-0.5">
-            {formatCurrency(summary.distanceWeightedEstimateZar)}
+            {formatCurrency(summary.distanceWeightedEstimateZar, salesFallbackOptions)}
           </div>
           <div className="text-[11px] font-mono tabular-nums text-surface-500 mt-0.5">
-            Median: {summary.medianPricePerSqm != null ? `${formatCurrency(summary.medianPricePerSqm)}/m²` : '—'}
+            Median: {summary.medianPricePerSqm != null ? `${formatCurrency(summary.medianPricePerSqm, salesFallbackOptions)}/m²` : '—'}
           </div>
         </div>
 
@@ -410,7 +404,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             CoCT Statutory Roll (GV2025)
           </div>
           <div className="text-base font-bold font-mono tabular-nums text-surface-900 dark:text-surface-100 mt-0.5">
-            {formatCurrency(summary.municipalValuationZar)}
+            {formatCurrency(summary.municipalValuationZar, salesFallbackOptions)}
           </div>
           <div className="text-[11px] text-surface-500 mt-0.5">
             Ref: FY2025 Statutory Valuation
@@ -515,7 +509,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                   <div className="text-right shrink-0 space-y-0.5">
                     <div className="flex items-center justify-end gap-1">
                       <span className="font-bold font-mono tabular-nums text-surface-900 dark:text-surface-100 whitespace-nowrap">
-                        {formatCurrency(comp.valuationZar)}
+                        {formatCurrency(comp.valuationZar, salesFallbackOptions)}
                       </span>
                       <ConfidenceBadge
                         tier={comp.valuationProvenance.tier}
