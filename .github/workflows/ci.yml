@@ -17,7 +17,7 @@
 #
 # KEY ELEMENTS:
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
-#   - jobs.tests (quality, authz, domain, and unit test suites)
+#   - jobs.tests (4-leg parallel matrix: quality, authz, domain, unit)
 #   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, governance, security gate, workflow lint)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
@@ -48,6 +48,8 @@
 #   - 2026-12-21: added fail-closed GitHub Actions workflow lint step
 #     (actionlint + zizmor) to security-compliance so unsafe interpolations, syntax
 #     errors, and overly broad permissions are blocked by CI & Security Checks.
+#   - 2026-12-24: converted jobs.tests into a 4-leg parallel matrix (quality, authz,
+#     domain, unit) with fail-fast: false and timeout-minutes: 15 for failure isolation.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
@@ -96,9 +98,13 @@ jobs:
         run: npm run build
 
   tests:
-    name: Quality, Authz, Domain & Unit Tests
+    name: Tests (${{ matrix.suite }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [quality, authz, domain, unit]
 
     steps:
       - name: Checkout repository
@@ -107,17 +113,10 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
-      - name: Run Quality Regression Tests
-        run: npm run test:quality
-
-      - name: Run Authorization Tests
-        run: npm run test:authz
-
-      - name: Run Domain Tests
-        run: npm run test:domain
-
-      - name: Run Unit Tests
-        run: npm run test:unit
+      - name: Run ${{ matrix.suite }} test suite
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: npm run "test:${SUITE}"
 
       # Firestore Rules Tests (test:rules) requires the Firebase CLI +
       # emulator (JDK + firebase-tools), which are not available on the

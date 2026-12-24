@@ -15,7 +15,7 @@
 #   - jobs.build_and_deploy
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4 (Node 22 + npm@11.14.1, npm 11 for EUSAGE)
+#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 22 + npm@11.14.1, npm 11 for EUSAGE)
 #
 # DATA FLOW:
 #   Input:
@@ -60,13 +60,11 @@ concurrency:
 jobs:
   build_and_deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm install -g npm@11.14.1 && npm ci
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
       - run: npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
       - run: npx tsc --noEmit
       - run: npm run build

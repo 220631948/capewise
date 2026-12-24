@@ -17,6 +17,7 @@
 #
 # DEPENDENCIES:
 #   - actions/setup-node@v4 (verified 2026-12-21 against the pin in runs.steps and master #757)
+#   - actions/cache@v4 (caches pinned global npm prefix keyed on OS, Node, and npm version)
 #
 # DATA FLOW:
 #   Input:
@@ -33,11 +34,14 @@
 #     version fails EUSAGE on this lockfile (Missing: esbuild@0.18.20 from lock file),
 #     verified 2026-10-27 via `npx npm@10.9.9 ci` against master 8187663.
 #
+#   - 2026-12-24: check active npm --version before installing and cache the
+#     pinned global npm prefix (~/.npm-global) with actions/cache@v4 keyed on
+#     runner OS, Node version, and npm version; deploy workflows now reuse this action.
+#
 # AI AGENT NOTES:
 #   - Every run step in a composite action needs shell: bash
 #   - Bump npm-version deliberately; it is the single source of the pin for
-#     workflows that route through here, and the other workflows repeat it
-#     verbatim until they are migrated (deploy path left structurally untouched).
+#     all CI and deploy workflows (keep in sync with packageManager in package.json).
 # ============================================================
 name: Setup Node.js with npm cache
 description: Install Node.js, cache npm, and run npm ci with a pinned npm version.
@@ -56,12 +60,57 @@ runs:
   using: composite
   steps:
     - name: Setup Node.js
+      id: setup-node
       uses: actions/setup-node@v4
       with:
         node-version: ${{ inputs.node-version }}
         cache: npm
         cache-dependency-path: package-lock.json
 
+    - name: Check active npm version
+      id: check-npm
+      shell: bash
+      env:
+        REQUIRED_NPM_VERSION: ${{ inputs.npm-version }}
+      run: |
+        set -euo pipefail
+        CURRENT_NPM_VERSION="$(npm --version)"
+        echo "Active npm version: ${CURRENT_NPM_VERSION} (required: ${REQUIRED_NPM_VERSION})"
+        if [[ "${CURRENT_NPM_VERSION}" == "${REQUIRED_NPM_VERSION}" ]]; then
+          echo "matched=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "matched=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Cache pinned npm CLI
+      id: cache-npm-cli
+      if: steps.check-npm.outputs.matched != 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.npm-global
+        key: npm-cli-${{ runner.os }}-node-${{ steps.setup-node.outputs.node-version }}-npm-${{ inputs.npm-version }}
+
+    - name: Ensure pinned npm version
+      if: steps.check-npm.outputs.matched != 'true'
+      shell: bash
+      env:
+        REQUIRED_NPM_VERSION: ${{ inputs.npm-version }}
+      run: |
+        set -euo pipefail
+        NPM_PREFIX="${HOME}/.npm-global"
+        CACHED_NPM_VERSION=""
+        if [[ -x "${NPM_PREFIX}/bin/npm" ]]; then
+          CACHED_NPM_VERSION="$("${NPM_PREFIX}/bin/npm" --version 2>/dev/null || true)"
+        fi
+        if [[ "${CACHED_NPM_VERSION}" == "${REQUIRED_NPM_VERSION}" ]]; then
+          echo "Restored cached npm@${REQUIRED_NPM_VERSION} from ${NPM_PREFIX}"
+        else
+          rm -rf "${NPM_PREFIX}"
+          mkdir -p "${NPM_PREFIX}"
+          npm install -g --prefix "${NPM_PREFIX}" "npm@${REQUIRED_NPM_VERSION}"
+        fi
+        echo "${NPM_PREFIX}/bin" >> "$GITHUB_PATH"
+
     - name: Install dependencies
       shell: bash
-      run: npm install -g "npm@${{ inputs.npm-version }}" && npm ci
+      run: npm ci
