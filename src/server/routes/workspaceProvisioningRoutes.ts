@@ -44,6 +44,9 @@
  * CHANGE NOTES:
  *   - 2026-12-21: Unified personal workspace provisioning handlers across
  *     POST /api/provision-personal-workspace and POST /api/workspace/auto-provision.
+ *   - 2026-12-24: Preserve existing tenant roles (defaulting to standard_user when
+ *     missing) whenever existingTenantId is set so organization members cannot
+ *     self-promote to tenant_admin via POST /api/provision-personal-workspace.
  *
  * AI AGENT NOTES:
  *   - Do not drop requireAuth() or rate limiters at the registration site.
@@ -130,24 +133,28 @@ export function createProvisionPersonalWorkspaceHandler(
         (typeof userData.tenantId === 'string' && userData.tenantId.trim()) ||
         (typeof profileData.tenantId === 'string' && profileData.tenantId.trim()) ||
         (typeof existingClaims.tenantId === 'string' && existingClaims.tenantId.trim()) ||
+        (typeof decodedToken.tenantId === 'string' && decodedToken.tenantId.trim()) ||
         '';
 
       const existingRole =
-        (typeof existingClaims.role === 'string' && existingClaims.role) ||
-        (typeof userData.role === 'string' && userData.role) ||
-        (typeof profileData.role === 'string' && profileData.role) ||
+        (typeof existingClaims.role === 'string' && existingClaims.role.trim()) ||
+        (typeof decodedToken.role === 'string' && decodedToken.role.trim()) ||
+        (typeof userData.role === 'string' && userData.role.trim()) ||
+        (typeof profileData.role === 'string' && profileData.role.trim()) ||
         '';
 
       const isSuperAdmin =
         existingClaims.superadmin === true ||
+        decodedToken.superadmin === true ||
         existingRole === 'super_admin' ||
         userData.isSuperAdmin === true;
 
-      // Preserve super_admin and any existing tenant-scoped role; new personal workspace owners receive tenant_admin.
+      // Preserve super_admin and any existing tenant-scoped role (defaulting missing roles to standard_user);
+      // grant tenant_admin only when provisioning a new personal workspace for a tenantless caller.
       const resolvedRole = isSuperAdmin
         ? 'super_admin'
-        : existingTenantId && existingRole && existingRole !== 'standard_user'
-          ? existingRole
+        : existingTenantId
+          ? existingRole || 'standard_user'
           : 'tenant_admin';
 
       // Deterministic tenant ID keyed by uid guarantees concurrent retries never create duplicate tenant docs.
