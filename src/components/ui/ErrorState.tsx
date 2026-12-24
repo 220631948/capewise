@@ -3,20 +3,20 @@
  * FILE: src/components/ui/ErrorState.tsx
  * PURPOSE:
  *   Reusable error-state panel rendered when data loading fails,
- *   showing a title, description/error message, and an optional retry
+ *   showing a title, description/error message, and a required retry
  *   button.
  *
  * RESPONSIBILITIES:
  *   - Render alert-styled error layout (role="alert")
  *   - Derive description from props or Error object/message
- *   - Render optional Retry action wired to onRetry
+ *   - Render required Retry action wired to onRetry
  *
  * ARCHITECTURE ROLE:
  *   Shared failure surface used across data-dependent pages.
  *
  * KEY ELEMENTS:
  *   - ErrorState component
- *   - ErrorStateProps interface (title, description, error, onRetry)
+ *   - ErrorStateProps interface (title, description, error, required onRetry)
  *
  * DEPENDENCIES:
  *   - lucide-react (AlertCircle, RefreshCw)
@@ -27,9 +27,10 @@
  *   Input:
  *     title/description/error/onRetry props
  *   Output:
- *     Rendered red-tinted error card with optional retry button
+ *     Rendered red-tinted error card with required retry button
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Made onRetry required on ErrorStateProps so dead-end error views fail typecheck.
  *   - Migrated from raw red-50/100/600/700/900 to semantic state-error tokens (bg-state-error/10 etc)
  *   - Now uses surface-agnostic state-error with dark-aware opacity for 100% token compliance
  *
@@ -42,11 +43,11 @@ import { cn } from '@/lib/utils';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { Button } from './Button';
 
-interface ErrorStateProps extends React.HTMLAttributes<HTMLDivElement> {
+export interface ErrorStateProps extends React.HTMLAttributes<HTMLDivElement> {
   title?: string;
   description?: string;
   error?: string | Error | null;
-  onRetry?: () => void;
+  onRetry: () => void;
   className?: string;
 }
 
@@ -76,12 +77,10 @@ export function ErrorState({
       </div>
       <h3 className="text-base font-semibold text-state-error mb-1">{title}</h3>
       <p className="text-state-error/80 text-sm max-w-sm mb-4">{displayDescription}</p>
-      {onRetry && (
-        <Button variant="destructive" size="sm" onClick={onRetry} className="gap-2">
-          <RefreshCw className="h-4 w-4" />
-          Retry
-        </Button>
-      )}
+      <Button variant="destructive" size="sm" onClick={onRetry} className="gap-2">
+        <RefreshCw className="h-4 w-4" />
+        Retry
+      </Button>
     </div>
   );
 }

@@ -42,6 +42,8 @@
  *   Output: polled job progress -> persisted tenant layer + enriched CSV export
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added explicit error icon, failure/timeout badge, and Resume status check
+ *     action on the Enrichment Job Progress card so polling failures never show Completed.
  *   - 2026-12-21: Upgraded to full bulk address/erf CSV import workflow with
  *     fetchWithAuthRetry, sample template, schema guide, interactive column
  *     mapper, live matched/ambiguous/failed progress, and enriched CSV export.
@@ -66,6 +68,7 @@ import {
   HelpCircle,
   Loader2,
   MapPin,
+  RefreshCw,
   Table2,
   Upload,
 } from 'lucide-react';
@@ -120,7 +123,15 @@ const MAX_CLIENT_ROWS = 500;
 const POLL_INTERVAL_MS = 1200;
 const MAX_POLL_ATTEMPTS = 90;
 
-export const ImportPage = () => {
+export interface ImportPageProps {
+  pollIntervalMs?: number;
+  maxPollAttempts?: number;
+}
+
+export const ImportPage = ({
+  pollIntervalMs = POLL_INTERVAL_MS,
+  maxPollAttempts = MAX_POLL_ATTEMPTS,
+}: ImportPageProps = {}) => {
   useRouteMeta({ title: 'CSV Import — CapeWise GIS' });
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -133,6 +144,7 @@ export const ImportPage = () => {
 
   const [jobId, setJobId] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | 'submitting' | 'polling' | 'done' | 'error'>('idle');
+  const [pollErrorKind, setPollErrorKind] = useState<'timeout' | 'error' | null>(null);
   const [jobResult, setJobResult] = useState<ImportJobState | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
@@ -165,6 +177,7 @@ export const ImportPage = () => {
     setColumnMapping({});
     setParseError(null);
     setSubmitError(null);
+    setPollErrorKind(null);
     setStatus('idle');
     setJobId(null);
     setJobResult(null);
@@ -234,6 +247,10 @@ export const ImportPage = () => {
 
   const startPolling = useCallback(
     (jid: string) => {
+      stopPolling();
+      setSubmitError(null);
+      setPollErrorKind(null);
+      setStatus('polling');
       pollAttemptsRef.current = 0;
       const poll = async () => {
         try {
@@ -244,6 +261,7 @@ export const ImportPage = () => {
           };
           if (!res.ok) {
             setSubmitError(body?.error?.message || `Status check failed (HTTP ${res.status}).`);
+            setPollErrorKind('error');
             setStatus('error');
             return;
           }
@@ -262,6 +280,7 @@ export const ImportPage = () => {
           pollAttemptsRef.current += 1;
 
           if (body.status === 'completed' || body.status === 'failed') {
+            setPollErrorKind(null);
             setStatus('done');
             stopPolling();
             toast({
@@ -272,21 +291,23 @@ export const ImportPage = () => {
             return;
           }
 
-          if (pollAttemptsRef.current >= MAX_POLL_ATTEMPTS) {
+          if (pollAttemptsRef.current >= maxPollAttempts) {
             setSubmitError('Import is taking longer than expected. Please check status again shortly.');
+            setPollErrorKind('timeout');
             setStatus('error');
             return;
           }
-          pollTimerRef.current = setTimeout(poll, POLL_INTERVAL_MS);
+          pollTimerRef.current = setTimeout(poll, pollIntervalMs);
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : 'Status poll failed.';
           setSubmitError(msg);
+          setPollErrorKind('error');
           setStatus('error');
         }
       };
       void poll();
     },
-    [rows.length, stopPolling, toast],
+    [maxPollAttempts, pollIntervalMs, rows.length, stopPolling, toast],
   );
 
   const handleSubmit = async () => {
@@ -636,15 +657,42 @@ export const ImportPage = () => {
               <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                 {status === 'polling' ? (
                   <Loader2 className="h-5 w-5 animate-spin text-primary-500" />
+                ) : status === 'error' ? (
+                  <AlertCircle className="h-5 w-5 text-state-error" />
                 ) : (
                   <CheckCircle className="h-5 w-5 text-state-success" />
                 )}
                 Enrichment Job Progress
               </h2>
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant={status === 'done' ? 'default' : 'outline'}>
-                  {status === 'polling' ? `Processing (${progressPct}%)` : 'Completed'}
+                <Badge
+                  variant={
+                    status === 'error'
+                      ? 'destructive'
+                      : status === 'done'
+                        ? 'default'
+                        : 'outline'
+                  }
+                >
+                  {status === 'polling'
+                    ? `Processing (${progressPct}%)`
+                    : status === 'error'
+                      ? pollErrorKind === 'timeout'
+                        ? 'Polling timed out'
+                        : 'Status check failed'
+                      : 'Completed'}
                 </Badge>
+                {status === 'error' && jobId && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => startPolling(jobId)}
+                    className="flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="h-4 w-4" /> Resume status check
+                  </Button>
+                )}
                 {jobResult.enrichedRows.length > 0 && (
                   <Button
                     size="sm"

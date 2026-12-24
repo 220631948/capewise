@@ -21,7 +21,8 @@
  *
  * DEPENDENCIES:
  *   - @/hooks/useProjects
- *   - @/components/ui (Button, ErrorState)
+ *   - @/hooks/useAsyncAction
+ *   - @/components/ui (Button, CollectionStateView, Skeleton)
  *   - lucide-react icons; react-router Link/useNavigate
  *
  * DATA FLOW:
@@ -31,6 +32,8 @@
  *     Project cards UI; project creation write; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Migrated collection state to CollectionStateView with fetchProjects retry
+ *     and migrated project creation to useAsyncAction with destructive toast and inline role="alert".
  *   - 2026-12-21: Added one-click Cape Town starter project templates to the
  *     zero-projects empty state when searchQuery is empty.
  *   - Project source verification count shown from project.sourceRefs
@@ -42,8 +45,9 @@
  */
 import React, { useState } from 'react';
 import { Plus, FolderKanban, Search, Bookmark, MapPin, ShieldCheck } from 'lucide-react';
-import { Button, ErrorState } from '@/components/ui';
+import { Button, CollectionStateView, Skeleton } from '@/components/ui';
 import { useProjects } from '@/hooks/useProjects';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { Link, useNavigate } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -64,43 +68,93 @@ export const STARTER_PROJECT_TEMPLATES = [
 
 export interface ProjectsPageProps {
    createProjectOverride?: (title: string) => Promise<string>;
+   useProjectsHook?: typeof useProjects;
 }
 
-export const ProjectsPage = ({ createProjectOverride }: ProjectsPageProps = {}) => {
+export const ProjectsPage = ({
+   createProjectOverride,
+   useProjectsHook = useProjects,
+}: ProjectsPageProps = {}) => {
    useRouteMeta({ title: 'Projects — CapeWise GIS' });
-   const { projects, isLoading, error, createProject: hookCreateProject } = useProjects();
+   const { projects, isLoading, error, fetchProjects, createProject: hookCreateProject } = useProjectsHook();
    const createProject = createProjectOverride ?? hookCreateProject;
    const [searchQuery, setSearchQuery] = useState('');
-   const [isCreating, setIsCreating] = useState(false);
    const [newTitle, setNewTitle] = useState('');
    const navigate = useNavigate();
+
+   const {
+      execute: executeCreateProject,
+      isPending: isCreating,
+      error: createError,
+      reset: resetCreateError,
+   } = useAsyncAction(
+      async (title: string, _isTemplate: boolean) => createProject(title),
+      {
+         errorTitle: 'Failed to create project',
+         onSuccess: (id, _title, isTemplate) => {
+            if (!isTemplate) {
+               setNewTitle('');
+            }
+            navigate(`/app/projects/${id}`);
+         },
+      },
+   );
 
    const filteredProjects = projects.filter(p => p.title.toLowerCase().includes(searchQuery.toLowerCase()));
 
    const handleCreate = async (titleOverride?: string) => {
       const targetTitle = (titleOverride ?? newTitle).trim();
-      if (!targetTitle || isCreating) return;
-      setIsCreating(true);
-      try {
-         const id = await createProject(targetTitle);
-         if (!titleOverride) {
-            setNewTitle('');
-         }
-         navigate(`/app/projects/${id}`);
-      } catch (err: any) {
-         console.error(err);
-      } finally {
-         setIsCreating(false);
-      }
+      if (!targetTitle) return;
+      await executeCreateProject(targetTitle, Boolean(titleOverride));
    };
 
-   if (error) {
-      return (
-         <div className="p-8 max-w-4xl mx-auto flex justify-center">
-            <ErrorState title="Failed to load projects" description={error} />
+   const loadingFallback = (
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" role="status" aria-label="Loading projects">
+         {[1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-44 w-full rounded-xl" />
+         ))}
+      </div>
+   );
+
+   const emptyFallback = (
+      <div className="flex-1 flex flex-col items-center justify-center text-center p-12 bg-surface-50 rounded-xl border border-dashed border-surface-300 relative overflow-hidden">
+         <div className="h-16 w-16 bg-surface-100 rounded-full flex items-center justify-center mb-4">
+            <FolderKanban className="h-8 w-8 text-surface-400" />
          </div>
-      );
-   }
+         <h2 className="text-lg font-semibold text-surface-900 mb-2">
+            {searchQuery ? 'No projects match your filter' : 'No projects yet'}
+         </h2>
+         <p className="text-surface-600 text-balance max-w-sm">
+            {searchQuery ? '' : 'Create a project to organize saved maps and bookmarks, or start from a Cape Town template.'}
+         </p>
+         {!searchQuery && (
+            <div className="mt-6 w-full max-w-2xl">
+               <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 mb-3">
+                  Starter templates
+               </p>
+               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
+                  {STARTER_PROJECT_TEMPLATES.map((template) => (
+                     <button
+                        key={template.title}
+                        type="button"
+                        disabled={isCreating}
+                        onClick={() => handleCreate(template.title)}
+                        className="flex flex-col items-start gap-1 rounded-xl border border-surface-200 bg-surface-50 hover:bg-surface-100 p-3.5 text-left transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
+                     >
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-surface-900">
+                           <Plus className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-500" aria-hidden="true" />
+                           {template.title}
+                        </span>
+                        <span className="text-xs text-surface-600 leading-snug">
+                           {template.subtitle}
+                        </span>
+                     </button>
+                  ))}
+               </div>
+            </div>
+         )}
+      </div>
+   );
 
    return (
       <div className="p-6 md:p-10 max-w-7xl mx-auto flex flex-col gap-8 h-full overflow-y-auto">
@@ -111,86 +165,66 @@ export const ProjectsPage = ({ createProjectOverride }: ProjectsPageProps = {}) 
             </div>
          </div>
 
-         <div className="flex flex-col md:flex-row gap-4 items-center bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm">
-            <div className="relative flex-1 w-full">
-               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
-               <label htmlFor="filter-projects-input" className="sr-only">Filter projects</label>
-               <input 
-                  id="filter-projects-input"
-                  name="searchQuery"
-                  type="text" 
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Filter projects..."
-                  aria-label="Filter projects"
-                  className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
-               />
+         <div className="flex flex-col gap-3 bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm">
+            <div className="flex flex-col md:flex-row gap-4 items-center">
+               <div className="relative flex-1 w-full">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
+                  <label htmlFor="filter-projects-input" className="sr-only">Filter projects</label>
+                  <input 
+                     id="filter-projects-input"
+                     name="searchQuery"
+                     type="text" 
+                     value={searchQuery}
+                     onChange={(e) => setSearchQuery(e.target.value)}
+                     placeholder="Filter projects..."
+                     aria-label="Filter projects"
+                     className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
+                  />
+               </div>
+               <div className="h-8 w-px bg-surface-200 hidden md:block" />
+               <div className="flex gap-2 w-full md:w-auto">
+                  <label htmlFor="new-project-name-input" className="sr-only">New project name</label>
+                  <input 
+                     id="new-project-name-input"
+                     name="newProjectName"
+                     type="text" 
+                     value={newTitle}
+                     onChange={(e) => {
+                        setNewTitle(e.target.value);
+                        if (createError) resetCreateError();
+                     }}
+                     onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
+                     placeholder="New project name"
+                     aria-label="New project name"
+                     className="w-full md:w-48 px-3 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
+                  />
+                  <Button onClick={() => handleCreate()} disabled={!newTitle.trim() || isCreating} aria-label="Create Project" className="shrink-0 bg-surface-900 text-white hover:bg-surface-800">
+                     <Plus className="h-4 w-4 mr-2" />
+                     {isCreating ? 'Creating...' : 'Create'}
+                  </Button>
+               </div>
             </div>
-            <div className="h-8 w-px bg-surface-200 hidden md:block" />
-            <div className="flex gap-2 w-full md:w-auto">
-               <label htmlFor="new-project-name-input" className="sr-only">New project name</label>
-               <input 
-                  id="new-project-name-input"
-                  name="newProjectName"
-                  type="text" 
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
-                  placeholder="New project name"
-                  aria-label="New project name"
-                  className="w-full md:w-48 px-3 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
-               />
-               <Button onClick={() => handleCreate()} disabled={!newTitle.trim() || isCreating} aria-label="Create Project" className="shrink-0 bg-surface-900 text-white hover:bg-surface-800">
-                  <Plus className="h-4 w-4 mr-2" />
-                  {isCreating ? 'Creating...' : 'Create'}
-               </Button>
-            </div>
+            {createError && (
+               <div
+                  role="alert"
+                  className="p-2.5 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-xs"
+               >
+                  {createError.message}
+               </div>
+            )}
          </div>
 
-         {filteredProjects.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center p-12 bg-surface-50 rounded-xl border border-dashed border-surface-300 relative overflow-hidden">
-               {isLoading && (
-                 <div className="absolute top-0 inset-x-0 h-0.5 bg-primary-500/20">
-                    <div className="h-full bg-primary-500 w-1/3 animate-pulse" />
-                 </div>
-               )}
-               <div className="h-16 w-16 bg-surface-100 rounded-full flex items-center justify-center mb-4">
-                  <FolderKanban className="h-8 w-8 text-surface-400" />
-               </div>
-               <h2 className="text-lg font-semibold text-surface-900 mb-2">
-                  {searchQuery ? 'No projects match your filter' : 'No projects yet'}
-               </h2>
-               <p className="text-surface-600 text-balance max-w-sm">
-                  {searchQuery ? '' : 'Create a project to organize saved maps and bookmarks, or start from a Cape Town template.'}
-               </p>
-               {!searchQuery && !isLoading && (
-                  <div className="mt-6 w-full max-w-2xl">
-                     <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 mb-3">
-                        Starter templates
-                     </p>
-                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
-                        {STARTER_PROJECT_TEMPLATES.map((template) => (
-                           <button
-                              key={template.title}
-                              type="button"
-                              disabled={isCreating}
-                              onClick={() => handleCreate(template.title)}
-                              className="flex flex-col items-start gap-1 rounded-xl border border-surface-200 bg-surface-50 hover:bg-surface-100 p-3.5 text-left transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
-                           >
-                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-surface-900">
-                                 <Plus className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-500" aria-hidden="true" />
-                                 {template.title}
-                              </span>
-                              <span className="text-xs text-surface-600 leading-snug">
-                                 {template.subtitle}
-                              </span>
-                           </button>
-                        ))}
-                     </div>
-                  </div>
-               )}
-            </div>
-         ) : (
+         <CollectionStateView
+            isLoading={isLoading}
+            error={error}
+            isEmpty={filteredProjects.length === 0}
+            onRetry={() => {
+               void fetchProjects();
+            }}
+            errorTitle="Failed to load projects"
+            loadingFallback={loadingFallback}
+            emptyFallback={emptyFallback}
+         >
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                {filteredProjects.map((project) => (
                   <Link key={project.id} to={`/app/projects/${project.id}`} className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-6 hover:shadow-md transition-shadow relative flex flex-col h-full">
@@ -236,7 +270,7 @@ export const ProjectsPage = ({ createProjectOverride }: ProjectsPageProps = {}) 
                   </Link>
                ))}
             </div>
-         )}
+         </CollectionStateView>
       </div>
    );
 };
