@@ -266,7 +266,7 @@ test('list surfaces a service failure as 500 with its message', async () => {
 
   const res = await get('/api/db/property-notes/P1');
   assert.equal(res.status, 500);
-  assert.deepEqual(await res.json(), { error: 'read denied by policy' });
+  assert.deepEqual(await res.json(), { error: 'read denied by policy', code: 'INTERNAL_ERROR' });
 });
 
 test('list falls back to the static message when the error carries none', async () => {
@@ -279,7 +279,7 @@ test('list falls back to the static message when the error carries none', async 
 
   const res = await get('/api/db/property-notes/P1');
   assert.equal(res.status, 500);
-  assert.deepEqual(await res.json(), { error: 'Failed to load property notes.' });
+  assert.deepEqual(await res.json(), { error: 'Failed to load property notes.', code: 'INTERNAL_ERROR' });
 });
 
 // ---------------------------------------------------------------------------
@@ -369,7 +369,7 @@ test('save surfaces a service failure as 500 with fallback text', async () => {
 
   const res = await post('/api/db/property-notes/P1', { title: 'ok' });
   assert.equal(res.status, 500);
-  assert.deepEqual(await res.json(), { error: 'write rejected' });
+  assert.deepEqual(await res.json(), { error: 'write rejected', code: 'INTERNAL_ERROR' });
 });
 
 // ---------------------------------------------------------------------------
@@ -437,5 +437,5 @@ test('delete surfaces a store failure as 500 with fallback text', async () => {
 
   const res = await del('/api/db/property-notes/N1');
   assert.equal(res.status, 500);
-  assert.deepEqual(await res.json(), { error: 'collection unavailable' });
+  assert.deepEqual(await res.json(), { error: 'collection unavailable', code: 'INTERNAL_ERROR' });
 });

@@ -16,7 +16,7 @@
  * KEY ELEMENTS:
  *   - PriceForecastChart (exported React.FC) accepting forecast: PriceForecastResult.
  *   - chartData/uniqueData transformation logic.
- *   - formatCurrency compact ZAR helper (R1.2m / R850k).
+ *   - Compact and tooltip ZAR formatting via @/utils/formatters (R1.2m / R850k).
  *
  * DEPENDENCIES:
  *   - ../../types/forecast (PriceForecastResult).
@@ -42,6 +42,15 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { PriceForecastResult } from '../../types/forecast';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import { formatZar, formatZarCompact } from '@/utils/formatters';
+
+const FORECAST_AXIS_COMPACT_OPTIONS = {
+  millionDecimals: 1,
+  trimTrailingZeros: false,
+  millionSuffix: 'm',
+  spaceAfterSymbol: false,
+  smallValueFormat: 'plain',
+} as const;
 
 interface Props {
   forecast: PriceForecastResult;
@@ -75,12 +84,6 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
     return Array.from(new Map(chartData.map(item => [item.year, item])).values());
   }, [serializedData, currentYear]);
 
-  const formatCurrency = (val: number) => {
-    if (val >= 1000000) return `R${(val / 1000000).toFixed(1)}m`;
-    if (val >= 1000) return `R${(val / 1000).toFixed(0)}k`;
-    return `R${val}`;
-  };
-
   if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-surface-100 rounded-md ${className}`}></div>;
 
   const firstYear = uniqueData[0]?.year;
@@ -98,8 +101,8 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
         headers: ['Year', 'Historical Valuation', 'Forecast Valuation'],
         rows: uniqueData.map((row) => [
           row.year,
-          row.Historical !== null ? formatCurrency(row.Historical) : '—',
-          row.Forecast !== null ? formatCurrency(row.Forecast) : '—',
+          row.Historical !== null ? formatZarCompact(row.Historical, FORECAST_AXIS_COMPACT_OPTIONS) : '—',
+          row.Forecast !== null ? formatZarCompact(row.Forecast, FORECAST_AXIS_COMPACT_OPTIONS) : '—',
         ]),
       }}
       className={`${className} h-full w-full min-h-[192px] min-w-0 relative select-none`}
@@ -118,14 +121,14 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
             tickFormatter={(tick) => `${tick}`}
           />
           <YAxis 
-            tickFormatter={formatCurrency} 
+            tickFormatter={(val) => formatZarCompact(val, FORECAST_AXIS_COMPACT_OPTIONS)} 
             tick={{ fontSize: 10, fill: '#64748b' }} 
             axisLine={false} 
             tickLine={false} 
             width={45}
           />
           <Tooltip 
-            formatter={(value: number) => new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(value)}
+            formatter={(value: number) => formatZar(value)}
             labelFormatter={(label) => `Year: ${label}`}
             contentStyle={{ fontSize: '11px', borderRadius: '4px', border: '1px solid #e2e8f0' }}
           />
