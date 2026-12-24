@@ -16,7 +16,9 @@
  *       vendor-gis   : maplibre-gl, mapbox-gl-draw*, @mapbox/*, @turf/*, geojson-vt, vt-pbf
  *       vendor-charts: recharts, d3
  *       vendor-firebase: firebase, @firebase/*
- *       vendor-ui    : @radix-ui, motion, lucide-react, styling utils
+ *       vendor-radix : @radix-ui/*
+ *       vendor-motion: motion
+ *       vendor-icons : lucide-react
  *       vendor-algolia: algoliasearch
  *   - Injects GOOGLE_MAPS_PLATFORM_KEY at build time via define.
  *   - Alias `@` -> ./src and pins react / react-dom to node_modules copies.
