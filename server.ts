@@ -64,11 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
- *   - 2026-12-24 (batch admin user sync & diagnostics): Delegated paginated Auth
- *     listing, concurrent mismatch-report source fetching with Firestore field
- *     projection, transactional legacy usr- SQL repairs, chunked multi-row SQL
- *     upserts, diff-skipping, bounded-concurrency Auth claim updates, and
- *     <500-op Firestore batch commits to src/server/services/adminUserSyncService.ts.
+ *   - 2026-12-24 (bounded dossier ledger): replaced unbounded DOSSIER_VERIFICATION_LEDGER
+ *     Map and O(N) linear scans with DossierVerificationLedger (1,000-entry / 24h LRU+TTL
+ *     cache with O(1) prefix and shortCode indexes) and added Firestore ReportSealStore
+ *     fallback on GET /api/planning/dossier/verify/:sha256.
  *   - 2026-12-21 (proxy coalescing + LRU): extracted byte-bounded UTF-8 Buffer
  *     ProxyLruCache (64 MiB cap, true LRU recency refresh) and single-flight
  *     GET coordinator into src/server/http/proxyCoordinator.ts; concurrent GET
@@ -587,6 +586,12 @@ import {
   createPlanningDossierHandler,
   type PlanningDossierDependencies,
 } from './src/server/routes/planningDossierRoutes.ts';
+import {
+  DossierVerificationLedger,
+  DEFAULT_DOSSIER_LEDGER_MAX_ENTRIES,
+  DEFAULT_DOSSIER_LEDGER_TTL_MS,
+  resolveDossierVerificationRecord,
+} from './src/server/routes/dossierVerificationLedger.ts';
 import {
   createValuationAppealPacketHandler,
   type ValuationAppealPacketDependencies,
@@ -6574,16 +6579,10 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   // Cryptographic Dossier & Suitability Studio Ledger and Endpoints
   // ---------------------------------------------------------------------------
-  interface VerificationLedgerRecord {
-    dossierId: string;
-    sha256Digest: string;
-    canonicalPayload: string;
-    metadata: any;
-    createdAt: string;
-    tenantId: string;
-  }
-
-  const DOSSIER_VERIFICATION_LEDGER = new Map<string, VerificationLedgerRecord>();
+  const DOSSIER_VERIFICATION_LEDGER = new DossierVerificationLedger(
+    DEFAULT_DOSSIER_LEDGER_MAX_ENTRIES,
+    DEFAULT_DOSSIER_LEDGER_TTL_MS
+  );
 
   // 11. Spatial Multi-Criteria Suitability Evaluation API
   app.post('/api/planning/suitability/evaluate', planningLimiter, requireAuth(), async (req, res) => {
@@ -6791,17 +6790,8 @@ async function startServer() {
         }
       }
 
-      // Memory ledger fallback (for backward-compatibility with in-memory sessions)
-      const clean = sealIdOrShortCode.toLowerCase();
-      let memMatch = DOSSIER_VERIFICATION_LEDGER.get(clean);
-      if (!memMatch) {
-        for (const [k, v] of DOSSIER_VERIFICATION_LEDGER.entries()) {
-          if (k.startsWith(clean) || (v.metadata?.shortCode && v.metadata.shortCode.toLowerCase() === clean)) {
-            memMatch = v;
-            break;
-          }
-        }
-      }
+      // Memory ledger fallback (bounded LRU + O(1) indexed lookup)
+      const memMatch = DOSSIER_VERIFICATION_LEDGER.findByIdOrShortCode(sealIdOrShortCode);
 
       if (memMatch) {
         return {
@@ -6844,16 +6834,11 @@ async function startServer() {
         return res.status(400).json({ success: false, error: 'Valid SHA-256 digest parameter required', code: 'INVALID_DIGEST' });
       }
 
-      // Check for exact match or prefix match in ledger
-      let match = DOSSIER_VERIFICATION_LEDGER.get(digest);
-      if (!match) {
-        for (const [k, v] of DOSSIER_VERIFICATION_LEDGER.entries()) {
-          if (k.startsWith(digest)) {
-            match = v;
-            break;
-          }
-        }
-      }
+      // Check bounded O(1) ledger first, then fall back to Firestore ReportSealStore
+      const match = await resolveDossierVerificationRecord(digest, {
+        ledger: DOSSIER_VERIFICATION_LEDGER,
+        getDb,
+      });
 
       if (!match) {
         return res.status(404).json({

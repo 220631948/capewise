@@ -34,7 +34,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-21: Initial test suite for ConfirmDialog and deferred Undo toast deletion.
- *   - 2026-12-24: Bind globalThis.EventTarget to dom.window.EventTarget in withDom for @radix-ui/utils aria-hidden compatibility.
+ *   - 2026-12-24: Expose dom.window.EventTarget on globalThis in withDom so
+ *     @radix-ui/utils aria-hidden prototype lookups bind to JSDOM EventTarget.
  * ============================================================
  */
 

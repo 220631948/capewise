@@ -39,8 +39,8 @@
  *     (introduced in #694) and assert that AppRouteShell renders <AppLayout />.
  *   - 2026-12-21: Created to prevent silent regressions whenever new /app/* routes
  *     are added to src/App.tsx.
- *   - 2026-12-24: Updated /app route block matcher to accept <AppRouteShell />
- *     (which wraps <AppLayout />) after route-scoped provider splitting (#694).
+ *   - 2026-12-24: Accept <AppRouteShell /> (introduced in #694) alongside
+ *     <AppLayout /> when locating the /app route block in src/App.tsx.
  *
  * AI AGENT NOTES:
  *   - If this test fails after adding a new /app/* route in src/App.tsx, add a
