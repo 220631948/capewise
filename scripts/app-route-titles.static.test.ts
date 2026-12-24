@@ -21,7 +21,7 @@
  *   (and npm run test:all). Runs via node:test with zero network or Firebase deps.
  *
  * KEY ELEMENTS:
- *   - extractMountedAppRoutePatterns(): parses the <Route path="/app" element={<AppRouteShell />}> block
+ *   - extractMountedAppRoutePatterns(): parses the <Route path="/app" element={<AppRouteShell />}> (or AppLayout) block
  *   - APP_ROUTE_TITLES, resolveAppRouteTitle, formatAppTitle
  *
  * DEPENDENCIES:
@@ -39,8 +39,8 @@
  *     (introduced in #694) and assert that AppRouteShell renders <AppLayout />.
  *   - 2026-12-21: Created to prevent silent regressions whenever new /app/* routes
  *     are added to src/App.tsx.
- *   - 2026-12-24: Updated /app route block start marker from <AppLayout /> to
- *     <AppRouteShell /> to match the route-scoped provider shell in src/App.tsx.
+ *   - 2026-12-24: Updated /app route block matcher to accept <AppRouteShell />
+ *     (which wraps <AppLayout />) after route-scoped provider splitting (#694).
  *
  * AI AGENT NOTES:
  *   - If this test fails after adding a new /app/* route in src/App.tsx, add a
@@ -81,7 +81,7 @@ function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
     'Could not find <Route path="/app" element={<AppRouteShell />}> or <AppLayout /> in src/App.tsx',
   );
 
-  // Slice until the direct root aliases comment or closing Routes block after AppLayout
+  // Slice until the direct root aliases comment or closing Routes block after AppRouteShell/AppLayout
   const afterStart = appTsxSource.slice(startMatch.index + startMatch[0].length);
   const endMarker = '{/* Direct root aliases for admin routes */}';
   const endIdx = afterStart.indexOf(endMarker);
