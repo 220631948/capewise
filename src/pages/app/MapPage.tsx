@@ -351,15 +351,6 @@ import {
  export { deferredMapChrome } from "./map/mapLazyChrome";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { createMapRefBridge } from "@/components/map/mapRefBridge";
-import { extractRenderedLayerSnapshots, type QueryableMapLike } from "@/utils/liveLayerExport";
-import {
-  createParcelHoverController,
-  EMPTY_HOVER_FEATURE_COLLECTION,
-  hasMeaningfulViewStateChange,
-  HOVER_HIGHLIGHT_LAYER_ID,
-  HOVER_HIGHLIGHT_SOURCE_ID,
-  type ParcelHoverController,
-} from "@/components/map/parcelHoverController";
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
@@ -384,6 +375,9 @@ import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useLayerPreferences } from "@/contexts/useLayerPreferences";
 import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
+import { useMapHoverStore } from "@/store/mapHoverStore";
+import { ParcelHoverHighlightLayer } from "@/components/map/ParcelHoverHighlightLayer";
+import { exceedsCameraDriftThreshold, reconcileCameraViewState } from "./map/cameraDriftGuard";
 import { useScenarioEngine } from "@/hooks/useScenarioEngine";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
 import { useCompareState } from "@/contexts/CompareContext";
@@ -2038,7 +2032,7 @@ export const MapPage = () => {
   };
 
   // Slice 1 toolbar hierarchy: hover inspect is always-on (no toggle surface);
-  // hover state lives in useParcelSelection (Slice 1) and drives ParcelHoverTooltip.
+  // hover state lives in src/store/mapHoverStore.ts and drives ParcelHoverTooltip.
   const isHoverInspectActive = true;
 
   // === CapeWise Spatial Selection (ArcGIS Pro-inspired) ===
@@ -3553,19 +3547,6 @@ export const MapPage = () => {
     }
   }, [activeDrawings, activeLayers, drawEpoch]);
 
-  const commitViewStateIfDrifted = useCallback((next: typeof viewState) => {
-    if (!hasMeaningfulViewStateChange(committedViewStateRef.current, next)) {
-      return;
-    }
-    setViewState((cur) => {
-      if (!hasMeaningfulViewStateChange(cur, next)) {
-        return cur;
-      }
-      committedViewStateRef.current = next;
-      return next;
-    });
-  }, [setViewState]);
-
   const onMove = useCallback((evt: any) => {
     setIsMapMoving(true);
     viewStateRef.current = evt.viewState;
@@ -3574,12 +3555,17 @@ export const MapPage = () => {
     }
     mapMoveTimerRef.current = setTimeout(() => {
       setIsMapMoving(false);
-      // Only update viewState if the camera moved meaningfully against the latest
-      // committed viewState. MapLibre fires move events with sub-pixel coordinate
-      // drift that would otherwise trigger continuous re-renders of the map tree.
-      commitViewStateIfDrifted(viewStateRef.current);
+      // Only update viewState if the camera moved meaningfully beyond the
+      // latest committed viewState. MapLibre fires move events with sub-pixel
+      // coordinate drift that would otherwise trigger continuous re-renders
+      // of the entire map layer tree.
+      const next = viewStateRef.current;
+      if (exceedsCameraDriftThreshold(committedViewStateRef.current, next)) {
+        committedViewStateRef.current = next;
+        setViewState((cur) => reconcileCameraViewState(cur, next));
+      }
     }, 200);
-  }, [commitViewStateIfDrifted, setIsMapMoving]);
+  }, [setIsMapMoving, setViewState]);
 
   const onMoveEnd = useCallback((evt: any) => {
     if (mapMoveTimerRef.current) {
@@ -3587,8 +3573,12 @@ export const MapPage = () => {
     }
     setIsMapMoving(false);
     viewStateRef.current = evt.viewState;
-    commitViewStateIfDrifted(evt.viewState);
-  }, [commitViewStateIfDrifted, setIsMapMoving]);
+    const next = evt.viewState;
+    if (exceedsCameraDriftThreshold(committedViewStateRef.current, next)) {
+      committedViewStateRef.current = next;
+      setViewState((cur) => reconcileCameraViewState(cur, next));
+    }
+  }, [setIsMapMoving, setViewState]);
 
   const handleMiniMapClick = useCallback((lng: number, lat: number) => {
     mapRef.current?.flyTo({ center: [lng, lat], duration: 800 });
@@ -3627,10 +3617,6 @@ export const MapPage = () => {
 
   const mouseMoveRafRef = useRef<number | null>(null);
   const mousePosRef = useRef<{x: number, y: number} | null>(null);
-  const hoverControllerRef = useRef<ParcelHoverController | null>(null);
-  if (!hoverControllerRef.current) {
-    hoverControllerRef.current = createParcelHoverController();
-  }
   const oamHealthRef = useRef<'healthy' | 'degraded' | 'offline'>('healthy');
   const contextMenuRef = useRef<{ x: number; y: number; lng: number; lat: number } | null>(null);
 
@@ -3639,14 +3625,16 @@ export const MapPage = () => {
       cancelAnimationFrame(mouseMoveRafRef.current);
     }
     mouseMoveRafRef.current = requestAnimationFrame(() => {
-      const controller = hoverControllerRef.current;
-      const feat = evt.features && evt.features.length > 0 ? evt.features[0] : null;
-
-      if (isHoverInspectActive && controller) {
-        if (feat) {
-          controller.updateTooltip(feat, evt.point);
+      const hoverStore = useMapHoverStore.getState();
+      if (isHoverInspectActive) {
+        if (evt.features && evt.features.length > 0) {
+          const feat = evt.features[0];
+          hoverStore.setHoveredParcel({
+            lngLat: { x: evt.point.x, y: evt.point.y },
+            properties: feat.properties
+          });
         } else {
-          controller.clearTooltip();
+          hoverStore.setHoveredParcel(null);
         }
       }
 
@@ -3656,63 +3644,37 @@ export const MapPage = () => {
         setMousePos(null);
       }
 
-      if (controller) {
-        const map = mapRef.current?.getMap() as any;
-        if (drawMode === 'select' && feat) {
-          controller.updateHighlight(map, feat);
-        } else {
-          controller.clearHighlight(map);
-        }
+      if (drawMode === 'select' && evt.features && evt.features.length > 0) {
+        hoverStore.setHoveredFeature(evt.features[0]);
+      } else {
+        hoverStore.setHoveredFeature(null);
       }
       mouseMoveRafRef.current = null;
     });
   }, [isHoverInspectActive, drawMode, setMousePos]);
 
+  // Clear hover highlight immediately if user leaves select draw mode
+  useEffect(() => {
+    if (drawMode !== 'select') {
+      useMapHoverStore.getState().setHoveredFeature(null);
+    }
+  }, [drawMode]);
+
+  // Cancel any pending hover rAF and clear ephemeral hover state on unmount
   useEffect(() => {
     return () => {
       if (mouseMoveRafRef.current !== null) {
         cancelAnimationFrame(mouseMoveRafRef.current);
         mouseMoveRafRef.current = null;
       }
+      useMapHoverStore.getState().clearHover();
     };
   }, []);
 
-  useEffect(() => {
-    if (drawMode !== 'select') {
-      hoverControllerRef.current?.clearHighlight(mapRef.current?.getMap() as any);
-    }
-  }, [drawMode]);
-
-  // Re-sync or clear the imperative hover highlight source whenever MapLibre
-  // reloads its style (such as basemap or theme switches).
-  useEffect(() => {
-    if (!isMapReady) return;
-    const map = mapRef.current?.getMap() as any;
-    const controller = hoverControllerRef.current;
-    if (!map || !controller) return;
-
-    controller.handleStyleReload(map);
-
-    if (typeof map.on !== 'function' || typeof map.off !== 'function') return;
-    const onStyleLoad = () => {
-      controller.handleStyleReload(map);
-    };
-    const onMapInteractClearHover = () => {
-      controller.clearTooltip();
-    };
-    map.on('style.load', onStyleLoad);
-    map.on('dragstart', onMapInteractClearHover);
-    map.on('wheel', onMapInteractClearHover);
-    return () => {
-      map.off('style.load', onStyleLoad);
-      map.off('dragstart', onMapInteractClearHover);
-      map.off('wheel', onMapInteractClearHover);
-    };
-  }, [isMapReady, mapTheme, baseMap]);
-
   // Keep refs in sync with state so event-handler callbacks can drop
-  // mousePos/oamHealth/contextMenu from their dep arrays and keep callback
-  // identity stable across renders.
+  // mousePos/oamHealth/contextMenu from their dep arrays. These were updated by the
+  // very handlers that read them, recreating the callback on every frame and
+  // forcing react-map-gl to re-register MapLibre listeners continuously.
   useEffect(() => { mousePosRef.current = mousePos; }, [mousePos]);
   useEffect(() => { oamHealthRef.current = oamHealth; }, [oamHealth]);
   useEffect(() => { contextMenuRef.current = contextMenu; }, [contextMenu]);
@@ -3720,15 +3682,12 @@ export const MapPage = () => {
   // Stable viewport event handlers — wrapped in useCallback so react-map-gl does
   // not re-register MapLibre listeners on every render. State reads use refs
   // synced above to keep callback identity stable.
-  const handleViewportMouseLeave = useCallback((evt?: any) => {
-    const related = evt?.originalEvent?.relatedTarget as Element | null | undefined;
-    if (related && typeof related.closest === 'function' && related.closest('[data-parcel-hover-card="true"]')) {
-      return;
+  const handleViewportMouseLeave = useCallback(() => {
+    if (mouseMoveRafRef.current !== null) {
+      cancelAnimationFrame(mouseMoveRafRef.current);
+      mouseMoveRafRef.current = null;
     }
-    if (hoverControllerRef.current?.isCardHovered()) {
-      return;
-    }
-    hoverControllerRef.current?.clearAll(mapRef.current?.getMap() as any);
+    useMapHoverStore.getState().clearHover();
   }, []);
   const handleViewportLoad = useCallback(() => { setIsMapLoading(false); setIsMapReady(true); }, [setIsMapLoading, setIsMapReady]);
   const handleViewportIdle = useCallback(() => setIsMapLoading(false), [setIsMapLoading]);
@@ -5362,19 +5321,8 @@ export const MapPage = () => {
           </Source>
         )}
 
-        {/* Hover Highlight — persistent empty GeoJSON source updated imperatively via setData */}
-        <Source id={HOVER_HIGHLIGHT_SOURCE_ID} type="geojson" data={EMPTY_HOVER_FEATURE_COLLECTION}>
-          <Layer
-            id={HOVER_HIGHLIGHT_LAYER_ID}
-            type="line"
-            paint={{
-              'line-color': '#f59e0b',
-              'line-width': 3,
-              'line-opacity': 1,
-              'line-dasharray': [2, 2]
-            }}
-          />
-        </Source>
+        {/* Hover Highlight (isolated leaf subscriber to mapHoverStore) */}
+        <ParcelHoverHighlightLayer SourceComponent={Source} LayerComponent={Layer} />
 
         {/* Selection Highlight */}
         {selectedErf?.geometry && (
@@ -6871,7 +6819,7 @@ export const MapPage = () => {
                 fetch still starts at mount — hover feedback is not made to wait for an
                 interaction. */}
             <Suspense fallback={null}>
-              <ParcelHoverTooltip controller={hoverControllerRef.current} record={selectedErf} />
+              <ParcelHoverTooltip record={selectedErf} />
             </Suspense>
 
             {/* Time-Series Slider Overlay for property transactions and historical urban layers */}

@@ -34,6 +34,10 @@
  *     Rendered fixed-position tooltip; no Firestore/API calls.
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Subscribed directly to useHoveredParcelSelector() in
+ *     src/store/mapHoverStore.ts so pointer movement only re-renders
+ *     this tooltip leaf (feature prop remains optional for explicit
+ *     overrides/tests).
  *   - Added live CoCT statutory rates estimate per Requirement R3
  *   - feature.lngLat is in screen pixels (EPSG:3857 viewport)
  *   - Preserves pointer-events-none for non-blocking map dragging
@@ -64,6 +68,7 @@ import { Building, MapPin, Tag, Waves } from 'lucide-react';
 import type { ParcelRecord } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
+import { useHoveredParcelSelector, type HoveredParcelData } from '@/store/mapHoverStore';
 import {
   computeClampedTooltipPosition,
   type HoverPoint,
@@ -71,10 +76,7 @@ import {
 } from './parcelHoverController';
 
 export interface ParcelHoverTooltipProps {
-  feature?: {
-    lngLat: { x: number; y: number };
-    properties: any;
-  } | null;
+  feature?: HoveredParcelData | null;
   controller?: ParcelHoverController | null;
   record?: ParcelRecord | null;
 }
@@ -89,11 +91,13 @@ const applyWrapperTransform = (el: HTMLDivElement | null, point: HoverPoint | nu
 };
 
 const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
-  feature = null,
+  feature,
   controller = null,
   record = null,
 }) => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const storeFeature = useHoveredParcelSelector();
+  const activeFeature = feature !== undefined ? feature : storeFeature;
 
   // Scoped subscription: only triggers a re-render when the hovered parcel ID
   // changes or clears, never on intra-parcel pointer movement.
@@ -116,10 +120,10 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
     });
   }, [controller]);
 
-  const featureX = feature?.lngLat?.x;
-  const featureY = feature?.lngLat?.y;
+  const featureX = activeFeature?.lngLat?.x;
+  const featureY = activeFeature?.lngLat?.y;
 
-  // Sync position before paint when using the legacy feature prop or when a
+  // Sync position before paint when using the feature prop/store or when a
   // parcel first appears from the controller.
   useLayoutEffect(() => {
     const point = controller
@@ -132,15 +136,15 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
     }
   }, [controller, subscribedParcel, featureX, featureY]);
 
-  const isVisible = controller ? subscribedParcel !== null : feature !== null;
+  const isVisible = controller ? subscribedParcel !== null : activeFeature !== null;
 
   // Compute display fields and statutory CoCT rates only when parcel content
   // or the selected record changes.
   const metrics = useMemo(() => {
     const activeProperties = controller
       ? subscribedParcel?.properties ?? null
-      : feature
-      ? (feature.properties || {})
+      : activeFeature
+      ? (activeFeature.properties || {})
       : null;
     if (!activeProperties) return null;
     const props = activeProperties as Record<string, any>;
@@ -175,15 +179,19 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
       monthlyRatesZar,
       isLowLyingCatchment,
     };
-  }, [controller, subscribedParcel, feature, record]);
+  }, [controller, subscribedParcel, activeFeature, record]);
 
-  const initialPoint = controller ? controller.getPositionSnapshot() : feature?.lngLat ?? null;
+  const initialPoint = controller ? controller.getPositionSnapshot() : activeFeature?.lngLat ?? null;
   const initialTransform = initialPoint
     ? (() => {
         const clamped = computeClampedTooltipPosition(initialPoint.x, initialPoint.y);
         return `translate3d(${clamped.x}px, ${clamped.y}px, 0)`;
       })()
     : 'translate3d(-9999px, -9999px, 0)';
+
+  if (!controller && (!isVisible || !metrics)) {
+    return null;
+  }
 
   return (
     <div
