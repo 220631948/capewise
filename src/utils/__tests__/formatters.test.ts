@@ -24,6 +24,38 @@ console.log('Running src/utils/formatters tests...');
   assert.equal(formatZar(undefined), '—');
   assert.equal(formatZar(NaN), '—');
   assert.equal(formatZar(null, { fallback: 'N/A' }), 'N/A');
+  assert.equal(formatZar(null, { fallback: 'R 0' }), 'R 0');
+  assert.equal(formatZar(undefined, { fallback: 'Pending PDF' }), 'Pending PDF');
+  assert.equal(formatZar(NaN, { fallback: 'R --' }), 'R --');
+  assert.equal(formatZar(null, { fallback: 'Not recorded' }), 'Not recorded');
+}
+
+{
+  // spaceAfterSymbol: true (RatesCalculatorPanel whole-Rand presentation)
+  const expectedWhole = `R ${(1235).toLocaleString('en-ZA')}`;
+  assert.equal(formatZar(1234.6, { spaceAfterSymbol: true }), expectedWhole);
+  assert.equal(formatZar(0, { spaceAfterSymbol: true }), 'R 0');
+  assert.equal(formatZar(-500, { spaceAfterSymbol: true }), '-R 500');
+  assert.equal(formatZar(-0.1, { spaceAfterSymbol: true }), 'R 0');
+}
+
+{
+  // spaceAfterSymbol: false + omitWholeDecimals (BillingPlansTab presentation)
+  const opts = { spaceAfterSymbol: false, maximumFractionDigits: 2, omitWholeDecimals: true };
+  assert.equal(formatZar(0, opts), 'R0');
+  assert.equal(formatZar(999, opts), 'R999');
+  assert.equal(
+    formatZar(1999, opts),
+    `R${(1999).toLocaleString('en-ZA', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
+  );
+  assert.equal(
+    formatZar(1999.5, opts),
+    `R${(1999.5).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  );
+  assert.equal(
+    formatZar(1999.99, opts),
+    `R${(1999.99).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  );
 }
 
 {
@@ -41,7 +73,55 @@ console.log('Running src/utils/formatters tests...');
   assert.equal(formatZarCompact(-10_000), '-R 10k');
   assert.equal(formatZarCompact(null), '—');
   assert.equal(formatZarCompact(undefined, 'N/A'), 'N/A');
+  assert.equal(formatZarCompact(undefined, { fallback: 'N/A' }), 'N/A');
   assert.equal(formatZarCompact(NaN), '—');
+}
+
+// formatZarCompact variants matching FeaturePopup, FutureValuationMLPanel, ValuationTrendChart, forecast/PriceForecastChart
+{
+  // FeaturePopup variant: 2 decimals, no trailing-zero trim, uppercase M, plain small values
+  const featureOpts = { millionDecimals: 2, trimTrailingZeros: false, smallValueFormat: 'plain' as const };
+  assert.equal(formatZarCompact(1_200_000, featureOpts), 'R 1.20M');
+  assert.equal(formatZarCompact(1_250_000, featureOpts), 'R 1.25M');
+  assert.equal(formatZarCompact(850_000, featureOpts), 'R 850k');
+  assert.equal(formatZarCompact(500, featureOpts), 'R 500');
+
+  // FutureValuationMLPanel variant: 2 decimals, no thousands compaction, locale sub-1M
+  const mlOpts = {
+    millionDecimals: 2,
+    trimTrailingZeros: false,
+    compactThousands: false,
+    smallValueFormat: 'locale' as const,
+  };
+  assert.equal(formatZarCompact(3_850_000, mlOpts), 'R 3.85M');
+  assert.equal(formatZarCompact(1_000_000, mlOpts), 'R 1.00M');
+  assert.equal(formatZarCompact(850_000, mlOpts), `R ${(850_000).toLocaleString()}`);
+  assert.equal(formatZarCompact(500, mlOpts), 'R 500');
+
+  // ValuationTrendChart variant: 1 decimal, no trailing-zero trim, lowercase m, space after R
+  const trendOpts = {
+    millionDecimals: 1,
+    trimTrailingZeros: false,
+    millionSuffix: 'm' as const,
+    smallValueFormat: 'plain' as const,
+  };
+  assert.equal(formatZarCompact(1_000_000, trendOpts), 'R 1.0m');
+  assert.equal(formatZarCompact(1_200_000, trendOpts), 'R 1.2m');
+  assert.equal(formatZarCompact(850_000, trendOpts), 'R 850k');
+  assert.equal(formatZarCompact(500, trendOpts), 'R 500');
+
+  // forecast/PriceForecastChart variant: 1 decimal, no trailing-zero trim, lowercase m, no space after R
+  const forecastOpts = {
+    millionDecimals: 1,
+    trimTrailingZeros: false,
+    millionSuffix: 'm' as const,
+    spaceAfterSymbol: false,
+    smallValueFormat: 'plain' as const,
+  };
+  assert.equal(formatZarCompact(1_000_000, forecastOpts), 'R1.0m');
+  assert.equal(formatZarCompact(1_200_000, forecastOpts), 'R1.2m');
+  assert.equal(formatZarCompact(850_000, forecastOpts), 'R850k');
+  assert.equal(formatZarCompact(500, forecastOpts), 'R500');
 }
 
 // formatExtent
