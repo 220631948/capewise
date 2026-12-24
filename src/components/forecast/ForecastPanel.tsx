@@ -16,7 +16,7 @@
  *
  * KEY ELEMENTS:
  *   - ForecastPanel (exported React.FC) accepting forecast: PriceForecastResult and className.
- *   - Local formatCurrency ZAR helper.
+ *   - Shared formatCurrency ZAR helper from ../../utils/formatters.
  *
  * DEPENDENCIES:
  *   - ../../types/forecast (PriceForecastResult).
@@ -42,6 +42,7 @@ import { TrendingUp, TrendingDown, Minus, Info } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ConfidenceScoreBadge } from '../valuation/ConfidenceScoreBadge';
 import { PriceForecastChart } from './PriceForecastChart';
+import { formatCurrency } from '../../utils/formatters';
 
 interface Props {
   forecast: PriceForecastResult;
@@ -49,10 +50,6 @@ interface Props {
 }
 
 export const ForecastPanel: React.FC<Props> = ({ forecast, className }) => {
-  const formatCurrency = (val: number) => {
-    return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
-  };
-
   const TrendIcon = forecast.trendDirection === 'Increasing' ? TrendingUp : forecast.trendDirection === 'Decreasing' ? TrendingDown : Minus;
   const trendColor = forecast.trendDirection === 'Increasing' ? 'text-state-success' : forecast.trendDirection === 'Decreasing' ? 'text-state-error' : 'text-surface-500';
 

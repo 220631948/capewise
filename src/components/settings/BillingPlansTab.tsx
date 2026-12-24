@@ -70,6 +70,13 @@ import {
   type SubscriptionPlanDefinition,
 } from '@/services/billing/planCatalog';
 import type { PlanTier, TenantBillingProfile } from '@/services/billing/types';
+import { formatZar } from '@/utils/formatters';
+
+const BILLING_ZAR_OPTIONS = {
+  spaceAfterSymbol: false,
+  maximumFractionDigits: 2,
+  omitWholeDecimals: true,
+} as const;
 
 export interface SubscriptionSnapshot {
   tenantId: string;
@@ -109,10 +116,6 @@ export interface BillingPlansTabProps {
   canManageBilling: boolean;
   billingReturnStatus?: 'success' | 'cancelled' | null;
   onSubscriptionChanged?: () => void;
-}
-
-function formatZar(amount: number): string {
-  return `R${amount.toLocaleString('en-ZA', { minimumFractionDigits: amount % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 })}`;
 }
 
 function formatDate(iso?: string | null): string {
@@ -599,7 +602,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
             <p className="text-sm font-bold text-surface-900">
               {activePlan.monthlyPriceZar === 0
                 ? 'R0 / month'
-                : `${formatZar(activePlan.monthlyPriceZar)} / month (incl. 15% VAT)`}
+                : `${formatZar(activePlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)} / month (incl. 15% VAT)`}
             </p>
           </div>
 
@@ -727,7 +730,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
                   <div>
                     <span className="text-2xl font-extrabold font-mono text-surface-900">
-                      {formatZar(plan.monthlyPriceZar)}
+                      {formatZar(plan.monthlyPriceZar, BILLING_ZAR_OPTIONS)}
                     </span>
                     <span className="text-xs text-surface-500"> / mo</span>
                   </div>
@@ -915,9 +918,11 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                       <td className="px-4 py-3 font-mono font-semibold text-surface-900">{inv.invoiceNumber}</td>
                       <td className="px-4 py-3 text-surface-600">{formatDate(inv.createdAt)}</td>
                       <td className="px-4 py-3 text-surface-800">{inv.description}</td>
-                      <td className="px-4 py-3 text-right font-mono text-surface-600">{formatZar(inv.vatZar)}</td>
+                      <td className="px-4 py-3 text-right font-mono text-surface-600">
+                        {formatZar(inv.vatZar, BILLING_ZAR_OPTIONS)}
+                      </td>
                       <td className="px-4 py-3 text-right font-mono font-bold text-surface-900">
-                        {formatZar(inv.amountZar)}
+                        {formatZar(inv.amountZar, BILLING_ZAR_OPTIONS)}
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -968,7 +973,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         title={pendingPlanChange ? `Switch to ${pendingPlanChange.name} Plan` : 'Switch Subscription Plan'}
         description={
           pendingPlanChange
-            ? `Change your workspace from ${activePlan.name} (${formatZar(activePlan.monthlyPriceZar)}/mo) to ${pendingPlanChange.name} (${formatZar(pendingPlanChange.monthlyPriceZar)}/mo, up to ${pendingPlanChange.maxUsers} seats and ${pendingPlanChange.exportQuota} monthly exports). Your existing PayFast recurring subscription will be updated in place without creating a second subscription.`
+            ? `Change your workspace from ${activePlan.name} (${formatZar(activePlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)}/mo) to ${pendingPlanChange.name} (${formatZar(pendingPlanChange.monthlyPriceZar, BILLING_ZAR_OPTIONS)}/mo, up to ${pendingPlanChange.maxUsers} seats and ${pendingPlanChange.exportQuota} monthly exports). Your existing PayFast recurring subscription will be updated in place without creating a second subscription.`
             : ''
         }
         confirmText="Confirm Plan Change"
