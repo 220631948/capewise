@@ -39,6 +39,9 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Widened PlanningDossierDependencies.verificationLedger to
+ *     VerificationLedgerWritable so both DossierVerificationLedger and Map
+ *     callers/tests remain compatible without changing runtime behavior.
  *   - Body is byte-identical to the original; only the wrapper is new.
  *   - The in-memory verification ledger is shared with the verify routes that
  *     remain in server.ts, so it is injected rather than duplicated.
@@ -59,6 +62,7 @@ import { TenantBrandingStore } from '../../services/branding/TenantBrandingStore
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
+import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
 
 export interface PlanningDossierDependencies {
   getDb: () => any;
@@ -66,7 +70,7 @@ export interface PlanningDossierDependencies {
   clampInt: (value: unknown, fallback: number, min: number, max: number) => number;
   planningError: (res: any, err: any) => void;
   resolvePlanningTenant: (req: any) => Promise<{ tenantId: string }>;
-  verificationLedger: Map<string, any>;
+  verificationLedger: VerificationLedgerWritable;
 }
 
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
