@@ -556,6 +556,7 @@ import {
   evaluateEnrichmentTenantAccess,
   validatePropertyEnrichmentId,
 } from './src/server/routes/propertyEnrichmentRoutes.ts';
+import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -5644,8 +5645,6 @@ async function startServer() {
       authErr.status = 401; authErr.code = 'UNAUTHENTICATED'; throw authErr;
     }
   };
-  const sanitizeAgentText = (s: string, max = 2000) =>
-    String(s || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, max);
 
   const resolvePlanningParcel = (parcelId: string): { id: string; erfNumber: string; center: { lng: number; lat: number }; [key: string]: any } | undefined => {
     const raw = String(parcelId || '').toLowerCase().trim();
