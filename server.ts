@@ -367,6 +367,7 @@ import {
 } from './src/db/operations.ts';
 import { db as sqlDb } from './src/db/index.ts';
 import { searchProperties as backendSearchProperties } from './src/backend/searchApi.ts';
+import { buildAlgoliaSearchFilters } from './src/backend/algolia.ts';
 import { users as sqlUsersTable } from './src/db/schema.ts';
 import { ParcelPotentialService } from './src/services/planning/ParcelPotentialService.ts';
 import { PlanningScreeningService } from './src/services/planning/PlanningScreeningService.ts';
@@ -1593,33 +1594,35 @@ async function startServer() {
       return performLocalSearch(query, res);
     }
 
+    const builtFilters = buildAlgoliaSearchFilters({
+      tenantId,
+      propertyType,
+      priceMin,
+      priceMax,
+      bedrooms,
+    });
+    if (!builtFilters.ok) {
+      return res.status(400).json({
+        error: builtFilters.error || 'Invalid search filter parameter',
+        code: 'INVALID_SEARCH_FILTER',
+      });
+    }
+
     try {
       const { algoliasearch } = await import('algoliasearch');
       const client = algoliasearch(ALGOLIA_APP_ID, ALGOLIA_API_KEY);
-
-      // P1: mirrors canonical buildAlgoliaFilters(tenantId, extra) from src/lib/algolia.ts.
-      // Server cannot import Vite client seam (import.meta.env), so keep format identical:
-      // `tenantId:<id>` first, then extra facets joined with AND. Never search without tenant when available.
-      const filters: string[] = [];
-      if (tenantId) filters.push(`tenantId:${tenantId}`);
-      if (propertyType) filters.push(`propertyType:${propertyType}`);
-
-      const numericFilters: string[] = [];
-      if (priceMin) numericFilters.push(`price>=${priceMin}`);
-      if (priceMax) numericFilters.push(`price<=${priceMax}`);
-      if (bedrooms) numericFilters.push(`bedrooms>=${bedrooms}`);
 
       const searchParams: any = {
         query,
         hitsPerPage: 10
       };
 
-      if (filters.length > 0) {
-        searchParams.filters = filters.join(' AND ');
+      if (builtFilters.filters) {
+        searchParams.filters = builtFilters.filters;
       }
-      
-      if (numericFilters.length > 0) {
-        searchParams.numericFilters = numericFilters;
+
+      if (builtFilters.numericFilters && builtFilters.numericFilters.length > 0) {
+        searchParams.numericFilters = builtFilters.numericFilters;
       }
 
       if (lat && lng) {
