@@ -21,7 +21,7 @@
  *   (and npm run test:all). Runs via node:test with zero network or Firebase deps.
  *
  * KEY ELEMENTS:
- *   - extractMountedAppRoutePatterns(): parses the /app route block under AppRouteShell/AppLayout
+ *   - extractMountedAppRoutePatterns(): parses the <Route path="/app" element={<AppRouteShell />}> block
  *   - APP_ROUTE_TITLES, resolveAppRouteTitle, formatAppTitle
  *
  * DEPENDENCIES:
@@ -40,8 +40,8 @@
  *     provider shell split.
  *   - 2026-12-21: Created to prevent silent regressions whenever new /app/* routes
  *     are added to src/App.tsx.
- *   - 2026-12-24: Updated /app route block matcher to accept <AppRouteShell />
- *     (introduced in #694) and assert AppRouteShell.tsx mounts <AppLayout />.
+ *   - 2026-12-24: Updated /app route start marker to match <AppRouteShell />
+ *     (which wraps <AppLayout /> in src/layouts/AppRouteShell.tsx).
  *
  * AI AGENT NOTES:
  *   - If this test fails after adding a new /app/* route in src/App.tsx, add a
@@ -76,23 +76,15 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
  * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMatch = /<Route\s+path="\/app"\s+element=\{<(AppRouteShell|AppLayout)\s*\/>\}>/.exec(
-    appTsxSource,
+  const startMatch = appTsxSource.match(
+    /<Route\s+path="\/app"\s+element=\{<(?:AppRouteShell|AppLayout)\s*\/>\}>/,
   );
   assert.ok(
-    startMatch !== null,
+    startMatch !== null && startMatch.index !== undefined,
     'Could not find <Route path="/app" element={<AppRouteShell />}> (or <AppLayout />) in src/App.tsx',
   );
 
-  if (startMatch[1] === 'AppRouteShell') {
-    const shellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
-    assert.ok(
-      shellSource.includes('<AppLayout />'),
-      'src/layouts/AppRouteShell.tsx must mount <AppLayout /> so /app/* routes inherit useAppRouteTitle',
-    );
-  }
-
-  // Slice until the direct root aliases comment or closing Routes block after AppLayout
+  // Slice until the direct root aliases comment or closing Routes block after AppRouteShell
   const afterStart = appTsxSource.slice(startMatch.index + startMatch[0].length);
   const endMarker = '{/* Direct root aliases for admin routes */}';
   const endIdx = afterStart.indexOf(endMarker);

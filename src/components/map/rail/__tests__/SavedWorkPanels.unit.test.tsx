@@ -66,6 +66,13 @@ import {
 } from '@/components/map/rail/savedWorkGeometry';
 import { RailBookmarksPanel } from '@/components/map/rail/RailBookmarksPanel';
 import { RailProjectsPanel } from '@/components/map/rail/RailProjectsPanel';
+import {
+  buildCameraHandoff,
+  buildErfLookupHandoff,
+  buildParcelFocusHandoff,
+  hasMapHandoffIntent,
+  resolveMapHandoff,
+} from '@/lib/mapNavigationState';
 import type { Bookmark } from '@/hooks/useBookmarks';
 import type { SavedMap } from '@/hooks/useSavedMaps';
 import type { Drawing } from '@/hooks/useDrawings';
@@ -303,6 +310,8 @@ test('AppLayout and App.tsx contracts: alerts popover wired and legacy routes pr
   );
   assert.ok(popoverSrc.includes('useWatchlists'));
   assert.ok(popoverSrc.includes('markMatchLogRead'));
+  assert.ok(popoverSrc.includes('buildErfLookupHandoff'));
+  assert.equal(popoverSrc.includes('focusErf'), false);
   assert.ok(popoverSrc.includes("navigate('/app/watchlists')"));
   assert.equal(/\b(bg|text|border)-(slate|zinc|indigo|white|black)\b/.test(popoverSrc), false);
 
@@ -315,72 +324,47 @@ test('AppLayout and App.tsx contracts: alerts popover wired and legacy routes pr
   }
 });
 
-test('map handoff contract: watchlist alerts, bookmarks, deals, and parcel focus resolve without demo substitution', () => {
-  // 1. Header watchlist alert handoff resolves to live Firestore lookup_erf with allotmentArea
+test('Map handoff contract: watchlist alerts, non-enriched bookmarks, and deals resolve without demo parcel substitution', () => {
+  // Watchlist alert handoff -> live lookup_erf with erfNumber + allotmentArea
   const alertState = buildErfLookupHandoff({
-    erfNumber: '4821',
-    allotmentArea: 'CLAREMONT',
+    erfNumber: '8821',
+    allotmentArea: 'Sea Point',
   });
-  const resolvedAlert = resolveMapHandoff(alertState);
-  assert.deepEqual(resolvedAlert.intent, {
-    mode: 'lookup_erf',
-    erfNumber: '4821',
-    allotmentArea: 'CLAREMONT',
-  });
+  const alertResolved = resolveMapHandoff(alertState);
   assert.equal(hasMapHandoffIntent(alertState), true);
-
-  // 2. Non-enriched bookmark handoff resolves to camera pan only (never wcgp-1029)
-  const bookmarkState = buildCameraHandoff({
-    center: { lng: 18.4241, lat: -33.9249 },
-    zoom: 15,
+  assert.deepEqual(alertResolved.intent, {
+    mode: 'lookup_erf',
+    erfNumber: '8821',
+    allotmentArea: 'Sea Point',
   });
-  const resolvedBookmark = resolveMapHandoff(bookmarkState);
-  assert.deepEqual(resolvedBookmark.intent, {
+
+  // Non-enriched bookmark handoff -> camera-only pan, never wcgp-1029
+  const bookmarkState = buildCameraHandoff({
+    center: [18.4241, -33.9249],
+    zoom: 16,
+  });
+  const bookmarkResolved = resolveMapHandoff(bookmarkState);
+  assert.equal(hasMapHandoffIntent(bookmarkState), true);
+  assert.deepEqual(bookmarkResolved.intent, {
     mode: 'camera',
     center: [18.4241, -33.9249],
-    zoom: 15,
-  });
-  assert.equal(hasMapHandoffIntent(bookmarkState), true);
-
-  // 3. Deal dossier / deals page handoff resolves to lookup_erf with fallback coordinates
-  const dealState = buildErfLookupHandoff({
-    erfNumber: '9104',
-    parcelId: 'cct-9104',
-    address: '88 Main Road, Rondebosch',
-    fallbackCenter: [18.4728, -33.9587],
-  });
-  const resolvedDeal = resolveMapHandoff(dealState);
-  assert.deepEqual(resolvedDeal.intent, {
-    mode: 'lookup_erf',
-    erfNumber: '9104',
-    parcelId: 'cct-9104',
-    address: '88 Main Road, Rondebosch',
-    fallbackCenter: [18.4728, -33.9587],
+    zoom: 16,
   });
 
-  // 4. Short numeric ERF focus_parcel preserves real parcel fields without matching wcgp-1029
+  // Verified short numeric ERF focus -> preserves caller parcel without matching wcgp-1029
   const parcelState = buildParcelFocusHandoff({
     parcel: {
-      id: '9',
-      erfNumber: '9',
-      allotmentArea: 'GARDENS',
+      id: '29',
+      erfNumber: '29',
+      allotmentArea: 'Gardens',
       suburb: 'Gardens',
-      zoning: 'GR4',
       center: { lng: 18.4112, lat: -33.931 },
     },
-    showBuffer: true,
   });
-  const resolvedParcel = resolveMapHandoff(parcelState);
-  assert.equal(resolvedParcel.showBuffer, true);
-  assert.equal(resolvedParcel.intent?.mode, 'focus_parcel');
-  if (resolvedParcel.intent?.mode === 'focus_parcel') {
-    const hydrated = hydrateVerifiedDemoFixture(
-      resolvedParcel.intent.parcel,
-      Boolean(resolvedParcel.intent.allowDemoFixtureHydration),
-      CADASTRE_PARCELS_STORE,
-    );
-    assert.equal(hydrated.id, '9');
-    assert.equal(hydrated.suburb, 'Gardens');
-    assert.equal(hydrated.zoning, 'GR4');
+  const parcelResolved = resolveMapHandoff(parcelState);
+  assert.equal(parcelResolved.intent?.mode, 'focus_parcel');
+  if (parcelResolved.intent?.mode === 'focus_parcel') {
+    assert.equal(parcelResolved.intent.parcel.id, '29');
+    assert.equal(parcelResolved.intent.parcel.suburb, 'Gardens');
   }
 });

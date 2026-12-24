@@ -93,6 +93,7 @@ import { useReactToPrint } from 'react-to-print';
 import { PropertyPDFReport } from '@/components/report/PropertyPDFReport';
 import { FileStack } from 'lucide-react';
 import { RatesServicesScorecard } from '@/components/property/RatesServicesScorecard';
+import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { ComparableSalesPanel } from '@/components/property/ComparableSalesPanel';
 import { AIZoningPanel } from '@/components/property/AIZoningPanel';
 import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLPanel';

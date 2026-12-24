@@ -142,6 +142,8 @@ import { toGeoPoint, type ParcelRecord } from '@/types/domain';
 import { cn } from '@/lib/utils';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { buildParcelFocusHandoff, extractValidLngLat } from '@/lib/mapNavigationState';
+import type { ParcelRecord } from '@/types/domain';
 
 type StudioTab = 
   | 'observatory' 
@@ -391,7 +393,8 @@ export const PlanningPage: React.FC = () => {
               navigate('/app/map', {
                 state: buildParcelFocusHandoff({
                   parcel: activeParcel as unknown as ParcelRecord,
-                  allowDemoFixtureHydration: !incomingErf && activeParcel.id.startsWith('wcgp-'),
+                  isVerifiedDemoFixture:
+                    !incomingErf && typeof activeParcel.id === 'string' && activeParcel.id.startsWith('wcgp-'),
                 }),
               })
             }
@@ -645,8 +648,7 @@ export const PlanningPage: React.FC = () => {
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => {
-                            const coords = normalizeLngLatInput(score.coordinates);
+                          onClick={() =>
                             navigate('/app/map', {
                               state: buildParcelFocusHandoff({
                                 parcel: {
@@ -655,11 +657,12 @@ export const PlanningPage: React.FC = () => {
                                   allotmentArea: score.suburb,
                                   suburb: score.suburb,
                                   address: score.address,
-                                  center: coords ? toGeoPoint(coords) : { lng: 18.4241, lat: -33.9249 },
+                                  center: { lng: score.coordinates[0], lat: score.coordinates[1] },
                                 },
+                                isVerifiedDemoFixture: score.parcelId.startsWith('wcgp-'),
                               }),
-                            });
-                          }}
+                            })
+                          }
                           className="min-h-[44px] text-xs text-primary-600 hover:text-primary-700 px-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
                           View Map
@@ -1093,15 +1096,18 @@ export const PlanningPage: React.FC = () => {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => navigate('/app/map', {
-                  state: buildParcelFocusHandoff({
-                    parcel: activeParcel as unknown as ParcelRecord,
-                    allowDemoFixtureHydration: !incomingErf && activeParcel.id.startsWith('wcgp-'),
-                    activateLayers: ['zonation_overlay'],
-                    targetCoordinates: [activeParcel.center?.lng || 18.4720, activeParcel.center?.lat || -34.0580],
-                    targetZoom: 17,
-                  })
-                })}
+                onClick={() => {
+                  const activeCenter = extractValidLngLat(activeParcel.center);
+                  navigate('/app/map', {
+                    state: buildParcelFocusHandoff({
+                      parcel: activeParcel as unknown as ParcelRecord,
+                      isVerifiedDemoFixture:
+                        !incomingErf && typeof activeParcel.id === 'string' && activeParcel.id.startsWith('wcgp-'),
+                      activateLayers: ['zonation_overlay'],
+                      ...(activeCenter ? { targetCoordinates: activeCenter, targetZoom: 17 } : {}),
+                    }),
+                  });
+                }}
                 className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] border-primary-500/30 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <MapIcon className="w-3.5 h-3.5" aria-hidden />

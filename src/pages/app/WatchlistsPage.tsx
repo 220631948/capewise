@@ -50,7 +50,7 @@
  *     zero-watchlists empty state that prefill the create form.
  *   - 2026-11-06: Added alertsEnabled toggle per watchlist; optimistic create
  *     / toggle / delete with rollback and destructive toasts on failure.
- *   - Map navigation passes queryErfNumber in router state
+ *   - Map navigation passes typed lookup_erf handoff in router state via buildErfLookupHandoff
  *   - 2026-09-04 UI/UX: loading state exposes role=status for assistive tech.
  *
  * AI AGENT NOTES:
@@ -73,8 +73,7 @@ import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
-import { CAPE_TOWN_MUNICIPAL_AREAS } from '@/utils/capeTownMunicipalSearch';
+import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 
 const UNDO_DELETE_DELAY_MS = 5000;
 const SUBURB_FETCH_TIMEOUT_MS = 4000;
@@ -409,12 +408,7 @@ export const WatchlistsPage = ({
 
   const handleReadAndGo = async (logId: string, erfNumber: string, allotmentArea?: string) => {
     await markMatchLogRead(logId);
-    navigate('/app/map', {
-      state: buildErfLookupHandoff({
-        erfNumber,
-        allotmentArea,
-      }),
-    });
+    navigate('/app/map', { state: buildErfLookupHandoff({ erfNumber }) });
   };
 
   const handleDeleteWatchlist = (wl: { id: string; name: string }) => {

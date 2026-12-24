@@ -93,7 +93,7 @@
  *     row actions meet 44px with focus rings.
  *   - 2026-09-04 UI/UX: qualified-stage tokens use primary-* alias (was indigo-*,
  *     visually identical scale).
- *   - handleLocateOnMap sends a typed lookup_erf handoff (buildErfLookupHandoff) with optional fallback coordinates, never substituting demo fixtures.
+ *   - handleLocateOnMap dispatches typed lookup_erf handoff via buildErfLookupHandoff with optional fallback coordinates.
  *
  * AI AGENT NOTES:
  *   - Keep DEAL_STAGES_ORDERED order — do not reorder; lost/closed are terminal
@@ -126,7 +126,11 @@ import {
   DEAL_CSV_HEADERS,
 } from '@/services/cadastreExportService';
 import { useAuth } from '@/contexts/AuthContext';
-import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
+import {
+  buildErfLookupHandoff,
+  extractValidLngLat,
+  normalizeErfLookupNumber,
+} from '@/lib/mapNavigationState';
 import {
   FolderKanban,
   TrendingUp,
@@ -458,12 +462,15 @@ export default function DealsPage() {
   };
 
   const handleLocateOnMap = (deal: DealRecord) => {
+    const fallbackCenter = extractValidLngLat(
+      deal.coordinates ?? deal.evidenceDossier?.coordinates,
+    );
     navigate('/app/map', {
       state: buildErfLookupHandoff({
-        erfNumber: deal.erfNumber || deal.parcelId,
+        erfNumber: normalizeErfLookupNumber(deal.erfNumber || deal.parcelId),
         parcelId: deal.parcelId,
         address: deal.address,
-        fallbackCenter: deal.evidenceDossier?.coordinates ?? deal.coordinates,
+        ...(fallbackCenter ? { fallbackCenter } : {}),
       }),
     });
   };

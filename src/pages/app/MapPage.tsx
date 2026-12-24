@@ -481,9 +481,9 @@ import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegist
 import { getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures, computeRadiusBBox } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat, type ParcelRecord } from "@/types/domain";
 import {
-  resolveMapHandoff,
+  extractValidLngLat,
   hasMapHandoffIntent,
-  hydrateVerifiedDemoFixture,
+  resolveMapHandoff,
 } from "@/lib/mapNavigationState";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
@@ -2488,9 +2488,8 @@ export const MapPage = () => {
     if (mapInitRef.current) return;
     if (profile && profile.defaultMapCenter) {
       mapInitRef.current = true;
-      // Only apply defaults if location.state or ?importLayer didn't override its bounds
-      const state = location.state as any;
-      if (!state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam) {
+      // Only apply defaults if location.state didn't override its bounds
+      if (!hasMapHandoffIntent(location.state)) {
         if (layerPrefs?.viewState) {
           setViewState((prev) => ({
             ...prev,
@@ -3139,7 +3138,7 @@ export const MapPage = () => {
     [annotations, deferDelete, deleteAnnotation],
   );
 
-  // Typed map handoff handling from Search, Bookmarks, Deals, Watchlists, Planning Studio, or Saved Map
+  // Focus ERF / camera / saved map handoff handling from cross-page callers
   useEffect(() => {
     const resolved = resolveMapHandoff(location.state);
 
@@ -3156,26 +3155,31 @@ export const MapPage = () => {
     }
 
     if (resolved.activateLayers.length > 0) {
-      setActiveLayers(prev => Array.from(new Set([...prev, ...resolved.activateLayers])));
+      setActiveLayers((prev) => Array.from(new Set([...prev, ...resolved.activateLayers])));
     }
+
+    const moveCamera = (center: [number, number], zoom: number) => {
+      if (mapRef.current) {
+        mapRef.current.flyTo({
+          center,
+          zoom,
+          duration: 1500,
+          essential: true,
+        });
+      } else {
+        setViewState((prev) => ({
+          ...prev,
+          longitude: center[0],
+          latitude: center[1],
+          zoom,
+        }));
+      }
+    };
 
     const intent = resolved.intent;
 
     if (intent?.mode === 'camera') {
-      const [lng, lat] = intent.center;
-      const targetZoom = intent.zoom ?? 16;
-      setViewState((prev) => ({
-        ...prev,
-        longitude: lng,
-        latitude: lat,
-        zoom: targetZoom,
-      }));
-      mapRef.current?.flyTo({
-        center: intent.center,
-        zoom: targetZoom,
-        duration: 1500,
-        essential: true,
-      });
+      moveCamera(intent.center, intent.zoom ?? 16);
     } else if (intent?.mode === 'lookup_erf') {
       const fetchErfByNumber = async () => {
         try {
@@ -3184,113 +3188,70 @@ export const MapPage = () => {
           const q = query(
             collection(db, 'erfs'),
             where('erfNumber', '==', intent.erfNumber),
-            limit(intent.allotmentArea ? 5 : 1)
+            limit(1),
           );
           const snap = await getDocs(q);
           if (cancelled) return;
 
           if (!snap.empty) {
-            const normalizedArea = intent.allotmentArea?.toLowerCase().trim();
-            const matchedDoc = normalizedArea
-              ? snap.docs.find((docSnap) => {
-                  const candidate = docSnap.data() as ParcelRecord;
-                  const areaText = String(candidate.allotmentArea || candidate.suburb || '').toLowerCase().trim();
-                  return areaText === normalizedArea || areaText.includes(normalizedArea);
-                }) ?? snap.docs[0]
-              : snap.docs[0];
-
-            const data = matchedDoc.data() as ParcelRecord;
+            const rawData = snap.docs[0].data() as ParcelRecord;
+            const data: ParcelRecord = { ...rawData, id: rawData.id || snap.docs[0].id };
             setSelectedErf(data);
-            zoomToErfPolygonRef.current(data);
+            const parcelCenter = extractValidLngLat(data.center);
+            if (mapRef.current) {
+              if (data.geometry || (data.parcelFeature as { geometry?: unknown } | undefined)?.geometry) {
+                zoomToErfPolygonRef.current(data);
+              } else if (parcelCenter) {
+                moveCamera(parcelCenter, 17);
+              }
+            } else if (parcelCenter) {
+              moveCamera(parcelCenter, 17);
+            }
             setDrawerOpen(true);
           } else {
             if (intent.fallbackCenter) {
-              const [lng, lat] = intent.fallbackCenter;
-              const fallbackZoom = intent.fallbackZoom ?? 16;
-              setViewState((prev) => ({
-                ...prev,
-                longitude: lng,
-                latitude: lat,
-                zoom: fallbackZoom,
-              }));
-              mapRef.current?.flyTo({
-                center: intent.fallbackCenter,
-                zoom: fallbackZoom,
-                duration: 1500,
-                essential: true,
-              });
+              moveCamera(intent.fallbackCenter, intent.fallbackZoom ?? 17);
             }
-            const areaSuffix = intent.allotmentArea ? ` in ${intent.allotmentArea}` : '';
+            const label = intent.allotmentArea
+              ? `Erf ${intent.erfNumber} (${intent.allotmentArea})`
+              : `Erf ${intent.erfNumber}`;
             toast({
               title: 'Parcel record not found',
               description: intent.fallbackCenter
-                ? `No live cadastre record matched ERF ${intent.erfNumber}${areaSuffix}. Centered map on saved coordinates.`
-                : `No live cadastre record matched ERF ${intent.erfNumber}${areaSuffix}.`,
+                ? `No live cadastre record was found for ${label}. Showing the saved property location instead.`
+                : `No live cadastre record was found for ${label}.`,
             });
           }
         } catch (e) {
-          console.error("Failed to query ERF by number:", e);
+          console.error('Failed to query ERF by number:', e);
           if (cancelled) return;
           if (intent.fallbackCenter) {
-            const [lng, lat] = intent.fallbackCenter;
-            const fallbackZoom = intent.fallbackZoom ?? 16;
-            setViewState((prev) => ({
-              ...prev,
-              longitude: lng,
-              latitude: lat,
-              zoom: fallbackZoom,
-            }));
-            mapRef.current?.flyTo({
-              center: intent.fallbackCenter,
-              zoom: fallbackZoom,
-              duration: 1500,
-              essential: true,
-            });
+            moveCamera(intent.fallbackCenter, intent.fallbackZoom ?? 17);
           }
           toast({
             title: 'Could not look up parcel',
             description: intent.fallbackCenter
-              ? `Live lookup for ERF ${intent.erfNumber} failed. Centered map on saved coordinates.`
-              : `Live lookup for ERF ${intent.erfNumber} failed. Please try again.`,
+              ? `Live parcel lookup failed for Erf ${intent.erfNumber}. Showing the saved property location instead.`
+              : `Live parcel lookup failed for Erf ${intent.erfNumber}. Please try again.`,
           });
         }
       };
       fetchErfByNumber();
     } else if (intent?.mode === 'focus_parcel') {
-      const hydratedParcel = hydrateVerifiedDemoFixture(
-        intent.parcel,
-        Boolean(intent.allowDemoFixtureHydration),
-        CADASTRE_PARCELS_STORE,
-      );
-
-      const erfKey = hydratedParcel.id || hydratedParcel.erfNumber || JSON.stringify(hydratedParcel.center);
+      const focusedParcel = intent.parcel;
+      const erfKey = focusedParcel.id || focusedParcel.erfNumber || JSON.stringify(focusedParcel.center);
       if (handledFocusErfIdRef.current !== erfKey) {
         handledFocusErfIdRef.current = erfKey;
-        setSelectedErf(hydratedParcel);
-        if (intent.targetCoordinates && !hydratedParcel.geometry) {
-          const [lng, lat] = intent.targetCoordinates;
-          const zoom = intent.targetZoom ?? 16;
-          setViewState((prev) => ({
-            ...prev,
-            longitude: lng,
-            latitude: lat,
-            zoom,
-          }));
-          mapRef.current?.flyTo({
-            center: intent.targetCoordinates,
-            zoom,
-            duration: 1500,
-            essential: true,
-          });
+        setSelectedErf(focusedParcel);
+        if (intent.targetCoordinates) {
+          moveCamera(intent.targetCoordinates, intent.targetZoom ?? 17);
         } else {
-          zoomToErfPolygonRef.current(hydratedParcel);
-          if (intent.targetCoordinates && intent.targetZoom !== undefined) {
-            mapRef.current?.flyTo({
-              center: intent.targetCoordinates,
-              zoom: intent.targetZoom,
-              duration: 1500,
-              essential: true,
-            });
+          zoomToErfPolygonRef.current(focusedParcel);
+          if (!mapRef.current) {
+            const parcelCenter = extractValidLngLat(focusedParcel.center);
+            if (parcelCenter) {
+              moveCamera(parcelCenter, intent.targetZoom ?? 18);
+            }
           }
         }
         setDrawerOpen(true);
@@ -3369,12 +3330,7 @@ export const MapPage = () => {
               ? drawing.geometry.coordinates[0][0]
               : drawing.geometry.coordinates[0];
         }
-        mapRef.current?.flyTo({
-          center,
-          zoom: 16,
-          duration: 1500,
-          essential: true,
-        });
+        moveCamera(center, 16);
       }
     }
     return () => { cancelled = true; };

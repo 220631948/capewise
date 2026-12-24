@@ -69,6 +69,11 @@ import { useToast } from '@/components/ui/useToast';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
 import {
+  buildErfLookupHandoff,
+  extractValidLngLat,
+  normalizeErfLookupNumber,
+} from '@/lib/mapNavigationState';
+import {
   X,
   Building2,
   MapPin,
@@ -250,12 +255,13 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     if (onLocate) {
       onLocate(deal);
     } else {
+      const fallbackCenter = extractValidLngLat(dossier?.coordinates ?? deal.coordinates);
       navigate('/app/map', {
         state: buildErfLookupHandoff({
-          erfNumber: deal.erfNumber || deal.parcelId,
+          erfNumber: normalizeErfLookupNumber(deal.erfNumber || deal.parcelId),
           parcelId: deal.parcelId,
           address: deal.address,
-          fallbackCenter: dossier?.coordinates ?? deal.coordinates,
+          ...(fallbackCenter ? { fallbackCenter } : {}),
         }),
       });
     }

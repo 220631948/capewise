@@ -50,7 +50,7 @@ import { useCompareState } from '@/contexts/CompareContext';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { getLiveErfRecord } from '@/source_connectors/cctOpenDataClient';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { buildCameraHandoff } from '@/lib/mapNavigationState';
+import { buildCameraHandoff, extractValidLngLat } from '@/lib/mapNavigationState';
 
 const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: any) => {
    const [liveData, setLiveData] = useState<any>(null);
@@ -71,6 +71,15 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: a
             .finally(() => setIsUpgrading(false));
       }
    }, [bookmark]);
+
+   const cameraCenter = extractValidLngLat(bookmark.mapState);
+   const cameraZoom =
+      bookmark.mapState && typeof bookmark.mapState === 'object' && typeof bookmark.mapState.zoom === 'number'
+         ? bookmark.mapState.zoom
+         : undefined;
+   const cameraHandoffState = cameraCenter
+      ? buildCameraHandoff({ center: cameraCenter, zoom: cameraZoom })
+      : undefined;
 
    return (
       <div className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
@@ -115,19 +124,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: a
                   </Button>
                ) : (
                   <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-primary-600 hover:bg-primary-700 text-white">
-                     <Link
-                        to={`/app/map`}
-                        state={
-                           bookmark.mapState
-                              ? buildCameraHandoff({
-                                   center: bookmark.mapState,
-                                   zoom: bookmark.mapState.zoom,
-                                })
-                              : undefined
-                        }
-                     >
-                        Open Map
-                     </Link>
+                     <Link to={`/app/map`} state={cameraHandoffState}>Open Map</Link>
                   </Button>
                )}
                <Button
