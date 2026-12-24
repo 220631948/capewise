@@ -83,6 +83,7 @@ import { useReactToPrint } from 'react-to-print';
 import { PropertyPDFReport } from '@/components/report/PropertyPDFReport';
 import { FileStack } from 'lucide-react';
 import { RatesServicesScorecard } from '@/components/property/RatesServicesScorecard';
+import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { ComparableSalesPanel } from '@/components/property/ComparableSalesPanel';
 import { AIZoningPanel } from '@/components/property/AIZoningPanel';
 import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLPanel';
@@ -703,7 +704,15 @@ export const ParcelDetailPage = () => {
                     <Button 
                       className="shrink-0 bg-primary-600 hover:bg-primary-500 text-surface-50"
                       disabled={!parcelData?.geometry}
-                      onClick={() => navigate('/app/map', { state: { focusErf: parcelData, showBuffer: true } })}
+                      onClick={() =>
+                        parcelData &&
+                        navigate('/app/map', {
+                          state: buildParcelFocusHandoff({
+                            parcel: parcelData,
+                            showBuffer: true,
+                          }),
+                        })
+                      }
                     >
                       <Maximize className="w-4 h-4 mr-2" />
                       View Buffer on Map

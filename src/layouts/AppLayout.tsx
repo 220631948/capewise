@@ -153,6 +153,8 @@ import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
+import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
+import type { ParcelRecord } from '@/types/domain';
 import { AppTitleContext, useAppRouteTitle } from '@/hooks/useAppRouteTitle';
 import { useRouteTitleFallback } from '@/hooks/useRouteMeta';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
@@ -437,7 +439,14 @@ export const AppLayout = () => {
                     const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
                     const lat = hit.lat || hit.center?.lat || (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
                     if (lng && lat) {
-                      navigate('/app/map', { state: { focusErf: { ...hit, id: hit.objectID || hit.id, center: { lng, lat } } } });
+                      const parcel: ParcelRecord = {
+                        ...hit,
+                        id: hit.objectID || hit.id,
+                        erfNumber: hit.erfNumber || hit.name || String(hit.objectID || hit.id || ''),
+                        allotmentArea: hit.allotmentArea || hit.suburb || 'Cape Town',
+                        center: { lng, lat },
+                      };
+                      navigate('/app/map', { state: buildParcelFocusHandoff({ parcel }) });
                     }
                   }}
                 />

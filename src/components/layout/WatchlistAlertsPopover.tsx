@@ -10,7 +10,7 @@
  * RESPONSIBILITIES:
  *   - Subscribe to user-scoped watchlists and match_logs via useWatchlists
  *   - Render an accessible Radix DropdownMenu popover with >=44px targets
- *   - Support one-click markMatchLogRead and parcel focus via focusErf state
+ *   - Support one-click markMatchLogRead and parcel focus via typed lookup_erf handoff state
  *   - Provide a secondary footer link to /app/watchlists for full rule editing
  *
  * ARCHITECTURE ROLE:
@@ -34,7 +34,7 @@
  *   Input:
  *     unreadCount (from useNotifications), matchLogs & watchlists (from useWatchlists)
  *   Output:
- *     markMatchLogRead Firestore writes; /app/map navigation with focusErf state;
+ *     markMatchLogRead Firestore writes; /app/map navigation with typed lookup_erf handoff state;
  *     /app/watchlists navigation via secondary footer link
  *
  * CHANGE NOTES:
@@ -59,6 +59,7 @@ import {
 } from '@/components/ui/DropdownMenu';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
+import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 
 export interface WatchlistAlertsPopoverProps {
   /** Unread count from useNotifications, reconciled with live matchLogs */
@@ -148,13 +149,10 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
       }
     }
     navigate('/app/map', {
-      state: {
-        focusErf: {
-          id: log.erfNumber,
-          erfNumber: log.erfNumber,
-          allotmentArea: log.allotmentArea,
-        },
-      },
+      state: buildErfLookupHandoff({
+        erfNumber: log.erfNumber,
+        allotmentArea: log.allotmentArea,
+      }),
     });
   };
 

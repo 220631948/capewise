@@ -93,7 +93,7 @@
  *     row actions meet 44px with focus rings.
  *   - 2026-09-04 UI/UX: qualified-stage tokens use primary-* alias (was indigo-*,
  *     visually identical scale).
- *   - handleLocateOnMap resolves full CADASTRE_PARCELS_STORE coordinates, geometry, and zoning for robust MapPage transition.
+ *   - handleLocateOnMap dispatches typed lookup_erf handoff via buildErfLookupHandoff with optional fallback coordinates.
  *
  * AI AGENT NOTES:
  *   - Keep DEAL_STAGES_ORDERED order — do not reorder; lost/closed are terminal
@@ -125,7 +125,11 @@ import {
   DEAL_CSV_HEADERS,
 } from '@/services/cadastreExportService';
 import { useAuth } from '@/contexts/AuthContext';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import {
+  buildErfLookupHandoff,
+  extractValidLngLat,
+  normalizeErfLookupNumber,
+} from '@/lib/mapNavigationState';
 import {
   FolderKanban,
   TrendingUp,
@@ -460,74 +464,17 @@ export default function DealsPage() {
   };
 
   const handleLocateOnMap = (deal: DealRecord) => {
-    const rawId = String(deal.parcelId || '').toLowerCase().trim();
-    const cleanId = rawId.replace(/^erf\s*/, '').replace(/^mock-/, '').replace(/^wcgp-/, '');
-    const matched = CADASTRE_PARCELS_STORE.find(
-      p => p.id === deal.parcelId || 
-           p.erfNumber === deal.parcelId ||
-           p.erfNumber === cleanId ||
-           p.id.endsWith(cleanId) ||
-           (p.address && deal.address && p.address.toLowerCase().includes(deal.address.toLowerCase().slice(0, 10)))
+    const fallbackCenter = extractValidLngLat(
+      deal.coordinates ?? deal.evidenceDossier?.coordinates,
     );
-
-    const focusErf: any = matched ? {
-      id: matched.id,
-      erfNumber: matched.erfNumber,
-      allotmentArea: matched.allotmentArea,
-      suburb: matched.suburb,
-      municipality: matched.municipality,
-      address: deal.address || matched.address,
-      zoning: matched.zoningCode,
-      zoningCategory: matched.zoningCode,
-      lastValuation: deal.value || matched.valuationZar,
-      center: matched.center,
-      geometry: {
-        type: 'Polygon',
-        coordinates: matched.coordinates
-      },
-      areaSqm: matched.extentM2,
-      properties: {
-        'SHAPE.STArea()': matched.extentM2,
-        SHAPE_Area: matched.extentM2,
-        extentM2: matched.extentM2,
-        OBJECTID: matched.objectId,
-        ERF_NO: matched.erfNumber,
-        SUBURB: matched.suburb,
-        ZONING: matched.zoningDescription
-      }
-    } : {
-      id: deal.parcelId,
-      erfNumber: cleanId || deal.parcelId,
-      address: deal.address,
-      lastValuation: deal.value,
-      allotmentArea: 'Cafda Village, Retreat',
-      suburb: 'Cafda Village',
-      municipality: 'City of Cape Town',
-      zoning: 'SR1',
-      zoningCategory: 'SR1',
-      center: { lng: 18.4720, lat: -34.0580 },
-      geometry: {
-        type: 'Polygon',
-        coordinates: [[
-          [18.47175, -34.05785],
-          [18.47225, -34.05785],
-          [18.47225, -34.05815],
-          [18.47175, -34.05815],
-          [18.47175, -34.05785]
-        ]]
-      },
-      areaSqm: 495,
-      properties: {
-        'SHAPE.STArea()': 495,
-        SHAPE_Area: 495,
-        extentM2: 495,
-        ERF_NO: cleanId || deal.parcelId,
-        SUBURB: 'Cafda Village',
-        ZONING: 'Single Residential 1 (SR1)'
-      }
-    };
-
-    navigate('/app/map', { state: { focusErf } });
+    navigate('/app/map', {
+      state: buildErfLookupHandoff({
+        erfNumber: normalizeErfLookupNumber(deal.erfNumber || deal.parcelId),
+        parcelId: deal.parcelId,
+        address: deal.address,
+        ...(fallbackCenter ? { fallbackCenter } : {}),
+      }),
+    });
   };
 
   // Legacy shims — now single-source via cadastreExportService (dialog is the P0 path)

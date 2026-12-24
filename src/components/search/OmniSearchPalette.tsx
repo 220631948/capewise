@@ -93,6 +93,8 @@
 import React, { useState, useEffect, useRef, useId, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router';
+import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
+import type { ParcelRecord } from '@/types/domain';
 import {
   Search,
   MapPin,
@@ -749,9 +751,10 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       }
     }
 
-    const formattedRecord = {
+    const formattedRecord: ParcelRecord = {
       id: hit.objectID || hit.id || `erf-${Date.now()}`,
       erfNumber: hit.erfNumber || hit.name || `Erf ${hit.objectID || hit.id || ''}`,
+      allotmentArea: hit.allotmentArea || hit.suburb || 'Cape Town',
       address: hit.formattedAddress || hit.address?.street || hit.name || (lat && lng ? `${lat.toFixed(4)}, ${lng.toFixed(4)}` : 'Cape Town Property'),
       suburb: hit.suburb || hit.allotmentArea || 'Cape Town',
       municipality: hit.municipality || 'City of Cape Town',
@@ -772,7 +775,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       window.dispatchEvent(new CustomEvent('map:center-on-feature', { detail: { geometry: formattedRecord.geometry, parcelId: formattedRecord.id } }));
     }
     if (!location.pathname.includes('/map')) {
-      navigate('/app/map', { state: { focusErf: formattedRecord } });
+      navigate('/app/map', { state: buildParcelFocusHandoff({ parcel: formattedRecord }) });
     }
   };
 
