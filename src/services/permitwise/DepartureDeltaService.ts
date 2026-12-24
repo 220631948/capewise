@@ -33,6 +33,8 @@
  * DEPENDENCIES:
  *   - ./dms2015RulesMatrix (getDmsZoningRules, DmsZoneRules)
  *   - ./PermitFeasibilityService (isValidSg26)
+ *   - ./permitwiseRouteAuth (resolvePermitwiseRouteAuth)
+ *   - ./sg26 (normalizeSg26)
  *
  * DATA FLOW:
  *   Input:  SG26 cadastral parcel code, base zoning code, and ProposedBuildingEnvelope
@@ -60,6 +62,8 @@
 import { getDmsZoningRules, DmsZoneRules } from './dms2015RulesMatrix';
 import { isValidSg26 } from './PermitFeasibilityService';
 import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
+import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
+import { normalizeSg26 } from './sg26';
 export { isValidSg26 };
 
 export interface ProposedBuildingEnvelope {
@@ -503,79 +507,22 @@ export async function handleDepartureEvaluationRequest(
       return;
     }
 
-    const cleanSg26 = rawSg26.trim().toUpperCase();
+    const cleanSg26 = normalizeSg26(rawSg26);
 
     // Fail-closed Bearer authentication guard
-    const authHeader = req.headers?.authorization ?? req.headers?.Authorization;
-    const bearerToken = typeof authHeader === 'string'
-      ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1]
-      : undefined;
-
-    const middlewareUid = req.auth?.decodedToken?.uid;
-    let evaluatorUid = typeof middlewareUid === 'string' && middlewareUid.trim()
-      ? middlewareUid
-      : undefined;
-
-    if (!evaluatorUid) {
-      if (!bearerToken) {
-        res.status(401).json({
-          success: false,
-          error: 'Authentication required. Missing or malformed Bearer authorization token.',
-          code: 'UNAUTHENTICATED',
-        });
-        return;
-      }
-
-      if (deps?.verifyToken) {
-        try {
-          const user = await deps.verifyToken(bearerToken);
-          if (typeof user?.uid !== 'string' || !user.uid.trim()) {
-            res.status(401).json({
-              success: false,
-              error: 'Invalid or expired Bearer authentication token',
-              code: 'UNAUTHENTICATED',
-            });
-            return;
-          }
-          evaluatorUid = user.uid;
-        } catch (_err) {
-          res.status(401).json({
-            success: false,
-            error: 'Invalid or expired Bearer authentication token',
-            code: 'UNAUTHENTICATED',
-          });
-          return;
-        }
-      } else if (deps?.adminApp) {
-        try {
-          const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
-          if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) {
-            res.status(401).json({
-              success: false,
-              error: 'Invalid or expired Bearer authentication token',
-              code: 'UNAUTHENTICATED',
-            });
-            return;
-          }
-          evaluatorUid = decoded.uid;
-        } catch (_err) {
-          res.status(401).json({
-            success: false,
-            error: 'Invalid or expired Bearer authentication token',
-            code: 'UNAUTHENTICATED',
-          });
-          return;
-        }
-      } else {
-        // Token was supplied, but auth dependencies are unconfigured/unavailable
-        res.status(500).json({
-          success: false,
-          error: 'Auth provider unavailable. Verification dependencies not configured.',
-          code: 'AUTH_PROVIDER_UNAVAILABLE',
-        });
-        return;
-      }
-    }
+    const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
+      mode: 'required',
+      includeSuccessField: true,
+      messages: {
+        missingToken:
+          'Authentication required. Missing or malformed Bearer authorization token.',
+        invalidPrincipal: 'Invalid or expired Bearer authentication token',
+        verificationFailed: 'Invalid or expired Bearer authentication token',
+        unconfigured:
+          'Auth provider unavailable. Verification dependencies not configured.',
+      },
+    });
+    if (auth.handled) return;
     const body = req.body || {};
 
     const rawProposal = body.proposal || body;
