@@ -177,6 +177,17 @@ export class BoundedTtlLruCache<K, V> {
     return this.store.delete(key);
   }
 
+  deleteWhere(predicate: (key: K) => boolean): number {
+    let deleted = 0;
+    for (const key of this.store.keys()) {
+      if (predicate(key)) {
+        this.store.delete(key);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
+
   clear(): void {
     this.store.clear();
   }

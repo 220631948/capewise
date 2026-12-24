@@ -395,6 +395,12 @@ import {
   startTenantOverlayWorker,
 } from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
+import {
+  buildLayerTileCacheKey,
+  createLayerTileCache,
+  invalidateLayerTileCacheEntries,
+  PROVINCIAL_CADASTRE_LAYER_IDS,
+} from './src/server/tiles/layerTileCache.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
@@ -4316,7 +4322,7 @@ async function startServer() {
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(TRANSPARENT_PNG);
   });
-  const tileCache: Record<string, any> = {};
+  const tileCache = createLayerTileCache();
   const propertyTileService = createPropertyTileService({
     cadastreParcelsStore: CADASTRE_PARCELS_STORE,
   });
@@ -4384,9 +4390,7 @@ async function startServer() {
             f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
           }
           cachedProvincialCadastreGeoJson = data;
-          delete tileCache['wcg-provincial-cadastre'];
-          delete tileCache['provincial_cadastre'];
-          delete tileCache['wcg_cadastre'];
+          invalidateLayerTileCacheEntries(tileCache, PROVINCIAL_CADASTRE_LAYER_IDS);
         }
       }
     } catch (err) {
@@ -4410,11 +4414,12 @@ async function startServer() {
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader('Content-Type', 'application/x-protobuf');
     
-    // Tenant-scoped cache key so one tenant never renders another tenant's layer tiles.
-    const cacheKey = `layer_${layerId}_${callerTenant || 'public'}`;
+    // Tenant- and privilege-scoped cache key so super_admin and non-admin callers
+    // never share cache entries and one tenant never renders another tenant's layer tiles.
+    const cacheKey = buildLayerTileCacheKey(layerId, callerTenant, isSuper);
     
     try {
-      let tileIndex = tileCache[cacheKey];
+      let tileIndex = tileCache.get(cacheKey);
       if (!tileIndex) {
         let geojson: any = null;
         const db = getDb();
@@ -4454,7 +4459,7 @@ async function startServer() {
         }
         
         tileIndex = new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 7 });
-        tileCache[cacheKey] = tileIndex;
+        tileCache.set(cacheKey, tileIndex);
       }
       
       const tile = tileIndex.getTile(Number(z), Number(x), Number(y));

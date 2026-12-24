@@ -97,9 +97,14 @@ test('P0-R2: tile layerId checks imported_geojson tenant ownership', () => {
     "return res.status(403).json({ error: 'Forbidden: Tenant mismatch for imported layer', code: 'TENANT_MISMATCH' });"
   );
   assertContains(
-    'P0-R2 tile layerId tenant-scoped cache key',
+    'P0-R2 tile layerId tenant- and privilege-scoped cache key',
     serverContent,
-    `const cacheKey = \`layer_\${layerId}_\${callerTenant || 'public'}\`;`
+    'const cacheKey = buildLayerTileCacheKey(layerId, callerTenant, isSuper);'
+  );
+  assertContains(
+    'P0-R2 tile layerId bounded TTL cache',
+    serverContent,
+    'const tileCache = createLayerTileCache();'
   );
 });
 
