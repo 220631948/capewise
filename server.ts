@@ -322,6 +322,8 @@ import {
   getAdminApp,
   getAdminAuth,
   getAdminDb,
+  hasExplicitFirebaseCredentials,
+  isMissingAdcError,
 } from './src/server/firebaseAdmin.ts';
 import { BigQuery } from '@google-cloud/bigquery';
 import fs from 'fs';
@@ -922,26 +924,41 @@ async function startServer() {
     firestoreDatabaseId: firebaseConfig?.firestoreDatabaseId,
   });
 
-  // Diagnostic check for Firestore
-  setTimeout(async () => {
-    try {
-      const db = getDb();
-      if (!db) {
-        console.error("[INIT] Firestore could not be initialized (db is null).");
-        return;
-      }
-
-      console.log(`[INIT] Running Firestore health check on db: ${firebaseConfig?.firestoreDatabaseId || '(default)'}...`);
-      // We try to read a metadata doc or just do a simple list (limit 1)
-      await db.collection('_app_check').limit(1).get();
-      console.log("[INIT] Firestore connection verified.");
-    } catch (err: any) {
-      console.warn(`[INIT] Firestore health check failed: ${err.message}`);
-      if (err.message.includes('PERMISSION_DENIED')) {
-        console.info("[INIT] Suggestion: Ensure the service account has 'Cloud Datastore User' role on the project and 'ai-studio-*' database.");
-      }
+  // Guard against internal google-gax GrpcClient.createStub() unhandled rejections
+  // (e.g. NO_ADC_FOUND in stateless CI or local dev without GCP credentials) so a
+  // failed Firestore probe does not terminate the HTTP server process.
+  process.on('unhandledRejection', (reason: unknown) => {
+    if (isMissingAdcError(reason)) {
+      console.warn('[INIT] Suppressed unhandled Firestore ADC rejection (no default credentials configured).');
+      return;
     }
-  }, 1000);
+    console.error('[SERVER] Unhandled promise rejection:', reason);
+  });
+
+  // Diagnostic check for Firestore
+  if (process.env.CI === 'true' && !hasExplicitFirebaseCredentials()) {
+    console.log('[INIT] Skipping startup Firestore health check in CI (no credentials or emulator configured).');
+  } else {
+    setTimeout(async () => {
+      try {
+        const db = getDb();
+        if (!db) {
+          console.error("[INIT] Firestore could not be initialized (db is null).");
+          return;
+        }
+
+        console.log(`[INIT] Running Firestore health check on db: ${firebaseConfig?.firestoreDatabaseId || '(default)'}...`);
+        // We try to read a metadata doc or just do a simple list (limit 1)
+        await db.collection('_app_check').limit(1).get();
+        console.log("[INIT] Firestore connection verified.");
+      } catch (err: any) {
+        console.warn(`[INIT] Firestore health check failed: ${err.message}`);
+        if (err.message.includes('PERMISSION_DENIED')) {
+          console.info("[INIT] Suggestion: Ensure the service account has 'Cloud Datastore User' role on the project and 'ai-studio-*' database.");
+        }
+      }
+    }, 1000);
+  }
 
   // CORS for the Firebase-hosted SPA and dev origins calling this backend cross-origin.
   // Allowlist = exact production Hosting origins + local dev (non-credentialed) + optional CORS_ORIGINS.

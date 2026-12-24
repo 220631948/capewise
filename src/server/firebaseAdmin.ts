@@ -24,6 +24,8 @@
  *   - getAdminApp — returns the typed `App | null` singleton (with getApps recovery)
  *   - getAdminAuth — returns the typed `Auth | null` service for the active App
  *   - getAdminDb — returns the typed `Firestore | null` instance (named or default)
+ *   - hasExplicitFirebaseCredentials — checks whether explicit SA/ADC/emulator env vars are set
+ *   - isMissingAdcError — detects google-auth-library NO_ADC_FOUND rejections
  *
  * DEPENDENCIES:
  *   - firebase-admin/app (`App`, `cert`, `getApps`, `initializeApp`)
@@ -211,4 +213,35 @@ export function getAdminDb(firestoreDatabaseId?: string): Firestore | null {
     _db = getFirestore(app);
     return _db;
   }
+}
+
+/**
+ * Returns true when explicit Firebase/GCP credentials or a local Firestore
+ * emulator are configured in the environment.
+ */
+export function hasExplicitFirebaseCredentials(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return Boolean(
+    env.FIREBASE_SERVICE_ACCOUNT_KEY?.trim() ||
+      env.GOOGLE_APPLICATION_CREDENTIALS?.trim() ||
+      env.FIRESTORE_EMULATOR_HOST?.trim(),
+  );
+}
+
+/**
+ * Detects `google-auth-library`'s missing Application Default Credentials error
+ * (`NO_ADC_FOUND`), which `@google-cloud/firestore` / `google-gax` can surface
+ * as an internal unhandled rejection during `GrpcClient.createStub()`.
+ */
+export function isMissingAdcError(reason: unknown): boolean {
+  const message =
+    reason instanceof Error
+      ? reason.message
+      : typeof reason === 'string'
+        ? reason
+        : typeof reason === 'object' && reason !== null && 'message' in reason
+          ? String((reason as { message?: unknown }).message ?? '')
+          : '';
+  return message.includes('Could not load the default credentials');
 }

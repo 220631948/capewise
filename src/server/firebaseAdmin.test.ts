@@ -50,7 +50,9 @@ import {
   getAdminApp,
   getAdminAuth,
   getAdminDb,
+  hasExplicitFirebaseCredentials,
   initializeServerAdminApp,
+  isMissingAdcError,
 } from './firebaseAdmin.ts';
 
 function collectTypeScriptFiles(dir: string): string[] {
@@ -141,4 +143,33 @@ test('firebaseAdmin accessors return null before initialization and typed instan
       await deleteApp(existing);
     }
   }
+});
+
+test('hasExplicitFirebaseCredentials detects SA key, ADC file, or emulator host', () => {
+  assert.equal(hasExplicitFirebaseCredentials({}), false);
+  assert.equal(hasExplicitFirebaseCredentials({ FIREBASE_SERVICE_ACCOUNT_KEY: '   ' }), false);
+  assert.equal(hasExplicitFirebaseCredentials({ FIREBASE_SERVICE_ACCOUNT_KEY: '{}' }), true);
+  assert.equal(
+    hasExplicitFirebaseCredentials({ GOOGLE_APPLICATION_CREDENTIALS: '/tmp/sa.json' }),
+    true,
+  );
+  assert.equal(
+    hasExplicitFirebaseCredentials({ FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080' }),
+    true,
+  );
+});
+
+test('isMissingAdcError matches google-auth-library NO_ADC_FOUND errors only', () => {
+  assert.equal(
+    isMissingAdcError(
+      new Error(
+        'Could not load the default credentials. Browse to https://cloud.google.com/docs/authentication/getting-started for more information.',
+      ),
+    ),
+    true,
+  );
+  assert.equal(isMissingAdcError('Could not load the default credentials.'), true);
+  assert.equal(isMissingAdcError({ message: 'Could not load the default credentials.' }), true);
+  assert.equal(isMissingAdcError(new Error('PERMISSION_DENIED')), false);
+  assert.equal(isMissingAdcError(null), false);
 });
