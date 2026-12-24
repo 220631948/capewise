@@ -526,6 +526,12 @@ import {
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
 import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
+import {
+  createListApiKeysHandler,
+  createCreateApiKeyHandler,
+  createRevokeApiKeyHandler,
+  type ApiKeysRouteDependencies,
+} from './src/server/routes/apiKeysRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
@@ -5436,6 +5442,15 @@ async function startServer() {
     increment: (n: number) => FieldValue.increment(n),
   };
   app.post('/api/quota/maps/increment', requireAuth(), createIncrementMapsQuotaHandler(quotaUsageDeps));
+
+  // Tenant-scoped API key lifecycle management (tenants/{tenantId}/api_keys is client-denied in firestore.rules)
+  const apiKeysDeps: ApiKeysRouteDependencies = {
+    getDb,
+    getAdminApp: () => adminApp,
+  };
+  app.get('/api/keys', requireAuth(), createListApiKeysHandler(apiKeysDeps));
+  app.post('/api/keys', requireAuth(), adminWriteLimiter, createCreateApiKeyHandler(apiKeysDeps));
+  app.delete('/api/keys/:id', requireAuth(), adminWriteLimiter, createRevokeApiKeyHandler(apiKeysDeps));
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
   // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the
