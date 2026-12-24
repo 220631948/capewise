@@ -74,8 +74,9 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
- *   - 2026-12-24: Added URL filter sync for `?allotmentArea` and `?zoning` query
- *     parameters to fly/fit matching Cape Town suburb bounds on load.
+ *   - 2026-12-24: Support `?importLayer=<layerId>` deep links from `/app/import`:
+ *     activates `imported_geojson`, preserves it across profile defaults without
+ *     overriding viewState, and fits bounds once the target layer loads.
  *   - 2026-11-13 (Phase 4): passes getSelectionFeatures (collectAllVectorFeatures over
  *     imported layers + drawings) into MapToolsZone for the selection workbench.
  *   - 2026-11-06 (refactor slice E, duplicate collapse): the planning-overlay loader
@@ -596,6 +597,11 @@ export {
  * one mapping.
  */
 import { applyDrawModeToControl } from './map/mapDrawModeControl';
+import {
+  parseImportLayerParam,
+  mergeImportLayerIntoActiveLayers,
+  computeImportedLayerFitBounds,
+} from './map/importLayerDeepLink';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const DEFAULT_STYLE: DrawingStyle = {
@@ -638,6 +644,10 @@ export const MapPage = () => {
     initialSession,
     activeLayers, setActiveLayersRaw,
   } = useMapSessionBinding();
+  const importLayerParam = useMemo(
+    () => parseImportLayerParam(searchParams),
+    [searchParams],
+  );
   const { fetchErfDetails } = useErfSearch();
   const { projects } = useProjects();
   const { activeProject, exportProjectGeoJSON } = useWorkspace();
@@ -1706,51 +1716,53 @@ export const MapPage = () => {
     { enabled: importedGeoJsonActive },
   );
 
-  // Deep-link camera handoff for /app/map?importLayer=<layerId>:
-  // Once the requested imported GeoJSON layer finishes loading, fit the map
-  // viewport to its bounds (unless ?erf= is already directing camera focus).
-  const fittedImportLayerRef = useRef<string | null>(null);
+  // Deep link from /app/import ("View on Map"): /app/map?importLayer=<layerId>
+  // Fits bounds once when the target imported layer finishes loading, and marks
+  // the ID as handled so subsequent Firestore snapshot updates do not snap back.
+  const handledImportLayerRef = useRef<string | null>(null);
+  const importLayerLoadObservedRef = useRef<string | null>(null);
+
   useEffect(() => {
-    const importLayerParam = searchParams.get('importLayer');
-    if (!importLayerParam) {
-      fittedImportLayerRef.current = null;
-      return;
+    if (!importLayerParam) return;
+    if (handledImportLayerRef.current === importLayerParam) return;
+
+    if (profile?.tenantId && importedGeoJsonActive && importedLayersLoading) {
+      importLayerLoadObservedRef.current = importLayerParam;
     }
-    if (searchParams.get('erf')) {
-      fittedImportLayerRef.current = importLayerParam;
-      return;
-    }
-    if (fittedImportLayerRef.current === importLayerParam || !isMapReady || !mapRef.current) {
-      return;
-    }
-    const matchingLayer = importedLayers.find((layer) => layer.id === importLayerParam);
-    const featureCount = matchingLayer?.geojson?.features?.length ?? 0;
-    if (!matchingLayer?.geojson || featureCount === 0) {
-      return;
-    }
-    try {
-      const bbox = turf.bbox(matchingLayer.geojson);
-      const isFiniteBbox = bbox.every((coord) => Number.isFinite(coord));
-      const isNullIslandBbox = bbox[0] === 0 && bbox[1] === 0 && bbox[2] === 0 && bbox[3] === 0;
-      const inBounds =
-        bbox[0] >= -180 && bbox[0] <= 180 && bbox[2] >= -180 && bbox[2] <= 180 &&
-        bbox[1] >= -90 && bbox[1] <= 90 && bbox[3] >= -90 && bbox[3] <= 90;
-      if (!isFiniteBbox || isNullIslandBbox || !inBounds) {
-        return;
+
+    const targetLayer = importedLayers.find((layer) => layer.id === importLayerParam);
+    if (targetLayer) {
+      if (!isMapReady) return;
+      const bounds = computeImportedLayerFitBounds(targetLayer);
+      if (bounds) {
+        try {
+          mapRef.current?.fitBounds(bounds, { padding: 50, maxZoom: 16 });
+        } catch {
+          // Bounds fit fallback
+        }
       }
-      if (bbox[0] === bbox[2] && bbox[1] === bbox[3]) {
-        mapRef.current.flyTo({ center: [bbox[0], bbox[1]], zoom: 16, duration: 1000 });
-      } else {
-        mapRef.current.fitBounds(
-          [[bbox[0], bbox[1]], [bbox[2], bbox[3]]],
-          { padding: 50, maxZoom: 16 },
-        );
-      }
-      fittedImportLayerRef.current = importLayerParam;
-    } catch {
-      // Bounds fit fallback — leave default camera intact if geometry is malformed.
+      handledImportLayerRef.current = importLayerParam;
+      return;
     }
-  }, [searchParams, importedLayers, isMapReady]);
+
+    // If the subscription ran and finished loading without returning the target
+    // layer (deleted or belongs to another tenant), mark handled and leave default viewport.
+    if (
+      profile?.tenantId &&
+      importedGeoJsonActive &&
+      !importedLayersLoading &&
+      importLayerLoadObservedRef.current === importLayerParam
+    ) {
+      handledImportLayerRef.current = importLayerParam;
+    }
+  }, [
+    importLayerParam,
+    importedGeoJsonActive,
+    importedLayers,
+    importedLayersLoading,
+    isMapReady,
+    profile?.tenantId,
+  ]);
 
 
   
@@ -2102,6 +2114,13 @@ export const MapPage = () => {
       return unique;
     });
   }, [setActiveLayersRaw]);
+
+  // Activate imported_geojson when navigating via /app/map?importLayer=<layerId>.
+  // Cold-start loads without ?importLayer keep imported_geojson disabled.
+  useEffect(() => {
+    if (!importLayerParam) return;
+    setActiveLayers((prev) => mergeImportLayerIntoActiveLayers(prev, true));
+  }, [importLayerParam, setActiveLayers]);
 
   useEffect(() => {
     const handleAddCustomSource = (e: any) => {
@@ -2469,9 +2488,9 @@ export const MapPage = () => {
     if (mapInitRef.current) return;
     if (profile && profile.defaultMapCenter) {
       mapInitRef.current = true;
-      // Only apply defaults if location.state didn't override it bounds
+      // Only apply defaults if location.state or ?importLayer didn't override its bounds
       const state = location.state as any;
-      if (!state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !searchParams.get('allotmentArea')) {
+      if (!state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam) {
         if (layerPrefs?.viewState) {
           setViewState((prev) => ({
             ...prev,
@@ -2497,11 +2516,8 @@ export const MapPage = () => {
           // Do not auto-expand to 50+ layers after 3s, which causes network storms and crashes LCP.
           const CRITICAL_LAYER_COUNT = 5;
           const criticalLayers = allDesiredLayers.slice(0, CRITICAL_LAYER_COUNT);
-          const hasImportLayerParam = Boolean(searchParamsSyncRef.current.get('importLayer'));
           setActiveLayers(
-            hasImportLayerParam && !criticalLayers.includes('imported_geojson')
-              ? [...criticalLayers, 'imported_geojson']
-              : criticalLayers
+            mergeImportLayerIntoActiveLayers(criticalLayers, Boolean(importLayerParam)),
           );
         }
       } else {
@@ -2519,7 +2535,7 @@ export const MapPage = () => {
       }
       initialLockRef.current = true;
     }
-  }, [profile, layerPrefs, location.state, setActiveLayers, setLayerOpacities, setMapTheme, setViewState]);
+  }, [importLayerParam, profile, layerPrefs, location.state, setActiveLayers, setLayerOpacities, setMapTheme, setViewState]);
 
   const handleToggleLayer = useCallback((layerId: string) => {
     setActiveLayers((prev) => {

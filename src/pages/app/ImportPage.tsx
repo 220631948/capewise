@@ -42,10 +42,8 @@
  *   Output: polled job progress -> persisted tenant layer + enriched CSV export
  *
  * CHANGE NOTES:
- *   - 2026-12-24: Added Recent Imports history panel backed by GET /api/import/history,
- *     URL `?jobId=` synchronization, deep-linked `/app/map?importLayer=` and per-row
- *     `/app/map?erf=&importLayer=` links, bulk Save to Project bookmarks, quick
- *     Watchlist creation, and inline retry for failed/ambiguous rows.
+ *   - 2026-12-24: Pass encoded resultLayerId via `?importLayer=` in View on Map
+ *     link so MapPage activates imported_geojson and fits bounds to the layer.
  *   - 2026-12-21: Upgraded to full bulk address/erf CSV import workflow with
  *     fetchWithAuthRetry, sample template, schema guide, interactive column
  *     mapper, live matched/ambiguous/failed progress, and enriched CSV export.
@@ -107,9 +105,7 @@ import {
   type StallTracker,
 } from '@/utils/importPolling';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { useProjects } from '@/hooks/useProjects';
-import { useBookmarks } from '@/hooks/useBookmarks';
-import { useWatchlists } from '@/hooks/useWatchlists';
+import { buildImportLayerMapHref } from '@/pages/app/map/importLayerDeepLink';
 
 export type { CsvRow };
 
@@ -1349,7 +1345,7 @@ export const ImportPage = ({
                   </span>
                 </div>
                 <Link
-                  to={buildImportLayerMapUrl(jobResult.resultLayerId)}
+                  to={buildImportLayerMapHref(jobResult.resultLayerId)}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-600 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded px-2 py-1"
                 >
                   <MapPin className="h-3.5 w-3.5" /> View on Map
