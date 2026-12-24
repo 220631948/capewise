@@ -47,6 +47,9 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Made the search trigger compact below sm: (44x44px minimum target
+ *     with zero outer wrapper padding and hidden placeholder/kbd chrome) to satisfy
+ *     WCAG 2.2 SC 2.5.8 Target Size (Minimum) on 320px-390px viewports.
  *   - 2026-10-28: Removed breaking dark:bg-surface-900 / dark:text-surface-700 overrides
  *     that caused white-on-white 1.22:1 contrast failures on the global search trigger
  *     and modal. Standardized active filter chips to bg-primary-600 (4.68:1 AA compliant).
@@ -911,7 +914,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       {/* 1. Primary Search Trigger Input (Docked in Header / Toolbar) */}
       <div
         className={cn(
-          "relative flex items-center w-full max-w-md bg-surface-100/90 hover:bg-surface-200/80 border border-surface-200 rounded-xl px-3 py-1.5 transition-all duration-200 shadow-xs group",
+          "relative flex items-center w-auto sm:w-full max-w-md bg-surface-100/90 hover:bg-surface-200/80 border border-surface-200 rounded-xl p-0 sm:px-3 sm:py-1.5 transition-all duration-200 shadow-xs group",
           className
         )}
       >
@@ -919,14 +922,14 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
           type="button"
           onClick={() => setIsOpen(true)}
           aria-label="Search address, erf, AI spatial query, layers"
-          className="flex items-center flex-1 min-w-0 min-h-[36px] overflow-hidden text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="flex items-center justify-center sm:justify-start flex-1 min-w-[44px] min-h-[44px] sm:min-h-[36px] shrink-0 overflow-hidden text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
-          <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 mr-2" />
-          <span className="text-xs text-surface-700 select-none truncate pr-2 flex-1 font-medium">
+          <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 sm:mr-2" aria-hidden="true" />
+          <span className="hidden sm:inline text-xs text-surface-700 select-none truncate pr-2 flex-1 font-medium">
             Search address, erf, AI spatial query, layers
           </span>
         </button>
-        <div className="flex items-center gap-1.5 shrink-0 ml-2 pointer-events-none">
+        <div className="hidden sm:flex items-center gap-1.5 shrink-0 ml-2 pointer-events-none">
           <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold text-surface-700 bg-surface-200/60 border border-surface-300/60 rounded shadow-2xs">
             <span>⌘</span>
             <span>K</span>

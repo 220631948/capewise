@@ -38,6 +38,7 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Budgeted mobile header width below sm: (icon-only 44x44px brand link, tightened px-2/gap-1.5 spacing, shrink-0 mobile menu button and search slot) so all guest and authenticated controls fit within 320px without collapsing the 44x44px OmniSearchPalette trigger.
  *   - 2026-12-21: Consolidated header chrome and banner priority: single CapeWise GIS brand mark per viewport, merged duplicate connectivity pills into one status pill with EPSG:4326 on lg+, coordinated operational banners (offline > profileError > apiError) beneath ImpersonationBanner, and removed continuous animate-pulse/animate-bounce from static chrome.
  *   - 2026-12-21: Guest header CTAs replace the signed-in account dropdown when
  *     user is null (Sign in -> /sign-in, Create account -> /sign-up with
@@ -398,7 +399,7 @@ export const AppLayout = () => {
 
         {/* Top Global Command Navigation Header (Jakob's Law) */}
         <header className={cn(
-          "flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-2 px-3 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden",
+          "flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden",
           showFullscreenElements
             ? "hidden"
             : "flex h-14 sm:h-16"
@@ -408,7 +409,7 @@ export const AppLayout = () => {
             <Link
               to="/app/map"
               className={cn(
-                "min-h-[44px] items-center gap-2.5 rounded-lg px-1 hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0",
+                "min-h-[44px] min-w-[44px] items-center justify-center gap-2.5 rounded-lg px-1 hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0",
                 showDesktopSidebar ? "flex md:hidden" : "flex"
               )}
               aria-label="CapeWise GIS — go to map"
@@ -416,22 +417,22 @@ export const AppLayout = () => {
               <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white shrink-0 shadow-sm">
                 <MapPin className="h-4.5 w-4.5" aria-hidden="true" />
               </div>
-              <span className="font-display font-bold text-surface-900 tracking-tight text-sm shrink-0">CapeWise GIS</span>
+              <span className="hidden sm:inline font-display font-bold text-surface-900 tracking-tight text-sm shrink-0">CapeWise GIS</span>
             </Link>
           )}
 
           {/* Smart Analytical Search Box Container with Omni-Search Palette */}
-          <div className="flex-1 flex min-w-0 items-center justify-between sm:justify-start max-w-xl gap-2 sm:gap-3">
+          <div className="flex-1 flex min-w-0 items-center justify-start max-w-xl gap-1.5 sm:gap-3">
             <button 
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="md:hidden inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center p-2 text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Open portal navigation"
             >
               <Menu className="h-5 w-5" />
             </button>
 
             {/* Unified Omni-Search & Command Palette Bar */}
-            <div className="relative flex-1 min-w-0 max-w-full sm:max-w-md z-50">
+            <div className="relative shrink-0 sm:flex-1 sm:min-w-0 max-w-full sm:max-w-md z-50">
                <OmniSearchPalette
                   onSelectResult={(hit) => {
                     const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
