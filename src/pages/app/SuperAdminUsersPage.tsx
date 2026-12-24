@@ -13,7 +13,8 @@
  *   - Trigger super-admin impersonation sessions
  *
  * ARCHITECTURE ROLE:
- *   Super-admin console page; direct Firestore reads plus admin REST calls.
+ *   Super-admin console page; consumes shared /api/admin/user-mismatch-report
+ *   payload and invokes admin REST endpoints.
  *
  * KEY ELEMENTS:
  *   - SuperAdminUsersPage component (named export)
@@ -22,7 +23,7 @@
  *   - startImpersonating flow
  *
  * DEPENDENCIES:
- *   - @/lib/firebase (db, auth), firebase/firestore (collection, getDocs)
+ *   - @/utils/apiConfig (fetchWithAuthRetry)
  *   - @/contexts/AuthContext, useProfile, ImpersonationContext
  *   - @/components/admin/RBACDiagnosticView, FirebaseAuthUsersTable,
  *     UserAuthSqlMismatchPanel
@@ -30,11 +31,15 @@
  *
  * DATA FLOW:
  *   Input:
- *     Firestore user_profiles; no local ID-token handling (apiConfig supplies it)
+ *     GET /api/admin/user-mismatch-report (firestoreUsers, authUsers, sqlUsers,
+ *     mismatches); no local ID-token handling (apiConfig supplies it)
  *   Output:
  *     User directory UI; role sync POSTs; impersonation sessions
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Removed redundant client-side getDocs(collection(db, 'user_profiles'))
+ *     scan; now populates directory from reportData.firestoreUsers and passes
+ *     shared report/loading/onRefresh props to UserAuthSqlMismatchPanel.
  *   - Admin endpoints get their Bearer token via fetchWithAuthRetry, which force-refreshes
  *     once on 401/403 (ADM-002); do not reintroduce auth.currentUser.getIdToken() here
  *   - fetchUsersAndDiagnostics is gated on isAuthReady to prevent permission-denied
@@ -56,9 +61,7 @@ import { useNavigate } from 'react-router';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { useProfile } from '@/contexts/useProfile';
 import { useAuth } from '@/contexts/AuthContext';
-import { db } from '@/lib/firebase';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
-import { collection, getDocs } from 'firebase/firestore';
 import { Search, Play, Building, Mail, RefreshCw, AlertTriangle, ShieldCheck, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { RBACDiagnosticView } from '@/components/admin/RBACDiagnosticView';
 import { FirebaseAuthUsersTable } from '@/components/admin/FirebaseAuthUsersTable';
@@ -90,21 +93,15 @@ export const SuperAdminUsersPage: React.FC = () => {
     }
     setLoading(true);
     try {
-      // 1. Fetch Firestore user profiles
-      const snap = await getDocs(collection(db, 'user_profiles'));
-      const items = snap.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-      // Deduplicate by ID
-      const uniqueItems = Array.from(new Map(items.map(item => [item.id, item])).values());
-      setUsers(uniqueItems);
-
-      // 2. Fetch diagnostic mismatch report
+      // Single diagnostic report fetch supplies Firestore profiles, Auth users, SQL users, and mismatches
       const res = await fetchWithAuthRetry('/api/admin/user-mismatch-report');
       if (res.ok) {
-        const reportData = await res.json();
+        const reportData: MismatchReportResponse = await res.json();
         setMismatchReport(reportData);
+        const items = Array.isArray(reportData.firestoreUsers) ? reportData.firestoreUsers : [];
+        // Deduplicate by ID
+        const uniqueItems = Array.from(new Map(items.map((item: any) => [item.id, item])).values());
+        setUsers(uniqueItems);
       }
     } catch (err: any) {
       console.warn("Failed to fetch user directory or diagnostics:", err);
@@ -481,7 +478,11 @@ export const SuperAdminUsersPage: React.FC = () => {
           </table>
         </div>
       </div>
-      <UserAuthSqlMismatchPanel />
+      <UserAuthSqlMismatchPanel
+        report={mismatchReport}
+        loading={loading}
+        onRefresh={fetchUsersAndDiagnostics}
+      />
       <RBACDiagnosticView />
       <FirebaseAuthUsersTable />
     </div>

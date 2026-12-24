@@ -64,6 +64,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-24 (batch admin user sync & diagnostics): Delegated paginated Auth
+ *     listing, concurrent mismatch-report source fetching with Firestore field
+ *     projection, transactional legacy usr- SQL repairs, chunked multi-row SQL
+ *     upserts, diff-skipping, bounded-concurrency Auth claim updates, and
+ *     <500-op Firestore batch commits to src/server/services/adminUserSyncService.ts.
  *   - 2026-12-21 (proxy coalescing + LRU): extracted byte-bounded UTF-8 Buffer
  *     ProxyLruCache (64 MiB cap, true LRU recency refresh) and single-flight
  *     GET coordinator into src/server/http/proxyCoordinator.ts; concurrent GET
@@ -306,6 +311,12 @@ import {
   fulfillAndStoreSealedDossier,
   fetchVerifiedSealedPdf,
 } from './src/server/commercial/commercialArtifactService.ts';
+import {
+  listAllAuthUsers,
+  syncAdminUserRoles,
+  fetchMismatchReportSources,
+  reconcileFixUserMismatchSql,
+} from './src/server/services/adminUserSyncService.ts';
 import dotenv from 'dotenv';
 dotenv.config();
 import { initServerSentry, setupServerErrorHandler } from './src/server/sentry';
@@ -349,7 +360,6 @@ import {
 import { db as sqlDb } from './src/db/index.ts';
 import { searchProperties as backendSearchProperties } from './src/backend/searchApi.ts';
 import { users as sqlUsersTable } from './src/db/schema.ts';
-import { eq } from 'drizzle-orm';
 import { ParcelPotentialService } from './src/services/planning/ParcelPotentialService.ts';
 import { PlanningScreeningService } from './src/services/planning/PlanningScreeningService.ts';
 import { handleHeritageRequest } from './src/services/planning/HeritageService.ts';
@@ -8363,50 +8373,19 @@ async function startServer() {
 
     try {
       // super_admin gate enforced by adminRequireRole (Phase 2).
-      // 1. Fetch Firebase Auth Users
-      const listUsersResult = await adminApp.auth().listUsers(1000);
-      const authUsers = listUsersResult.users.map((u) => ({
-        uid: u.uid,
-        email: u.email || '',
-        displayName: u.displayName || '',
-        creationTime: u.metadata.creationTime,
-        lastSignInTime: u.metadata.lastSignInTime,
-        disabled: u.disabled,
-        role: u.customClaims?.role || 'user',
-        tenantId: u.customClaims?.tenantId || null
-      }));
+      // 1-3. Concurrently fetch paginated Firebase Auth users, SQL users, and projected Firestore user_profiles
+      const db = getDb();
+      const { authUsers, sqlUsers, sqlActive, sqlError, firestoreUsers } =
+        await fetchMismatchReportSources({
+          authClient: adminApp.auth(),
+          db,
+          sqlDb,
+          sqlUsersTable,
+          sqlHostConfigured: Boolean(process.env.SQL_HOST),
+        });
 
       const authUidMap = new Map<string, any>(authUsers.map(u => [u.uid, u]));
       const authEmailMap = new Map<string, any>(authUsers.filter(u => u.email).map(u => [u.email.toLowerCase(), u]));
-
-      // 2. Query SQL Users Table (if configured)
-      let sqlUsers: Array<{ id: number; uid: string; email: string; createdAt: any }> = [];
-      let sqlActive = false;
-      let sqlError: string | null = null;
-
-      try {
-        if (process.env.SQL_HOST) {
-          sqlUsers = await sqlDb.select().from(sqlUsersTable);
-          sqlActive = true;
-        } else {
-          sqlError = "SQL_HOST environment variable not set. Running in fallback simulation mode.";
-        }
-      } catch (err: any) {
-        console.warn("[DIAGNOSTICS] Could not query SQL users table:", err.message);
-        sqlError = err.message;
-      }
-
-      // 3. Query Firestore User Profiles
-      let firestoreUsers: Array<any> = [];
-      const db = getDb();
-      if (db) {
-        try {
-          const snap = await db.collection('user_profiles').get();
-          firestoreUsers = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        } catch (fsErr: any) {
-          console.warn("[DIAGNOSTICS] Could not query Firestore user_profiles:", fsErr.message);
-        }
-      }
 
       // 4. Identify Mismatches & Specifically Check 'usr-3'
       const mismatches: Array<{
@@ -8575,45 +8554,17 @@ async function startServer() {
       const db = getDb();
       const actionsTaken: string[] = [];
 
-      // 1. Fetch Firebase Auth users
-      const listUsersResult = await adminApp.auth().listUsers(1000);
-      const authUsers = listUsersResult.users;
-      const authEmailMap = new Map<string, any>(authUsers.filter(u => u.email).map(u => [u.email!.toLowerCase(), u]));
-
-      // 2. Sync SQL users if SQL is active
-      if (process.env.SQL_HOST) {
-        try {
-          const existingSqlUsers = await sqlDb.select().from(sqlUsersTable);
-          
-          // Fix legacy 'usr-3' or invalid UIDs in SQL
-          for (const sqlUser of existingSqlUsers) {
-            if (sqlUser.uid === 'usr-3' || sqlUser.uid.startsWith('usr-')) {
-              const matchingAuth = sqlUser.email ? authEmailMap.get(sqlUser.email.toLowerCase()) : null;
-              if (matchingAuth) {
-                await sqlDb.update(sqlUsersTable)
-                  .set({ uid: matchingAuth.uid })
-                  .where(eq(sqlUsersTable.id, sqlUser.id));
-                actionsTaken.push(`Updated SQL record ID ${sqlUser.id} ('${sqlUser.email}') UID from '${sqlUser.uid}' to Firebase Auth UID '${matchingAuth.uid}'.`);
-              }
-            }
-          }
-
-          // Sync all Auth users into SQL users table
-          for (const authUser of authUsers) {
-            if (authUser.email) {
-              await sqlDb.insert(sqlUsersTable)
-                .values({ uid: authUser.uid, email: authUser.email })
-                .onConflictDoUpdate({
-                  target: sqlUsersTable.uid,
-                  set: { email: authUser.email }
-                });
-            }
-          }
-          actionsTaken.push(`Synchronized ${authUsers.length} Firebase Auth users into SQL users table.`);
-        } catch (sqlErr: any) {
-          actionsTaken.push(`SQL Sync Notice: ${sqlErr.message}`);
-        }
-      }
+      // 1-2. Concurrently load paginated Firebase Auth users and SQL users,
+      // group legacy 'usr-' SQL updates into a single transaction, and upsert
+      // Auth users into SQL in chunked multi-row statements.
+      const sqlReconcile = await reconcileFixUserMismatchSql({
+        authClient: adminApp.auth(),
+        sqlDb,
+        sqlUsersTable,
+        sqlHostConfigured: Boolean(process.env.SQL_HOST),
+      });
+      const { authEmailMap } = sqlReconcile;
+      actionsTaken.push(...sqlReconcile.actionsTaken);
 
       // 3. Fix Firestore user_profiles for 'usr-3'
       if (db) {
@@ -8701,74 +8652,26 @@ async function startServer() {
           if (authUser) usersToSync = [authUser];
         }
       } else {
-        const listRes = await adminApp.auth().listUsers(1000);
-        usersToSync = listRes.users;
+        usersToSync = await listAllAuthUsers(adminApp.auth());
       }
 
-      for (const u of usersToSync) {
-        const currentClaims = u.customClaims || {};
-        let fsData: any = null;
-        if (db) {
-          try {
-            const fsDoc = await db.collection('user_profiles').doc(u.uid).get();
-            if (fsDoc.exists) fsData = fsDoc.data();
-          } catch (e) {}
-        }
-
-        // Claims first, then the stored profile, then least privilege. Email is
-        // never consulted: an email allowlist here would let a re-registered
-        // address inherit platform privilege.
-        const effectiveRole = desiredRole || currentClaims.role || fsData?.role || 'standard_user';
-
-        // Both super-admin spellings must be recognised, otherwise a legacy
-        // `superadmin` account would be handed a tenant and an isSuperAdmin=false
-        // flag by this very route.
-        const isSuperRole = SUPER_ADMIN_ROLES.includes(effectiveRole);
-        const tenantId = currentClaims.tenantId || fsData?.tenantId || (isSuperRole ? null : 'tenant_companya');
-
-        // 1. Update Firebase Auth Custom Claims
-        await adminApp.auth().setCustomUserClaims(u.uid, {
-          ...currentClaims,
-          role: effectiveRole,
-          tenantId,
-          isSuperAdmin: isSuperRole
-        });
-        actionsTaken.push(`Updated Auth claims for '${u.email || u.uid}' to role '${effectiveRole}'.`);
-
-        // 2. Update Firestore user_profiles
-        if (db) {
-          const updateData = {
-            role: effectiveRole,
-            isSuperAdmin: effectiveRole === 'super_admin',
-            tenantId,
-            updatedAt: FieldValue.serverTimestamp()
-          };
-          await db.collection('user_profiles').doc(u.uid).set(updateData, { merge: true });
-          await db.collection('users').doc(u.uid).set(updateData, { merge: true });
-          actionsTaken.push(`Updated Firestore profile for '${u.email || u.uid}' to role '${effectiveRole}'.`);
-        }
-
-        // 3. Update SQL users table
-        if (process.env.SQL_HOST) {
-          try {
-            await sqlDb.insert(sqlUsersTable)
-              .values({ uid: u.uid, email: u.email || `${u.uid}@companya.com` })
-              .onConflictDoUpdate({
-                target: sqlUsersTable.uid,
-                set: { email: u.email || `${u.uid}@companya.com` }
-              });
-            actionsTaken.push(`Updated SQL user record for '${u.email || u.uid}'.`);
-          } catch (sqlErr: any) {
-            console.warn(`[SYNC_ROLES] SQL sync notice:`, sqlErr.message);
-          }
-        }
-      }
+      const syncResult = await syncAdminUserRoles({
+        usersToSync,
+        desiredRole,
+        superAdminRoles: SUPER_ADMIN_ROLES,
+        authClient: adminApp.auth(),
+        db,
+        sqlDb,
+        sqlUsersTable,
+        sqlHostConfigured: Boolean(process.env.SQL_HOST),
+      });
+      actionsTaken.push(...syncResult.actionsTaken);
 
       res.json({
         success: true,
-        syncedCount: usersToSync.length,
+        syncedCount: syncResult.syncedCount,
         actionsTaken,
-        message: `Successfully synchronized roles across Auth, SQL, and Firestore for ${usersToSync.length} account(s).`
+        message: `Successfully synchronized roles across Auth, SQL, and Firestore for ${syncResult.syncedCount} account(s).`
       });
     } catch (err: any) {
       console.error("[SYNC_USER_ROLES_ERROR]", err);
