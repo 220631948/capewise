@@ -571,6 +571,7 @@ import {
 } from './map/mapOverlayRegistry';
 import { MapWorkspaceProvider } from './map/MapWorkspaceContext';
 import { MapSearchZone } from './map/MapSearchZone';
+import { MapWorkbenchActions } from './map/MapWorkbenchActions';
 import { MapToolsZone } from './map/MapToolsZone';
 import { MapStatusZone } from './map/MapStatusZone';
 
@@ -1091,15 +1092,16 @@ export const MapPage = () => {
     };
   }, [isPanelExpanded, setIsOpenDataModalOpen, setIsPanelExpanded, setPendingGisAgentQuery, setRightRailTab, setShowGisAgent, setShowMarketChat]);
 
-  const [accordionOpen, setAccordionOpen] = useState({
-    layers: false,
+  const [accordionOpen, setAccordionOpen] = useState<{
+    layers: boolean;
+    algoliaSearch?: boolean;
+    crime: boolean;
+  }>({
+    layers: true,
     algoliaSearch: false,
-    filters: false,
     crime: false,
-    system: false,
-    drawing: false,
-    controls: false
   });
+  const [openSpreadsheetExportOnMount, setOpenSpreadsheetExportOnMount] = useState(false);
 
   
 
@@ -2299,12 +2301,16 @@ export const MapPage = () => {
   }, [setLayerPanelOpen]);
 
   const handleToggleFilterPanel = useCallback(() => {
-    setLayerPanelOpen(true);
-    setAccordionOpen(prev => ({ ...prev, filters: !prev.filters }));
+    if (leftDiscoveryTool === 'filters' && isPanelExpanded) {
+      setIsPanelExpanded(false);
+    } else {
+      setLeftDiscoveryTool('filters');
+      setIsPanelExpanded(true);
+    }
     setTimeout(() => {
       mapRef.current?.resize();
     }, 100);
-  }, [setLayerPanelOpen]);
+  }, [leftDiscoveryTool, isPanelExpanded, setLeftDiscoveryTool, setIsPanelExpanded]);
 
   // Synchronize MapLibre GL canvas with WorkspacePanelLayout panel expand/collapse/resize events
   useEffect(() => {
@@ -4428,34 +4434,23 @@ export const MapPage = () => {
       setLeftDiscoveryTool('filters');
       setIsPanelExpanded(true);
     } else {
-      setAccordionOpen((prev) => ({ ...prev, filters: false }));
+      setIsPanelExpanded(false);
     }
-  }, [setLeftDiscoveryTool, setIsPanelExpanded, setAccordionOpen]);
+  }, [setLeftDiscoveryTool, setIsPanelExpanded]);
 
-  const handleToggleFilterAccordion = useCallback(() => {
-    setAccordionOpen((prev) => ({ ...prev, filters: !prev.filters }));
-  }, [setAccordionOpen]);
+  const handleOpenParcelTableExport = useCallback(() => {
+    setOpenSpreadsheetExportOnMount(true);
+    setIsSpreadsheetOpen(true);
+  }, [setIsSpreadsheetOpen]);
 
-  const handleSelectDistance = useCallback(() => {
-    setDrawMode("line");
-    setIsToolsOpen(true);
-  }, [setDrawMode, setIsToolsOpen]);
+  const handleEditDrawingAnnotation = useCallback((anno: Annotation) => {
+    setEditingNote(anno);
+    setShowAnnotationEditor(true);
+  }, [setEditingNote, setShowAnnotationEditor]);
 
-  const handleSelectArea = useCallback(() => {
-    setDrawMode("polygon");
-    setIsMeasuringMode(true);
-    setIsToolsOpen(true);
-  }, [setDrawMode, setIsMeasuringMode, setIsToolsOpen]);
-
-  const handleSelectRadius = useCallback(() => {
-    handleModeChange("radius");
-    setIsToolsOpen(true);
-  }, [handleModeChange, setIsToolsOpen]);
-
-  const handleSelectPoint = useCallback(() => {
-    setDrawMode("point");
-    setIsToolsOpen(true);
-  }, [setDrawMode, setIsToolsOpen]);
+  const handleOpenAnnotationEditor = useCallback(() => {
+    setShowAnnotationEditor(true);
+  }, [setShowAnnotationEditor]);
 
   const handleRightRailTabChange = useCallback((tab: RightRailTab) => {
     setRightRailTab(tab);
@@ -4605,7 +4600,7 @@ export const MapPage = () => {
             filterContent={
               <div className="p-3 bg-surface-50 dark:bg-surface-100">
                 <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
-                  <FilterPanel onClose={() => setIsPanelExpanded(false)} onZoomToFit={handleZoomToFitFilters} />
+                  <FilterPanel onClose={() => handleSetFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
                 </Suspense>
               </div>
             }
@@ -4642,6 +4637,11 @@ export const MapPage = () => {
                 onDeleteAnnotation={handleDeleteAnnotation}
                 onRetryDrawings={fetchDrawings}
                 onRetryAnnotations={fetchAnnotations}
+                selectedDrawingId={selectedDrawingId}
+                drawingAnnotations={drawingAnnotations}
+                editingNote={editingNote}
+                onEditAnnotation={handleEditDrawingAnnotation}
+                onOpenAnnotationEditor={handleOpenAnnotationEditor}
               />
             }
             layerPanelContent={
@@ -4675,40 +4675,10 @@ export const MapPage = () => {
                 onOpacityChange={handleOpacityChange}
                 crimeCategory={crimeCategory}
                 setCrimeCategory={setCrimeCategory}
-                onToggleSpatialBuilder={handleToggleSpatialBuilder}
-                showSpatialBuilder={showSpatialBuilder}
-                onToggleGisAgent={handleToggleGisAgent}
-                showGisAgent={showGisAgent && activeMajorOverlay === 'gis-agent'}
-                onCaptureView={handleCaptureView}
-                onToggleExportDialog={handleToggleExportDialog}
-                onToggleCollaborationPanel={handleToggleCollaborationPanel}
-                showCollaborationPanel={showCollaborationPanel}
-                showMarketChat={showMarketChat && activeMajorOverlay === 'market-chat'}
-                onToggleMarketChat={handleToggleMarketChat}
                 showPriceHeatmap={showPriceHeatmap}
                 onTogglePriceHeatmap={handleTogglePriceHeatmap}
                 setIsOpenDataModalOpen={setIsOpenDataModalOpen}
-                setIsSpreadsheetOpen={setIsSpreadsheetOpen}
-                setBookmarkDialogOpen={setBookmarkDialogOpen}
                 setIsPanelExpanded={setIsPanelExpanded}
-                setFilterPanelOpen={handleSetFilterPanelOpen}
-                setFilterAccordion={handleToggleFilterAccordion}
-                onZoomToFitFilters={handleZoomToFitFilters}
-                drawMode={drawMode}
-                onSelectDistance={handleSelectDistance}
-                onSelectArea={handleSelectArea}
-                onSelectRadius={handleSelectRadius}
-                onSelectPoint={handleSelectPoint}
-                projects={projects}
-                annotations={annotations}
-                selectedDrawingId={selectedDrawingId}
-                editingNote={editingNote}
-                drawingAnnotations={drawingAnnotations}
-                setEditingNote={setEditingNote}
-                setShowAnnotationEditor={setShowAnnotationEditor}
-                onSaveAnnotation={handleSaveAnnotation}
-                onDeleteAnnotation={deleteAnnotation}
-                onOpenRatesCalculator={openRatesCalculator}
               />
             }
           />
@@ -4736,11 +4706,25 @@ export const MapPage = () => {
                 </span>
               </div>
 
-              {/* Top Dynamic Morphing Search Zone (idle command bar + tool parameter morphing) */}
+              {/* Top Dynamic Morphing Search Zone (AI Command trigger + tool parameter morphing) */}
               <MapSearchZone
                 showSpatialBuilder={showSpatialBuilder}
                 setShowSpatialBuilder={setShowSpatialBuilder}
                 onSpatialFiltersApplied={handleSpatialFiltersApplied}
+              />
+
+              {/* Top-Right Workbench Action Bar (Unified Export Hub, Right-Rail Toggle, Utilities) */}
+              <MapWorkbenchActions
+                onOpenExportData={handleToggleExportDialog}
+                onCaptureView={handleCaptureView}
+                onOpenParcelTableExport={handleOpenParcelTableExport}
+                showGisAgent={showGisAgent && activeMajorOverlay === 'gis-agent'}
+                onToggleGisAgent={handleToggleGisAgent}
+                showMarketChat={showMarketChat && activeMajorOverlay === 'market-chat'}
+                onToggleMarketChat={handleToggleMarketChat}
+                showCollaborationPanel={showCollaborationPanel}
+                onToggleCollaborationPanel={handleToggleCollaborationPanel}
+                onOpenRatesCalculator={openRatesCalculator}
               />
 
               {/* Spatial GIS Action Pill & Tool Parameter Zone */}
@@ -6388,9 +6372,11 @@ export const MapPage = () => {
               <Suspense fallback={null}>
                 <CadastreDataTableModal
                   isOpen={isSpreadsheetOpen}
+                  initialExportDialogOpen={openSpreadsheetExportOnMount}
                   onCaptureMapSnapshot={captureMapSnapshotDataUrl}
                   onClose={() => {
                     setIsSpreadsheetOpen(false);
+                    setOpenSpreadsheetExportOnMount(false);
                     setSpreadsheetParcels(undefined);
                   }}
                   parcels={
