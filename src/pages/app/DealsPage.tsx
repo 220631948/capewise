@@ -462,16 +462,60 @@ export default function DealsPage() {
   };
 
   const handleLocateOnMap = (deal: DealRecord) => {
-    const fallbackCenter = extractValidLngLat(
-      deal.coordinates ?? deal.evidenceDossier?.coordinates,
-    );
+    const rawId = String(deal.parcelId || '').trim();
+    const lowerId = rawId.toLowerCase();
+    const cleanId = rawId.replace(/^erf\s*/i, '').replace(/^mock-/i, '').replace(/^wcgp-/i, '');
+    const matched = lowerId.startsWith('wcgp-')
+      ? CADASTRE_PARCELS_STORE.find(p => p.id.toLowerCase() === lowerId)
+      : undefined;
+
+    if (matched) {
+      const focusErf: any = {
+        id: matched.id,
+        erfNumber: matched.erfNumber,
+        allotmentArea: matched.allotmentArea,
+        suburb: matched.suburb,
+        municipality: matched.municipality,
+        address: deal.address || matched.address,
+        zoning: matched.zoningCode,
+        zoningCategory: matched.zoningCode,
+        lastValuation: deal.value || matched.valuationZar,
+        center: matched.center,
+        geometry: {
+          type: 'Polygon',
+          coordinates: matched.coordinates
+        },
+        areaSqm: matched.extentM2,
+        properties: {
+          'SHAPE.STArea()': matched.extentM2,
+          SHAPE_Area: matched.extentM2,
+          extentM2: matched.extentM2,
+          OBJECTID: matched.objectId,
+          ERF_NO: matched.erfNumber,
+          SUBURB: matched.suburb,
+          ZONING: matched.zoningDescription
+        }
+      };
+
+      navigate('/app/map', { state: { focusErf } });
+      return;
+    }
+
+    const rawCoords = deal.coordinates ?? deal.evidenceDossier?.coordinates;
+    const targetCoordinates =
+      Array.isArray(rawCoords) &&
+      rawCoords.length === 2 &&
+      Number.isFinite(Number(rawCoords[0])) &&
+      Number.isFinite(Number(rawCoords[1])) &&
+      !(Number(rawCoords[0]) === 0 && Number(rawCoords[1]) === 0)
+        ? ([Number(rawCoords[0]), Number(rawCoords[1])] as [number, number])
+        : undefined;
+
     navigate('/app/map', {
-      state: buildErfLookupHandoff({
-        erfNumber: normalizeErfLookupNumber(deal.erfNumber || deal.parcelId),
-        parcelId: deal.parcelId,
-        address: deal.address,
-        ...(fallbackCenter ? { fallbackCenter } : {}),
-      }),
+      state: {
+        queryErfNumber: cleanId || deal.parcelId,
+        ...(targetCoordinates ? { targetCoordinates } : {}),
+      },
     });
   };
 

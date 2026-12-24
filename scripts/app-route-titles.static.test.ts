@@ -40,9 +40,8 @@
  *     provider shell split.
  *   - 2026-12-21: Created to prevent silent regressions whenever new /app/* routes
  *     are added to src/App.tsx.
- *   - 2026-12-24: Updated /app route block matcher for AppRouteShell wrapper
- *     introduced by route-scoped provider splitting (#694), and added check that
- *     AppRouteShell renders <AppLayout />.
+ *   - 2026-12-24: Updated /app route block start marker to match AppRouteShell
+ *     (which wraps AppLayout since #694) and assert AppRouteShell renders AppLayout.
  *
  * AI AGENT NOTES:
  *   - If this test fails after adding a new /app/* route in src/App.tsx, add a
@@ -77,22 +76,21 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
  * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMatch = /<Route\s+path="\/app"\s+element=\{<(?:AppRouteShell|AppLayout)\s*\/>\}>/.exec(appTsxSource);
+  const startMatch = /<Route\s+path="\/app"\s+element=\{<(AppRouteShell|AppLayout)\s*\/>\}>/.exec(appTsxSource);
   assert.ok(
-    startMatch !== null,
+    startMatch !== null && startMatch.index !== undefined,
     'Could not find <Route path="/app" element={<AppRouteShell />}> (or <AppLayout />) in src/App.tsx',
   );
 
-  // If App.tsx mounts AppRouteShell, verify it still renders AppLayout (which owns useAppRouteTitle)
-  if (startMatch[0].includes('AppRouteShell')) {
+  if (startMatch[1] === 'AppRouteShell') {
     const shellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
     assert.ok(
       shellSource.includes('<AppLayout'),
-      'src/layouts/AppRouteShell.tsx must render <AppLayout /> so /app/* route titles stay mounted',
+      'src/layouts/AppRouteShell.tsx must render <AppLayout /> so useAppRouteTitle runs on /app/* routes',
     );
   }
 
-  // Slice until the direct root aliases comment or closing Routes block after AppRouteShell
+  // Slice until the direct root aliases comment or closing Routes block after AppLayout
   const afterStart = appTsxSource.slice(startMatch.index + startMatch[0].length);
   const endMarker = '{/* Direct root aliases for admin routes */}';
   const endIdx = afterStart.indexOf(endMarker);

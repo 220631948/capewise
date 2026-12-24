@@ -255,14 +255,27 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     if (onLocate) {
       onLocate(deal);
     } else {
-      const fallbackCenter = extractValidLngLat(dossier?.coordinates ?? deal.coordinates);
+      const rawCoords = dossier?.coordinates as unknown;
+      let targetCoordinates: [number, number] | undefined;
+      if (Array.isArray(rawCoords) && rawCoords.length === 2) {
+        const lng = Number(rawCoords[0]);
+        const lat = Number(rawCoords[1]);
+        if (Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0)) {
+          targetCoordinates = [lng, lat];
+        }
+      } else if (rawCoords && typeof rawCoords === 'object' && 'lng' in rawCoords && 'lat' in rawCoords) {
+        const lng = Number((rawCoords as { lng: unknown }).lng);
+        const lat = Number((rawCoords as { lat: unknown }).lat);
+        if (Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0)) {
+          targetCoordinates = [lng, lat];
+        }
+      }
+
       navigate('/app/map', {
-        state: buildErfLookupHandoff({
-          erfNumber: normalizeErfLookupNumber(deal.erfNumber || deal.parcelId),
-          parcelId: deal.parcelId,
-          address: deal.address,
-          ...(fallbackCenter ? { fallbackCenter } : {}),
-        }),
+        state: {
+          queryErfNumber: deal.parcelId,
+          ...(targetCoordinates ? { targetCoordinates } : {}),
+        },
       });
     }
   };

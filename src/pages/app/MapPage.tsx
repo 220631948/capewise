@@ -624,6 +624,59 @@ const CRITICAL_UTILITY_POIS = [
   { name: "Bellville South Waste Management & Solar Array", type: "waste_energy", coordinates: [18.6312, -33.9215] }
 ];
 
+export type FocusErfHandoffResolution =
+  | { kind: 'ignore' }
+  | { kind: 'queryErfNumber'; erfNumber: string }
+  | { kind: 'focusErf'; parcel: ParcelRecord };
+
+export function resolveFocusErfHandoff(focusErf: unknown): FocusErfHandoffResolution {
+  if (typeof focusErf === 'string') {
+    const trimmed = focusErf.trim();
+    return trimmed.length > 0
+      ? { kind: 'queryErfNumber', erfNumber: trimmed }
+      : { kind: 'ignore' };
+  }
+
+  if (!focusErf || typeof focusErf !== 'object' || Array.isArray(focusErf)) {
+    return { kind: 'ignore' };
+  }
+
+  const rawErf = focusErf as ParcelRecord;
+  const rawId = typeof rawErf.id === 'string' ? rawErf.id.trim() : '';
+  const normalizedDemoId = rawId.toLowerCase();
+  const matched =
+    normalizedDemoId.startsWith('wcgp-')
+      ? CADASTRE_PARCELS_STORE.find((p) => p.id.toLowerCase() === normalizedDemoId)
+      : undefined;
+
+  if (!matched) {
+    return { kind: 'focusErf', parcel: rawErf };
+  }
+
+  const enrichedErf: ParcelRecord = {
+    ...rawErf,
+    id: rawErf.id || matched.id,
+    erfNumber: rawErf.erfNumber ?? matched.erfNumber,
+    allotmentArea: rawErf.allotmentArea ?? matched.allotmentArea,
+    suburb: rawErf.suburb ?? matched.suburb,
+    municipality: rawErf.municipality ?? matched.municipality,
+    zoning: rawErf.zoning ?? matched.zoningCode,
+    center: rawErf.center || matched.center,
+    geometry: rawErf.geometry || ({ type: 'Polygon', coordinates: matched.coordinates } as any),
+    areaSqm: rawErf.areaSqm ?? matched.extentM2,
+    properties: {
+      'SHAPE.STArea()': matched.extentM2,
+      extentM2: matched.extentM2,
+      ERF_NO: matched.erfNumber,
+      SUBURB: matched.suburb,
+      ZONING: matched.zoningDescription,
+      ...(rawErf.properties || {}),
+    },
+  };
+
+  return { kind: 'focusErf', parcel: enrichedErf };
+}
+
 export const MapPage = () => {
   useRouteMeta({ title: 'Interactive Map — CapeWise GIS' });
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
@@ -2488,8 +2541,9 @@ export const MapPage = () => {
     if (mapInitRef.current) return;
     if (profile && profile.defaultMapCenter) {
       mapInitRef.current = true;
-      // Only apply defaults if location.state didn't override its bounds
-      if (!hasMapHandoffIntent(location.state)) {
+      // Only apply defaults if location.state didn't override it bounds
+      const state = location.state as any;
+      if (!state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !state?.targetCoordinates && !state?.queryErfNumber) {
         if (layerPrefs?.viewState) {
           setViewState((prev) => ({
             ...prev,
@@ -3140,7 +3194,16 @@ export const MapPage = () => {
 
   // Focus ERF / camera / saved map handoff handling from cross-page callers
   useEffect(() => {
-    const resolved = resolveMapHandoff(location.state);
+    const stateA = location.state as {
+      focusErf?: ParcelRecord | string;
+      focusDrawing?: Drawing;
+      savedMapId?: string;
+      showBuffer?: boolean;
+      queryErfNumber?: string;
+      activateLayers?: string[];
+      targetCoordinates?: [number, number];
+      targetZoom?: number;
+    } | null;
 
     // Guard: prevent reprocessing the same location.state object
     const stateKey = JSON.stringify(location.state || null);
@@ -3176,19 +3239,25 @@ export const MapPage = () => {
       }
     };
 
-    const intent = resolved.intent;
+    const focusResolution =
+      !stateA?.queryErfNumber && stateA?.focusErf !== undefined
+        ? resolveFocusErfHandoff(stateA.focusErf)
+        : null;
 
-    if (intent?.mode === 'camera') {
-      moveCamera(intent.center, intent.zoom ?? 16);
-    } else if (intent?.mode === 'lookup_erf') {
+    const effectiveQueryErfNumber =
+      stateA?.queryErfNumber ||
+      (focusResolution?.kind === 'queryErfNumber' ? focusResolution.erfNumber : undefined);
+
+    if (effectiveQueryErfNumber) {
+      // Find the ERF by erfNumber
       const fetchErfByNumber = async () => {
         try {
           const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
           const { db } = await import('@/lib/firebase');
           const q = query(
-            collection(db, 'erfs'),
-            where('erfNumber', '==', intent.erfNumber),
-            limit(1),
+            collection(db, 'erfs'), 
+            where('erfNumber', '==', effectiveQueryErfNumber),
+            limit(1)
           );
           const snap = await getDocs(q);
           if (cancelled) return;
@@ -3209,17 +3278,10 @@ export const MapPage = () => {
             }
             setDrawerOpen(true);
           } else {
-            if (intent.fallbackCenter) {
-              moveCamera(intent.fallbackCenter, intent.fallbackZoom ?? 17);
-            }
-            const label = intent.allotmentArea
-              ? `Erf ${intent.erfNumber} (${intent.allotmentArea})`
-              : `Erf ${intent.erfNumber}`;
             toast({
-              title: 'Parcel record not found',
-              description: intent.fallbackCenter
-                ? `No live cadastre record was found for ${label}. Showing the saved property location instead.`
-                : `No live cadastre record was found for ${label}.`,
+              title: 'Parcel not found',
+              description: `No live parcel record found for ERF ${effectiveQueryErfNumber}.`,
+              variant: 'destructive',
             });
           }
         } catch (e) {
@@ -3313,8 +3375,17 @@ export const MapPage = () => {
           }
         }
       }
-    } else if (resolved.focusDrawing) {
-      const drawingKey = resolved.focusDrawing.id || JSON.stringify(resolved.focusDrawing.geometry);
+    } else if (focusResolution?.kind === 'focusErf') {
+      const enrichedErf = focusResolution.parcel;
+      const erfKey = enrichedErf.id || enrichedErf.erfNumber || JSON.stringify(enrichedErf.center);
+      if (handledFocusErfIdRef.current !== erfKey) {
+        handledFocusErfIdRef.current = erfKey;
+        setSelectedErf(enrichedErf);
+        zoomToErfPolygonRef.current(enrichedErf);
+        setDrawerOpen(true);
+      }
+    } else if (stateA?.focusDrawing) {
+      const drawingKey = stateA.focusDrawing.id || JSON.stringify(stateA.focusDrawing.geometry);
       if (handledDrawingIdRef.current !== drawingKey) {
         handledDrawingIdRef.current = drawingKey;
         const drawing = resolved.focusDrawing;

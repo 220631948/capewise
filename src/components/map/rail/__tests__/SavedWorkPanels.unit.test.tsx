@@ -310,7 +310,7 @@ test('AppLayout and App.tsx contracts: alerts popover wired and legacy routes pr
   );
   assert.ok(popoverSrc.includes('useWatchlists'));
   assert.ok(popoverSrc.includes('markMatchLogRead'));
-  assert.ok(popoverSrc.includes('buildErfLookupHandoff'));
+  assert.ok(popoverSrc.includes('queryErfNumber'));
   assert.equal(popoverSrc.includes('focusErf'), false);
   assert.ok(popoverSrc.includes("navigate('/app/watchlists')"));
   assert.equal(/\b(bg|text|border)-(slate|zinc|indigo|white|black)\b/.test(popoverSrc), false);
