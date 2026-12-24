@@ -17,13 +17,14 @@
 #
 # KEY ELEMENTS:
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
-#   - jobs.tests (automated test discovery via npm run test:discover)
-#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, docs:specs, docs:mermaid, security:env-names, governance, security gate, workflow lint)
-#   - jobs.functions-build (Node 22 + functions/package-lock.json cache, npm --prefix functions ci && build)
+#   - jobs.tests (automated test discovery runner via npm run test:discover)
+#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, env-names, governance, security gate, workflow lint)
+#   - jobs.functions-build (Cloud Functions npm ci + TypeScript build for functions/)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
 #   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 22 + npm@11.14.1)
+#   - actions/setup-node@v4 (Node 22 + npm cache for functions/package-lock.json)
 #   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
 #   - gitleaks/gitleaks-action@v2
 #   - actionlint@1.7.12, zizmor@1.33.1 (GitHub Actions workflow linting)
@@ -40,7 +41,6 @@
 #   - Gate has no if:always on purpose: skipped is not success,
 #     so any failed upstream job keeps the merge blocked
 #   - Concurrency cancels superseded runs per workflow+ref
-#   - Quality regression step delegates to npm run test:quality
 #   - 2026-11-04: conflict-marker step added. Markers compile, so no
 #     existing step could see the debris merge 0a781224 left on a default branch.
 #   - 2026-12-21: split serial validate job into parallel jobs, unified Node/gate
@@ -49,10 +49,9 @@
 #   - 2026-12-21: added fail-closed GitHub Actions workflow lint step
 #     (actionlint + zizmor) to security-compliance so unsafe interpolations, syntax
 #     errors, and overly broad permissions are blocked by CI & Security Checks.
-#   - 2026-12-24: replaced manual test list in jobs.tests with automated
-#     npm run test:discover, wired docs:specs, docs:mermaid, and security:env-names
-#     into jobs.security-compliance, and added parallel jobs.functions-build gated
-#     by jobs.gate.
+#   - 2026-12-24: replaced manual test lanes in jobs.tests with automated discovery
+#     (npm run test:discover), wired docs:specs, docs:mermaid, and security:env-names
+#     into security-compliance, and added parallel functions-build job to gate.needs.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
@@ -112,7 +111,7 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
-      - name: Run Discovered Test Suites
+      - name: Run Discovered Test Suite
         run: npm run test:discover
 
       # Firestore Rules Tests (test:rules) requires the Firebase CLI +
@@ -155,13 +154,14 @@ jobs:
       - name: Verify documentation links
         run: node scripts/qa/verify-doc-links.mjs
 
+      # Specification suite integrity, Mermaid diagram validation, and VITE_ secret-name guard.
       - name: Verify specification suite
         run: npm run docs:specs
 
-      - name: Verify Mermaid diagrams
+      - name: Verify Mermaid diagram blocks
         run: npm run docs:mermaid
 
-      - name: Verify VITE_ environment variable names
+      - name: Verify no secret-shaped VITE_ env names
         run: npm run security:env-names
 
       # Governance-leak containment: internal markers such as `AGENTS.md §5` must not
@@ -197,7 +197,7 @@ jobs:
           fi
 
   functions-build:
-    name: Functions Build
+    name: Build Cloud Functions
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -205,17 +205,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js for functions
+      - name: Setup Node.js (functions)
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
           cache: npm
           cache-dependency-path: functions/package-lock.json
 
-      - name: Install functions dependencies
-        run: npm install -g npm@11.14.1 && npm --prefix functions ci
+      - name: Install Cloud Functions dependencies
+        run: npm --prefix functions ci
 
-      - name: Build functions TypeScript package
+      - name: Build Cloud Functions
         run: npm --prefix functions run build
 
   gate:

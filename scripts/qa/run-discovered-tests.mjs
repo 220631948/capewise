@@ -3,74 +3,66 @@
  * FILE: scripts/qa/run-discovered-tests.mjs
  * PURPOSE:
  *   Deterministic test discovery runner for CI and local verification.
- *   Discovers all tracked `src/**\/*.test.{ts,tsx}` and CI-safe
- *   `scripts/**\/*.test.{ts,mjs}` files (plus the 4 legacy-named
- *   `scripts/test-*.ts` regression suites from `test:quality`), filters
- *   an explicit, commented exclusion list for environment-bound or
- *   quarantined tests, and executes them with `tsx --test`.
+ *   Discovers all git-tracked `src/**\/*.test.{ts,tsx}` and CI-safe
+ *   `scripts/**\/*.test.{ts,mjs}` files (plus the 4 legacy-named CI-safe
+ *   `scripts/test-*.ts` suites from `test:quality`) and executes them
+ *   via `tsx --test` without manual registration in package.json.
  *
  * RESPONSIBILITIES:
- *   - Discover tracked test files deterministically via `git ls-files`
- *     (with filesystem walk fallback if `.git` is absent)
- *   - Enforce an explicit, documented exclusion list (`EXCLUDED_TESTS`)
- *     so new test files are automatically executed in CI without manual
- *     registration in package.json or .github/workflows/ci.yml
- *   - Execute discovered suites in deterministic batches via `tsx --test`
- *     and fail closed on any non-zero exit code or signal
+ *   - Enumerate tracked test files deterministically via `git ls-files`
+ *   - Enforce an explicit, documented exclusion list for environment-bound
+ *     or pre-existing incompatible suites
+ *   - Execute all discovered CI-safe tests with `tsx --test` and fail closed
+ *     on any non-zero exit code, signal, or spawn error
+ *   - Support `--list` to inspect discovered and excluded files without running
  *
  * ARCHITECTURE ROLE:
- *   Invoked via `npm run test:discover` locally and from `jobs.tests` in
- *   `.github/workflows/ci.yml`. Replaces manual test-file registration
- *   gaps while preserving every previously CI-gated regression test.
+ *   Invoked by `npm run test:discover` locally and by `jobs.tests` in
+ *   `.github/workflows/ci.yml`. Replaces hand-maintained test lists in CI
+ *   so newly added test files cannot silently bypass merge gates.
  *
  * KEY ELEMENTS:
- *   - `LEGACY_INCLUDED_TESTS`: 4 non-`*.test.*` files from `test:quality`
- *   - `EXCLUDED_TESTS`: Map<path, reason> for environment-bound and
- *     quarantined baseline-broken tests
- *   - `discoverTestFiles()`: deterministic sorted discovery
- *   - CLI flags: `--list` / `--dry-run`, `--bail`, `--batch-size=N`,
- *     `--concurrency=N`
+ *   - DISCOVERY_PATTERNS: tracked `src/**\/*.test.{ts,tsx}` and `scripts/**\/*.test.{ts,mjs}`
+ *   - LEGACY_INCLUDED_TESTS: 4 CI-safe `scripts/test-*.ts` suites from `test:quality`
+ *   - EXCLUDED_TESTS: Map<path, reason> for suites that cannot run in stateless CI
+ *   - discoverTestFiles(): exported helper for unit verification
  *
  * DEPENDENCIES:
- *   - node:child_process, node:fs, node:path, node:url
- *   - `tsx` (from root `node_modules/.bin/tsx`)
+ *   - node:child_process, node:fs, node:path, node:url (no third-party deps)
+ *   - git binary (tracked file enumeration)
+ *   - local tsx binary (`node_modules/.bin/tsx`)
  *
  * DATA FLOW:
- *   Input:  git-tracked files under `src/` and `scripts/`
- *   Output: TAP/test runner output on stdout/stderr; exit 0 on all pass,
- *           non-zero on any failure
+ *   Input:  git index (`git ls-files`) + EXCLUDED_TESTS + CLI flags (`--list`)
+ *   Output: TAP test output from `tsx --test`; exit 0 iff all suites pass
  *
  * CHANGE NOTES:
- *   - 2026-12-24: Created to close the unwired test gap in CI and ensure
- *     new `src/` and `scripts/` test files run automatically.
+ *   - 2026-12-24: Created to eliminate manual test registration drift in CI.
  *
  * AI AGENT NOTES:
- *   - Never add a test to `EXCLUDED_TESTS` without a specific, verifiable
- *     reason explaining why it cannot run in stateless CI.
- *   - Browser/Playwright specs (`e2e-verification/`) and Lighthouse scripts
- *     (`scripts/qa/lighthouse-audit.mjs`, `scripts/qa/run-lighthouse-dual-benchmark.mjs`,
- *     `scripts/qa/test-lh-dev.mjs`, `scripts/test-lh-profile.mjs`) are
- *     naturally excluded because they do not use the `*.test.{ts,tsx,mjs}`
- *     naming convention and require headless Chrome / running servers.
+ *   - Never add a test to EXCLUDED_TESTS without a concrete, verifiable reason
+ *     explaining why it cannot run in stateless CI.
+ *   - Lighthouse/browser scripts (`scripts/qa/test-lh-dev.mjs`,
+ *     `scripts/test-lh-profile.mjs`, `scripts/qa/test-phase-b-collapsed.mjs`,
+ *     `scripts/test-browser-fetch.ts`), `scripts/archive/*`, and Playwright
+ *     E2E specs (`e2e-verification/*`) are intentionally outside the
+ *     `*.test.{ts,tsx,mjs}` discovery pattern because they require live
+ *     browsers, dev servers, or external infrastructure.
  * ============================================================
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-export const REPO_ROOT = resolve(__dirname, '..', '..');
-
-const SRC_TEST_PATTERN = /^src\/.*\.test\.(ts|tsx)$/;
-const SCRIPTS_TEST_PATTERN = /^scripts\/.*\.test\.(ts|mjs)$/;
+const REPO_ROOT = resolve(dirname(__filename), '..', '..');
 
 /**
- * Legacy-named regression tests previously wired in `package.json` (`test:quality`)
- * that do not follow the `*.test.{ts,tsx,mjs}` naming convention. Included explicitly
- * so automated discovery never drops coverage that CI previously enforced.
+ * Legacy-named CI-safe test scripts from `package.json` `test:quality` that do
+ * not follow the `*.test.{ts,tsx,mjs}` naming convention. Keeping them here
+ * guarantees `npm run test:discover` is a strict superset of `test:quality`.
  */
 export const LEGACY_INCLUDED_TESTS = [
   'scripts/test-p0-security-fixes.ts',
@@ -80,238 +72,144 @@ export const LEGACY_INCLUDED_TESTS = [
 ];
 
 /**
- * Explicit exclusion list for tracked `*.test.{ts,tsx,mjs}` files that cannot run
- * in stateless GitHub Actions CI. Every entry MUST carry a clear reason.
+ * Explicit, commented exclusion list for tracked `*.test.{ts,tsx,mjs}` files
+ * that cannot run in stateless GitHub Actions CI runners.
  *
- * Note: Lighthouse scripts (`scripts/qa/lighthouse-audit.mjs`,
- * `scripts/qa/run-lighthouse-dual-benchmark.mjs`, `scripts/qa/test-lh-dev.mjs`,
- * `scripts/test-lh-profile.mjs`), Playwright E2E specs (`e2e-verification/`), and
- * Firebase Emulator rules tests (`npm run test:rules`) require live browsers,
- * running servers, or JDK + Firebase CLI and are excluded by path/naming convention.
+ * Note: Environment-bound browser/Lighthouse scripts (`scripts/qa/test-lh-dev.mjs`,
+ * `scripts/test-lh-profile.mjs`, `scripts/qa/test-phase-b-collapsed.mjs`,
+ * `scripts/test-browser-fetch.ts`), Playwright suites (`e2e-verification/`),
+ * Firestore emulator rules (`npm run test:rules`), and `scripts/archive/*` are
+ * outside the `*.test.{ts,tsx,mjs}` pattern and therefore never matched.
  */
 export const EXCLUDED_TESTS = new Map([
-  // --- Environment-bound tests (require live credentials, external binaries, or experimental flags) ---
   [
     'scripts/e2e/stripe-checkout-roundtrip.test.ts',
-    'Environment-bound E2E test: requires a running server (BASE_URL), STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, and PAYMENT_HMAC_SECRET.',
+    'Live E2E test requiring STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, PAYMENT_HMAC_SECRET, and a running local server (http://localhost:5173).',
   ],
   [
     'scripts/field/test_survey_pipeline.test.ts',
-    'Environment-bound integration test: requires Python 3 with GDAL (osgeo/ogr2ogr), unavailable on GitHub Actions ubuntu-latest runners.',
+    'Integration test requiring Python GDAL (osgeo module) to generate GeoPackages; unavailable on standard GitHub Actions ubuntu-latest runners.',
   ],
   [
     'scripts/fetchWithAuthRetry.test.ts',
-    'Requires Node experimental --experimental-test-module-mocks (mock.module) and has pre-existing mock drift.',
+    'Requires Node --experimental-test-module-mocks and currently fails under tsx ESM loader because mock.module(\'@/lib/firebase\') is not intercepted.',
   ],
-
-  // --- Pre-existing baseline-drifted unwired tests (quarantined until fixed in dedicated PRs) ---
   [
     'scripts/pbi-vq007-error-redaction.test.ts',
-    'Pre-existing baseline failure: static sweep flags 6 legacy err.message responses in server.ts and src/server/routes/earthEngineRoutes.ts.',
-  ],
-  [
-    'scripts/pbi015.sectional_title_tenant_seed.test.ts',
-    'Pre-existing baseline failure: stale static check expects AuthContext to import sectional title store directly.',
-  ],
-  [
-    'scripts/route-meta-coverage.static.test.ts',
-    'Pre-existing baseline failure: stale static regex cannot locate /app route block after src/App.tsx refactor.',
-  ],
-  [
-    'src/server/routes/authDiagnosticsRoutes.test.ts',
-    'Pre-existing baseline failure: strict deepEqual assertions predate sendSafeError adding code: INTERNAL_ERROR to 500 responses.',
-  ],
-  [
-    'src/server/routes/fieldObservationsRoutes.test.ts',
-    'Pre-existing baseline failure: strict deepEqual assertions predate sendSafeError adding code: INTERNAL_ERROR to 500 responses.',
-  ],
-  [
-    'src/server/routes/propertyLeadsRoutes.test.ts',
-    'Pre-existing baseline failure: strict deepEqual assertions predate sendSafeError adding code: INTERNAL_ERROR to 500 responses.',
-  ],
-  [
-    'src/server/routes/propertyNotesRoutes.test.ts',
-    'Pre-existing baseline failure: strict deepEqual assertions predate sendSafeError adding code: INTERNAL_ERROR to 500 responses.',
-  ],
-  [
-    'src/server/routes/syncUserRoutes.test.ts',
-    'Pre-existing baseline failure: strict deepEqual assertions predate sendSafeError adding code: INTERNAL_ERROR to 500 responses.',
+    'Pre-existing failure on master (flags 6 raw `error: err.message` lines in server.ts and earthEngineRoutes.ts); tracked for dedicated error-redaction remediation rather than weakening security assertions.',
   ],
 ]);
 
-/**
- * List tracked repository files via `git ls-files -z`, falling back to a
- * recursive directory walk of `src/` and `scripts/` when `.git` is unavailable.
- */
-function listCandidateFiles(repoRoot = REPO_ROOT) {
-  try {
-    const output = execFileSync('git', ['ls-files', '-z', 'src', 'scripts'], {
-      cwd: repoRoot,
-      encoding: 'utf8',
-    });
-    return output.split('\0').filter(Boolean);
-  } catch {
-    const out = [];
-    for (const root of ['src', 'scripts']) {
-      const absRoot = resolve(repoRoot, root);
-      if (!existsSync(absRoot)) continue;
-      const walk = (dir, rel) => {
-        for (const entry of readdirSync(dir, { withFileTypes: true })) {
-          if (entry.name === 'node_modules' || entry.name === 'dist') continue;
-          const childRel = `${rel}/${entry.name}`;
-          if (entry.isDirectory()) {
-            walk(resolve(dir, entry.name), childRel);
-          } else {
-            out.push(childRel);
-          }
-        }
-      };
-      walk(absRoot, root);
-    }
-    return out;
-  }
-}
+const SRC_TEST_RE = /^src\/.*\.test\.tsx?$/;
+const SCRIPTS_TEST_RE = /^scripts\/.*\.test\.(ts|mjs)$/;
 
 /**
- * Discover all CI-safe tracked test files in deterministic lexicographical order.
- *
- * @param {string} [repoRoot]
- * @returns {{ files: string[], excluded: Array<{ file: string, reason: string }> }}
+ * Deterministically discover all tracked CI-safe test files under `src/` and
+ * `scripts/` using `git ls-files`.
  */
 export function discoverTestFiles(repoRoot = REPO_ROOT) {
-  const candidates = listCandidateFiles(repoRoot);
-  const discovered = new Set();
+  const raw = execFileSync('git', ['ls-files', '-z'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+  });
 
-  for (const file of candidates) {
-    if (SRC_TEST_PATTERN.test(file) || SCRIPTS_TEST_PATTERN.test(file)) {
-      discovered.add(file);
+  const tracked = raw.split('\0').filter(Boolean);
+  const matched = new Set();
+
+  for (const file of tracked) {
+    if (SRC_TEST_RE.test(file) || SCRIPTS_TEST_RE.test(file)) {
+      matched.add(file);
     }
   }
 
-  for (const legacyFile of LEGACY_INCLUDED_TESTS) {
-    if (existsSync(resolve(repoRoot, legacyFile))) {
-      discovered.add(legacyFile);
+  for (const legacy of LEGACY_INCLUDED_TESTS) {
+    if (existsSync(resolve(repoRoot, legacy))) {
+      matched.add(legacy);
     }
   }
 
   const excluded = [];
-  const files = [];
+  const included = [];
 
-  for (const file of [...discovered].sort()) {
+  for (const file of [...matched].sort()) {
     if (EXCLUDED_TESTS.has(file)) {
       excluded.push({ file, reason: EXCLUDED_TESTS.get(file) });
     } else {
-      files.push(file);
+      included.push(file);
     }
   }
 
-  return { files, excluded };
+  return { included, excluded };
 }
 
-function parseArgs(argv) {
-  let listOnly = false;
-  let bail = false;
-  let batchSize = Number(process.env.TEST_DISCOVER_BATCH_SIZE || 25);
-  let concurrency = Number(process.env.TEST_DISCOVER_CONCURRENCY || 2);
-
-  for (const arg of argv) {
-    if (arg === '--list' || arg === '--dry-run') {
-      listOnly = true;
-    } else if (arg === '--bail') {
-      bail = true;
-    } else if (arg.startsWith('--batch-size=')) {
-      batchSize = Number(arg.slice('--batch-size='.length));
-    } else if (arg.startsWith('--concurrency=')) {
-      concurrency = Number(arg.slice('--concurrency='.length));
-    }
-  }
-
-  if (!Number.isInteger(batchSize) || batchSize < 1) batchSize = 25;
-  if (!Number.isInteger(concurrency) || concurrency < 1) concurrency = 2;
-
-  return { listOnly, bail, batchSize, concurrency };
-}
-
-function resolveTsxBinary(repoRoot = REPO_ROOT) {
+function resolveTsxBin(repoRoot = REPO_ROOT) {
   const localBin = resolve(
     repoRoot,
     'node_modules',
     '.bin',
     process.platform === 'win32' ? 'tsx.cmd' : 'tsx',
   );
-  return existsSync(localBin) ? localBin : 'tsx';
+  if (existsSync(localBin)) {
+    return localBin;
+  }
+  return process.platform === 'win32' ? 'npx.cmd' : 'npx';
 }
 
 function main() {
-  const { listOnly, bail, batchSize, concurrency } = parseArgs(process.argv.slice(2));
-  const { files, excluded } = discoverTestFiles(REPO_ROOT);
+  const args = process.argv.slice(2);
+  const listOnly = args.includes('--list');
+
+  const { included, excluded } = discoverTestFiles(REPO_ROOT);
 
   console.log(
-    `[test:discover] Discovered ${files.length} CI-safe test file(s) (${excluded.length} excluded).`,
+    `[test:discover] Discovered ${included.length} CI-safe test file(s); excluded ${excluded.length} file(s).`,
   );
 
-  if (listOnly) {
-    for (const file of files) {
-      console.log(`  RUN     ${file}`);
-    }
+  if (excluded.length > 0) {
+    console.log('[test:discover] Excluded files:');
     for (const { file, reason } of excluded) {
-      console.log(`  EXCLUDE ${file} — ${reason}`);
+      console.log(`  - ${file}: ${reason}`);
+    }
+  }
+
+  if (listOnly) {
+    console.log('[test:discover] Included files:');
+    for (const file of included) {
+      console.log(`  + ${file}`);
     }
     process.exit(0);
   }
 
-  if (files.length === 0) {
-    console.error('[test:discover] ERROR: Zero test files discovered — failing closed.');
+  if (included.length === 0) {
+    console.error('[test:discover] FAIL: discovered 0 test files.');
     process.exit(1);
   }
 
-  const tsxBin = resolveTsxBinary(REPO_ROOT);
-  const totalBatches = Math.ceil(files.length / batchSize);
-  const failedBatches = [];
+  const tsxBin = resolveTsxBin(REPO_ROOT);
+  const isNpx = tsxBin.endsWith('npx') || tsxBin.endsWith('npx.cmd');
+  const cmdArgs = isNpx ? ['tsx', '--test', ...included] : ['--test', ...included];
 
-  for (let i = 0; i < files.length; i += batchSize) {
-    const batchIndex = Math.floor(i / batchSize) + 1;
-    const batch = files.slice(i, i + batchSize);
-    console.log(
-      `\n[test:discover] Batch ${batchIndex}/${totalBatches} (${batch.length} files, concurrency=${concurrency})...`,
-    );
+  const result = spawnSync(tsxBin, cmdArgs, {
+    cwd: REPO_ROOT,
+    stdio: 'inherit',
+  });
 
-    const res = spawnSync(
-      tsxBin,
-      ['--test', `--test-concurrency=${concurrency}`, ...batch],
-      {
-        cwd: REPO_ROOT,
-        stdio: 'inherit',
-        env: process.env,
-      },
-    );
-
-    if (res.error) {
-      console.error(`[test:discover] Batch ${batchIndex} failed to spawn tsx:`, res.error);
-      failedBatches.push({ batchIndex, status: 1, files: batch });
-      if (bail) break;
-    } else if (res.status !== 0 || res.signal) {
-      console.error(
-        `[test:discover] Batch ${batchIndex} FAILED (exit=${res.status}, signal=${res.signal ?? 'none'}).`,
-      );
-      failedBatches.push({ batchIndex, status: res.status ?? 1, files: batch });
-      if (bail) break;
-    }
-  }
-
-  if (failedBatches.length > 0) {
-    console.error(
-      `\n[test:discover] FAIL: ${failedBatches.length}/${totalBatches} batch(es) failed.`,
-    );
+  if (result.error) {
+    console.error(`[test:discover] Failed to spawn ${tsxBin}:`, result.error.message);
     process.exit(1);
   }
 
-  console.log(
-    `\n[test:discover] PASS: All ${files.length} discovered test file(s) succeeded across ${totalBatches} batch(es).`,
-  );
-  process.exit(0);
+  if (result.signal) {
+    console.error(`[test:discover] Terminated by signal ${result.signal}`);
+    process.exit(1);
+  }
+
+  process.exit(result.status ?? 1);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === __filename) {
+const isDirectRun =
+  process.argv[1] && resolve(process.argv[1]) === resolve(__filename);
+
+if (isDirectRun) {
   main();
 }

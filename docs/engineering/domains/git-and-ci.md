@@ -3,7 +3,7 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-24 (CI runs four parallel jobs: lint-typecheck-build, tests via npm run test:discover, security-compliance including docs:specs/docs:mermaid/security:env-names, and functions-build, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4; excludes runner-blocked GDAL/Firestore emulator integration steps)
+LAST-VERIFIED: 2026-12-24 (CI runs four parallel jobs: lint-typecheck-build, tests via npm run test:discover, security-compliance including docs:specs/docs:mermaid/security:env-names, and functions-build, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps)
 CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
   - 2026-11-29: Tracked-file caveat corrected — the negation ladder does NOT re-include
     `.claude/settings.json` (it is ignored at `.gitignore:146-149` and untracked); the
@@ -41,8 +41,9 @@ GitHub Actions workflow **`CI & Security Checks`** (`.github/workflows/ci.yml`) 
 authoritative gate. It defines four parallel jobs (`lint-typecheck-build`, `tests`,
 `security-compliance`, `functions-build`) and `gate` (a thin confirmation job with
 `needs: [lint-typecheck-build, tests, security-compliance, functions-build]` and no
-`if: always()`). All jobs run on `ubuntu-latest` with Node 22 + `npm@11.14.1` (root jobs via
-`./.github/actions/setup-node-npm`; `functions-build` with `functions/package-lock.json` caching):
+`if: always()`). All root jobs run on `ubuntu-latest` with Node 22 + `npm@11.14.1` via
+`./.github/actions/setup-node-npm`, and `functions-build` runs on `ubuntu-latest` with
+Node 22 cached on `functions/package-lock.json`:
 
 | Action | Version (verified 2026-12-24) |
 | ------ | ----------------------------- |
@@ -58,9 +59,9 @@ Steps that must be green across the four parallel jobs:
 | `lint-typecheck-build` | TypeScript | `npx tsc --noEmit` (via `./.github/actions/run-gates`) | Must emit zero errors |
 | `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
 | `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
-| `tests` | Discovered test suites | `npm run test:discover` | Deterministic runner (`scripts/qa/run-discovered-tests.mjs`) executing all CI-safe tracked `src/**/*.test.{ts,tsx}` and `scripts/**/*.test.{ts,mjs}` files plus legacy `test:quality` scripts (including `test:health` and `test:spatial`) |
-| `security-compliance` | Compliance & Security | `gitleaks/gitleaks-action@v2`, `npm run compliance:check`, conflict markers, doc links, `npm run docs:specs`, `npm run docs:mermaid`, `npm run security:env-names`, `npm run governance:gate -- --dir .`, `security-gate.sh`, `actionlint` + `zizmor` | Secret scanning, specification/Mermaid/env-name QA gates, link/marker/governance hygiene, and workflow linting |
-| `functions-build` | Cloud Functions build | `npm --prefix functions ci && npm --prefix functions run build` | Compiles the separate `functions/` TypeScript package with strict `tsc` using `functions/package-lock.json` |
+| `tests` | Automated test discovery | `npm run test:discover` | Deterministically discovers and runs all CI-safe tracked `src/**/*.test.{ts,tsx}`, `scripts/**/*.test.{ts,mjs}`, and legacy `test:quality` suites (strict superset of `test:quality`, `test:authz`, `test:domain`, `test:unit`, `test:health`, and `test:spatial`) |
+| `security-compliance` | Compliance, QA & Security | `gitleaks/gitleaks-action@v2`, `npm run compliance:check`, conflict markers, `npm run docs:links`, `npm run docs:specs`, `npm run docs:mermaid`, `npm run security:env-names`, `npm run governance:gate -- --dir .`, `security-gate.sh`, `actionlint` + `zizmor` | Secret scanning, mechanical compliance preconditions, link/spec/Mermaid/env-name/marker/governance hygiene, and workflow linting |
+| `functions-build` | Cloud Functions build | `npm --prefix functions ci && npm --prefix functions run build` | Deterministic install + TypeScript compilation for the separate `functions/` package |
 
 **Composite action note:** `.github/actions/setup-node-npm/action.yml` and
 `.github/actions/run-gates/action.yml` are consumed by `.github/workflows/ci.yml` so
@@ -93,15 +94,13 @@ the phantom-script guard scanned only six files.
 
 CI reality (re-verified 2026-12-24): `.github/workflows/ci.yml` executes on trunk pushes and
 pull requests. Four parallel jobs run `lint-typecheck-build` (ESLint, `tsc --noEmit`, `ui:tokens`,
-build), `tests` (`npm run test:discover`, which automatically discovers and executes all CI-safe
-`src/**/*.test.{ts,tsx}` and `scripts/**/*.test.{ts,mjs}` suites including `test:health` and
-`test:spatial`), `security-compliance` (Gitleaks, `compliance:check`, conflict-marker, doc-link,
-`docs:specs`, `docs:mermaid`, `security:env-names`, governance, security, and workflow-lint gates),
-and `functions-build` (`npm --prefix functions ci && npm --prefix functions run build`), aggregated
-by `jobs.gate` (`CI & Security Checks`). Integration suites requiring external host infrastructure
-(`test:rules` with Firebase CLI + JDK emulator, GDAL field survey pipeline test, live Stripe E2E)
-are excluded from the GitHub runner merge gate with documented reasons in
-`scripts/qa/run-discovered-tests.mjs` and run separately.
+build), `tests` (`npm run test:discover`), `security-compliance` (Gitleaks, `compliance:check`,
+conflict-marker, `docs:links`, `docs:specs`, `docs:mermaid`, `security:env-names`, `governance:gate`,
+`security-gate.sh`, `actionlint` + `zizmor`), and `functions-build` (`npm --prefix functions ci` +
+`npm --prefix functions run build`), aggregated by `jobs.gate` (`CI & Security Checks`). Integration
+suites requiring external host infrastructure (`test:rules` with Firebase CLI + JDK emulator, live
+Stripe E2E, and the GDAL field survey pipeline test) are excluded from the GitHub runner merge gate
+with documented reasons in `scripts/qa/run-discovered-tests.mjs`.
 `npm run gates` remains the local check set, but it is no longer the only enforcement.
 
 ## Local gate
@@ -113,13 +112,14 @@ npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
 npx tsc --noEmit
 npm run build
 npm run test:discover
+npm --prefix functions ci
+npm --prefix functions run build
 npm run docs:specs
 npm run docs:mermaid
 npm run security:env-names
-npm --prefix functions ci && npm --prefix functions run build
 ```
 
-`npm run lint` is `eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
+`npm run lint` is `eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
 
 ## Tracked-file caveat
 
