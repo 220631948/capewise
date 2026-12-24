@@ -350,6 +350,7 @@ import {
  export { deferredMapChrome } from "./map/mapLazyChrome";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { createMapRefBridge } from "@/components/map/mapRefBridge";
+import { extractRenderedLayerSnapshots, type QueryableMapLike } from "@/utils/liveLayerExport";
 import {
   createParcelHoverController,
   EMPTY_HOVER_FEATURE_COLLECTION,
@@ -4590,6 +4591,15 @@ export const MapPage = () => {
       .filter((p: Record<string, unknown>) => Object.keys(p).length > 2);
   }, []);
 
+  const handleExtractRenderedLayers = useCallback((layerIds: string[]) => {
+    const map = mapRef.current?.getMap() as unknown as QueryableMapLike | undefined;
+    const currentZoom = mapRef.current?.getZoom();
+    return extractRenderedLayerSnapshots(map, {
+      activeLayerIds: layerIds,
+      currentZoom,
+    });
+  }, []);
+
   const {
     clear: clearSpatialSelection,
     selectedFeatures: spatialSelectedFeatures,
@@ -6463,9 +6473,11 @@ export const MapPage = () => {
                   isOpen={showExportDialog}
                   onClose={() => setShowExportDialog(false)}
                   selectedErf={selectedErf}
+                  selectedFeatures={spatialSelection.selectedFeatures}
                   drawings={drawings}
                   annotations={annotations}
                   activeLayers={activeLayers}
+                  extractRenderedLayers={handleExtractRenderedLayers}
                 />
               </Suspense>
             )}
