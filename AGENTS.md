@@ -19,8 +19,11 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run build` — `vite build` + esbuild server bundle → `dist/`
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
 - `npm run lint` — `eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`
-- `npm run test:quality` — quality regression suite (CI `tests` job)
+- `npm run test:discover` — deterministic CI test discovery runner (`src/**/*.test.{ts,tsx}`, CI-safe `scripts/**/*.test.{ts,mjs}`, plus legacy `test:quality` suites; CI `tests` job)
+- `npm run test:quality` — quality regression suite
 - `npm run test:all` — quality + authz + domain + unit suites
+- `npm run docs:specs`, `npm run docs:mermaid`, `npm run security:env-names` — specification suite, Mermaid diagram, and `VITE_` secret-name QA gates (CI `security-compliance` job)
+- `npm --prefix functions ci && npm --prefix functions run build` — deterministic install + TypeScript build for `functions/` (CI `functions-build` job)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
@@ -110,11 +113,16 @@ Run before push/merge; paste output tails.
 ```bash
 npx tsc --noEmit
 npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
-npm run test:quality
+npm run test:discover
+npm --prefix functions ci
+npm --prefix functions run build
 npm run security:scan
+npm run security:env-names
 npm run security:gate
 npm run compliance:check
 npm run docs:links
+npm run docs:specs
+npm run docs:mermaid
 npm run governance:gate -- --dir .
 ```
 

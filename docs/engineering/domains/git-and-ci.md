@@ -3,7 +3,7 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-24 (CI runs three parallel jobs: lint-typecheck-build, tests, security-compliance, gated by jobs.gate; shared setup-node-npm reads .nvmrc for Node 24 LTS with bundled npm 11+ & run-gates actions with actions/setup-node@v4; includes npm run ui:tokens and actionlint/zizmor workflow lint; excludes runner-blocked GDAL/Firestore emulator integration steps)
+LAST-VERIFIED: 2026-12-24 (CI runs four parallel jobs: lint-typecheck-build, tests via npm run test:discover, security-compliance including docs:specs/docs:mermaid/security:env-names and actionlint/zizmor workflow lint, and functions-build, gated by jobs.gate; shared setup-node-npm reads .nvmrc for Node 24 LTS with bundled npm 11+ & run-gates actions with actions/setup-node@v4; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps)
 CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
   - 2026-11-29: Tracked-file caveat corrected — the negation ladder does NOT re-include
     `.claude/settings.json` (it is ignored at `.gitignore:146-149` and untracked); the
@@ -38,31 +38,31 @@ use the resolved ref.
 ## Required gates before merge
 
 GitHub Actions workflow **`CI & Security Checks`** (`.github/workflows/ci.yml`) owns the
-authoritative gate. It defines three parallel jobs (`lint-typecheck-build`, `tests`,
-`security-compliance`) and `gate` (a thin confirmation job with
-`needs: [lint-typecheck-build, tests, security-compliance]` and no
-`if: always()`). All jobs run on `ubuntu-latest` with Node 24 LTS (`>=24.15.0`, pinned in `.nvmrc`)
-and bundled npm 11+ via `./.github/actions/setup-node-npm`:
+authoritative gate. It defines four parallel jobs (`lint-typecheck-build`, `tests`,
+`security-compliance`, `functions-build`) and `gate` (a thin confirmation job with
+`needs: [lint-typecheck-build, tests, security-compliance, functions-build]` and no
+`if: always()`). All root jobs run on `ubuntu-latest` with Node 24 LTS (`>=24.15.0`,
+pinned in `.nvmrc`) and bundled npm 11+ via `./.github/actions/setup-node-npm`, and
+`functions-build` runs on `ubuntu-latest` with Node 24 (via `.nvmrc`) cached on
+`functions/package-lock.json`:
 
 | Action | Version (verified 2026-12-24) |
 | ------ | ----------------------------- |
 | `actions/checkout` | `@v4` |
-| `actions/setup-node` | `@v4` (Node 24 via `.nvmrc`, via `./.github/actions/setup-node-npm`) |
+| `actions/setup-node` | `@v4` (Node 24 via `.nvmrc`, via `./.github/actions/setup-node-npm` and `functions-build`) |
 | `gitleaks/gitleaks-action` | `@v2` |
 
-Steps that must be green across the three parallel jobs:
+Steps that must be green across the four parallel jobs:
 
 | Job | Step | Command | Purpose |
 | --- | ---- | ------- | ------- |
-| `lint-typecheck-build` | ESLint | `npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend targets, and Firestore rules in one lint gate |
+| `lint-typecheck-build` | ESLint | `npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend targets, and Firestore rules in one lint gate |
 | `lint-typecheck-build` | TypeScript | `npx tsc --noEmit` (via `./.github/actions/run-gates`) | Must emit zero errors |
 | `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
 | `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
-| `tests` | Quality regression | `npm run test:quality` | Runs `src/services/planning/capewise-quality.regression.test.ts`, pinning FY band outputs and planning quality baselines |
-| `tests` | Authorization | `npm run test:authz` | Claims-first role/tenancy matrix |
-| `tests` | Domain | `npm run test:domain` | Domain suites (field survey pipeline integration test excluded from CI runner) |
-| `tests` | Unit | `npm run test:unit` | Component/service unit suites |
-| `security-compliance` | Compliance & Security | `gitleaks/gitleaks-action@v2`, `npm run compliance:check`, conflict markers, doc links, `governance:gate`, `security-gate.sh` | Secret scanning, mechanical compliance preconditions, link/marker/governance hygiene |
+| `tests` | Automated test discovery | `npm run test:discover` | Deterministically discovers and runs all CI-safe tracked `src/**/*.test.{ts,tsx}`, `scripts/**/*.test.{ts,mjs}`, and legacy `test:quality` suites (strict superset of `test:quality`, `test:authz`, `test:domain`, `test:unit`, `test:health`, and `test:spatial`) |
+| `security-compliance` | Compliance, QA & Security | `gitleaks/gitleaks-action@v2`, `npm run compliance:check`, conflict markers, `npm run docs:links`, `npm run docs:specs`, `npm run docs:mermaid`, `npm run security:env-names`, `npm run governance:gate -- --dir .`, `security-gate.sh`, `actionlint` + `zizmor` | Secret scanning, mechanical compliance preconditions, link/spec/Mermaid/env-name/marker/governance hygiene, and workflow linting |
+| `functions-build` | Cloud Functions build | `npm --prefix functions ci && npm --prefix functions run build` | Deterministic install + TypeScript compilation for the separate `functions/` package |
 
 **Composite action note:** `.github/actions/setup-node-npm/action.yml` and
 `.github/actions/run-gates/action.yml` are consumed by `.github/workflows/ci.yml` so
@@ -93,13 +93,15 @@ gated anything. The previous line on this page asserted that CI gated on the
 defect class AGENTS.md §11 records as the standing cautionary case, and it survived because
 the phantom-script guard scanned only six files.
 
-CI reality (re-verified 2026-12-21): `.github/workflows/ci.yml` executes on trunk pushes and
-pull requests. Three parallel jobs run `lint-typecheck-build` (ESLint, `tsc --noEmit`, `ui:tokens`,
-build), `tests` (`test:quality`, `test:authz`, `test:domain`, `test:unit`), and
-`security-compliance` (Gitleaks, `compliance:check`, conflict-marker, doc-link, governance and
-security gates), aggregated by `jobs.gate` (`CI & Security Checks`). Integration suites requiring
-external host infrastructure (`test:rules` with Firebase CLI + JDK emulator, and the GDAL field
-survey pipeline test) are excluded from the GitHub runner merge gate and run separately.
+CI reality (re-verified 2026-12-24): `.github/workflows/ci.yml` executes on trunk pushes and
+pull requests. Four parallel jobs run `lint-typecheck-build` (ESLint, `tsc --noEmit`, `ui:tokens`,
+build), `tests` (`npm run test:discover`), `security-compliance` (Gitleaks, `compliance:check`,
+conflict-marker, `docs:links`, `docs:specs`, `docs:mermaid`, `security:env-names`, `governance:gate`,
+`security-gate.sh`, `actionlint` + `zizmor`), and `functions-build` (`npm --prefix functions ci` +
+`npm --prefix functions run build`), aggregated by `jobs.gate` (`CI & Security Checks`). Integration
+suites requiring external host infrastructure (`test:rules` with Firebase CLI + JDK emulator, live
+Stripe E2E, and the GDAL field survey pipeline test) are excluded from the GitHub runner merge gate
+with documented reasons in `scripts/qa/run-discovered-tests.mjs`.
 `npm run gates` remains the local check set, but it is no longer the only enforcement.
 
 ## Local gate
@@ -114,9 +116,15 @@ npm run build
 Or run the individual lint, typecheck, and build commands directly:
 
 ```bash
-npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules
+npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
 npx tsc --noEmit
 npm run build
+npm run test:discover
+npm --prefix functions ci
+npm --prefix functions run build
+npm run docs:specs
+npm run docs:mermaid
+npm run security:env-names
 ```
 
 When modifying files under `.github/workflows/` or `.github/actions/`, also run the workflow
