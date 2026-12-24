@@ -53,6 +53,7 @@ import { db, auth } from '@/lib/firebase';
 import { collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { useProfile } from '@/contexts/useProfile';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 
 export const RBACDiagnosticView: React.FC = () => {
   const [logs, setLogs] = useState<any[]>([]);
@@ -156,7 +157,7 @@ export const RBACDiagnosticView: React.FC = () => {
           ) : activeSessions.length === 0 && !isImpersonating ? (
             <p data-testid="audit-log-empty" className="text-xs text-surface-400">No active audit log records tracked.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <ScrollableRegion aria-label="Impersonation audit log table" className="overflow-x-auto">
               <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
                 <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
                   <tr>
@@ -211,7 +212,7 @@ export const RBACDiagnosticView: React.FC = () => {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollableRegion>
           )}
         </div>
       </div>

@@ -65,6 +65,7 @@ import { formatZar } from '@/utils/formatters';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { UdzProjectType, UdzEligibilityResult, UdzAcquisitionMode } from '@/types/tax';
 import { Button } from '@/components/ui/Button';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import {
   Building,
   ShieldCheck,
@@ -665,7 +666,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             Section 13quat Schedule
           </span>
         </div>
-        <div className="overflow-x-auto">
+        <ScrollableRegion aria-label="Annual depreciation amortization schedule table" className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-surface-100 dark:bg-surface-800/60 text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-700 uppercase font-semibold">
               <tr>
@@ -712,7 +713,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       </div>
 
       {/* SARS Statutory Requirements Accordion */}

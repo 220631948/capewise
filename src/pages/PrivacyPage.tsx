@@ -53,6 +53,7 @@
 import React from 'react';
 import { Link } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { ShieldCheck, Mail, Clock, Trash2, ExternalLink, Link as LinkIcon } from 'lucide-react';
 
 export const PrivacyPage: React.FC = () => {
@@ -233,8 +234,11 @@ export const PrivacyPage: React.FC = () => {
             CapeWise operates under the South African Protection of Personal Information Act, 2013 (POPIA). Analytics and marketing cookies are denied by default. No personal information is processed for automated profiling without your explicit consent, and you may withdraw consent at any time in settings. Formal Information Officer registration with the Information Regulator (South Africa) is tracked as part of pre-launch compliance prior to general commercial release.
           </p>
 
-          <div className="bg-surface-900 border border-surface-800 rounded-xl p-5 overflow-x-auto">
-            <h3 className="text-sm font-semibold text-surface-100 mb-3">
+          <ScrollableRegion
+            aria-labelledby="popia-s72-register-heading"
+            className="bg-surface-900 border border-surface-800 rounded-xl p-5 overflow-x-auto"
+          >
+            <h3 id="popia-s72-register-heading" className="text-sm font-semibold text-surface-100 mb-3">
               POPIA Section 72 Cross-Border Processing Register
             </h3>
             <table className="w-full text-left text-xs">
@@ -285,7 +289,7 @@ export const PrivacyPage: React.FC = () => {
                 </tr>
               </tbody>
             </table>
-          </div>
+          </ScrollableRegion>
         </section>
 
         {/* Contact */}

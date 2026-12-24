@@ -56,6 +56,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/Dialog';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 function formatTenantDate(val: any): string {
@@ -275,7 +276,7 @@ export const TenantsPage: React.FC = () => {
 
       {/* Tenants Table Grid */}
       <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden">
-        <div className="overflow-x-auto">
+        <ScrollableRegion aria-label="Registered tenant organizations table" className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
             <caption className="sr-only">Registered tenant organizations with workspace, admin contact, license tier and creation date.</caption>
             <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
@@ -354,7 +355,7 @@ export const TenantsPage: React.FC = () => {
               )}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       </div>
 
       {/* Add organization modal */}

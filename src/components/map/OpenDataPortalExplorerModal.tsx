@@ -94,6 +94,7 @@ import { geospatialProviderRegistry } from '@/services/geospatialProviders/Geosp
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { formatExportToastSummary } from '@/utils/displayCopy';
 
 export interface OpenDataExplorerModalProps {
@@ -610,7 +611,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         {isLoadingPreview && <Loader2 className="w-3.5 h-3.5 animate-spin text-surface-400" />}
                       </div>
 
-                      <div className="border border-surface-800 rounded-lg overflow-x-auto max-h-44 bg-surface-900/80">
+                      <ScrollableRegion
+                        aria-label="Open data portal feature preview table"
+                        className="border border-surface-800 rounded-lg overflow-auto max-h-44 bg-surface-900/80"
+                      >
                         {isLoadingPreview ? (
                           <div className="p-6 text-center text-xs text-surface-400 font-mono">
                             Querying ArcGIS FeatureServer via /api/proxy...
@@ -645,7 +649,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                             </tbody>
                           </table>
                         )}
-                      </div>
+                      </ScrollableRegion>
                     </div>
                   </div>
 

@@ -118,6 +118,7 @@ import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer'
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import {
   exportDealsCsv,
   exportDealsGeoJson,
@@ -964,7 +965,10 @@ export default function DealsPage() {
             )}
 
             <div className="bg-surface-100 border border-surface-200 rounded-2xl overflow-hidden backdrop-blur-xl shadow-xl">
-              <div className="overflow-auto max-h-[70vh]">
+              <ScrollableRegion
+                aria-label="Property acquisition deals table"
+                className="overflow-auto max-h-[70vh]"
+              >
                 <table className="w-full text-left text-xs tabular-nums">
                   <caption className="sr-only">Property acquisition deals with stage, priority, valuation, monthly rates, yield, owner and target date. Activate column headers to sort.</caption>
                   <thead className="bg-surface-100 border-b border-surface-200 text-surface-500 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
@@ -1204,7 +1208,7 @@ export default function DealsPage() {
                     })}
                   </tbody>
                 </table>
-              </div>
+              </ScrollableRegion>
             </div>
           </div>
         )}

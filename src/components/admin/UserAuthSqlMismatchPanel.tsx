@@ -66,6 +66,7 @@ import {
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { useProfile } from '@/contexts/useProfile';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 
 export interface UserMismatchItem {
   id: string;
@@ -358,7 +359,10 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
               <p className="text-[11px] text-surface-400">Firebase Auth, SQL users table, and Firestore user profiles are in 100% synchronization.</p>
             </div>
           ) : (
-            <div className="overflow-x-auto border border-surface-200 dark:border-surface-900 rounded-xl">
+            <ScrollableRegion
+              aria-label="User identity mismatches table"
+              className="overflow-x-auto border border-surface-200 dark:border-surface-900 rounded-xl"
+            >
               <table className="w-full text-left text-xs text-surface-700 dark:text-surface-300">
                 <thead className="bg-surface-50 dark:bg-surface-900/60 font-mono text-[10px] text-surface-500 uppercase tracking-wider border-b border-surface-200 dark:border-surface-900">
                   <tr>
@@ -413,7 +417,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollableRegion>
           )}
         </div>
       )}

@@ -65,6 +65,7 @@ import {
   type SubscriptionPlanDefinition,
 } from '@/services/billing/planCatalog';
 import type { PlanTier } from '@/services/billing/types';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 
 export interface SubscriptionSnapshot {
   tenantId: string;
@@ -651,7 +652,10 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-surface-200">
+          <ScrollableRegion
+            aria-label="Billing invoice history table"
+            className="overflow-x-auto rounded-2xl border border-surface-200"
+          >
             <table className="w-full text-left text-xs">
               <thead className="bg-surface-100 text-surface-600 uppercase text-[10px] tracking-wider">
                 <tr>
@@ -703,7 +707,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollableRegion>
         )}
       </div>
 

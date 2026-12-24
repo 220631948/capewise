@@ -35,6 +35,8 @@
  *     select.tsx, progress.tsx, ConfidenceBadge.tsx, ObservedChartContainer.tsx,
  *     ScrollScene.tsx, MapFlythrough.tsx, WebGLBackground.tsx, DataStatusBanner.tsx,
  *     ConnectionDashboard.tsx.
+ *   - 2026-12-24: added ScrollableRegion (and ScrollableRegionProps) for keyboard-accessible
+ *     scrollable data tables and preformatted code panels.
  *
  * AI AGENT NOTES:
  *   - Add standard UI components here; heavy 3D modules and source-connected widgets (DataStatusBanner, ConnectionDashboard) must be imported directly
@@ -76,6 +78,8 @@ export { Spinner } from './Spinner';
 export { IconButton } from './IconButton';
 export { AccessibleChartContainer } from './AccessibleChartContainer';
 export type { AccessibleChartContainerProps, AccessibleChartTableData } from './AccessibleChartContainer';
+export { ScrollableRegion } from './ScrollableRegion';
+export type { ScrollableRegionProps } from './ScrollableRegion';
 export { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage, BreadcrumbSeparator, BreadcrumbEllipsis } from './Breadcrumb';
 export { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell, TableCaption } from './Table';
 export { Toast, ToastProvider, ToastViewport, ToastTitle, ToastDescription, ToastClose, ToastAction, toastIconMap } from './Toast';

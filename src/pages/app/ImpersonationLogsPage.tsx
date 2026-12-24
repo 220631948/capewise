@@ -44,6 +44,7 @@ import { db } from '@/lib/firebase';
 import { collection, getDocs } from 'firebase/firestore';
 import { Search, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const ImpersonationLogsPage: React.FC = () => {
@@ -128,7 +129,7 @@ export const ImpersonationLogsPage: React.FC = () => {
 
       {/* Audit List */}
       <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden">
-        <div className="overflow-x-auto">
+        <ScrollableRegion aria-label="Impersonation audit logs table" className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
             <caption className="sr-only">Impersonation audit log with reference, admin, target user, action mode and time.</caption>
             <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
@@ -196,7 +197,7 @@ export const ImpersonationLogsPage: React.FC = () => {
               )}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       </div>
     </div>
   );

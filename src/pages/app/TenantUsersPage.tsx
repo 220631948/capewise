@@ -80,6 +80,7 @@ import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { TenantInviteManager } from '@/components/admin/TenantInviteManager';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { normalizeRole, roleBadgeTone, canManageTeamMembers, canManageRoles } from '@/lib/roles';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -337,7 +338,7 @@ export const TenantUsersPage: React.FC = () => {
               )}
             </div>
             
-            <div className="overflow-x-auto">
+            <ScrollableRegion aria-label="Tenant system users table" className="overflow-x-auto">
               <table className="w-full text-left border-collapse tabular-nums">
                 <caption className="sr-only">Tenant system users with security role, access state, activity period and database actions.</caption>
                 <thead>
@@ -433,7 +434,7 @@ export const TenantUsersPage: React.FC = () => {
                   )}
                 </tbody>
               </table>
-            </div>
+            </ScrollableRegion>
           </div>
 
         </div>

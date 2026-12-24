@@ -59,6 +59,7 @@ import { TenantUsageChart } from '@/components/admin/TenantUsageChart';
 import { UserAuthSqlMismatchPanel } from '@/components/admin/UserAuthSqlMismatchPanel';
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const SuperAdminDashboard: React.FC = () => {
@@ -194,7 +195,10 @@ export const SuperAdminDashboard: React.FC = () => {
               </span>
             </div>
 
-            <div className="mt-4 overflow-x-auto">
+            <ScrollableRegion
+              aria-label="API request diagnostics log table"
+              className="mt-4 overflow-x-auto"
+            >
               <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
                 <caption className="sr-only">Centralized API request interceptor diagnostics log with status, method, latency and registration time.</caption>
                 <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
@@ -258,7 +262,7 @@ export const SuperAdminDashboard: React.FC = () => {
                   )}
                 </tbody>
               </table>
-            </div>
+            </ScrollableRegion>
           </div>
         </div>
 

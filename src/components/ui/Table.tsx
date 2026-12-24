@@ -18,18 +18,21 @@
  *
  * DEPENDENCIES:
  *   - cn from @/lib/utils
+ *   - ScrollableRegion from ./ScrollableRegion
  *
  * DATA FLOW:
  *   Input:
- *     Standard HTML table props + className per subcomponent
+ *     Standard HTML table props + optional containerLabel/containerLabelledBy/containerClassName
  *   Output:
- *     Themed table markup
+ *     Themed keyboard-scrollable table markup
  *
  * CHANGE NOTES:
  *   - Rows hover-highlight; borders use surface tokens
  *   - TableHead AA surface-600; Row focus-within + has(:focus-visible) ring; Cell focus ring
  *   - 2026-09-07: Cleaned up dark: overrides so table headers, borders, footers,
  *     and hover states automatically flip with high WCAG AA contrast.
+ *   - 2026-12-24: Upgraded Table wrapper to ScrollableRegion for WCAG 2.2 SC 2.1.1
+ *     keyboard scrolling with optional containerLabel / containerLabelledBy props.
  *   - PERF TRACK 2026-09 (note only, no rewrite): no windowing/virtualization
  *     in these primitives. CadastreDataTableModal (owns its own memo +
  *     250ms debounce) is the windowing candidate: adopt a row-windowed
@@ -45,13 +48,32 @@
  */
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { ScrollableRegion } from "./ScrollableRegion";
 
-const Table = React.forwardRef<HTMLTableElement, React.ComponentPropsWithoutRef<"table">>(
-  ({ className, ...props }, ref) => (
-    <div className="relative w-full overflow-auto">
-      <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
-    </div>
-  )
+export interface TableProps extends React.ComponentPropsWithoutRef<"table"> {
+  /** Accessible name for the scrollable table region; falls back to table aria-label or "Scrollable data table". */
+  containerLabel?: string;
+  /** Optional ID reference labelling the scrollable table region. */
+  containerLabelledBy?: string;
+  /** Optional additional classes for the outer ScrollableRegion wrapper. */
+  containerClassName?: string;
+}
+
+const Table = React.forwardRef<HTMLTableElement, TableProps>(
+  ({ className, containerLabel, containerLabelledBy, containerClassName, ...props }, ref) => {
+    const regionLabelProps = containerLabelledBy
+      ? { "aria-labelledby": containerLabelledBy, ...(containerLabel ? { "aria-label": containerLabel } : {}) }
+      : { "aria-label": containerLabel ?? props["aria-label"] ?? "Scrollable data table" };
+
+    return (
+      <ScrollableRegion
+        className={cn("relative w-full overflow-auto", containerClassName)}
+        {...regionLabelProps}
+      >
+        <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
+      </ScrollableRegion>
+    );
+  }
 );
 Table.displayName = "Table";
 

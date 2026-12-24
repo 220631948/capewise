@@ -43,6 +43,7 @@ import { Search, ChevronUp, ChevronDown } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { SortableTableHead } from '@/components/ui/Table';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { SuburbRow } from './SuburbRow';
 import { SuburbListItem } from '@/types/suburb';
 
@@ -98,7 +99,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
           <span className="animate-spin h-5 w-5 border-2 border-primary-500 border-t-transparent rounded-full" aria-hidden="true" />
           Loading suburb data...
         </div>
-        <div className="overflow-x-auto">
+        <ScrollableRegion aria-label="Suburb comparison loading table" className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-surface-200 dark:border-surface-700">
@@ -119,7 +120,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       </div>
     );
   }
@@ -166,7 +167,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
         </div>
       </div>
 
-      <div className="overflow-x-auto">
+      <ScrollableRegion aria-label="Suburb valuation comparison table" className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="bg-surface-100 dark:bg-surface-800/50">
             <tr className="border-b border-surface-200 dark:border-surface-700">
@@ -201,7 +202,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollableRegion>
     </div>
   );
 };

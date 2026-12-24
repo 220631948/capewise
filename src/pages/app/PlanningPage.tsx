@@ -114,6 +114,7 @@ import {
   ParcelClimateResilienceProfile,
   PlanningAgentActivity
 } from '@/types/planning';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import {
   LayoutDashboard,
   Building2,
@@ -594,7 +595,7 @@ export const PlanningPage: React.FC = () => {
               {housingScores.length === 0 ? (
                 <p role="status" className="p-4 text-xs text-surface-500">No candidate parcels for this district and weight set. Adjust weights or district.</p>
               ) : (
-              <div className="overflow-x-auto">
+              <ScrollableRegion aria-label="Affordable housing candidate parcels table" className="overflow-x-auto">
               <table className="w-full text-left text-xs min-w-[720px]">
                 <caption className="sr-only">Ranked affordable-housing candidate parcels with MCDA score, tier, and estimated yield</caption>
                 <thead className="bg-surface-50 dark:bg-surface-900/60 border-b border-surface-200 dark:border-surface-800 text-[10px] uppercase font-bold text-surface-400">
@@ -642,7 +643,7 @@ export const PlanningPage: React.FC = () => {
                   ))}
                 </tbody>
               </table>
-              </div>
+              </ScrollableRegion>
               )}
             </div>
           </div>

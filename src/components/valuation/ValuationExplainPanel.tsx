@@ -65,6 +65,7 @@ import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import type { ComparableSale } from '@/types/valuation';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 
 interface ValuationExplainPanelProps {
   parcel?: Record<string, unknown> & {
@@ -261,7 +262,10 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
         </div>
 
         {/* Comparable mini-table */}
-        <div className="mt-3 overflow-x-auto rounded-lg border border-surface-200 dark:border-surface-800">
+        <ScrollableRegion
+          aria-label="Comparable sales valuation table"
+          className="mt-3 overflow-x-auto rounded-lg border border-surface-200 dark:border-surface-800"
+        >
           <table className="w-full min-w-[520px] text-left text-xs">
             <thead className="bg-surface-100 text-[10px] font-bold uppercase tracking-widest text-surface-500 dark:bg-surface-800 dark:text-surface-400">
               <tr>
@@ -294,7 +298,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
         {isFixtureDemoSales && (
           <p className="mt-2 flex items-center gap-1.5 text-[11px] leading-relaxed text-state-warning">
             <Info className="h-3.5 w-3.5 shrink-0" aria-hidden />

@@ -43,6 +43,7 @@
  */
 import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw, Home, WifiOff } from 'lucide-react';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { captureException } from '@/lib/sentry';
 import { isChunkLoadError, hasAttemptedChunkReload } from '@/lib/chunkErrorRecovery';
 
@@ -193,13 +194,21 @@ export class RootErrorBoundary extends Component<
               <summary className="cursor-pointer font-mono font-semibold text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded">
                 Developer Error Details (hidden in production)
               </summary>
-              <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] text-state-error">
+              <ScrollableRegion
+                as="pre"
+                aria-label="Error message details"
+                className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] text-state-error"
+              >
                 {this.state.error.toString()}
-              </pre>
+              </ScrollableRegion>
               {this.state.componentStack && (
-                <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-surface-600">
+                <ScrollableRegion
+                  as="pre"
+                  aria-label="Component stack trace"
+                  className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-surface-600"
+                >
                   {this.state.componentStack}
-                </pre>
+                </ScrollableRegion>
               )}
             </details>
           )}

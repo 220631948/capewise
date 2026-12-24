@@ -58,6 +58,7 @@
  */
 import React, { useCallback, useMemo, useState } from 'react';
 import { Card } from '@/components/ui/Card';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { Sparkles, ShieldAlert, LogIn } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -261,7 +262,7 @@ export const AreaSummaryPanel: React.FC<AreaSummaryPanelProps> = ({
           )}
 
           {Array.isArray(result.evidenceTable) && result.evidenceTable.length > 0 && (
-            <div className="overflow-x-auto">
+            <ScrollableRegion aria-label="Area summary evidence table" className="overflow-x-auto">
               <h5 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-1">
                 Evidence
               </h5>
@@ -291,7 +292,7 @@ export const AreaSummaryPanel: React.FC<AreaSummaryPanelProps> = ({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollableRegion>
           )}
 
           <p className="text-[10px] text-surface-500">

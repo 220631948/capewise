@@ -51,6 +51,7 @@ import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import { AlertTriangle, RefreshCw, Compass, Home, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { captureException } from '@/lib/sentry';
 import { isChunkLoadError, hasAttemptedChunkReload } from '@/lib/chunkErrorRecovery';
 
@@ -270,11 +271,17 @@ class RouteErrorBoundaryInner extends Component<
               >
                 Developer Diagnostics (hidden in production)
               </summary>
-              <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] text-state-error">
+              <ScrollableRegion
+                as="pre"
+                aria-label="Route error message details"
+                className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] text-state-error"
+              >
                 {this.state.error.toString()}
-              </pre>
+              </ScrollableRegion>
               {this.state.componentStack && (
-                <pre
+                <ScrollableRegion
+                  as="pre"
+                  aria-label="Route component stack trace"
                   className={
                     isPublicEditorial
                       ? 'mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-surface-300'
@@ -282,7 +289,7 @@ class RouteErrorBoundaryInner extends Component<
                   }
                 >
                   {this.state.componentStack}
-                </pre>
+                </ScrollableRegion>
               )}
             </details>
           )}

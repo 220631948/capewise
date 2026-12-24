@@ -27,6 +27,7 @@ import React from 'react';
 import { Check, Minus, FileDown, Shield } from 'lucide-react';
 import { WD_STAT_01_NO_PI_CLEARED } from '@/config/complianceFlags';
 import { cn } from '@/lib/utils';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
 
@@ -186,7 +187,10 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
       </div>
 
       {/* Side-by-side Feature Comparison Matrix */}
-      <div className="overflow-x-auto rounded-lg border border-surface-200">
+      <ScrollableRegion
+        aria-label="Dossier tier feature comparison table"
+        className="overflow-x-auto rounded-lg border border-surface-200"
+      >
         <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-surface-100 border-b border-surface-200">
@@ -217,7 +221,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollableRegion>
 
       {/* Static Redacted Sample PDF Link + WD-STAT-01 Notice */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

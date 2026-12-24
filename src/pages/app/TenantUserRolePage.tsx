@@ -50,6 +50,7 @@ import { canManageTeamMembers, normalizeRole } from '@/lib/roles';
 import { getTenantUsers, getTenantRoles, updateMemberRole, TenantRole } from '@/lib/tenancy';
 import { PermissionToggle } from '@/components/ui/PermissionToggle';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const TenantUserRolePage: React.FC = () => {
@@ -263,7 +264,7 @@ export const TenantUserRolePage: React.FC = () => {
             </div>
 
             <div className="p-6">
-              <div className="overflow-x-auto">
+              <ScrollableRegion aria-label="Dataset permissions matrix table" className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-surface-100 text-[10px] font-mono uppercase tracking-wider text-surface-400 text-surface-500">
@@ -317,7 +318,7 @@ export const TenantUserRolePage: React.FC = () => {
                     })}
                   </tbody>
                 </table>
-              </div>
+              </ScrollableRegion>
             </div>
           </div>
 

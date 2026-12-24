@@ -54,6 +54,7 @@ import { auth } from '@/lib/firebase';
 import { useProfile } from '@/contexts/useProfile';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
 
@@ -397,7 +398,7 @@ export const TenantInviteManager: React.FC = () => {
           </h3>
         </div>
 
-        <div className="overflow-x-auto">
+        <ScrollableRegion aria-label="Organization invitations table" className="overflow-x-auto">
           <table 
             data-testid="invite-list-table"
             className="w-full text-left border-collapse text-xs"
@@ -521,7 +522,7 @@ export const TenantInviteManager: React.FC = () => {
               )}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       </div>
     </div>
   );

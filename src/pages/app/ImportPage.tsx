@@ -91,6 +91,7 @@ import {
   exportEnrichedImportCsv,
   type EnrichedImportExportRow,
 } from '@/services/cadastreExportService';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export type { CsvRow };
@@ -552,7 +553,10 @@ export const ImportPage = () => {
                       Mapped Preview (first {Math.min(10, rows.length)} of {rows.length} rows)
                     </h3>
                   </div>
-                  <div className="overflow-x-auto max-h-56 border border-surface-200 rounded bg-surface-50 text-xs">
+                  <ScrollableRegion
+                    aria-label="Mapped CSV preview table"
+                    className="overflow-auto max-h-56 border border-surface-200 rounded bg-surface-50 text-xs"
+                  >
                     <table className="w-full text-left">
                       <thead>
                         <tr className="border-b border-surface-300 bg-surface-100">
@@ -584,7 +588,7 @@ export const ImportPage = () => {
                         )}
                       </tbody>
                     </table>
-                  </div>
+                  </ScrollableRegion>
                   {rows.length === 0 && (
                     <p className="mt-2 text-sm text-surface-500">No data rows found in this CSV.</p>
                   )}
@@ -755,7 +759,10 @@ export const ImportPage = () => {
                   </div>
                 </div>
 
-                <div className="overflow-x-auto max-h-96 border border-surface-200 rounded bg-surface-50">
+                <ScrollableRegion
+                  aria-label="CSV validation results table"
+                  className="overflow-auto max-h-96 border border-surface-200 rounded bg-surface-50"
+                >
                   <table className="w-full text-left text-xs">
                     <thead className="sticky top-0 bg-surface-100 border-b border-surface-300">
                       <tr>
@@ -811,7 +818,7 @@ export const ImportPage = () => {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ScrollableRegion>
               </div>
             )}
           </Card>

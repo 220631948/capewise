@@ -63,6 +63,7 @@ import type { DrawerTabComponentProps } from './types';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 
 export interface SectionalScheme {
   id: string;
@@ -317,7 +318,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
           )}
         </div>
 
-        <div className="overflow-x-auto">
+        <ScrollableRegion aria-label="Sectional scheme unit roster table" className="overflow-x-auto">
           <table role="grid" aria-label="Sectional scheme unit roster" className="w-full text-sm border-collapse">
             <thead>
               <tr>
@@ -429,7 +430,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
               )}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
 
         {ratesUnavailable && (
           <div className="flex items-center gap-2 px-2 py-1.5 bg-state-warning/10 border border-state-warning/30 rounded-lg text-[11px] font-semibold text-state-warning">

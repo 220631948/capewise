@@ -46,6 +46,7 @@ import React, { useState, useEffect } from 'react';
 import { Shield, Clock, AlertTriangle } from 'lucide-react';
 import { useProfile } from '@/contexts/useProfile';
 import { auth } from '@/lib/firebase';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 
 export const FirebaseAuthUsersTable: React.FC = () => {
   const [authUsers, setAuthUsers] = useState<any[]>([]);
@@ -114,7 +115,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
           Querying Firebase Authentication Engine...
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <ScrollableRegion aria-label="Firebase authentication users table" className="overflow-x-auto">
           <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
             <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
@@ -173,7 +174,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
               )}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       )}
     </div>
   );

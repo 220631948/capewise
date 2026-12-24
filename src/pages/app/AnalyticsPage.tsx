@@ -79,6 +79,7 @@ import {
   Lock
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
 import { geminiService } from '@/services/geminiService';
@@ -1734,7 +1735,10 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     <p className="text-xs">No active results. Configure a query console prompt and execute the job.</p>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto border border-surface-100 rounded-lg">
+                  <ScrollableRegion
+                    aria-label="BigQuery spatial query results table"
+                    className="overflow-x-auto border border-surface-100 rounded-lg"
+                  >
                     <table className="w-full text-left text-xs border-collapse font-sans tabular-nums">
                       <caption className="sr-only">BigQuery spatial results with OSM identifier, name, feature class, geometry preview and actions.</caption>
                       <thead>
@@ -1785,7 +1789,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         ))}
                       </tbody>
                     </table>
-                  </div>
+                  </ScrollableRegion>
                 )}
               </div>
             </div>
@@ -1973,9 +1977,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-500 bg-surface-900/80 px-2.5 py-1 rounded border border-surface-800">
                       python3
                     </div>
-                    <pre className="w-full max-h-[480px] overflow-y-auto p-4 bg-surface-900/80 text-state-success font-mono text-[11px] rounded-lg border border-surface-800 leading-relaxed text-left whitespace-pre">
+                    <ScrollableRegion
+                      as="pre"
+                      aria-label="Generated Python spatial script"
+                      className="w-full max-h-[480px] overflow-auto p-4 bg-surface-900/80 text-state-success font-mono text-[11px] rounded-lg border border-surface-800 leading-relaxed text-left whitespace-pre"
+                    >
                       <code>{getGeneratedPythonCode(pythonTemplate, bufferRadius, zoningCode, priceLimit)}</code>
-                    </pre>
+                    </ScrollableRegion>
                   </div>
                 ) : (
                   <div className="bg-surface-900 rounded-lg border border-surface-800 p-4 min-h-[340px] max-h-[480px] overflow-y-auto text-left font-mono text-xs text-surface-300 space-y-1 leading-relaxed shadow-inner">

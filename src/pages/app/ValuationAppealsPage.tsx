@@ -83,6 +83,7 @@ import type {
   MpraObjectionPayload,
   ObjectorDetails
 } from '@/types/valuationAppeal';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const QUICK_PARCELS = [
@@ -635,7 +636,10 @@ export const ValuationAppealsPage: React.FC = () => {
                 Arm&apos;s length deeds registry transfers within 1.2km radius substantiating fair market value.
               </p>
 
-              <div className="mt-4 overflow-x-auto">
+              <ScrollableRegion
+                aria-label="Comparable deeds registry transfers table"
+                className="mt-4 overflow-x-auto"
+              >
                 <table className="w-full text-left text-xs text-surface-700">
                   <thead className="border-b border-surface-200 bg-surface-200/40 text-[11px] uppercase tracking-wider text-surface-600">
                     <tr>
@@ -664,7 +668,7 @@ export const ValuationAppealsPage: React.FC = () => {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollableRegion>
             </div>
           </section>
 
