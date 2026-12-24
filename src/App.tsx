@@ -339,6 +339,7 @@ export default function App() {
                         <Route path="tenant-dashboard" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantDashboard /></RequireRole></RequireAuth>} />
                         
                         <Route path="projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
+                        <Route path="projects/new" element={<Navigate to="/app/projects?create=1" replace />} />
                         <Route path="projects/:projectId" element={<RequireAuth><ProjectDetailPage /></RequireAuth>} />
                         <Route path="tasks" element={<RequireAuth><TasksPage /></RequireAuth>} />
                         <Route path="team" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantUsersPage /></RequireRole></RequireAuth>} />

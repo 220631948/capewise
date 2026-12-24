@@ -32,8 +32,8 @@
  *     Project cards UI; project creation write; navigation
  *
  * CHANGE NOTES:
- *   - 2026-12-24: Migrated collection state to CollectionStateView with fetchProjects retry
- *     and migrated project creation to useAsyncAction with destructive toast and inline role="alert".
+ *   - 2026-12-24: Added ?create=1 search parameter handling to auto-focus the
+ *     new project name input when redirected from /app/projects/new.
  *   - 2026-12-21: Added one-click Cape Town starter project templates to the
  *     zero-projects empty state when searchQuery is empty.
  *   - Project source verification count shown from project.sourceRefs
@@ -43,12 +43,11 @@
  *   - SavedProject shape comes from useProjects
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Plus, FolderKanban, Search, Bookmark, MapPin, ShieldCheck } from 'lucide-react';
 import { Button, CollectionStateView, Skeleton } from '@/components/ui';
 import { useProjects } from '@/hooks/useProjects';
-import { useAsyncAction } from '@/hooks/useAsyncAction';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const STARTER_PROJECT_TEMPLATES = [
@@ -80,7 +79,15 @@ export const ProjectsPage = ({
    const createProject = createProjectOverride ?? hookCreateProject;
    const [searchQuery, setSearchQuery] = useState('');
    const [newTitle, setNewTitle] = useState('');
+   const newTitleInputRef = useRef<HTMLInputElement | null>(null);
    const navigate = useNavigate();
+   const [searchParams] = useSearchParams();
+
+   useEffect(() => {
+      if (searchParams.get('create') === '1') {
+         newTitleInputRef.current?.focus();
+      }
+   }, [searchParams]);
 
    const {
       execute: executeCreateProject,
@@ -165,44 +172,40 @@ export const ProjectsPage = ({
             </div>
          </div>
 
-         <div className="flex flex-col gap-3 bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm">
-            <div className="flex flex-col md:flex-row gap-4 items-center">
-               <div className="relative flex-1 w-full">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
-                  <label htmlFor="filter-projects-input" className="sr-only">Filter projects</label>
-                  <input 
-                     id="filter-projects-input"
-                     name="searchQuery"
-                     type="text" 
-                     value={searchQuery}
-                     onChange={(e) => setSearchQuery(e.target.value)}
-                     placeholder="Filter projects..."
-                     aria-label="Filter projects"
-                     className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
-                  />
-               </div>
-               <div className="h-8 w-px bg-surface-200 hidden md:block" />
-               <div className="flex gap-2 w-full md:w-auto">
-                  <label htmlFor="new-project-name-input" className="sr-only">New project name</label>
-                  <input 
-                     id="new-project-name-input"
-                     name="newProjectName"
-                     type="text" 
-                     value={newTitle}
-                     onChange={(e) => {
-                        setNewTitle(e.target.value);
-                        if (createError) resetCreateError();
-                     }}
-                     onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
-                     placeholder="New project name"
-                     aria-label="New project name"
-                     className="w-full md:w-48 px-3 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
-                  />
-                  <Button onClick={() => handleCreate()} disabled={!newTitle.trim() || isCreating} aria-label="Create Project" className="shrink-0 bg-surface-900 text-white hover:bg-surface-800">
-                     <Plus className="h-4 w-4 mr-2" />
-                     {isCreating ? 'Creating...' : 'Create'}
-                  </Button>
-               </div>
+         <div className="flex flex-col md:flex-row gap-4 items-center bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm">
+            <div className="relative flex-1 w-full">
+               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
+               <label htmlFor="filter-projects-input" className="sr-only">Filter projects</label>
+               <input 
+                  id="filter-projects-input"
+                  name="searchQuery"
+                  type="text" 
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter projects..."
+                  aria-label="Filter projects"
+                  className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
+               />
+            </div>
+            <div className="h-8 w-px bg-surface-200 hidden md:block" />
+            <div className="flex gap-2 w-full md:w-auto">
+               <label htmlFor="new-project-name-input" className="sr-only">New project name</label>
+               <input 
+                  ref={newTitleInputRef}
+                  id="new-project-name-input"
+                  name="newProjectName"
+                  type="text" 
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
+                  placeholder="New project name"
+                  aria-label="New project name"
+                  className="w-full md:w-48 px-3 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
+               />
+               <Button onClick={() => handleCreate()} disabled={!newTitle.trim() || isCreating} aria-label="Create Project" className="shrink-0 bg-surface-900 text-white hover:bg-surface-800">
+                  <Plus className="h-4 w-4 mr-2" />
+                  {isCreating ? 'Creating...' : 'Create'}
+               </Button>
             </div>
             {createError && (
                <div
