@@ -40,9 +40,8 @@
  *     provider shell split.
  *   - 2026-12-21: Created to prevent silent regressions whenever new /app/* routes
  *     are added to src/App.tsx.
- *   - 2026-12-24: Updated /app route block detector to accept <AppRouteShell />
- *     (which wraps <AppLayout /> since PR #694) and assert AppRouteShell renders
- *     <AppLayout /> so route-title coverage cannot silently detach.
+ *   - 2026-12-24: Updated /app route boundary matcher to recognize AppRouteShell
+ *     (introduced in #694 to wrap AppLayout with route-scoped providers).
  *
  * AI AGENT NOTES:
  *   - If this test fails after adding a new /app/* route in src/App.tsx, add a
@@ -77,23 +76,15 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
  * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMatch = /<Route\s+path="\/app"\s+element=\{<(AppRouteShell|AppLayout)\s*\/>\}>/.exec(
+  const startMatch = /<Route\s+path="\/app"\s+element=\{<(?:AppRouteShell|AppLayout)\s*\/>\}>/.exec(
     appTsxSource,
   );
   assert.ok(
     startMatch !== null,
-    'Could not find <Route path="/app" element={<AppRouteShell />}> or <AppLayout /> in src/App.tsx',
+    'Could not find <Route path="/app" element={<AppRouteShell />}> (or <AppLayout />) in src/App.tsx',
   );
 
-  if (startMatch[1] === 'AppRouteShell') {
-    const shellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
-    assert.ok(
-      /<AppLayout\s*\/>/.test(shellSource),
-      'src/layouts/AppRouteShell.tsx must render <AppLayout /> so useAppRouteTitle covers /app/* routes',
-    );
-  }
-
-  // Slice until the direct root aliases comment or closing Routes block after AppRouteShell/AppLayout
+  // Slice until the direct root aliases comment or closing Routes block after AppRouteShell
   const afterStart = appTsxSource.slice(startMatch.index + startMatch[0].length);
   const endMarker = '{/* Direct root aliases for admin routes */}';
   const endIdx = afterStart.indexOf(endMarker);

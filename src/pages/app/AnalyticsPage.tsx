@@ -1110,7 +1110,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           
           {/* Market Selector & Actions */}
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            <div className="flex items-center gap-1.5 bg-surface-50 border border-surface-200 rounded-lg px-3 py-2 shadow-sm shrink-0">
+            <div className="flex items-center gap-1.5 bg-surface-50 border border-surface-200 rounded-lg px-3 py-2 shadow-sm shrink-0 focus-within:ring-2 focus-within:ring-focus-ring focus-within:border-primary-500">
               <MapPin className="h-4 w-4 text-surface-500" />
               <label htmlFor="analytics-region-select" className="sr-only">Select Cape Town Metro Region</label>
               <select 
@@ -1854,7 +1854,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         value={zoningCode}
                         onChange={(e) => setZoningCode(e.target.value)}
                         aria-label="Filter Zoning Class"
-                        className="w-full text-xs p-2.5 rounded-lg border border-surface-200 hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus:outline-none"
+                        className="w-full text-xs p-2.5 rounded-lg border border-surface-200 hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:border-primary-500"
                       >
                         <option value="SR1">Single Residential (SR1) - Suburb Homes</option>
                         <option value="GR">General Residential (GR) - Townhouses & Apartments</option>

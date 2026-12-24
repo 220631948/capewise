@@ -965,7 +965,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 Search addresses, erf parcels, Google Places, AI spatial queries, or map layers.
               </DialogDescription>
             {/* Header Search Bar */}
-            <div className="p-3 sm:p-4 border-b border-surface-200 flex items-center gap-3 bg-surface-100/50">
+            <div className="p-3 sm:p-4 border-b border-surface-200 flex items-center gap-3 bg-surface-100/50 focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset">
               <Search className="w-5 h-5 text-primary-500 shrink-0" />
               <input
                 ref={inputRef}
@@ -1002,7 +1002,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     ? "Filter map layers & stylers by name"
                     : "Search addresses, erf plots, places, or layers"
                 }
-                className="flex-1 bg-transparent border-none outline-none text-sm sm:text-base text-surface-900 placeholder-surface-400 focus:ring-0 font-medium"
+                className="flex-1 bg-transparent border-none outline-none text-sm sm:text-base text-surface-900 placeholder-surface-400 font-medium"
               />
               {totalSearching || isAiProcessing ? (
                 <Loader2 className="w-4 h-4 text-primary-500 animate-spin shrink-0" />
