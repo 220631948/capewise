@@ -40,8 +40,8 @@
  *     provider shell split.
  *   - 2026-12-21: Created to prevent silent regressions whenever new /app/* routes
  *     are added to src/App.tsx.
- *   - 2026-12-24: Accept <Route path="/app" element={<AppRouteShell />}> (introduced
- *     in #694) and assert src/layouts/AppRouteShell.tsx still renders <AppLayout />.
+ *   - 2026-12-24: Updated /app route block detection to accept AppRouteShell
+ *     (introduced in #694) and verify AppRouteShell renders <AppLayout />.
  *
  * AI AGENT NOTES:
  *   - If this test fails after adding a new /app/* route in src/App.tsx, add a
@@ -76,19 +76,17 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
  * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMatch = /<Route\s+path="\/app"\s+element=\{<(AppRouteShell|AppLayout)\s*\/>\}>/.exec(
-    appTsxSource,
-  );
+  const startMatch = /<Route\s+path="\/app"\s+element=\{<(AppRouteShell|AppLayout)\s*\/>\}>/.exec(appTsxSource);
   assert.ok(
     startMatch !== null,
-    'Could not find <Route path="/app" element={<AppRouteShell />}> or <Route path="/app" element={<AppLayout />}> in src/App.tsx',
+    'Could not find <Route path="/app" element={<AppRouteShell />}> or <AppLayout /> in src/App.tsx',
   );
 
   if (startMatch[1] === 'AppRouteShell') {
     const shellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
     assert.ok(
       /<AppLayout\s*\/>/.test(shellSource),
-      'src/layouts/AppRouteShell.tsx must render <AppLayout /> so /app/* route titles stay mounted',
+      'src/layouts/AppRouteShell.tsx must render <AppLayout /> so /app/* routes receive useAppRouteTitle()',
     );
   }
 

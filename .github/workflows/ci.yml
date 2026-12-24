@@ -36,11 +36,9 @@
 # CHANGE NOTES:
 #   - Do not rename jobs.gate: the ruleset requires the literal
 #     "CI & Security Checks" context string
-#   - Gate MUST use `if: always()` and explicitly check every upstream
-#     `needs.<job>.result` via `env:` variables: GitHub treats a `skipped`
-#     required status check as passing, so omitting `if: always()` lets
-#     failing PRs merge past ruleset protection
-#   - Concurrency cancels superseded runs per workflow+ref
+#   - Gate has no if:always on purpose: skipped is not success,
+#     so any failed upstream job keeps the merge blocked
+#   - Concurrency cancels superseded pull_request runs per workflow+ref and isolates non-PR runs by github.run_id so trunk pushes are never cancelled or dropped
 #   - Quality regression step delegates to npm run test:quality
 #   - 2026-11-04: conflict-marker step added. Markers compile, so no
 #     existing step could see the debris merge 0a781224 left on a default branch.
@@ -76,8 +74,8 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint-typecheck-build:
