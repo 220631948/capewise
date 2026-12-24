@@ -477,6 +477,10 @@ import {
   FirestoreTenantInviteStore,
   TenantInviteError,
 } from './src/services/tenancy/TenantInviteService.ts';
+import {
+  buildInvitePreviewResponse,
+  isEligiblePersonalWorkspaceUpgrade,
+} from './src/services/tenancy/inviteClaimHelpers.ts';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
@@ -631,6 +635,13 @@ const autoProvisionLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
   message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const invitePreviewLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -7951,13 +7962,50 @@ async function startServer() {
     }
   });
 
+  app.get('/api/invite/preview', invitePreviewLimiter, async (req, res) => {
+    const rawCode = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+    if (!rawCode) {
+      return res.status(400).json({
+        valid: false,
+        status: 'missing',
+        code: 'MISSING_INVITE_CODE',
+        error: 'No invitation code was provided.',
+      });
+    }
+
+    const db = getDb();
+    if (!adminApp || !db) {
+      return res.status(503).json({
+        valid: false,
+        status: 'invalid',
+        code: 'SERVICE_UNAVAILABLE',
+        error: 'Invitation service is temporarily unavailable. Please try again shortly.',
+      });
+    }
+
+    try {
+      const inviteService = getTenantInviteService();
+      const invite = await inviteService.getInvite(rawCode.toUpperCase());
+      const { httpStatus, body } = buildInvitePreviewResponse(invite);
+      return res.status(httpStatus).json(body);
+    } catch (err: any) {
+      console.error('[API Invite Preview Error]', err);
+      return res.status(500).json({
+        valid: false,
+        status: 'invalid',
+        code: 'INVITE_PREVIEW_ERROR',
+        error: 'Unable to check this invitation right now. Please try again.',
+      });
+    }
+  });
+
   app.post('/api/invite/validate', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
-    const { inviteCode } = req.body;
+    const { inviteCode, confirmPersonalWorkspaceUpgrade } = req.body || {};
     if (!inviteCode || typeof inviteCode !== 'string') {
-      return res.status(400).json({error: "Missing invite code"});
+      return res.status(400).json({error: "Missing invite code", code: "MISSING_INVITE_CODE"});
     }
 
     try {
@@ -7979,15 +8027,43 @@ async function startServer() {
         (existingProfileSnap.exists ? existingProfileSnap.data()?.tenantId : undefined);
 
       const inviteService = getTenantInviteService();
+      let isPersonalWorkspaceUpgrade = false;
 
-      // Invariant: An account cannot be rebound to another tenant without an authorized migration
+      // Invariant: An account cannot be rebound to another organization tenant.
+      // Single-owner auto-provisioned personal workspaces may upgrade ONLY after
+      // server-side Firestore verification and explicit user confirmation.
       if (existingTenantId) {
         const preCheck = await inviteService.getInvite(cleanCode);
         if (preCheck && preCheck.tenantId !== existingTenantId) {
-          return res.status(409).json({
-            error: "Cross-tenant rebinding forbidden: An account cannot be rebound to another tenant without an authorized migration",
-            code: "CROSS_TENANT_REBIND_FORBIDDEN"
-          });
+          const existingTenantSnap = await db.collection('tenants').doc(existingTenantId).get();
+          const existingTenantData = existingTenantSnap.exists ? existingTenantSnap.data() : null;
+          const eligiblePersonalUpgrade = isEligiblePersonalWorkspaceUpgrade(
+            uid,
+            existingTenantId,
+            existingTenantData,
+          );
+
+          if (!eligiblePersonalUpgrade) {
+            return res.status(409).json({
+              error: "Cross-tenant rebinding forbidden: An account cannot be rebound to another tenant without an authorized migration",
+              code: "CROSS_TENANT_REBIND_FORBIDDEN"
+            });
+          }
+
+          if (confirmPersonalWorkspaceUpgrade !== true) {
+            return res.status(409).json({
+              error: "Please confirm moving your active workspace from your personal workspace to this organization.",
+              code: "PERSONAL_WORKSPACE_UPGRADE_CONFIRMATION_REQUIRED",
+              requiresConfirmation: true,
+              currentWorkspaceName:
+                (typeof existingTenantData?.name === 'string' && existingTenantData.name.trim()) ||
+                'Personal Workspace',
+              targetTenantName: preCheck.tenantName || 'Organization Workspace',
+              role: preCheck.role,
+            });
+          }
+
+          isPersonalWorkspaceUpgrade = true;
         }
       }
 
@@ -7995,6 +8071,7 @@ async function startServer() {
         uid,
         email: decodedToken.email,
         existingTenantId,
+        allowPersonalWorkspaceUpgrade: isPersonalWorkspaceUpgrade,
       });
 
       const { tenantId, tenantName, role } = invite;
@@ -8023,6 +8100,7 @@ async function startServer() {
         role,
         roles: [role],
         tenantId,
+        workspaceType: 'organization',
         status: 'active',
         lastLoginAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp()
@@ -8036,6 +8114,7 @@ async function startServer() {
         role,
         tenantId,
         tenantName,
+        workspaceType: 'organization',
         defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
         defaultZoom: 12,
         defaultBasemap: 'hybrid',
@@ -8067,7 +8146,8 @@ async function startServer() {
 
       // Record audit log
       try {
-        await getAuditLogService().logEvent({
+        const auditService = getAuditLogService();
+        await auditService.logEvent({
           tenantId,
           action: 'tenant.invite.redeemed',
           outcome: 'success',
@@ -8082,8 +8162,37 @@ async function startServer() {
           metadata: {
             tenantName,
             alreadyClaimed,
+            ...(isPersonalWorkspaceUpgrade
+              ? {
+                  personalWorkspaceUpgrade: true,
+                  previousTenantId: existingTenantId,
+                }
+              : {}),
           },
         });
+
+        if (isPersonalWorkspaceUpgrade && existingTenantId) {
+          await auditService.logEvent({
+            tenantId,
+            action: 'tenant.workspace.upgraded',
+            outcome: 'success',
+            actor: {
+              uid,
+              email: decodedToken.email,
+              role,
+              rawIp: req.ip,
+            },
+            resourceType: 'workspace_upgrade',
+            resourceId: uid,
+            metadata: {
+              previousTenantId: existingTenantId,
+              targetTenantId: tenantId,
+              tenantName,
+              inviteCode: invite.code,
+              role,
+            },
+          });
+        }
       } catch (auditErr) {
         console.warn('[API Invite] Failed to record audit log:', auditErr);
       }
@@ -8094,6 +8203,7 @@ async function startServer() {
         tenantId,
         tenantName,
         role,
+        upgradedFromPersonalWorkspace: isPersonalWorkspaceUpgrade,
         customToken
       });
 
