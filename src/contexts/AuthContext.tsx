@@ -95,6 +95,7 @@ import { useAppStore } from '@/store/appStore';
 import { isAdminEmail } from '@/lib/adminEmails';
 import { normalizeRole } from '@/lib/roles';
 import { clearAllMapLocalState } from '@/lib/mapLocalStateCleanup';
+import { clearPersistedCompareItems } from '@/contexts/CompareContext';
 import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
 import { areAuthClaimsEqual } from '@/contexts/authClaimSync';
 
@@ -807,6 +808,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     // Decision A (2026-09-28): Server-side restore only. Clear all local map
     // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
     clearAllMapLocalState();
+    clearPersistedCompareItems();
     // SEC-001 (2026-11-11 QA): drop every remaining CapeWise-namespaced key
     // (claims, prefs, activity, workspace snaps) from both storages. Theme
     // lives under `vite-ui-theme` and intentionally survives.

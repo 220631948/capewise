@@ -40,8 +40,8 @@
  *     provider shell split.
  *   - 2026-12-21: Created to prevent silent regressions whenever new /app/* routes
  *     are added to src/App.tsx.
- *   - 2026-12-24: Updated /app route shell marker to <Route path="/app" element={<AppRouteShell />}>
- *     (introduced in #694) and added assertion that AppRouteShell renders <AppLayout />.
+ *   - 2026-12-22: Recognize <AppRouteShell /> (which renders <AppLayout /> inside
+ *     route-scoped /app providers after PR #694) in addition to <AppLayout />.
  *
  * AI AGENT NOTES:
  *   - If this test fails after adding a new /app/* route in src/App.tsx, add a
@@ -74,32 +74,19 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
 
 /**
  * Extracts all non-redirect route paths declared inside
- * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx,
- * supporting both literal `<Route>` declarations and manifest-driven `APP_ROUTE_MANIFEST`
- * mounting.
+ * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMarkers = [
-    '<Route path="/app" element={<AppRouteShell />}>',
-    '<Route path="/app" element={<AppLayout />}>',
-  ];
-  let startIdx = -1;
-  let matchedMarker = '';
-  for (const marker of startMarkers) {
-    const idx = appTsxSource.indexOf(marker);
-    if (idx !== -1) {
-      startIdx = idx;
-      matchedMarker = marker;
-      break;
-    }
-  }
+  const startMatch = /<Route\s+path="\/app"\s+element=\{<(?:AppRouteShell|AppLayout)\s*\/>\}>/.exec(
+    appTsxSource,
+  );
   assert.ok(
-    startIdx !== -1,
-    'Could not find <Route path="/app" element={<AppRouteShell />}> or <AppLayout /> in src/App.tsx',
+    startMatch !== null,
+    'Could not find <Route path="/app" element={<AppRouteShell /> | <AppLayout />}> in src/App.tsx',
   );
 
-  // Slice until the direct root aliases comment or closing Routes block after /app
-  const afterStart = appTsxSource.slice(startIdx + matchedMarker.length);
+  // Slice until the direct root aliases comment or closing Routes block after AppRouteShell/AppLayout
+  const afterStart = appTsxSource.slice(startMatch.index + startMatch[0].length);
   const endMarker = '{/* Direct root aliases for admin routes */}';
   const endIdx = afterStart.indexOf(endMarker);
   assert.ok(endIdx !== -1, 'Could not locate end of /app route block in src/App.tsx');
