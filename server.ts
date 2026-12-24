@@ -459,7 +459,9 @@ import {
   createRequireAuth,
   createRequireRole,
   enforceSearchAccess,
+  evaluateAdminTargetAccess,
   extractBearerToken,
+  resolveEffectiveTargetClaims,
   type AuthedRequest,
   type AuthGuardDeps,
 } from './src/server/authGuard.ts';
@@ -8152,23 +8154,24 @@ async function startServer() {
          }
       }
 
-      // Invariant: Guard against silent cross-tenant user hijacking
-      if (!created && targetUser) {
+      // Invariant: Guard against privilege escalation and silent cross-tenant user hijacking
+      if (!created && targetUser && !isSuper) {
         const existingTargetSnap = await db.collection('users').doc(targetUser.uid).get();
-        if (existingTargetSnap.exists) {
-          const currentTenantId = existingTargetSnap.data()?.tenantId;
-          if (currentTenantId && currentTenantId !== targetTenantId && !isSuper) {
-            return res.status(409).json({
-              error: `User ${email} already belongs to another tenant (${currentTenantId}). Silent cross-tenant account rebinding is forbidden.`,
-              code: 'CROSS_TENANT_REBIND_FORBIDDEN'
+        const existingProfile = existingTargetSnap.exists ? (existingTargetSnap.data() ?? null) : null;
+        const effectiveTargetClaims = resolveEffectiveTargetClaims(
+          targetUser.customClaims,
+          existingProfile
+        );
+        const access = evaluateAdminTargetAccess(identity, effectiveTargetClaims, 'add or modify');
+        if (!access.allowed) {
+          if (access.reason === 'tenant_mismatch') {
+            return res.status(403).json({
+              error: `${access.error ?? 'Forbidden'}. Silent cross-tenant account rebinding is forbidden.`,
+              code: 'CROSS_TENANT_REBIND_FORBIDDEN',
             });
           }
-        }
-        const customClaims = targetUser.customClaims || {};
-        if (customClaims.tenantId && customClaims.tenantId !== targetTenantId && !isSuper) {
-          return res.status(409).json({
-            error: `User ${email} custom claims already bound to tenant (${customClaims.tenantId}). Silent cross-tenant account rebinding is forbidden.`,
-            code: 'CROSS_TENANT_REBIND_FORBIDDEN'
+          return res.status(access.status ?? 403).json({
+            error: access.error ?? 'Forbidden',
           });
         }
       }
