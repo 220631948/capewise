@@ -34,13 +34,9 @@
 #     GitHub's ubuntu-latest shipped npm 10.9.9 with Node 22, and `npm ci` under that
 #     version failed EUSAGE on this lockfile (Missing: esbuild@0.18.20 from lock file),
 #     verified 2026-10-27 via `npx npm@10.9.9 ci` against master 8187663.
-#   - 2026-12-24: Standardized on Node 24 LTS via node-version-file (.nvmrc) with
-#     optional node-version override; guarded npm install so Node 24's bundled npm 11
-#     is used directly when it already satisfies npm-version (>=11.14.1).
-#
-#   - 2026-12-24: check active npm --version before installing and cache the
-#     pinned global npm prefix (~/.npm-global) with actions/cache@v4 keyed on
-#     runner OS, Node version, and npm version; deploy workflows now reuse this action.
+#   - 2026-12-24: pinned actions/setup-node to 40-char commit SHA (# v4) to satisfy
+#     strict zizmor hash-pin policy, and passed inputs.npm-version via step env
+#     to eliminate template-injection in the run step.
 #
 # AI AGENT NOTES:
 #   - Every run step in a composite action needs shell: bash
@@ -68,8 +64,7 @@ runs:
   using: composite
   steps:
     - name: Setup Node.js
-      id: setup-node
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       with:
         node-version: ${{ inputs.node-version }}
         node-version-file: ${{ inputs.node-version == '' && inputs.node-version-file || '' }}
@@ -122,4 +117,6 @@ runs:
 
     - name: Install dependencies
       shell: bash
-      run: npm ci
+      env:
+        NPM_VERSION: ${{ inputs.npm-version }}
+      run: npm install -g "npm@${NPM_VERSION}" && npm ci

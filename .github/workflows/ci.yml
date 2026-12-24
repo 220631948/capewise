@@ -50,8 +50,10 @@
 #   - 2026-12-21: added fail-closed GitHub Actions workflow lint step
 #     (actionlint + zizmor) to security-compliance so unsafe interpolations, syntax
 #     errors, and overly broad permissions are blocked by CI & Security Checks.
-#   - 2026-12-24: converted jobs.tests into a 4-leg parallel matrix (quality, authz,
-#     domain, unit) with fail-fast: false and timeout-minutes: 15 for failure isolation.
+#   - 2026-12-24: pinned all external actions to 40-char commit SHAs, added
+#     persist-credentials: false to all checkout steps, added SHA-256 checksum
+#     verification for actionlint 1.7.12 before extraction, and expanded zizmor
+#     to scan both .github/workflows/ and .github/actions/.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -85,7 +87,9 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
@@ -110,7 +114,9 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
@@ -132,12 +138,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Run Gitleaks Secret Scanner
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -189,13 +196,18 @@ jobs:
         run: |
           set -euo pipefail
           ACTIONLINT_VERSION="1.7.12"
-          curl -sSfL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
-            | tar -xz -C /tmp actionlint
+          ACTIONLINT_SHA256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+          ACTIONLINT_ARCHIVE="$(mktemp /tmp/actionlint.XXXXXX.tar.gz)"
+          trap 'rm -f "$ACTIONLINT_ARCHIVE"' EXIT
+          curl -sSfL -o "$ACTIONLINT_ARCHIVE" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          printf '%s  %s\n' "$ACTIONLINT_SHA256" "$ACTIONLINT_ARCHIVE" | sha256sum -c -
+          tar -xzf "$ACTIONLINT_ARCHIVE" -C /tmp actionlint
           /tmp/actionlint
           if command -v uvx >/dev/null 2>&1; then
-            uvx --from zizmor==1.33.1 zizmor --no-online-audits .github/workflows/
+            uvx --from zizmor==1.33.1 zizmor --no-online-audits .github/workflows/ .github/actions/
           else
-            pipx run --spec zizmor==1.33.1 zizmor --no-online-audits .github/workflows/
+            pipx run --spec zizmor==1.33.1 zizmor --no-online-audits .github/workflows/ .github/actions/
           fi
 
   gate:

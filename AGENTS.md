@@ -126,7 +126,7 @@ GitHub Actions workflows additionally (mirrors `jobs.security-compliance` in `.g
 
 ```bash
 actionlint
-zizmor --no-online-audits .github/workflows/
+zizmor --no-online-audits .github/workflows/ .github/actions/
 ```
 
 **Proof discipline:** a gate that did not run is NOT RUN, never green. Wrapper exit codes can mask earlier failures (tsx IPC EPERM returns 0) — verify by reading the actual output. Evidence beats assertion; state exact commands and their tails.

@@ -26,6 +26,7 @@
 # CHANGE NOTES:
 #   - Default angular preset covers feat/fix/docs/chore used here
 #   - Jules/agent PRs must use conventional titles (no emoji prefix)
+#   - 2026-12-24: pinned amannn/action-semantic-pull-request to 40-char commit SHA (# v6.1.1).
 #
 # AI AGENT NOTES:
 #   - Allowed scopes are free-form; only type(+scope)+subject enforced
@@ -53,6 +54,6 @@ jobs:
       pull-requests: read
     steps:
       - name: Lint PR title
-        uses: amannn/action-semantic-pull-request@v6.1.1
+        uses: amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50 # v6.1.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

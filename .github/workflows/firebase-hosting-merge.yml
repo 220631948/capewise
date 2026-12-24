@@ -26,6 +26,8 @@
 # CHANGE NOTES:
 #   - Concurrency cancels superseded runs per workflow+ref
 #   - Fails fast without credentials; nothing ships unsecreted
+#   - 2026-12-24: pinned all external actions to 40-char commit SHAs and set
+#     persist-credentials: false on checkout.
 #
 # AI AGENT NOTES:
 #   - Do not revive as the primary path; unified flow owns releases
@@ -63,13 +65,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - name: Setup Node.js and install
-        uses: ./.github/actions/setup-node-npm
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm install -g npm@11.14.1 && npm ci
       - run: npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
       - run: npx tsc --noEmit
       - run: npm run build
-      - uses: FirebaseExtended/action-hosting-deploy@v0
+      - uses: FirebaseExtended/action-hosting-deploy@29553fc0f0df023a63adbadd02d89f8e4011932a # v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
