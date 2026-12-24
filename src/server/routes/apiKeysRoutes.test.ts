@@ -424,9 +424,9 @@ test('createRequireAuthOrApiKey accepts active tenant API key, binds tenantId, u
     });
     assert.equal(revokedRes.status, 401);
 
-    // 5. Standard Firebase Bearer JWT still falls through to Firebase auth
+    // 5. Standard Firebase Bearer token still falls through to Firebase auth
     const jwtRes = await realFetch(`${baseUrl}/api/scoped-read`, {
-      headers: { Authorization: 'Bearer eyJhbGciOiJSUzI1NiJ9.payload.sig' },
+      headers: { Authorization: 'Bearer test-firebase-id-token' },
     });
     assert.equal(jwtRes.status, 200);
     const jwtBody = await jwtRes.json();
