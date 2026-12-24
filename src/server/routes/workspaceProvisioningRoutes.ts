@@ -53,12 +53,13 @@
  */
 
 import type { RequestHandler } from 'express';
+import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 
 export interface WorkspaceProvisioningDependencies {
   getDb: () => any;
-  getAdminApp: () => any;
+  getAdminAuth: () => Auth | null;
 }
 
 export type WorkspaceProvisioningDeps = WorkspaceProvisioningDependencies;
@@ -91,8 +92,8 @@ export function createProvisionPersonalWorkspaceHandler(
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    const adminApp = deps.getAdminApp();
-    if (!adminApp || !db) {
+    const adminAuth = deps.getAdminAuth();
+    if (!adminAuth || !db) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }
 
@@ -115,7 +116,7 @@ export function createProvisionPersonalWorkspaceHandler(
 
       let existingClaims: Record<string, unknown> = {};
       try {
-        const authUser = await adminApp.auth().getUser(uid);
+        const authUser = await adminAuth.getUser(uid);
         if (authUser?.customClaims && typeof authUser.customClaims === 'object') {
           existingClaims = { ...authUser.customClaims };
         }
@@ -226,8 +227,8 @@ export function createProvisionPersonalWorkspaceHandler(
         nextClaims.superadmin = true;
       }
 
-      await adminApp.auth().setCustomUserClaims(uid, nextClaims);
-      const customToken = await adminApp.auth().createCustomToken(uid, nextClaims);
+      await adminAuth.setCustomUserClaims(uid, nextClaims);
+      const customToken = await adminAuth.createCustomToken(uid, nextClaims);
 
       return res.json({
         message: alreadyExisted
@@ -256,8 +257,8 @@ export function createAutoProvisionWorkspaceHandler(
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    const adminApp = deps.getAdminApp();
-    if (!adminApp || !db) {
+    const adminAuth = deps.getAdminAuth();
+    if (!adminAuth || !db) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }
 
@@ -267,7 +268,7 @@ export function createAutoProvisionWorkspaceHandler(
       const email = decodedToken.email || '';
       const displayName = nonEmptyString((decodedToken as Record<string, unknown>).name);
 
-      const authService = adminApp.auth();
+      const authService = adminAuth;
       let authUser: { customClaims?: Record<string, unknown> } | null = null;
       if (typeof authService.getUser === 'function') {
         try {

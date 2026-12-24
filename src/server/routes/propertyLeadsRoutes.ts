@@ -61,6 +61,7 @@
 
 import { sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
+import type { App } from 'firebase-admin/app';
 import type { AuthedRequest } from '../authGuard.ts';
 import type {
   getPropertyLeads as GetPropertyLeads,
@@ -69,7 +70,7 @@ import type {
 
 export interface PropertyLeadsRouteDependencies {
   getDb: () => any;
-  getAdminApp: () => any;
+  getAdminApp: () => App | null;
   getPropertyLeads: typeof GetPropertyLeads;
   savePropertyLead: typeof SavePropertyLead;
 }

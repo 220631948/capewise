@@ -21,7 +21,7 @@
  *   requires no live Firebase credentials.
  *
  * KEY ELEMENTS:
- *   - createMockFirestore / createMockAdminApp / createInMemoryFirestore harnesses
+ *   - createMockFirestore / createMockAdminAuth / createInMemoryFirestore harnesses
  *   - node:test assertions
  *
  * DEPENDENCIES:
@@ -42,6 +42,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Auth } from 'firebase-admin/auth';
 import {
   createProvisionPersonalWorkspaceHandler,
   createAutoProvisionWorkspaceHandler,
@@ -86,28 +87,24 @@ function createMockFirestore() {
   return { db, store, getCollection };
 }
 
-function createMockAdminApp(initialClaims: Record<string, Record<string, unknown>> = {}) {
+function createMockAdminAuth(initialClaims: Record<string, Record<string, unknown>> = {}) {
   const claimsByUid = new Map<string, Record<string, unknown>>(Object.entries(initialClaims));
   const setCalls: Array<{ uid: string; claims: Record<string, unknown> }> = [];
 
-  const adminApp = {
-    auth() {
-      return {
-        async getUser(uid: string) {
-          return { uid, customClaims: claimsByUid.get(uid) };
-        },
-        async setCustomUserClaims(uid: string, claims: Record<string, unknown>) {
-          claimsByUid.set(uid, { ...claims });
-          setCalls.push({ uid, claims: { ...claims } });
-        },
-        async createCustomToken(uid: string, claims: Record<string, unknown>) {
-          return `mock-custom-token:${uid}:${String(claims.tenantId || '')}`;
-        },
-      };
+  const adminAuth = {
+    async getUser(uid: string) {
+      return { uid, customClaims: claimsByUid.get(uid) };
     },
-  };
+    async setCustomUserClaims(uid: string, claims: Record<string, unknown>) {
+      claimsByUid.set(uid, { ...claims });
+      setCalls.push({ uid, claims: { ...claims } });
+    },
+    async createCustomToken(uid: string, claims: Record<string, unknown>) {
+      return `mock-custom-token:${uid}:${String(claims.tenantId || '')}`;
+    },
+  } as unknown as Auth;
 
-  return { adminApp, claimsByUid, setCalls };
+  return { adminAuth, claimsByUid, setCalls };
 }
 
 function createInMemoryFirestore(initial: Record<string, Record<string, Record<string, unknown>>> = {}) {
@@ -166,10 +163,10 @@ function createMockRes() {
 
 test('provisions a personal workspace on first call and writes tenants, users, user_profiles, and custom claims', async () => {
   const { db, getCollection } = createMockFirestore();
-  const { adminApp, claimsByUid } = createMockAdminApp();
+  const { adminAuth, claimsByUid } = createMockAdminAuth();
   const handler = createProvisionPersonalWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth,
   });
 
   const req: any = {
@@ -220,10 +217,10 @@ test('provisions a personal workspace on first call and writes tenants, users, u
 
 test('is strictly idempotent across repeat calls for the same uid without creating duplicate tenant documents', async () => {
   const { db, getCollection } = createMockFirestore();
-  const { adminApp } = createMockAdminApp();
+  const { adminAuth } = createMockAdminAuth();
   const handler = createProvisionPersonalWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth,
   });
 
   const req: any = {
@@ -266,13 +263,13 @@ test('preserves existing organization tenantId and super_admin role without over
     isSuperAdmin: true,
   });
 
-  const { adminApp, claimsByUid } = createMockAdminApp({
+  const { adminAuth, claimsByUid } = createMockAdminAuth({
     uid_super_3: { role: 'super_admin', tenantId: 'tenant_firm_99', superadmin: true, plan: 'enterprise' },
   });
 
   const handler = createProvisionPersonalWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth,
   });
 
   const req: any = {
@@ -302,7 +299,7 @@ test('preserves existing organization tenantId and super_admin role without over
 test('fails closed with 500 when Firebase Admin or Firestore DB is unavailable', async () => {
   const handler = createProvisionPersonalWorkspaceHandler({
     getDb: () => null,
-    getAdminApp: () => null,
+    getAdminAuth: () => null,
   });
 
   const req: any = {
@@ -321,25 +318,23 @@ test('auto-provision creates personal tenant, sets tenant_admin claims, writes u
   let savedClaims: Record<string, unknown> | null = null;
   let customTokenCalls = 0;
 
-  const adminApp = {
-    auth: () => ({
-      async getUser(_uid: string) {
-        return {};
-      },
-      async setCustomUserClaims(_uid: string, claims: Record<string, unknown>) {
-        setClaimsCalls += 1;
-        savedClaims = claims;
-      },
-      async createCustomToken(uid: string, claims: Record<string, unknown>) {
-        customTokenCalls += 1;
-        return `custom_token_${uid}_${claims.tenantId}`;
-      },
-    }),
-  };
+  const adminAuth = {
+    async getUser(_uid: string) {
+      return {};
+    },
+    async setCustomUserClaims(_uid: string, claims: Record<string, unknown>) {
+      setClaimsCalls += 1;
+      savedClaims = claims;
+    },
+    async createCustomToken(uid: string, claims: Record<string, unknown>) {
+      customTokenCalls += 1;
+      return `custom_token_${uid}_${claims.tenantId}`;
+    },
+  } as unknown as Auth;
 
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth,
   });
 
   const req: any = {
@@ -380,24 +375,22 @@ test('auto-provision is idempotent: calling twice returns original personal tena
   let setClaimsCalls = 0;
   let storedAuthClaims: Record<string, unknown> | undefined;
 
-  const adminApp = {
-    auth: () => ({
-      async getUser(_uid: string) {
-        return { customClaims: storedAuthClaims };
-      },
-      async setCustomUserClaims(_uid: string, claims: Record<string, unknown>) {
-        setClaimsCalls += 1;
-        storedAuthClaims = claims;
-      },
-      async createCustomToken(uid: string, claims: Record<string, unknown>) {
-        return `custom_token_${uid}_${claims.tenantId}`;
-      },
-    }),
-  };
+  const adminAuth = {
+    async getUser(_uid: string) {
+      return { customClaims: storedAuthClaims };
+    },
+    async setCustomUserClaims(_uid: string, claims: Record<string, unknown>) {
+      setClaimsCalls += 1;
+      storedAuthClaims = claims;
+    },
+    async createCustomToken(uid: string, claims: Record<string, unknown>) {
+      return `custom_token_${uid}_${claims.tenantId}`;
+    },
+  } as unknown as Auth;
 
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth,
   });
 
   const req: any = {
@@ -428,23 +421,21 @@ test('auto-provision preserves existing tenantId from custom claims without crea
   const db = createInMemoryFirestore();
   let setClaimsCalls = 0;
 
-  const adminApp = {
-    auth: () => ({
-      async getUser() {
-        return { customClaims: { role: 'standard_user', tenantId: 'tenant_existing_org' } };
-      },
-      async setCustomUserClaims() {
-        setClaimsCalls += 1;
-      },
-      async createCustomToken() {
-        throw new Error('should not mint token for existing tenant');
-      },
-    }),
-  };
+  const adminAuth = {
+    async getUser() {
+      return { customClaims: { role: 'standard_user', tenantId: 'tenant_existing_org' } };
+    },
+    async setCustomUserClaims() {
+      setClaimsCalls += 1;
+    },
+    async createCustomToken() {
+      throw new Error('should not mint token for existing tenant');
+    },
+  } as unknown as Auth;
 
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth,
   });
 
   const req: any = {
@@ -472,23 +463,21 @@ test('auto-provision preserves existing tenantId from Firestore profile without 
   });
   let setClaimsCalls = 0;
 
-  const adminApp = {
-    auth: () => ({
-      async getUser() {
-        return { customClaims: {} };
-      },
-      async setCustomUserClaims() {
-        setClaimsCalls += 1;
-      },
-      async createCustomToken() {
-        throw new Error('should not mint token');
-      },
-    }),
-  };
+  const adminAuth = {
+    async getUser() {
+      return { customClaims: {} };
+    },
+    async setCustomUserClaims() {
+      setClaimsCalls += 1;
+    },
+    async createCustomToken() {
+      throw new Error('should not mint token');
+    },
+  } as unknown as Auth;
 
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth,
   });
 
   const req: any = {
@@ -512,23 +501,21 @@ test('auto-provision never overwrites super_admin claims', async () => {
   const db = createInMemoryFirestore();
   let setClaimsCalls = 0;
 
-  const adminApp = {
-    auth: () => ({
-      async getUser() {
-        return { customClaims: { role: 'super_admin', superadmin: true } };
-      },
-      async setCustomUserClaims() {
-        setClaimsCalls += 1;
-      },
-      async createCustomToken() {
-        throw new Error('should not mint token');
-      },
-    }),
-  };
+  const adminAuth = {
+    async getUser() {
+      return { customClaims: { role: 'super_admin', superadmin: true } };
+    },
+    async setCustomUserClaims() {
+      setClaimsCalls += 1;
+    },
+    async createCustomToken() {
+      throw new Error('should not mint token');
+    },
+  } as unknown as Auth;
 
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth,
   });
 
   const req: any = {
@@ -550,7 +537,7 @@ test('auto-provision never overwrites super_admin claims', async () => {
 test('auto-provision fails closed with 500 when Firebase Admin or DB is unavailable', async () => {
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => null,
-    getAdminApp: () => null,
+    getAdminAuth: () => null,
   });
 
   const mockRes = createMockRes();

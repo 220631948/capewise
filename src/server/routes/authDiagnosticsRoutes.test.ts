@@ -18,7 +18,7 @@
  *   requireAuth guards are NOT exercised here; they stay at the registration site
  *   and are covered by route-auth-parity (text) and route-reachability (live).
  * KEY ELEMENTS:
- *   - makeDeps(): fake adminApp.auth().getUser + fake Firestore + env parser
+ *   - makeDeps(): fake adminAuth.getUser + fake Firestore + env parser
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:http, express
  *
@@ -86,21 +86,19 @@ function makeDeps(opts: {
         },
       };
 
-  const adminApp = opts.admin !== undefined
-    ? opts.admin
-    : {
-        auth: () => ({
-          getUser: async (uid: string) => {
-            calls.getUser.push(uid);
-            if (opts.getUser) return opts.getUser(uid);
-            return { email: `${uid}@example.test` };
-          },
-        }),
-      };
+  const adminAuth = opts.admin !== undefined
+    ? (opts.admin as any)
+    : ({
+        getUser: async (uid: string) => {
+          calls.getUser.push(uid);
+          if (opts.getUser) return opts.getUser(uid);
+          return { email: `${uid}@example.test` };
+        },
+      } as any);
 
   const deps: AuthDiagnosticsRouteDependencies = {
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth,
     parseJsonArrayEnv: (<T,>(key: string): T[] => {
       if (opts.parseEnvThrows) throw opts.parseEnvThrows;
       assert.equal(key, 'DIAGNOSTIC_EXPECTED_USERS');
@@ -333,15 +331,15 @@ test('POSITIVE CONTROL: the email-match predicate flags a handler that always re
   });
   const mutated: AuthDiagnosticsRouteDependencies = {
     ...deps,
-    getAdminApp: () => ({ auth: () => ({ getUser: async () => ({ email: 'ignored@example.test' }) }) }),
+    getAdminAuth: () => ({ getUser: async () => ({ email: 'ignored@example.test' }) } as any),
   };
   const app = express();
   app.get('/api/admin/auth-diagnostics', async (_req, res) => {
-    const adminApp = mutated.getAdminApp();
+    const adminAuth = mutated.getAdminAuth();
     const users = mutated.parseJsonArrayEnv<{ email: string; uid: string }>('DIAGNOSTIC_EXPECTED_USERS');
     const diagnostics = users.map((u) => ({ email: u.email, uid: u.uid, authExists: true, match: true }));
     res.json({ diagnostics });
-    void adminApp;
+    void adminAuth;
   });
   const srv = http.createServer(app);
   srv.listen(0);

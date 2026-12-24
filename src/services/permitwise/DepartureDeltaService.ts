@@ -471,7 +471,7 @@ export class DepartureDeltaService {
 
 export interface DepartureRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
-  adminApp?: any;
+  adminAuth?: import('firebase-admin/auth').Auth | null;
   parcelsStore?: any[];
 }
 
@@ -546,9 +546,9 @@ export async function handleDepartureEvaluationRequest(
           });
           return;
         }
-      } else if (deps?.adminApp) {
+      } else if (deps?.adminAuth) {
         try {
-          const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
+          const decoded = await deps.adminAuth.verifyIdToken(bearerToken);
           if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) {
             res.status(401).json({
               success: false,

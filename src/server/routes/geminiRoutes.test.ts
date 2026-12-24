@@ -49,21 +49,19 @@ const originalKey = process.env.GEMINI_API_KEY;
 let server: Server | undefined;
 let baseUrl = '';
 
-const adminApp = {
-  auth: () => ({
-    verifyIdToken: async (token: string) => {
-      if (token !== 'valid-token') throw new Error('invalid token');
-      return { uid: 'test-user' };
-    },
-  }),
-};
+const adminAuth = {
+  verifyIdToken: async (token: string) => {
+    if (token !== 'valid-token') throw new Error('invalid token');
+    return { uid: 'test-user' };
+  },
+} as any;
 
 before(async () => {
   delete process.env.GEMINI_API_KEY;
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ adminApp }));
-  app.post('/api/spatial-analyze', createSpatialAnalyzeHandler({ adminApp }));
+  app.post('/api/gemini', createGeminiHandler({ adminAuth }));
+  app.post('/api/spatial-analyze', createSpatialAnalyzeHandler({ adminAuth }));
   server = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -184,7 +182,7 @@ test('VQ-001: gemini handler scrubs PII fields from payload before processing', 
       capturedBody = req.body;
       next();
     },
-    createGeminiHandler({ getAdminApp: () => adminApp }),
+    createGeminiHandler({ getAdminAuth: () => adminAuth }),
   );
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -241,22 +239,12 @@ async function withAreaSummaryServer(
   const prevFetch = globalThis.fetch;
   process.env.GEMINI_API_KEY = 'offline-test-key';
 
-  const stubAdminApp = {
-    auth: () => ({
-      verifyIdToken: async (token: string) => {
-        if (token !== 'valid-token') throw new Error('invalid token');
-        return { uid: 'test-user', tenantId: 'tenant-1' };
-      },
-    }),
-    firestore: () => ({
-      collection: () => ({
-        doc: () => ({
-          get: async () => ({ exists: false }),
-          set: async () => undefined,
-        }),
-      }),
-    }),
-  };
+  const stubAdminAuth = {
+    verifyIdToken: async (token: string) => {
+      if (token !== 'valid-token') throw new Error('invalid token');
+      return { uid: 'test-user', tenantId: 'tenant-1' };
+    },
+  } as any;
 
   globalThis.fetch = (async (input: any) => {
     const url = typeof input === 'string' ? input : input?.url ?? '';
@@ -268,7 +256,7 @@ async function withAreaSummaryServer(
 
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ getAdminApp: () => stubAdminApp, getDb: opts.getDb }));
+  app.post('/api/gemini', createGeminiHandler({ getAdminAuth: () => stubAdminAuth, getDb: opts.getDb }));
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });

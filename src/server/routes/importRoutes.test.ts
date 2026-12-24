@@ -45,7 +45,7 @@ import { createImportRouter } from './importRoutes.ts';
 
 const stubDeps = {
   getDb: () => null,
-  adminApp: { auth: () => ({ verifyIdToken: async () => ({ tenantId: 'tenant-1', uid: 'user-1' }) }) },
+  getAdminApp: () => ({ name: 'test-app' } as any),
 };
 
 function mountApp() {
@@ -222,7 +222,7 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
   persistApp.use(
     createImportRouter({
       getDb: () => mockDb as any,
-      adminApp: stubDeps.adminApp,
+      getAdminApp: stubDeps.getAdminApp,
     }),
   );
 
@@ -341,7 +341,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
   app.use(
     createImportRouter({
       getDb: () => fakeFs.db as any,
-      adminApp: stubDeps.adminApp,
+      getAdminApp: stubDeps.getAdminApp,
       enrichmentDeps: {
         maxConcurrency: 3,
         geocodeAddress: async (query) => {

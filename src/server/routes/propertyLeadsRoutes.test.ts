@@ -74,7 +74,7 @@ function makeDeps(opts: {
 
   const deps: PropertyLeadsRouteDependencies = {
     getDb: () => db,
-    getAdminApp: () => (opts.admin === undefined ? { auth: {} } : opts.admin),
+    getAdminApp: () => (opts.admin === undefined ? { name: '[DEFAULT]', options: {} } : (opts.admin as any)),
     getPropertyLeads: (async (id: any, d: any, scope: any) => {
       calls.getPropertyLeads.push([id, scope]);
       return opts.getPropertyLeads ? opts.getPropertyLeads(id, d, scope) : [{ id: 'l1' }];

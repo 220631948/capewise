@@ -58,7 +58,8 @@
 
 import type { RequestHandler } from 'express';
 import crypto from 'crypto';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import type { Auth } from 'firebase-admin/auth';
+import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
 import { resolveSolarProviderKey, buildSolarInsightsUrl } from '../../services/solar/solarProviderKey.ts';
 import { resolveWardDemographics } from '../../data/wardDemographics.ts';
@@ -70,16 +71,16 @@ import {
 } from '../quota/tenantQuotaGuard.ts';
 
 export interface GeminiRouteDependencies {
-  adminApp?: any;
-  getAdminApp?: () => any;
-  getDb?: () => any;
+  adminAuth?: Auth | null;
+  getAdminAuth?: () => Auth | null;
+  getDb?: () => Firestore | null;
 }
 
 export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandler {
-  const resolveAdminApp = () => (deps.getAdminApp ? deps.getAdminApp() : deps.adminApp);
+  const resolveAdminAuth = () => (deps.getAdminAuth ? deps.getAdminAuth() : deps.adminAuth ?? null);
   const resolveDb = () => (deps.getDb ? deps.getDb() : null);
   return async (req, res) => {
-    const adminApp = resolveAdminApp();
+    const adminAuth = resolveAdminAuth();
     const { action, payload } = req.body;
     // VQ-001 / BL-01: authoritative server-side PII scrub. Runs BEFORE any
     // value from the request can reach the Gemini SDK, for every action
@@ -124,7 +125,8 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         return res.status(401).json({ error: 'Unauthorized: Missing ID token for Gemini chat/insights.' });
       }
       try {
-        await adminApp.auth().verifyIdToken(idToken);
+        if (!adminAuth) throw new Error('Firebase Admin not initialized');
+        await adminAuth.verifyIdToken(idToken);
       } catch {
         return res.status(401).json({ error: 'Invalid or expired ID token.' });
       }
@@ -228,7 +230,8 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         }
         let decoded: { uid: string; tenantId?: string; email?: string } | null = null;
         try {
-          decoded = await adminApp.auth().verifyIdToken(idToken);
+          if (!adminAuth) throw new Error('Firebase Admin not initialized');
+          decoded = await adminAuth.verifyIdToken(idToken);
         } catch {
           return res.status(401).json({ error: 'Invalid or expired ID token.' });
         }
@@ -244,8 +247,9 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         let cacheHit = false;
         let cachedSummary: any = null;
         try {
-          const cacheDoc = await adminApp.firestore().collection('areaSummaries').doc(cacheKey).get();
-          if (cacheDoc.exists) {
+          const cacheDb = resolveDb();
+          const cacheDoc = cacheDb ? await cacheDb.collection('areaSummaries').doc(cacheKey).get() : null;
+          if (cacheDoc?.exists) {
             const data = cacheDoc.data()!;
             const freshness = data.classFreshness || {};
             const ttlMap: Record<string, number> = {
@@ -265,7 +269,9 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
               cacheHit = true;
               cachedSummary = data.summary;
               // increment access count
-              await getFirestore(adminApp).collection('areaSummaries').doc(cacheKey).update({ accessCount: FieldValue.increment(1) });
+              if (cacheDb) {
+                await cacheDb.collection('areaSummaries').doc(cacheKey).update({ accessCount: FieldValue.increment(1) });
+              }
             }
           }
         } catch {
@@ -593,16 +599,19 @@ Return JSON only.`;
             valuation: new Date().toISOString(),
             demographics: new Date().toISOString(),
           };
-          await adminApp.firestore().collection('areaSummaries').doc(`${tenantId}_${finalHash}`).set({
-            tenantId,
-            parcelRef: erfNumber ?? `center_${lon}_${lat}`,
-            evidenceHash: finalHash,
-            evidencePack,
-            summary: { ...validated, evidenceHash: finalHash, model: 'gemini-3-flash-preview', generatedAt: new Date().toISOString() },
-            createdAt: new Date().toISOString(),
-            classFreshness,
-            accessCount: 1,
-          });
+          const cacheDb = resolveDb();
+          if (cacheDb) {
+            await cacheDb.collection('areaSummaries').doc(`${tenantId}_${finalHash}`).set({
+              tenantId,
+              parcelRef: erfNumber ?? `center_${lon}_${lat}`,
+              evidenceHash: finalHash,
+              evidencePack,
+              summary: { ...validated, evidenceHash: finalHash, model: 'gemini-3-flash-preview', generatedAt: new Date().toISOString() },
+              createdAt: new Date().toISOString(),
+              classFreshness,
+              accessCount: 1,
+            });
+          }
         } catch { /* cache write failure non-blocking */ }
 
         return res.json({
@@ -647,10 +656,10 @@ Return JSON only.`;
 }
 
 export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): RequestHandler {
-  const resolveAdminApp = () => (deps.getAdminApp ? deps.getAdminApp() : deps.adminApp);
+  const resolveAdminAuth = () => (deps.getAdminAuth ? deps.getAdminAuth() : deps.adminAuth ?? null);
   return async (req, res) => {
-    const adminApp = resolveAdminApp();
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const adminAuth = resolveAdminAuth();
+    if (!adminAuth) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     const { boundingBox, activeLayerIds = [], userPrompt } = req.body;
     const apiKey = process.env.GEMINI_API_KEY;

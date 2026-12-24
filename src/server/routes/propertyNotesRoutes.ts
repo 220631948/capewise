@@ -66,6 +66,7 @@
 
 import { sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
+import type { App } from 'firebase-admin/app';
 import type { AuthedRequest } from '../authGuard.ts';
 import type {
   getPropertyNotes as GetPropertyNotes,
@@ -75,7 +76,7 @@ import type {
 
 export interface PropertyNotesRouteDependencies {
   getDb: () => any;
-  getAdminApp: () => any;
+  getAdminApp: () => App | null;
   getPropertyNotes: typeof GetPropertyNotes;
   savePropertyNote: typeof SavePropertyNote;
   deletePropertyNote: typeof DeletePropertyNote;

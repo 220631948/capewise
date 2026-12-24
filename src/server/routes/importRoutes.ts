@@ -109,7 +109,7 @@ setInterval(() => {
 
 export interface ImportRouteDependencies {
   getDb: () => import('firebase-admin/firestore').Firestore | null;
-  adminApp: { auth: () => { verifyIdToken: (token: string) => Promise<unknown> } };
+  getAdminApp: () => import('firebase-admin/app').App | null;
   enrichmentDeps?: CsvEnrichmentDeps;
 }
 
@@ -226,7 +226,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     // ---- Phase 2: persist matched parcels (tenant-scoped Firestore layer) ----
     const db = deps.getDb();
-    if (!deps.adminApp || !db) {
+    if (!deps.getAdminApp() || !db) {
       job.status = job.errorRows.length > 0 && validFeatures.length === 0 ? 'failed' : 'completed';
       job.warning = 'Persistence unavailable; rows validated and enriched but not written.';
       job.updatedAt = Date.now();

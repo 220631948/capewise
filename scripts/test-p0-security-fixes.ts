@@ -206,7 +206,7 @@ test('P0-R6: MCP SSE route passes resolved identity to createCapewiseMcpServer',
   assertContains(
     'P0-R6 authenticateMcp returns decoded token',
     serverContent,
-    'const decoded = await adminApp.auth().verifyIdToken(token);'
+    'const decoded = await adminAuth.verifyIdToken(token);'
   );
   assertContains(
     'P0-R6 authenticateMcp returns authed object',
@@ -239,7 +239,7 @@ test('P0-R7: resolvePlanningTenant rejects header identity, requires Bearer toke
   assertContains(
     'P0-R7 verifyIdToken called',
     fn,
-    "adminApp.auth().verifyIdToken(bearerToken)"
+    "adminAuth.verifyIdToken(bearerToken)"
   );
   assertNotContains(
     'P0-R7 header identity NOT used in resolvePlanningTenant',
