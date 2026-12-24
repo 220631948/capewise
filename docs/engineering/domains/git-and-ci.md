@@ -3,8 +3,8 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-24 (CI runs three parallel jobs: lint-typecheck-build, tests, security-compliance, gated by fail-closed jobs.gate with if: always() and env-bound result checks; shared setup-node-npm & run-gates actions with actions/setup-node@v4; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps)
-CHANGE NOTES: - 2026-12-24: documented fail-closed `if: always()` + `env:`-bound upstream result check contract on `jobs.gate` (GitHub treats a `skipped` required check as passing).
+LAST-VERIFIED: 2026-12-24 (CI runs three parallel jobs: lint-typecheck-build, tests, security-compliance, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens and actionlint/zizmor workflow linting; excludes runner-blocked GDAL/Firestore emulator integration steps)
+CHANGE NOTES: - 2026-12-24: Standardized CI and local runtime documentation on Node 24 LTS (>=24.15.0, pinned via .nvmrc) and documented local actionlint and zizmor workflow checks.
   - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
   - 2026-11-29: Tracked-file caveat corrected — the negation ladder does NOT re-include
     `.claude/settings.json` (it is ignored at `.gitignore:146-149` and untracked); the
@@ -40,17 +40,15 @@ use the resolved ref.
 
 GitHub Actions workflow **`CI & Security Checks`** (`.github/workflows/ci.yml`) owns the
 authoritative gate. It defines three parallel jobs (`lint-typecheck-build`, `tests`,
-`security-compliance`) and `gate` (a fail-closed confirmation job with
-`needs: [lint-typecheck-build, tests, security-compliance]` and `if: always()` that binds
-each upstream `needs.<job>.result` via step `env:` variables and exits non-zero whenever
-any upstream job is not `success`, preventing GitHub from treating a `skipped` required
-check as passing). All jobs run on `ubuntu-latest` with Node 22 + `npm@11.14.1` via
+`security-compliance`) and `gate` (a thin confirmation job with
+`needs: [lint-typecheck-build, tests, security-compliance]` and no
+`if: always()`). All jobs run on `ubuntu-latest` with Node 24 LTS (`>=24.15.0`, pinned via `.nvmrc`) + bundled npm 11 (minimum `11.14.1`) via
 `./.github/actions/setup-node-npm`:
 
 | Action | Version (verified 2026-12-24) |
 | ------ | ----------------------------- |
 | `actions/checkout` | `@v4` |
-| `actions/setup-node` | `@v4` (Node 24 LTS via `.nvmrc` in `./.github/actions/setup-node-npm`) |
+| `actions/setup-node` | `@v4` (Node 24 LTS via `.nvmrc`, through `./.github/actions/setup-node-npm`) |
 | `gitleaks/gitleaks-action` | `@v2` |
 
 Steps that must be green across the three parallel jobs:
@@ -65,7 +63,7 @@ Steps that must be green across the three parallel jobs:
 | `tests` | Authorization | `npm run test:authz` | Claims-first role/tenancy matrix |
 | `tests` | Domain | `npm run test:domain` | Domain suites (field survey pipeline integration test excluded from CI runner) |
 | `tests` | Unit | `npm run test:unit` | Component/service unit suites |
-| `security-compliance` | Compliance & Security | `gitleaks/gitleaks-action@v2`, `npm run compliance:check`, conflict markers, doc links, `governance:gate`, `security-gate.sh`, `actionlint`, `zizmor --no-online-audits .github/workflows/` | Secret scanning, mechanical compliance preconditions, link/marker/governance hygiene, workflow syntax and security linting |
+| `security-compliance` | Compliance & Security | `gitleaks/gitleaks-action@v2`, `npm run compliance:check`, conflict markers, doc links, `governance:gate`, `security-gate.sh`, `actionlint`, `zizmor` | Secret scanning, mechanical compliance preconditions, link/marker/governance hygiene, and workflow lint/security auditing |
 
 **Composite action note:** `.github/actions/setup-node-npm/action.yml` and
 `.github/actions/run-gates/action.yml` are consumed by `.github/workflows/ci.yml` so
@@ -107,16 +105,23 @@ survey pipeline test) are excluded from the GitHub runner merge gate and run sep
 
 ## Local gate
 
-Run from the repo root on Node 24 LTS (`>=24.15.0`, matching `.nvmrc`) before opening a PR:
+Run from the repo root on Node 24 LTS (`>=24.15.0`; run `nvm use` to read `.nvmrc`) before opening a PR:
 
 ```bash
-npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
-npx tsc --noEmit
+npm run gates
+npm run ui:tokens
 npm run build
 npm run gates
 ```
 
-`npm run lint` is `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && tsc --noEmit`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
+`npm run lint` is `eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
+
+When editing files under `.github/workflows/` or `.github/actions/`, also run the workflow linters locally (mirroring `jobs.security-compliance` in `.github/workflows/ci.yml`):
+
+```bash
+actionlint
+zizmor --no-online-audits .github/workflows/
+```
 
 ## Tracked-file caveat
 

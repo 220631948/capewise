@@ -990,26 +990,40 @@ async function startServer() {
 
   initializeServerAdminApp(firebaseConfig);
 
-  // Diagnostic check for Firestore
-  setTimeout(async () => {
-    try {
-      const db = getDb();
-      if (!db) {
-        console.error("[INIT] Firestore could not be initialized (db is null).");
-        return;
-      }
+  // Diagnostic check for Firestore — only run when credentials, an emulator, or a
+  // GCP runtime metadata service are configured; otherwise google-gax's internal
+  // gRPC stub creation can emit an unhandled NO_ADC_FOUND rejection and crash the
+  // server during credential-free CI/local runs (e.g. route-reachability tests).
+  const hasFirestoreRuntimeCredentials = Boolean(
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY ||
+    process.env.GOOGLE_APPLICATION_CREDENTIALS ||
+    process.env.FIRESTORE_EMULATOR_HOST ||
+    process.env.K_SERVICE ||
+    process.env.GCE_METADATA_HOST
+  );
+  if (hasFirestoreRuntimeCredentials) {
+    setTimeout(async () => {
+      try {
+        const db = getDb();
+        if (!db) {
+          console.error("[INIT] Firestore could not be initialized (db is null).");
+          return;
+        }
 
-      console.log(`[INIT] Running Firestore health check on db: ${firebaseConfig?.firestoreDatabaseId || '(default)'}...`);
-      // We try to read a metadata doc or just do a simple list (limit 1)
-      await db.collection('_app_check').limit(1).get();
-      console.log("[INIT] Firestore connection verified.");
-    } catch (err: any) {
-      console.warn(`[INIT] Firestore health check failed: ${err.message}`);
-      if (err.message.includes('PERMISSION_DENIED')) {
-        console.info("[INIT] Suggestion: Ensure the service account has 'Cloud Datastore User' role on the project and 'ai-studio-*' database.");
+        console.log(`[INIT] Running Firestore health check on db: ${firebaseConfig?.firestoreDatabaseId || '(default)'}...`);
+        // We try to read a metadata doc or just do a simple list (limit 1)
+        await db.collection('_app_check').limit(1).get();
+        console.log("[INIT] Firestore connection verified.");
+      } catch (err: any) {
+        console.warn(`[INIT] Firestore health check failed: ${err.message}`);
+        if (err.message.includes('PERMISSION_DENIED')) {
+          console.info("[INIT] Suggestion: Ensure the service account has 'Cloud Datastore User' role on the project and 'ai-studio-*' database.");
+        }
       }
-    }
-  }, 1000);
+    }, 1000);
+  } else {
+    console.info("[INIT] Skipping startup Firestore health check (no explicit Firebase credentials or emulator configured).");
+  }
 
   // CORS for the Firebase-hosted SPA and (non-production) dev origins calling this backend cross-origin.
   // Allowlist = exact production Hosting origins + optional CORS_ORIGINS (credentialed)

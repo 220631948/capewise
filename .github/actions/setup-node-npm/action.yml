@@ -2,19 +2,19 @@
 # FILE: .github/actions/setup-node-npm/action.yml
 # PURPOSE:
 #   Reusable composite action installing the repo toolchain: Node.js
-#   24 LTS (via .nvmrc), npm cache keyed on package-lock.json, and
-#   npm ci. Single source of runtime truth for all CI workflows in
-#   this repo.
+#   24 LTS (via .nvmrc), npm cache keyed on package-lock.json, and npm ci.
+#   Single source of runtime truth for all CI workflows in this repo.
 #
 # RESPONSIBILITIES:
-#   - Pin Node runtime from .nvmrc and restore npm cache deterministically
+#   - Pin Node runtime via .nvmrc and restore npm cache deterministically
 #
 # ARCHITECTURE ROLE:
 #   Referenced via uses: ./.github/actions/setup-node-npm by every
 #   workflow that runs gates or deploys; mirrors the CI convention (Node 24 LTS).
 #
 # KEY ELEMENTS:
-#   - inputs.node-version-file (default .nvmrc), optional inputs.node-version override, runs.using composite
+#   - inputs.node-version-file (default .nvmrc), optional inputs.node-version
+#     override, guarded inputs.npm-version minimum, runs.using composite
 #
 # DEPENDENCIES:
 #   - actions/setup-node@v4 (verified 2026-12-21 against the pin in runs.steps and master #757)
@@ -22,7 +22,7 @@
 #
 # DATA FLOW:
 #   Input:
-#     node-version-file, optional node-version override, npm-version minimum, repo package-lock.json
+#     node-version (optional override), node-version-file (.nvmrc), npm-version minimum, repo package-lock.json
 #   Output:
 #     Ready node_modules via npm ci
 #
@@ -34,28 +34,28 @@
 #     GitHub's ubuntu-latest shipped npm 10.9.9 with Node 22, and `npm ci` under that
 #     version failed EUSAGE on this lockfile (Missing: esbuild@0.18.20 from lock file),
 #     verified 2026-10-27 via `npx npm@10.9.9 ci` against master 8187663.
-#   - 2026-12-24: standardized on Node 24 LTS via node-version-file: '.nvmrc' (with
-#     optional node-version override). Node 24 bundles npm 11+, so global npm install
-#     now runs only when the bundled npm version is older than inputs.npm-version.
+#   - 2026-12-24: Standardized on Node 24 LTS via node-version-file (.nvmrc) with
+#     optional node-version override; guarded npm install so Node 24's bundled npm 11
+#     is used directly when it already satisfies npm-version (>=11.14.1).
 #
 # AI AGENT NOTES:
 #   - Every run step in a composite action needs shell: bash
-#   - Keep .nvmrc as the single runtime pin; avoid hardcoding node-version in workflows
+#   - Keep .nvmrc and package.json engines.node in sync with this action
 # ============================================================
 name: Setup Node.js with npm cache
-description: Install Node.js from .nvmrc, cache npm, and run npm ci with npm 11+.
+description: Install Node.js from .nvmrc (or an explicit override), cache npm, and run npm ci.
 
 inputs:
   node-version:
-    description: Optional explicit Node.js version override (defaults to node-version-file).
+    description: Optional Node.js version override (defaults to node-version-file when omitted).
     required: false
     default: ''
   node-version-file:
-    description: Path to version file containing the Node.js version when node-version is unset.
+    description: Path to file containing the Node.js version to use when node-version is not set.
     required: false
     default: '.nvmrc'
   npm-version:
-    description: Minimum npm version required before `npm ci` (upgrades only if bundled npm is older).
+    description: Minimum required npm version (bundled npm is used when already >= this version).
     required: false
     default: '11.14.1'
 
@@ -76,10 +76,19 @@ runs:
         REQUIRED_NPM_VERSION: ${{ inputs.npm-version }}
       run: |
         set -euo pipefail
-        if [ -n "${REQUIRED_NPM_VERSION}" ]; then
-          CURRENT_NPM_VERSION="$(npm -v)"
-          if ! printf '%s\n%s\n' "${REQUIRED_NPM_VERSION}" "${CURRENT_NPM_VERSION}" | sort -V -C; then
-            npm install -g "npm@${REQUIRED_NPM_VERSION}"
-          fi
+        CURRENT_NPM="$(npm --version)"
+        if [[ -n "$REQUIRED_NPM_VERSION" ]] && node -e '
+          const parse = (v) => v.split("-")[0].split(".").map((n) => Number.parseInt(n, 10) || 0);
+          const a = parse(process.argv[1]);
+          const b = parse(process.argv[2]);
+          for (let i = 0; i < 3; i++) {
+            if (a[i] !== b[i]) process.exit(a[i] < b[i] ? 0 : 1);
+          }
+          process.exit(1);
+        ' "$CURRENT_NPM" "$REQUIRED_NPM_VERSION"; then
+          echo "Bundled npm $CURRENT_NPM is older than $REQUIRED_NPM_VERSION; installing npm@${REQUIRED_NPM_VERSION}"
+          npm install -g "npm@${REQUIRED_NPM_VERSION}"
+        else
+          echo "Using bundled npm $CURRENT_NPM (>= ${REQUIRED_NPM_VERSION:-bundled})"
         fi
         npm ci
