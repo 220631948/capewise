@@ -58,6 +58,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Card } from '@/components/ui/Card';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { VerifiedEvidenceItem, EvidenceType } from '@/types/evidence';
 import { EvidenceFindingService } from '@/services/EvidenceFindingService';
@@ -270,9 +271,9 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
             </div>
 
             {formError && (
-              <div className="p-3 bg-state-error-bg border border-state-error-border rounded-lg text-xs text-state-error flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" /> {formError}
-              </div>
+              <InlineAlert variant="error" className="items-center gap-2">
+                {formError}
+              </InlineAlert>
             )}
 
             <form onSubmit={handleCreateEvidence} className="space-y-3 text-xs">

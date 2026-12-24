@@ -33,9 +33,13 @@
  *     Drawing update/delete/reorder Firestore writes; map navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Removed uncoordinated 5-second setTimeout on destructive Undo
+ *     deletes; Undo toasts default to persistent duration (Infinity) and commit
+ *     deletion on toast close lifecycle (onOpenChange(false)) unless Undo is
+ *     activated, while preserving unmount flush (WCAG 2.2 SC 2.2.1 G198).
  *   - 2026-12-21: Guarded drawing deletion with destructive ConfirmDialog and
- *     5-second deferred soft-delete backed by an Undo ToastAction; flushes
- *     uncancelled pending deletes on unmount.
+ *     deferred soft-delete backed by an Undo ToastAction; flushes uncancelled
+ *     pending deletes on unmount.
  *   - Local drawings state mirrors the hook for optimistic reorder feedback
  *
  * AI AGENT NOTES:
@@ -69,10 +73,9 @@ import {
 } from '@dnd-kit/sortable';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-const UNDO_DELETE_DELAY_MS = 5000;
+const UNDO_TOAST_DURATION_MS = Infinity;
 
 interface PendingDrawingDeleteEntry {
-  timer: ReturnType<typeof setTimeout>;
   item: { id: string; title: string };
   dismissToast: () => void;
 }
@@ -86,7 +89,7 @@ export interface DrawingsPageProps {
 export const DrawingsPage = ({
   drawingsHook = useDrawings,
   projectsHook = useProjects,
-  deleteDelayMs = UNDO_DELETE_DELAY_MS,
+  deleteDelayMs = UNDO_TOAST_DURATION_MS,
 }: DrawingsPageProps = {}) => {
   useRouteMeta({ title: 'My Drawings — CapeWise GIS' });
   const navigate = useNavigate();
@@ -98,7 +101,7 @@ export const DrawingsPage = ({
   const [editingDrawing, setEditingDrawing] = useState<Drawing | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string } | null>(null);
   const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(() => new Set());
-  const pendingTimersRef = useRef<Map<string, PendingDrawingDeleteEntry>>(new Map());
+  const pendingDeletesRef = useRef<Map<string, PendingDrawingDeleteEntry>>(new Map());
   const deleteDrawingRef = useRef(deleteDrawing);
   const isMountedRef = useRef(true);
   
@@ -139,12 +142,11 @@ export const DrawingsPage = ({
 
   useEffect(() => {
     isMountedRef.current = true;
-    const timers = pendingTimersRef.current;
+    const pendingDeletes = pendingDeletesRef.current;
     return () => {
       isMountedRef.current = false;
-      timers.forEach((entry, id) => {
-        clearTimeout(entry.timer);
-        timers.delete(id);
+      pendingDeletes.forEach((entry, id) => {
+        pendingDeletes.delete(id);
         entry.dismissToast();
         void deleteDrawingRef.current(id).catch((err: unknown) => {
           const msg = err instanceof Error ? err.message : 'Failed to delete drawing.';
@@ -168,10 +170,9 @@ export const DrawingsPage = ({
   };
 
   const handleUndoDelete = (id: string) => {
-    const entry = pendingTimersRef.current.get(id);
+    const entry = pendingDeletesRef.current.get(id);
     if (!entry) return;
-    clearTimeout(entry.timer);
-    pendingTimersRef.current.delete(id);
+    pendingDeletesRef.current.delete(id);
     setPendingDeleteIds((prev) => {
       const next = new Set(prev);
       next.delete(id);
@@ -181,11 +182,10 @@ export const DrawingsPage = ({
   };
 
   const handleConfirmDelete = (drawing: { id: string; title: string }) => {
-    const existing = pendingTimersRef.current.get(drawing.id);
+    const existing = pendingDeletesRef.current.get(drawing.id);
     if (existing) {
-      clearTimeout(existing.timer);
+      pendingDeletesRef.current.delete(drawing.id);
       existing.dismissToast();
-      pendingTimersRef.current.delete(drawing.id);
     }
 
     setPendingDeleteIds((prev) => {
@@ -198,6 +198,14 @@ export const DrawingsPage = ({
       title: 'Drawing deleted',
       description: `"${drawing.title}" has been removed.`,
       duration: deleteDelayMs,
+      onOpenChange: (open) => {
+        if (!open) {
+          const pending = pendingDeletesRef.current.get(drawing.id);
+          if (!pending) return;
+          pendingDeletesRef.current.delete(drawing.id);
+          void commitDelete(pending.item);
+        }
+      },
       action: (
         <ToastAction altText="Undo drawing deletion" onClick={() => handleUndoDelete(drawing.id)}>
           Undo
@@ -205,13 +213,7 @@ export const DrawingsPage = ({
       ),
     });
 
-    const timer = setTimeout(() => {
-      pendingTimersRef.current.delete(drawing.id);
-      void commitDelete(drawing);
-    }, deleteDelayMs);
-
-    pendingTimersRef.current.set(drawing.id, {
-      timer,
+    pendingDeletesRef.current.set(drawing.id, {
       item: drawing,
       dismissToast: toastHandle.dismiss,
     });

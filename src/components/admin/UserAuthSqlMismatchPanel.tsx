@@ -66,6 +66,7 @@ import {
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { useProfile } from '@/contexts/useProfile';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 
 export interface UserMismatchItem {
   id: string;
@@ -223,31 +224,23 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
 
       {/* Error Banner */}
       {error && (
-        <div className="p-4 bg-state-error/10 text-state-error text-xs rounded-lg border border-state-error/25 flex items-start gap-2.5">
-          <AlertTriangle className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
-          <div>
-            <span className="font-bold block">Diagnostic Failure</span>
-            <p>{error}</p>
-          </div>
-        </div>
+        <InlineAlert variant="error" title="Diagnostic Failure" className="p-4">
+          <p>{error}</p>
+        </InlineAlert>
       )}
 
       {/* Fix Execution Log Feedback */}
       {fixResults && (
-        <div className="p-4 bg-state-success/10 text-state-success text-xs rounded-lg border border-state-success/25 space-y-2">
-          <div className="flex items-center gap-2 font-bold text-sm">
-            <CheckCircle2 className="w-4 h-4 text-state-success" />
-            <span>Reconciliation Complete</span>
-          </div>
+        <InlineAlert variant="success" title={<span className="font-bold text-sm">Reconciliation Complete</span>} className="p-4">
           <p>{fixResults.message}</p>
           {fixResults.actionsTaken.length > 0 && (
-            <ul className="list-disc pl-5 space-y-1 font-mono text-[11px] text-state-success">
+            <ul className="list-disc pl-5 space-y-1 font-mono text-[11px] text-state-success mt-1">
               {fixResults.actionsTaken.map((act, i) => (
                 <li key={i}>{act}</li>
               ))}
             </ul>
           )}
-        </div>
+        </InlineAlert>
       )}
 
       {/* Reserved space: the report resolves asynchronously. Without a same-size

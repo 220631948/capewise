@@ -142,7 +142,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 
   const h: DomHarness = {
     doc: dom.window.document,
-    mountPage: async (hook, deleteDelayMs = 80) => {
+    mountPage: async (hook, deleteDelayMs) => {
       await act(async () => {
         root.render(
           ReactMod.createElement(
@@ -388,6 +388,36 @@ describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
       await h.unmount();
 
       assert.deepEqual(deletedIds, ['wl-1'], 'Uncancelled pending delete must flush immediately on unmount');
+    });
+  });
+
+  it('keeps default Undo toast persistent (no 5s forced expiry) and commits on manual Close dismissal', async () => {
+    const deletedIds: string[] = [];
+    const hook = makeWatchlistsHook({
+      deleteWatchlist: async (id) => {
+        deletedIds.push(id);
+      },
+    });
+
+    await withDom(async (h) => {
+      // Pass undefined to exercise the production default (duration: Infinity)
+      await h.mountPage(hook, undefined);
+
+      await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'));
+      await h.click(h.findButtonByText('Delete'));
+
+      const undoBtn = h.findButtonByText('Undo');
+      assert.ok(undoBtn, 'Undo button should render');
+
+      undoBtn.focus();
+      await h.wait(250);
+      assert.equal(deletedIds.length, 0, 'Persistent Undo toast must not auto-commit while open or focused');
+
+      const closeBtn = h.doc.querySelector('button[aria-label="Close notification"]');
+      await h.click(closeBtn);
+      await h.wait(20);
+
+      assert.deepEqual(deletedIds, ['wl-1'], 'Dismissing Undo toast must commit permanent deletion');
     });
   });
 });

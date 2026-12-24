@@ -58,6 +58,7 @@
  */
 import React, { useCallback, useMemo, useState } from 'react';
 import { Card } from '@/components/ui/Card';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Sparkles, ShieldAlert, LogIn } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -214,10 +215,9 @@ export const AreaSummaryPanel: React.FC<AreaSummaryPanelProps> = ({
       )}
 
       {error && (
-        <p className="text-xs text-state-error flex items-center gap-1">
-          <ShieldAlert className="h-3 w-3 shrink-0" />
+        <InlineAlert variant="error" className="p-2 items-center gap-1.5">
           {error}
-        </p>
+        </InlineAlert>
       )}
 
       {result && !loading && (

@@ -71,7 +71,6 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Loader2,
-  AlertTriangle,
   Play,
   Terminal,
   Code2,
@@ -79,6 +78,7 @@ import {
   Lock
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
 import { geminiService } from '@/services/geminiService';
@@ -1681,10 +1681,9 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
 
                 {bqError && (
-                  <div className="p-3 bg-state-error/50 border border-state-error text-state-error rounded-lg text-xs leading-relaxed flex items-start gap-2 font-sans">
-                    <AlertTriangle className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
+                  <InlineAlert variant="error" className="leading-relaxed gap-2 font-sans">
                     <span>{bqError}</span>
-                  </div>
+                  </InlineAlert>
                 )}
 
                 {bqFeedback && (

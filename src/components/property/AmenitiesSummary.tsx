@@ -34,7 +34,8 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { Coffee, GraduationCap, Train, Stethoscope, ShoppingBag, Loader2, AlertCircle } from 'lucide-react';
+import { Coffee, GraduationCap, Train, Stethoscope, ShoppingBag, Loader2 } from 'lucide-react';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 
 interface AmenitiesSummaryProps {
   location: { lat: number, lng: number } | null;
@@ -94,10 +95,9 @@ export const AmenitiesSummary: React.FC<AmenitiesSummaryProps> = ({ location }) 
        )}
        
        {error && (
-         <div className="bg-state-error-bg text-state-error text-xs p-3 rounded-md flex items-start gap-2">
-           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+         <InlineAlert variant="error" className="rounded-md gap-2">
            {error}
-         </div>
+         </InlineAlert>
        )}
 
        {!loading && !error && amenities.length > 0 && (

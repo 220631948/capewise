@@ -39,9 +39,13 @@
  *     Watchlist CRUD and read-marking writes; map navigation; toasts
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Removed uncoordinated 5-second setTimeout on destructive Undo
+ *     deletes; Undo toasts default to persistent duration (Infinity) and commit
+ *     deletion on toast close lifecycle (onOpenChange(false)) unless Undo is
+ *     activated, while preserving unmount flush (WCAG 2.2 SC 2.2.1 G198).
  *   - 2026-12-21: Guarded watchlist deletion with destructive ConfirmDialog and
- *     5-second deferred soft-delete backed by an Undo ToastAction; flushes
- *     uncancelled pending deletes on unmount.
+ *     deferred soft-delete backed by an Undo ToastAction; flushes uncancelled
+ *     pending deletes on unmount.
  *   - 2026-12-21: Added one-click Cape Town starter watchlist templates to the
  *     zero-watchlists empty state that prefill the create form.
  *   - 2026-11-06: Added alertsEnabled toggle per watchlist; optimistic create
@@ -71,10 +75,9 @@ import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-const UNDO_DELETE_DELAY_MS = 5000;
+const UNDO_TOAST_DURATION_MS = Infinity;
 
 interface PendingDeleteEntry {
-  timer: ReturnType<typeof setTimeout>;
   item: { id: string; name: string };
   dismissToast: () => void;
 }
@@ -125,7 +128,7 @@ export const STARTER_WATCHLIST_TEMPLATES = [
 
 export const WatchlistsPage = ({
   watchlistsHook = useWatchlists,
-  deleteDelayMs = UNDO_DELETE_DELAY_MS,
+  deleteDelayMs = UNDO_TOAST_DURATION_MS,
 }: WatchlistsPageProps = {}) => {
   useRouteMeta({ title: 'Watchlists & Alerts — CapeWise GIS' });
   const { watchlists, matchLogs, isLoading, error, retry, createWatchlist, deleteWatchlist, updateWatchlist, markMatchLogRead } = watchlistsHook();
@@ -134,7 +137,7 @@ export const WatchlistsPage = ({
   const [newWatchlist, setNewWatchlist] = useState({ name: '', minPrice: '', maxPrice: '', allotmentArea: '', zoning: '', alertsEnabled: true });
   const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
   const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(() => new Set());
-  const pendingTimersRef = useRef<Map<string, PendingDeleteEntry>>(new Map());
+  const pendingDeletesRef = useRef<Map<string, PendingDeleteEntry>>(new Map());
   const deleteWatchlistRef = useRef(deleteWatchlist);
   const isMountedRef = useRef(true);
   const navigate = useNavigate();
@@ -168,12 +171,11 @@ export const WatchlistsPage = ({
 
   useEffect(() => {
     isMountedRef.current = true;
-    const timers = pendingTimersRef.current;
+    const pendingDeletes = pendingDeletesRef.current;
     return () => {
       isMountedRef.current = false;
-      timers.forEach((entry, id) => {
-        clearTimeout(entry.timer);
-        timers.delete(id);
+      pendingDeletes.forEach((entry, id) => {
+        pendingDeletes.delete(id);
         entry.dismissToast();
         void deleteWatchlistRef.current(id).catch((err: unknown) => {
           const msg = err instanceof Error ? err.message : 'Failed to delete watchlist.';
@@ -217,10 +219,9 @@ export const WatchlistsPage = ({
   };
 
   const handleUndoDelete = (id: string) => {
-    const entry = pendingTimersRef.current.get(id);
+    const entry = pendingDeletesRef.current.get(id);
     if (!entry) return;
-    clearTimeout(entry.timer);
-    pendingTimersRef.current.delete(id);
+    pendingDeletesRef.current.delete(id);
     setPendingDeleteIds((prev) => {
       const next = new Set(prev);
       next.delete(id);
@@ -230,11 +231,10 @@ export const WatchlistsPage = ({
   };
 
   const handleConfirmDelete = (wl: { id: string; name: string }) => {
-    const existing = pendingTimersRef.current.get(wl.id);
+    const existing = pendingDeletesRef.current.get(wl.id);
     if (existing) {
-      clearTimeout(existing.timer);
+      pendingDeletesRef.current.delete(wl.id);
       existing.dismissToast();
-      pendingTimersRef.current.delete(wl.id);
     }
 
     setPendingDeleteIds((prev) => {
@@ -247,6 +247,14 @@ export const WatchlistsPage = ({
       title: 'Watchlist deleted',
       description: `"${wl.name}" has been removed.`,
       duration: deleteDelayMs,
+      onOpenChange: (open) => {
+        if (!open) {
+          const pending = pendingDeletesRef.current.get(wl.id);
+          if (!pending) return;
+          pendingDeletesRef.current.delete(wl.id);
+          void commitDelete(pending.item);
+        }
+      },
       action: (
         <ToastAction altText="Undo watchlist deletion" onClick={() => handleUndoDelete(wl.id)}>
           Undo
@@ -254,13 +262,7 @@ export const WatchlistsPage = ({
       ),
     });
 
-    const timer = setTimeout(() => {
-      pendingTimersRef.current.delete(wl.id);
-      void commitDelete(wl);
-    }, deleteDelayMs);
-
-    pendingTimersRef.current.set(wl.id, {
-      timer,
+    pendingDeletesRef.current.set(wl.id, {
       item: wl,
       dismissToast: toastHandle.dismiss,
     });

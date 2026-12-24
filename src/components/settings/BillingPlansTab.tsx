@@ -58,6 +58,7 @@ import {
 import { auth } from '@/lib/firebase';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import {
   listPublicPlans,
@@ -419,10 +420,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       )}
 
       {checkoutError && (
-        <div className="p-4 rounded-xl bg-state-error-bg border border-state-error-border text-state-error flex items-start gap-3 text-xs font-medium">
-          <AlertTriangle className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
+        <InlineAlert variant="error" className="p-4 rounded-xl gap-3 font-medium">
           <span>{checkoutError}</span>
-        </div>
+        </InlineAlert>
       )}
 
       {/* Current Subscription & Quota Overview */}

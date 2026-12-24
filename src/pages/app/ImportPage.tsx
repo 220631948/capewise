@@ -57,7 +57,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link } from 'react-router';
 import {
-  AlertCircle,
   AlertTriangle,
   BarChart3,
   CheckCircle,
@@ -73,6 +72,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
@@ -475,9 +475,9 @@ export const ImportPage = () => {
                 onChange={handleFileChange}
               />
               {parseError && (
-                <p className="mt-2 text-sm text-state-error flex items-center gap-1.5">
-                  <AlertCircle className="h-4 w-4 shrink-0" /> {parseError}
-                </p>
+                <InlineAlert variant="error" className="mt-2 text-sm items-center gap-1.5">
+                  {parseError}
+                </InlineAlert>
               )}
             </div>
 

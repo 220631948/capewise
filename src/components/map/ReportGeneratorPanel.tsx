@@ -61,6 +61,7 @@
 import React, { useState } from 'react';
 import { Loader2, Network, Search, FileDown } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { geminiService } from '@/services/geminiService';
 import type { ParcelRecord } from '@/types/domain';
 import ReactMarkdown from 'react-markdown';
@@ -143,9 +144,9 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
       )}
 
       {error && (
-        <div className="p-4 bg-state-error/10 text-state-error text-sm border-t border-state-error/30 font-mono">
+        <InlineAlert variant="error" className="p-4 text-sm rounded-none border-x-0 border-b-0 font-mono">
           {error}
-        </div>
+        </InlineAlert>
       )}
 
       {report && !isGenerating && (
