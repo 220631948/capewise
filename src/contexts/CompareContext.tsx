@@ -31,12 +31,14 @@
  *
  * CHANGE NOTES:
  *   - Compare list is capped at 4 items.
+ *   - 2026-12-24: Memoized compare callbacks and provider value so ancestor
+ *     re-renders preserve context reference equality when compareItems is unchanged.
  *
  * AI AGENT NOTES:
  *   - Data is held in memory only; not persisted.
  * ============================================================
  */
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState, ReactNode } from 'react';
 
 export type CompareItemType = 'parcel' | 'area' | 'saved-map' | 'bookmark';
 
@@ -65,36 +67,42 @@ const CompareContext = createContext<CompareContextType | undefined>(undefined);
 export const CompareProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [compareItems, setCompareItems] = useState<CompareItem[]>([]);
 
-  const addToCompare = (item: CompareItem) => {
+  const addToCompare = useCallback((item: CompareItem) => {
     setCompareItems((prev) => {
       if (prev.find((i) => i.id === item.id)) return prev; // Avoid duplicates
       if (prev.length >= MAX_COMPARE_ITEMS) return prev; // Max items
       return [...prev, item];
     });
-  };
+  }, []);
 
-  const removeFromCompare = (id: string) => {
+  const removeFromCompare = useCallback((id: string) => {
     setCompareItems((prev) => prev.filter((item) => item.id !== id));
-  };
+  }, []);
 
-  const clearCompare = () => {
+  const clearCompare = useCallback(() => {
     setCompareItems([]);
-  };
+  }, []);
 
-  const isComparing = (id: string) => {
-    return compareItems.some((item) => item.id === id);
-  };
+  const isComparing = useCallback(
+    (id: string) => {
+      return compareItems.some((item) => item.id === id);
+    },
+    [compareItems]
+  );
+
+  const value = useMemo<CompareContextType>(
+    () => ({
+      compareItems,
+      addToCompare,
+      removeFromCompare,
+      clearCompare,
+      isComparing,
+    }),
+    [compareItems, addToCompare, removeFromCompare, clearCompare, isComparing]
+  );
 
   return (
-    <CompareContext.Provider
-      value={{
-        compareItems,
-        addToCompare,
-        removeFromCompare,
-        clearCompare,
-        isComparing,
-      }}
-    >
+    <CompareContext.Provider value={value}>
       {children}
     </CompareContext.Provider>
   );
