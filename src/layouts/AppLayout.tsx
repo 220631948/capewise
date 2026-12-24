@@ -502,7 +502,7 @@ export const AppLayout = () => {
               )}
               onClick={handleConnectivityCheck}
               title="Click to re-check geospatial gateways"
-              aria-describedby={connectivityDescId}
+              aria-label={!isOnline ? "Offline EPSG:4326 — click to re-check gateways" : isCachedSync ? "Cached sync EPSG:4326 — click to re-check gateways" : "Live sync EPSG:4326 — click to re-check gateways"}
             >
               {!isOnline ? (
                 <>

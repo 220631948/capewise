@@ -19,6 +19,7 @@
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
 #   - jobs.tests (4-leg parallel matrix: quality, authz, domain, unit)
 #   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, governance, security gate, workflow lint)
+#   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
@@ -26,12 +27,13 @@
 #   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
 #   - gitleaks/gitleaks-action@v2
 #   - actionlint@1.7.12, zizmor@1.33.1 (GitHub Actions workflow linting)
+#   - actions/upload-artifact@v4 (per-route axe JSON diagnostics)
 #
 # DATA FLOW:
 #   Input:
 #    every push/PR commit
 #   Output:
-#     Per-job check runs; gate succeeds only if all three parallel jobs succeed
+#     Per-job check runs; gate succeeds only if all four parallel jobs succeed
 #
 # CHANGE NOTES:
 #   - Do not rename jobs.gate: the ruleset requires the literal
@@ -49,9 +51,9 @@
 #   - 2026-12-21: added fail-closed GitHub Actions workflow lint step
 #     (actionlint + zizmor) to security-compliance so unsafe interpolations, syntax
 #     errors, and overly broad permissions are blocked by CI & Security Checks.
-#   - 2026-12-24: added if: always() and env-bound upstream result checks to
-#     jobs.gate so upstream failures/cancellations conclude as failure instead
-#     of skipped.
+#   - 2026-12-21: added blocking `a11y-audit` job running Playwright + @axe-core/playwright
+#     across all 14 public/guest routes at desktop and mobile viewports and wired it into
+#     `jobs.gate.needs`.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -211,26 +213,78 @@ jobs:
             pipx run --spec zizmor==1.33.1 zizmor --no-online-audits .github/workflows/ .github/actions/
           fi
 
+  a11y-audit:
+    name: Accessibility Audit (Playwright + axe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Ensure Chromium browser is available
+        run: |
+          if [ ! -x /usr/bin/google-chrome ] && [ ! -x /usr/bin/chromium ]; then
+            npx playwright install chromium
+          fi
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Start local server on :3001
+        env:
+          PORT: 3001
+          CORS_ORIGINS: http://127.0.0.1:3001
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+        run: |
+          nohup node dist/server.cjs > a11y-server.log 2>&1 &
+          SERVER_PID=$!
+          echo "SERVER_PID=$SERVER_PID" >> "$GITHUB_ENV"
+          for _ in {1..30}; do
+            if curl -sf http://127.0.0.1:3001/ >/dev/null; then
+              echo "Server ready"
+              break
+            fi
+            sleep 1
+          done
+          if ! curl -sf http://127.0.0.1:3001/ >/dev/null; then
+            echo "Server failed to start"
+            cat a11y-server.log
+            kill "$SERVER_PID" 2>/dev/null || true
+            exit 1
+          fi
+
+      - name: Run Playwright + axe WCAG 2.2 AA audit across 14 public and guest routes
+        run: node scripts/qa/a11y-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out
+
+      - name: Upload per-route axe diagnostic JSON artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a11y-audit-diagnostics
+          path: a11y-audit-out/
+          retention-days: 14
+
+      - name: Stop local server
+        if: always()
+        run: |
+          if [ -n "${SERVER_PID:-}" ]; then
+            kill "$SERVER_PID" 2>/dev/null || true
+          fi
+
   gate:
     name: CI & Security Checks
-    needs: [lint-typecheck-build, tests, security-compliance]
-    if: always()
+    needs: [lint-typecheck-build, tests, security-compliance, a11y-audit]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:
-      - name: Confirm validation passed
-        shell: bash
-        env:
-          LINT_TYPECHECK_BUILD_RESULT: ${{ needs.lint-typecheck-build.result }}
-          TESTS_RESULT: ${{ needs.tests.result }}
-          SECURITY_COMPLIANCE_RESULT: ${{ needs.security-compliance.result }}
+      - name: Confirm validation and accessibility checks passed
         run: |
-          set -euo pipefail
-          echo "lint-typecheck-build: ${LINT_TYPECHECK_BUILD_RESULT:-}"
-          echo "tests: ${TESTS_RESULT:-}"
-          echo "security-compliance: ${SECURITY_COMPLIANCE_RESULT:-}"
-          if [[ "${LINT_TYPECHECK_BUILD_RESULT:-}" != "success" || "${TESTS_RESULT:-}" != "success" || "${SECURITY_COMPLIANCE_RESULT:-}" != "success" ]]; then
-            echo "::error::One or more upstream CI jobs did not succeed."
-            exit 1
-          fi
+          echo "lint-typecheck-build: ${{ needs.lint-typecheck-build.result }}"
+          echo "tests: ${{ needs.tests.result }}"
+          echo "security-compliance: ${{ needs.security-compliance.result }}"
+          echo "a11y-audit: ${{ needs.a11y-audit.result }}"

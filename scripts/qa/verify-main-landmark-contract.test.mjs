@@ -29,8 +29,9 @@
  *   - Unit-test eslint-rules/no-nested-main-landmark.cjs
  *
  * ARCHITECTURE ROLE:
- *   Executed by `npm run test:quality` (and `npm run gates`) to prevent
- *   nested or duplicate main landmarks (WCAG 2.2 SC 1.3.1, SC 2.4.1).
+ *   QA contract wired into `test:quality` in package.json (executed by
+ *   `npm run test:quality`, `npm run test:all`, `npm run gates`, and the
+ *   CI `validate` job).
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:module, node:path, node:url
@@ -46,6 +47,8 @@
  *     (src/App.tsx:176-184 fallback, outer <Suspense> at src/App.tsx:277,
  *     src/layouts/PublicLayout.tsx:172 landmark, src/layouts/AppLayout.tsx:475
  *     landmark and :479-486 correct inner boundary).
+ *   - 2026-12-21: Wired into package.json `test:quality` so local gates and
+ *     CI `validate` enforce the single-<main> landmark contract automatically.
  * ============================================================
  */
 import { test } from 'node:test';

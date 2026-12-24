@@ -9,7 +9,8 @@
  *   scripts/data/, functions/src/, and firestore.rules.
  *
  * RESPONSIBILITIES:
- *   - Composes @eslint/js recommended + typescript-eslint recommended for src TS/TSX.
+ *   - Composes @eslint/js recommended + typescript-eslint recommended + eslint-plugin-jsx-a11y recommended for src TS/TSX.
+ *   - Applies warning-to-error ratcheting via eslint-jsx-a11y-legacy-allowlist.mjs so new and clean files error while legacy debt files warn.
  *   - Enforces react-hooks/rules-of-hooks and react-hooks/exhaustive-deps as errors on src.
  *   - Configures node-targeted lint rules and environment globals for server.ts, bin/,
  *     scripts/learning/, scripts/qa/, scripts/data/, and functions/src/.
@@ -26,13 +27,15 @@
  *
  * KEY ELEMENTS:
  *   - default export: defineConfig array of flat config blocks with globalIgnores(['dist', 'functions/lib'])
- *   - src client block: globals.browser, react-hooks, custom-rules, unused-imports
- *   - node server/bin/scripts/learning/scripts/qa/scripts/data/functions blocks: globals.node, unused-imports
+ *   - src client block: globals.browser, react-hooks, jsx-a11y recommended, custom-rules, unused-imports
+ *   - legacy jsx-a11y ratcheting block: downgrades jsx-a11y/* to warn only for JSX_A11Y_LEGACY_ALLOWLIST
+ *   - node server/bin/scripts/learning/functions blocks: globals.node, unused-imports
  *
  * DEPENDENCIES:
- *   - @eslint/js, globals, typescript-eslint
+ *   - @eslint/js, globals, typescript-eslint, eslint-plugin-jsx-a11y
  *   - @firebase/eslint-plugin-security-rules, eslint-plugin-unused-imports, eslint-plugin-react-hooks
  *   - ./eslint-rules/index.cjs (repo-local custom rules)
+ *   - ./eslint-jsx-a11y-legacy-allowlist.mjs (ratcheted legacy debt list)
  *
  * DATA FLOW:
  *   Input:
@@ -49,13 +52,13 @@
  *   - Enabled react-hooks/rules-of-hooks and react-hooks/exhaustive-deps as errors,
  *     promoted custom Firestore payload/ID rules to errors, added server/ and
  *     functions/src/ blocks, and ignored functions/lib.
- *   - 2026-12-24: restored react-hooks/exhaustive-deps to error, added a node-targeted
- *     block for scripts/qa/ and scripts/data/ (with CJS require() override for .cjs),
- *     and enforced a --max-warnings ceiling across npm, Git hooks, and CI gates.
+ *   - 2026-12-21: added eslint-plugin-jsx-a11y flatConfigs.recommended for
+ *     src TS/TSX files with warning-to-error ratcheting for legacy debt files.
  *
  * AI AGENT NOTES:
  *   - Keep custom-rules registration intact; do not re-enable no-unused-vars.
  *   - Any new Firestore write must use safeFirestore (src/lib/safeFirestore.ts).
+ *   - Do not add new files to JSX_A11Y_LEGACY_ALLOWLIST; fix jsx-a11y errors directly.
  * ============================================================
  */
 
@@ -67,12 +70,28 @@ import localRules from './eslint-rules/index.cjs';
 import firebaseRulesPlugin from '@firebase/eslint-plugin-security-rules';
 import unusedImports from 'eslint-plugin-unused-imports';
 import reactHooks from 'eslint-plugin-react-hooks';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
+import { JSX_A11Y_LEGACY_ALLOWLIST } from './eslint-jsx-a11y-legacy-allowlist.mjs';
+
+const jsxA11yLegacyWarnRules = Object.fromEntries(
+  Object.entries(jsxA11y.flatConfigs.recommended.rules ?? {}).map(([rule, setting]) => {
+    if (setting === 'off' || setting === 0) return [rule, 'off'];
+    if (Array.isArray(setting)) {
+      return setting[0] === 'off' || setting[0] === 0 ? [rule, 'off'] : [rule, ['warn', ...setting.slice(1)]];
+    }
+    return [rule, 'warn'];
+  })
+);
 
 export default defineConfig(
   globalIgnores(['dist', 'functions/lib']),
   firebaseRulesPlugin.configs['flat/recommended'],
   {
-    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    extends: [
+      js.configs.recommended,
+      ...tseslint.configs.recommended,
+      jsxA11y.flatConfigs.recommended,
+    ],
     files: ['src/**/*.{ts,tsx}'],
     languageOptions: {
       ecmaVersion: 2022,
@@ -113,6 +132,10 @@ export default defineConfig(
       'custom-rules/no-clickable-non-semantic': 'error',
       'custom-rules/no-bare-outline-none': 'error',
     },
+  },
+  {
+    files: JSX_A11Y_LEGACY_ALLOWLIST,
+    rules: jsxA11yLegacyWarnRules,
   },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
