@@ -647,8 +647,8 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
                     <span className={cn(
                       "px-1.5 py-0.5 text-[8px] font-bold tracking-wide uppercase rounded font-mono border",
                       comp.zoningMatch 
-                        ? "bg-state-success/50 text-state-success border-state-success/60" 
-                        : "bg-state-warning/30 text-state-warning border-state-warning/50"
+                        ? "bg-state-success-bg text-state-success border-state-success-border" 
+                        : "bg-state-warning-bg text-state-warning border-state-warning-border"
                     )}>
                       {comp.features.zoningMatchStatus}
                     </span>

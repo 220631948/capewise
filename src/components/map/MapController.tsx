@@ -344,7 +344,7 @@ export const MapController: React.FC<MapControllerProps> = ({
             className={cn(
               "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer transition-colors min-h-[44px] sm:min-h-[36px]",
               activeLayers.includes('google-traffic')
-                ? "bg-state-success/20 border-state-success/40 text-state-success hover:bg-state-success/30"
+                ? "bg-state-success-bg border-state-success-border text-state-success hover:bg-state-success/20"
                 : "bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900"
             )}
             title="Toggle Google Maps Live Traffic Overlay"

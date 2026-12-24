@@ -207,7 +207,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
               onClick={clearHistory}
               title="Clear Interaction Vault"
               aria-label="Clear interaction history"
-              className="p-1 hover:bg-state-error/40 border border-surface-800 rounded text-surface-400 hover:text-state-error cursor-pointer"
+              className="p-1 hover:bg-state-error-bg border border-surface-800 rounded text-surface-400 hover:text-state-error cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>

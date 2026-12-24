@@ -316,7 +316,7 @@ export const InsightsTab: React.FC = () => {
                     <CardTitle className="text-sm text-surface-900 font-bold">Eskom</CardTitle>
                     <CardDescription className="text-[10px] text-surface-500">Eskom tariff · Megaflex</CardDescription>
                   </div>
-                  <Badge variant="outline" className="text-xs border-state-success text-state-success bg-state-success/50">Ceiling Secondary</Badge>
+                  <Badge variant="success" className="text-xs">Ceiling Secondary</Badge>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">

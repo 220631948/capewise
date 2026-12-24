@@ -358,8 +358,8 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
         <div className={cn(
           'px-4 py-2.5 border-b text-xs flex items-center justify-between gap-3',
           isAllVerified
-            ? 'bg-state-success/30 border-state-success/30 text-state-success'
-            : 'bg-state-warning/30 border-state-warning/30 text-state-warning'
+            ? 'bg-state-success-bg border-state-success-border text-state-success'
+            : 'bg-state-warning-bg border-state-warning-border text-state-warning'
         )}>
           <div className="flex items-center gap-2 min-w-0">
             {isAllVerified ? (
