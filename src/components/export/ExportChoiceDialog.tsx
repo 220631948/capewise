@@ -78,10 +78,10 @@ import {
   CADASTRE_COLUMN_PREVIEW,
   CADASTRE_GEOJSON_COLUMN_PREVIEW,
   getExportFilename,
-  formatZar,
 } from '@/services/cadastreExportService';
 import type { ExportMode, ExportFormat, DxfCoordinateMode } from '@/services/cadastreExportService';
 import { EXPORT_FORMAT_COPY, formatWorkspaceLabel } from '@/utils/displayCopy';
+import { formatZar } from '@/utils/formatters';
 
 export type { ExportMode, ExportFormat, DxfCoordinateMode } from '@/services/cadastreExportService';
 
