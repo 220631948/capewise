@@ -261,6 +261,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     earthEngineRoutes.ts, planningDossierRoutes.ts, valuationAppealPacket.ts)
  *     into server.ts and removed duplicated inline handler bodies while
  *     preserving inline middleware chains and registration order.
+ *   - 2026-12-24 (CSP hardening): Wired contentSecurityPolicyForMode() from
+ *     src/server/contentSecurityPolicy.ts into startServer() to enforce
+ *     PRODUCTION_CONTENT_SECURITY_POLICY in production and a per-process
+ *     nonce (also passed to Vite html.cspNonce) in development, removing the
+ *     hardcoded 'unsafe-inline' script-src/style-src header.
  *   - 2026-12-21 (MCP SSE ownership): Bound every MCP SSE session in
  *     mcpSseTransports to its opening caller (authMode, ownerUid, tenantId, TTL)
  *     and enforced strict same-principal validation in handleMcpPost (HTTP 403
@@ -280,6 +285,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
   createProxyHandlers,
@@ -666,6 +672,11 @@ async function startServer() {
   const app = express();
   const solarSiteService = new SolarSiteService();
   const httpServer = http.createServer(app);
+  const isProduction = process.env.NODE_ENV === 'production';
+  const devCspNonce = isProduction ? undefined : crypto.randomBytes(16).toString('base64');
+  const contentSecurityPolicy = isProduction
+    ? contentSecurityPolicyForMode('production')
+    : contentSecurityPolicyForMode(process.env.NODE_ENV, devCspNonce);
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
@@ -673,21 +684,7 @@ async function startServer() {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
-    res.setHeader(
-      'Content-Security-Policy',
-      "default-src 'self'; " +
-      "script-src 'self' 'unsafe-inline' https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://maps.googleapis.com; " +
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-      "font-src 'self' data:; " +
-      "img-src 'self' data: blob: https:; " +
-      "connect-src 'self' https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://demotiles.maplibre.org https://capewise-fd-dev-api.azurewebsites.net wss:; " +
-      "frame-src 'self' https://*.firebaseapp.com https://www.google.com https://accounts.google.com; " +
-      "worker-src 'self' blob:; " +
-      "child-src 'self' blob:; " +
-      "object-src 'none'; " +
-      "frame-ancestors 'none'; " +
-      "base-uri 'self';"
-    );
+    res.setHeader('Content-Security-Policy', contentSecurityPolicy);
     next();
   });
   // HTTP compression FIRST among response middleware (before static + API
@@ -8870,6 +8867,9 @@ async function startServer() {
     console.log("[INIT] Running in DEVELOPMENT mode with Vite middleware.");
     const { createServer } = await import('vite');
     const vite = await createServer({
+      html: {
+        cspNonce: devCspNonce,
+      },
       server: {
         middlewareMode: true,
         hmr: { server: httpServer }
