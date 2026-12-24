@@ -313,6 +313,19 @@ import { initServerSentry, setupServerErrorHandler } from './src/server/sentry';
 // Initialize server-side Sentry error tracking and performance monitoring
 initServerSentry();
 
+// @google-cloud/firestore (via google-gax GrpcClient.createStub) emits
+// unhandled rejections when Application Default Credentials are absent in
+// local/CI environments, even when callers await Firestore calls inside
+// try/catch. Prevent missing-ADC background rejections from crashing the server.
+process.on('unhandledRejection', (reason) => {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  if (message.includes('Could not load the default credentials')) {
+    console.warn('[SERVER] Ignored google-gax missing ADC rejection:', message);
+    return;
+  }
+  console.error('[SERVER] Unhandled promise rejection:', reason);
+});
+
 import http from 'http';
 import express from "express";
 import path from "path";
