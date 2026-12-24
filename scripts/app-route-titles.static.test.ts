@@ -40,8 +40,8 @@
  *     provider shell split.
  *   - 2026-12-21: Created to prevent silent regressions whenever new /app/* routes
  *     are added to src/App.tsx.
- *   - 2026-12-24: Updated /app route block detection to accept AppRouteShell
- *     (introduced in #694) and verify AppRouteShell renders <AppLayout />.
+ *   - 2026-12-24: Updated /app route shell marker to <Route path="/app" element={<AppRouteShell />}>
+ *     (introduced in #694) and added assertion that AppRouteShell renders <AppLayout />.
  *
  * AI AGENT NOTES:
  *   - If this test fails after adding a new /app/* route in src/App.tsx, add a
@@ -73,14 +73,12 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
 
 /**
  * Extracts all non-redirect route paths declared inside
- * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx.
+ * `<Route path="/app" element={<AppRouteShell />}>` in src/App.tsx.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMatch = /<Route\s+path="\/app"\s+element=\{<(AppRouteShell|AppLayout)\s*\/>\}>/.exec(appTsxSource);
-  assert.ok(
-    startMatch !== null,
-    'Could not find <Route path="/app" element={<AppRouteShell />}> or <AppLayout /> in src/App.tsx',
-  );
+  const startMarker = '<Route path="/app" element={<AppRouteShell />}>';
+  const startIdx = appTsxSource.indexOf(startMarker);
+  assert.ok(startIdx !== -1, 'Could not find <Route path="/app" element={<AppRouteShell />}> in src/App.tsx');
 
   if (startMatch[1] === 'AppRouteShell') {
     const shellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
@@ -209,10 +207,10 @@ test('formatAppTitle appends CapeWise GIS suffix cleanly without duplication', (
 });
 
 test('AppLayout calls useAppRouteTitle before !isAuthReady and renders a polite live region', () => {
-  const routeShellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
+  const shellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
   assert.ok(
-    routeShellSource.includes('<AppLayout />'),
-    'AppRouteShell.tsx must mount <AppLayout /> so /app/* routes receive useAppRouteTitle()',
+    shellSource.includes('<AppLayout />'),
+    'AppRouteShell.tsx must render <AppLayout /> so /app/* routes inherit route title management',
   );
 
   const layoutSource = fs.readFileSync(APP_LAYOUT_PATH, 'utf8');

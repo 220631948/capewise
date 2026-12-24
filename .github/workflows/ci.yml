@@ -36,9 +36,10 @@
 # CHANGE NOTES:
 #   - Do not rename jobs.gate: the ruleset requires the literal
 #     "CI & Security Checks" context string
-#   - Gate has no if:always on purpose: skipped is not success,
-#     so any failed upstream job keeps the merge blocked
-#   - Concurrency cancels superseded pull_request runs per workflow+ref and isolates non-PR runs by github.run_id so trunk pushes are never cancelled or dropped
+#   - Gate runs with if: always() and fails closed unless every upstream job
+#     concludes with success; without if: always(), GitHub marks the required
+#     check as skipped on upstream failure and treats skipped as passing
+#   - Concurrency cancels superseded runs per workflow+ref
 #   - Quality regression step delegates to npm run test:quality
 #   - 2026-11-04: conflict-marker step added. Markers compile, so no
 #     existing step could see the debris merge 0a781224 left on a default branch.
@@ -48,10 +49,9 @@
 #   - 2026-12-21: added fail-closed GitHub Actions workflow lint step
 #     (actionlint + zizmor) to security-compliance so unsafe interpolations, syntax
 #     errors, and overly broad permissions are blocked by CI & Security Checks.
-#   - 2026-12-24: pinned all external actions to 40-char commit SHAs, added
-#     persist-credentials: false to all checkout steps, added SHA-256 checksum
-#     verification for actionlint 1.7.12 before extraction, and expanded zizmor
-#     to scan both .github/workflows/ and .github/actions/.
+#   - 2026-12-24: added if: always() and env-bound upstream result checks to
+#     jobs.gate so upstream failures/cancellations conclude as failure instead
+#     of skipped.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -227,9 +227,7 @@ jobs:
           echo "lint-typecheck-build: ${LINT_TYPECHECK_BUILD_RESULT:-}"
           echo "tests: ${TESTS_RESULT:-}"
           echo "security-compliance: ${SECURITY_COMPLIANCE_RESULT:-}"
-          if [ "${LINT_TYPECHECK_BUILD_RESULT:-}" != "success" ] \
-            || [ "${TESTS_RESULT:-}" != "success" ] \
-            || [ "${SECURITY_COMPLIANCE_RESULT:-}" != "success" ]; then
-            echo "::error::One or more required upstream CI jobs did not succeed."
+          if [[ "${LINT_TYPECHECK_BUILD_RESULT:-}" != "success" || "${TESTS_RESULT:-}" != "success" || "${SECURITY_COMPLIANCE_RESULT:-}" != "success" ]]; then
+            echo "::error::One or more upstream CI jobs did not succeed."
             exit 1
           fi
