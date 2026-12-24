@@ -65,6 +65,9 @@ import {
 } from '@/services/SpatialComputationService';
 import type { CoctWaterMeterSizeMm } from '@/components/property/coctUtilityTariffs';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
+import { formatZar } from '@/utils/formatters';
+
+const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
 
 export type RatesUiState =
   | 'loading'
@@ -148,10 +151,6 @@ function inferCategoryFromZoning(zoning?: string): CoctRatesCategory {
     return 'commercial';
   }
   return 'residential';
-}
-
-function formatZarWhole(amount: number): string {
-  return `R ${Math.round(amount).toLocaleString('en-ZA')}`;
 }
 
 export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
@@ -526,7 +525,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 Estimated Monthly Property Rates (0% VAT)
               </p>
               <p className="text-2xl sm:text-3xl font-extrabold font-mono text-primary-500">
-                {formatZarWhole(calculation.monthlyRatesZar)}/mo
+                {formatZar(calculation.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/mo
               </p>
             </div>
             <div className="text-left sm:text-right">
@@ -534,7 +533,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 Annual Property Rates
               </p>
               <p className={`text-lg font-bold font-mono ${headingTextClass}`}>
-                {formatZarWhole(calculation.annualRatesZar)}/yr
+                {formatZar(calculation.annualRatesZar, WHOLE_ZAR_OPTIONS)}/yr
               </p>
             </div>
           </div>
@@ -555,13 +554,13 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             <div className="rounded-lg border border-surface-700/20 p-3">
               <dt className={subtleTextClass}>Statutory Exemption Applied</dt>
               <dd className={`mt-0.5 font-mono font-semibold ${headingTextClass}`}>
-                {formatZarWhole(calculation.exemptValueZar)}
+                {formatZar(calculation.exemptValueZar, WHOLE_ZAR_OPTIONS)}
               </dd>
             </div>
             <div className="rounded-lg border border-surface-700/20 p-3">
               <dt className={subtleTextClass}>Rateable Valuation Base</dt>
               <dd className={`mt-0.5 font-mono font-semibold ${headingTextClass}`}>
-                {formatZarWhole(calculation.rateableValueZar)}
+                {formatZar(calculation.rateableValueZar, WHOLE_ZAR_OPTIONS)}
               </dd>
             </div>
           </dl>
