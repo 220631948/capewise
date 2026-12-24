@@ -103,6 +103,7 @@ jobs:
   evaluate:
     name: Evaluate PR for auto-merge
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Only run on PRs targeting master or main
     if: >
       github.event_name == 'workflow_dispatch' ||

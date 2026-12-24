@@ -19,7 +19,7 @@
 #   - jobs.validate_and_test/deploy_azure/deploy_firebase/smoke_test
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
+#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 22 + npm@11.14.1)
 #   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
 #
 # DATA FLOW:
@@ -68,6 +68,7 @@ jobs:
   validate_and_test:
     name: Lint, Compile & Test Gate
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -90,6 +91,7 @@ jobs:
     needs: validate_and_test
     if: ${{ inputs.target == 'all' || inputs.target == 'azure-only' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: production
     steps:
       - name: Checkout repository
@@ -116,6 +118,7 @@ jobs:
     needs: [validate_and_test, deploy_azure]
     if: always() && needs.validate_and_test.result == 'success' && (needs.deploy_azure.result == 'success' || needs.deploy_azure.result == 'skipped') && (inputs.target == 'all' || inputs.target == 'firebase-only')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: production
     steps:
       - name: Checkout repository
@@ -140,6 +143,7 @@ jobs:
     needs: [deploy_azure, deploy_firebase]
     if: always() && (needs.deploy_azure.result == 'success' || needs.deploy_firebase.result == 'success')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

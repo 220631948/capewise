@@ -18,7 +18,7 @@
 #
 # DEPENDENCIES:
 #   - actions/setup-node@v4 (verified 2026-12-21 against the pin in runs.steps and master #757)
-#   - .nvmrc (Node 24 LTS)
+#   - actions/cache@v4 (caches pinned global npm prefix keyed on OS, Node, and npm version)
 #
 # DATA FLOW:
 #   Input:
@@ -38,9 +38,14 @@
 #     optional node-version override; guarded npm install so Node 24's bundled npm 11
 #     is used directly when it already satisfies npm-version (>=11.14.1).
 #
+#   - 2026-12-24: check active npm --version before installing and cache the
+#     pinned global npm prefix (~/.npm-global) with actions/cache@v4 keyed on
+#     runner OS, Node version, and npm version; deploy workflows now reuse this action.
+#
 # AI AGENT NOTES:
 #   - Every run step in a composite action needs shell: bash
-#   - Keep .nvmrc and package.json engines.node in sync with this action
+#   - Bump npm-version deliberately; it is the single source of the pin for
+#     all CI and deploy workflows (keep in sync with packageManager in package.json).
 # ============================================================
 name: Setup Node.js with npm cache
 description: Install Node.js from .nvmrc (or an explicit override), cache npm, and run npm ci.
@@ -63,6 +68,7 @@ runs:
   using: composite
   steps:
     - name: Setup Node.js
+      id: setup-node
       uses: actions/setup-node@v4
       with:
         node-version: ${{ inputs.node-version }}
@@ -70,25 +76,50 @@ runs:
         cache: npm
         cache-dependency-path: package-lock.json
 
-    - name: Install dependencies
+    - name: Check active npm version
+      id: check-npm
       shell: bash
       env:
         REQUIRED_NPM_VERSION: ${{ inputs.npm-version }}
       run: |
         set -euo pipefail
-        CURRENT_NPM="$(npm --version)"
-        if [[ -n "$REQUIRED_NPM_VERSION" ]] && node -e '
-          const parse = (v) => v.split("-")[0].split(".").map((n) => Number.parseInt(n, 10) || 0);
-          const a = parse(process.argv[1]);
-          const b = parse(process.argv[2]);
-          for (let i = 0; i < 3; i++) {
-            if (a[i] !== b[i]) process.exit(a[i] < b[i] ? 0 : 1);
-          }
-          process.exit(1);
-        ' "$CURRENT_NPM" "$REQUIRED_NPM_VERSION"; then
-          echo "Bundled npm $CURRENT_NPM is older than $REQUIRED_NPM_VERSION; installing npm@${REQUIRED_NPM_VERSION}"
-          npm install -g "npm@${REQUIRED_NPM_VERSION}"
+        CURRENT_NPM_VERSION="$(npm --version)"
+        echo "Active npm version: ${CURRENT_NPM_VERSION} (required: ${REQUIRED_NPM_VERSION})"
+        if [[ "${CURRENT_NPM_VERSION}" == "${REQUIRED_NPM_VERSION}" ]]; then
+          echo "matched=true" >> "$GITHUB_OUTPUT"
         else
-          echo "Using bundled npm $CURRENT_NPM (>= ${REQUIRED_NPM_VERSION:-bundled})"
+          echo "matched=false" >> "$GITHUB_OUTPUT"
         fi
-        npm ci
+
+    - name: Cache pinned npm CLI
+      id: cache-npm-cli
+      if: steps.check-npm.outputs.matched != 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.npm-global
+        key: npm-cli-${{ runner.os }}-node-${{ steps.setup-node.outputs.node-version }}-npm-${{ inputs.npm-version }}
+
+    - name: Ensure pinned npm version
+      if: steps.check-npm.outputs.matched != 'true'
+      shell: bash
+      env:
+        REQUIRED_NPM_VERSION: ${{ inputs.npm-version }}
+      run: |
+        set -euo pipefail
+        NPM_PREFIX="${HOME}/.npm-global"
+        CACHED_NPM_VERSION=""
+        if [[ -x "${NPM_PREFIX}/bin/npm" ]]; then
+          CACHED_NPM_VERSION="$("${NPM_PREFIX}/bin/npm" --version 2>/dev/null || true)"
+        fi
+        if [[ "${CACHED_NPM_VERSION}" == "${REQUIRED_NPM_VERSION}" ]]; then
+          echo "Restored cached npm@${REQUIRED_NPM_VERSION} from ${NPM_PREFIX}"
+        else
+          rm -rf "${NPM_PREFIX}"
+          mkdir -p "${NPM_PREFIX}"
+          npm install -g --prefix "${NPM_PREFIX}" "npm@${REQUIRED_NPM_VERSION}"
+        fi
+        echo "${NPM_PREFIX}/bin" >> "$GITHUB_PATH"
+
+    - name: Install dependencies
+      shell: bash
+      run: npm ci
