@@ -30,12 +30,14 @@
 #   - The workflow never bypasses required status checks
 #
 # SECURITY-SENSITIVE PATHS (require manual-review label):
-#   - .github/workflows/**
+#   - .github/workflows/**, .github/actions/**, .github/zizmor.yml
+#   - .githooks/**
 #   - firebase.json, firestore.rules, firestore.indexes.json
-#   - src/server.ts, server.ts
+#   - src/server.ts, server.ts, functions/**
 #   - **/.env*, **/secrets*, **/credentials*
 #   - **/auth/**, **/middleware/**, **/rbac/**
-#   - scripts/seed.ts, scripts/deploy-*.sh
+#   - scripts/seed.ts, scripts/deploy-*.sh, scripts/quality/**, scripts/package-azure-artifact.sh
+#   - vite.config*, eslint.config.js, package.json, package-lock.json
 #
 # MERGE STRATEGY: squash (clean linear history on master)
 #
@@ -236,11 +238,15 @@ jobs:
           # Security-sensitive path patterns
           SENSITIVE_PATTERNS=(
             ".github/workflows/"
+            ".github/actions/"
+            ".github/zizmor.yml"
+            ".githooks/"
             "firebase.json"
             "firestore.rules"
             "firestore.indexes.json"
             "server.ts"
             "src/server"
+            "functions/"
             ".env"
             "secrets"
             "credentials"
@@ -249,7 +255,12 @@ jobs:
             "/rbac/"
             "scripts/seed"
             "scripts/deploy"
+            "scripts/quality/"
+            "scripts/package-azure-artifact.sh"
             "vite.config"
+            "eslint.config.js"
+            "package.json"
+            "package-lock.json"
           )
 
           while IFS= read -r file; do

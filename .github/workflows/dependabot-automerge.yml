@@ -71,6 +71,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           LABELS_JSON: ${{ toJson(github.event.pull_request.labels) }}
         run: |
@@ -104,7 +105,8 @@ jobs:
               gh pr merge "$PR_NUMBER" \
                 --repo "${{ github.repository }}" \
                 --auto \
-                --squash
+                --squash \
+                --match-head-commit "$HEAD_SHA"
               exit 0
             fi
             echo "Major bump detected; leaving for human review."
