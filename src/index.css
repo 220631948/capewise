@@ -468,6 +468,10 @@
   --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 0.75rem);
   --hud-bottom-inset: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
   --hud-side-inset: calc(max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) + 0.75rem);
+  --hud-control-stack-clearance: calc(var(--hud-side-inset) + 5.75rem);
+  --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
+  --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
+  --hud-mobile-reopen-bottom-with-tip: calc(env(safe-area-inset-bottom, 0px) + 21rem);
 
   background-color: var(--color-surface-50);
   color: var(--color-surface-900);
@@ -478,6 +482,9 @@
     --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 1rem);
     --hud-bottom-inset: calc(env(safe-area-inset-bottom, 0px) + 1rem);
     --hud-side-inset: calc(max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) + 1rem);
+    --hud-control-stack-clearance: calc(var(--hud-side-inset) + 5.75rem);
+    --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
+    --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
   }
 }
 
@@ -486,6 +493,9 @@
     --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 1rem);
     --hud-bottom-inset: calc(env(safe-area-inset-bottom, 0px) + 1.25rem);
     --hud-side-inset: calc(max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) + 1.25rem);
+    --hud-control-stack-clearance: calc(var(--hud-side-inset) + 5.75rem);
+    --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
+    --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 3.25rem);
   }
 }
 
@@ -664,8 +674,8 @@ body {
 
 @media (max-width: 768px) {
   .maplibregl-ctrl-bottom-right {
-    margin-right: calc(var(--hud-side-inset) + 3.75rem) !important;
-    margin-bottom: calc(var(--hud-bottom-inset) + 3.25rem) !important;
+    margin-right: var(--hud-side-inset) !important;
+    margin-bottom: var(--hud-bottom-inset) !important;
   }
   .maplibregl-ctrl-bottom-left {
     margin-bottom: var(--hud-bottom-inset) !important;
@@ -673,8 +683,8 @@ body {
 }
 @media (max-width: 390px) {
   .maplibregl-ctrl-bottom-right {
-    margin-right: calc(var(--hud-side-inset) + 3.75rem) !important;
-    margin-bottom: calc(var(--hud-bottom-inset) + 4.5rem) !important;
+    margin-right: var(--hud-side-inset) !important;
+    margin-bottom: var(--hud-bottom-inset) !important;
   }
 }
 
