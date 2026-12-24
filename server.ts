@@ -450,6 +450,11 @@ import {
 import { isPlanTier } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
+import {
+  CommercialRecoveryEmailService,
+  RecoveryEmailRateLimiter,
+  UNIFORM_RECOVERY_RESPONSE_MESSAGE,
+} from './src/services/commercial/CommercialRecoveryEmailService.ts';
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
@@ -7630,8 +7635,23 @@ async function startServer() {
   });
 
   // 4f. Report recovery — verifies buyer email + seal against paid orders and
-  // reissues a short-lived (1-hour) download link when verified.
-  app.post('/api/commercial/recovery/request', planningLimiter, async (req, res) => {
+  // delivers a short-lived (1-hour) download link strictly out of band to the
+  // buyer's email address (never inline in the HTTP response).
+  const commercialRecoveryLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: {
+      error: 'Too many recovery requests. Please wait a few minutes and try again.',
+      code: 'RATE_LIMITED',
+    },
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+  const recoveryEmailRateLimiter = new RecoveryEmailRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 3,
+  });
+
+  app.post('/api/commercial/recovery/request', commercialRecoveryLimiter, async (req, res) => {
     try {
       const buyerEmail = String(req.body?.buyerEmail || '').trim().toLowerCase();
       const sealQuery = String(req.body?.sealId || '').trim();
@@ -7640,6 +7660,13 @@ async function startServer() {
       }
       if (!sealQuery) {
         return res.status(400).json({ error: 'Seal ID or short code is required.', code: 'MISSING_SEAL_ID' });
+      }
+
+      if (!recoveryEmailRateLimiter.consume(buyerEmail)) {
+        return res.status(429).json({
+          error: 'Too many recovery requests for this email address. Please wait a few minutes and try again.',
+          code: 'RATE_LIMITED',
+        });
       }
 
       const gateway = getPaymentGateway();
@@ -7674,23 +7701,35 @@ async function startServer() {
             profile: matchedTx.profile,
             durationHours: 1,
           });
-          return res.json({
-            verified: true,
-            sealId: seal.id,
-            shortCode: seal.shortCode,
-            entitlementToken: freshToken,
-            expiresInMinutes: 60,
-            downloadUrl: `/api/commercial/artifacts/${seal.id}/download?token=${encodeURIComponent(freshToken)}`,
-            message: 'Purchase verified. Your fresh 1-hour download link is ready below.',
-          });
+          const apiBaseUrl = (
+            process.env.API_BASE_URL ||
+            process.env.APP_BASE_URL ||
+            'https://capewise.co.za'
+          ).replace(/\/$/, '');
+          const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(seal.id)}/download?token=${encodeURIComponent(freshToken)}`;
+          const recoveryEmailService = new CommercialRecoveryEmailService({ db });
+          try {
+            await recoveryEmailService.deliverRecoveryLink({
+              toEmail: buyerEmail,
+              sealId: seal.id,
+              shortCode: seal.shortCode,
+              downloadUrl,
+              expiresInMinutes: 60,
+            });
+          } catch (deliveryErr: any) {
+            console.error(
+              `[Commercial Recovery] Unexpected delivery error for seal=${seal.id}:`,
+              deliveryErr?.message || deliveryErr
+            );
+          }
         }
       }
 
-      // Do not leak whether a seal/email pair exists; record recovery request for support review
-      return res.json({
-        verified: false,
-        message:
-          'If a completed purchase matches that email address and seal code, our support team will verify it and send a fresh download link.',
+      // Always return one uniform response so callers cannot enumerate purchases
+      // or obtain an entitlement token without proving email ownership.
+      return res.status(200).json({
+        accepted: true,
+        message: UNIFORM_RECOVERY_RESPONSE_MESSAGE,
       });
     } catch (err: any) {
       planningError(res, err);
