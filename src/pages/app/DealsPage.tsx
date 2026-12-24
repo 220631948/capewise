@@ -103,7 +103,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useId } from 'react';
 import { useDeals } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
@@ -291,6 +291,7 @@ export default function DealsPage() {
   const [selectedDealIds, setSelectedDealIds] = useState<Set<string>>(new Set());
   const [density, setDensity] = useState<'standard' | 'compact'>('standard');
   const colMenuRef = useRef<HTMLDivElement>(null);
+  const dealsIdPrefix = useId();
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -768,12 +769,15 @@ export default function DealsPage() {
             <button
               type="button"
               onClick={() => setIsExportOpen(true)}
-              aria-label={`Open deal export — ${enrichedDeals.length} total, ${filteredDeals.length} filtered`}
+              aria-describedby={`${dealsIdPrefix}-export-desc`}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs px-3.5 py-2 shadow-md shadow-primary-600/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Download className="h-3.5 w-3.5" aria-hidden /> Export
               <span className="hidden sm:inline font-mono text-[11px] font-normal text-primary-100">· {filteredDeals.length}/{enrichedDeals.length}</span>
             </button>
+            <span id={`${dealsIdPrefix}-export-desc`} className="sr-only">
+              {`Open deal export — ${enrichedDeals.length} total, ${filteredDeals.length} filtered`}
+            </span>
             <button type="button" onClick={handleExportDealsCsv} aria-label="Export as CSV" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Download className="h-3.5 w-3.5" aria-hidden />CSV</button>
             <button type="button" onClick={handleExportDealsGeoJson} aria-label="Export as GeoJSON" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><MapIcon className="h-3.5 w-3.5" aria-hidden />GeoJSON</button>
             <button type="button" onClick={handleExportDealsJson} aria-label="Export as JSON" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><FileText className="h-3.5 w-3.5" aria-hidden />JSON</button>
@@ -852,7 +856,7 @@ export default function DealsPage() {
                   <button
                     type="button"
                     onClick={() => setIsColMenuOpen(v => !v)}
-                    aria-label="Toggle column visibility"
+                    aria-describedby={`${dealsIdPrefix}-cols-desc`}
                     aria-expanded={isColMenuOpen}
                     className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 border border-surface-200 hover:border-surface-400 px-3 py-1.5 text-xs font-mono text-surface-700 hover:text-surface-900 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
@@ -862,6 +866,9 @@ export default function DealsPage() {
                       {Object.values(visibleColumns).filter(Boolean).length}/8
                     </span>
                   </button>
+                  <span id={`${dealsIdPrefix}-cols-desc`} className="sr-only">
+                    Toggle column visibility
+                  </span>
 
                   {isColMenuOpen && (
                     <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-surface-100 border border-surface-300/80 p-3 shadow-2xl z-30 space-y-2 backdrop-blur-xl">

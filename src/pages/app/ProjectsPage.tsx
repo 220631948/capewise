@@ -140,7 +140,7 @@ export const ProjectsPage = ({ createProjectOverride }: ProjectsPageProps = {}) 
                   aria-label="New project name"
                   className="w-full md:w-48 px-3 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
                />
-               <Button onClick={() => handleCreate()} disabled={!newTitle.trim() || isCreating} aria-label="Create Project" className="shrink-0 bg-surface-900 text-white hover:bg-surface-800">
+               <Button onClick={() => handleCreate()} disabled={!newTitle.trim() || isCreating} accessibleDescription="Create a new project" className="shrink-0 bg-surface-900 text-white hover:bg-surface-800">
                   <Plus className="h-4 w-4 mr-2" />
                   {isCreating ? 'Creating...' : 'Create'}
                </Button>

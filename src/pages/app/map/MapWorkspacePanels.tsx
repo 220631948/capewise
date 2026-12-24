@@ -637,7 +637,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                   type="button"
                   onClick={onSelectArea}
                   aria-pressed={drawMode === "polygon"}
-                  aria-label="Draw polygon area"
+                  aria-label="Area Poly — draw polygon area"
                   className={cn(
                     "flex items-center gap-2 px-3 py-2.5 min-h-[44px] min-w-[44px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     drawMode === "polygon"
