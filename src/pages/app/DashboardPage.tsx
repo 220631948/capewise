@@ -19,8 +19,9 @@
  *
  * DEPENDENCIES:
  *   - @/hooks/useProjects
+ *   - @/hooks/useAsyncAction
  *   - @/components/dashboard/TriPanelDashboard
- *   - @/components/ui (Skeleton, ErrorState, Dialog)
+ *   - @/components/ui (Skeleton, CollectionStateView, Dialog)
  *   - react-router useNavigate
  *
  * DATA FLOW:
@@ -30,6 +31,8 @@
  *     Rendered TriPanelDashboard UI; project creation write; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Migrated load/error handling to CollectionStateView wired to fetchProjects
+ *     and quick-create mutation to useAsyncAction with destructive toast and inline alert.
  *   - Created for Antigravity 3.0 Dashboard Architecture (ADR-0006)
  *   - 2026-10-28: Replaced non-compliant dark:bg-surface-950 with dark:bg-surface-900 per AGENTS.md §7 to guarantee dark mode contrast.
  *   - 2026-10-28: Quick-create modal moved from a hand-rolled fixed div overlay to the
@@ -43,64 +46,88 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useProjects } from '@/hooks/useProjects';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { TriPanelDashboard } from '@/components/dashboard/TriPanelDashboard';
-import { Skeleton, ErrorState, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
+import { Skeleton, CollectionStateView, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-export const DashboardPage: React.FC = () => {
+export interface DashboardPageProps {
+  projectsStateOverride?: Partial<ReturnType<typeof useProjects>>;
+}
+
+export const DashboardPage: React.FC<DashboardPageProps> = ({ projectsStateOverride } = {}) => {
   useRouteMeta({ title: 'Dashboard — CapeWise GIS' });
-  const { projects, isLoading, error, createProject } = useProjects();
+  const hookState = useProjects();
+  const projects = projectsStateOverride?.projects ?? hookState.projects;
+  const isLoading = projectsStateOverride?.isLoading ?? hookState.isLoading;
+  const error = projectsStateOverride?.error !== undefined ? projectsStateOverride.error : hookState.error;
+  const fetchProjects = projectsStateOverride?.fetchProjects ?? hookState.fetchProjects;
+  const createProject = projectsStateOverride?.createProject ?? hookState.createProject;
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
-  const [isCreating, setIsCreating] = useState(false);
   const navigate = useNavigate();
+
+  const {
+    execute: executeCreateProject,
+    isPending: isCreating,
+    error: createError,
+    reset: resetCreateError,
+  } = useAsyncAction(
+    async (title: string) => createProject(title),
+    {
+      errorTitle: 'Failed to create project',
+      onSuccess: (id) => {
+        setNewTitle('');
+        setIsModalOpen(false);
+        navigate(`/app/projects/${id}`);
+      },
+    },
+  );
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim()) return;
-    setIsCreating(true);
-    try {
-      const id = await createProject(newTitle.trim());
-      setNewTitle('');
-      setIsModalOpen(false);
-      navigate(`/app/projects/${id}`);
-    } catch (err: any) {
-      console.error(err);
-    } finally {
-      setIsCreating(false);
+    const trimmedTitle = newTitle.trim();
+    if (!trimmedTitle) return;
+    await executeCreateProject(trimmedTitle);
+  };
+
+  const handleModalOpenChange = (open: boolean) => {
+    setIsModalOpen(open);
+    if (!open) {
+      resetCreateError();
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="p-8 max-w-6xl mx-auto space-y-6">
-        <Skeleton className="h-10 w-64 mb-4" />
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
-        </div>
-        <Skeleton className="h-48 w-full rounded-xl" />
-        <Skeleton className="h-64 w-full rounded-xl" />
+  const loadingFallback = (
+    <div className="p-8 max-w-6xl mx-auto space-y-6" role="status" aria-label="Loading dashboard">
+      <Skeleton className="h-10 w-64 mb-4" />
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
       </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="p-8 max-w-4xl mx-auto flex justify-center">
-        <ErrorState title="Failed to load dashboard" description={error} />
-      </div>
-    );
-  }
+      <Skeleton className="h-48 w-full rounded-xl" />
+      <Skeleton className="h-64 w-full rounded-xl" />
+    </div>
+  );
 
   return (
     <div className="h-full bg-surface-50 overflow-y-auto">
-      <TriPanelDashboard 
-        projects={projects}
-        onCreateProject={() => setIsModalOpen(true)}
-      />
+      <CollectionStateView
+        isLoading={isLoading}
+        error={error}
+        onRetry={() => { void fetchProjects(); }}
+        errorTitle="Failed to load dashboard"
+        loadingFallback={loadingFallback}
+        className="m-8 max-w-4xl mx-auto"
+      >
+        <TriPanelDashboard
+          projects={projects}
+          onCreateProject={() => setIsModalOpen(true)}
+        />
+      </CollectionStateView>
 
       {/* Quick Create Project Modal */}
-      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+      <Dialog open={isModalOpen} onOpenChange={handleModalOpenChange}>
         <DialogContent className="max-w-md text-xs">
           <DialogHeader>
             <DialogTitle className="text-base">Create New Project</DialogTitle>
@@ -111,11 +138,12 @@ export const DashboardPage: React.FC = () => {
 
           <form onSubmit={handleCreate} className="space-y-4 text-xs">
             <div>
-              <label className="block text-surface-700 font-medium mb-1">
+              <label htmlFor="dashboard-project-title-input" className="block text-surface-700 font-medium mb-1">
                 Project Title
               </label>
-              <input 
-                type="text" 
+              <input
+                id="dashboard-project-title-input"
+                type="text"
                 required
                 autoFocus
                 value={newTitle}
@@ -125,10 +153,20 @@ export const DashboardPage: React.FC = () => {
               />
             </div>
 
+            {createError && (
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="rounded-lg bg-state-error/10 border border-state-error/20 px-3 py-2 text-xs text-state-error"
+              >
+                {createError.message}
+              </div>
+            )}
+
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
+                onClick={() => handleModalOpenChange(false)}
                 className="px-3 py-1.5 min-h-[44px] rounded-lg border border-surface-300 text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 Cancel

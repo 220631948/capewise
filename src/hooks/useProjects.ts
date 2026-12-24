@@ -34,6 +34,7 @@
  *     projects list; writes to the `saved_projects` collection
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: createProject now propagates Firestore setDoc persistence failures to callers instead of swallowing into local-only state.
  *   - 2026-11-12: fetchProjects now adds orderBy('updatedAt','desc') and limit(50) to bound Firestore reads; client-side dedupe + sort retained. Requires firestore.indexes.json composite index on saved_projects(tenantId ASC, updatedAt DESC).
  *   - Projects sort by updatedAt descending
  *   - A project can carry a serialized mapState for restoring viewports
@@ -139,7 +140,7 @@ export function useProjects() {
     };
   }, [user, fetchProjects]);
 
-  const createProject = useCallback(async (title: string, description: string = '') => {
+  const createProject = useCallback(async (title: string, description: string = ''): Promise<string> => {
     if (!user) throw new Error("Must be logged in.");
     const [{ db }, { doc, serverTimestamp }, { setDoc, waitForAuthToBeReady }] = await Promise.all([
       loadFirebaseModule(),
@@ -164,12 +165,8 @@ export function useProjects() {
       updatedAt: serverTimestamp(),
     };
     
-    try {
-      await setDoc(doc(db, 'saved_projects', id), newProject);
-      await fetchProjects();
-    } catch {
-      setProjects(prev => [newProject, ...prev]);
-    }
+    await setDoc(doc(db, 'saved_projects', id), newProject);
+    await fetchProjects();
     return id;
   }, [user, fetchProjects]);
 

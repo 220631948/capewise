@@ -41,7 +41,15 @@ import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CollectionStateView } from '../CollectionStateView';
+import { CollectionStateView, type CollectionStateViewProps } from '../CollectionStateView';
+import type { ErrorStateProps } from '../ErrorState';
+
+// Compile-time contract checks: onRetry must be a required function on both primitives.
+type AssertRequiredRetry<T extends { onRetry: () => void }> = T['onRetry'] extends () => void ? true : never;
+const _assertErrorStateRetryRequired: AssertRequiredRetry<ErrorStateProps> = true;
+const _assertCollectionStateViewRetryRequired: AssertRequiredRetry<CollectionStateViewProps> = true;
+void _assertErrorStateRetryRequired;
+void _assertCollectionStateViewRetryRequired;
 
 test('CollectionStateView renders loadingFallback first even if error and isEmpty are true', () => {
   const html = renderToString(
@@ -91,6 +99,7 @@ test('CollectionStateView renders emptyFallback when not loading, no error, and 
       isLoading={false}
       error={null}
       isEmpty={true}
+      onRetry={() => {}}
       emptyFallback={<div>EMPTY_SLOT</div>}
     >
       <div>READY_SLOT</div>
@@ -108,6 +117,7 @@ test('CollectionStateView renders children when ready', () => {
       isLoading={false}
       error={null}
       isEmpty={false}
+      onRetry={() => {}}
       emptyFallback={<div>EMPTY_SLOT</div>}
     >
       <div>READY_SLOT</div>
