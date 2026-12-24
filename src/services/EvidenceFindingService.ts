@@ -48,6 +48,7 @@
  * ============================================================
  */
 
+import { formatZar } from '../utils/formatters';
 import { 
   VerifiedEvidenceItem, 
   EvidenceType, 
@@ -58,7 +59,6 @@ import {
 import { LngLatTuple, ValuationMatrixResult } from '../types/spatial';
 import { SpatialComputationService } from './SpatialComputationService';
 import { EvidenceEngine } from './EvidenceEngine';
-import { formatZar } from '@/utils/formatters';
 
 export class EvidenceFindingService {
   /**

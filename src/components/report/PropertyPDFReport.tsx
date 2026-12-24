@@ -72,7 +72,7 @@
 import React from 'react';
 import { ShieldAlert, CheckCircle, Info, Landmark, ShieldCheck } from 'lucide-react';
 import { buildDossierModel, buildTaxSection, buildPlanningSection } from '@/services/dossierModel';
-import { formatZar } from '@/utils/formatters';
+import { formatCurrency } from '@/utils/formatters';
 
 interface PropertyPDFReportProps {
   properties: any;
@@ -117,8 +117,6 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
   const zoningKnown = zoningCode !== 'N/A';
   const hasHistory = historicalTrends.length > 0;
   const historyAllEstimated = hasHistory && historicalTrends.every((t) => t.estimated);
-
-  const formatCurrency = (val: number) => formatZar(val);
 
   // SVG Chart points (official-anchored series only; empty when unknown)
   const chartPoints = React.useMemo(() => {

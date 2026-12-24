@@ -118,6 +118,7 @@ import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer'
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
+import { formatZar } from '@/utils/formatters';
 import {
   exportDealsCsv,
   exportDealsGeoJson,
@@ -154,7 +155,6 @@ import { cn } from '@/lib/utils';
 import { KanbanBoard } from '@/components/deals/kanban/KanbanBoard';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { formatZar } from '@/utils/formatters';
 
 export interface PipelineStageConfig {
   id: DealStage;

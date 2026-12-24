@@ -83,8 +83,8 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { formatZar } from '@/utils/formatters';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
-import { formatZar as formatZarCached } from '@/utils/formatters';
 
 export interface DealDossierDrawerProps {
   deal: (DealRecord & {
@@ -103,9 +103,7 @@ export interface DealDossierDrawerProps {
 
 type DossierTab = 'underwriting' | 'zoning' | 'evidence' | 'checklist';
 
-function formatZar(val: number | undefined | null): string {
-  return formatZarCached(val, { fallback: 'R 0' });
-}
+const DEAL_ZAR_OPTIONS = { fallback: 'R 0' } as const;
 
 export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   deal,
@@ -429,7 +427,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Valuation (ZAR)</span>
                   <span className="text-base font-bold text-state-success font-mono">
-                    {formatZar(ratesData.valuationZar)}
+                    {formatZar(ratesData.valuationZar, DEAL_ZAR_OPTIONS)}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
@@ -447,7 +445,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Total Overhead</span>
                   <span className="text-base font-bold text-primary-400 font-mono">
-                    {formatZar(ratesData.totalMonthlyOverhead)}/mo
+                    {formatZar(ratesData.totalMonthlyOverhead, DEAL_ZAR_OPTIONS)}/mo
                   </span>
                 </div>
               </div>
@@ -464,35 +462,35 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 <div className="space-y-2 text-surface-300">
                   <div className="flex items-center justify-between">
                     <span>Taxable Valuation Base:</span>
-                    <span className="text-surface-100 font-bold">{formatZar(ratesData.taxableValuationZar)}</span>
+                    <span className="text-surface-100 font-bold">{formatZar(ratesData.taxableValuationZar, DEAL_ZAR_OPTIONS)}</span>
                   </div>
                   {ratesData.rebateDeductionZar > 0 && (
                     <div className="flex items-center justify-between text-state-success">
                       <span>Statutory Rebate Exemption:</span>
-                      <span>- {formatZar(ratesData.rebateDeductionZar)}</span>
+                      <span>- {formatZar(ratesData.rebateDeductionZar, DEAL_ZAR_OPTIONS)}</span>
                     </div>
                   )}
                   <div className="flex items-center justify-between">
                     <span>Monthly Property Rates:</span>
-                    <span className="text-surface-100 font-semibold">{formatZar(ratesData.monthlyRatesZar)} / mo</span>
+                    <span className="text-surface-100 font-semibold">{formatZar(ratesData.monthlyRatesZar, DEAL_ZAR_OPTIONS)} / mo</span>
                   </div>
                   <div className="flex items-center justify-between text-surface-400">
                     <span>Water Base Infrastructure Tariff:</span>
-                    <span>{formatZar(ratesData.waterCharge)} / mo</span>
+                    <span>{formatZar(ratesData.waterCharge, DEAL_ZAR_OPTIONS)} / mo</span>
                   </div>
                   <div className="flex items-center justify-between text-surface-400">
                     <span>Electricity Base Access Tariff:</span>
-                    <span>{formatZar(ratesData.electricityCharge)} / mo</span>
+                    <span>{formatZar(ratesData.electricityCharge, DEAL_ZAR_OPTIONS)} / mo</span>
                   </div>
                   <div className="flex items-center justify-between text-surface-400">
                     <span>Refuse & Waste Removal:</span>
-                    <span>{formatZar(ratesData.refuseCharge)} / mo</span>
+                    <span>{formatZar(ratesData.refuseCharge, DEAL_ZAR_OPTIONS)} / mo</span>
                   </div>
                 </div>
 
                 <div className="pt-2 border-t border-surface-800 flex items-center justify-between font-bold text-sm">
                   <span className="text-surface-200">Total Est. Monthly Municipal Overhead:</span>
-                  <span className="text-state-success">{formatZar(ratesData.totalMonthlyOverhead)} / mo</span>
+                  <span className="text-state-success">{formatZar(ratesData.totalMonthlyOverhead, DEAL_ZAR_OPTIONS)} / mo</span>
                 </div>
               </div>
 

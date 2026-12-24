@@ -129,11 +129,6 @@ function parentValuationZar(feature: ParcelRecord): number | null {
   return Number.isFinite(val) && val > 0 ? val : null;
 }
 
-function formatCurrencyZar(value: number | null): string {
-  if (value == null || !Number.isFinite(value) || value <= 0) return '—';
-  return formatZar(value);
-}
-
 function formatAreaM2(value: number): string {
   return `${Number(value).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })} m²`;
 }
@@ -389,7 +384,9 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                     <td
                       className="p-3 align-middle tabular-nums font-mono text-surface-900 dark:text-surface-100 border-b border-surface-100/60 dark:border-surface-800/60"
                     >
-                      {formatCurrencyZar(unit.valuationZar)}
+                      {unit.valuationZar != null && Number.isFinite(unit.valuationZar) && unit.valuationZar > 0
+                        ? formatZar(unit.valuationZar, { fallback: '—' })
+                        : '—'}
                     </td>
                     <td
                       className="p-3 align-middle text-surface-700 dark:text-surface-300 border-b border-surface-100/60 dark:border-surface-800/60"
@@ -495,7 +492,9 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
           <div className="flex justify-between text-xs border-b border-surface-100/60 dark:border-surface-700 pb-1">
             <dt className="text-surface-500">Est. value</dt>
             <dd className="tabular-nums font-mono text-surface-900 dark:text-surface-100">
-              {formatCurrencyZar(unit.valuationZar)}
+              {unit.valuationZar != null && Number.isFinite(unit.valuationZar) && unit.valuationZar > 0
+                ? formatZar(unit.valuationZar, { fallback: '—' })
+                : '—'}
             </dd>
           </div>
           <div className="flex justify-between text-xs border-b border-surface-100/60 dark:border-surface-700 pb-1">
@@ -503,7 +502,9 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             <dd className="tabular-nums font-mono text-surface-900 dark:text-surface-100">
               {ratesUnavailable
                 ? 'Rates unavailable (no municipal roll value)'
-                : formatCurrencyZar(rates.monthlyPropertyRatesZar)}
+                : Number.isFinite(rates.monthlyPropertyRatesZar) && rates.monthlyPropertyRatesZar > 0
+                  ? formatZar(rates.monthlyPropertyRatesZar, { fallback: '—' })
+                  : '—'}
             </dd>
           </div>
           <div className="flex justify-between text-xs pb-1">

@@ -65,7 +65,7 @@ import { ComparableSale } from '@/types/valuation';
 import { filterAndRankComparables } from '@/services/valuationService';
 import { useSiteReport } from '@/hooks/useSiteReport';
 import { cn } from '@/lib/utils';
-import { formatZar } from '@/utils/formatters';
+import { formatCurrency } from '@/utils/formatters';
 
 export interface ComparableSalesPanelProps {
   className?: string;
@@ -198,7 +198,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
     sameZoningOnly
   ]);
 
-  const formatCurrency = (val: number | null) => formatZar(val, { fallback: 'R --' });
+  const salesFallbackOptions = { fallback: 'R --' } as const;
 
   const handleSelectSale = (sale: ComparableSale) => {
     if (onSelectCandidate) {
@@ -348,10 +348,10 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             Weighted Market Estimate
           </div>
           <div className="text-base font-bold text-primary-600 dark:text-primary-400 mt-0.5">
-            {formatCurrency(analysis.distanceWeightedValuationZar)}
+            {formatCurrency(analysis.distanceWeightedValuationZar, salesFallbackOptions)}
           </div>
           <div className="text-[11px] text-surface-500 mt-0.5">
-            Avg: {formatCurrency(analysis.medianPricePerSqm)}/m²
+            Avg: {formatCurrency(analysis.medianPricePerSqm, salesFallbackOptions)}/m²
           </div>
         </div>
 
@@ -361,7 +361,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             CoCT Statutory Roll (GV2025)
           </div>
           <div className="text-base font-bold text-surface-900 dark:text-surface-100 mt-0.5">
-            {formatCurrency(analysis.municipalValuationZar)}
+            {formatCurrency(analysis.municipalValuationZar, salesFallbackOptions)}
           </div>
           <div className="text-[11px] text-surface-500 mt-0.5">
             Ref: FY2025 Statutory Valuation
@@ -446,7 +446,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
 
                   <div className="text-right">
                     <div className="font-bold text-surface-900 dark:text-surface-100">
-                      {formatCurrency(sale.price)}
+                      {formatCurrency(sale.price, salesFallbackOptions)}
                     </div>
                     <div className="text-[11px] text-surface-500">
                       R {unitPrice.toLocaleString()}/m²

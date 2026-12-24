@@ -17,7 +17,7 @@
  * KEY ELEMENTS:
  *   - PropertyComparisonModal (exported React.FC).
  *   - Minimized floating pill state and dual-pane expanded layout.
- *   - formatCurrency local ZAR helper.
+ *   - Shared formatZar ZAR helper from @/utils/formatters.
  *
  * DEPENDENCIES:
  *   - @/contexts/CompareContext (useCompareState).
@@ -124,12 +124,11 @@ export const PropertyComparisonModal: React.FC = () => {
           <div className="flex gap-6 h-full min-w-max">
             {compareItems.map((item, index) => {
               const data = item.data;
-              const formatCurrency = (val: any) => {
-                if (val === null || val === undefined || val === '' || Number.isNaN(Number(val))) {
-                  return 'Not recorded';
-                }
-                return formatZar(Number(val));
-              };
+              const rawValuation = data?.landValue ?? data?.lastValuation ?? data?.valuationZar ?? null;
+              const formattedValuation =
+                rawValuation === null || rawValuation === undefined || rawValuation === ''
+                  ? 'Not recorded'
+                  : formatZar(Number(rawValuation), { fallback: 'Not recorded' });
 
               return (
                 <div key={`${item.id}-${index}`} className="w-[480px] bg-surface-50 rounded-2xl border border-surface-200 shadow-sm flex flex-col h-full overflow-hidden relative">
@@ -167,7 +166,7 @@ export const PropertyComparisonModal: React.FC = () => {
                            <Tag className="w-3.5 h-3.5" />
                            <span className="text-[10px] font-bold uppercase tracking-widest">Rateable Value</span>
                          </div>
-                         <p className="font-mono text-lg font-bold text-surface-900">{formatCurrency(data?.landValue ?? data?.lastValuation ?? data?.valuationZar ?? null)}</p>
+                         <p className="font-mono text-lg font-bold text-surface-900">{formattedValuation}</p>
                        </div>
                        <div className="p-4 bg-surface-50 rounded-xl border border-surface-100">
                          <div className="flex items-center gap-1.5 text-surface-400 mb-1">

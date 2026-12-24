@@ -75,6 +75,7 @@
  */
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { formatZar } from '@/utils/formatters';
 import { 
   Compass, 
   Layers, 
@@ -105,7 +106,6 @@ import { CADASTRE_PARCELS_STORE, CadastreParcelRecord } from '@/source_connector
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
-import { formatZar } from '@/utils/formatters';
 
 export interface AmenityScoreResult {
   category: string;
