@@ -862,10 +862,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
         {/* Left Discovery Rail Bottom Sheet (RESP-001: side sheet occluded the map) */}
         {leftPanelContent && effectiveLeftOpen && (
+          /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Multi-snap peek/mid/full map sheet keeps map interactive at peek */
           <div className="fixed inset-0 z-[var(--z-drawer,50)] pointer-events-none flex flex-col justify-end">
             {/* Backdrop active above peek so the map stays interactive at peek height */}
             {leftSnap !== 'peek' && (
               <div
+                /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Non-modal snap backdrop active only above peek */
                 className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
                 onClick={effectiveToggleLeft}
                 aria-hidden="true"
@@ -930,9 +932,11 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
         {/* Layer Panel Bottom Sheet (fallback when leftPanelContent not supplied) */}
         {!leftPanelContent && isLayerOpen && (
+          /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Multi-snap peek/mid/full map sheet keeps map interactive at peek */
           <div className="fixed inset-0 z-[var(--z-drawer,50)] pointer-events-none flex flex-col justify-end">
             {layerSnap !== 'peek' && (
               <div
+                /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Non-modal snap backdrop active only above peek */
                 className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
                 onClick={onToggleLayer}
                 aria-hidden="true"
@@ -992,10 +996,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
         {/* Mobile Multi-Snap Bottom Sheet for RightDetailDrawer (DEC-UX-03) */}
         {isDetailOpen && (
+          /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Multi-snap peek/mid/full map sheet keeps map interactive at peek */
           <div className="fixed inset-0 z-[var(--z-drawer,50)] pointer-events-none flex flex-col justify-end">
             {/* Backdrop active in mid/full mode to allow map interaction in peek mode */}
             {mobileSnap !== 'peek' && (
               <div
+                /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Non-modal snap backdrop active only above peek */
                 className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
                 onClick={() => onToggleDetail?.(false)}
                 aria-hidden="true"

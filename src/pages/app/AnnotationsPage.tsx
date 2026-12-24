@@ -47,6 +47,7 @@ import { useProjects } from '@/hooks/useProjects';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { AnnotationEditor } from '@/components/annotations/AnnotationEditor';
 import { EmptyState, Skeleton, Button, CollectionStateView } from '@/components/ui';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { MessageSquare, Search, Map as MapIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
@@ -200,23 +201,38 @@ export const AnnotationsPage = () => {
         )}
       </CollectionStateView>
 
-      {editingAnnotation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/60 backdrop-blur-sm p-4">
-           <AnnotationEditor 
-             targetType={editingAnnotation.targetType}
-             targetId={editingAnnotation.targetId}
-             initialTitle={editingAnnotation.title}
-             initialBody={editingAnnotation.body}
-             initialImageUrl={editingAnnotation.imageUrl}
-             projectId={editingAnnotation.projectId}
-             sourceRefs={editingAnnotation.sourceRefs}
-             initialGeometry={editingAnnotation.geometry}
-             onSave={handleUpdate}
-             onClose={() => { if (!isSavingAnnotation) setEditingAnnotation(null); }}
-             isSaving={isSavingAnnotation}
-           />
-        </div>
-      )}
+      <Dialog
+        open={Boolean(editingAnnotation)}
+        onOpenChange={(open) => {
+          if (!open && !isSavingAnnotation) setEditingAnnotation(null);
+        }}
+      >
+        <DialogContent
+          size="lg"
+          hideCloseButton
+          className="p-0 gap-0 bg-transparent border-none shadow-none"
+        >
+          <DialogTitle className="sr-only">Edit Annotation</DialogTitle>
+          <DialogDescription className="sr-only">
+            Update annotation title, notes, project association, or attached image.
+          </DialogDescription>
+          {editingAnnotation && (
+            <AnnotationEditor
+              targetType={editingAnnotation.targetType}
+              targetId={editingAnnotation.targetId}
+              initialTitle={editingAnnotation.title}
+              initialBody={editingAnnotation.body}
+              initialImageUrl={editingAnnotation.imageUrl}
+              projectId={editingAnnotation.projectId}
+              sourceRefs={editingAnnotation.sourceRefs}
+              initialGeometry={editingAnnotation.geometry}
+              onSave={handleUpdate}
+              onClose={() => { if (!isSavingAnnotation) setEditingAnnotation(null); }}
+              isSaving={isSavingAnnotation}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

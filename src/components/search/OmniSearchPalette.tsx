@@ -91,7 +91,6 @@
  */
 
 import React, { useState, useEffect, useRef, useId, useCallback } from 'react';
-import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router';
 import {
   Search,
@@ -124,6 +123,7 @@ import type { LngLatTuple } from '@/types/domain';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { DataConfidenceTier } from '@/types/confidence';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
 import { OmniSearchErrorBoundary } from './OmniSearchErrorBoundary';
 
@@ -935,25 +935,23 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       </div>
 
       {/* 2. Full Omni-Search Command Palette Modal Dialog */}
-      {isOpen && createPortal(
+      {isOpen && (
         <OmniSearchErrorBoundary onClose={() => setIsOpen(false)}>
-          <div
-            data-overlay-modal-lock="true"
-            className="fixed inset-0 z-modal flex items-start justify-center pt-16 sm:pt-24 px-4 animate-in fade-in duration-150"
-          >
-            <div
-              aria-hidden="true"
-              className="fixed inset-0 bg-surface-900/75 backdrop-blur-sm"
-              onClick={() => setIsOpen(false)}
-            />
-            <div
+          <Dialog open={isOpen} onOpenChange={setIsOpen}>
+            <DialogContent
               ref={paletteRef}
-              role="dialog"
-              aria-modal="true"
+              size="2xl"
+              align="top"
+              hideCloseButton
               aria-label="Omni-search command palette"
               data-overlay-id="omni-search"
-              className="relative z-10 w-full max-w-2xl bg-surface-50 border border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150"
+              data-overlay-modal-lock="true"
+              className="bg-surface-50 border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] p-0 gap-0"
             >
+              <DialogTitle className="sr-only">Omni-search command palette</DialogTitle>
+              <DialogDescription className="sr-only">
+                Search addresses, erf parcels, Google Places, AI spatial queries, or map layers.
+              </DialogDescription>
             {/* Header Search Bar */}
             <div className="p-3 sm:p-4 border-b border-surface-200 flex items-center gap-3 bg-surface-100/50">
               <Search className="w-5 h-5 text-primary-500 shrink-0" />
@@ -1410,10 +1408,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 EPSG:4326 Coordinate Sync
               </span>
             </div>
-          </div>
-        </div>
-        </OmniSearchErrorBoundary>,
-        document.body
+            </DialogContent>
+          </Dialog>
+        </OmniSearchErrorBoundary>
       )}
     </>
   );
