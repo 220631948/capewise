@@ -40,8 +40,9 @@
  *     provider shell split.
  *   - 2026-12-21: Created to prevent silent regressions whenever new /app/* routes
  *     are added to src/App.tsx.
- *   - 2026-12-24: Updated /app root route matcher to recognize AppRouteShell
- *     (which wraps AppLayout in src/layouts/AppRouteShell.tsx after #694).
+ *   - 2026-12-24: Updated /app route block matcher for AppRouteShell wrapper
+ *     introduced by route-scoped provider splitting (#694), and added check that
+ *     AppRouteShell renders <AppLayout />.
  *
  * AI AGENT NOTES:
  *   - If this test fails after adding a new /app/* route in src/App.tsx, add a
@@ -76,13 +77,20 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
  * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMatch = /<Route\s+path="\/app"\s+element=\{<(?:AppRouteShell|AppLayout)\s*\/>\}>/.exec(
-    appTsxSource,
-  );
+  const startMatch = /<Route\s+path="\/app"\s+element=\{<(?:AppRouteShell|AppLayout)\s*\/>\}>/.exec(appTsxSource);
   assert.ok(
-    startMatch !== null && startMatch.index !== undefined,
+    startMatch !== null,
     'Could not find <Route path="/app" element={<AppRouteShell />}> (or <AppLayout />) in src/App.tsx',
   );
+
+  // If App.tsx mounts AppRouteShell, verify it still renders AppLayout (which owns useAppRouteTitle)
+  if (startMatch[0].includes('AppRouteShell')) {
+    const shellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
+    assert.ok(
+      shellSource.includes('<AppLayout'),
+      'src/layouts/AppRouteShell.tsx must render <AppLayout /> so /app/* route titles stay mounted',
+    );
+  }
 
   // Slice until the direct root aliases comment or closing Routes block after AppRouteShell
   const afterStart = appTsxSource.slice(startMatch.index + startMatch[0].length);
