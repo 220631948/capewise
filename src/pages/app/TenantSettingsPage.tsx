@@ -197,7 +197,6 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   });
 
   const selectTab = (tab: string) => {
-    if (tab === 'billing' && !hasBillingAccess) return;
     setActiveTab(tab);
     const nextParams = new URLSearchParams(searchParams);
     if (tab === 'general') {
@@ -207,12 +206,6 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     }
     setSearchParams(nextParams, { replace: true });
   };
-
-  useEffect(() => {
-    if (activeTab === 'billing' && !hasBillingAccess) {
-      setActiveTab('general');
-    }
-  }, [activeTab, hasBillingAccess]);
   const [orgName, setOrgName] = useState('');
   const [primaryDomain, setPrimaryDomain] = useState<string>(TENANT_SETTINGS_DEFAULTS.primaryDomain);
   const [currency, setCurrency] = useState<string>(TENANT_SETTINGS_DEFAULTS.currency);
@@ -750,16 +743,14 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 <Palette aria-hidden="true" className="w-4 h-4" />
                 Visual Theme
               </TabsTrigger>
-              {hasBillingAccess && (
-                <TabsTrigger
-                  value="billing"
-                  data-testid="settings-tab-billing"
-                  className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
-                >
-                  <CreditCard aria-hidden="true" className="w-4 h-4" />
-                  Billing &amp; Plans
-                </TabsTrigger>
-              )}
+              <TabsTrigger
+                value="billing"
+                data-testid="settings-tab-billing"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+              >
+                <CreditCard aria-hidden="true" className="w-4 h-4" />
+                Billing &amp; Plans
+              </TabsTrigger>
             </TabsList>
           </div>
 
@@ -1425,22 +1416,20 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
             </TabsContent>
 
             {/* Billing and Plans Tab content */}
-            {hasBillingAccess && (
-              <TabsContent value="billing" className="mt-0">
-                <BillingPlansTab
-                  tenantId={tenant?.id || profile?.tenantId || ''}
-                  tenantName={tenant?.name || orgName}
-                  canManageBilling={hasBillingAccess}
-                  billingReturnStatus={billingReturnStatus}
-                  onSubscriptionChanged={async () => {
-                    if (profile?.tenantId) {
-                      const refreshed = await loadTenant(profile.tenantId);
-                      if (refreshed) setTenant(refreshed);
-                    }
-                  }}
-                />
-              </TabsContent>
-            )}
+            <TabsContent value="billing" className="mt-0">
+              <BillingPlansTab
+                tenantId={tenant?.id || profile?.tenantId || ''}
+                tenantName={tenant?.name || orgName}
+                canManageBilling={hasBillingAccess}
+                billingReturnStatus={billingReturnStatus}
+                onSubscriptionChanged={async () => {
+                  if (profile?.tenantId) {
+                    const refreshed = await loadTenant(profile.tenantId);
+                    if (refreshed) setTenant(refreshed);
+                  }
+                }}
+              />
+            </TabsContent>
           </div>
         </div>
       </Tabs>

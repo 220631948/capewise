@@ -121,8 +121,13 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
   const {
     isEntitled,
+    entitlementSource,
     entitlementToken,
     expiresAt: entitlementExpiresAt,
+    planId: subscriptionPlanId,
+    exportsUsed: subscriptionExportsUsed,
+    exportQuota: subscriptionExportQuota,
+    quotaExhausted: subscriptionQuotaExhausted,
     isLoading: isEntitlementLoading,
     isCheckingOut,
     checkoutError,
@@ -136,6 +141,14 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
   const effectiveIsEntitled = isEntitled || Boolean(guestEntitledToken);
   const effectiveToken = entitlementToken || guestEntitledToken;
+  const isSubscriptionEntitled = isEntitled && entitlementSource === 'subscription';
+  const remainingSubscriptionExports =
+    subscriptionExportQuota !== null && subscriptionExportsUsed !== null
+      ? Math.max(0, subscriptionExportQuota - subscriptionExportsUsed)
+      : null;
+  const formattedPlanLabel = subscriptionPlanId
+    ? subscriptionPlanId.charAt(0).toUpperCase() + subscriptionPlanId.slice(1)
+    : 'Workspace';
 
   useEffect(() => {
     setSelectedProfile(initialProfile);
@@ -394,7 +407,36 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               `}</style>
 
               {/* Commercial Entitlement Status Banner */}
-              {effectiveIsEntitled ? (
+              {isSubscriptionEntitled ? (
+                <div
+                  className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between gap-3 text-xs"
+                  data-testid="subscription-entitlement-banner"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
+                    <div>
+                      <span className="font-bold">
+                        {formattedPlanLabel} Plan Active — Included in Workspace Subscription
+                      </span>
+                      <span className="text-[10px] block text-state-success/80">
+                        Download official vector PDF for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel}) using your monthly quota.
+                      </span>
+                    </div>
+                  </div>
+                  {remainingSubscriptionExports !== null && subscriptionExportQuota !== null ? (
+                    <span
+                      className="px-2.5 py-1 rounded text-[10px] font-bold bg-state-success text-surface-50 shadow-xs whitespace-nowrap font-mono"
+                      data-testid="subscription-quota-badge"
+                    >
+                      {remainingSubscriptionExports} / {subscriptionExportQuota} left
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success text-surface-50 shadow-xs">
+                      INCLUDED
+                    </span>
+                  )}
+                </div>
+              ) : effectiveIsEntitled ? (
                 <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2.5">
                     <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
@@ -408,6 +450,38 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success text-surface-50 shadow-xs">
                     UNLOCKED
                   </span>
+                </div>
+              ) : subscriptionQuotaExhausted ? (
+                <div
+                  className="p-3.5 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning space-y-2"
+                  data-testid="subscription-quota-exhausted-banner"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <AlertCircle className="w-4 h-4 text-state-warning shrink-0" />
+                      <div>
+                        <span className="text-xs font-bold block">
+                          Monthly Workspace Export Quota Exhausted ({subscriptionExportsUsed ?? 0} / {subscriptionExportQuota ?? 0})
+                        </span>
+                        <p className="text-[10px] leading-relaxed">
+                          Your {formattedPlanLabel} plan has reached its monthly dossier export limit. Upgrade your workspace plan in Billing &amp; Plans or unlock this parcel individually below.
+                        </p>
+                      </div>
+                    </div>
+                    <a
+                      href="/app/settings?tab=billing"
+                      data-testid="quota-exhausted-billing-link"
+                      className="inline-flex items-center gap-1 rounded-lg border border-state-warning-border bg-surface-50 px-2.5 py-1.5 text-[11px] font-bold text-surface-900 hover:bg-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                    >
+                      Manage Billing &amp; Plans
+                    </a>
+                  </div>
+                  {checkoutError && (
+                    <div className="p-2 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-[10px] flex items-center gap-1.5" role="alert">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{checkoutError}</span>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="p-3.5 rounded-xl bg-surface-100 border border-surface-200 space-y-2">
