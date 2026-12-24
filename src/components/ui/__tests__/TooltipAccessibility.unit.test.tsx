@@ -160,6 +160,17 @@ describe('Radix Tooltip keyboard and Escape compliance', () => {
     });
   });
 
+  it('ConfidenceScoreBadge renders safely without an explicit TooltipProvider ancestor', async () => {
+    await withDom(async ({ container, mount }) => {
+      const { ConfidenceScoreBadge } = await import('@/components/valuation/ConfidenceScoreBadge');
+      await mount(<ConfidenceScoreBadge score={75} category="Moderate" />);
+
+      const trigger = container.querySelector('button[type="button"]') as HTMLButtonElement | null;
+      assert.ok(trigger, 'Standalone ConfidenceScoreBadge must still render a button trigger');
+      assert.ok(trigger.textContent?.includes('Moderate (75%)'));
+    });
+  });
+
   it('DrawToolbar buttons and opacity slider open Radix tooltips on focus without redundant title attributes', async () => {
     await withDom(async ({ dom, container, mount, focusElement }) => {
       const { TooltipProvider } = await import('@/components/ui/Tooltip');

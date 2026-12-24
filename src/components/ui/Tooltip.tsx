@@ -31,17 +31,41 @@
  *     and border-border-default tokens so tooltips inherit light/dark themes cleanly.
  *   - 2026-12-24: Wrapped TooltipContent in TooltipPrimitive.Portal and pinned z-index
  *     to z-[var(--z-tooltip,60)] so portaled tooltips never clip inside overflow-hidden containers.
+ *   - 2026-12-24: Added TooltipProviderPresenceContext so standalone/SSR renders of Tooltip
+ *     outside AppRouteShell fall back to a local Provider instead of throwing.
  *
  * AI AGENT NOTES:
- *   - Mount TooltipProvider once at app root
+ *   - Mount TooltipProvider once at app root (or /app shell) for shared delay timing
  * ============================================================
  */
 import * as React from "react";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { cn } from "@/lib/utils";
 
-export const TooltipProvider = TooltipPrimitive.Provider;
-export const Tooltip = TooltipPrimitive.Root;
+const TooltipProviderPresenceContext = React.createContext(false);
+
+export const TooltipProvider: React.FC<
+  React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Provider>
+> = ({ children, ...props }) => (
+  <TooltipProviderPresenceContext.Provider value={true}>
+    <TooltipPrimitive.Provider {...props}>{children}</TooltipPrimitive.Provider>
+  </TooltipProviderPresenceContext.Provider>
+);
+
+export const Tooltip: React.FC<
+  React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Root>
+> = (props) => {
+  const hasProvider = React.useContext(TooltipProviderPresenceContext);
+  if (hasProvider) {
+    return <TooltipPrimitive.Root {...props} />;
+  }
+  return (
+    <TooltipPrimitive.Provider delayDuration={200} disableHoverableContent={false}>
+      <TooltipPrimitive.Root {...props} />
+    </TooltipPrimitive.Provider>
+  );
+};
+
 export const TooltipTrigger = TooltipPrimitive.Trigger;
 
 export const TooltipContent = React.forwardRef<
