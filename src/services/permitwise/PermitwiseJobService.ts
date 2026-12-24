@@ -15,11 +15,15 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-31: Authored for PBI-034 under QDR-101..107 and QDR-109.
+ *   - Delegates SG26 validation and normalization to ./sg26 (18-26 alphanumeric canonical rule).
  * ============================================================
  */
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
+import { isValidSg26, normalizeSg26 } from './sg26';
+
+export { isValidSg26 };
 
 export type PermitwiseJobStatus = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
 
@@ -150,13 +154,8 @@ export const STAGE_PROGRESS_MAP: Record<PermitwiseJobStage, number> = {
   FINISHED: 100,
 };
 
-export function isValidSg26(code: string): boolean {
-  if (typeof code !== 'string') return false;
-  return /^[A-Za-z0-9]{21,26}$/.test(code.trim());
-}
-
 export function computeDedupeHash(tenantId: string, sg26: string, proposal?: Record<string, unknown>): string {
-  const normalizedSg26 = sg26.trim().toUpperCase();
+  const normalizedSg26 = normalizeSg26(sg26);
   const normalizedProposal = proposal ? JSON.stringify(proposal, Object.keys(proposal).sort()) : '{}';
   return crypto
     .createHash('sha256')
@@ -181,7 +180,7 @@ export class PermitwiseJobService {
     const { tenantId, userId, sg26, proposal, webhookUrl, force } = params;
 
     if (!isValidSg26(sg26)) {
-      throw new Error('INVALID_SG26: Must be a valid 21-26 character Surveyor-General code');
+      throw new Error('INVALID_SG26: Must be a valid 18-26 character Surveyor-General code');
     }
 
     const dedupeHash = computeDedupeHash(tenantId, sg26, proposal);
@@ -411,7 +410,7 @@ export class PermitwiseJobService {
 
       if (!sg26 || !isValidSg26(sg26)) {
         res.status(400).json({
-          error: 'Missing or invalid SG26 cadastral code (21-26 characters required)',
+          error: 'Missing or invalid SG26 cadastral code (18-26 characters required)',
           code: 'INVALID_SG26',
         });
         return;
