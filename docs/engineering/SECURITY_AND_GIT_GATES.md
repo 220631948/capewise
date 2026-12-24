@@ -3,10 +3,9 @@ FILE: docs/engineering/SECURITY_AND_GIT_GATES.md
 PURPOSE: DevSecOps security scanning, compliance verification, Git trunk protection, and PR governance protocols for CapeWise.
 LAST-VERIFIED: 2026-12-24
 CHANGE NOTES:
-  2026-12-24: Updated §4 gate-job documentation to reflect the fail-closed `if: always()` and
-    `env:`-bound upstream result check contract on `jobs.gate` (`needs: [lint-typecheck-build,
-    tests, security-compliance]`), removing the outdated claim that omitting `if: always()` keeps
-    merges blocked.
+  2026-12-24: Updated jobs.gate contract under "Mandatory Quality & Security Gates" to reflect
+    fail-closed if: always() with env-bound upstream result checks across lint-typecheck-build,
+    tests, and security-compliance (GitHub treats skipped required checks as passing).
   2026-12-17 (BL-01): VQ-001 row and the regression-test note updated. The table previously
     asserted a control that the live route did not implement: `scrubObject(payload)` existed only in
     the unwired extracted handler (`src/server/routes/geminiRoutes.ts`), so a caller with a valid token
@@ -141,13 +140,12 @@ they disagree, the **stricter result governs** and the disagreement is a finding
 
 The required status context is the **`gate` job's name**, `CI & Security Checks` — GitHub matches required
 checks against job names, not workflow names. `gate` declares
-`needs: [lint-typecheck-build, tests, security-compliance]` with `if: always()` and binds every upstream
-`needs.*.result` to step `env:` variables, exiting non-zero (concluding `failure`) whenever any upstream job
-does not conclude `success`. `if: always()` is mandatory because omitting it causes GitHub to mark
-`CI & Security Checks` as `skipped` on upstream failures, which branch protection rulesets treat as passing.
-New checks belong inside one of those three upstream jobs (or must be added to both `gate`'s `needs` list
-and its result check): a brand-new top-level job would not be part of the required context and would gate
-nothing until someone added it to branch protection.
+`needs: [lint-typecheck-build, tests, security-compliance]` with `if: always()` and explicitly verifies
+through step `env:` variables that every upstream job concluded with `success` (exiting non-zero
+otherwise). Without `if: always()`, GitHub marks a skipped required check as passing rather than blocking
+the merge. New checks therefore belong inside one of those three upstream jobs (or must be added to both
+`gate.needs` and its `env:` result checks); a brand-new top-level job not wired into `gate` would not be
+part of the required context and would gate nothing until added to branch protection.
 
 ### Scanner policy
 

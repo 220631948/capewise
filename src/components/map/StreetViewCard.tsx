@@ -140,16 +140,11 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
   return (
     <>
-    <button
-      type="button"
-      disabled={!available}
-      aria-label={available ? "Expand Street View preview" : "Street View preview unavailable"}
+    <div
       className={cn(
-        "relative block w-full p-0 text-left group overflow-hidden rounded-xl bg-surface-100 border border-surface-200 aspect-video focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2",
-        available ? "cursor-pointer" : "cursor-default",
+        "relative block w-full p-0 text-left group overflow-hidden rounded-xl bg-surface-100 border border-surface-200 aspect-video",
         className
       )}
-      onClick={() => { if (available) setExpanded(true); }}
     >
       <AnimatePresence mode="wait">
         {loading && (
@@ -178,32 +173,34 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           <img 
             src={src} 
             alt="Street View" 
-            className={cn("w-full h-full object-cover transition-transform duration-700 group-", loading ? "opacity-0" : "opacity-100")}
+            className={cn("w-full h-full object-cover transition-transform duration-700", loading ? "opacity-0" : "opacity-100")}
             onLoad={handleImageLoad}
             onError={handleImageError}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-surface-900/85 via-surface-900/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-4">
-             <div className="flex items-center justify-between w-full">
-                <div className="flex items-center gap-2">
-                   <div className="p-1.5 bg-surface-900/80 backdrop-blur-md rounded-lg border border-surface-700/60 shadow-sm">
-                      <MapPin className="w-3.5 h-3.5 text-primary-400" />
-                   </div>
+          <button
+            type="button"
+            aria-label="Expand Street View preview"
+            className="absolute inset-0 bg-gradient-to-t from-surface-900/85 via-surface-900/30 to-transparent reveal-on-hover-or-focus flex items-end p-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+            onClick={() => setExpanded(true)}
+          >
+             <span className="flex items-center justify-between w-full">
+                <span className="flex items-center gap-2">
+                   <span className="p-1.5 bg-surface-900/80 backdrop-blur-md rounded-lg border border-surface-700/60 shadow-sm">
+                      <MapPin className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
+                   </span>
                    <span className="text-[10px] font-bold text-surface-100 uppercase tracking-wider">Property POV (Click to Expand)</span>
-                </div>
-                <button 
-                  type="button"
-                  aria-label="Expand Street View preview"
-                  title="Expand Street View preview"
-                  className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center bg-surface-900/60 hover:bg-surface-900/80 text-surface-100 border border-surface-700/60 backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer transition-colors"
-                  onClick={(e) => { e.stopPropagation(); setExpanded(true); }}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center bg-surface-900/60 group-hover:bg-surface-900/80 text-surface-100 border border-surface-700/60 backdrop-blur-md transition-colors"
                 >
                    <Maximize2 className="h-4 w-4" />
-                </button>
-             </div>
-          </div>
+                </span>
+             </span>
+          </button>
         </>
       ) : null}
-    </button>
+    </div>
 
     {/* Immersive Lightbox Modal Container */}
     <Dialog open={Boolean(expanded && src)} onOpenChange={(open) => { if (!open) setExpanded(false); }}>
@@ -234,9 +231,26 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             onClick={() => setExpanded(false)}
             className="min-h-[44px] px-4 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-200 border border-surface-200/70 dark:border-surface-700/60 rounded-xl transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer inline-flex items-center gap-1.5"
           >
-            <X className="h-3.5 w-3.5" aria-hidden="true" /> Close Preview
-          </button>
-        </div>
+            {/* Header */}
+            <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-surface-200/70 dark:border-surface-700/60 text-surface-900 dark:text-surface-100">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-primary-500/10 border border-primary-500/30 rounded-xl">
+                  <Camera className="w-5 h-5 text-primary-600 dark:text-primary-400" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Ground-Level Visual Reference</h3>
+                  <p className="text-[11px] text-surface-500 tabular-nums font-mono mt-0.5">Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}</p>
+                </div>
+              </div>
+              <button 
+                type="button"
+                aria-label="Close Preview — Street View"
+                onClick={() => setExpanded(false)}
+                className="min-h-[44px] px-4 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-200 border border-surface-200/70 dark:border-surface-700/60 rounded-xl transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" /> Close Preview
+              </button>
+            </div>
 
         {/* Img Body */}
         <div className="aspect-video relative bg-surface-900 flex items-center justify-center overflow-hidden rounded-xl border border-surface-200/50 dark:border-surface-800">

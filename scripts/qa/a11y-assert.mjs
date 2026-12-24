@@ -50,6 +50,10 @@
  *     `experimental` is in `--tags`. A gate without it silently cannot see those rules,
  *     which is why the 2026-10-08 "10/10 gates GREEN" pass did not contradict the
  *     Lighthouse reports that still listed label-content-name-mismatch.
+ *   - 2026-12-21: Guarded CLI main() behind an entrypoint check and exported
+ *     VIEWPORTS, WCAG_AA_TAGS, launchBrowser, and analyzeAt so
+ *     scripts/qa/a11y-ci-audit.mjs can reuse the same browser/viewport/axe
+ *     assertions across all 14 public & guest routes in CI.
  * AI AGENT NOTES:
  *   - This proves the named rules only. It does NOT prove WCAG conformance and must
  *     never be quoted as a conformance statement (03 §1).
@@ -58,8 +62,11 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
+
+export const WCAG_AA_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -105,7 +112,7 @@ function systemChrome() {
 }
 const EXECUTABLE = arg('executablePath', '') || process.env.QA_CHROME_PATH || systemChrome();
 
-async function launchBrowser() {
+export async function launchBrowser() {
   try {
     return await chromium.launch({
       executablePath: EXECUTABLE || undefined,
@@ -121,7 +128,7 @@ async function launchBrowser() {
 
 // Must match the screenEmulation used by scripts/qa/perf-matrix.mjs, or the a11y
 // "after" numbers are not comparable with the Lighthouse "after" numbers.
-const VIEWPORTS = {
+export const VIEWPORTS = {
   mobile: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1.75, isMobile: true, hasTouch: true },
   desktop: { viewport: { width: 1350, height: 900 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
 };
@@ -141,26 +148,30 @@ export function unknownRules(candidateIds, liveIds) {
   return candidateIds.filter((id) => !liveIds.includes(id));
 }
 
-async function analyzeAt(browser, opts, viewportName) {
+export async function analyzeAt(browser, opts, viewportName, config = {}) {
+  const targetUrl = config.url ?? URL_;
+  const settleMs = config.settleMs ?? SETTLE_MS;
+  const theme = config.theme ?? THEME;
+  const tags = config.tags ?? TAGS;
   const ctx = await browser.newContext({ ...opts, ...VIEWPORTS[viewportName] });
   const page = await ctx.newPage();
   let landed = null;
   try {
-    if (THEME) {
+    if (theme) {
       // Init scripts run before any page script on every navigation, so
       // ThemeContext's mount-time read (localStorage['vite-ui-theme']) sees the value.
       await page.addInitScript((t) => {
         try { localStorage.setItem('vite-ui-theme', t); } catch { /* storage disabled: theme stays default */ }
-      }, THEME);
+      }, theme);
     }
     // 'load' + a fixed settle, NOT 'networkidle': /app/map and /sources keep live
     // connections open (SSE, tile streams) and never go idle, so networkidle times out
     // and the harness would report nothing for the busiest pages in the audit.
-    await page.goto(URL_, { waitUntil: 'load', timeout: 45000 })
-      .catch(() => page.goto(URL_, { waitUntil: 'domcontentloaded', timeout: 20000 }));
-    await page.waitForTimeout(SETTLE_MS);
+    await page.goto(targetUrl, { waitUntil: 'load', timeout: 45000 })
+      .catch(() => page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 20000 }));
+    await page.waitForTimeout(settleMs);
     landed = page.url();
-    const builder = new AxeBuilder({ page }).withTags(TAGS);
+    const builder = new AxeBuilder({ page }).withTags(tags);
     const res = await builder.analyze();
     const ids = res.violations.map((v) => ({
       id: v.id,
@@ -186,7 +197,7 @@ async function analyzeAt(browser, opts, viewportName) {
     // is absent from every result bucket with the default tags and fires 3 nodes once
     // "experimental" is added, yet getRules(['wcag21a',…]) lists it either way. The
     // exclusion is a run-time filter on the rule's own tags, so eligibility is derived here.
-    const ruleRegistry = await page.evaluate((tags) => {
+    const ruleRegistry = await page.evaluate((activeTags) => {
       try {
         if (typeof window.axe === 'undefined' || typeof window.axe.getRules !== 'function') return null;
         const all = window.axe.getRules();
@@ -196,8 +207,8 @@ async function analyzeAt(browser, opts, viewportName) {
           eligible: all
             .filter((r) => {
               const rt = r.tags || [];
-              if (!rt.some((t) => tags.includes(t))) return false;
-              return rt.every((t) => !META_EXCLUDED.includes(t) || tags.includes(t));
+              if (!rt.some((t) => activeTags.includes(t))) return false;
+              return rt.every((t) => !META_EXCLUDED.includes(t) || activeTags.includes(t));
             })
             .map((r) => r.ruleId)
             .filter(Boolean),
@@ -205,7 +216,7 @@ async function analyzeAt(browser, opts, viewportName) {
       } catch {
         return null;
       }
-    }, TAGS);
+    }, tags);
     // DOM sanity: "0 violations" on a route whose controls never mounted is not a pass.
     // Recorded so a clean reading can be told apart from an under-rendered one.
     const rendered = await page.evaluate(() => ({
@@ -242,7 +253,7 @@ async function main() {
   const browser = await launchBrowser();
   const opts = contextOptions();
   const result = { url: URL_, at: new Date().toISOString(), settleMs: SETTLE_MS, tags: TAGS, theme: THEME || 'unset', viewports: {} };
-  let forbid = FORBID_RAW.split(',').map((s) => s.trim()).filter(Boolean);
+  const forbid = FORBID_RAW.split(',').map((s) => s.trim()).filter(Boolean);
   let totalHits = 0;
 
   for (const name of ONLY) {
@@ -313,4 +324,6 @@ async function main() {
   process.exit(totalHits ? 1 : 0);
 }
 
-await main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main();
+}

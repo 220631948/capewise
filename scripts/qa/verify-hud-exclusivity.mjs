@@ -96,7 +96,128 @@ await page.waitForTimeout(800);
 const studioAfterRail = await page.locator(STUDIO_SELECTOR).count();
 check('studio closes when agent/chat rail expands', studioAfterRail === 0, `matches=${studioAfterRail}`);
 
+await page.close();
+
+// 4. Viewport collision matrix across 390x844 (mobile) and 1280x800 (desktop)
+const rectsOverlap = (a, b) =>
+  a.x < b.x + b.width &&
+  a.x + a.width > b.x &&
+  a.y < b.y + b.height &&
+  a.y + a.height > b.y;
+
+const measureHudBoxes = async (targetPage, entries) => {
+  const boxes = {};
+  for (const [label, selector, resolver] of entries) {
+    const loc = targetPage.locator(selector).first();
+    if ((await loc.count()) > 0 && (await loc.isVisible())) {
+      boxes[label] = resolver ? await loc.evaluate(resolver) : await loc.boundingBox();
+    } else {
+      boxes[label] = null;
+    }
+  }
+  return boxes;
+};
+
+const assertNoPairwiseOverlaps = (viewportLabel, boxes, pairs) => {
+  for (const [aName, bName] of pairs) {
+    const a = boxes[aName];
+    const b = boxes[bName];
+    if (!a || !b) {
+      check(`${viewportLabel}: ${aName} vs ${bName} present`, false, `${aName}=${Boolean(a)} ${bName}=${Boolean(b)}`);
+      continue;
+    }
+    const overlap = rectsOverlap(a, b);
+    check(
+      `${viewportLabel}: ${aName} does not overlap ${bName}`,
+      !overlap,
+      overlap ? `${aName}=${JSON.stringify(a)} ${bName}=${JSON.stringify(b)}` : 'zero intersection'
+    );
+  }
+};
+
+const minimapCardResolver = (el) => {
+  const card = el.closest('.rounded-xl') || el;
+  const r = card.getBoundingClientRect();
+  return { x: r.x, y: r.y, width: r.width, height: r.height };
+};
+
+// 4a. Mobile 390x844 guest HUD collision & sheet yield checks
+const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+const mobilePage = await mobileContext.newPage();
+await mobilePage.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
+await mobilePage.waitForTimeout(8000);
+
+const mobileBoxes = await measureHudBoxes(mobilePage, [
+  ['GuestMapTip', 'aside[aria-label="Guest map getting started tip"]'],
+  ['Discovery', 'button[aria-label="Open discovery panel"]'],
+  ['UnifiedMapControlStack', '[data-overlay-id="map-controls"]'],
+  ['MapLibreAttribution', '.maplibregl-ctrl-bottom-right'],
+]);
+
+assertNoPairwiseOverlaps('mobile-390x844', mobileBoxes, [
+  ['GuestMapTip', 'Discovery'],
+  ['GuestMapTip', 'UnifiedMapControlStack'],
+  ['GuestMapTip', 'MapLibreAttribution'],
+  ['Discovery', 'UnifiedMapControlStack'],
+  ['Discovery', 'MapLibreAttribution'],
+  ['UnifiedMapControlStack', 'MapLibreAttribution'],
+]);
+
+// Opening Discovery mobile sheet must yield GuestMapTip, and closing must restore it
+await mobilePage.locator('button[aria-label="Open discovery panel"]').click();
+await mobilePage.waitForTimeout(500);
+const tipDuringSheet = await mobilePage.locator('aside[aria-label="Guest map getting started tip"]').count();
+check('mobile-390x844: GuestMapTip yields when Discovery sheet opens', tipDuringSheet === 0, `matches=${tipDuringSheet}`);
+
+await mobilePage.locator('button[aria-label="Close discovery panel"]').click();
+await mobilePage.waitForTimeout(500);
+const tipAfterSheetClose = await mobilePage.locator('aside[aria-label="Guest map getting started tip"]').count();
+check('mobile-390x844: GuestMapTip restores when Discovery sheet closes', tipAfterSheetClose > 0, `matches=${tipAfterSheetClose}`);
+
+await mobileContext.close();
+
+// 4b. Desktop 1280x800 guest HUD collision & map-pane containment checks
+const desktopContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+const desktopPage = await desktopContext.newPage();
+await desktopPage.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
+await desktopPage.waitForTimeout(8000);
+
+const desktopBoxes = await measureHudBoxes(desktopPage, [
+  ['GuestMapTip', 'aside[aria-label="Guest map getting started tip"]'],
+  ['UnifiedMapControlStack', '[data-overlay-id="map-controls"]'],
+  ['RecentActivityPanel', '#open-recent-activities-btn'],
+  ['OverviewMiniMap', 'button[aria-label="Maximize mini-map"], button[aria-label="Minimize mini-map"]', minimapCardResolver],
+  ['MapLibreAttribution', '.maplibregl-ctrl-bottom-right'],
+  ['MapViewport', '[data-panel-id="map-viewport"]'],
+]);
+
+assertNoPairwiseOverlaps('desktop-1280x800', desktopBoxes, [
+  ['GuestMapTip', 'RecentActivityPanel'],
+  ['GuestMapTip', 'UnifiedMapControlStack'],
+  ['GuestMapTip', 'OverviewMiniMap'],
+  ['GuestMapTip', 'MapLibreAttribution'],
+  ['OverviewMiniMap', 'MapLibreAttribution'],
+  ['OverviewMiniMap', 'UnifiedMapControlStack'],
+  ['UnifiedMapControlStack', 'MapLibreAttribution'],
+]);
+
+if (desktopBoxes.GuestMapTip && desktopBoxes.MapViewport) {
+  const insideMapPane =
+    desktopBoxes.GuestMapTip.x >= desktopBoxes.MapViewport.x &&
+    desktopBoxes.GuestMapTip.x + desktopBoxes.GuestMapTip.width <=
+      desktopBoxes.MapViewport.x + desktopBoxes.MapViewport.width;
+  check(
+    'desktop-1280x800: GuestMapTip is contained inside map-viewport pane',
+    insideMapPane,
+    `tip.x=${desktopBoxes.GuestMapTip.x.toFixed(1)} pane.x=${desktopBoxes.MapViewport.x.toFixed(1)}`
+  );
+} else {
+  check('desktop-1280x800: GuestMapTip and MapViewport present', false);
+}
+
+await desktopContext.close();
+
 await browser.close();
 
-console.log(failures ? `\nRESULT: FAIL (${failures})` : '\nRESULT: PASS — HUD exclusivity holds both directions');
+console.log(failures ? `\nRESULT: FAIL (${failures})` : '\nRESULT: PASS — HUD exclusivity and zero-overlap contracts hold');
 process.exit(failures ? 1 : 0);

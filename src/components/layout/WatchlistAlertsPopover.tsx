@@ -10,7 +10,7 @@
  * RESPONSIBILITIES:
  *   - Subscribe to user-scoped watchlists and match_logs via useWatchlists
  *   - Render an accessible Radix DropdownMenu popover with >=44px targets
- *   - Support one-click markMatchLogRead and parcel focus via focusErf state
+ *   - Support one-click markMatchLogRead and parcel lookup via queryErfNumber state
  *   - Provide a secondary footer link to /app/watchlists for full rule editing
  *
  * ARCHITECTURE ROLE:
@@ -34,7 +34,7 @@
  *   Input:
  *     unreadCount (from useNotifications), matchLogs & watchlists (from useWatchlists)
  *   Output:
- *     markMatchLogRead Firestore writes; /app/map navigation with focusErf state;
+ *     markMatchLogRead Firestore writes; /app/map navigation with queryErfNumber state;
  *     /app/watchlists navigation via secondary footer link
  *
  * CHANGE NOTES:
@@ -59,6 +59,7 @@ import {
 } from '@/components/ui/DropdownMenu';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
+import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 
 export interface WatchlistAlertsPopoverProps {
   /** Unread count from useNotifications, reconciled with live matchLogs */
@@ -149,11 +150,7 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
     }
     navigate('/app/map', {
       state: {
-        focusErf: {
-          id: log.erfNumber,
-          erfNumber: log.erfNumber,
-          allotmentArea: log.allotmentArea,
-        },
+        queryErfNumber: log.erfNumber,
       },
     });
   };
@@ -203,7 +200,7 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
               onClick={() => void handleMarkAllRead()}
               disabled={busyId === 'all'}
               className="inline-flex min-h-[44px] items-center gap-1 px-2 text-[11px] font-medium text-primary-600 dark:text-primary-400 hover:bg-surface-100 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
-              aria-label="Mark all watchlist alerts as read"
+              aria-label="Mark all read — watchlist alerts"
             >
               <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
               Mark all read

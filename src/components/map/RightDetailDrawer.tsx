@@ -103,14 +103,14 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/DropdownMenu';
 import { TabsContent } from '@/components/ui/Tabs';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import {
   SAMPLE_SEA_POINT_PDF_HREF,
   type DossierProfile,
 } from '@/components/commercial/DossierTierComparisonTable';
 
-// Modular drawer tab components & types
+// Modular drawer shell, tab bar & types (direct imports to preserve lazy tab chunks)
 import { DrawerShell } from './drawer/DrawerShell';
 import { CANONICAL_DRAWER_TABS } from './drawer/DrawerTabBar';
 import {
@@ -123,14 +123,7 @@ import {
 import {
   SectionalUnitsTab,
 } from '@/components/map/drawer/SectionalUnitsTab';
-import {
-  OverviewSection,
-  PlanningSection,
-  ValuationSection,
-  EnvironmentSection,
-  DealsSection,
-  ZoningSection,
-} from './drawer/sections';
+import { DrawerTabSection } from './drawer/sections';
 
 export type { RightDetailDrawerTab, CanonicalDrawerTab };
 
@@ -221,6 +214,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [elevation, setElevation] = useState<number | null>(null);
   const [isElevationLoading, setIsElevationLoading] = useState(false);
   const { annotations, createAnnotation, updateAnnotation, deleteAnnotation } = useAnnotations();
+  const { deferDelete, isPendingDelete } = useDestructiveAction();
   const { projects } = useProjects();
   const { addToCompare, isComparing, removeFromCompare, compareItems } = useCompareState();
 
@@ -236,7 +230,26 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [compZoningMatchOnly, setCompZoningMatchOnly] = useState<boolean>(false);
   const [compDateWindowMonths, setCompDateWindowMonths] = useState<number>(24);
 
-  const featureAnnotations = annotations.filter((a) => a.targetId === String(feature?.id));
+  const featureAnnotations = annotations.filter(
+    (a) => a.targetId === String(feature?.id) && !isPendingDelete(`annotation:${a.id}`)
+  );
+
+  const handleDeleteAnnotation = useCallback(
+    (id: string) => {
+      const target = annotations.find((a) => a.id === id);
+      const title = target?.title || 'Untitled Annotation';
+      deferDelete({
+        key: `annotation:${id}`,
+        title: 'Annotation deleted',
+        description: `"${title}" has been removed.`,
+        undoAltText: 'Undo annotation deletion',
+        errorTitle: 'Failed to delete annotation',
+        errorDescriptionFallback: 'Failed to delete annotation.',
+        onCommit: () => deleteAnnotation(id),
+      });
+    },
+    [annotations, deferDelete, deleteAnnotation],
+  );
 
   const memoizedValuationTrends = useMemo(() => {
     return getValuationTrends(feature?.valuationHistory || []);
@@ -621,7 +634,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     setEditingNote,
     handleSaveNote,
     startEditNote,
-    deleteAnnotation,
+    deleteAnnotation: handleDeleteAnnotation,
     getProjectName,
     handleCompareClick,
     isComparing,
@@ -933,7 +946,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                             key={note.id}
                             annotation={note}
                             onEdit={startEditNote}
-                            onDelete={deleteAnnotation}
+                            onDelete={handleDeleteAnnotation}
                             onView={(a) => {
                               window.dispatchEvent(
                                 new CustomEvent('map:center-on-feature', {
@@ -953,22 +966,22 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               </div>
             </div>
           ) : (
-            /* Mode 1: Single Erf Mode (6 Modular Canonical Categories + optional Scheme Units) */
+            /* Mode 1: Single Erf Mode (Canonical Categories via DRAWER_TAB_REGISTRY + optional Scheme Units) */
             <>
               <TabsContent value="overview" className="mt-0">
-                <OverviewSection tabContext={tabContext} />
+                <DrawerTabSection tab="overview" tabContext={tabContext} />
               </TabsContent>
               <TabsContent value="planning" className="mt-0">
-                <PlanningSection tabContext={tabContext} />
+                <DrawerTabSection tab="planning" tabContext={tabContext} />
               </TabsContent>
               <TabsContent value="valuation" className="mt-0">
-                <ValuationSection tabContext={tabContext} />
+                <DrawerTabSection tab="valuation" tabContext={tabContext} />
               </TabsContent>
               <TabsContent value="environment" className="mt-0">
-                <EnvironmentSection tabContext={tabContext} />
+                <DrawerTabSection tab="environment" tabContext={tabContext} />
               </TabsContent>
               <TabsContent value="zoning" className="mt-0">
-                <ZoningSection tabContext={tabContext} />
+                <DrawerTabSection tab="zoning" tabContext={tabContext} />
               </TabsContent>
               {hasSectionalScheme && (
                 <TabsContent value="scheme-units" className="mt-0">
@@ -976,7 +989,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 </TabsContent>
               )}
               <TabsContent value="deals" className="mt-0">
-                <DealsSection tabContext={tabContext} />
+                <DrawerTabSection tab="deals" tabContext={tabContext} />
               </TabsContent>
             </>
           )}

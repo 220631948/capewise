@@ -28,9 +28,71 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 
 const serverPath = path.resolve(process.cwd(), 'server.ts');
 const serverContent = fs.readFileSync(serverPath, 'utf8');
+
+const EXPRESS_HTTP_METHODS = new Set([
+  'get',
+  'post',
+  'put',
+  'patch',
+  'delete',
+  'head',
+  'options',
+  'all',
+]);
+
+interface DuplicateRouteRegistration {
+  method: string;
+  path: string;
+  lines: number[];
+}
+
+function findDuplicateStaticRoutes(
+  sourceText: string,
+  fileName = 'server.ts',
+): DuplicateRouteRegistration[] {
+  const sourceFile = ts.createSourceFile(
+    fileName,
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const registrations = new Map<string, DuplicateRouteRegistration>();
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'app' &&
+      EXPRESS_HTTP_METHODS.has(node.expression.name.text) &&
+      node.arguments.length >= 2
+    ) {
+      const firstArg = node.arguments[0];
+      if (ts.isStringLiteral(firstArg) || ts.isNoSubstitutionTemplateLiteral(firstArg)) {
+        const method = node.expression.name.text.toUpperCase();
+        const routePath = firstArg.text;
+        const key = `${method} ${routePath}`;
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        const existing = registrations.get(key);
+        if (existing) {
+          existing.lines.push(line);
+        } else {
+          registrations.set(key, { method, path: routePath, lines: [line] });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+
+  return Array.from(registrations.values()).filter((entry) => entry.lines.length > 1);
+}
 
 function extractRouteRegistration(method: string, routePath: string): string | null {
   const escapedPath = routePath.replace(/\//g, '\\/').replace(/:[a-zA-Z0-9_]+/g, ':[a-zA-Z0-9_]+');
@@ -68,6 +130,9 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     { method: 'post', path: '/api/schemes/ingest' },
     { method: 'get', path: '/api/parcels/detail/:identifier' },
     { method: 'post', path: '/api/quota/maps/increment' },
+    { method: 'get', path: '/api/keys' },
+    { method: 'post', path: '/api/keys' },
+    { method: 'delete', path: '/api/keys/:id' },
   ];
 
   for (const ep of privateEndpointsToGuard) {
@@ -98,6 +163,7 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
     { method: 'get', path: '/api/context/weather' },
     { method: 'get', path: '/api/context/air-quality' },
     { method: 'post', path: '/api/support/tickets' },
+    { method: 'get', path: '/api/invite/preview' },
   ];
 
   for (const ep of publicEndpoints) {
@@ -148,6 +214,31 @@ test('PBI-015: Administrative scheme ingestion must require adminRequireRole', (
     middlewareChain.includes('adminRequireRole('),
     `POST /api/schemes/ingest must have adminRequireRole guard. Got: ${middlewareChain.trim()}`
   );
+});
+
+test('Express static route registrations in server.ts must be unique (no shadowed duplicate routes)', () => {
+  const duplicates = findDuplicateStaticRoutes(serverContent, 'server.ts');
+  assert.equal(
+    duplicates.length,
+    0,
+    `Duplicate static Express route registrations found in server.ts:\n${duplicates
+      .map((d) => `  - ${d.method} ${d.path} (lines ${d.lines.join(', ')})`)
+      .join('\n')}`
+  );
+});
+
+test('AST duplicate-route guard detects duplicate static app.<method> registrations with line numbers', () => {
+  const sampleSource = [
+    "app.post('/api/example', handlerA);",
+    "app.get('/api/example', handlerB);",
+    "app.get('trust proxy');",
+    "app.post('/api/example', handlerC);",
+  ].join('\n');
+
+  const duplicates = findDuplicateStaticRoutes(sampleSource, 'sample-server.ts');
+  assert.deepEqual(duplicates, [
+    { method: 'POST', path: '/api/example', lines: [1, 4] },
+  ]);
 });
 
 
