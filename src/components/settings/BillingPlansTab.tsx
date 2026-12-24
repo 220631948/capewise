@@ -8,11 +8,13 @@
  *   auto-renewal cancellation, and VAT-ready invoice receipts.
  *
  * RESPONSIBILITIES:
- *   - Fetch live subscription & seat usage from GET /api/billing/subscription
+ *   - Fetch live subscription, billing profile & seat usage from GET /api/billing/subscription
  *   - Fetch tenant-scoped VAT invoices from GET /api/billing/invoices
  *   - Initiate signed PayFast recurring checkout via POST /api/billing/create-checkout-session
- *   - Schedule period-end cancellation via POST /api/billing/subscription/cancel
- *   - Generate downloadable VAT-ready text receipts from TransactionLedger records
+ *   - Route active paid subscribers through in-place plan changes via POST /api/billing/subscription/change-plan
+ *   - Cancel recurring auto-renewal at PayFast via POST /api/billing/subscription/cancel
+ *   - Save optional buyer company & VAT details via PUT /api/billing/profile
+ *   - Download server-generated A4 PDF tax invoices via GET /api/billing/invoices/:invoiceId/pdf
  *   - Gate all controls behind the manage_billing permission
  *
  * ARCHITECTURE ROLE:
@@ -22,7 +24,6 @@
  * KEY ELEMENTS:
  *   - BillingPlansTab (exported component)
  *   - SubscriptionSnapshot, InvoiceRecord interfaces
- *   - downloadVatReceipt helper
  *
  * DEPENDENCIES:
  *   - @/lib/firebase (auth)
@@ -32,9 +33,11 @@
  *
  * DATA FLOW:
  *   Input: tenantId, tenantName, canManageBilling, billingReturnStatus
- *   Output: Live billing API calls, PayFast redirect, VAT receipt download
+ *   Output: Live billing API calls, PayFast redirect or in-place plan update, PDF tax invoice download
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Wired in-place plan-change confirmation flow, buyer VAT billing profile form,
+ *     legacy token guidance, and server-generated A4 PDF tax invoice downloads.
  *   - 2026-12-21: Initial self-serve Billing & Plans tab with PayFast recurring checkout,
  *     live quota meters, VAT-ready invoices, and period-end cancellation.
  * ============================================================
@@ -53,6 +56,8 @@ import {
   Calendar,
   ShieldAlert,
   ArrowUpRight,
+  ArrowRightLeft,
+  Building2,
   XCircle,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
@@ -64,7 +69,7 @@ import {
   type PaidPlanTier,
   type SubscriptionPlanDefinition,
 } from '@/services/billing/planCatalog';
-import type { PlanTier } from '@/services/billing/types';
+import type { PlanTier, TenantBillingProfile } from '@/services/billing/types';
 
 export interface SubscriptionSnapshot {
   tenantId: string;
@@ -78,6 +83,7 @@ export interface SubscriptionSnapshot {
   monthlyPriceZar: number;
   cancelAtPeriodEnd: boolean;
   canceledAt?: string | null;
+  hasGatewayToken?: boolean;
   updatedAt?: string | null;
 }
 
@@ -120,37 +126,6 @@ function formatDate(iso?: string | null): string {
   });
 }
 
-function downloadVatReceipt(invoice: InvoiceRecord, tenantName: string): void {
-  const lines = [
-    'CAPEWISE URBAN PROPERTY INTELLIGENCE — TAX INVOICE / PAYMENT RECEIPT',
-    '====================================================================',
-    `Invoice Number : ${invoice.invoiceNumber}`,
-    `Date           : ${formatDate(invoice.createdAt)}`,
-    `Workspace      : ${tenantName || invoice.tenantId}`,
-    `Tenant ID      : ${invoice.tenantId}`,
-    `Payment Ref    : ${invoice.gatewayPaymentId}`,
-    `Gateway        : ${invoice.gatewayId.toUpperCase()}`,
-    `Status         : ${invoice.status.toUpperCase()}`,
-    '--------------------------------------------------------------------',
-    `Description    : ${invoice.description}`,
-    `Subtotal (Excl): ${formatZar(invoice.subtotalZar)}`,
-    `VAT (15%)      : ${formatZar(invoice.vatZar)}`,
-    `Total (ZAR)    : ${formatZar(invoice.amountZar)}`,
-    '====================================================================',
-    'Thank you for subscribing to CapeWise.',
-  ].join('\n');
-
-  const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${invoice.invoiceNumber}.txt`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
-
 export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   tenantId,
   tenantName,
@@ -171,8 +146,18 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [pspConfigured, setPspConfigured] = useState(true);
   const [upgradingPlan, setUpgradingPlan] = useState<PaidPlanTier | null>(null);
+  const [pendingPlanChange, setPendingPlanChange] = useState<SubscriptionPlanDefinition | null>(null);
+  const [changingPlan, setChangingPlan] = useState(false);
   const [canceling, setCanceling] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(null);
+
+  // Optional buyer tax invoice profile
+  const [companyName, setCompanyName] = useState('');
+  const [vatNumber, setVatNumber] = useState('');
+  const [billingEmail, setBillingEmail] = useState('');
+  const [billingAddress, setBillingAddress] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
 
   const loadBillingData = useCallback(async () => {
     if (!canManageBilling || !tenantId) {
@@ -208,6 +193,15 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       if (subPayload.seatUsage) {
         setSeatUsage(subPayload.seatUsage);
       }
+      if (subPayload.billingProfile) {
+        const bp = subPayload.billingProfile as TenantBillingProfile;
+        setCompanyName(bp.companyName || '');
+        setVatNumber(bp.vatNumber || '');
+        setBillingEmail(bp.billingEmail || '');
+        setBillingAddress(bp.billingAddress || '');
+      } else if (tenantName) {
+        setCompanyName((prev) => prev || tenantName);
+      }
       if (Array.isArray(subPayload.plans) && subPayload.plans.length > 0) {
         setPlans(subPayload.plans);
       }
@@ -224,7 +218,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [canManageBilling, tenantId]);
+  }, [canManageBilling, tenantId, tenantName]);
 
   useEffect(() => {
     loadBillingData();
@@ -277,6 +271,53 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     }
   };
 
+  const handleConfirmPlanChange = async () => {
+    if (!pendingPlanChange) return;
+    setChangingPlan(true);
+    setCheckoutError(null);
+    try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('Authentication required to change subscription plan.');
+      }
+      const idToken = await currentUser.getIdToken();
+      const res = await fetch('/api/billing/subscription/change-plan', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          planId: pendingPlanChange.id,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload?.error || 'Unable to update your subscription plan.');
+      }
+
+      if (payload.subscription) {
+        setSubscription(payload.subscription);
+      }
+      if (payload.seatUsage) {
+        setSeatUsage(payload.seatUsage);
+      }
+      toast({
+        title: 'Subscription Plan Updated',
+        description:
+          payload.message ||
+          `Workspace switched to ${pendingPlanChange.name}. Your existing PayFast subscription was updated in place.`,
+        variant: 'info',
+      });
+      onSubscriptionChanged?.();
+    } catch (err: any) {
+      setCheckoutError(err?.message || 'Unable to update subscription plan.');
+    } finally {
+      setChangingPlan(false);
+      setPendingPlanChange(null);
+    }
+  };
+
   const handleConfirmCancel = async () => {
     setCanceling(true);
     setCheckoutError(null);
@@ -295,7 +336,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(payload?.error || 'Failed to cancel auto-renewal.');
+        throw new Error(payload?.error || 'Failed to cancel auto-renewal at PayFast.');
       }
 
       if (payload.subscription) {
@@ -312,6 +353,81 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     } finally {
       setCanceling(false);
       setShowCancelConfirm(false);
+    }
+  };
+
+  const handleSaveBillingProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    setCheckoutError(null);
+    try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('Authentication required to save billing details.');
+      }
+      const idToken = await currentUser.getIdToken();
+      const res = await fetch('/api/billing/profile', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          companyName,
+          vatNumber,
+          billingEmail,
+          billingAddress,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload?.error || 'Failed to save tax invoice billing details.');
+      }
+      toast({
+        title: 'Billing Details Saved',
+        description: 'Future PDF tax invoice downloads will include your updated company and VAT details.',
+        variant: 'info',
+      });
+    } catch (err: any) {
+      setCheckoutError(err?.message || 'Unable to save billing details.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleDownloadInvoicePdf = async (invoice: InvoiceRecord) => {
+    setDownloadingInvoiceId(invoice.id);
+    setCheckoutError(null);
+    try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('Authentication required to download tax invoices.');
+      }
+      const idToken = await currentUser.getIdToken();
+      const res = await fetch(`/api/billing/invoices/${encodeURIComponent(invoice.id)}/pdf`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      if (!res.ok) {
+        const payload = await res.json().catch(() => ({}));
+        throw new Error(payload?.error || 'Failed to generate PDF tax invoice.');
+      }
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${invoice.invoiceNumber || invoice.id}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setCheckoutError(err?.message || 'Unable to download PDF tax invoice.');
+    } finally {
+      setDownloadingInvoiceId(null);
     }
   };
 
@@ -366,6 +482,23 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const exportPct = exportQuota > 0 ? Math.min(100, Math.round((exportsUsed / exportQuota) * 100)) : 0;
   const seatPct = seatUsage.maxUsers > 0 ? Math.min(100, Math.round((seatUsage.currentUsers / seatUsage.maxUsers) * 100)) : 0;
   const isPaidActive = activePlanId !== 'free' && subscription?.status === 'active';
+  const canInPlaceManage = isPaidActive && !subscription?.cancelAtPeriodEnd;
+  const isLegacyMissingToken = canInPlaceManage && subscription?.hasGatewayToken === false;
+
+  const handleSelectPaidPlan = (targetPlan: SubscriptionPlanDefinition) => {
+    setCheckoutError(null);
+    if (canInPlaceManage) {
+      if (isLegacyMissingToken) {
+        setCheckoutError(
+          'This legacy subscription is missing a PayFast subscription token and cannot be switched automatically. Please contact support so we can update or cancel your recurring schedule without double-billing.'
+        );
+        return;
+      }
+      setPendingPlanChange(targetPlan);
+      return;
+    }
+    void handleStartUpgrade(targetPlan.id as PaidPlanTier);
+  };
 
   return (
     <div className="space-y-8" data-testid="billing-plans-tab">
@@ -377,7 +510,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
             Billing &amp; Subscription Plans
           </h2>
           <p className="text-xs text-surface-500 mt-1">
-            Compare transparent ZAR monthly tiers, track workspace seat &amp; export quotas, and download VAT-ready receipts.
+            Compare transparent ZAR monthly tiers, manage PayFast auto-renewal, and download formal PDF tax invoices.
           </p>
         </div>
         <Button
@@ -415,6 +548,25 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           <span>
             PayFast checkout is currently in fail-closed mode because merchant credentials are not configured on this server. Plan upgrades require active PayFast credentials.
           </span>
+        </div>
+      )}
+
+      {isLegacyMissingToken && (
+        <div
+          className="p-4 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-start gap-3 text-xs"
+          data-testid="legacy-token-warning"
+        >
+          <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-semibold">Legacy subscription requires support assistance</p>
+            <p>
+              This paid workspace record does not have a linked PayFast subscription token. Self-serve cancellation and in-place plan changes are disabled to prevent duplicate or missed billing.{' '}
+              <a href="/support" className="underline font-semibold focus-ring rounded">
+                Contact support
+              </a>{' '}
+              to migrate or cancel safely.
+            </p>
+          </div>
         </div>
       )}
 
@@ -602,13 +754,20 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                       type="button"
                       size="sm"
                       className="w-full text-xs font-semibold"
-                      disabled={Boolean(upgradingPlan)}
-                      onClick={() => handleStartUpgrade(plan.id as PaidPlanTier)}
+                      disabled={Boolean(upgradingPlan) || changingPlan}
+                      onClick={() => handleSelectPaidPlan(plan)}
                     >
                       {isLoadingThis ? (
                         <>
                           <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
                           Redirecting...
+                        </>
+                      ) : canInPlaceManage ? (
+                        <>
+                          {plan.monthlyPriceZar > activePlan.monthlyPriceZar
+                            ? `Upgrade to ${plan.name}`
+                            : `Switch to ${plan.name}`}
+                          <ArrowRightLeft className="w-3.5 h-3.5 ml-1" />
                         </>
                       ) : (
                         <>
@@ -629,16 +788,100 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         </div>
       </div>
 
-      {/* VAT-Ready Invoices & Payment Ledger */}
+      {/* Optional Buyer Company & VAT Details for PDF Tax Invoices */}
+      <form
+        onSubmit={handleSaveBillingProfile}
+        className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 space-y-4"
+        data-testid="billing-vat-profile-form"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-primary-600" />
+              Tax Invoice Billing Details (Optional)
+            </h3>
+            <p className="text-xs text-surface-500 mt-0.5">
+              Saved company and VAT registration details appear in the &ldquo;Bill To&rdquo; section of every downloaded PDF tax invoice.
+            </p>
+          </div>
+          <Button type="submit" size="sm" variant="outline" disabled={savingProfile}>
+            {savingProfile ? 'Saving...' : 'Save Billing Details'}
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <label htmlFor="billing-company-name" className="block text-xs font-semibold text-surface-700">
+              Company / Legal Name
+            </label>
+            <input
+              id="billing-company-name"
+              type="text"
+              value={companyName}
+              onChange={(e) => setCompanyName(e.target.value)}
+              placeholder="e.g. Table Bay Valuations (Pty) Ltd"
+              maxLength={120}
+              className="w-full rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-xs text-surface-900 focus-ring"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="billing-vat-number" className="block text-xs font-semibold text-surface-700">
+              Buyer VAT Registration Number
+            </label>
+            <input
+              id="billing-vat-number"
+              type="text"
+              value={vatNumber}
+              onChange={(e) => setVatNumber(e.target.value)}
+              placeholder="e.g. 4123456789"
+              maxLength={32}
+              className="w-full rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-xs font-mono text-surface-900 focus-ring"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="billing-email" className="block text-xs font-semibold text-surface-700">
+              Accounts / Billing Email
+            </label>
+            <input
+              id="billing-email"
+              type="email"
+              value={billingEmail}
+              onChange={(e) => setBillingEmail(e.target.value)}
+              placeholder="accounts@company.co.za"
+              maxLength={120}
+              className="w-full rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-xs text-surface-900 focus-ring"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="billing-address" className="block text-xs font-semibold text-surface-700">
+              Billing Address
+            </label>
+            <input
+              id="billing-address"
+              type="text"
+              value={billingAddress}
+              onChange={(e) => setBillingAddress(e.target.value)}
+              placeholder="12 Riebeek Street, Cape Town, 8001"
+              maxLength={240}
+              className="w-full rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-xs text-surface-900 focus-ring"
+            />
+          </div>
+        </div>
+      </form>
+
+      {/* VAT-Ready PDF Tax Invoices & Payment Ledger */}
       <div className="space-y-3 pt-4 border-t border-surface-200">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2">
               <Receipt className="w-4 h-4 text-primary-600" />
-              Payment History &amp; VAT Receipts
+              Payment History &amp; PDF Tax Invoices
             </h3>
             <p className="text-xs text-surface-500 mt-0.5">
-              Immutable receipts recorded from verified PayFast subscription payments (15% SA VAT inclusive).
+              Formal A4 PDF tax invoices recorded from verified PayFast subscription payments (15% SA VAT inclusive).
             </p>
           </div>
         </div>
@@ -647,7 +890,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           <div className="p-6 rounded-2xl border border-dashed border-surface-300 text-center space-y-1">
             <p className="text-xs font-semibold text-surface-700">No invoices yet</p>
             <p className="text-xs text-surface-500">
-              Completed PayFast subscription receipts will appear here for immediate download.
+              Completed PayFast subscription tax invoices will appear here for immediate PDF download.
             </p>
           </div>
         ) : (
@@ -661,46 +904,54 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                   <th className="px-4 py-3 font-bold text-right">VAT (15%)</th>
                   <th className="px-4 py-3 font-bold text-right">Total</th>
                   <th className="px-4 py-3 font-bold">Status</th>
-                  <th className="px-4 py-3 font-bold text-right">Receipt</th>
+                  <th className="px-4 py-3 font-bold text-right">Tax Invoice</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-200 bg-surface-50">
-                {invoices.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-surface-100/60 transition-colors">
-                    <td className="px-4 py-3 font-mono font-semibold text-surface-900">{inv.invoiceNumber}</td>
-                    <td className="px-4 py-3 text-surface-600">{formatDate(inv.createdAt)}</td>
-                    <td className="px-4 py-3 text-surface-800">{inv.description}</td>
-                    <td className="px-4 py-3 text-right font-mono text-surface-600">{formatZar(inv.vatZar)}</td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-surface-900">
-                      {formatZar(inv.amountZar)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                          inv.status === 'succeeded'
-                            ? 'bg-state-success-bg text-state-success'
-                            : inv.status === 'pending'
-                              ? 'bg-state-warning-bg text-state-warning'
-                              : 'bg-state-error-bg text-state-error'
-                        }`}
-                      >
-                        {inv.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => downloadVatReceipt(inv, tenantName || tenantId)}
-                        aria-label={`Download receipt ${inv.invoiceNumber}`}
-                      >
-                        <Download className="w-3.5 h-3.5 mr-1" />
-                        Download
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
+                {invoices.map((inv) => {
+                  const isDownloading = downloadingInvoiceId === inv.id;
+                  return (
+                    <tr key={inv.id} className="hover:bg-surface-100/60 transition-colors">
+                      <td className="px-4 py-3 font-mono font-semibold text-surface-900">{inv.invoiceNumber}</td>
+                      <td className="px-4 py-3 text-surface-600">{formatDate(inv.createdAt)}</td>
+                      <td className="px-4 py-3 text-surface-800">{inv.description}</td>
+                      <td className="px-4 py-3 text-right font-mono text-surface-600">{formatZar(inv.vatZar)}</td>
+                      <td className="px-4 py-3 text-right font-mono font-bold text-surface-900">
+                        {formatZar(inv.amountZar)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            inv.status === 'succeeded'
+                              ? 'bg-state-success-bg text-state-success'
+                              : inv.status === 'pending'
+                                ? 'bg-state-warning-bg text-state-warning'
+                                : 'bg-state-error-bg text-state-error'
+                          }`}
+                        >
+                          {inv.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isDownloading}
+                          onClick={() => void handleDownloadInvoicePdf(inv)}
+                          aria-label={`Download PDF tax invoice ${inv.invoiceNumber}`}
+                        >
+                          {isDownloading ? (
+                            <RefreshCw className="w-3.5 h-3.5 mr-1 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5 mr-1" />
+                          )}
+                          {isDownloading ? 'Generating...' : 'Download PDF'}
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -708,11 +959,28 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       </div>
 
       <ConfirmDialog
+        open={Boolean(pendingPlanChange)}
+        onOpenChange={(open) => {
+          if (!open) setPendingPlanChange(null);
+        }}
+        onConfirm={handleConfirmPlanChange}
+        isLoading={changingPlan}
+        title={pendingPlanChange ? `Switch to ${pendingPlanChange.name} Plan` : 'Switch Subscription Plan'}
+        description={
+          pendingPlanChange
+            ? `Change your workspace from ${activePlan.name} (${formatZar(activePlan.monthlyPriceZar)}/mo) to ${pendingPlanChange.name} (${formatZar(pendingPlanChange.monthlyPriceZar)}/mo, up to ${pendingPlanChange.maxUsers} seats and ${pendingPlanChange.exportQuota} monthly exports). Your existing PayFast recurring subscription will be updated in place without creating a second subscription.`
+            : ''
+        }
+        confirmText="Confirm Plan Change"
+      />
+
+      <ConfirmDialog
         open={showCancelConfirm}
         onOpenChange={setShowCancelConfirm}
         onConfirm={handleConfirmCancel}
+        isLoading={canceling}
         title="Cancel Recurring Auto-Renewal"
-        description={`Your ${activePlan.name} subscription will remain active until ${formatDate(subscription?.currentPeriodEnd)}. You will not be billed again after the current period ends.`}
+        description={`We will cancel your recurring PayFast subscription immediately. Your ${activePlan.name} workspace will remain active until ${formatDate(subscription?.currentPeriodEnd)}, and you will not be billed again after the current period ends.`}
         confirmText="Cancel Renewal"
         variant="destructive"
       />

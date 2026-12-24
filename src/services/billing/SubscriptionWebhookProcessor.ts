@@ -95,16 +95,13 @@ export class SubscriptionWebhookProcessor {
     if (!gatewayPaymentId) {
       return { success: false, alreadyProcessed: false, message: 'MISSING_GATEWAY_PAYMENT_ID' };
     }
-    if (!isPaidPlanTier(input.planId)) {
-      return { success: false, alreadyProcessed: false, message: 'INVALID_PLAN_TIER' };
-    }
-
-    const plan = PLAN_CATALOG[input.planId];
     const now = input.now ?? new Date();
     const nowIso = now.toISOString();
-    const txDocId = buildTransactionDocId(gatewayPaymentId);
+    const incomingToken =
+      typeof input.subscriptionToken === 'string' && input.subscriptionToken.trim()
+        ? input.subscriptionToken.trim()
+        : null;
 
-    const txRef = this.deps.db.collection('transactions').doc(txDocId);
     const subRef = this.deps.db.collection('subscriptions').doc(tenantId);
     const tenantRef = this.deps.db.collection('tenants').doc(tenantId);
 
@@ -115,11 +112,16 @@ export class SubscriptionWebhookProcessor {
         if (!existingSub) {
           return { success: true, alreadyProcessed: false, message: 'SUBSCRIPTION_NOT_FOUND' };
         }
+        const periodEndMs = existingSub.currentPeriodEnd
+          ? Date.parse(existingSub.currentPeriodEnd)
+          : Number.NaN;
+        const hasRemainingPeriod = Number.isFinite(periodEndMs) && periodEndMs > now.getTime();
         const updatedSub: SubscriptionRecord = {
           ...existingSub,
-          status: 'canceled',
+          status: hasRemainingPeriod ? 'active' : 'canceled',
           cancelAtPeriodEnd: true,
-          canceledAt: nowIso,
+          canceledAt: existingSub.canceledAt ?? nowIso,
+          gatewaySubscriptionToken: incomingToken ?? existingSub.gatewaySubscriptionToken ?? null,
           updatedAt: nowIso,
         };
         transaction.set(subRef, updatedSub, { merge: true });
@@ -130,6 +132,14 @@ export class SubscriptionWebhookProcessor {
         };
       });
     }
+
+    if (!isPaidPlanTier(input.planId)) {
+      return { success: false, alreadyProcessed: false, message: 'INVALID_PLAN_TIER' };
+    }
+
+    const plan = PLAN_CATALOG[input.planId];
+    const txDocId = buildTransactionDocId(gatewayPaymentId);
+    const txRef = this.deps.db.collection('transactions').doc(txDocId);
 
     if (input.status !== 'COMPLETE') {
       return {
@@ -180,6 +190,13 @@ export class SubscriptionWebhookProcessor {
       };
 
       const existingSub = subSnap.exists ? (subSnap.data() as SubscriptionRecord) : null;
+      const existingToken = existingSub?.gatewaySubscriptionToken?.trim() || null;
+      const isRenewalForPreviouslyCanceledToken = Boolean(
+        existingSub &&
+          (existingSub.cancelAtPeriodEnd || existingSub.status === 'canceled') &&
+          (!incomingToken || !existingToken || incomingToken === existingToken)
+      );
+
       const nextSubscription: SubscriptionRecord = {
         tenantId,
         planId: plan.id,
@@ -190,9 +207,9 @@ export class SubscriptionWebhookProcessor {
         exportsUsed: 0,
         maxUsers: plan.maxUsers,
         monthlyPriceZar: plan.monthlyPriceZar,
-        cancelAtPeriodEnd: false,
-        canceledAt: null,
-        gatewaySubscriptionToken: input.subscriptionToken ?? existingSub?.gatewaySubscriptionToken ?? null,
+        cancelAtPeriodEnd: isRenewalForPreviouslyCanceledToken ? true : false,
+        canceledAt: isRenewalForPreviouslyCanceledToken ? (existingSub?.canceledAt ?? nowIso) : null,
+        gatewaySubscriptionToken: incomingToken ?? existingToken ?? null,
         updatedAt: nowIso,
       };
 

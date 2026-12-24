@@ -261,10 +261,67 @@ export function doesEntitlementTokenMatchRequest(
   return true;
 }
 
+export interface CancelSubscriptionParams {
+  token: string;
+}
+
+export interface CancelSubscriptionResult {
+  success: boolean;
+  alreadyCanceled?: boolean;
+  statusCode: number;
+  message?: string;
+  raw?: unknown;
+}
+
+export interface UpdateSubscriptionParams {
+  token: string;
+  amountZar: number;
+  cycles?: number;
+  frequency?: number;
+  runDate?: string;
+}
+
+export interface UpdateSubscriptionResult {
+  success: boolean;
+  statusCode: number;
+  message?: string;
+  raw?: unknown;
+}
+
+/**
+ * Generate a PayFast Subscriptions API v1 MD5 signature.
+ * Per PayFast API docs: combine header fields (`merchant-id`, `version`, `timestamp`),
+ * any request payload fields, and optional `passphrase`, sort alphabetically by key,
+ * URL-encode values with spaces as `+`, join with `&`, and MD5-hash.
+ */
+export function buildPayFastApiSignature(
+  fields: Record<string, string | number | undefined>,
+  passphrase?: string
+): string {
+  const pfData: Record<string, string> = {};
+  for (const [key, val] of Object.entries(fields)) {
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      pfData[key] = String(val).trim();
+    }
+  }
+  if (passphrase && passphrase.trim() !== '') {
+    pfData.passphrase = passphrase.trim();
+  }
+
+  const paramString = Object.keys(pfData)
+    .sort()
+    .map((key) => `${key}=${encodeURIComponent(pfData[key]).replace(/%20/g, '+')}`)
+    .join('&');
+
+  return crypto.createHash('md5').update(paramString).digest('hex');
+}
+
 export interface IPaymentProvider {
   name: string;
   createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }>;
   verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean>;
+  cancelSubscription?(params: CancelSubscriptionParams): Promise<CancelSubscriptionResult>;
+  updateSubscription?(params: UpdateSubscriptionParams): Promise<UpdateSubscriptionResult>;
 }
 
 export class MockPaymentProvider implements IPaymentProvider {
@@ -280,6 +337,20 @@ export class MockPaymentProvider implements IPaymentProvider {
   async verifyWebhook(_headers: Record<string, any>, _rawBody: any): Promise<boolean> {
     return true;
   }
+
+  async cancelSubscription(params: CancelSubscriptionParams): Promise<CancelSubscriptionResult> {
+    if (!params.token || !params.token.trim()) {
+      return { success: false, statusCode: 400, message: 'Missing subscription token' };
+    }
+    return { success: true, statusCode: 200, message: 'Mock subscription canceled' };
+  }
+
+  async updateSubscription(params: UpdateSubscriptionParams): Promise<UpdateSubscriptionResult> {
+    if (!params.token || !params.token.trim()) {
+      return { success: false, statusCode: 400, message: 'Missing subscription token' };
+    }
+    return { success: true, statusCode: 200, message: 'Mock subscription updated' };
+  }
 }
 
 export class PayFastPaymentProvider implements IPaymentProvider {
@@ -291,6 +362,9 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       merchantKey: string;
       passphrase?: string;
       isSandbox?: boolean;
+      apiBaseUrl?: string;
+      timeoutMs?: number;
+      fetchImpl?: typeof fetch;
     }
   ) {}
 
@@ -376,6 +450,169 @@ export class PayFastPaymentProvider implements IPaymentProvider {
 
     const sortedOrderString = [...nonEmptyKeys].sort().map(encodeEntry).join('&') + passphraseSuffix;
     return compareDigest(sortedOrderString);
+  }
+
+  private buildSubscriptionApiUrl(token: string, action: 'cancel' | 'update'): string {
+    const baseUrl = (this.config.apiBaseUrl || 'https://api.payfast.co.za').replace(/\/$/, '');
+    const encodedToken = encodeURIComponent(token.trim());
+    const testingQuery = this.config.isSandbox ? '?testing=true' : '';
+    return `${baseUrl}/subscriptions/${encodedToken}/${action}${testingQuery}`;
+  }
+
+  private buildApiHeaders(bodyFields: Record<string, string | number | undefined> = {}): Record<string, string> {
+    const timestamp = new Date().toISOString().replace(/\.\d{3}Z$/, '+00:00');
+    const version = 'v1';
+    const signature = buildPayFastApiSignature(
+      {
+        'merchant-id': this.config.merchantId,
+        version,
+        timestamp,
+        ...bodyFields,
+      },
+      this.config.passphrase
+    );
+
+    return {
+      'merchant-id': this.config.merchantId,
+      version,
+      timestamp,
+      signature,
+    };
+  }
+
+  private async executeSubscriptionApiRequest(
+    url: string,
+    method: 'PUT' | 'PATCH',
+    headers: Record<string, string>,
+    body?: Record<string, string | number>
+  ): Promise<{ ok: boolean; statusCode: number; payload: any; timedOut?: boolean; networkError?: boolean }> {
+    const fetchFn = this.config.fetchImpl ?? fetch;
+    const timeoutMs = this.config.timeoutMs ?? 10_000;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const requestHeaders: Record<string, string> = { ...headers };
+      const init: RequestInit = {
+        method,
+        headers: requestHeaders,
+        signal: controller.signal,
+      };
+      if (body) {
+        requestHeaders['Content-Type'] = 'application/json';
+        init.body = JSON.stringify(body);
+      }
+
+      const response = await fetchFn(url, init);
+      const text = await response.text().catch(() => '');
+      let payload: any = null;
+      if (text) {
+        try {
+          payload = JSON.parse(text);
+        } catch {
+          payload = { rawText: text };
+        }
+      }
+      return { ok: response.ok, statusCode: response.status, payload };
+    } catch (err: any) {
+      const isAbort = err?.name === 'AbortError';
+      return {
+        ok: false,
+        statusCode: isAbort ? 504 : 502,
+        payload: { message: isAbort ? 'PayFast API request timed out' : 'PayFast API network error' },
+        timedOut: isAbort,
+        networkError: !isAbort,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async cancelSubscription(params: CancelSubscriptionParams): Promise<CancelSubscriptionResult> {
+    const token = params.token?.trim();
+    if (!token) {
+      return { success: false, statusCode: 400, message: 'Missing PayFast subscription token' };
+    }
+
+    const url = this.buildSubscriptionApiUrl(token, 'cancel');
+    const headers = this.buildApiHeaders();
+    const res = await this.executeSubscriptionApiRequest(url, 'PUT', headers);
+
+    const responseText = JSON.stringify(res.payload ?? {});
+    const isAlreadyCanceled =
+      /already\s*cancel/i.test(responseText) ||
+      String(res.payload?.data?.response || '').toUpperCase() === 'CANCELLED';
+
+    if (res.ok && String(res.payload?.status || '').toLowerCase() !== 'failed') {
+      return {
+        success: true,
+        alreadyCanceled: isAlreadyCanceled,
+        statusCode: res.statusCode,
+        message: res.payload?.data?.message || res.payload?.message || 'Subscription canceled at PayFast',
+        raw: res.payload,
+      };
+    }
+
+    if (isAlreadyCanceled) {
+      return {
+        success: true,
+        alreadyCanceled: true,
+        statusCode: res.statusCode,
+        message: 'Subscription was already canceled at PayFast',
+        raw: res.payload,
+      };
+    }
+
+    return {
+      success: false,
+      statusCode: res.statusCode,
+      message:
+        res.payload?.data?.message ||
+        res.payload?.message ||
+        `PayFast cancel request failed (HTTP ${res.statusCode})`,
+      raw: res.payload,
+    };
+  }
+
+  async updateSubscription(params: UpdateSubscriptionParams): Promise<UpdateSubscriptionResult> {
+    const token = params.token?.trim();
+    if (!token) {
+      return { success: false, statusCode: 400, message: 'Missing PayFast subscription token' };
+    }
+    if (!Number.isFinite(params.amountZar) || params.amountZar <= 0) {
+      return { success: false, statusCode: 400, message: 'Invalid subscription amount' };
+    }
+
+    const amountCents = Math.round(params.amountZar * 100);
+    const body: Record<string, string | number> = {
+      amount: amountCents,
+    };
+    if (params.cycles !== undefined) body.cycles = params.cycles;
+    if (params.frequency !== undefined) body.frequency = params.frequency;
+    if (params.runDate) body.run_date = params.runDate;
+
+    const url = this.buildSubscriptionApiUrl(token, 'update');
+    const headers = this.buildApiHeaders(body);
+    const res = await this.executeSubscriptionApiRequest(url, 'PATCH', headers, body);
+
+    if (res.ok && String(res.payload?.status || '').toLowerCase() !== 'failed') {
+      return {
+        success: true,
+        statusCode: res.statusCode,
+        message: res.payload?.data?.message || res.payload?.message || 'Subscription updated at PayFast',
+        raw: res.payload,
+      };
+    }
+
+    return {
+      success: false,
+      statusCode: res.statusCode,
+      message:
+        res.payload?.data?.message ||
+        res.payload?.message ||
+        `PayFast update request failed (HTTP ${res.statusCode})`,
+      raw: res.payload,
+    };
   }
 }
 
@@ -773,6 +1010,32 @@ export class PaymentGatewayService {
       billingCycle: 'monthly',
       isMock: this.provider.name === 'mock',
     };
+  }
+
+  /**
+   * Cancel an active recurring subscription at the configured payment gateway.
+   */
+  async cancelSubscription(token: string): Promise<CancelSubscriptionResult> {
+    if (!this.provider) {
+      throw new Error('PSP_NOT_CONFIGURED');
+    }
+    if (!this.provider.cancelSubscription) {
+      throw new Error('PSP_OPERATION_UNSUPPORTED');
+    }
+    return this.provider.cancelSubscription({ token });
+  }
+
+  /**
+   * Update recurring subscription billing terms in place at the configured payment gateway.
+   */
+  async updateSubscription(params: UpdateSubscriptionParams): Promise<UpdateSubscriptionResult> {
+    if (!this.provider) {
+      throw new Error('PSP_NOT_CONFIGURED');
+    }
+    if (!this.provider.updateSubscription) {
+      throw new Error('PSP_OPERATION_UNSUPPORTED');
+    }
+    return this.provider.updateSubscription(params);
   }
 
   /**

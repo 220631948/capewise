@@ -63,4 +63,37 @@ export class TransactionLedger {
 
     return querySnap.docs.map((d: any) => d.data() as PaymentTransactionRecord);
   }
+
+  /**
+   * Look up a single invoice/transaction by document ID or invoiceNumber,
+   * strictly scoped to the requesting tenantId.
+   */
+  async getTransactionByIdOrInvoiceNumber(
+    tenantId: string,
+    invoiceId: string
+  ): Promise<PaymentTransactionRecord | null> {
+    const normalizedId = invoiceId.trim();
+    if (!normalizedId || !tenantId.trim()) return null;
+
+    // 1. Direct document lookup by transaction id
+    const docSnap = await this.deps.db.collection(this.collectionName).doc(normalizedId).get();
+    if (docSnap.exists) {
+      const data = docSnap.data() as PaymentTransactionRecord;
+      if (data && data.tenantId === tenantId) {
+        return data;
+      }
+      return null;
+    }
+
+    // 2. Fallback lookup by invoiceNumber within tenant scope
+    const tenantTransactions = await this.listByTenant(tenantId, 100);
+    const matched = tenantTransactions.find(
+      (tx) =>
+        tx.tenantId === tenantId &&
+        (tx.id === normalizedId ||
+          tx.invoiceNumber === normalizedId ||
+          tx.gatewayPaymentId === normalizedId)
+    );
+    return matched ?? null;
+  }
 }

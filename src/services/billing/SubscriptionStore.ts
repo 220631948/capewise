@@ -103,11 +103,66 @@ export class SubscriptionStore {
     const updated: SubscriptionRecord = {
       ...existing,
       cancelAtPeriodEnd: true,
-      canceledAt: nowIso,
+      canceledAt: existing.canceledAt ?? nowIso,
       updatedAt: nowIso,
     };
 
     await docRef.set(updated, { merge: true });
     return updated;
+  }
+
+  /**
+   * Atomically switch an active paid subscription to a new server-authoritative plan tier
+   * while synchronizing /tenants/{tenantId}.maxUsers and preserving billing cycle & token.
+   */
+  async updateSubscriptionPlan(
+    tenantId: string,
+    target: {
+      planId: SubscriptionRecord['planId'];
+      exportQuota: number;
+      maxUsers: number;
+      monthlyPriceZar: number;
+    }
+  ): Promise<SubscriptionRecord | null> {
+    const subRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    const tenantRef = this.deps.db.collection('tenants').doc(tenantId);
+
+    return this.deps.db.runTransaction(async (transaction) => {
+      const [subSnap, tenantSnap] = await Promise.all([
+        transaction.get(subRef),
+        transaction.get(tenantRef),
+      ]);
+      if (!subSnap.exists) {
+        return null;
+      }
+
+      const existing = subSnap.data() as SubscriptionRecord;
+      const existingTenant = tenantSnap.exists ? tenantSnap.data() : {};
+      const nowIso = new Date().toISOString();
+
+      const updated: SubscriptionRecord = {
+        ...existing,
+        planId: target.planId,
+        exportQuota: target.exportQuota,
+        maxUsers: target.maxUsers,
+        monthlyPriceZar: target.monthlyPriceZar,
+        updatedAt: nowIso,
+      };
+
+      transaction.set(subRef, updated, { merge: true });
+      transaction.set(
+        tenantRef,
+        {
+          ...existingTenant,
+          id: existingTenant?.id || tenantId,
+          maxUsers: target.maxUsers,
+          tier: target.planId === 'enterprise' ? 'enterprise' : 'standard',
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+      return updated;
+    });
   }
 }

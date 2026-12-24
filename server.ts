@@ -449,6 +449,13 @@ import {
 } from './src/services/billing/planCatalog.ts';
 import { isPlanTier } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
+import {
+  checkActiveSubscriptionCheckoutGuard,
+  createCancelSubscriptionHandler,
+  createChangePlanHandler,
+  createInvoicePdfHandler,
+  createUpdateBillingProfileHandler,
+} from './src/server/routes/billingSubscriptionHandlers.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
@@ -3096,6 +3103,17 @@ async function startServer() {
     return tenantId;
   }
 
+  const billingHandlerDeps = {
+    getDb,
+    resolveAuthorizedTenant: resolveAuthorizedBillingTenant,
+    resolveProvider: () => resolvePaymentProvider(process.env),
+    logAuditEvent: async (event: any) => {
+      await getAuditLogService().logEvent(event);
+    },
+    sendSafeError,
+    env: process.env,
+  };
+
   // 1. Checkout session initialization (Recurring SaaS subscriptions + Single-parcel dossiers)
   app.post("/api/billing/create-checkout-session", requireAuth({ structuredErrors: true }), async (req: any, res) => {
     const db = getDb();
@@ -3118,6 +3136,14 @@ async function startServer() {
           code: "INVALID_PLAN_TIER",
         });
       }
+
+      const blockedByActiveSubscription = await checkActiveSubscriptionCheckoutGuard(
+        req,
+        res,
+        tenantId,
+        billingHandlerDeps
+      );
+      if (blockedByActiveSubscription) return;
 
       const provider = resolvePaymentProvider(process.env);
       if (!provider) {
@@ -3482,12 +3508,16 @@ async function startServer() {
       const plan = PLAN_CATALOG[planId];
 
       const subscription = storedSub
-        ? {
-            ...storedSub,
-            maxUsers: storedSub.maxUsers ?? plan.maxUsers,
-            monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
-            cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
-          }
+        ? (() => {
+            const { gatewaySubscriptionToken, ...safeSub } = storedSub;
+            return {
+              ...safeSub,
+              maxUsers: storedSub.maxUsers ?? plan.maxUsers,
+              monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
+              cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
+              hasGatewayToken: Boolean(gatewaySubscriptionToken && gatewaySubscriptionToken.trim()),
+            };
+          })()
         : {
             tenantId,
             planId: 'free' as const,
@@ -3500,6 +3530,7 @@ async function startServer() {
             monthlyPriceZar: 0,
             cancelAtPeriodEnd: false,
             canceledAt: null,
+            hasGatewayToken: false,
             updatedAt: null,
           };
 
@@ -3511,6 +3542,7 @@ async function startServer() {
       res.json({
         subscription,
         seatUsage,
+        billingProfile: tenantData.billingProfile || null,
         plans: listPublicPlans(),
         pspConfigured: resolvePaymentProvider(process.env) !== null,
       });
@@ -3555,62 +3587,32 @@ async function startServer() {
     }
   );
 
-  // 7. Cancel recurring auto-renewal at period end (Tenant Admin / Owner only)
+  // 6b. Download a server-generated SARS-ready A4 PDF tax invoice (Tenant Admin / Owner only)
+  app.get(
+    "/api/billing/invoices/:invoiceId/pdf",
+    adminRequireRole(["tenant_admin", "owner"]),
+    createInvoicePdfHandler(billingHandlerDeps)
+  );
+
+  // 6c. Update optional tenant buyer VAT & billing profile (Tenant Admin / Owner only)
+  app.put(
+    "/api/billing/profile",
+    adminRequireRole(["tenant_admin", "owner"]),
+    createUpdateBillingProfileHandler(billingHandlerDeps)
+  );
+
+  // 7. Cancel recurring auto-renewal at PayFast and mark period-end cancellation (Tenant Admin / Owner only)
   app.post(
     "/api/billing/subscription/cancel",
     adminRequireRole(["tenant_admin", "owner"]),
-    async (req: any, res) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req, res);
-      if (!tenantId) return;
+    createCancelSubscriptionHandler(billingHandlerDeps)
+  );
 
-      try {
-        const subStore = new SubscriptionStore({ db });
-        const existing = await subStore.getSubscription(tenantId);
-        if (!existing || existing.planId === 'free') {
-          return res.status(400).json({
-            error: "No active paid subscription to cancel.",
-            code: "NO_ACTIVE_PAID_SUBSCRIPTION",
-          });
-        }
-
-        const updated = await subStore.cancelSubscriptionAtPeriodEnd(tenantId);
-        const { decodedToken, identity } = (req as AuthedRequest).auth;
-
-        try {
-          await getAuditLogService().logEvent({
-            tenantId,
-            action: 'billing.subscription.cancel_scheduled',
-            outcome: 'success',
-            actor: {
-              uid: decodedToken.uid,
-              email: decodedToken.email,
-              role: identity.role || undefined,
-              rawIp: req.ip,
-            },
-            resourceType: 'subscription',
-            resourceId: tenantId,
-            metadata: {
-              planId: existing.planId,
-              currentPeriodEnd: existing.currentPeriodEnd,
-            },
-          });
-        } catch (auditErr) {
-          console.warn('[Billing] Failed to log cancellation audit event:', auditErr);
-        }
-
-        return res.json({
-          success: true,
-          subscription: updated,
-          message: "Auto-renewal canceled. Your plan remains active until the end of the current billing period.",
-        });
-      } catch (err: any) {
-        return sendSafeError(res, err, { message: "Failed to cancel subscription" });
-      }
-    }
+  // 7b. Switch paid subscription plan in place on existing PayFast token (Tenant Admin / Owner only)
+  app.post(
+    "/api/billing/subscription/change-plan",
+    adminRequireRole(["tenant_admin", "owner"]),
+    createChangePlanHandler(billingHandlerDeps)
   );
 
   // 8. Customer billing portal metadata (Tenant Admin / Owner only — replaces 503 stub)
@@ -3633,13 +3635,36 @@ async function startServer() {
           ledger.listByTenant(tenantId, 20),
         ]);
 
+        const hasGatewayToken = Boolean(
+          subscription?.gatewaySubscriptionToken && subscription.gatewaySubscriptionToken.trim()
+        );
+        const safeSubscription = subscription
+          ? (() => {
+              const { gatewaySubscriptionToken: _token, ...rest } = subscription;
+              return { ...rest, hasGatewayToken };
+            })()
+          : null;
+
         return res.json({
           portalUrl: "/app/settings?tab=billing",
-          subscription,
+          subscription: safeSubscription,
           invoicesCount: invoices.length,
           capabilities: {
             canUpgrade: true,
-            canCancel: Boolean(subscription && subscription.planId !== 'free' && !subscription.cancelAtPeriodEnd),
+            canChangePlan: Boolean(
+              subscription &&
+                subscription.planId !== 'free' &&
+                subscription.status === 'active' &&
+                !subscription.cancelAtPeriodEnd &&
+                hasGatewayToken
+            ),
+            canCancel: Boolean(
+              subscription &&
+                subscription.planId !== 'free' &&
+                !subscription.cancelAtPeriodEnd &&
+                hasGatewayToken
+            ),
+            hasGatewayToken,
             canDownloadInvoices: true,
           },
         });

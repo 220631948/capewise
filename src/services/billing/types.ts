@@ -80,6 +80,14 @@ export interface SubscriptionRecord {
   gatewaySubscriptionToken?: string | null;
 }
 
+export interface TenantBillingProfile {
+  companyName?: string | null;
+  vatNumber?: string | null;
+  billingAddress?: string | null;
+  billingEmail?: string | null;
+  updatedAt?: string | null;
+}
+
 export interface PaymentTransactionRecord {
   id: string;
   gatewayPaymentId: string;
