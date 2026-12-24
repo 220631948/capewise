@@ -110,7 +110,7 @@ import {
   type DossierProfile,
 } from '@/components/commercial/DossierTierComparisonTable';
 
-// Modular drawer shell, types & unified lazy-tab section renderer
+// Modular drawer shell, tab bar & types (direct imports to preserve lazy tab chunks)
 import { DrawerShell } from './drawer/DrawerShell';
 import { CANONICAL_DRAWER_TABS } from './drawer/DrawerTabBar';
 import {

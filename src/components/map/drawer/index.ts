@@ -2,16 +2,12 @@
  * ============================================================
  * FILE: src/components/map/drawer/index.ts
  * PURPOSE:
- *   Barrel export for the decomposed RightDetailDrawer shell primitives,
- *   DrawerTabBar, and shared types.
- *
- *   IMPORTANT: Do NOT statically re-export lazy tab modules (PropertyTab,
- *   PlanningTab, ValuationTab, EnvironmentTab, DealsTab, etc.) here —
- *   doing so defeats React.lazy() code-splitting in tabRegistry.ts and
- *   collapses lazy chunks into RightDetailDrawer.
+ *   Barrel export for the RightDetailDrawer shell primitives and shared types.
+ *   Tab components and section wrappers are intentionally NOT re-exported here
+ *   so that React.lazy() boundaries in drawer/sections/ stay intact.
  *
  * ARCHITECTURE ROLE:
- *   Public API for drawer shell primitives and shared types.
+ *   Public API for drawer shell primitives and types.
  * ============================================================
  */
 

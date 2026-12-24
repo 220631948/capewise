@@ -16,17 +16,15 @@
  *     affordance
  *
  * ARCHITECTURE ROLE:
- *   Consumed by MapPage.tsx (activity tray) and invoked by
- *   SaveMapDialog.tsx via recordMapActivity to log snapshot saves.
- *   recordMapActivity can be called from anywhere to record an event.
+ *   Consumed by MapPage.tsx (activity tray, lazy-loaded). Activity writes are
+ *   handled by RecentActivityUtils.ts (recordMapActivity) so callers never
+ *   statically import this component chunk.
  *
  * KEY ELEMENTS:
- *   - RecentActivity interface (type: 'parcel' | 'annotation' |
- *     'snapshot')
- *   - recordMapActivity(type, title, metadata): writer utility
  *   - RecentActivityPanel (component, prop onRestoreActivity)
  *
  * DEPENDENCIES:
+ *   - ./RecentActivityUtils (RecentActivity type, ACTIVITY_EVENT_NAME)
  *   - localStorage (activity persistence)
  *   - lucide-react icons (Clock, Home, Pencil, Map, Navigation, Trash2,
  *     X)

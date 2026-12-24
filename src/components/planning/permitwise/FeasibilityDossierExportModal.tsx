@@ -26,7 +26,7 @@
  * DEPENDENCIES:
  *   - @/types/spatial (ErfRecord)
  *   - @/services/permitwise/FeasibilityDossierService (FeasibilityDossierService, DossierProfile)
- *   - @/services/dossierPdfService (buildDossierPdfFromPayload)
+ *   - @/services/dossierPdfService (buildDossierPdfFromPayload, dynamically imported on PDF download)
  *   - @/lib/firebase (auth)
  *   - @/utils/apiConfig (resolveApiUrl)
  *   - @/components/ui/Button
@@ -288,7 +288,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         }
       }
 
-      // Dynamically load vector PDF generator (pdf-lib) only on user-triggered export
+      // Generate institutional vector PDF binary (dynamically imported to defer pdf-lib)
       const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
       const pdfBytes = await buildDossierPdfFromPayload(dossier);
 
