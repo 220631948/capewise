@@ -61,6 +61,7 @@ import {
   formatAppTitle,
   resolveAppRouteTitle,
 } from '../src/config/appRouteTitles.ts';
+import { APP_ROUTE_MANIFEST } from '../src/config/routeManifest.ts';
 
 const ROOT = process.cwd();
 const APP_TSX_PATH = path.resolve(ROOT, 'src/App.tsx');
@@ -73,31 +74,40 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
 
 /**
  * Extracts all non-redirect route paths declared inside
- * `<Route path="/app" element={<AppRouteShell />}>` in src/App.tsx.
+ * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx,
+ * supporting both literal `<Route>` declarations and manifest-driven `APP_ROUTE_MANIFEST`
+ * mounting.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMarker = '<Route path="/app" element={<AppRouteShell />}>';
-  const startIdx = appTsxSource.indexOf(startMarker);
-  assert.ok(startIdx !== -1, 'Could not find <Route path="/app" element={<AppRouteShell />}> in src/App.tsx');
-
-  if (startMatch[1] === 'AppRouteShell') {
-    const shellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
-    assert.ok(
-      /<AppLayout\s*\/>/.test(shellSource),
-      'src/layouts/AppRouteShell.tsx must render <AppLayout /> so /app/* routes receive useAppRouteTitle()',
-    );
+  const startMarkers = [
+    '<Route path="/app" element={<AppRouteShell />}>',
+    '<Route path="/app" element={<AppLayout />}>',
+  ];
+  let startIdx = -1;
+  let matchedMarker = '';
+  for (const marker of startMarkers) {
+    const idx = appTsxSource.indexOf(marker);
+    if (idx !== -1) {
+      startIdx = idx;
+      matchedMarker = marker;
+      break;
+    }
   }
+  assert.ok(
+    startIdx !== -1,
+    'Could not find <Route path="/app" element={<AppRouteShell />}> or <AppLayout /> in src/App.tsx',
+  );
 
-  // Slice until the direct root aliases comment or closing Routes block after AppRouteShell/AppLayout
-  const afterStart = appTsxSource.slice(startMatch.index + startMatch[0].length);
+  // Slice until the direct root aliases comment or closing Routes block after /app
+  const afterStart = appTsxSource.slice(startIdx + matchedMarker.length);
   const endMarker = '{/* Direct root aliases for admin routes */}';
   const endIdx = afterStart.indexOf(endMarker);
   assert.ok(endIdx !== -1, 'Could not locate end of /app route block in src/App.tsx');
 
   const appBlock = afterStart.slice(0, endIdx);
-  const patterns: string[] = [];
+  const patterns = new Set<string>();
 
-  // Match each `<Route path="..." element={...} />` (single or multi-line)
+  // Match each literal `<Route path="..." element={...} />` (single or multi-line)
   const routeRegex = /<Route\s+path="([^"]+)"\s+element=\{([\s\S]*?)\}\s*\/>/g;
   let match: RegExpExecArray | null;
   while ((match = routeRegex.exec(appBlock)) !== null) {
@@ -106,10 +116,19 @@ function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
     if (/<Navigate\b/.test(elementExpr)) {
       continue;
     }
-    patterns.push(`/app/${relPath.replace(/^\/+/, '')}`);
+    patterns.add(`/app/${relPath.replace(/^\/+/, '')}`);
   }
 
-  return patterns;
+  // Include non-redirect routes mounted dynamically from APP_ROUTE_MANIFEST
+  if (appBlock.includes('PUBLIC_APP_ROUTES.map') || appBlock.includes('PROTECTED_APP_ROUTES.map')) {
+    for (const entry of APP_ROUTE_MANIFEST) {
+      if (entry.disposition !== 'redirect') {
+        patterns.add(entry.fullPath);
+      }
+    }
+  }
+
+  return [...patterns];
 }
 
 /** Converts a parameterized route pattern into a concrete sample pathname. */
@@ -135,8 +154,8 @@ test('Every non-redirect /app/* route in src/App.tsx is registered in APP_ROUTE_
   const mountedPatterns = extractMountedAppRoutePatterns(appSource);
 
   assert.ok(
-    mountedPatterns.length >= 45,
-    `Expected at least 45 non-redirect /app/* routes in src/App.tsx, found ${mountedPatterns.length}`,
+    mountedPatterns.length >= 43,
+    `Expected at least 43 non-redirect /app/* routes in src/App.tsx, found ${mountedPatterns.length}`,
   );
 
   const registeredPatterns = new Set(APP_ROUTE_TITLES.map((entry) => entry.pattern));

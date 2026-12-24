@@ -246,6 +246,21 @@ export const AppLayout = () => {
     }
   }, [sidebarCollapsed]);
 
+  // Allow map chrome (LeftDiscoveryRail on /app/map, exit bar on /app/map3d)
+  // to open the full manifest-driven workspace navigation drawer in one click.
+  useEffect(() => {
+    const handleOpenWorkspaceMenu = () => setMobileMenuOpen(true);
+    window.addEventListener('capewise:open-workspace-menu', handleOpenWorkspaceMenu);
+    return () => {
+      window.removeEventListener('capewise:open-workspace-menu', handleOpenWorkspaceMenu);
+    };
+  }, []);
+
+  // Auto-close the slide-out workspace navigation drawer after route transitions.
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
+
   useEffect(() => {
     if (!mobileMenuOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -256,20 +271,9 @@ export const AppLayout = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileMenuOpen]);
-
-  // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA,
-  // solar sealed-report CTA) to self-serve billing for billing admins, show a
-  // workspace-admin toast for non-admin members, and route guests to /sign-up.
-  const hasBillingAccess =
-    canManageBilling(profile?.role) &&
-    typeof hasPermission === 'function' &&
-    hasPermission('manage_billing');
-
-  useCommercialCheckoutRouting(navigate, {
-    isAuthenticated: Boolean(user),
-    canManageBilling: hasBillingAccess,
-    toast,
-  });
+  // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
+  // to the /pilot intake flow while online payment checkout is unavailable.
+  useCommercialCheckoutRouting(navigate);
 
   if (!isAuthReady) {
     return (
@@ -326,7 +330,7 @@ export const AppLayout = () => {
         />
       )}
 
-      {/* Mobile Drawer (Progressive Disclosure) */}
+      {/* Mobile & Map-Route Workspace Navigation Drawer (Progressive Disclosure) */}
       <AnimatePresence>
         {mobileMenuOpen && (
           <>
@@ -337,8 +341,10 @@ export const AppLayout = () => {
               animate={{ opacity: 0.5 }}
               exit={{ opacity: 0 }}
               onClick={() => setMobileMenuOpen(false)}
-              /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Mobile sidebar navigation backdrop paired with Framer Motion slide-out */
-              className="md:hidden fixed inset-0 bg-black/80 z-40 backdrop-blur-sm"
+              className={cn(
+                "fixed inset-0 bg-surface-900/70 z-40 backdrop-blur-sm",
+                !isMapRoute && "md:hidden"
+              )}
             />
 
             {/* Slide-out navigation drawer panel */}
@@ -347,15 +353,20 @@ export const AppLayout = () => {
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', damping: 25, stiffness: 210 }}
-              className="md:hidden fixed inset-y-0 left-0 w-64 z-50 bg-surface-50 dark:bg-surface-100 flex flex-col h-full border-r border-surface-200 dark:border-surface-300"
+              role="dialog"
+              aria-label="Workspace Navigation Drawer"
+              className={cn(
+                "fixed inset-y-0 left-0 w-72 max-w-[85vw] z-50 bg-surface-50 dark:bg-surface-100 flex flex-col h-full border-r border-surface-200 dark:border-surface-300 shadow-2xl",
+                !isMapRoute && "md:hidden"
+              )}
             >
               <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0">
                 <span className="font-display font-black text-xs tracking-widest text-primary-600 dark:text-primary-500">CAPEWISE PORTAL</span>
                 <button 
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-1 px-2 text-surface-600 hover:text-surface-900 rounded border border-surface-200 dark:border-surface-300 bg-surface-100 dark:bg-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  aria-label="Close mobile sidebar"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-600 hover:text-surface-900 rounded-lg border border-surface-200 dark:border-surface-300 bg-surface-100 dark:bg-surface-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  aria-label="Close workspace navigation"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -442,9 +453,14 @@ export const AppLayout = () => {
           {/* Smart Analytical Search Box Container with Omni-Search Palette */}
           <div className="flex-1 flex min-w-0 items-center justify-start max-w-xl gap-1.5 sm:gap-3">
             <button 
+              type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center p-2 text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              aria-label="Open portal navigation"
+              className={cn(
+                "inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-700 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
+                !isMapRoute && "md:hidden"
+              )}
+              aria-label="Open workspace navigation"
+              title="Open workspace navigation"
             >
               <Menu className="h-5 w-5" />
             </button>
