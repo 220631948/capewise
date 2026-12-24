@@ -108,6 +108,10 @@ function writeCachedClaimsToStorage(tokenClaims: Record<string, any>): void {
   }
 }
 
+export interface AuthSignInOptions {
+  deferPersonalWorkspaceProvisioning?: boolean;
+}
+
 interface AuthContextType {
   user: User | null;
   claims: Record<string, any> | null;
@@ -115,8 +119,8 @@ interface AuthContextType {
   isProvisioningWorkspace?: boolean;
   isAuthReady: boolean;
   googleAccessToken: string | null;
-  signInWithGoogle: () => Promise<User>;
-  signUpWithEmail: (email: string, pass: string) => Promise<void>;
+  signInWithGoogle: (options?: AuthSignInOptions) => Promise<User>;
+  signUpWithEmail: (email: string, pass: string, options?: AuthSignInOptions) => Promise<void>;
   signInWithEmail: (email: string, pass: string) => Promise<void>;
   provisionPersonalWorkspace?: (firebaseUser?: User | null) => Promise<void>;
   logout: () => Promise<void>;
@@ -193,6 +197,7 @@ const IMMEDIATE_AUTH_EXACT_PATHS = new Set([
   '/sign-up',
   '/signup',
   '/register-tenant',
+  '/join',
 ]);
 
 export function isAuthRequiredPath(pathname: string): boolean {
@@ -724,14 +729,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, [beginWorkspaceProvisioning, endWorkspaceProvisioning]);
 
-  const signInWithGoogle = useCallback(async () => {
-    beginWorkspaceProvisioning();
+  const signInWithGoogle = useCallback(async (options?: AuthSignInOptions) => {
+    const shouldAutoProvision = !options?.deferPersonalWorkspaceProvisioning;
+    if (shouldAutoProvision) {
+      setIsProvisioningWorkspace(true);
+    }
     try {
       await initializeAuthListener();
       const { auth, signInWithGoogle: firebaseSignInWithGoogle, getCachedGoogleAccessToken } = await loadFirebaseModule();
       const resultUser = await firebaseSignInWithGoogle();
       setGoogleAccessToken(getCachedGoogleAccessToken());
-      if (resultUser) {
+      if (resultUser && shouldAutoProvision) {
         await provisionPersonalWorkspace(resultUser);
       }
       return auth.currentUser || resultUser;
@@ -740,8 +748,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, [initializeAuthListener, provisionPersonalWorkspace, beginWorkspaceProvisioning, endWorkspaceProvisioning]);
 
-  const signUpWithEmail = useCallback(async (email: string, pass: string) => {
-    beginWorkspaceProvisioning();
+  const signUpWithEmail = useCallback(async (email: string, pass: string, options?: AuthSignInOptions) => {
+    const shouldAutoProvision = !options?.deferPersonalWorkspaceProvisioning;
+    if (shouldAutoProvision) {
+      setIsProvisioningWorkspace(true);
+    }
     try {
       await initializeAuthListener();
       const [{ auth, ensureUserDocuments }, { createUserWithEmailAndPassword }] = await Promise.all([
@@ -756,7 +767,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         } catch (err) {
           console.error('[AuthContext] User document sync failed on sign-up:', err);
         }
-        await provisionPersonalWorkspace(result.user);
+        if (shouldAutoProvision) {
+          await provisionPersonalWorkspace(result.user);
+        }
       }
     } finally {
       endWorkspaceProvisioning();

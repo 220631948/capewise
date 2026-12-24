@@ -123,6 +123,7 @@ const TenantAuthGuard = lazy(() =>
 );
 const SignInPage = lazy(() => import('@/pages/SignInPage').then(m => ({ default: m.SignInPage })));
 const SignUpPage = lazy(() => import('@/pages/SignUpPage').then(m => ({ default: m.SignUpPage })));
+const JoinPage = lazy(() => import('@/pages/JoinPage').then(m => ({ default: m.JoinPage })));
 const RegisterTenantPage = lazy(() => import('@/pages/RegisterTenantPage').then(m => ({ default: m.RegisterTenantPage })));
 const SourcesPage = lazy(() => import('@/pages/SourcesPage').then(m => ({ default: m.SourcesPage })));
 const SourceDetailPage = lazy(() => import('@/pages/SourceDetailPage').then(m => ({ default: m.SourceDetailPage })));
@@ -278,6 +279,7 @@ export default function App() {
                     <Route path="/login" element={<Navigate to="/sign-in" replace />} />
                     <Route path="/sign-up" element={<SignUpPage />} />
                     <Route path="/signup" element={<Navigate to="/sign-up" replace />} />
+                    <Route path="/join" element={<JoinPage />} />
                     <Route path="/register-tenant" element={<RegisterTenantPage />} />
                     <Route element={<SourcesHealthLayout />}>
                       <Route path="/sources" element={<SourcesPage />} />
