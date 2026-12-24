@@ -15,7 +15,7 @@
  *   - Mount OmniSearchPalette, CompareTray, and route Outlet
  *   - Consolidate global command search with Cmd/Ctrl + K shortcut integration
  *   - Prevent redundant floating sign-out buttons in the primary header
- *   - Route 'capewise:open-commercial-checkout' window events to /pilot with context
+ *   - Route 'capewise:open-commercial-checkout' window events to self-serve billing with role-aware handling
  *
  * ARCHITECTURE ROLE:
  *   Root authenticated layout wrapping all /app routes; consumes auth, theme,
@@ -158,6 +158,7 @@ import { useRouteTitleFallback } from '@/hooks/useRouteMeta';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { useApiErrorStore } from '@/lib/apiError';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
+import { canManageBilling } from '@/lib/roles';
 import { useCommercialCheckoutRouting } from '@/layouts/useCommercialCheckoutRouting';
 
 export type OperationalBannerKind = 'offline' | 'profileError' | 'apiError' | null;
@@ -174,7 +175,7 @@ export function selectOperationalBanner(params: {
 }
 
 export const AppLayout = () => {
-  const { user, isAuthReady } = useAuth();
+  const { user, isAuthReady, hasPermission } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
@@ -250,9 +251,19 @@ export const AppLayout = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileMenuOpen]);
 
-  // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
-  // to the /pilot intake flow while online payment checkout is unavailable.
-  useCommercialCheckoutRouting(navigate);
+  // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA,
+  // solar sealed-report CTA) to self-serve billing for billing admins, show a
+  // workspace-admin toast for non-admin members, and route guests to /sign-up.
+  const hasBillingAccess =
+    canManageBilling(profile?.role) &&
+    typeof hasPermission === 'function' &&
+    hasPermission('manage_billing');
+
+  useCommercialCheckoutRouting(navigate, {
+    isAuthenticated: Boolean(user),
+    canManageBilling: hasBillingAccess,
+    toast,
+  });
 
   if (!isAuthReady) {
     return (
