@@ -29,7 +29,7 @@
  *
  * CHANGE NOTES:
  *   - Historical years grow at a fixed 3.5% rate; projected at the given growthRate.
- *   - ZAR currency formatting via Intl.NumberFormat('en-ZA').
+ *   - ZAR currency formatting via formatCurrency from @/utils/formatters.
  *   - Added initialDimension on ResponsiveContainer, explicit ticks on XAxis, renamed gradient ID, and removed hidden YAxis to prevent RenderedTicksReporter loop.
  *
  * AI AGENT NOTES:
@@ -47,6 +47,7 @@ import {
   ResponsiveContainer 
 } from 'recharts';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import { formatCurrency } from '@/utils/formatters';
 
 interface ForecastPoint {
   year: string;
@@ -82,9 +83,6 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentV
   }, [currentValue, growthRate]);
 
   if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-surface-100 rounded-md ${className}`}></div>;
-
-  const formatCurrency = (value: number) => 
-    new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(value);
 
   const firstPoint = data[0];
   const lastPoint = data[data.length - 1];
