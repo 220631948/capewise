@@ -191,7 +191,7 @@ const FALLBACK_CONTEXT_VALUE: DestructiveActionContextValue = {
 };
 
 export interface DestructiveActionProviderProps {
-  children: React.ReactNode;
+  children?: React.ReactNode;
   /** Default undo delay in milliseconds (defaults to 5000ms). */
   defaultDelayMs?: number;
 }
