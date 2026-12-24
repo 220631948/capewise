@@ -60,6 +60,7 @@ import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
 import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import {
@@ -294,8 +295,13 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const isAuthenticated = Boolean(auth.currentUser);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+    <>
+    <Dialog open={true} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        size="2xl"
+        hideCloseButton
+        className="bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-800 rounded-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden p-0 gap-0"
+      >
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between bg-surface-100 dark:bg-surface-800/80">
           <div className="flex items-center gap-2.5">
@@ -303,12 +309,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               <FileText className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100">
+              <DialogTitle className="text-sm font-bold text-surface-900 dark:text-surface-100">
                 Statutory Feasibility Dossier
-              </h3>
-              <p className="text-[11px] text-surface-500 font-mono">
+              </DialogTitle>
+              <DialogDescription className="text-[11px] text-surface-500 font-mono">
                 {dossier ? dossier.dossierId : 'Generating report snapshot…'}
-              </p>
+              </DialogDescription>
             </div>
           </div>
           <button
@@ -827,7 +833,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             )}
           </div>
         </div>
-      </div>
+      </DialogContent>
+    </Dialog>
 
       {/* Commercial Pay-Per-Dossier Guest Checkout Modal */}
       {isCommercialCheckoutOpen && dossier && (
@@ -849,6 +856,6 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
           }}
         />
       )}
-    </div>
+    </>
   );
 };

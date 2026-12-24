@@ -383,6 +383,43 @@
   --z-toast: 200;
 }
 
+/* Tailwind v4 does not auto-generate z-* utilities from --z-* @theme variables.
+   Declare explicit @utility rules so z-canvas..z-toast emit real z-index rules
+   and work with all responsive/state variants. */
+@utility z-canvas {
+  z-index: var(--z-canvas);
+}
+@utility z-status {
+  z-index: var(--z-status);
+}
+@utility z-overlays {
+  z-index: var(--z-overlays);
+}
+@utility z-controls {
+  z-index: var(--z-controls);
+}
+@utility z-tool-strip {
+  z-index: var(--z-tool-strip);
+}
+@utility z-rail {
+  z-index: var(--z-rail);
+}
+@utility z-dock {
+  z-index: var(--z-dock);
+}
+@utility z-drawer {
+  z-index: var(--z-drawer);
+}
+@utility z-dialog {
+  z-index: var(--z-dialog);
+}
+@utility z-modal {
+  z-index: var(--z-modal);
+}
+@utility z-toast {
+  z-index: var(--z-toast);
+}
+
 :root {
   --surface-50: #F8FAFC;
   --surface-100: #F1F5F9;

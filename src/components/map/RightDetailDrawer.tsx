@@ -103,6 +103,7 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/DropdownMenu';
 import { TabsContent } from '@/components/ui/Tabs';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import {
   SAMPLE_SEA_POINT_PDF_HREF,
@@ -982,26 +983,44 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         </DrawerErrorBoundary>
 
       {/* Note Editor Overlay Modal */}
-      {isEditingNote && feature && (
-        <div className="fixed inset-0 z-[var(--z-drawer)] flex items-center justify-center bg-surface-900/40 backdrop-blur-xs p-4">
-          <AnnotationEditor
-            targetType="parcel"
-            targetId={String(feature.id)}
-            initialTitle={editingNote?.title}
-            initialBody={editingNote?.body}
-            initialImageUrl={editingNote?.imageUrl}
-            projectId={editingNote?.projectId ?? null}
-            sourceRefs={editingNote?.sourceRefs}
-            initialGeometry={editingNote?.geometry || feature.geometry}
-            initialStyle={editingNote?.style}
-            onSave={handleSaveNote}
-            onClose={() => {
-              setIsEditingNote(false);
-              setEditingNote(null);
-            }}
-          />
-        </div>
-      )}
+      <Dialog
+        open={Boolean(isEditingNote && feature)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setIsEditingNote(false);
+            setEditingNote(null);
+          }
+        }}
+      >
+        <DialogContent
+          size="lg"
+          hideCloseButton
+          className="p-0 gap-0 bg-transparent border-none shadow-none"
+        >
+          <DialogTitle className="sr-only">Parcel Note Editor</DialogTitle>
+          <DialogDescription className="sr-only">
+            Create or edit a note attached to the selected parcel.
+          </DialogDescription>
+          {feature && (
+            <AnnotationEditor
+              targetType="parcel"
+              targetId={String(feature.id)}
+              initialTitle={editingNote?.title}
+              initialBody={editingNote?.body}
+              initialImageUrl={editingNote?.imageUrl}
+              projectId={editingNote?.projectId ?? null}
+              sourceRefs={editingNote?.sourceRefs}
+              initialGeometry={editingNote?.geometry || feature.geometry}
+              initialStyle={editingNote?.style}
+              onSave={handleSaveNote}
+              onClose={() => {
+                setIsEditingNote(false);
+                setEditingNote(null);
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* CRM Add Deal Dialog Modal */}
       {isAddDealOpen && feature && (

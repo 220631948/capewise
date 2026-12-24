@@ -56,9 +56,10 @@
  *   - Keep the modal purely presentational; data writes stay in the hook.
  * ============================================================
  */
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, LayoutDashboard } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { useProjects } from '@/hooks/useProjects';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
@@ -85,26 +86,11 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
   const { projects } = useProjects();
   const { toast } = useToast();
 
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
   useEffect(() => {
     if (activeProject && !projectId) {
       setProjectId(activeProject.id);
     }
   }, [activeProject, projectId]);
-
-  // Keyboard accessibility: Escape key dismisses open dialog
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -152,12 +138,19 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
   };
 
   return (
-    <div className="fixed inset-0 z-[var(--z-dialog,100)] flex items-center justify-center p-4 bg-surface-900/40 backdrop-blur-sm">
-      <div className="bg-surface-50 rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        size="md"
+        hideCloseButton
+        className="bg-surface-50 rounded-xl shadow-xl p-0 gap-0 overflow-hidden border-surface-200"
+      >
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200">
-          <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+          <DialogTitle className="text-lg font-semibold text-surface-900 flex items-center gap-2">
             <LayoutDashboard className="w-5 h-5 text-surface-400" /> Save Map View
-          </h2>
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            Save the current map viewport and active layers as a named snapshot.
+          </DialogDescription>
           <Button
             variant="ghost"
             size="icon"
@@ -223,7 +216,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
               {isSaving ? 'Saving...' : 'Save Map View'}
            </Button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };
