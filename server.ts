@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-24 (proxy & CSP hardening): removed s3.amazonaws.com from /api/proxy
+ *     allowedDomains (elevation tiles load directly from S3) and wired global
+ *     Content-Security-Policy middleware to contentSecurityPolicyForMode with a
+ *     per-process dev cspNonce for Vite (dropping script-src/style-src 'unsafe-inline').
  *   - 2026-12-21 (proxy coalescing + LRU): extracted byte-bounded UTF-8 Buffer
  *     ProxyLruCache (64 MiB cap, true LRU recency refresh) and single-flight
  *     GET coordinator into src/server/http/proxyCoordinator.ts; concurrent GET
@@ -309,6 +313,7 @@ import {
 import dotenv from 'dotenv';
 dotenv.config();
 import { initServerSentry, setupServerErrorHandler } from './src/server/sentry';
+import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy.ts';
 
 // Initialize server-side Sentry error tracking and performance monitoring
 initServerSentry();
@@ -664,6 +669,16 @@ if (typeof setInterval !== 'undefined') {
 
 async function startServer() {
   const app = express();
+  const isProduction = process.env.NODE_ENV === 'production';
+  let cspNonce: string | undefined;
+  let contentSecurityPolicy: string;
+  if (isProduction) {
+    contentSecurityPolicy = contentSecurityPolicyForMode('production');
+  } else {
+    // Vite 8 propagates this nonce to its React-refresh preamble and dev CSS tags.
+    cspNonce = crypto.randomBytes(16).toString('base64');
+    contentSecurityPolicy = contentSecurityPolicyForMode('development', cspNonce);
+  }
   const solarSiteService = new SolarSiteService();
   const httpServer = http.createServer(app);
   app.set('trust proxy', 1);
@@ -673,21 +688,7 @@ async function startServer() {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
-    res.setHeader(
-      'Content-Security-Policy',
-      "default-src 'self'; " +
-      "script-src 'self' 'unsafe-inline' https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://maps.googleapis.com; " +
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-      "font-src 'self' data:; " +
-      "img-src 'self' data: blob: https:; " +
-      "connect-src 'self' https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://demotiles.maplibre.org https://capewise-fd-dev-api.azurewebsites.net wss:; " +
-      "frame-src 'self' https://*.firebaseapp.com https://www.google.com https://accounts.google.com; " +
-      "worker-src 'self' blob:; " +
-      "child-src 'self' blob:; " +
-      "object-src 'none'; " +
-      "frame-ancestors 'none'; " +
-      "base-uri 'self';"
-    );
+    res.setHeader('Content-Security-Policy', contentSecurityPolicy);
     next();
   });
   // HTTP compression FIRST among response middleware (before static + API
@@ -1110,7 +1111,6 @@ async function startServer() {
     'tiles.openfreemap.org',
     'demotiles.maplibre.org',
     'basemaps.cartocdn.com',
-    's3.amazonaws.com',
   ]);
   const proxyLruCache = new ProxyLruCache({
     maxEntries: DEFAULT_PROXY_CACHE_MAX_ENTRIES,
@@ -8870,6 +8870,7 @@ async function startServer() {
     console.log("[INIT] Running in DEVELOPMENT mode with Vite middleware.");
     const { createServer } = await import('vite');
     const vite = await createServer({
+      html: { cspNonce },
       server: {
         middlewareMode: true,
         hmr: { server: httpServer }
