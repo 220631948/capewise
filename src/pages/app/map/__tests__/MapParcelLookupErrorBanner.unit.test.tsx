@@ -208,11 +208,13 @@ describe('MapParcelLookupErrorBanner', () => {
     const prev = {
       window: g.window,
       document: g.document,
+      EventTarget: g.EventTarget,
       IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
     };
 
     g.window = dom.window;
     g.document = dom.window.document;
+    g.EventTarget = dom.window.EventTarget;
     g.IS_REACT_ACT_ENVIRONMENT = true;
 
     const container = dom.window.document.getElementById('root')!;
@@ -269,6 +271,7 @@ describe('MapParcelLookupErrorBanner', () => {
       });
       g.window = prev.window;
       g.document = prev.document;
+      g.EventTarget = prev.EventTarget;
       g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
       dom.window.close();
     }

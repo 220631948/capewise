@@ -33,6 +33,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Created to cover workspace error handlers and DataStatusDashboard fixes.
+ *   - 2026-12-24: Bind JSDOM EventTarget, pre-import lazy Toast module, stub globalThis.fetch,
+ *     and add bounded waitFor polling for deterministic CI execution.
  * ============================================================
  */
 
@@ -84,6 +86,7 @@ interface DomHarness {
   container: HTMLElement;
   render: (element: React.ReactElement) => Promise<void>;
   findButtonByText: (text: string) => HTMLButtonElement | null;
+  waitFor: (predicate: () => boolean, timeoutMs?: number) => Promise<void>;
 }
 
 async function withDom(fn: (h: DomHarness) => Promise<void>, url = 'http://localhost/app/projects'): Promise<void> {
@@ -96,6 +99,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>, url = 'http://local
     HTMLElement: g.HTMLElement,
     Element: g.Element,
     Node: g.Node,
+    EventTarget: g.EventTarget,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
     MouseEvent: g.MouseEvent,
@@ -106,6 +110,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>, url = 'http://local
     cancelAnimationFrame: g.cancelAnimationFrame,
     ResizeObserver: g.ResizeObserver,
     IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
+    fetch: g.fetch,
   };
 
   g.window = dom.window;
@@ -114,6 +119,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>, url = 'http://local
   g.HTMLElement = dom.window.HTMLElement;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
+  g.EventTarget = dom.window.EventTarget;
   g.Event = dom.window.Event;
   g.CustomEvent = dom.window.CustomEvent;
   g.MouseEvent = dom.window.MouseEvent;
@@ -132,6 +138,15 @@ async function withDom(fn: (h: DomHarness) => Promise<void>, url = 'http://local
     disconnect() {}
   };
   g.IS_REACT_ACT_ENVIRONMENT = true;
+  // Prevent background hooks (e.g. GeminiService inside ParcelDetailPage) from making real HTTP requests.
+  g.fetch = async () =>
+    new Response(JSON.stringify({ error: 'stubbed in unit test' }), {
+      status: 503,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  // Pre-load the lazy Toast module used by Toaster so Suspense resolves deterministically under CI load.
+  await import('@/components/ui/Toast');
 
   const { createRoot } = await import('react-dom/client');
   const container = dom.window.document.getElementById('root')!;
@@ -170,6 +185,14 @@ async function withDom(fn: (h: DomHarness) => Promise<void>, url = 'http://local
       const buttons = Array.from(dom.window.document.querySelectorAll('button')) as HTMLButtonElement[];
       return buttons.find((b) => b.textContent?.includes(text)) ?? null;
     },
+    waitFor: async (predicate, timeoutMs = 2000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (!predicate() && Date.now() < deadline) {
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 15));
+        });
+      }
+    },
   };
 
   try {
@@ -189,6 +212,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>, url = 'http://local
     g.HTMLElement = prev.HTMLElement;
     g.Element = prev.Element;
     g.Node = prev.Node;
+    g.EventTarget = prev.EventTarget;
     g.Event = prev.Event;
     g.CustomEvent = prev.CustomEvent;
     g.MouseEvent = prev.MouseEvent;
@@ -199,6 +223,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>, url = 'http://local
     g.cancelAnimationFrame = prev.cancelAnimationFrame;
     g.ResizeObserver = prev.ResizeObserver;
     g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
+    g.fetch = prev.fetch;
     dom.window.close();
   }
 }
@@ -371,6 +396,7 @@ describe('ParcelDetailPage retryTick refetch', () => {
         </MemoryRouter>
       );
 
+      await h.waitFor(() => Boolean(h.container.textContent?.includes('Data Acquisition Failed')));
       assert.equal(attempts, 1);
       assert.ok(h.container.textContent?.includes('Data Acquisition Failed'));
 
@@ -381,6 +407,7 @@ describe('ParcelDetailPage retryTick refetch', () => {
         retryBtn.click();
       });
 
+      await h.waitFor(() => attempts === 2 && Boolean(h.container.textContent?.includes('104958')));
       assert.equal(attempts, 2, 'clicking Retry should re-run parcel lookup via retryTick');
       assert.ok(
         h.container.textContent?.includes('104958'),
@@ -414,6 +441,7 @@ describe('DataStatusDashboard failed badge and Run Validations action', () => {
         runBtn.click();
       });
 
+      await h.waitFor(() => Boolean(h.doc.body.textContent?.includes('Validations Complete')));
       assert.ok(
         h.doc.body.textContent?.includes('Validations Complete'),
         'clicking Run Validations should display completion toast'
