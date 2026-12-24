@@ -141,7 +141,7 @@ export const geminiService = {
   parseLocalSpatialQuery(query: string): SpatialQueryFilters {
     const q = (query || '').trim();
     const qUpper = q.toUpperCase();
-    const zoningMatches: string[] = [];
+    const zoningMatches = new Set<string>();
     const knownZoning = [
       'MU1', 'MU2', 'MU3', 'GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6', 'GB7',
       'SR1', 'SR2', 'GR1', 'GR2', 'GR3', 'GR4', 'GR5', 'GR6', 'CO1', 'CO2',
@@ -149,27 +149,85 @@ export const geminiService = {
     ];
     for (const z of knownZoning) {
       if (new RegExp(`\\b${z}\\b`, 'i').test(qUpper)) {
-        zoningMatches.push(z);
+        zoningMatches.add(z);
       }
     }
+    const categoryKeywords: Array<[RegExp, string]> = [
+      [/\bcommercial\b|\bbusiness\b|\boffice\b|\bretail\b/i, 'Commercial'],
+      [/\bindustrial\b|\bwarehouse\b|\bfactory\b|\blogistics\b/i, 'Industrial'],
+      [/\bresidential\b|\bhouses?\b|\bhomes?\b|\bapartments?\b/i, 'Residential'],
+      [/\bagricultur\w*\b|\bfarms?\b/i, 'Agricultural'],
+      [/\bopen\s+space\b|\bparks?\b/i, 'Open Space'],
+      [/\btransport\b/i, 'Transport'],
+      [/\blocal\s+business\b/i, 'Local Business'],
+      [/\bcommunity\b|\binstitutional\b/i, 'Community Use'],
+    ];
+    for (const [pattern, category] of categoryKeywords) {
+      if (pattern.test(q)) {
+        zoningMatches.add(category);
+      }
+    }
+
+    const municipalities: Array<[RegExp, string]> = [
+      [/\bcity\s+of\s+cape\s+town\b|\bcape\s+town\b|\bcoct\b/i, 'City of Cape Town'],
+      [/\bstellenbosch\b/i, 'Stellenbosch'],
+      [/\bdrakenstein\b|\bpaarl\b|\bwellington\b/i, 'Drakenstein'],
+      [/\bgeorge\b/i, 'George'],
+      [/\bsaldanha(?:\s+bay)?\b/i, 'Saldanha Bay'],
+      [/\bmossel\s+bay\b/i, 'Mossel Bay'],
+      [/\boverstrand\b|\bhermanus\b/i, 'Overstrand'],
+      [/\bknysna\b/i, 'Knysna'],
+      [/\bbreede\s+valley\b|\bworcester\b/i, 'Breede Valley'],
+      [/\bswartland\b|\bmalmesbury\b/i, 'Swartland'],
+    ];
     const suburbs = [
       'CBD', 'Cape Town CBD', 'Claremont', 'Green Point', 'Woodstock',
       'Rondebosch', 'Retreat', 'Constantia', 'Camps Bay', 'Sea Point', 'Bellville'
     ];
     let matchedLocation: string | undefined;
-    for (const s of suburbs) {
-      if (new RegExp(`\\b${s}\\b`, 'i').test(q)) {
-        matchedLocation = s;
+    for (const [pattern, muni] of municipalities) {
+      if (pattern.test(q)) {
+        matchedLocation = muni;
         break;
       }
     }
+    if (!matchedLocation) {
+      for (const s of suburbs) {
+        if (new RegExp(`\\b${s}\\b`, 'i').test(q)) {
+          matchedLocation = s;
+          break;
+        }
+      }
+    }
+
     const filters: SpatialQueryFilters = {};
-    if (zoningMatches.length > 0) {
-      filters.zoning = zoningMatches;
+    if (zoningMatches.size > 0) {
+      filters.zoning = Array.from(zoningMatches);
     }
     if (matchedLocation) {
       filters.municipality = matchedLocation;
     }
+
+    // Parse site area bounds (e.g. "under 10,000 m2", "over 500 sqm")
+    const maxAreaMatch = q.match(/(?:under|below|less\s+than|max(?:imum)?|<=?)\s*([\d,]+(?:\.\d+)?)\s*(?:m2|m²|sqm|sq\.?\s*m)/i);
+    if (maxAreaMatch) {
+      const val = Number(maxAreaMatch[1].replace(/,/g, ''));
+      if (Number.isFinite(val) && val > 0) filters.propertyExtentsMax = val;
+    }
+    const minAreaMatch = q.match(/(?:over|above|more\s+than|at\s+least|min(?:imum)?|>=?)\s*([\d,]+(?:\.\d+)?)\s*(?:m2|m²|sqm|sq\.?\s*m)/i);
+    if (minAreaMatch) {
+      const val = Number(minAreaMatch[1].replace(/,/g, ''));
+      if (Number.isFinite(val) && val >= 0) filters.propertyExtentsMin = val;
+    }
+
+    // Parse ZAR valuation bounds (e.g. "under R5M", "below R 2,000,000")
+    const maxPriceMatch = q.match(/(?:under|below|less\s+than|max(?:imum)?|<=?)\s*r\s*([\d,]+(?:\.\d+)?)\s*(m|k)?/i);
+    if (maxPriceMatch) {
+      const base = Number(maxPriceMatch[1].replace(/,/g, ''));
+      const mult = maxPriceMatch[2]?.toLowerCase() === 'm' ? 1_000_000 : maxPriceMatch[2]?.toLowerCase() === 'k' ? 1_000 : 1;
+      if (Number.isFinite(base) && base > 0) filters.priceMax = Math.round(base * mult);
+    }
+
     const cleanKw = q
       .replace(/\b(MU\d|GB\d|SR\d|GR\d|CO\d|GI\d|TR\d|OS\d|AG)\b/gi, '')
       .replace(new RegExp(`\\b(${suburbs.join('|')})\\b`, 'gi'), '')

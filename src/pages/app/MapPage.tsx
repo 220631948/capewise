@@ -480,7 +480,22 @@ import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
 import { useSpatialSelection } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
-import { buildSaveViewViewport, extractSaveViewExtras, isLegacyCameraOnlySave, legacySaveReason } from "@/components/map/workspace/saveViewPayload";
+import {
+  buildSaveViewActiveFilters,
+  buildSaveViewViewport,
+  extractSaveViewExtras,
+  extractSaveViewFilters,
+  isLegacyCameraOnlySave,
+  legacySaveReason,
+} from "@/components/map/workspace/saveViewPayload";
+import { useMapFilters } from "@/hooks/useMapFilters";
+import {
+  MapFilterEngineBridge,
+  computeFilterFitBounds,
+  getAllKnownFilterableLayerIds,
+  isFilterableMapLayer,
+  type RenderedFeatureLike,
+} from "@/hooks/useMunicipalityFilter";
 import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSync";
 import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
 
@@ -1269,6 +1284,11 @@ export const MapPage = () => {
 
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [saveMapDialogOpen, setSaveMapDialogOpen] = useState(false);
+  const {
+    filters: mapFilters,
+    replaceFilters: replaceMapFilters,
+    activeCount: activeFilterCount,
+  } = useMapFilters();
   // Slice 1 Stage 1: buffer + proximity analysis state extracted to
   // src/pages/app/map/useBufferAnalysis.ts (commit 7). Handlers, effects and
   // consumers stay in this host component. NOTE: the showBuffer /
@@ -2716,6 +2736,10 @@ export const MapPage = () => {
         if (extras.baseMap) setBaseMap(extras.baseMap as any);
         if (extras.mapTheme) setMapTheme(extras.mapTheme);
         if (extras.layerOpacities) setLayerOpacities((prev) => ({ ...prev, ...extras.layerOpacities }));
+        const savedFilters = extractSaveViewFilters(sm as unknown as { activeFilters?: Record<string, unknown> });
+        if (savedFilters) {
+          replaceMapFilters(savedFilters);
+        }
         if (isLegacyCameraOnlySave(sm as unknown as { visibleLayers?: unknown })) {
           console.info(`[SavedView] ${legacySaveReason(sm as unknown as { visibleLayers?: unknown })}`);
         }
@@ -2755,7 +2779,7 @@ export const MapPage = () => {
         });
       }
     },
-    [setViewState, setActiveLayers, setBaseMap, setMapTheme, setLayerOpacities, setSelectedErf, addToCompare, toast],
+    [setViewState, setActiveLayers, setBaseMap, setMapTheme, setLayerOpacities, setSelectedErf, addToCompare, replaceMapFilters, toast],
   );
 
   const handleFocusBookmark = useCallback(
@@ -4147,13 +4171,32 @@ export const MapPage = () => {
   };
 
   const handleZoomToFitFilters = useCallback(() => {
-    if (mapRef.current) {
-       mapRef.current.fitBounds([
-         [18.3, -34.4],
-         [19.0, -33.5]
-       ], { padding: 40, duration: 1000 });
+    const mapInstance = mapRef.current?.getMap?.();
+    let matchingFeatures: RenderedFeatureLike[] = [];
+
+    if (mapInstance) {
+      try {
+        const style = mapInstance.getStyle();
+        const allLayerIds = getAllKnownFilterableLayerIds();
+        const filterableLayerIds = (style?.layers ?? [])
+          .filter((l) => isFilterableMapLayer(l.id, allLayerIds) && Boolean(mapInstance.getLayer(l.id)))
+          .map((l) => l.id);
+
+        if (filterableLayerIds.length > 0) {
+          matchingFeatures = mapInstance.queryRenderedFeatures(undefined, {
+            layers: filterableLayerIds,
+          }) as unknown as RenderedFeatureLike[];
+        }
+      } catch {
+        matchingFeatures = [];
+      }
     }
-  }, []);
+
+    const { bounds } = computeFilterFitBounds(matchingFeatures, mapFilters.locations);
+    if (mapRef.current) {
+      mapRef.current.fitBounds(bounds, { padding: 48, duration: 1000, maxZoom: 17 });
+    }
+  }, [mapFilters.locations]);
 
   const captureMapSnapshotDataUrl = useCallback((): string | null => {
     try {
@@ -5709,6 +5752,8 @@ export const MapPage = () => {
                 </Source>
               )}
 
+              <MapFilterEngineBridge />
+
               {VECTOR_LAYERS.map(layer => (
                 activeLayers.includes(layer.id) ? (
                   <Suspense key={layer.id} fallback={null}>
@@ -6776,6 +6821,13 @@ export const MapPage = () => {
             onClose={() => setSaveMapDialogOpen(false)}
             viewport={buildSaveViewViewport(viewState, { baseMap: baseMap as string, mapTheme, layerOpacities })}
             visibleLayers={activeLayers}
+            activeFilters={buildSaveViewActiveFilters({
+              baseMap: baseMap as string,
+              mapTheme,
+              layerOpacities,
+              parcelFilters: mapFilters,
+            })}
+            activeFilterCount={activeFilterCount}
             selectedParcelId={selectedErf ? String(selectedErf.id) : null}
             compareTrayIds={compareItems.map(ci => ci.id)}
           />

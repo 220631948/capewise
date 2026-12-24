@@ -70,11 +70,22 @@ interface SaveMapDialogProps {
   onClose: () => void;
   viewport: any;
   visibleLayers: string[];
+  activeFilters?: Record<string, unknown>;
+  activeFilterCount?: number;
   selectedParcelId: string | null;
   compareTrayIds: string[];
 }
 
-export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, viewport, visibleLayers, selectedParcelId, compareTrayIds }) => {
+export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
+  isOpen,
+  onClose,
+  viewport,
+  visibleLayers,
+  activeFilters,
+  activeFilterCount = 0,
+  selectedParcelId,
+  compareTrayIds,
+}) => {
   const { activeProject } = useWorkspace();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -118,7 +129,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
         projectId: projectId || undefined,
         viewport,
         visibleLayers,
-        activeFilters: {},
+        activeFilters: activeFilters ?? {},
         selectedParcelId,
         compareTrayIds,
       });
@@ -212,7 +223,11 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
              <ul className="list-disc pl-4 space-y-0.5 text-surface-500">
                <li>Current map coordinates and zoom: Z{Math.round(viewport.zoom)}</li>
                <li>{visibleLayers.length === 0 ? 'No active layers' : `${visibleLayers.length} active layers`}</li>
-               <li>Active town planning filters</li>
+               <li>
+                 {activeFilterCount === 0
+                   ? 'No active parcel filters'
+                   : `${activeFilterCount} active parcel ${activeFilterCount === 1 ? 'filter' : 'filters'}`}
+               </li>
              </ul>
           </div>
         </div>
