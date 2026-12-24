@@ -3,9 +3,8 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-24 (CI runs three parallel jobs: lint-typecheck-build, tests, security-compliance, gated by fail-closed jobs.gate with if: always() and env-bound result checks; shared setup-node-npm & run-gates actions with actions/setup-node@v4; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps)
-CHANGE NOTES: - 2026-12-24: updated gate-job contract to document fail-closed if: always() and env-bound upstream result checks (GitHub treats a skipped required check as passing)
-  - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
+LAST-VERIFIED: 2026-12-24 (CI runs three parallel jobs: lint-typecheck-build, tests, security-compliance, gated by jobs.gate; shared setup-node-npm reads .nvmrc for Node 24 LTS with bundled npm 11+ & run-gates actions with actions/setup-node@v4; includes npm run ui:tokens and actionlint/zizmor workflow lint; excludes runner-blocked GDAL/Firestore emulator integration steps)
+CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
   - 2026-11-29: Tracked-file caveat corrected — the negation ladder does NOT re-include
     `.claude/settings.json` (it is ignored at `.gitignore:146-149` and untracked); the
     previous text listed `!.claude/settings.json` as a ladder member and called settings.json
@@ -40,17 +39,15 @@ use the resolved ref.
 
 GitHub Actions workflow **`CI & Security Checks`** (`.github/workflows/ci.yml`) owns the
 authoritative gate. It defines three parallel jobs (`lint-typecheck-build`, `tests`,
-`security-compliance`) and `gate` (a fail-closed confirmation job with
-`needs: [lint-typecheck-build, tests, security-compliance]` and `if: always()` that binds
-each `needs.*.result` to a step `env:` variable and exits non-zero unless all three upstream
-jobs concluded `success` — preventing GitHub from marking a skipped required check as
-passing). All jobs run on `ubuntu-latest` with Node 22 + `npm@11.14.1` via
-`./.github/actions/setup-node-npm`:
+`security-compliance`) and `gate` (a thin confirmation job with
+`needs: [lint-typecheck-build, tests, security-compliance]` and no
+`if: always()`). All jobs run on `ubuntu-latest` with Node 24 LTS (`>=24.15.0`, pinned in `.nvmrc`)
+and bundled npm 11+ via `./.github/actions/setup-node-npm`:
 
-| Action | Version (verified 2026-12-21) |
+| Action | Version (verified 2026-12-24) |
 | ------ | ----------------------------- |
 | `actions/checkout` | `@v4` |
-| `actions/setup-node` | `@v4` (Node 22, via `./.github/actions/setup-node-npm`) |
+| `actions/setup-node` | `@v4` (Node 24 via `.nvmrc`, via `./.github/actions/setup-node-npm`) |
 | `gitleaks/gitleaks-action` | `@v2` |
 
 Steps that must be green across the three parallel jobs:
@@ -107,12 +104,27 @@ survey pipeline test) are excluded from the GitHub runner merge gate and run sep
 
 ## Local gate
 
-Run from the repo root before opening a PR:
+Run from the repo root (under Node 24 LTS, `>=24.15.0`, matching `.nvmrc`) before opening a PR:
+
+```bash
+npm run gates
+npm run build
+```
+
+Or run the individual lint, typecheck, and build commands directly:
 
 ```bash
 npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules
 npx tsc --noEmit
 npm run build
+```
+
+When modifying files under `.github/workflows/` or `.github/actions/`, also run the workflow
+linters enforced by `jobs.security-compliance` in `.github/workflows/ci.yml`:
+
+```bash
+actionlint
+zizmor --no-online-audits .github/workflows/
 ```
 
 `npm run lint` is `eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).

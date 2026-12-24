@@ -19,7 +19,7 @@
 #   - jobs.validate_and_test/deploy_azure/deploy_firebase/smoke_test
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
+#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 via .nvmrc)
 #   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
 #
 # DATA FLOW:
@@ -72,14 +72,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
       - name: Static lint analysis
         run: npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
@@ -101,14 +95,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
       - name: Build production bundles
         run: npm run build
@@ -133,14 +121,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
       - name: Build production SPA
         run: npm run build
@@ -162,14 +144,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
       - name: Run Smoke Tests with Retries & Diagnostics
         run: npx tsx scripts/smoke-test-deployment.ts

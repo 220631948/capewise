@@ -2,25 +2,27 @@
 # FILE: .github/actions/setup-node-npm/action.yml
 # PURPOSE:
 #   Reusable composite action installing the repo toolchain: Node.js
-#   22, npm cache keyed on package-lock.json, and npm ci. Single
-#   source of runtime truth for all CI workflows in this repo.
+#   24 LTS (via .nvmrc), npm cache keyed on package-lock.json, and
+#   npm ci. Single source of runtime truth for all CI workflows in
+#   this repo.
 #
 # RESPONSIBILITIES:
-#   - Pin Node runtime and restore npm cache deterministically
+#   - Pin Node runtime via .nvmrc (with optional override) and restore npm cache deterministically
 #
 # ARCHITECTURE ROLE:
 #   Referenced via uses: ./.github/actions/setup-node-npm by every
-#   workflow that runs gates; mirrors the CI convention (Node 22).
+#   workflow that runs gates or deploys; mirrors the CI convention (Node 24 LTS).
 #
 # KEY ELEMENTS:
-#   - inputs.node-version (default 22), runs.using composite
+#   - inputs.node-version (optional override; defaults to .nvmrc), runs.using composite
 #
 # DEPENDENCIES:
 #   - actions/setup-node@v4 (verified 2026-12-21 against the pin in runs.steps and master #757)
+#   - .nvmrc (Node 24 LTS)
 #
 # DATA FLOW:
 #   Input:
-#     node-version, npm-version inputs, repo package-lock.json
+#     .nvmrc (or optional node-version override), optional minimum npm-version, repo package-lock.json
 #   Output:
 #     Ready node_modules via npm ci
 #
@@ -32,23 +34,25 @@
 #     GitHub's ubuntu-latest ships npm 10.9.9 with Node 22, and `npm ci` under that
 #     version fails EUSAGE on this lockfile (Missing: esbuild@0.18.20 from lock file),
 #     verified 2026-10-27 via `npx npm@10.9.9 ci` against master 8187663.
+#   - 2026-12-24: Standardized on Node 24 LTS via `node-version-file: '.nvmrc'`
+#     (optional `node-version` override retained). Guarded global npm upgrade so
+#     Node 24's bundled npm 11+ is used directly without reinstalling on every job.
 #
 # AI AGENT NOTES:
 #   - Every run step in a composite action needs shell: bash
-#   - Bump npm-version deliberately; it is the single source of the pin for
-#     workflows that route through here, and the other workflows repeat it
-#     verbatim until they are migrated (deploy path left structurally untouched).
+#   - Node version is sourced from root .nvmrc; pass inputs.node-version only for
+#     explicit overrides.
 # ============================================================
 name: Setup Node.js with npm cache
-description: Install Node.js, cache npm, and run npm ci with a pinned npm version.
+description: Install Node.js from .nvmrc (or override), cache npm, and run npm ci.
 
 inputs:
   node-version:
-    description: Node.js major version.
+    description: Optional Node.js version override (defaults to .nvmrc when omitted).
     required: false
-    default: '22'
+    default: ''
   npm-version:
-    description: npm version to install before `npm ci`.
+    description: Minimum npm version required for `npm ci` (skipped when bundled npm is already >= this version).
     required: false
     default: '11.14.1'
 
@@ -59,9 +63,20 @@ runs:
       uses: actions/setup-node@v4
       with:
         node-version: ${{ inputs.node-version }}
+        node-version-file: ${{ inputs.node-version == '' && '.nvmrc' || '' }}
         cache: npm
         cache-dependency-path: package-lock.json
 
     - name: Install dependencies
       shell: bash
-      run: npm install -g "npm@${{ inputs.npm-version }}" && npm ci
+      env:
+        REQUIRED_NPM_VERSION: ${{ inputs.npm-version }}
+      run: |
+        set -euo pipefail
+        if [ -n "${REQUIRED_NPM_VERSION}" ]; then
+          CURRENT_NPM="$(npm -v)"
+          if [ "$(printf '%s\n%s\n' "${REQUIRED_NPM_VERSION}" "${CURRENT_NPM}" | sort -V | head -n1)" != "${REQUIRED_NPM_VERSION}" ]; then
+            npm install -g "npm@${REQUIRED_NPM_VERSION}"
+          fi
+        fi
+        npm ci
