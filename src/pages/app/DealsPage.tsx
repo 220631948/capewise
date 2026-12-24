@@ -118,6 +118,7 @@ import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer'
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
+import { formatZar } from '@/utils/formatters';
 import {
   exportDealsCsv,
   exportDealsGeoJson,
@@ -188,10 +189,6 @@ const FALLBACK_FIXTURE_DEALS: DealRecord[] = [
   { id: 'deal-3104', parcelId: 'wcgp-3104', projectName: 'Durbanville Mixed-Use Redevelopment', address: '12 Wellington Road, Durbanville', stage: 'due_diligence' as DealStage, priority: 'Medium' as DealPriority, value: 6200000, notes: 'Zoning: GB1 • Extent: 980m² • Secondary dwelling rights confirmed • Water services cleared', expectedCloseDate: '2026-12-01', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
   { id: 'deal-5509', parcelId: 'wcgp-5509', projectName: 'Stellenbosch Winelands Boutique Reserve', address: 'Helshoogte Pass, Stellenbosch', stage: 'lead' as DealStage, priority: 'Low' as DealPriority, value: 19500000, notes: 'Zoning: AG • Extent: 42,000m² • Agricultural tourism overlay • Heritage survey underway', expectedCloseDate: '2027-02-28', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
 ];
-
-function formatZar(val: number) {
-  return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
-}
 
 function nextActionForStage(stage: DealStage): string {
   const map: Record<DealStage, string> = {
