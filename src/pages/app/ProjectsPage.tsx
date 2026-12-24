@@ -31,6 +31,8 @@
  *     Project cards UI; project creation write; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added ?create=1 search parameter handling to auto-focus the
+ *     new project name input when redirected from /app/projects/new.
  *   - 2026-12-21: Added one-click Cape Town starter project templates to the
  *     zero-projects empty state when searchQuery is empty.
  *   - Project source verification count shown from project.sourceRefs
@@ -40,11 +42,11 @@
  *   - SavedProject shape comes from useProjects
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Plus, FolderKanban, Search, Bookmark, MapPin, ShieldCheck } from 'lucide-react';
 import { Button, ErrorState } from '@/components/ui';
 import { useProjects } from '@/hooks/useProjects';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const STARTER_PROJECT_TEMPLATES = [
@@ -73,7 +75,15 @@ export const ProjectsPage = ({ createProjectOverride }: ProjectsPageProps = {}) 
    const [searchQuery, setSearchQuery] = useState('');
    const [isCreating, setIsCreating] = useState(false);
    const [newTitle, setNewTitle] = useState('');
+   const newTitleInputRef = useRef<HTMLInputElement | null>(null);
    const navigate = useNavigate();
+   const [searchParams] = useSearchParams();
+
+   useEffect(() => {
+      if (searchParams.get('create') === '1') {
+         newTitleInputRef.current?.focus();
+      }
+   }, [searchParams]);
 
    const filteredProjects = projects.filter(p => p.title.toLowerCase().includes(searchQuery.toLowerCase()));
 
@@ -130,6 +140,7 @@ export const ProjectsPage = ({ createProjectOverride }: ProjectsPageProps = {}) 
             <div className="flex gap-2 w-full md:w-auto">
                <label htmlFor="new-project-name-input" className="sr-only">New project name</label>
                <input 
+                  ref={newTitleInputRef}
                   id="new-project-name-input"
                   name="newProjectName"
                   type="text" 

@@ -49,6 +49,8 @@
  *     ValuationAnomalyAnalysis model, calculated property rates savings, downloadable MPRA packet
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added URL `erf` query parameter support so ParcelDetailPage's
+ *     "Request Valuation Audit" action pre-loads the parcel automatically.
  *   - 2026-10-27: Created to remediate DEFECT-M2-001 (orphan /app/appeals quick-jump link).
  *     Provides first-class MPRA Section 49 objection workflow with WCAG 2.2 AA compliance.
  *   - 2026-12-21: Added validated Objector Particulars form with useAuth pre-fill and
@@ -61,7 +63,7 @@
  */
 
 import React, { useState, useId, useMemo, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   Scale,
   Download,
@@ -97,6 +99,8 @@ export const ValuationAppealsPage: React.FC = () => {
   const { toast } = useToast();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const lastLoadedErfParamRef = useRef<string | null>(null);
   const searchInputId = useId();
   const proposedValueInputId = useId();
   const motivationTextareaId = useId();
@@ -291,6 +295,17 @@ export const ValuationAppealsPage: React.FC = () => {
       handleSelectErf(searchQuery.trim());
     }
   };
+
+  // Load parcel automatically when navigated with /app/appeals?erf=<erfNumber>
+  const handleSelectErfRef = useRef(handleSelectErf);
+  handleSelectErfRef.current = handleSelectErf;
+  const erfQueryParam = searchParams.get('erf')?.trim() || '';
+  useEffect(() => {
+    if (!erfQueryParam) return;
+    if (lastLoadedErfParamRef.current === erfQueryParam) return;
+    lastLoadedErfParamRef.current = erfQueryParam;
+    void handleSelectErfRef.current(erfQueryParam);
+  }, [erfQueryParam]);
 
   const handleToggleGround = (code: string) => {
     setSelectedGrounds((prev) =>
