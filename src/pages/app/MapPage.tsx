@@ -2131,7 +2131,7 @@ export const MapPage = () => {
     };
     window.addEventListener('drawing:buffer', handleBufferEvent);
     return () => window.removeEventListener('drawing:buffer', handleBufferEvent);
-  }, [drawings, createDrawing, toast]);
+  }, [drawings, createDrawing, toast, activeProject?.id]);
 
   const isLighthouseAudit = useMemo(() => detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined), []);
 

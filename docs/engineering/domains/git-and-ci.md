@@ -57,7 +57,7 @@ Steps that must be green across the three parallel jobs:
 
 | Job | Step | Command | Purpose |
 | --- | ---- | ------- | ------- |
-| `lint-typecheck-build` | ESLint | `npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend targets, and Firestore rules in one lint gate |
+| `lint-typecheck-build` | ESLint | `npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend/QA script targets, warning ceiling, and Firestore rules in one lint gate |
 | `lint-typecheck-build` | TypeScript | `npx tsc --noEmit` (via `./.github/actions/run-gates`) | Must emit zero errors |
 | `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
 | `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
@@ -110,20 +110,13 @@ survey pipeline test) are excluded from the GitHub runner merge gate and run sep
 Run from the repo root on Node 24 LTS (`>=24.15.0`, matching `.nvmrc`) before opening a PR:
 
 ```bash
-npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
+npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
 npx tsc --noEmit
 npm run build
 npm run gates
 ```
 
-When modifying GitHub Actions workflows or composite actions under `.github/`, also run the workflow lint checks locally (mirroring `jobs.security-compliance` in `.github/workflows/ci.yml`):
-
-```bash
-actionlint
-zizmor --no-online-audits .github/workflows/
-```
-
-`npm run lint` is `eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
+`npm run lint` is `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && tsc --noEmit`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
 
 ## Tracked-file caveat
 

@@ -76,7 +76,7 @@ jobs:
         uses: ./.github/actions/setup-node-npm
 
       - name: Static lint analysis
-        run: npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
+        run: npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
 
       - name: TypeScript typecheck
         run: npx tsc --noEmit

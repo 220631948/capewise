@@ -242,7 +242,7 @@ async function main() {
   const browser = await launchBrowser();
   const opts = contextOptions();
   const result = { url: URL_, at: new Date().toISOString(), settleMs: SETTLE_MS, tags: TAGS, theme: THEME || 'unset', viewports: {} };
-  let forbid = FORBID_RAW.split(',').map((s) => s.trim()).filter(Boolean);
+  const forbid = FORBID_RAW.split(',').map((s) => s.trim()).filter(Boolean);
   let totalHits = 0;
 
   for (const name of ONLY) {
