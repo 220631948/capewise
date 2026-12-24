@@ -329,6 +329,7 @@ import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
+import { createApiCorsOptionsDelegate } from './src/server/corsConfig.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports, used server-side for spatial buffer/intersection/distance APIs.
@@ -1043,49 +1044,14 @@ async function startServer() {
     }
   }, 1000);
 
-  // CORS for the Firebase-hosted SPA and dev origins calling this backend cross-origin.
-  // Allowlist = exact production Hosting origins + local dev (non-credentialed) + optional CORS_ORIGINS.
-  // Credentials ONLY allowed for exact production origins.
-  const productionOrigins = [
-    'https://capewise-fd-dev.web.app',
-    'https://capewise-fd-dev.firebaseapp.com',
-  ];
-  const devOrigins = [
-    'http://localhost:5173',
-    'http://localhost:5000',
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-    'http://localhost:3001',
-    'http://127.0.0.1:3001',
-    `http://localhost:${PORT}`,
-    `http://127.0.0.1:${PORT}`,
-    'http://localhost:3005',
-    'http://127.0.0.1:3005',
-    'http://localhost:3100',
-    'http://127.0.0.1:3100',
-    'http://127.0.0.1:5173',
-  ];
-  const extraOrigins = (process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-  const allowedCorsOrigins = [...productionOrigins, ...devOrigins, ...extraOrigins];
-
-  app.use('/api', cors({
-    origin: (origin, callback) => {
-      if (!origin) {
-        // Allow non-browser clients (curl, server-to-server) with no origin
-        callback(null, true);
-        return;
-      }
-      if (allowedCorsOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error(`CORS origin blocked: ${origin}`));
-      }
-    },
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-requested-with'],
-    credentials: true,
-    maxAge: 3600,
-  }));
+  // CORS for the Firebase-hosted SPA and (non-production) dev origins calling this backend cross-origin.
+  // Allowlist = exact production Hosting origins + optional CORS_ORIGINS (credentialed)
+  // + exact loopback dev origins when NODE_ENV !== 'production' (non-credentialed).
+  app.use('/api', cors(createApiCorsOptionsDelegate({
+    nodeEnv: process.env.NODE_ENV,
+    port: PORT,
+    corsOriginsEnv: process.env.CORS_ORIGINS,
+  })));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
