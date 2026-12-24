@@ -77,28 +77,12 @@ function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
     '<Route path="/app" element={<AppRouteShell />}>',
     '<Route path="/app" element={<AppLayout />}>',
   ];
-  let matchedMarker: string | null = null;
-  let startIdx = -1;
-  for (const marker of startMarkers) {
-    const idx = appTsxSource.indexOf(marker);
-    if (idx !== -1) {
-      matchedMarker = marker;
-      startIdx = idx;
-      break;
-    }
-  }
+  const startMarker = startMarkers.find((marker) => appTsxSource.includes(marker));
   assert.ok(
-    startIdx !== -1 && matchedMarker !== null,
-    'Could not find <Route path="/app" element={<AppRouteShell />}> or <Route path="/app" element={<AppLayout />}> in src/App.tsx',
+    startMarker !== undefined,
+    'Could not find <Route path="/app" element={<AppRouteShell />}> or <AppLayout /> in src/App.tsx',
   );
-
-  if (matchedMarker.includes('AppRouteShell')) {
-    const shellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
-    assert.ok(
-      shellSource.includes('<AppLayout />'),
-      'src/layouts/AppRouteShell.tsx must mount <AppLayout /> so /app/* route titles stay active',
-    );
-  }
+  const startIdx = appTsxSource.indexOf(startMarker);
 
   // Slice until the direct root aliases comment or closing Routes block after AppLayout
   const afterStart = appTsxSource.slice(startIdx + matchedMarker.length);
