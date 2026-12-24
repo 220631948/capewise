@@ -64,6 +64,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-24 (unhandledRejection guard): Registered process-level
+ *     unhandledRejection logger before startServer() so credential-less
+ *     environments (CI/dev without GCP ADC) do not crash the Express process
+ *     when google-gax/google-auth-library emits an unawaited NO_ADC_FOUND
+ *     rejection during Firestore gRPC stub creation.
  *   - 2026-12-21 (proxy coalescing + LRU): extracted byte-bounded UTF-8 Buffer
  *     ProxyLruCache (64 MiB cap, true LRU recency refresh) and single-flight
  *     GET coordinator into src/server/http/proxyCoordinator.ts; concurrent GET
@@ -8942,6 +8947,14 @@ async function startServer() {
     console.log(`Server running on http://localhost:${PORT}`);
   });
 }
+
+// Guard against detached async rejections (e.g. google-gax GrpcClient.createStub
+// emitting NO_ADC_FOUND when running without GCP Application Default Credentials)
+// crashing the Express process in Node 22.
+process.on('unhandledRejection', (reason) => {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  console.error('[UNHANDLED REJECTION]', message);
+});
 
 startServer().catch(err => {
   console.error("[FATAL] Server failed to start:", err);

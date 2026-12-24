@@ -84,6 +84,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     HTMLElement: g.HTMLElement,
     Element: g.Element,
     Node: g.Node,
+    EventTarget: g.EventTarget,
     Event: g.Event,
     EventTarget: g.EventTarget,
     CustomEvent: g.CustomEvent,
@@ -103,6 +104,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   g.HTMLElement = dom.window.HTMLElement;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
+  g.EventTarget = dom.window.EventTarget;
   g.Event = dom.window.Event;
   g.EventTarget = dom.window.EventTarget;
   g.CustomEvent = dom.window.CustomEvent;
@@ -193,6 +195,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     g.HTMLElement = prev.HTMLElement;
     g.Element = prev.Element;
     g.Node = prev.Node;
+    g.EventTarget = prev.EventTarget;
     g.Event = prev.Event;
     g.EventTarget = prev.EventTarget;
     g.CustomEvent = prev.CustomEvent;

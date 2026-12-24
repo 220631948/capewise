@@ -201,7 +201,7 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
               onClick={() => void handleMarkAllRead()}
               disabled={busyId === 'all'}
               className="inline-flex min-h-[44px] items-center gap-1 px-2 text-[11px] font-medium text-primary-600 dark:text-primary-400 hover:bg-surface-100 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
-              aria-label="Mark all watchlist alerts as read"
+              aria-label="Mark all read — watchlist alerts"
             >
               <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
               Mark all read

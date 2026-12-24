@@ -252,7 +252,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
       <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0 bg-surface-50/50 dark:bg-surface-100/50">
         <Link
           to="/app/map"
-          aria-label="CapeWise GIS — go to map"
+          aria-label={isCollapsed ? "CapeWise GIS — go to map" : undefined}
           className="flex min-h-[44px] items-center gap-3 overflow-hidden rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <div className="w-8 h-8 rounded-lg bg-primary-600 flex items-center justify-center text-white shrink-0 shadow-sm">

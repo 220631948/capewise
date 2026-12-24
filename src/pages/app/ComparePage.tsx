@@ -237,7 +237,7 @@ export const ComparePage = () => {
                           <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100">Scenario weighting (MVP)</h2>
                           <p className="text-xs text-surface-500">Deterministic ranking from observed fields only. Missing fields show as insufficient data.</p>
                         </div>
-                        <Button variant="outline" size="sm" onClick={exportCsv} aria-label="Export scenario scores as CSV">
+                        <Button variant="outline" size="sm" onClick={exportCsv} accessibleDescription="Export scenario scores as CSV">
                           Export CSV
                         </Button>
                       </div>

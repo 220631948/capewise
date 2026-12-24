@@ -91,7 +91,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback, useId } from 'react';
 import { formatExportToastSummary } from '@/utils/displayCopy';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { SortableTableHead } from '@/components/ui/Table';
@@ -335,6 +335,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   const lastSelectedIdxRef = useRef<number | null>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const modalIdPrefix = useId();
   const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
   const [isExportBusy, setIsExportBusy] = useState(false);
   const { user, claims } = useAuth();
@@ -739,12 +740,15 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
             <button
               type="button"
               onClick={() => setIsExportDialogOpen(true)}
-              aria-label={`Open export dialog — ${rawData.length} total, ${sortedData.length} filtered, ${selectedFull.length} selected`}
+              aria-describedby={`${modalIdPrefix}-header-export-desc`}
               className="min-h-[44px] px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs flex items-center gap-1.5 transition-[color,background-color,border-color,opacity,transform] shadow-lg shadow-primary-600/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Download className="h-3.5 w-3.5" aria-hidden /> Export
               <span className="hidden sm:inline font-mono font-normal text-primary-100">· {sortedData.length}/{selectedFull.length > 0 ? `${selectedFull.length} sel` : `${rawData.length}`}</span>
             </button>
+            <span id={`${modalIdPrefix}-header-export-desc`} className="sr-only">
+              {`Open export dialog — ${rawData.length} total, ${sortedData.length} filtered, ${selectedFull.length} selected`}
+            </span>
             <button type="button" onClick={handleExportCsv} aria-label="Quick export filtered data as CSV" className="hidden lg:inline-flex min-h-[44px] px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-[color,background-color,border-color,opacity,transform] border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Download className="h-3.5 w-3.5" aria-hidden /> CSV</button>
             <button type="button" onClick={handleExportGeoJson} aria-label="Quick export parcels as GeoJSON" className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-[color,background-color,border-color,opacity,transform] border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><TableIcon className="h-3.5 w-3.5" aria-hidden /> GeoJSON</button>
             <button type="button" onClick={handleExportPdf} aria-label="Quick export parcels as PDF dossier" className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-[color,background-color,border-color,opacity,transform] border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><FileText className="h-3.5 w-3.5" aria-hidden /> PDF</button>
@@ -942,7 +946,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                           {orderedVisibleColumns.includes('valuation') && <td className="py-2.5 px-3 text-right font-mono font-bold text-white">R {parcel.valuationZar.toLocaleString()}</td>}
                           {orderedVisibleColumns.includes('rates') && <td className="py-2.5 px-3 text-right font-mono text-primary-400 font-semibold">R {(parcel.monthlyRatesZar||0).toLocaleString()} / mo</td>}
                           {orderedVisibleColumns.includes('coords') && <td className="py-2.5 px-3 text-center font-mono text-[11px] text-surface-400">[{lng.toFixed(4)}, {lat.toFixed(4)}]</td>}
-                          {orderedVisibleColumns.includes('actions') && <td className="py-2.5 px-3 text-center"><div className="flex items-center justify-center gap-1.5"><button type="button" onClick={e=>{e.stopPropagation(); if(onSelectParcel){onSelectParcel(parcel);} window.dispatchEvent(new CustomEvent('omni:select-property',{detail: parcel})); onClose();}} aria-label={`View ${parcel.address} on map`} title="Locate on Map — also opens DETAIL drawer" className="min-h-[44px] px-2 py-1 rounded-lg bg-surface-800 hover:bg-primary-600 text-surface-300 hover:text-white font-medium text-[11px] transition-[color,background-color,border-color,opacity,transform] border border-surface-700 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><MapPin className="h-3 w-3" aria-hidden /> Locate</button><button type="button" onClick={e=>{e.stopPropagation(); setSelectedParcelForDeal(parcel); setIsDealModalOpen(true);}} aria-label={`Create acquisition deal for ${parcel.erfNumber}`} title="Add to CRM Deal Pipeline" className="min-h-[44px] px-2 py-1 rounded-lg bg-primary-600/20 hover:bg-primary-600 text-primary-300 hover:text-white font-medium text-[11px] transition-[color,background-color,border-color,opacity,transform] border border-primary-500/30 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Building2 className="h-3 w-3" aria-hidden /> + Deal</button></div></td>}
+                          {orderedVisibleColumns.includes('actions') && <td className="py-2.5 px-3 text-center"><div className="flex items-center justify-center gap-1.5"><button type="button" onClick={e=>{e.stopPropagation(); if(onSelectParcel){onSelectParcel(parcel);} window.dispatchEvent(new CustomEvent('omni:select-property',{detail: parcel})); onClose();}} aria-label={`Locate ${parcel.address} on map`} title="Locate on Map — also opens DETAIL drawer" className="min-h-[44px] px-2 py-1 rounded-lg bg-surface-800 hover:bg-primary-600 text-surface-300 hover:text-white font-medium text-[11px] transition-[color,background-color,border-color,opacity,transform] border border-surface-700 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><MapPin className="h-3 w-3" aria-hidden /> Locate</button><button type="button" onClick={e=>{e.stopPropagation(); setSelectedParcelForDeal(parcel); setIsDealModalOpen(true);}} aria-label={`+ Deal — Create acquisition deal for ${parcel.erfNumber}`} title="Add to CRM Deal Pipeline" className="min-h-[44px] px-2 py-1 rounded-lg bg-primary-600/20 hover:bg-primary-600 text-primary-300 hover:text-white font-medium text-[11px] transition-[color,background-color,border-color,opacity,transform] border border-primary-500/30 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Building2 className="h-3 w-3" aria-hidden /> + Deal</button></div></td>}
                         </tr>
                       );
                     })}
@@ -972,12 +976,15 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
             <button
               type="button"
               onClick={() => setIsExportDialogOpen(true)}
-              aria-label="Open export choice: full, filtered or selected — CSV GeoJSON PDF"
+              aria-describedby={`${modalIdPrefix}-footer-export-desc`}
               className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-primary-600/20 hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring sm:self-auto"
             >
               <Download className="h-4 w-4" aria-hidden /> Export — Choose scope & format
               <span className="hidden font-mono text-[11px] font-normal text-primary-100 sm:inline">· {selectedFull.length > 0 ? `${selectedFull.length} selected` : `${sortedData.length} filtered`}</span>
             </button>
+            <span id={`${modalIdPrefix}-footer-export-desc`} className="sr-only">
+              Open export choice: full, filtered or selected — CSV, GeoJSON, DXF, PDF, JSON
+            </span>
           </div>
           <div className="font-mono text-[11px] text-surface-500 leading-snug">
             Showing {sortedData.length} of {rawData.length} · Selected {selectedFull.length} ({selectedFiltered.length} in filtered view) · Filtered total R {totalValuation.toLocaleString()} · {(totalExtent/10000).toFixed(2)} Ha · EPSG:4326 · {debouncedSearch ? `search “${debouncedSearch}” ` : ''}{showSelectedOnly ? '· selected only ' : ''}· Col order: {columnOrder.join('→')}

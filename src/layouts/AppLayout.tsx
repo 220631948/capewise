@@ -122,7 +122,7 @@
  *   - All header icon buttons min 44px + focus-visible:ring-2 focus-ring; contrast AA via surface-600/700
  * ============================================================
  */
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useId, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
@@ -179,6 +179,7 @@ export const AppLayout = () => {
   const { user, isAuthReady } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const connectivityDescId = useId();
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
   // WCAG 2.2 SC 2.4.2: clear stale public titles during auth-gate / Suspense transitions
@@ -473,7 +474,7 @@ export const AppLayout = () => {
               )}
               onClick={handleConnectivityCheck}
               title="Click to re-check geospatial gateways"
-              aria-label={!isOnline ? "Working offline — click to re-check gateways" : isCachedSync ? "Cached sync — click to re-check gateways" : "Live sync — click to re-check gateways"}
+              aria-describedby={connectivityDescId}
             >
               {!isOnline ? (
                 <>
@@ -494,6 +495,9 @@ export const AppLayout = () => {
               <span className="hidden lg:inline opacity-60" aria-hidden="true">|</span>
               <span className="hidden lg:inline font-mono" title="WGS84 Geographic Coordinate System">EPSG:4326</span>
             </button>
+            <span id={connectivityDescId} className="sr-only">
+              Click to re-check geospatial gateways
+            </span>
 
             {/* Global Light/Dark Theme Switcher */}
             <ThemeToggle />
