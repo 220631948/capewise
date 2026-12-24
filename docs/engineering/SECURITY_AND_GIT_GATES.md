@@ -1,8 +1,11 @@
 <!--
 FILE: docs/engineering/SECURITY_AND_GIT_GATES.md
 PURPOSE: DevSecOps security scanning, compliance verification, Git trunk protection, and PR governance protocols for CapeWise.
-LAST-VERIFIED: 2026-12-17
+LAST-VERIFIED: 2026-12-24
 CHANGE NOTES:
+  2026-12-24: Updated CI `gate` contract in §4 to document `if: always()` and explicit `env:`-bound
+    result checks across `[lint-typecheck-build, tests, security-compliance]` so GitHub cannot treat
+    a `skipped` required check as passing.
   2026-12-17 (BL-01): VQ-001 row and the regression-test note updated. The table previously
     asserted a control that the live route did not implement: `scrubObject(payload)` existed only in
     the unwired extracted handler (`src/server/routes/geminiRoutes.ts`), so a caller with a valid token
@@ -136,10 +139,12 @@ exercises `.gitleaks.toml` and our exit codes so a misconfigured action cannot s
 they disagree, the **stricter result governs** and the disagreement is a finding to report, not to average away.
 
 The required status context is the **`gate` job's name**, `CI & Security Checks` — GitHub matches required
-checks against job names, not workflow names. `gate` declares `needs: [validate]` and deliberately has no
-`if: always()`, so a failing step inside `validate` propagates and blocks the merge. That is why new steps
-belong in `validate`: a brand-new top-level job would not be part of the required context and would gate
-nothing until someone added it to branch protection.
+checks against job names, not workflow names. `gate` declares `needs: [lint-typecheck-build, tests, security-compliance]`
+with `if: always()` and explicitly checks every upstream `needs.<job>.result` via step `env:` variables,
+exiting non-zero whenever any upstream job is not `success`. `if: always()` is mandatory because GitHub treats
+a `skipped` required status check as passing, which would otherwise let failing PRs merge. Any new CI step must
+live inside one of those three upstream jobs — or any new top-level job must be added to `gate`'s `needs` list
+and result check — to gate merges.
 
 ### Scanner policy
 
