@@ -34,6 +34,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-21: Initial test suite for ConfirmDialog and deferred Undo toast deletion.
+ *   - 2026-12-24: Bind globalThis.EventTarget to dom.window.EventTarget in withDom for @radix-ui/utils aria-hidden compatibility.
  * ============================================================
  */
 
@@ -84,6 +85,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     HTMLElement: g.HTMLElement,
     Element: g.Element,
     Node: g.Node,
+    EventTarget: g.EventTarget,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
     MouseEvent: g.MouseEvent,
@@ -102,6 +104,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   g.HTMLElement = dom.window.HTMLElement;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
+  g.EventTarget = dom.window.EventTarget;
   g.Event = dom.window.Event;
   g.CustomEvent = dom.window.CustomEvent;
   g.MouseEvent = dom.window.MouseEvent;
@@ -191,6 +194,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     g.HTMLElement = prev.HTMLElement;
     g.Element = prev.Element;
     g.Node = prev.Node;
+    g.EventTarget = prev.EventTarget;
     g.Event = prev.Event;
     g.CustomEvent = prev.CustomEvent;
     g.MouseEvent = prev.MouseEvent;
