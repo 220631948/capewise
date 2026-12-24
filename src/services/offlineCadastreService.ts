@@ -51,7 +51,7 @@
  *   - Enabled id or erfNumber dual lookup in getOfflineRecordById.
  *   - Precomputed normalized address/suburb strings and lowercase fields at hydration and IndexedDB
  *     warm load; added in-memory secondary indexes (exact erf, erf prefix, token, token prefix,
- *     suburb) and bounded top-K heap selection to eliminate linear scans and per-query regex passes.
+ *     address word, suburb) and bounded top-K heap selection to eliminate linear scans and per-query regex passes.
  *
  * AI AGENT NOTES:
  *   - Never flip coordinates: EPSG:4326 format is strictly [longitude, latitude].
@@ -181,6 +181,7 @@ interface IndexedParcelEntry {
   addressLower: string;
   suburbLower: string;
   tokenSet: Set<string>;
+  addressWords: Set<string>;
   insertionOrder: number;
 }
 
@@ -206,6 +207,8 @@ const erfExactIndex = new Map<string, Set<string>>();
 const erfPrefixIndex = new Map<string, Set<string>>();
 const tokenIndex = new Map<string, Set<string>>();
 const tokenPrefixIndex = new Map<string, Set<string>>();
+const addressWordIndex = new Map<string, Set<string>>();
+const addressWordPrefixIndex = new Map<string, Set<string>>();
 const suburbIndex = new Map<string, SuburbBucket>();
 
 let nextInsertionOrder = 0;
@@ -263,6 +266,15 @@ function removeEntryFromIndexes(entry: IndexedParcelEntry): void {
     }
   }
 
+  for (const word of entry.addressWords) {
+    const emptied = removeFromMapSet(addressWordIndex, word, id);
+    if (emptied) {
+      for (let len = 1; len <= word.length; len++) {
+        removeFromMapSet(addressWordPrefixIndex, word.slice(0, len), word);
+      }
+    }
+  }
+
   const suburbBucket = suburbIndex.get(entry.suburbLower);
   if (suburbBucket) {
     suburbBucket.ids.delete(id);
@@ -295,6 +307,9 @@ function indexRecord(record: OfflineParcelMetadata): IndexedParcelEntry {
   if (record.suburbLower === undefined) record.suburbLower = suburbLower;
 
   const tokenSet = new Set<string>(record.normalizedTokens || []);
+  const addressWords = new Set<string>(
+    normalizedAddress ? normalizedAddress.split(' ').filter(Boolean) : []
+  );
   const entry: IndexedParcelEntry = {
     record,
     normalizedAddress,
@@ -302,6 +317,7 @@ function indexRecord(record: OfflineParcelMetadata): IndexedParcelEntry {
     addressLower,
     suburbLower,
     tokenSet,
+    addressWords,
     insertionOrder,
   };
 
@@ -324,6 +340,16 @@ function indexRecord(record: OfflineParcelMetadata): IndexedParcelEntry {
     if (isNewToken) {
       for (let len = 1; len <= token.length; len++) {
         addToMapSet(tokenPrefixIndex, token.slice(0, len), token);
+      }
+    }
+  }
+
+  // 2b. Normalized address word and prefix indexes (for multi-word substring intersection)
+  for (const word of addressWords) {
+    const isNewWord = addToMapSet(addressWordIndex, word, record.id);
+    if (isNewWord) {
+      for (let len = 1; len <= word.length; len++) {
+        addToMapSet(addressWordPrefixIndex, word.slice(0, len), word);
       }
     }
   }
@@ -891,48 +917,85 @@ export async function searchOfflineCadastre(
     }
   }
 
-  // 3. Multi-word address substring candidates (recordAddressNorm.includes(normalizedQueryString))
-  // For multi-word normalized queries, any matching address must contain every interior word
-  // as an exact token and the final word as a token prefix, so it must belong to the smallest
-  // posting list among normalizedWords[1..end].
+  // 3. Multi-word address substring candidates (entry.normalizedAddress.includes(normalizedQueryString))
+  // Because normalizedAddress and normalizedQueryString are space-delimited normalized words,
+  // any substring match of "w0 w1 ... wk" must align on spaces: a record must contain a word
+  // ending with w0, every interior word w1..w(k-1) verbatim, and a word starting with wk.
+  // Intersecting these word-position posting groups avoids flooding candidateIds with high-frequency
+  // street suffixes like "road" or "street".
   if (normalizedQueryString.length >= 2) {
     const normWords = normalizedQueryString.split(' ');
     if (normWords.length >= 2) {
-      let smallestWordIdx = -1;
-      let smallestSize = Infinity;
+      const positionGroups: { sets: Set<string>[]; estimatedSize: number }[] = [];
+      let impossible = false;
 
-      for (let i = 1; i < normWords.length; i++) {
+      for (let i = 0; i < normWords.length; i++) {
         const word = normWords[i];
-        const isLast = i === normWords.length - 1;
-        let size = 0;
-        if (isLast) {
-          const matchingTokens = tokenPrefixIndex.get(word);
-          if (matchingTokens) {
-            for (const mt of matchingTokens) {
-              size += tokenIndex.get(mt)?.size || 0;
+        const sets: Set<string>[] = [];
+        let estimatedSize = 0;
+
+        if (i === 0) {
+          for (const [indexedWord, postingSet] of addressWordIndex.entries()) {
+            if (indexedWord.endsWith(word)) {
+              sets.push(postingSet);
+              estimatedSize += postingSet.size;
+            }
+          }
+        } else if (i === normWords.length - 1) {
+          const matchingWords = addressWordPrefixIndex.get(word);
+          if (matchingWords) {
+            for (const mw of matchingWords) {
+              const postingSet = addressWordIndex.get(mw);
+              if (postingSet) {
+                sets.push(postingSet);
+                estimatedSize += postingSet.size;
+              }
             }
           }
         } else {
-          size = tokenIndex.get(word)?.size || 0;
+          const postingSet = addressWordIndex.get(word);
+          if (postingSet) {
+            sets.push(postingSet);
+            estimatedSize = postingSet.size;
+          }
         }
-        if (size < smallestSize) {
-          smallestSize = size;
-          smallestWordIdx = i;
+
+        if (estimatedSize === 0) {
+          impossible = true;
+          break;
         }
+        positionGroups.push({ sets, estimatedSize });
       }
 
-      if (smallestWordIdx >= 1 && smallestSize > 0) {
-        const word = normWords[smallestWordIdx];
-        const isLast = smallestWordIdx === normWords.length - 1;
-        if (isLast) {
-          const matchingTokens = tokenPrefixIndex.get(word);
-          if (matchingTokens) {
-            for (const mt of matchingTokens) {
-              addSetWithFilter(tokenIndex.get(mt), candidateIds, allowedSuburbIds);
+      if (!impossible && positionGroups.length >= 2) {
+        positionGroups.sort((a, b) => a.estimatedSize - b.estimatedSize);
+        const smallest = positionGroups[0];
+        const otherGroups = positionGroups.slice(1);
+
+        for (const postingSet of smallest.sets) {
+          for (const id of postingSet) {
+            if (candidateIds.has(id)) continue;
+            if (allowedSuburbIds && !allowedSuburbIds.has(id)) continue;
+
+            let matchesAll = true;
+            for (let g = 0; g < otherGroups.length; g++) {
+              const groupSets = otherGroups[g].sets;
+              let inGroup = false;
+              for (let s = 0; s < groupSets.length; s++) {
+                if (groupSets[s].has(id)) {
+                  inGroup = true;
+                  break;
+                }
+              }
+              if (!inGroup) {
+                matchesAll = false;
+                break;
+              }
+            }
+            if (matchesAll) {
+              candidateIds.add(id);
             }
           }
-        } else {
-          addSetWithFilter(tokenIndex.get(word), candidateIds, allowedSuburbIds);
         }
       }
     }
@@ -947,6 +1010,14 @@ export async function searchOfflineCadastre(
     }
   }
 
+  // Precompute whether each query token has any non-exact prefix matches to avoid repeated checks per candidate
+  const tokenExtraPrefixMatches: (Set<string> | null)[] = new Array(effectiveTokens.length);
+  for (let i = 0; i < effectiveTokens.length; i++) {
+    const pm = tokenPrefixMatches[i];
+    tokenExtraPrefixMatches[i] =
+      pm && (pm.size > 1 || !pm.has(effectiveTokens[i])) ? pm : null;
+  }
+
   // Bounded top-K min-heap (avoids full O(M log M) sort across all scored matches)
   const topKHeap: ScoredCandidate[] = [];
   let candidatesEvaluated = 0;
@@ -955,10 +1026,6 @@ export async function searchOfflineCadastre(
     const entry = inMemoryEntries.get(id);
     if (!entry) continue;
     const record = entry.record;
-
-    if (suburbFilter && !entry.suburbLower.includes(suburbFilter)) {
-      continue;
-    }
 
     candidatesEvaluated++;
     let score = 0;
@@ -989,8 +1056,8 @@ export async function searchOfflineCadastre(
       if (entry.tokenSet.has(qToken)) {
         matchedTokens++;
       } else {
-        const prefixMatches = tokenPrefixMatches[i];
-        if (prefixMatches && (prefixMatches.size > 1 || !prefixMatches.has(qToken))) {
+        const prefixMatches = tokenExtraPrefixMatches[i];
+        if (prefixMatches) {
           if (prefixMatches.size <= entry.tokenSet.size) {
             for (const matchedToken of prefixMatches) {
               if (entry.tokenSet.has(matchedToken)) {
@@ -1166,6 +1233,8 @@ export async function clearOfflineCadastre(): Promise<void> {
   erfPrefixIndex.clear();
   tokenIndex.clear();
   tokenPrefixIndex.clear();
+  addressWordIndex.clear();
+  addressWordPrefixIndex.clear();
   suburbIndex.clear();
   nextInsertionOrder = 0;
   lastSearchMetrics = {
