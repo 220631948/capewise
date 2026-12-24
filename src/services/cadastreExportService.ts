@@ -69,6 +69,10 @@ import {
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
 import type { DxfCoordinateMode } from '@/utils/geoExport';
 import { wgs84ToLo19, formatLoDisplay } from '@/services/coordinateTransformService';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  isNullIsland as isNullIslandGuard,
+} from '@/utils/coordinateGuards';
 
 export type { DxfCoordinateMode } from '@/utils/geoExport';
 
@@ -208,10 +212,6 @@ function resolveLngLat(center: CadastreExportRecord['center']): { lng: number; l
   return { lng: 18.4241, lat: -33.9249 };
 }
 
-function isNullIsland(lng: number, lat: number): boolean {
-  return lng === 0 && lat === 0;
-}
-
 function escapeCsvCell(value: unknown): string {
   if (value == null) return '';
   const raw = String(value);
@@ -267,8 +267,8 @@ export function buildCadastreCsvContent(records: CadastreExportRecord[]): string
   const rows = records.map((p) => {
     const { lng, lat } = resolveLngLat(p.center);
     // Null-island guard: surface warning but still export row with original coords
-    const safeLng = isNullIsland(lng, lat) ? '' : String(lng);
-    const safeLat = isNullIsland(lng, lat) ? '' : String(lat);
+    const safeLng = isNullIslandGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT) ? '' : String(lng);
+    const safeLat = isNullIslandGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT) ? '' : String(lat);
     const columns: (string | number)[] = [
       escapeCsvCellAlwaysQuotedString(p.erfNumber),
       escapeCsvCellAlwaysQuotedString(p.address),
@@ -368,7 +368,7 @@ export function buildEnrichedImportCsvContent(
       item.lng <= 180 &&
       item.lat >= -90 &&
       item.lat <= 90 &&
-      !isNullIsland(item.lng, item.lat);
+      !isNullIslandGuard(item.lng, item.lat, NULL_ISLAND_EPSILON_EXACT);
 
     // Never fabricate valuation: leave blank when absent from public CoCT registers.
     const valuationCell =
@@ -826,7 +826,7 @@ export async function buildCadastreGisPdfBytes(
   const centerLng = centerCoord.lng.toFixed(4);
   const centerLat = centerCoord.lat.toFixed(4);
   let loSummary = '';
-  if (!isNullIsland(centerCoord.lng, centerCoord.lat)) {
+  if (!isNullIslandGuard(centerCoord.lng, centerCoord.lat, NULL_ISLAND_EPSILON_EXACT)) {
     try {
       loSummary = `  ·  ${formatLoDisplay(wgs84ToLo19(centerCoord.lng, centerCoord.lat))}`;
     } catch {

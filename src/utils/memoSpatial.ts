@@ -57,6 +57,10 @@
  */
 import centroid from '@turf/centroid';
 import { isFeatureInBBox } from './spatialFilter';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  isNullIsland as isNullIslandGuard,
+} from './coordinateGuards';
 
 export type ViewportBBox = [number, number, number, number];
 
@@ -86,10 +90,6 @@ export function parseGeometrySafe(
 
 const centroidCache = new WeakMap<object, [number, number] | null>();
 
-function isNullIsland(lng: number, lat: number): boolean {
-  return lng === 0 && lat === 0;
-}
-
 /**
  * Centroid of a parsed geometry, cached by object identity so repeated
  * renders over the same drawings list do not rerun turf.centroid.
@@ -109,7 +109,7 @@ export function getCentroidCached(
       Array.isArray(coords) &&
       Number.isFinite(coords[0]) &&
       Number.isFinite(coords[1]) &&
-      !isNullIsland(coords[0], coords[1])
+      !isNullIslandGuard(coords[0], coords[1], NULL_ISLAND_EPSILON_EXACT)
     ) {
       out = [coords[0], coords[1]];
     }
