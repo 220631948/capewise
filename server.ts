@@ -9337,6 +9337,15 @@ async function startServer() {
   });
 }
 
+process.on('unhandledRejection', (reason: unknown) => {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  if (message.includes('Could not load the default credentials')) {
+    console.warn('[INIT] Suppressed background GoogleAuth ADC rejection (no GCP credentials configured):', message);
+    return;
+  }
+  console.error('[SERVER] Unhandled promise rejection:', reason);
+});
+
 startServer().catch(err => {
   console.error("[FATAL] Server failed to start:", err);
   process.exit(1);
