@@ -58,6 +58,7 @@ import {
 import { LngLatTuple, ValuationMatrixResult } from '../types/spatial';
 import { SpatialComputationService } from './SpatialComputationService';
 import { EvidenceEngine } from './EvidenceEngine';
+import { formatZar } from '@/utils/formatters';
 
 export class EvidenceFindingService {
   /**
@@ -128,8 +129,8 @@ export class EvidenceFindingService {
 
     const { valuationZar, taxableValueZar, monthlyPropertyRatesZar, totalMonthlyUtilityEstimateZar, band, isCommercial } = valuationMatrix;
 
-    const formattedValuation = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(valuationZar);
-    const formattedRates = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(monthlyPropertyRatesZar);
+    const formattedValuation = formatZar(valuationZar);
+    const formattedRates = formatZar(monthlyPropertyRatesZar);
 
     const finding: SpatialFinding = {
       id: `find-statutory-${propertyId}-${Date.now()}`,

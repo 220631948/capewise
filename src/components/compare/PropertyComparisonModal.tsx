@@ -51,6 +51,7 @@ import { X, Scale, MapPin, Building2, Tag, Minimize2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useCompareState } from '@/contexts/CompareContext';
 import { ValuationTrendChart } from '@/components/charts/ValuationTrendChart';
+import { formatZar } from '@/utils/formatters';
 
 export const PropertyComparisonModal: React.FC = () => {
   const { compareItems, removeFromCompare, clearCompare } = useCompareState();
@@ -127,7 +128,7 @@ export const PropertyComparisonModal: React.FC = () => {
                 if (val === null || val === undefined || val === '' || Number.isNaN(Number(val))) {
                   return 'Not recorded';
                 }
-                return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(Number(val));
+                return formatZar(Number(val));
               };
 
               return (

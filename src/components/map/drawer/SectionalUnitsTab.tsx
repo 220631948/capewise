@@ -63,6 +63,7 @@ import type { DrawerTabComponentProps } from './types';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import { formatZar } from '@/utils/formatters';
 
 export interface SectionalScheme {
   id: string;
@@ -130,9 +131,7 @@ function parentValuationZar(feature: ParcelRecord): number | null {
 
 function formatCurrencyZar(value: number | null): string {
   if (value == null || !Number.isFinite(value) || value <= 0) return '—';
-  return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(
-    value,
-  );
+  return formatZar(value);
 }
 
 function formatAreaM2(value: number): string {

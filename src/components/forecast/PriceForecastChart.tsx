@@ -42,6 +42,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { PriceForecastResult } from '../../types/forecast';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import { formatZar } from '@/utils/formatters';
 
 interface Props {
   forecast: PriceForecastResult;
@@ -125,7 +126,7 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
             width={45}
           />
           <Tooltip 
-            formatter={(value: number) => new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(value)}
+            formatter={(value: number) => formatZar(value)}
             labelFormatter={(label) => `Year: ${label}`}
             contentStyle={{ fontSize: '11px', borderRadius: '4px', border: '1px solid #e2e8f0' }}
           />

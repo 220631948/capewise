@@ -105,6 +105,7 @@ import { CADASTRE_PARCELS_STORE, CadastreParcelRecord } from '@/source_connector
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { formatZar } from '@/utils/formatters';
 
 export interface AmenityScoreResult {
   category: string;
@@ -404,11 +405,6 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       count: active.length
     };
   }, [isOpen, intersectedParcels, selectedParcelIds]);
-
-  // Format currency
-  const formatZar = (val: number) => {
-    return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
-  };
 
   // Toggle selection for a single parcel
   const toggleParcelSelection = (id: string) => {

@@ -63,6 +63,7 @@ import { DEAL_STAGE_LABELS } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { Building2, ShieldCheck, MapPin, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { formatZar as formatZarCached } from '@/utils/formatters';
 
 interface DealMemoPDFReportProps {
   deal: DealRecord & {
@@ -75,12 +76,7 @@ interface DealMemoPDFReportProps {
 }
 
 function formatZar(val: number | undefined | null): string {
-  if (val === undefined || val === null || isNaN(val)) return 'R 0';
-  return new Intl.NumberFormat('en-ZA', {
-    style: 'currency',
-    currency: 'ZAR',
-    maximumFractionDigits: 0,
-  }).format(val);
+  return formatZarCached(val, { fallback: 'R 0' });
 }
 
 function formatDate(isoString: string | undefined | null): string {

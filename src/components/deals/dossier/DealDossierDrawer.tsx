@@ -84,6 +84,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { formatZar as formatZarCached } from '@/utils/formatters';
 
 export interface DealDossierDrawerProps {
   deal: (DealRecord & {
@@ -103,12 +104,7 @@ export interface DealDossierDrawerProps {
 type DossierTab = 'underwriting' | 'zoning' | 'evidence' | 'checklist';
 
 function formatZar(val: number | undefined | null): string {
-  if (val === undefined || val === null || isNaN(val)) return 'R 0';
-  return new Intl.NumberFormat('en-ZA', {
-    style: 'currency',
-    currency: 'ZAR',
-    maximumFractionDigits: 0,
-  }).format(val);
+  return formatZarCached(val, { fallback: 'R 0' });
 }
 
 export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({

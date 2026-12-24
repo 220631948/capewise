@@ -65,6 +65,7 @@ import { ComparableSale } from '@/types/valuation';
 import { filterAndRankComparables } from '@/services/valuationService';
 import { useSiteReport } from '@/hooks/useSiteReport';
 import { cn } from '@/lib/utils';
+import { formatZar } from '@/utils/formatters';
 
 export interface ComparableSalesPanelProps {
   className?: string;
@@ -197,14 +198,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
     sameZoningOnly
   ]);
 
-  const formatCurrency = (val: number | null) => {
-    if (val === null || isNaN(val)) return 'R --';
-    return new Intl.NumberFormat('en-ZA', {
-      style: 'currency',
-      currency: 'ZAR',
-      maximumFractionDigits: 0
-    }).format(val);
-  };
+  const formatCurrency = (val: number | null) => formatZar(val, { fallback: 'R --' });
 
   const handleSelectSale = (sale: ComparableSale) => {
     if (onSelectCandidate) {

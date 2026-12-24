@@ -65,17 +65,19 @@ export interface WatchlistAlertsPopoverProps {
   unreadCount?: number;
 }
 
+const MATCHED_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('en-ZA', {
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
 function formatMatchedTimestamp(iso?: string): string {
   if (!iso) return 'Recently';
   const parsed = Date.parse(iso);
   if (Number.isNaN(parsed)) return iso;
   try {
-    return new Intl.DateTimeFormat('en-ZA', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(parsed));
+    return MATCHED_TIMESTAMP_FORMATTER.format(new Date(parsed));
   } catch {
     return iso;
   }
