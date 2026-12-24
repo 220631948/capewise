@@ -1,40 +1,58 @@
 # ============================================================
 # FILE: .github/workflows/deploy-production.yml
 # PURPOSE:
-#   Production release pipeline: validate, deploy Azure App Service
-#   (Express bundle) and Firebase Hosting (SPA) in parallel, then run
-#   the post-deploy smoke test. Triggers on trunk pushes and manual
-#   dispatch with target selection.
+#   Production deployment pipeline: run quality and security gates,
+#   build once and package checksummed artifacts, deploy Azure App
+#   Service (Express bundle) first and Firebase Hosting (SPA) second
+#   under environment: production, then run the post-deploy smoke
+#   test. Triggers exclusively via manual workflow_dispatch with
+#   target selection.
 #
 # RESPONSIBILITIES:
-#   - Gate releases on lint/typecheck/tests before any deploy
-#   - Serialize production runs (no overlapping deploys)
+#   - Gate deployments on lint, typecheck, design tokens, compliance,
+#     conflict markers, security scan, and test suites before building
+#   - Build once in validate_and_test and hand off SHA-256 checksummed
+#     artifacts to deploy_azure and deploy_firebase without rebuilding
+#   - Serialize production runs (cancel-in-progress: false) and deploy
+#     Azure API before Firebase Hosting when target is all
 #
 # ARCHITECTURE ROLE:
-#   Release executor; reads build artifacts from npm run build.
-#   Secrets AZURE_WEBAPP_PUBLISH_PROFILE + FIREBASE_SERVICE_ACCOUNT
-#   must be provisioned or deploy jobs fail (by design, loudly).
+#   Sole production deployment executor for Azure App Service and
+#   Firebase Hosting (channelId: live). Reuses ./.github/actions/setup-node-npm
+#   and ./.github/actions/run-gates. Secrets AZURE_WEBAPP_PUBLISH_PROFILE +
+#   FIREBASE_SERVICE_ACCOUNT must be provisioned or deploy jobs fail
+#   (by design, loudly).
 #
 # KEY ELEMENTS:
-#   - jobs.validate_and_test/deploy_azure/deploy_firebase/smoke_test
+#   - concurrency group: production-deployment (cancel-in-progress: false)
+#   - jobs.validate_and_test (gates -> tests -> single build -> checksummed artifact upload)
+#   - jobs.deploy_azure (environment: production; download -> verify checksum -> deploy)
+#   - jobs.deploy_firebase (environment: production; after deploy_azure; download -> verify checksum -> deploy)
+#   - jobs.smoke_test (post-deployment smoke verification)
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
+#   - actions/checkout@v4, actions/upload-artifact@v4, actions/download-artifact@v4
+#   - ./.github/actions/setup-node-npm (Node 22 + pinned npm)
+#   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
+#   - gitleaks/gitleaks-action@v2
 #   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
 #
 # DATA FLOW:
 #   Input:
-#     Trunk push or workflow_dispatch (target, skip_tests)
+#     workflow_dispatch (target: all | azure-only | firebase-only, skip_tests)
 #   Output:
-#     Live Azure API + Firebase SPA, verified by smoke test
+#     Checksummed build artifacts deployed to Azure API (first) and
+#     Firebase SPA (second), verified by post-deploy smoke test
 #
 # CHANGE NOTES:
-#   - Concurrency group has no cancel: queued deploys serialize
-#     instead of aborting a live production rollout
+#   - Concurrency group sets cancel-in-progress: false so queued deploys
+#     serialize instead of aborting a live production rollout
 #   - Emergency skip_tests exists for hotfixes; default runs all gates
+#   - Single build in validate_and_test prevents target drift and avoids
+#     running npm ci or npm run build inside deployment jobs
 #
 # AI AGENT NOTES:
-#   - Never add push triggers on feature branches here
+#   - Never add push triggers here; production deploys are dispatch-only
 #   - Deploy secrets are settings-side; absence fails loud, not silent
 # ============================================================
 
@@ -63,87 +81,142 @@ permissions:
 
 concurrency:
   group: production-deployment
+  cancel-in-progress: false
 
 jobs:
   validate_and_test:
-    name: Lint, Compile & Test Gate
+    name: Lint, Security, Test & Build Gate
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
+          fetch-depth: 0
 
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
+      - name: Run Gitleaks Secret Scanner
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Static lint analysis
-        run: npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
+      - name: Setup Node.js and install dependencies
+        uses: ./.github/actions/setup-node-npm
 
-      - name: TypeScript typecheck
-        run: npx tsc --noEmit
+      - name: Run ESLint and TypeScript typecheck
+        uses: ./.github/actions/run-gates
+
+      - name: Run UI Design Token Check
+        run: npm run ui:tokens
+
+      - name: Run Compliance Check
+        run: npm run compliance:check
+
+      - name: Verify no committed conflict markers
+        run: npm run qa:conflict-markers
+
+      - name: Security gate (working tree)
+        run: bash scripts/quality/security-gate.sh --dir .
 
       - name: Run automated test suites
         if: ${{ !inputs.skip_tests }}
         run: npm run test:all
+
+      - name: Build production bundles
+        run: npm run build
+
+      - name: Package deploy artifacts and generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/package-azure-artifact.sh azure-app.zip
+          sha256sum azure-app.zip > azure-app.zip.sha256
+          cat azure-app.zip.sha256
+
+          if [[ ! -f dist/index.html ]]; then
+            echo "Expected SPA build output (dist/index.html) is missing." >&2
+            exit 1
+          fi
+          tar -czf firebase-dist.tar.gz dist
+          sha256sum firebase-dist.tar.gz > firebase-dist.tar.gz.sha256
+          cat firebase-dist.tar.gz.sha256
+
+      - name: Upload Azure deploy artifact
+        if: ${{ inputs.target == 'all' || inputs.target == 'azure-only' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: azure-deploy-artifact
+          path: |
+            azure-app.zip
+            azure-app.zip.sha256
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload Firebase deploy artifact
+        if: ${{ inputs.target == 'all' || inputs.target == 'firebase-only' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: firebase-deploy-artifact
+          path: |
+            firebase-dist.tar.gz
+            firebase-dist.tar.gz.sha256
+          retention-days: 1
+          if-no-files-found: error
 
   deploy_azure:
     name: Deploy to Azure App Service (Express API)
     needs: validate_and_test
     if: ${{ inputs.target == 'all' || inputs.target == 'azure-only' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: production
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - name: Download Azure deploy artifact
+        uses: actions/download-artifact@v4
         with:
-          node-version: 22
-          cache: npm
+          name: azure-deploy-artifact
+          path: deploy-artifacts
 
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
-
-      - name: Build production bundles
-        run: npm run build
-
-      - name: Package Azure App Service Zip
-        run: bash scripts/package-azure-artifact.sh azure-app.zip
+      - name: Verify Azure artifact SHA-256 checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd deploy-artifacts
+          test -f azure-app.zip
+          test -f azure-app.zip.sha256
+          sha256sum -c azure-app.zip.sha256
 
       - name: Deploy to Azure WebApp
         uses: azure/webapps-deploy@v3
         with:
           app-name: capewise-fd-dev-api
           publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
-          package: azure-app.zip
+          package: deploy-artifacts/azure-app.zip
 
   deploy_firebase:
     name: Deploy to Firebase Hosting (Vite SPA)
     needs: [validate_and_test, deploy_azure]
     if: always() && needs.validate_and_test.result == 'success' && (needs.deploy_azure.result == 'success' || needs.deploy_azure.result == 'skipped') && (inputs.target == 'all' || inputs.target == 'firebase-only')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: production
     steps:
-      - name: Checkout repository
+      - name: Checkout repository (firebase.json)
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - name: Download Firebase deploy artifact
+        uses: actions/download-artifact@v4
         with:
-          node-version: 22
-          cache: npm
+          name: firebase-deploy-artifact
+          path: deploy-artifacts
 
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
-
-      - name: Build production SPA
-        run: npm run build
+      - name: Verify Firebase artifact SHA-256 checksum and extract dist
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd deploy-artifacts && test -f firebase-dist.tar.gz && test -f firebase-dist.tar.gz.sha256 && sha256sum -c firebase-dist.tar.gz.sha256)
+          rm -rf dist
+          tar -xzf deploy-artifacts/firebase-dist.tar.gz
+          test -f dist/index.html
 
       - name: Deploy to Firebase Hosting
         uses: FirebaseExtended/action-hosting-deploy@v0
@@ -158,18 +231,13 @@ jobs:
     needs: [deploy_azure, deploy_firebase]
     if: always() && (needs.deploy_azure.result == 'success' || needs.deploy_firebase.result == 'success')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
+      - name: Setup Node.js and install dependencies
+        uses: ./.github/actions/setup-node-npm
 
       - name: Run Smoke Tests with Retries & Diagnostics
         run: npx tsx scripts/smoke-test-deployment.ts

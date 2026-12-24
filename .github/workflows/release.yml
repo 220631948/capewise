@@ -2,30 +2,37 @@
 # FILE: .github/workflows/release.yml
 # PURPOSE:
 #   Manual release cutter: validates semver input, tag uniqueness,
-#   and CHANGELOG.md entry, builds and packages dist/ with a JSON
-#   manifest and SHA256SUMS.txt, attests SLSA build provenance, and
-#   publishes a GitHub Release. Runs only on workflow_dispatch so
-#   no push can ever cut a release by accident.
+#   CHANGELOG.md entry, lint/typecheck/tests, builds and packages
+#   dist/ + public/data/suburb-choropleth.geojson with a JSON
+#   manifest and SHA256SUMS.txt in an unprivileged job, then
+#   verifies checksums, attests SLSA build provenance, and
+#   publishes a GitHub Release in an isolated publishing job.
+#   Runs only on workflow_dispatch so no push can ever cut a
+#   release by accident.
 #
 # RESPONSIBILITIES:
 #   - Serialize concurrent release dispatches without canceling
 #   - Validate semver input, tag uniqueness, and CHANGELOG.md entry
-#   - Build dist/, package capewise-<tag>.tar.gz + SHA256SUMS.txt
-#   - Generate SLSA build provenance attestation for release assets
-#   - Create annotated tag and publish GitHub Release with assets
+#   - Run lint, typecheck, test:all, and build under contents: read
+#   - Package capewise-<tag>.tar.gz (including public/data/suburb-choropleth.geojson) + SHA256SUMS.txt
+#   - Hand off checksummed release artifacts via tag-scoped workflow artifact
+#   - Verify SHA-256 checksums, attest SLSA build provenance, create annotated tag, and publish GitHub Release
 #
 # ARCHITECTURE ROLE:
 #   Consumes CHANGELOG.md Unreleased sections; human promotes them
 #   to versioned sections before dispatching. Reuses the repo
-#   composite action ./.github/actions/setup-node-npm for builds.
+#   composite actions ./.github/actions/setup-node-npm and
+#   ./.github/actions/run-gates for validation and builds.
 #
 # KEY ELEMENTS:
 #   - concurrency group: release (cancel-in-progress: false)
-#   - jobs.release (validate -> build -> package -> attest -> tag & publish)
+#   - jobs.validate-and-build (contents: read; validate -> gates -> test:all -> build -> package -> upload)
+#   - jobs.publish-release (contents/id-token/attestations: write; download -> verify checksums -> attest -> tag & publish)
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4
+#   - actions/checkout@v4, actions/upload-artifact@v4, actions/download-artifact@v4
 #   - ./.github/actions/setup-node-npm (Node 22 + pinned npm)
+#   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
 #   - actions/attest-build-provenance@v2
 #   - gh CLI (preinstalled); CHANGELOG.md entry for the version
 #
@@ -42,8 +49,11 @@
 #   - Tag existence check (local + origin) and CHANGELOG.md heading
 #     validation fail before tagging or publishing
 #   - inputs.version is passed via step env (never interpolated in run)
-#   - Top-level permissions stay contents: read; write scopes
-#     (contents, id-token, attestations) are scoped to jobs.release
+#   - Top-level and validate-and-build permissions stay contents: read;
+#     write scopes (contents, id-token, attestations) are isolated to
+#     jobs.publish-release, which never runs npm ci or npm run build
+#   - Release archive verifies and includes public/data/suburb-choropleth.geojson
+#     to match scripts/package-azure-artifact.sh
 #
 # AI AGENT NOTES:
 #   - Never trigger releases from push events; dispatch only
@@ -66,13 +76,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build, attest, and publish release
+  validate-and-build:
+    name: Validate, test, and package release
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
+    outputs:
+      archive: ${{ steps.package.outputs.archive }}
+      artifact_name: ${{ steps.package.outputs.artifact_name }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -118,6 +130,13 @@ jobs:
       - name: Setup Node.js and install dependencies
         uses: ./.github/actions/setup-node-npm
 
+      - name: Run ESLint and TypeScript typecheck
+        uses: ./.github/actions/run-gates
+
+      - name: Run automated test suites
+        shell: bash
+        run: npm run test:all
+
       - name: Build release artifacts
         shell: bash
         run: npm run build
@@ -134,8 +153,13 @@ jobs:
             echo "Expected build outputs (dist/ and dist/server.cjs) are missing." >&2
             exit 1
           fi
+          if [[ ! -f public/data/suburb-choropleth.geojson ]]; then
+            echo "Expected runtime data asset (public/data/suburb-choropleth.geojson) is missing." >&2
+            exit 1
+          fi
           BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           ARCHIVE="capewise-${TAG}.tar.gz"
+          ARTIFACT_NAME="release-${TAG}"
           BUILT_AT="$BUILT_AT" node -e '
             const fs = require("node:fs");
             const manifest = {
@@ -146,28 +170,71 @@ jobs:
             };
             fs.writeFileSync("release-manifest.json", JSON.stringify(manifest, null, 2) + "\n");
           '
-          tar -czf "$ARCHIVE" dist package.json release-manifest.json
+          tar -czf "$ARCHIVE" dist package.json public/data/suburb-choropleth.geojson release-manifest.json
           sha256sum "$ARCHIVE" > SHA256SUMS.txt
           cat SHA256SUMS.txt
           echo "archive=${ARCHIVE}" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=${ARTIFACT_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact_name }}
+          path: |
+            ${{ steps.package.outputs.archive }}
+            SHA256SUMS.txt
+          retention-days: 1
+          if-no-files-found: error
+
+  publish-release:
+    name: Verify, attest, and publish release
+    needs: validate-and-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.validate-and-build.outputs.artifact_name }}
+          path: release-artifacts
+
+      - name: Verify release archive checksums
+        shell: bash
+        env:
+          ARCHIVE: ${{ needs.validate-and-build.outputs.archive }}
+        run: |
+          set -euo pipefail
+          cd release-artifacts
+          test -f "$ARCHIVE"
+          test -f SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
-            ${{ steps.package.outputs.archive }}
-            SHA256SUMS.txt
+            release-artifacts/${{ needs.validate-and-build.outputs.archive }}
+            release-artifacts/SHA256SUMS.txt
 
       - name: Create tag and publish release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.version }}
-          ARCHIVE: ${{ steps.package.outputs.archive }}
+          ARCHIVE: ${{ needs.validate-and-build.outputs.archive }}
         run: |
           set -euo pipefail
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             tag -a "$TAG" -m "Release $TAG"
           git push origin "$TAG"
-          gh release create "$TAG" "$ARCHIVE" SHA256SUMS.txt --generate-notes
+          gh release create "$TAG" "release-artifacts/${ARCHIVE}" release-artifacts/SHA256SUMS.txt --generate-notes
