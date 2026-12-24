@@ -313,3 +313,16 @@ test('Firestore Rules: /property_notes, /field_observations, and /property_leads
   }
 });
 
+test('Firestore Rules: /tenants/{tenantId}/api_keys/{keyId} denies all direct client reads and writes', () => {
+  const apiKeysMatch = rulesContent.match(/match\s+\/api_keys\/\{keyId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(apiKeysMatch, 'match /api_keys/{keyId} rule block must exist in firestore.rules');
+  const body = apiKeysMatch[1];
+
+  assert.match(
+    body,
+    /allow read,\s*write:\s*if\s+false;/,
+    '/tenants/{tenantId}/api_keys/{keyId} must deny all direct client reads and writes (Admin SDK only)'
+  );
+});
+
+

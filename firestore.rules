@@ -340,9 +340,8 @@ service cloud.firestore {
         allow write: if false; // Server-only via Admin SDK
       }
 
-      match /apiKeys/{keyId} {
-        allow read: if false; // Server Admin SDK only (contains keyHash)
-        allow write: if false; // Server Admin SDK only
+      match /api_keys/{keyId} {
+        allow read, write: if false; // Server-only via Admin SDK (hashed tokens)
       }
 
       match /users/{userId}/mapPresets/{presetId} {

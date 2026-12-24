@@ -61,9 +61,14 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useAuth } from '@/contexts/AuthContext';
-import { auth, storage } from '@/lib/firebase';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { getTenant, updateTenant, type Tenant } from '@/lib/tenancy';
+import { auth } from '@/lib/firebase';
+import {
+  getTenant,
+  updateTenant,
+  DEFAULT_TENANT_SETTINGS,
+  resolveTenantSettings,
+  type Tenant,
+} from '@/lib/tenancy';
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
 import { 
@@ -76,6 +81,8 @@ import {
   RefreshCw, 
   Trash2, 
   Key, 
+  Eye, 
+  EyeOff, 
   Copy,
   Palette, 
   Upload, 
@@ -104,67 +111,34 @@ import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatWorkspaceLabel } from '@/utils/displayCopy';
 
-const MAX_LOGO_SIZE_BYTES = 200 * 1024;
-
-const TENANT_SETTINGS_DEFAULTS = {
-  primaryDomain: 'cityanalysts.com',
-  currency: 'ZAR',
-  language: 'English',
-  timezone: 'UTC+2 (SAST)',
-  mfaEnabled: true,
-  passwordExpiration: '90',
-  sessionTimeout: '30',
-  auditLogEnabled: true,
-  themeAccent: 'indigo',
-  whiteLabeling: false,
-  defaultZoom: '11',
-} as const;
-
-export interface UploadedLogoResult {
-  logoUrl: string;
-  logoPath: string;
-}
-
-async function defaultUploadTenantLogo(
-  tenantId: string,
-  file: File,
-): Promise<UploadedLogoResult> {
-  const logoPath = `tenants/${tenantId}/branding/logo-${Date.now()}.png`;
-  const storageRef = ref(storage, logoPath);
-  await uploadBytes(storageRef, file, {
-    contentType: 'image/png',
-    customMetadata: { tenantId },
-  });
-  const logoUrl = await getDownloadURL(storageRef);
-  return { logoUrl, logoPath };
-}
-
-interface ApiKeyRecord {
-  id: string;
-  name: string;
-  keyPrefix: string;
-  createdAt: string;
-  lastUsedAt?: string | null;
-  status?: string;
-}
-
-interface CreatedTokenDialogState {
-  name: string;
-  token: string;
-  keyPrefix: string;
-}
-
 interface TenantSettingsPageProps {
   loadTenant?: typeof getTenant;
   saveTenant?: typeof updateTenant;
-  uploadLogo?: (tenantId: string, file: File) => Promise<UploadedLogoResult>;
   getIdToken?: () => Promise<string | null>;
+}
+
+interface ApiKey {
+  id: string;
+  name: string;
+  keyPrefix?: string;
+  last4?: string;
+  createdAt: string;
+  /** Plaintext token is returned once on creation and never persisted or returned on reload. */
+  token?: string;
+  isVisible?: boolean;
+}
+
+interface ProfileSyncWarningState {
+  message: string;
+  payload: {
+    tenantName: string;
+    workspaceType?: 'organization';
+  };
 }
 
 export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   loadTenant = getTenant,
   saveTenant = updateTenant,
-  uploadLogo = defaultUploadTenantLogo,
   getIdToken,
 }) => {
   useRouteMeta({ title: 'Organization Settings — CapeWise GIS' });
@@ -207,16 +181,16 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     setSearchParams(nextParams, { replace: true });
   };
   const [orgName, setOrgName] = useState('');
-  const [primaryDomain, setPrimaryDomain] = useState<string>(TENANT_SETTINGS_DEFAULTS.primaryDomain);
-  const [currency, setCurrency] = useState<string>(TENANT_SETTINGS_DEFAULTS.currency);
-  const [language, setLanguage] = useState<string>(TENANT_SETTINGS_DEFAULTS.language);
-  const [timezone, setTimezone] = useState<string>(TENANT_SETTINGS_DEFAULTS.timezone);
+  const [primaryDomain, setPrimaryDomain] = useState(DEFAULT_TENANT_SETTINGS.primaryDomain);
+  const [currency, setCurrency] = useState(DEFAULT_TENANT_SETTINGS.currency);
+  const [language, setLanguage] = useState(DEFAULT_TENANT_SETTINGS.language);
+  const [timezone, setTimezone] = useState(DEFAULT_TENANT_SETTINGS.timezone);
 
   // Security Sub-states
-  const [mfaEnabled, setMfaEnabled] = useState<boolean>(TENANT_SETTINGS_DEFAULTS.mfaEnabled);
-  const [passwordExpiration, setPasswordExpiration] = useState<string>(TENANT_SETTINGS_DEFAULTS.passwordExpiration);
-  const [sessionTimeout, setSessionTimeout] = useState<string>(TENANT_SETTINGS_DEFAULTS.sessionTimeout);
-  const [auditLogEnabled, setAuditLogEnabled] = useState<boolean>(TENANT_SETTINGS_DEFAULTS.auditLogEnabled);
+  const [mfaEnabled, setMfaEnabled] = useState(DEFAULT_TENANT_SETTINGS.mfaEnabled);
+  const [passwordExpiration, setPasswordExpiration] = useState(DEFAULT_TENANT_SETTINGS.passwordExpiration);
+  const [sessionTimeout, setSessionTimeout] = useState(DEFAULT_TENANT_SETTINGS.sessionTimeout);
+  const [auditLogEnabled, setAuditLogEnabled] = useState(DEFAULT_TENANT_SETTINGS.auditLogEnabled);
 
   // Privacy & Analytics sub-states (GA4 consent denied by default)
   const [analyticsConsent, setAnalyticsConsentState] = useState(getAnalyticsConsent());
@@ -227,23 +201,26 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       : { label: 'Disabled', tone: 'warning' };
 
   // API keys Sub-states
-  const [apiKeys, setApiKeys] = useState<ApiKeyRecord[]>([]);
+  const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [apiKeysLoading, setApiKeysLoading] = useState(false);
+  const [apiKeysError, setApiKeysError] = useState<string | null>(null);
   const [newKeyName, setNewKeyName] = useState('');
-  const [createdTokenDialog, setCreatedTokenDialog] = useState<CreatedTokenDialogState | null>(null);
-  const [copiedCreatedToken, setCopiedCreatedToken] = useState(false);
+  const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
+  const [revokingKey, setRevokingKey] = useState(false);
 
   // Customization Sub-states
-  const [themeAccent, setThemeAccent] = useState<string>(TENANT_SETTINGS_DEFAULTS.themeAccent);
-  const [whiteLabeling, setWhiteLabeling] = useState<boolean>(TENANT_SETTINGS_DEFAULTS.whiteLabeling);
-  const [defaultZoom, setDefaultZoom] = useState<string>(TENANT_SETTINGS_DEFAULTS.defaultZoom);
+  const [themeAccent, setThemeAccent] = useState(DEFAULT_TENANT_SETTINGS.themeAccent);
+  const [whiteLabeling, setWhiteLabeling] = useState(DEFAULT_TENANT_SETTINGS.whiteLabeling);
+  const [defaultZoom, setDefaultZoom] = useState(DEFAULT_TENANT_SETTINGS.defaultZoom);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [pendingLogoFile, setPendingLogoFile] = useState<File | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
 
-  // Success alert
+  // Feedback alerts
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [profileSyncWarning, setProfileSyncWarning] = useState<ProfileSyncWarningState | null>(null);
+  const [retryingProfileSync, setRetryingProfileSync] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const { toast } = useToast();
   const [keyToRevoke, setKeyToRevoke] = useState<ApiKeyRecord | null>(null);
@@ -253,36 +230,32 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   // Maps Ingress Diagnostics state
   const [mapsEvents, setMapsEvents] = useState<MapsDiagnosticEvent[]>([]);
 
+  const applyTenantSettingsToForm = useCallback((t: Tenant | null) => {
+    const resolved = resolveTenantSettings(t);
+    setOrgName(resolved.name);
+    setPrimaryDomain(resolved.primaryDomain);
+    setCurrency(resolved.currency);
+    setLanguage(resolved.language);
+    setTimezone(resolved.timezone);
+    setMfaEnabled(resolved.mfaEnabled);
+    setPasswordExpiration(resolved.passwordExpiration);
+    setSessionTimeout(resolved.sessionTimeout);
+    setAuditLogEnabled(resolved.auditLogEnabled);
+    setThemeAccent(resolved.themeAccent);
+    setWhiteLabeling(resolved.whiteLabeling);
+    setDefaultZoom(resolved.defaultZoom);
+  }, []);
+
   const resolveIdToken = useCallback(async (): Promise<string | null> => {
     if (getIdToken) {
       return getIdToken();
     }
-    if (auth.currentUser) {
-      return auth.currentUser.getIdToken();
+    const activeUser = user ?? auth.currentUser;
+    if (!activeUser || typeof activeUser.getIdToken !== 'function') {
+      return null;
     }
-    if (user && typeof (user as { getIdToken?: () => Promise<string> }).getIdToken === 'function') {
-      return (user as { getIdToken: () => Promise<string> }).getIdToken();
-    }
-    return null;
+    return activeUser.getIdToken();
   }, [getIdToken, user]);
-
-  const hydrateFromTenant = useCallback((t: Tenant | null) => {
-    setOrgName(t?.name || '');
-    setPrimaryDomain(t?.primaryDomain ?? TENANT_SETTINGS_DEFAULTS.primaryDomain);
-    setCurrency(t?.currency ?? TENANT_SETTINGS_DEFAULTS.currency);
-    setLanguage(t?.language ?? TENANT_SETTINGS_DEFAULTS.language);
-    setTimezone(t?.timezone ?? TENANT_SETTINGS_DEFAULTS.timezone);
-    setMfaEnabled(t?.mfaEnabled ?? TENANT_SETTINGS_DEFAULTS.mfaEnabled);
-    setPasswordExpiration(t?.passwordExpiration ?? TENANT_SETTINGS_DEFAULTS.passwordExpiration);
-    setSessionTimeout(t?.sessionTimeout ?? TENANT_SETTINGS_DEFAULTS.sessionTimeout);
-    setAuditLogEnabled(t?.auditLogEnabled ?? TENANT_SETTINGS_DEFAULTS.auditLogEnabled);
-    setThemeAccent(t?.themeAccent ?? TENANT_SETTINGS_DEFAULTS.themeAccent);
-    setWhiteLabeling(t?.whiteLabeling ?? TENANT_SETTINGS_DEFAULTS.whiteLabeling);
-    setDefaultZoom(t?.defaultZoom ?? TENANT_SETTINGS_DEFAULTS.defaultZoom);
-    setLogoPreview(t?.logoUrl ?? null);
-    setPendingLogoFile(null);
-    setLogoError(null);
-  }, []);
 
   const loadApiKeys = useCallback(async () => {
     if (!profile?.tenantId) return;
@@ -294,7 +267,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     }
     if (!idToken) return;
 
-    setApiKeysLoading(true);
+    if (isMountedRef.current) {
+      setApiKeysLoading(true);
+      setApiKeysError(null);
+    }
     try {
       const res = await fetch('/api/keys', {
         method: 'GET',
@@ -302,24 +278,25 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           Authorization: `Bearer ${idToken}`,
         },
       });
-      if (!res.ok) {
-        return;
-      }
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!isMountedRef.current) return;
-      const list: ApiKeyRecord[] = Array.isArray(data?.keys)
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to load API keys.');
+      }
+      const loadedKeys: ApiKey[] = Array.isArray(data.keys)
         ? data.keys.map((k: Record<string, unknown>) => ({
             id: String(k.id ?? ''),
             name: String(k.name ?? 'Unnamed key'),
-            keyPrefix: String(k.keyPrefix ?? 'cw_live_...'),
-            createdAt: String(k.createdAt ?? ''),
-            lastUsedAt: typeof k.lastUsedAt === 'string' ? k.lastUsedAt : null,
-            status: typeof k.status === 'string' ? k.status : 'active',
+            keyPrefix: typeof k.keyPrefix === 'string' ? k.keyPrefix : undefined,
+            last4: typeof k.last4 === 'string' ? k.last4 : undefined,
+            createdAt: typeof k.createdAt === 'string' ? k.createdAt : '',
+            isVisible: false,
           }))
         : [];
-      setApiKeys(list);
-    } catch (err) {
-      console.error('Error loading API keys', err);
+      setApiKeys(loadedKeys);
+    } catch (err: unknown) {
+      if (!isMountedRef.current) return;
+      setApiKeysError(err instanceof Error && err.message ? err.message : 'Failed to load API keys.');
     } finally {
       if (isMountedRef.current) {
         setApiKeysLoading(false);
@@ -335,7 +312,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         const t = await loadTenant(profile.tenantId);
         if (!isMountedRef.current) return;
         setTenant(t);
-        hydrateFromTenant(t);
+        applyTenantSettingsToForm(t);
       } catch (e: unknown) {
         console.error("Error loading tenant", e);
         if (!isMountedRef.current) return;
@@ -350,7 +327,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     if (isMountedRef.current) {
       setLoading(false);
     }
-  }, [profile?.tenantId, loadTenant, hydrateFromTenant]);
+  }, [profile?.tenantId, loadTenant, applyTenantSettingsToForm]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -373,25 +350,31 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const isPersonalWorkspace =
     (tenant?.workspaceType || profile?.workspaceType) === 'personal';
 
+  const scrollToTopSafely = () => {
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      try {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch {
+        // Ignore non-browser scrollTo stubs in unit tests.
+      }
+    }
+  };
+
   const handleSave = async () => {
     if (!profile?.tenantId || loadError) return;
     if (!orgName.trim()) {
       setErrorMsg('Organization Name is required.');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      scrollToTopSafely();
       return;
     }
     
     setSaving(true);
     setSuccessMsg(null);
     setErrorMsg(null);
+    setProfileSyncWarning(null);
     try {
       const trimmedName = orgName.trim();
-      let uploadedLogo: UploadedLogoResult | null = null;
-      if (pendingLogoFile) {
-        uploadedLogo = await uploadLogo(profile.tenantId, pendingLogoFile);
-      }
-
-      const payload: Partial<Tenant> = {
+      const settingsPatch: Partial<Tenant> = {
         name: trimmedName,
         primaryDomain,
         currency,
@@ -404,19 +387,19 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         themeAccent,
         whiteLabeling,
         defaultZoom,
-        ...(uploadedLogo
-          ? { logoUrl: uploadedLogo.logoUrl, logoPath: uploadedLogo.logoPath }
-          : {}),
       };
-
-      await saveTenant(profile.tenantId, payload);
-      await updateProfile({ tenantName: trimmedName }).catch(() => {});
-      setTenant((prev) => (prev ? { ...prev, ...payload } : prev));
-      if (uploadedLogo) {
-        setLogoPreview(uploadedLogo.logoUrl);
-        setPendingLogoFile(null);
-      }
+      await saveTenant(profile.tenantId, settingsPatch);
+      setTenant((prev) => (prev ? { ...prev, ...settingsPatch } : prev));
       setSuccessMsg('Workspace configurations saved successfully.');
+      try {
+        await updateProfile({ tenantName: trimmedName });
+      } catch {
+        setProfileSyncWarning({
+          message:
+            'Organization settings were saved, but your header profile could not be synced. Retry syncing your profile to update the header display.',
+          payload: { tenantName: trimmedName },
+        });
+      }
       setTimeout(() => {
         if (isMountedRef.current) setSuccessMsg(null);
       }, 5000);
@@ -424,10 +407,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       const message = err instanceof Error ? err.message : 'Unexpected error';
       setErrorMsg('Failed to update configurations: ' + message);
     } finally {
-      if (isMountedRef.current) {
-        setSaving(false);
-      }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setSaving(false);
+      scrollToTopSafely();
     }
   };
 
@@ -443,31 +424,44 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     setUpgrading(true);
     setSuccessMsg(null);
     setErrorMsg(null);
+    setProfileSyncWarning(null);
     try {
       const nextMaxUsers = Math.max(tenant?.maxUsers || 1, 50);
-      await saveTenant(profile.tenantId, {
+      const upgradePatch: Partial<Tenant> = {
         name: trimmedName,
         workspaceType: 'organization',
         maxUsers: nextMaxUsers,
-      });
-      await updateProfile({
-        tenantName: trimmedName,
-        workspaceType: 'organization',
-      }).catch(() => {});
+      };
+      await saveTenant(profile.tenantId, upgradePatch);
       setTenant((prev) => ({
         ...(prev || {
           id: profile.tenantId!,
+          name: trimmedName,
           ownerId: profile.uid,
           createdAt: null,
+          maxUsers: nextMaxUsers,
           currentUsers: 1,
-          status: 'active' as const,
+          status: 'active',
         }),
-        name: trimmedName,
-        workspaceType: 'organization',
-        maxUsers: nextMaxUsers,
+        ...upgradePatch,
       }));
       setSuccessMsg(`Workspace upgraded to organization "${trimmedName}". You can now invite team members.`);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      try {
+        await updateProfile({
+          tenantName: trimmedName,
+          workspaceType: 'organization',
+        });
+      } catch {
+        setProfileSyncWarning({
+          message:
+            'Workspace was upgraded to an organization, but your header profile could not be synced. Retry syncing your profile to update the header display.',
+          payload: {
+            tenantName: trimmedName,
+            workspaceType: 'organization',
+          },
+        });
+      }
+      scrollToTopSafely();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unexpected error';
       setErrorMsg('Failed to upgrade workspace: ' + message);
@@ -478,16 +472,42 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     }
   };
 
+  const handleRetryProfileSync = async () => {
+    if (!profileSyncWarning) return;
+    setRetryingProfileSync(true);
+    setErrorMsg(null);
+    try {
+      await updateProfile(profileSyncWarning.payload);
+      if (!isMountedRef.current) return;
+      setProfileSyncWarning(null);
+      setSuccessMsg('Header profile synced successfully.');
+    } catch {
+      if (!isMountedRef.current) return;
+      setProfileSyncWarning((prev) =>
+        prev
+          ? {
+              ...prev,
+              message: 'Header profile sync failed again. Please retry in a moment.',
+            }
+          : prev
+      );
+    } finally {
+      if (isMountedRef.current) {
+        setRetryingProfileSync(false);
+      }
+    }
+  };
+
   const handleCreateApiKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmedName = newKeyName.trim();
-    if (!trimmedName || loadError) return;
+    const trimmedKeyName = newKeyName.trim();
+    if (!trimmedKeyName || loadError) return;
     setSaving(true);
     setErrorMsg(null);
     try {
       const idToken = await resolveIdToken();
       if (!idToken) {
-        throw new Error('Authentication session required to create an API key.');
+        throw new Error('Authentication required to create API keys.');
       }
       const res = await fetch('/api/keys', {
         method: 'POST',
@@ -495,38 +515,29 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
         },
-        body: JSON.stringify({ name: trimmedName }),
+        body: JSON.stringify({ name: trimmedKeyName }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || 'Failed to create API key.');
       }
-      const keyData = data.key as Record<string, unknown>;
-      const newKey: ApiKeyRecord = {
-        id: String(keyData.id || Date.now().toString()),
-        name: String(keyData.name || trimmedName),
-        keyPrefix: String(keyData.keyPrefix || 'cw_live_...'),
-        createdAt: String(keyData.createdAt || new Date().toISOString()),
-        lastUsedAt: typeof keyData.lastUsedAt === 'string' ? keyData.lastUsedAt : null,
-        status: 'active',
+      const newKey: ApiKey = {
+        id: data.key.id,
+        name: data.key.name || trimmedKeyName,
+        token: data.key.token,
+        keyPrefix: data.key.keyPrefix,
+        last4: data.key.last4,
+        createdAt: data.key.createdAt || new Date().toISOString(),
+        isVisible: true,
       };
       setApiKeys((prev) => [newKey, ...prev]);
       setNewKeyName('');
-      if (typeof keyData.token === 'string' && keyData.token) {
-        setCreatedTokenDialog({
-          name: newKey.name,
-          token: keyData.token,
-          keyPrefix: newKey.keyPrefix,
-        });
-        setCopiedCreatedToken(false);
-      }
-      setSuccessMsg(`Created API token: "${newKey.name}"`);
+      setSuccessMsg(`Created API token: "${newKey.name}". Copy it now — it will not be shown again.`);
       setTimeout(() => {
         if (isMountedRef.current) setSuccessMsg(null);
-      }, 4000);
+      }, 6000);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to create API key.';
-      setErrorMsg(message);
+      setErrorMsg(err instanceof Error && err.message ? err.message : 'Failed to create API key.');
     } finally {
       if (isMountedRef.current) {
         setSaving(false);
@@ -534,18 +545,32 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     }
   };
 
-  const handleRevokeApiKey = (key: ApiKeyRecord) => {
+  const handleCopyApiKey = async (key: ApiKey) => {
+    if (!key.token) return;
+    try {
+      await navigator.clipboard?.writeText(key.token);
+      setCopiedKeyId(key.id);
+      setTimeout(() => {
+        if (isMountedRef.current) setCopiedKeyId((prev) => (prev === key.id ? null : prev));
+      }, 2500);
+    } catch {
+      setErrorMsg('Unable to copy token to clipboard. Select and copy it manually.');
+    }
+  };
+
+  const handleRevokeApiKey = (key: ApiKey) => {
     setKeyToRevoke(key);
   };
 
   const handleRevokeApiKeyConfirm = async () => {
     if (!keyToRevoke) return;
     const target = keyToRevoke;
+    setRevokingKey(true);
     setErrorMsg(null);
     try {
       const idToken = await resolveIdToken();
       if (!idToken) {
-        throw new Error('Authentication session required to revoke an API key.');
+        throw new Error('Authentication required to revoke API keys.');
       }
       const res = await fetch(`/api/keys/${encodeURIComponent(target.id)}`, {
         method: 'DELETE',
@@ -553,9 +578,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           Authorization: `Bearer ${idToken}`,
         },
       });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { error?: string }).error || 'Failed to revoke API key.');
+        throw new Error(data.error || 'Failed to revoke API key.');
       }
       setApiKeys((prev) => prev.filter((k) => k.id !== target.id));
       toast({
@@ -564,28 +589,15 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         variant: "success",
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to revoke API key.';
-      setErrorMsg(message);
+      setErrorMsg(err instanceof Error && err.message ? err.message : 'Failed to revoke API key.');
     } finally {
+      setRevokingKey(false);
       setKeyToRevoke(null);
     }
   };
 
-  const handleCopyCreatedToken = async () => {
-    if (!createdTokenDialog?.token) return;
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(createdTokenDialog.token);
-      }
-      setCopiedCreatedToken(true);
-      toast({
-        title: 'API Token Copied',
-        description: 'Store this secret securely; it will not be shown again.',
-        variant: 'success',
-      });
-    } catch {
-      setErrorMsg('Unable to copy token automatically. Please select and copy it manually.');
-    }
+  const toggleKeyVisibility = (id: string) => {
+    setApiKeys((prev) => prev.map((k) => (k.id === id ? { ...k, isVisible: !k.isVisible } : k)));
   };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -625,7 +637,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   };
 
   const handleResetConfirm = () => {
-    hydrateFromTenant(tenant);
+    applyTenantSettingsToForm(tenant);
+    setLogoPreview(null);
     setErrorMsg(null);
     toast({
       title: "Changes Discarded",
@@ -682,6 +695,31 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         <div role="status" aria-live="polite" className="bg-state-success-bg border border-state-success-border text-state-success p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
           <Check aria-hidden="true" className="w-5 h-5 text-state-success shrink-0" />
           <span className="font-medium">{successMsg}</span>
+        </div>
+      )}
+
+      {profileSyncWarning && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          data-testid="profile-sync-warning"
+          className="bg-state-warning-bg border border-state-warning-border text-state-warning p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm animate-fade-in shadow-xs"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle aria-hidden="true" className="w-5 h-5 text-state-warning shrink-0 mt-0.5" />
+            <span className="font-medium">{profileSyncWarning.message}</span>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => { void handleRetryProfileSync(); }}
+            disabled={retryingProfileSync}
+            data-testid="retry-profile-sync-btn"
+            className="shrink-0 min-h-[36px] text-xs font-semibold border-state-warning-border text-state-warning hover:bg-state-warning/10"
+          >
+            {retryingProfileSync ? 'Retrying...' : 'Retry Profile Sync'}
+          </Button>
         </div>
       )}
 
@@ -1242,49 +1280,96 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
                 {/* Tokens List */}
                 <div className="space-y-3 pt-3">
+                  {apiKeysError && (
+                    <div role="alert" className="p-3 rounded-xl border border-state-error-border bg-state-error-bg text-state-error text-xs flex items-center justify-between gap-2">
+                      <span>{apiKeysError}</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => { void loadApiKeys(); }}
+                        className="text-xs border-state-error-border text-state-error"
+                      >
+                        Retry
+                      </Button>
+                    </div>
+                  )}
                   {apiKeysLoading ? (
-                    <div className="text-center py-8 bg-surface-50 border border-dashed border-surface-200 rounded-2xl">
-                      <p className="text-xs text-surface-500 font-medium">Loading organization API tokens...</p>
+                    <div className="text-center py-10 bg-surface-50 border border-dashed border-surface-200 rounded-2xl">
+                      <p className="text-xs text-surface-400 font-medium">Loading organization API tokens...</p>
                     </div>
                   ) : apiKeys.length === 0 ? (
                     <div className="text-center py-10 bg-surface-50 border border-dashed border-surface-200 rounded-2xl">
                       <p className="text-xs text-surface-400 font-medium">No custom service account tokens active currently.</p>
                     </div>
                   ) : (
-                    apiKeys.map((key) => (
+                    apiKeys.map((key) => {
+                      const issuedDate = key.createdAt ? key.createdAt.split('T')[0] : 'Unknown';
+                      const maskedDisplay = `${key.keyPrefix || 'cw_live_'}••••••••${key.last4 || ''}`;
+                      return (
                       <div key={key.id} className="p-4 border border-surface-200 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 hover:bg-surface-50/50 transition">
                         <div className="space-y-1 w-full max-w-md">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-xs font-bold text-surface-900 shrink-0">{key.name}</span>
-                            <span className="text-[10px] px-1.5 py-0.5 bg-surface-100 rounded text-surface-600 font-mono">
-                              Issued {key.createdAt ? key.createdAt.split('T')[0] : '—'}
-                            </span>
-                            {key.lastUsedAt && (
-                              <span className="text-[10px] px-1.5 py-0.5 bg-primary-50 rounded text-primary-700 font-mono">
-                                Last used {key.lastUsedAt.split('T')[0]}
-                              </span>
-                            )}
+                            <span className="text-[9px] px-1.5 py-0.5 bg-surface-100 rounded text-surface-500 font-mono">Issued {issuedDate}</span>
                           </div>
                           
-                          {/* Masked Prefix Display */}
-                          <div className="flex items-center gap-2 mt-2 bg-surface-100 px-2.5 py-2 rounded-lg border border-surface-200 w-full">
-                            <code className="text-xs font-mono text-surface-700 truncate" data-testid={`api-key-prefix-${key.id}`}>
-                              {key.keyPrefix}
-                            </code>
-                          </div>
+                          {key.token ? (
+                            <>
+                              <p className="text-[11px] font-medium text-state-warning">
+                                Shown once — copy and store this token securely now.
+                              </p>
+                              <div className="flex items-center gap-2 mt-2 bg-surface-100 p-2 rounded-lg border border-surface-200 w-full">
+                                <label htmlFor={`api-token-${key.id}`} className="sr-only">{`API Token value for ${key.name}`}</label>
+                                <input
+                                  id={`api-token-${key.id}`}
+                                  name={`apiToken_${key.id}`}
+                                  type={key.isVisible ? "text" : "password"}
+                                  readOnly
+                                  value={key.token}
+                                  aria-label={`API Token value for ${key.name}`}
+                                  className="bg-transparent text-xs font-mono text-surface-700 w-full border-none focus:outline-none focus:ring-0 leading-relaxed outline-none select-all"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => { void handleCopyApiKey(key); }}
+                                  aria-label={`Copy API Key ${key.name}`}
+                                  className="text-surface-500 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer text-[10px] font-semibold flex items-center gap-1"
+                                  title="Copy API Key"
+                                >
+                                  {copiedKeyId === key.id ? <Check className="w-3.5 h-3.5 text-state-success" /> : <Copy className="w-3.5 h-3.5" />}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleKeyVisibility(key.id)}
+                                  aria-label={key.isVisible ? `Hide API Key ${key.name}` : `Reveal API Key ${key.name}`}
+                                  className="text-surface-400 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer"
+                                  title={key.isVisible ? "Hide API Key" : "Reveal API Key"}
+                                >
+                                  {key.isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="flex items-center justify-between gap-2 mt-2 bg-surface-100 px-2.5 py-2 rounded-lg border border-surface-200 w-full">
+                              <span className="text-xs font-mono text-surface-600">{maskedDisplay}</span>
+                              <span className="text-[10px] text-surface-400">Secret hidden after creation</span>
+                            </div>
+                          )}
                         </div>
 
                         <button
                           type="button"
+                          disabled={revokingKey}
                           onClick={() => handleRevokeApiKey(key)}
                           aria-label={`Revoke API token ${key.name}`}
-                          className="flex items-center gap-1.5 text-[10px] font-bold text-state-error px-3 py-1.5 hover:bg-state-error/15 border border-transparent hover:border-state-error-border rounded-xl transition cursor-pointer"
+                          className="flex items-center gap-1.5 text-[10px] font-bold text-state-error px-3 py-1.5 hover:bg-state-error/15 border border-transparent hover:border-state-error-border rounded-xl transition cursor-pointer disabled:opacity-50"
                         >
                           <Trash2 className="w-3" />
                           Revoke
                         </button>
                       </div>
-                    ))
+                    );})
                   )}
                 </div>
             </TabsContent>

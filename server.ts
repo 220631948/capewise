@@ -560,7 +560,6 @@ import {
   createRevokeApiKeyHandler,
   type ApiKeysRouteDependencies,
 } from './src/server/routes/apiKeysRoutes.ts';
-import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
@@ -5802,14 +5801,14 @@ async function startServer() {
   };
   app.post('/api/quota/maps/increment', requireAuth(), createIncrementMapsQuotaHandler(quotaUsageDeps));
 
-  // Tenant developer API key lifecycle (adminRequireRole kept inline for route-auth-parity)
+  // Tenant-scoped API key lifecycle management (tenants/{tenantId}/api_keys is client-denied in firestore.rules)
   const apiKeysDeps: ApiKeysRouteDependencies = {
     getDb,
     getAdminApp: () => adminApp,
   };
-  app.get('/api/keys', adminRequireRole(['tenant_admin', 'owner', 'super_admin']), adminWriteLimiter, createListApiKeysHandler(apiKeysDeps));
-  app.post('/api/keys', adminRequireRole(['tenant_admin', 'owner', 'super_admin']), adminWriteLimiter, createCreateApiKeyHandler(apiKeysDeps));
-  app.delete('/api/keys/:keyId', adminRequireRole(['tenant_admin', 'owner', 'super_admin']), adminWriteLimiter, createRevokeApiKeyHandler(apiKeysDeps));
+  app.get('/api/keys', requireAuth(), createListApiKeysHandler(apiKeysDeps));
+  app.post('/api/keys', requireAuth(), adminWriteLimiter, createCreateApiKeyHandler(apiKeysDeps));
+  app.delete('/api/keys/:id', requireAuth(), adminWriteLimiter, createRevokeApiKeyHandler(apiKeysDeps));
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
   // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the
