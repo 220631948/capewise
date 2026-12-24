@@ -184,6 +184,7 @@ interface CadastreDataTableModalProps {
   onCaptureMapSnapshot?: () => string | null;
   isLoading?: boolean;
   error?: string | null;
+  initialExportDialogOpen?: boolean;
 }
 
 type SortField = 'erfNumber' | 'suburb' | 'zoningCode' | 'extentM2' | 'valuationZar' | 'monthlyRatesZar';
@@ -309,6 +310,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   onCaptureMapSnapshot,
   isLoading = false,
   error = null,
+  initialExportDialogOpen = false,
 }) => {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -335,8 +337,14 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   const lastSelectedIdxRef = useRef<number | null>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
+  const [isExportDialogOpen, setIsExportDialogOpen] = useState(initialExportDialogOpen);
   const [isExportBusy, setIsExportBusy] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && initialExportDialogOpen) {
+      setIsExportDialogOpen(true);
+    }
+  }, [isOpen, initialExportDialogOpen]);
   const { user, claims } = useAuth();
   const { toast } = useToast();
   const tenantId = (claims?.tenantId as string | undefined) ?? ((user as unknown as { tenantId?: string })?.tenantId ?? null);
