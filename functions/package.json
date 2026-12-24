@@ -8,7 +8,6 @@
   },
   "main": "lib/index.js",
   "dependencies": {
-    "algoliasearch": "^5.52.0",
     "firebase-admin": "^14.5.1",
     "firebase-functions": "^7.4.0",
     "@google/genai": "^2.3.0"
