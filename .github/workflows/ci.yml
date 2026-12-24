@@ -18,7 +18,7 @@
 # KEY ELEMENTS:
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
 #   - jobs.tests (automated test discovery runner via npm run test:discover)
-#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, env-names, governance, security gate, workflow lint)
+#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
 #   - jobs.functions-build (Cloud Functions npm ci + TypeScript build for functions/)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
@@ -52,6 +52,8 @@
 #   - 2026-12-24: replaced manual test lanes in jobs.tests with automated discovery
 #     (npm run test:discover), wired docs:specs, docs:mermaid, and security:env-names
 #     into security-compliance, and added parallel functions-build job to gate.needs.
+#   - 2026-12-24: wired fail-closed module reachability gate (npm run qa:reachability)
+#     into security-compliance to block newly orphaned non-UI and UI modules.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
@@ -160,6 +162,12 @@ jobs:
 
       - name: Verify Mermaid diagram blocks
         run: npm run docs:mermaid
+
+      # Module reachability gate (non-UI + UI). Fails closed when any new unreachable
+      # TypeScript module appears outside the canonical production entry points and
+      # documented bounded allowlists.
+      - name: Verify module reachability
+        run: npm run qa:reachability
 
       - name: Verify no secret-shaped VITE_ env names
         run: npm run security:env-names

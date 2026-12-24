@@ -3,9 +3,10 @@
  * ============================================================
  * FILE: scripts/qa/verify-non-ui-reachability.mjs
  * PURPOSE:
- *   Static TypeScript AST reachability gate for non-UI modules.
- *   Prevents orphaned backend, service, worker, hook, utility, and type
- *   modules from accumulating outside the five production entry points.
+ *   Static TypeScript AST reachability gate for both non-UI and UI modules.
+ *   Prevents orphaned backend, service, worker, hook, utility, type, and UI
+ *   (`src/components/`, `src/pages/`, `src/layouts/`) modules from accumulating
+ *   outside the six canonical production entry points.
  *
  * RESPONSIBILITIES:
  *   - Parse production entry points and transitive dependencies via the
@@ -13,16 +14,21 @@
  *     require(), and Worker/URL specifiers)
  *   - Flag any non-UI TypeScript module not reachable from production entry
  *     points and not explicitly listed in ALLOWLIST
- *   - Exit 0 when clean, exit 1 when unreachable non-UI modules are detected
+ *   - Flag any UI TypeScript module (`src/components/`, `src/pages/`,
+ *     `src/layouts/`) not reachable from production entry points and not
+ *     explicitly listed in the bounded UI_ALLOWLIST
+ *   - Exit 0 when clean, exit 1 when unreachable non-UI or UI modules are detected
  *
  * ARCHITECTURE ROLE:
- *   Repository-integrity quality gate invoked by `npm run qa:reachability`
- *   and `npm run gates`.
+ *   Repository-integrity quality gate invoked by `npm run qa:reachability`,
+ *   `npm run gates`, and `.github/workflows/ci.yml`.
  *
  * KEY ELEMENTS:
- *   - ENTRY_POINTS: five canonical production roots
+ *   - ENTRY_POINTS: six canonical production roots
  *   - ALLOWLIST: explicit, reasoned exceptions for CLI, test-only, or
- *     separately tracked modules
+ *     separately tracked non-UI modules
+ *   - UI_ALLOWLIST: strictly bounded 12-file exception list for test-imported
+ *     or static-contract-read-only UI modules
  *   - checkReachability(): exported helper for programmatic checks/tests
  *
  * DEPENDENCIES:
@@ -31,15 +37,18 @@
  *
  * DATA FLOW:
  *   Input:  repository source tree rooted at process.cwd()
- *   Output: exit code + list of unreachable non-UI module paths on stderr
+ *   Output: exit code + list of unreachable non-UI/UI module paths on stderr
  *
  * CHANGE NOTES:
  *   - 2026-12-21: Created alongside four-batch removal of orphaned non-UI
  *     modules to block future dead-code regressions.
+ *   - 2026-12-24: Extended to scan UI modules (`src/components/`, `src/pages/`,
+ *     `src/layouts/`) with the bounded 12-file UI_ALLOWLIST and added
+ *     `src/entry-server.tsx` to ENTRY_POINTS after removing 55 dead UI files.
  *
  * AI AGENT NOTES:
- *   - Never widen ALLOWLIST to silence a newly orphaned module; wire it into
- *     a production entry point or delete it instead.
+ *   - Never widen ALLOWLIST or UI_ALLOWLIST to silence a newly orphaned module;
+ *     wire it into a production entry point or delete it instead.
  * ============================================================
  */
 import fs from 'node:fs';
@@ -49,6 +58,7 @@ import ts from 'typescript';
 
 export const ENTRY_POINTS = [
   'src/main.tsx',
+  'src/entry-server.tsx',
   'server.ts',
   'vite.config.ts',
   'functions/src/index.ts',
@@ -92,6 +102,63 @@ export const ALLOWLIST = new Map([
   ['src/utils/memoSpatial.ts', 'Tested by src/utils/__tests__/memoSpatial.test.ts'],
 ]);
 
+/**
+ * Strictly bounded UI exceptions (12 files): UI modules intentionally retained
+ * despite not being reachable from production entry points because active unit
+ * or static contract tests import or read them. Never add new entries to
+ * silence newly orphaned UI files — wire them in or delete them instead.
+ */
+export const UI_ALLOWLIST = new Map([
+  [
+    'src/components/acquisition/AcquisitionIntelligencePanel.tsx',
+    'Imported by src/components/acquisition/__tests__/AcquisitionIntelligencePanel.unit.test.ts',
+  ],
+  [
+    'src/components/landing/LiveMvpGisCard.tsx',
+    'Static contract test read via readFileSync in WorkspaceOnboardingModal.unit.test.ts and scripts/workspace-onboarding-flow.static.test.ts',
+  ],
+  [
+    'src/components/map/3d/Map3DMassingLayer.ts',
+    'Imported by scripts/map-3d-massing.test.ts',
+  ],
+  [
+    'src/components/map/3d/types.ts',
+    'Imported by scripts/map-3d-massing.test.ts and Map3DMassingLayer.ts',
+  ],
+  [
+    'src/components/map/drawer/index.ts',
+    'Barrel imported by src/components/map/drawer/__tests__/RightDetailDrawer.unit.test.ts',
+  ],
+  [
+    'src/components/planning/PropertyPlanningTab.tsx',
+    'Imported by scripts/test-planning-heritage.ts',
+  ],
+  [
+    'src/components/planning/permitwise/AssessmentJobProgressCard.tsx',
+    'Imported by src/components/planning/permitwise/__tests__/AssessmentJobProgressCard.unit.test.ts',
+  ],
+  [
+    'src/components/planning/permitwise/ConsolidationYieldCard.tsx',
+    'Imported by src/components/planning/permitwise/__tests__/ConsolidationYieldCard.unit.test.ts',
+  ],
+  [
+    'src/components/planning/permitwise/RegulatoryCurrencyAlertBanner.tsx',
+    'Imported by src/components/planning/permitwise/__tests__/RegulatoryCurrencyAlertBanner.unit.test.ts',
+  ],
+  [
+    'src/components/property/RatesScorecard.tsx',
+    'Static contract test read via readRepoFile in scripts/slice1a.truthAndRoutes.test.ts',
+  ],
+  [
+    'src/components/property/TariffEstimator.tsx',
+    'Imported by scripts/pbi044.tariffEstimator.test.ts',
+  ],
+  [
+    'src/pages/app/map/mapInteractionGuards.ts',
+    'Imported by src/pages/app/map/__tests__/mapPanelMemoization.unit.test.ts',
+  ],
+]);
+
 function toPosix(p) {
   return p.split(path.sep).join('/');
 }
@@ -109,7 +176,8 @@ function isUiModule(relPosix) {
 }
 
 function collectCandidateFiles(rootDir) {
-  const results = [];
+  const nonUi = [];
+  const ui = [];
 
   function walk(absDir) {
     if (!fs.existsSync(absDir)) return;
@@ -123,8 +191,11 @@ function collectCandidateFiles(rootDir) {
         walk(absPath);
       } else if (entry.isFile() && /\.[cm]?tsx?$/.test(entry.name)) {
         const relPosix = toPosix(path.relative(rootDir, absPath));
-        if (!isTestOrDeclaration(relPosix) && !isUiModule(relPosix)) {
-          results.push(relPosix);
+        if (isTestOrDeclaration(relPosix)) continue;
+        if (isUiModule(relPosix)) {
+          ui.push(relPosix);
+        } else {
+          nonUi.push(relPosix);
         }
       }
     }
@@ -134,7 +205,10 @@ function collectCandidateFiles(rootDir) {
     walk(path.join(rootDir, scanRoot));
   }
 
-  return results.sort();
+  return {
+    nonUi: nonUi.sort(),
+    ui: ui.sort(),
+  };
 }
 
 function resolveCandidatePath(baseAbs) {
@@ -288,11 +362,13 @@ export function checkReachability(rootDir = process.cwd()) {
     }
   }
 
-  const candidates = collectCandidateFiles(rootDir);
+  const { nonUi: nonUiCandidates, ui: uiCandidates } = collectCandidateFiles(rootDir);
   const unreachable = [];
   const allowlisted = [];
+  const uiUnreachable = [];
+  const uiAllowlisted = [];
 
-  for (const rel of candidates) {
+  for (const rel of nonUiCandidates) {
     if (reachable.has(rel)) continue;
     if (ALLOWLIST.has(rel)) {
       allowlisted.push(rel);
@@ -301,12 +377,24 @@ export function checkReachability(rootDir = process.cwd()) {
     }
   }
 
+  for (const rel of uiCandidates) {
+    if (reachable.has(rel)) continue;
+    if (UI_ALLOWLIST.has(rel)) {
+      uiAllowlisted.push(rel);
+    } else {
+      uiUnreachable.push(rel);
+    }
+  }
+
   return {
     entryPoints: ENTRY_POINTS,
     reachableCount: reachable.size,
-    candidateCount: candidates.length,
+    candidateCount: nonUiCandidates.length,
     allowlisted,
     unreachable,
+    uiCandidateCount: uiCandidates.length,
+    uiAllowlisted,
+    uiUnreachable,
   };
 }
 
@@ -315,20 +403,30 @@ const isMain =
 
 if (isMain) {
   const result = checkReachability(process.cwd());
-  if (result.unreachable.length > 0) {
-    console.error(
-      `FAIL — found ${result.unreachable.length} unreachable non-UI module(s) not in ALLOWLIST:`,
-    );
-    for (const file of result.unreachable) {
-      console.error(`  - ${file}`);
+  if (result.unreachable.length > 0 || result.uiUnreachable.length > 0) {
+    if (result.unreachable.length > 0) {
+      console.error(
+        `FAIL — found ${result.unreachable.length} unreachable non-UI module(s) not in ALLOWLIST:`,
+      );
+      for (const file of result.unreachable) {
+        console.error(`  - ${file}`);
+      }
+    }
+    if (result.uiUnreachable.length > 0) {
+      console.error(
+        `FAIL — found ${result.uiUnreachable.length} unreachable UI module(s) not in UI_ALLOWLIST:`,
+      );
+      for (const file of result.uiUnreachable) {
+        console.error(`  - ${file}`);
+      }
     }
     console.error(
-      '\nWire each module into a production entry point, delete it if unused, or document an explicit exception in scripts/qa/verify-non-ui-reachability.mjs.',
+      '\nWire each module into a production entry point or delete it if unused. Do not widen ALLOWLIST/UI_ALLOWLIST to silence newly orphaned files.',
     );
     process.exit(1);
   }
 
   console.log(
-    `PASS — non-UI reachability check (${result.candidateCount} non-UI modules checked, ${result.reachableCount} total reachable files, ${result.allowlisted.length} allowlisted).`,
+    `PASS — reachability check (${result.candidateCount} non-UI modules checked, ${result.allowlisted.length} allowlisted; ${result.uiCandidateCount} UI modules checked, ${result.uiAllowlisted.length} allowlisted; ${result.reachableCount} total reachable files).`,
   );
 }

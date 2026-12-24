@@ -24,15 +24,11 @@ export { DrawerTabBar, CANONICAL_DRAWER_TABS } from './DrawerTabBar';
 export type { DrawerTabBarProps } from './DrawerTabBar';
 export { PropertyTab } from './PropertyTab';
 export { ValuationTab } from './ValuationTab';
-export { ZoningTab } from './ZoningTab';
 export { PlanningTab } from './PlanningTab';
 export { EnvironmentTab } from './EnvironmentTab';
 export { DealsTab } from './DealsTab';
-export { IntelligenceTab } from './IntelligenceTab';
 export { SectionalUnitsTab } from './SectionalUnitsTab';
 export type { SectionalScheme, SectionalUnit, ExclusiveUseArea } from './SectionalUnitsTab';
-export { ParcelStatutoryBadgeBar } from './ParcelStatutoryBadgeBar';
-export type { ParcelStatutoryBadgeBarProps } from './ParcelStatutoryBadgeBar';
 export { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
 export type { FloodWaterTableRiskCardProps } from './FloodWaterTableRiskCard';
 export {
