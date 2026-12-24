@@ -107,91 +107,92 @@ export interface MapWorkspacePanelsProps {
   onTogglePriceHeatmap: () => void;
   setIsOpenDataModalOpen: (open: boolean) => void;
   setIsPanelExpanded: (expanded: boolean) => void;
+  setFilterPanelOpen: (open: boolean) => void;
+  setFilterAccordion: (open: boolean) => void;
+  onZoomToFitFilters: () => void;
+  drawMode?: DrawMode;
+  onSelectDistance?: () => void;
+  onSelectArea?: () => void;
+  onSelectRadius?: () => void;
+  onSelectPoint?: () => void;
+  projects: Array<{ id: string; title: string }>;
+  annotations: Array<{ id: string; projectId: string | null; title: string; body?: string; imageUrl?: string; targetType: string; targetId: string; geometry?: any }>;
+  selectedDrawingId: string | null;
+  editingNote: Annotation | null;
+  drawingAnnotations: Annotation[];
+  setEditingNote: Dispatch<SetStateAction<Annotation>>;
+  setShowAnnotationEditor: (open: boolean) => void;
+  onSaveAnnotation: (data: any) => void;
+  onOpenRatesCalculator?: () => void;
 }
 
-export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(
-  ({
-    isExpanded,
-    accordionOpen,
-    setAccordionOpen,
-    activeLayers,
-    selectedLayerId,
-    onSelectLayer,
-    onToggleLayer,
-    onReorderActiveLayers,
-    baseMap,
-    setBaseMap,
-    is3DMap,
-    setIs3DMap,
-    mapTheme,
-    setMapTheme,
-    showHillshade,
-    setShowHillshade,
-    showProjectPulse,
-    setShowProjectPulse,
-    showSuburbChoropleth,
-    setShowSuburbChoropleth,
-    suburbChoroplethLoading,
-    suburbChoroplethError,
-    importedLayersLoading,
-    historicalYear,
-    setHistoricalYear,
-    layerOpacities,
-    onOpacityChange,
-    crimeCategory,
-    setCrimeCategory,
-    showPriceHeatmap,
-    onTogglePriceHeatmap,
-    setIsOpenDataModalOpen,
-    setIsPanelExpanded,
-  }) => {
-    const toggleAccordion = (
-      key: keyof MapWorkspacePanelsProps["accordionOpen"]
-    ) => {
-      setAccordionOpen((prev) => ({ ...prev, [key]: !prev[key] }));
-    };
-
-    if (!isExpanded) {
-      return (
-        <div className="flex-1 flex flex-col items-center py-4 gap-4 bg-surface-50 dark:bg-surface-900 border-r border-surface-200/70 dark:border-surface-700/60">
-          <button
-            type="button"
-            onClick={() => {
-              setIsPanelExpanded(true);
-              toggleAccordion("layers");
-            }}
-            className="min-h-[44px] min-w-[44px] p-2.5 rounded-xl text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center"
-            title="Active Layers & Stylers"
-            aria-label="Expand and show layers"
-          >
-            <Layers className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setIsPanelExpanded(true);
-              toggleAccordion("algoliaSearch");
-            }}
-            className="min-h-[44px] min-w-[44px] p-2.5 rounded-xl text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center"
-            title="Algolia Parcel Search"
-            aria-label="Expand and search parcels"
-          >
-            <MapIcon className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setIsPanelExpanded(true);
-            }}
-            className="min-h-[44px] min-w-[44px] p-2.5 rounded-xl text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center"
-            title="Municipal Valuation Filters"
-            aria-label="Expand municipal filters"
-          >
-            <Building2 className="w-5 h-5" />
-          </button>
-        </div>
-      );
-    }
+export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
+  isExpanded,
+  accordionOpen,
+  setAccordionOpen,
+  activeLayers,
+  selectedLayerId,
+  onSelectLayer,
+  onToggleLayer,
+  onReorderActiveLayers,
+  baseMap,
+  setBaseMap,
+  is3DMap,
+  setIs3DMap,
+  mapTheme,
+  setMapTheme,
+  showHillshade,
+  setShowHillshade,
+  showProjectPulse,
+  setShowProjectPulse,
+  showSuburbChoropleth,
+  setShowSuburbChoropleth,
+  suburbChoroplethLoading,
+  suburbChoroplethError,
+  importedLayersLoading,
+  historicalYear,
+  setHistoricalYear,
+  layerOpacities,
+  onOpacityChange,
+  crimeCategory,
+  setCrimeCategory,
+  onToggleSpatialBuilder,
+  showSpatialBuilder,
+  onToggleGisAgent,
+  showGisAgent,
+  onCaptureView,
+  onToggleExportDialog,
+  onToggleCollaborationPanel,
+  showCollaborationPanel,
+  showMarketChat,
+  onToggleMarketChat,
+  showPriceHeatmap,
+  onTogglePriceHeatmap,
+  setIsOpenDataModalOpen,
+  setIsSpreadsheetOpen,
+  setBookmarkDialogOpen,
+  setIsPanelExpanded,
+  setFilterPanelOpen,
+  setFilterAccordion,
+  onZoomToFitFilters,
+  drawMode,
+  onSelectDistance,
+  onSelectArea,
+  onSelectRadius,
+  onSelectPoint,
+  projects,
+  annotations,
+  selectedDrawingId,
+  editingNote,
+  drawingAnnotations,
+  setEditingNote,
+  setShowAnnotationEditor,
+  onSaveAnnotation,
+  onOpenRatesCalculator,
+}) => {
+  const toggleAccordion = (key: keyof MapWorkspacePanelsProps["accordionOpen"]) => {
+    setAccordionOpen(prev => ({ ...prev, [key]: !prev[key] }));
+  };
 
     return (
       <>

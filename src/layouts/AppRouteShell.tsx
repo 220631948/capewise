@@ -55,7 +55,7 @@ import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
 import { CompareProvider } from '@/contexts/CompareContext';
 import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
 import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
-import { TooltipProvider } from '@/components/ui/Tooltip';
+import { DestructiveActionProvider } from '@/contexts/DestructiveActionContext';
 import { AppLayout } from '@/layouts/AppLayout';
 
 export const AppRouteShell: React.FC = () => {
@@ -87,9 +87,9 @@ export const AppRouteShell: React.FC = () => {
           <CompareProvider>
             <EnvironmentalProvider>
               <ImpersonationProvider>
-                <TooltipProvider delayDuration={200} disableHoverableContent={false}>
+                <DestructiveActionProvider>
                   <AppLayout />
-                </TooltipProvider>
+                </DestructiveActionProvider>
               </ImpersonationProvider>
             </EnvironmentalProvider>
           </CompareProvider>

@@ -49,6 +49,18 @@ const BASE_PROPS: MapWorkspacePanelsProps = {
   onTogglePriceHeatmap: () => {},
   setIsOpenDataModalOpen: () => {},
   setIsPanelExpanded: () => {},
+  setFilterPanelOpen: () => {},
+  setFilterAccordion: () => {},
+  onZoomToFitFilters: () => {},
+  drawMode: 'select',
+  projects: [],
+  annotations: [],
+  selectedDrawingId: null,
+  editingNote: null,
+  drawingAnnotations: [],
+  setEditingNote: (() => {}) as any,
+  setShowAnnotationEditor: () => {},
+  onSaveAnnotation: () => {},
 };
 
 test('MapWorkspacePanels renders collapsed quick action rail when isExpanded is false', () => {

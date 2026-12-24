@@ -169,6 +169,18 @@ const BASE_WORKSPACE_PROPS: MapWorkspacePanelsProps = {
   onTogglePriceHeatmap: () => {},
   setIsOpenDataModalOpen: () => {},
   setIsPanelExpanded: () => {},
+  setFilterPanelOpen: () => {},
+  setFilterAccordion: () => {},
+  onZoomToFitFilters: () => {},
+  drawMode: 'select',
+  projects: [],
+  annotations: [],
+  selectedDrawingId: null,
+  editingNote: null,
+  drawingAnnotations: [],
+  setEditingNote: (() => {}) as unknown as MapWorkspacePanelsProps['setEditingNote'],
+  setShowAnnotationEditor: () => {},
+  onSaveAnnotation: () => {},
 };
 
 describe('Map workspace panel memoization and interaction guards', () => {

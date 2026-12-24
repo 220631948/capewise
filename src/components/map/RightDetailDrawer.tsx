@@ -103,7 +103,7 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/DropdownMenu';
 import { TabsContent } from '@/components/ui/Tabs';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import {
   SAMPLE_SEA_POINT_PDF_HREF,
@@ -221,6 +221,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [elevation, setElevation] = useState<number | null>(null);
   const [isElevationLoading, setIsElevationLoading] = useState(false);
   const { annotations, createAnnotation, updateAnnotation, deleteAnnotation } = useAnnotations();
+  const { deferDelete, isPendingDelete } = useDestructiveAction();
   const { projects } = useProjects();
   const { addToCompare, isComparing, removeFromCompare, compareItems } = useCompareState();
 
@@ -236,7 +237,26 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [compZoningMatchOnly, setCompZoningMatchOnly] = useState<boolean>(false);
   const [compDateWindowMonths, setCompDateWindowMonths] = useState<number>(24);
 
-  const featureAnnotations = annotations.filter((a) => a.targetId === String(feature?.id));
+  const featureAnnotations = annotations.filter(
+    (a) => a.targetId === String(feature?.id) && !isPendingDelete(`annotation:${a.id}`)
+  );
+
+  const handleDeleteAnnotation = useCallback(
+    (id: string) => {
+      const target = annotations.find((a) => a.id === id);
+      const title = target?.title || 'Untitled Annotation';
+      deferDelete({
+        key: `annotation:${id}`,
+        title: 'Annotation deleted',
+        description: `"${title}" has been removed.`,
+        undoAltText: 'Undo annotation deletion',
+        errorTitle: 'Failed to delete annotation',
+        errorDescriptionFallback: 'Failed to delete annotation.',
+        onCommit: () => deleteAnnotation(id),
+      });
+    },
+    [annotations, deferDelete, deleteAnnotation],
+  );
 
   const memoizedValuationTrends = useMemo(() => {
     return getValuationTrends(feature?.valuationHistory || []);
@@ -621,7 +641,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     setEditingNote,
     handleSaveNote,
     startEditNote,
-    deleteAnnotation,
+    deleteAnnotation: handleDeleteAnnotation,
     getProjectName,
     handleCompareClick,
     isComparing,
@@ -933,7 +953,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                             key={note.id}
                             annotation={note}
                             onEdit={startEditNote}
-                            onDelete={deleteAnnotation}
+                            onDelete={handleDeleteAnnotation}
                             onView={(a) => {
                               window.dispatchEvent(
                                 new CustomEvent('map:center-on-feature', {

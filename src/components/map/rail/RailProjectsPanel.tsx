@@ -64,9 +64,9 @@ export interface RailProjectsPanelProps {
   drawingsError?: string | null;
   annotationsError?: string | null;
   onFocusDrawing: (drawing: Drawing) => void;
-  onDeleteDrawing: (id: string) => Promise<void>;
+  onDeleteDrawing: (id: string) => Promise<void> | void;
   onFocusAnnotation: (annotation: Annotation) => void;
-  onDeleteAnnotation: (id: string) => Promise<void>;
+  onDeleteAnnotation: (id: string) => Promise<void> | void;
   onRetryDrawings?: () => void;
   onRetryAnnotations?: () => void;
   selectedDrawingId?: string | null;
