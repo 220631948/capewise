@@ -593,6 +593,59 @@ const CRITICAL_UTILITY_POIS = [
   { name: "Bellville South Waste Management & Solar Array", type: "waste_energy", coordinates: [18.6312, -33.9215] }
 ];
 
+export type FocusErfHandoffResolution =
+  | { kind: 'ignore' }
+  | { kind: 'queryErfNumber'; erfNumber: string }
+  | { kind: 'focusErf'; parcel: ParcelRecord };
+
+export function resolveFocusErfHandoff(focusErf: unknown): FocusErfHandoffResolution {
+  if (typeof focusErf === 'string') {
+    const trimmed = focusErf.trim();
+    return trimmed.length > 0
+      ? { kind: 'queryErfNumber', erfNumber: trimmed }
+      : { kind: 'ignore' };
+  }
+
+  if (!focusErf || typeof focusErf !== 'object' || Array.isArray(focusErf)) {
+    return { kind: 'ignore' };
+  }
+
+  const rawErf = focusErf as ParcelRecord;
+  const rawId = typeof rawErf.id === 'string' ? rawErf.id.trim() : '';
+  const normalizedDemoId = rawId.toLowerCase();
+  const matched =
+    normalizedDemoId.startsWith('wcgp-')
+      ? CADASTRE_PARCELS_STORE.find((p) => p.id.toLowerCase() === normalizedDemoId)
+      : undefined;
+
+  if (!matched) {
+    return { kind: 'focusErf', parcel: rawErf };
+  }
+
+  const enrichedErf: ParcelRecord = {
+    ...rawErf,
+    id: rawErf.id || matched.id,
+    erfNumber: rawErf.erfNumber ?? matched.erfNumber,
+    allotmentArea: rawErf.allotmentArea ?? matched.allotmentArea,
+    suburb: rawErf.suburb ?? matched.suburb,
+    municipality: rawErf.municipality ?? matched.municipality,
+    zoning: rawErf.zoning ?? matched.zoningCode,
+    center: rawErf.center || matched.center,
+    geometry: rawErf.geometry || ({ type: 'Polygon', coordinates: matched.coordinates } as any),
+    areaSqm: rawErf.areaSqm ?? matched.extentM2,
+    properties: {
+      'SHAPE.STArea()': matched.extentM2,
+      extentM2: matched.extentM2,
+      ERF_NO: matched.erfNumber,
+      SUBURB: matched.suburb,
+      ZONING: matched.zoningDescription,
+      ...(rawErf.properties || {}),
+    },
+  };
+
+  return { kind: 'focusErf', parcel: enrichedErf };
+}
+
 export const MapPage = () => {
   useRouteMeta({ title: 'Interactive Map — CapeWise GIS' });
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
@@ -2317,7 +2370,7 @@ export const MapPage = () => {
       mapInitRef.current = true;
       // Only apply defaults if location.state didn't override it bounds
       const state = location.state as any;
-      if (!state?.focusErf && !state?.focusDrawing && !state?.savedMapId) {
+      if (!state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !state?.targetCoordinates && !state?.queryErfNumber) {
         if (layerPrefs?.viewState) {
           setViewState((prev) => ({
             ...prev,
@@ -2945,7 +2998,7 @@ export const MapPage = () => {
   // Focus ERF handling from Search, Planning Studio, or Saved Map
   useEffect(() => {
     const stateA = location.state as {
-      focusErf?: ParcelRecord;
+      focusErf?: ParcelRecord | string;
       focusDrawing?: Drawing;
       savedMapId?: string;
       showBuffer?: boolean;
@@ -2982,7 +3035,16 @@ export const MapPage = () => {
       });
     }
 
-    if (stateA?.queryErfNumber) {
+    const focusResolution =
+      !stateA?.queryErfNumber && stateA?.focusErf !== undefined
+        ? resolveFocusErfHandoff(stateA.focusErf)
+        : null;
+
+    const effectiveQueryErfNumber =
+      stateA?.queryErfNumber ||
+      (focusResolution?.kind === 'queryErfNumber' ? focusResolution.erfNumber : undefined);
+
+    if (effectiveQueryErfNumber) {
       // Find the ERF by erfNumber
       const fetchErfByNumber = async () => {
         try {
@@ -2990,7 +3052,7 @@ export const MapPage = () => {
           const { db } = await import('@/lib/firebase');
           const q = query(
             collection(db, 'erfs'), 
-            where('erfNumber', '==', stateA.queryErfNumber),
+            where('erfNumber', '==', effectiveQueryErfNumber),
             limit(1)
           );
           const snap = await getDocs(q);
@@ -3007,6 +3069,12 @@ export const MapPage = () => {
               });
             }
             setDrawerOpen(true);
+          } else {
+            toast({
+              title: 'Parcel not found',
+              description: `No live parcel record found for ERF ${effectiveQueryErfNumber}.`,
+              variant: 'destructive',
+            });
           }
         } catch (e) {
           console.error("Failed to query ERF by number:", e);
@@ -3070,33 +3138,8 @@ export const MapPage = () => {
           }
         }
       }
-    } else if (stateA?.focusErf) {
-      const rawErf = stateA.focusErf;
-      const cleanId = String(rawErf.erfNumber || rawErf.id || '').replace(/^erf\s*/i, '').replace(/^mock-/i, '').replace(/^wcgp-/i, '');
-      const matched = CADASTRE_PARCELS_STORE.find(
-        p => p.id === rawErf.id || p.erfNumber === rawErf.id || p.erfNumber === cleanId || p.id.endsWith(cleanId)
-      );
-      const enrichedErf = matched ? {
-        ...rawErf,
-        id: matched.id,
-        erfNumber: matched.erfNumber,
-        allotmentArea: matched.allotmentArea,
-        suburb: matched.suburb,
-        municipality: matched.municipality,
-        zoning: matched.zoningCode,
-        center: rawErf.center || matched.center,
-        geometry: rawErf.geometry || { type: 'Polygon', coordinates: matched.coordinates },
-        areaSqm: matched.extentM2,
-        properties: {
-          ...(rawErf.properties || {}),
-          'SHAPE.STArea()': matched.extentM2,
-          extentM2: matched.extentM2,
-          ERF_NO: matched.erfNumber,
-          SUBURB: matched.suburb,
-          ZONING: matched.zoningDescription
-        }
-      } : rawErf;
-
+    } else if (focusResolution?.kind === 'focusErf') {
+      const enrichedErf = focusResolution.parcel;
       const erfKey = enrichedErf.id || enrichedErf.erfNumber || JSON.stringify(enrichedErf.center);
       if (handledFocusErfIdRef.current !== erfKey) {
         handledFocusErfIdRef.current = erfKey;
@@ -3130,7 +3173,7 @@ export const MapPage = () => {
       }
     }
     return () => { cancelled = true; };
-  }, [location.state, savedMaps, addToCompare, setActiveLayers, setDrawerOpen, setLayerOpacities, setMapTheme, setSelectedErf, setShowBuffer, setViewState]);
+  }, [location.state, savedMaps, addToCompare, setActiveLayers, setDrawerOpen, setLayerOpacities, setMapTheme, setSelectedErf, setShowBuffer, setViewState, toast]);
 
   // Listen for omni:select-property events from OmniSearchPalette
   useEffect(() => {

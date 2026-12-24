@@ -460,74 +460,61 @@ export default function DealsPage() {
   };
 
   const handleLocateOnMap = (deal: DealRecord) => {
-    const rawId = String(deal.parcelId || '').toLowerCase().trim();
-    const cleanId = rawId.replace(/^erf\s*/, '').replace(/^mock-/, '').replace(/^wcgp-/, '');
-    const matched = CADASTRE_PARCELS_STORE.find(
-      p => p.id === deal.parcelId || 
-           p.erfNumber === deal.parcelId ||
-           p.erfNumber === cleanId ||
-           p.id.endsWith(cleanId) ||
-           (p.address && deal.address && p.address.toLowerCase().includes(deal.address.toLowerCase().slice(0, 10)))
-    );
+    const rawId = String(deal.parcelId || '').trim();
+    const lowerId = rawId.toLowerCase();
+    const cleanId = rawId.replace(/^erf\s*/i, '').replace(/^mock-/i, '').replace(/^wcgp-/i, '');
+    const matched = lowerId.startsWith('wcgp-')
+      ? CADASTRE_PARCELS_STORE.find(p => p.id.toLowerCase() === lowerId)
+      : undefined;
 
-    const focusErf: any = matched ? {
-      id: matched.id,
-      erfNumber: matched.erfNumber,
-      allotmentArea: matched.allotmentArea,
-      suburb: matched.suburb,
-      municipality: matched.municipality,
-      address: deal.address || matched.address,
-      zoning: matched.zoningCode,
-      zoningCategory: matched.zoningCode,
-      lastValuation: deal.value || matched.valuationZar,
-      center: matched.center,
-      geometry: {
-        type: 'Polygon',
-        coordinates: matched.coordinates
-      },
-      areaSqm: matched.extentM2,
-      properties: {
-        'SHAPE.STArea()': matched.extentM2,
-        SHAPE_Area: matched.extentM2,
-        extentM2: matched.extentM2,
-        OBJECTID: matched.objectId,
-        ERF_NO: matched.erfNumber,
-        SUBURB: matched.suburb,
-        ZONING: matched.zoningDescription
-      }
-    } : {
-      id: deal.parcelId,
-      erfNumber: cleanId || deal.parcelId,
-      address: deal.address,
-      lastValuation: deal.value,
-      allotmentArea: 'Cafda Village, Retreat',
-      suburb: 'Cafda Village',
-      municipality: 'City of Cape Town',
-      zoning: 'SR1',
-      zoningCategory: 'SR1',
-      center: { lng: 18.4720, lat: -34.0580 },
-      geometry: {
-        type: 'Polygon',
-        coordinates: [[
-          [18.47175, -34.05785],
-          [18.47225, -34.05785],
-          [18.47225, -34.05815],
-          [18.47175, -34.05815],
-          [18.47175, -34.05785]
-        ]]
-      },
-      areaSqm: 495,
-      properties: {
-        'SHAPE.STArea()': 495,
-        SHAPE_Area: 495,
-        extentM2: 495,
-        ERF_NO: cleanId || deal.parcelId,
-        SUBURB: 'Cafda Village',
-        ZONING: 'Single Residential 1 (SR1)'
-      }
-    };
+    if (matched) {
+      const focusErf: any = {
+        id: matched.id,
+        erfNumber: matched.erfNumber,
+        allotmentArea: matched.allotmentArea,
+        suburb: matched.suburb,
+        municipality: matched.municipality,
+        address: deal.address || matched.address,
+        zoning: matched.zoningCode,
+        zoningCategory: matched.zoningCode,
+        lastValuation: deal.value || matched.valuationZar,
+        center: matched.center,
+        geometry: {
+          type: 'Polygon',
+          coordinates: matched.coordinates
+        },
+        areaSqm: matched.extentM2,
+        properties: {
+          'SHAPE.STArea()': matched.extentM2,
+          SHAPE_Area: matched.extentM2,
+          extentM2: matched.extentM2,
+          OBJECTID: matched.objectId,
+          ERF_NO: matched.erfNumber,
+          SUBURB: matched.suburb,
+          ZONING: matched.zoningDescription
+        }
+      };
 
-    navigate('/app/map', { state: { focusErf } });
+      navigate('/app/map', { state: { focusErf } });
+      return;
+    }
+
+    const rawCoords = deal.coordinates ?? deal.evidenceDossier?.coordinates;
+    const targetCoordinates =
+      Array.isArray(rawCoords) &&
+      rawCoords.length === 2 &&
+      Number.isFinite(Number(rawCoords[0])) &&
+      Number.isFinite(Number(rawCoords[1])) &&
+      !(Number(rawCoords[0]) === 0 && Number(rawCoords[1]) === 0)
+        ? ([Number(rawCoords[0]), Number(rawCoords[1])] as [number, number])
+        : undefined;
+
+    navigate('/app/map', {
+      state: {
+        queryErfNumber: cleanId || deal.parcelId,
+        ...(targetCoordinates ? { targetCoordinates } : {}),
+      },
+    });
   };
 
   // Legacy shims — now single-source via cadastreExportService (dialog is the P0 path)

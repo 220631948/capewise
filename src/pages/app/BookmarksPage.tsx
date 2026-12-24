@@ -49,6 +49,19 @@ import { useCompareState } from '@/contexts/CompareContext';
 import { getLiveErfRecord } from '@/source_connectors/cctOpenDataClient';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
+const buildBookmarkMapLinkState = (mapState: any): { targetCoordinates: [number, number]; targetZoom: number } | undefined => {
+   if (!mapState || typeof mapState !== 'object') return undefined;
+   const lng = Number(mapState.lng ?? mapState.longitude);
+   const lat = Number(mapState.lat ?? mapState.latitude);
+   if (!Number.isFinite(lng) || !Number.isFinite(lat) || (lng === 0 && lat === 0)) {
+      return undefined;
+   }
+   return {
+      targetCoordinates: [lng, lat],
+      targetZoom: mapState.zoom ?? 16,
+   };
+};
+
 const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
    const [liveData, setLiveData] = useState<any>(null);
    const [isUpgrading, setIsUpgrading] = useState(false);
@@ -112,7 +125,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
                   </Button>
                ) : (
                   <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-primary-600 hover:bg-primary-700 text-white">
-                     <Link to={`/app/map`} state={bookmark.mapState ? { focusErf: { center: bookmark.mapState } } : undefined}>Open Map</Link>
+                     <Link to={`/app/map`} state={buildBookmarkMapLinkState(bookmark.mapState)}>Open Map</Link>
                   </Button>
                )}
             </div>
