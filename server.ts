@@ -158,7 +158,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - 2026-09-09 (GEV Spatial Intelligence): Mounted /api/context/property-dossier, /api/context/weather, /api/context/fires, /api/context/seismic with SSRF allowlisting, LRU caching, and Null-Island [0,0] rejection.
  *   - 2026-09-09: Eliminated synthetic mock polygons in getProvincialCadastreGeoJson; replaced with authoritative 200-feature WCG Surveyor General seed data + live background sync from /server2/. Hardened /api/places/nearby and /api/property/streetview-availability with EPSG:4326 bounds and Null-Island guards.
  *   - 2026-09-10 (Sentinel-2 Earth Observation): Mounted /api/context/earth-observation (GET/POST) with STAC NDVI, canopy health, urban heat resilience, DataGovernor coalescing, and Null-Island [0,0] guardrails.
- *   - 2026-09-10 (Outbound MCP Server D19): Mounted official SSEServerTransport endpoints (GET /api/mcp/sse, POST /api/mcp/messages, POST /api/mcp/message) connecting createCapewiseMcpServer with 6-tool spatial intelligence suite.
+ *   - 2026-09-10 (Outbound MCP Server D19): Mounted initial MCP HTTP endpoints connecting createCapewiseMcpServer with 6-tool spatial intelligence suite (later migrated on 2026-12-24 to StreamableHTTPServerTransport at /api/mcp for POST, GET, DELETE).
  *   - 2026-09-12 (Phase 3 env): /api/maps/solar hardened to structured 503 unavailable (no invented panels) with EPSG:4326 + Null-Island guards; added GET /api/context/air-quality (Open-Meteo current + CoCT PM10 historical note); allowlisted air-quality-api.open-meteo.com.
  *   - 2026-09-13 (Phase 3 ts-fixes): Fixed TS2769 (Object.entries freshness tsStr unknown cast
  *     in areaSummary cache stale check); removed broken dynamic import of client-only
@@ -477,7 +477,8 @@ import {
   FirestoreTenantInviteStore,
   TenantInviteError,
 } from './src/services/tenancy/TenantInviteService.ts';
-import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
 import { coctFY2025 } from './src/services/SpatialComputationService.ts';
@@ -4964,8 +4965,30 @@ async function startServer() {
     }
   });
 
-  // --- OUTBOUND MCP DUAL-TRANSPORT SSE / HTTP ENDPOINTS (ADR-0019 / D19 / PBI-012) ---
-  const mcpSseTransports = new Map<string, McpSseSessionRecord<SSEServerTransport>>();
+  // --- OUTBOUND MCP DUAL-TRANSPORT STREAMABLE HTTP ENDPOINT (ADR-0019 / D19 / PBI-012) ---
+  const mcpTransports = new Map<string, McpSseSessionRecord<StreamableHTTPServerTransport>>();
+
+  const pruneExpiredMcpSessions = (now: number = Date.now()) => {
+    for (const [sid, record] of mcpTransports.entries()) {
+      if (isMcpSessionExpired(record, now)) {
+        mcpTransports.delete(sid);
+        void record.transport.close().catch(() => {});
+      }
+    }
+  };
+
+  const extractMcpSessionIdHeader = (req: any): string | undefined => {
+    const raw = req.headers?.['mcp-session-id'];
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    }
+    if (Array.isArray(raw) && typeof raw[0] === 'string') {
+      const trimmed = raw[0].trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    }
+    return undefined;
+  };
 
   const mcpLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
@@ -5010,9 +5033,45 @@ async function startServer() {
     return { authed: false };
   };
 
-  app.get('/api/mcp/sse', mcpLimiter, async (req, res) => {
+  app.post('/api/mcp', mcpLimiter, async (req, res) => {
     const result = await authenticateMcp(req, res);
     if (!result.authed) return;
+
+    const sessionId = extractMcpSessionIdHeader(req);
+
+    if (sessionId) {
+      const session = mcpTransports.get(sessionId);
+      if (!session || isMcpSessionExpired(session)) {
+        if (session) {
+          mcpTransports.delete(sessionId);
+          void session.transport.close().catch(() => {});
+        }
+        return res.status(404).json({ error: `MCP session '${sessionId}' not found or has expired.` });
+      }
+
+      const caller = extractMcpCallerPrincipal(result.decoded);
+      if (!isMcpSessionOwner(session, caller)) {
+        return res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
+      }
+
+      try {
+        await session.transport.handleRequest(req, res, req.body);
+      } catch (err: unknown) {
+        console.error('[MCP HTTP] Error processing POST for session', sessionId, err);
+        if (!res.headersSent) {
+          res.status(500).json({ error: 'Failed to process MCP request' });
+        }
+      }
+      return;
+    }
+
+    if (!isInitializeRequest(req.body)) {
+      return res.status(400).json({
+        jsonrpc: '2.0',
+        error: { code: -32000, message: 'Bad Request: No valid session ID provided' },
+        id: null,
+      });
+    }
 
     const initialPrincipal = extractMcpCallerPrincipal(result.decoded);
     if (initialPrincipal.authMode === 'bearer' && !initialPrincipal.ownerUid) {
@@ -5020,11 +5079,11 @@ async function startServer() {
       return;
     }
 
-    let sessionId: string | null = null;
-    try {
-      const transport = new SSEServerTransport('/api/mcp/messages', res);
-      sessionId = transport.sessionId;
+    pruneExpiredMcpSessions();
 
+    const generatedSessionId = crypto.randomUUID();
+    let transport: StreamableHTTPServerTransport | null = null;
+    try {
       // Resolve principal/tenant/session context from the verified token so
       // tool calls are tagged with the actor and tenant-scoped data is filtered.
       let actorContext: any = null;
@@ -5036,7 +5095,7 @@ async function startServer() {
             tenantId: identity.tenantId,
             role: identity.role,
             isSuperAdmin: identity.isSuperAdmin,
-            sessionId,
+            sessionId: generatedSessionId,
           };
         } catch {
           // Identity resolution failure does not block MCP access; actor stays
@@ -5047,48 +5106,71 @@ async function startServer() {
       }
 
       const ownerPrincipal = extractMcpCallerPrincipal(result.decoded, actorContext?.tenantId ?? null);
-      const now = Date.now();
-      mcpSseTransports.set(sessionId, {
-        transport,
-        authMode: ownerPrincipal.authMode,
-        ownerUid: ownerPrincipal.ownerUid,
-        tenantId: ownerPrincipal.tenantId,
-        createdAt: now,
-        expiresAt: now + DEFAULT_MCP_SSE_SESSION_TTL_MS,
+
+      transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: () => generatedSessionId,
+        onsessioninitialized: (sid) => {
+          const now = Date.now();
+          if (transport) {
+            mcpTransports.set(sid, {
+              transport,
+              authMode: ownerPrincipal.authMode,
+              ownerUid: ownerPrincipal.ownerUid,
+              tenantId: ownerPrincipal.tenantId,
+              createdAt: now,
+              expiresAt: now + DEFAULT_MCP_SSE_SESSION_TTL_MS,
+            });
+          }
+        },
+        onsessionclosed: (sid) => {
+          mcpTransports.delete(sid);
+        },
       });
 
-      const cleanupSession = () => {
-        if (sessionId) {
-          mcpSseTransports.delete(sessionId);
+      const currentTransport = transport;
+      currentTransport.onclose = () => {
+        if (currentTransport.sessionId) {
+          mcpTransports.delete(currentTransport.sessionId);
         }
       };
-      req.on('close', cleanupSession);
 
       const mcpServer = createCapewiseMcpServer(actorContext);
-      await mcpServer.connect(transport);
+      await mcpServer.connect(currentTransport);
+      await currentTransport.handleRequest(req, res, req.body);
     } catch (err: unknown) {
-      if (sessionId) {
-        mcpSseTransports.delete(sessionId);
+      if (transport?.sessionId) {
+        mcpTransports.delete(transport.sessionId);
       }
-      console.error('[MCP SSE] Failed to initialize SSE transport:', err);
+      if (transport) {
+        void transport.close().catch(() => {});
+      }
+      console.error('[MCP HTTP] Failed to initialize Streamable HTTP transport:', err);
       if (!res.headersSent) {
-        res.status(500).json({ error: 'Failed to initialize MCP SSE connection' });
+        res.status(500).json({ error: 'Failed to initialize MCP session' });
       }
     }
   });
 
-  const handleMcpPost = async (req: any, res: any) => {
+  const handleMcpSessionRequest = async (req: any, res: any) => {
     const result = await authenticateMcp(req, res);
     if (!result.authed) return;
 
-    const sessionId = String(req.query.sessionId ?? '');
-    const session = mcpSseTransports.get(sessionId);
+    const sessionId = extractMcpSessionIdHeader(req);
+    if (!sessionId) {
+      return res.status(400).json({
+        jsonrpc: '2.0',
+        error: { code: -32000, message: 'Bad Request: Missing mcp-session-id header' },
+        id: null,
+      });
+    }
 
+    const session = mcpTransports.get(sessionId);
     if (!session || isMcpSessionExpired(session)) {
       if (session) {
-        mcpSseTransports.delete(sessionId);
+        mcpTransports.delete(sessionId);
+        void session.transport.close().catch(() => {});
       }
-      return res.status(404).json({ error: `MCP SSE session '${sessionId}' not found or has expired.` });
+      return res.status(404).json({ error: `MCP session '${sessionId}' not found or has expired.` });
     }
 
     const caller = extractMcpCallerPrincipal(result.decoded);
@@ -5097,17 +5179,17 @@ async function startServer() {
     }
 
     try {
-      await session.transport.handlePostMessage(req, res, req.body);
+      await session.transport.handleRequest(req, res);
     } catch (err: unknown) {
-      console.error('[MCP SSE] Error processing message for session', sessionId, err);
+      console.error(`[MCP HTTP] Error processing ${req.method} for session`, sessionId, err);
       if (!res.headersSent) {
-        res.status(500).json({ error: 'Failed to process MCP message' });
+        res.status(500).json({ error: 'Failed to process MCP session request' });
       }
     }
   };
 
-  app.post('/api/mcp/messages', mcpLimiter, handleMcpPost);
-  app.post('/api/mcp/message', mcpLimiter, handleMcpPost);
+  app.get('/api/mcp', mcpLimiter, handleMcpSessionRequest);
+  app.delete('/api/mcp', mcpLimiter, handleMcpSessionRequest);
 
   // NOTE: the former POST /api/seed route was removed. It was a dead-code,
   // fully UNAUTHENTICATED handler that minted a hardcoded super_admin (fixed
