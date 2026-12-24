@@ -22,7 +22,7 @@
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 22 + npm@11.14.1)
+#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
 #   - gitleaks/gitleaks-action@v2
 #   - actionlint@1.7.12, zizmor@1.33.1 (GitHub Actions workflow linting)
@@ -50,7 +50,7 @@
 #     errors, and overly broad permissions are blocked by CI & Security Checks.
 #
 # AI AGENT NOTES:
-#   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
+#   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
 #   - Ruleset edits are settings changes: propose, never assume
 # ============================================================
 
