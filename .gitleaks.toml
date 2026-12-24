@@ -38,6 +38,9 @@ regexes = [
     # credential. Owner-approved allowlist entry 2026-11-06; reason recorded
     # here and in the session ledger. Scoped to this exact literal.
     '''EE-API-SECRET-abcdef123456''',
+    # src/contexts/CompareContext.tsx — storage key constant, not a credential
+    # (generic-api-key rule). Intentional fixture value.
+    '''capewise_compare_items_v1''',
 ]
 
 paths = [
@@ -63,4 +66,10 @@ paths = [
     '''docs/qa/browser-qa/''',
     # Competitive intelligence research — untracked local research notes.
     '''research/competitive-intelligence/''',
+    # Test fixture files containing intentionally fake keys (not real credentials).
+    # These false positives come from PRs merged into master and main.
+    '''scripts/billing-lifecycle-unification\.test\.ts''',
+    '''src/pages/app/__tests__/TenantSettingsPage\.unit\.test\.tsx''',
+    '''src/server/routes/apiKeysRoutes\.test\.ts''',
+    '''src/server/googleApiUrl\.test\.ts''',
 ]
