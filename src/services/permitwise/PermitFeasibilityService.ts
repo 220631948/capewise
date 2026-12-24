@@ -185,39 +185,14 @@ export async function handleZoningFeasibilityRequest(
 
     const cleanSg26 = normalizeSg26(rawSg26);
 
-    // Check authentication
-    const authHeader = req.headers?.authorization ?? req.headers?.Authorization;
-    const bearerToken = typeof authHeader === 'string'
-      ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1]
-      : undefined;
-
-    const middlewareUid = req.auth?.decodedToken?.uid;
-    let isAuthenticated = typeof middlewareUid === 'string' && !!middlewareUid.trim();
-    if (!isAuthenticated && bearerToken) {
-      try {
-        if (deps?.verifyToken) {
-          const user = await deps.verifyToken(bearerToken);
-          if (typeof user?.uid !== 'string' || !user.uid.trim()) throw new Error('Invalid principal');
-          isAuthenticated = true;
-        } else if (deps?.adminAuth) {
-          const decoded = await deps.adminAuth.verifyIdToken(bearerToken);
-          if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) throw new Error('Invalid principal');
-          isAuthenticated = true;
-        } else {
-          console.warn(
-            '[PERMITWISE] Auth provider unconfigured for GET feasibility check; falling back to unauthenticated guest view.'
-          );
-          isAuthenticated = false;
-        }
-      } catch (_err) {
-        res.status(401).json({
-          success: false,
-          error: 'Invalid or expired Bearer authentication token',
-          code: 'UNAUTHENTICATED',
-        });
-        return;
-      }
-    }
+    // Check authentication (optional guest-fallback mode)
+    const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
+      mode: 'optional',
+      unconfiguredGuestWarning:
+        '[PERMITWISE] Auth provider unconfigured for GET feasibility check; falling back to unauthenticated guest view.',
+    });
+    if (!auth.ok) return;
+    const isAuthenticated = auth.authenticated;
 
     // Resolve parcel details from store if available.
     // An absent zoning code is never defaulted to a real DMS zone: fabricating a

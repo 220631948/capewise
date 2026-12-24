@@ -15,15 +15,15 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-31: Authored for PBI-034 under QDR-101..107 and QDR-109.
- *   - 2026-12-24: Derive tenantId and userId exclusively from verified req.auth,
- *     failing closed with 401/403 when auth or tenant context is absent, and
- *     removing req.user, X-Tenant-Id header, and default-tenant fallbacks.
+ *   - Delegates SG26 validation and normalization to ./sg26 (18-26 alphanumeric canonical rule).
  * ============================================================
  */
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
-import type { AuthedRequest } from '../../server/authGuard';
+import { isValidSg26, normalizeSg26 } from './sg26';
+
+export { isValidSg26 };
 
 export type PermitwiseJobStatus = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
 
@@ -180,7 +180,7 @@ export class PermitwiseJobService {
     const { tenantId, userId, sg26, proposal, webhookUrl, force } = params;
 
     if (!isValidSg26(sg26)) {
-      throw new Error('INVALID_SG26: Must be a valid 21-26 character Surveyor-General code');
+      throw new Error('INVALID_SG26: Must be a valid 18-26 character Surveyor-General code');
     }
 
     const dedupeHash = computeDedupeHash(tenantId, sg26, proposal);
@@ -459,7 +459,7 @@ export class PermitwiseJobService {
 
       if (!sg26 || !isValidSg26(sg26)) {
         res.status(400).json({
-          error: 'Missing or invalid SG26 cadastral code (21-26 characters required)',
+          error: 'Missing or invalid SG26 cadastral code (18-26 characters required)',
           code: 'INVALID_SG26',
         });
         return;

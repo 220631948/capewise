@@ -819,69 +819,19 @@ export async function handleConsentPrerequisiteRequest(
   }
 
   // 2. Authentication check (requireAuth parity)
-  const authHeader = req.headers?.authorization ?? req.headers?.Authorization;
-  const bearerToken = typeof authHeader === 'string'
-    ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1]
-    : undefined;
-
-  const middlewareUid = req.auth?.decodedToken?.uid;
-  let evaluatorUid = typeof middlewareUid === 'string' && middlewareUid.trim()
-    ? middlewareUid
-    : undefined;
-
-  if (!evaluatorUid) {
-    if (!bearerToken) {
-      res.status(401).json({
-        error: 'Authentication required. Missing Bearer token.',
+  const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
+    mode: 'required',
+    includeSuccessField: false,
+    responses: {
+      missingToken: { error: 'Authentication required. Missing Bearer token.' },
+      unconfiguredProvider: {
+        status: 401,
         code: 'UNAUTHENTICATED',
-      });
-      return;
-    }
-
-    if (deps?.verifyToken) {
-      try {
-        const user = await deps.verifyToken(bearerToken);
-        if (typeof user?.uid !== 'string' || !user.uid.trim()) {
-          res.status(401).json({
-            error: 'Invalid or expired Bearer authentication token',
-            code: 'UNAUTHENTICATED',
-          });
-          return;
-        }
-        evaluatorUid = user.uid;
-      } catch (_err) {
-        res.status(401).json({
-          error: 'Invalid or expired Bearer authentication token',
-          code: 'UNAUTHENTICATED',
-        });
-        return;
-      }
-    } else if (deps?.adminAuth) {
-      try {
-        const decoded = await deps.adminAuth.verifyIdToken(bearerToken);
-        if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) {
-          res.status(401).json({
-            error: 'Invalid or expired Bearer authentication token',
-            code: 'UNAUTHENTICATED',
-          });
-          return;
-        }
-        evaluatorUid = decoded.uid;
-      } catch (_err) {
-        res.status(401).json({
-          error: 'Invalid or expired Bearer authentication token',
-          code: 'UNAUTHENTICATED',
-        });
-        return;
-      }
-    } else {
-      res.status(401).json({
         error: 'Authentication provider unconfigured',
-        code: 'UNAUTHENTICATED',
-      });
-      return;
-    }
-  }
+      },
+    },
+  });
+  if (!auth.ok) return;
 
   // 3. Cadastral SG26 validation
   const rawSg26 = req.params?.sg26;

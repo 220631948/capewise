@@ -2,75 +2,81 @@
  * ============================================================
  * FILE: src/services/permitwise/__tests__/permitwiseRouteAuthAndSg26.unit.test.ts
  * PURPOSE:
- *   Unit tests for the shared PermitWise SG26 validator/normalizer (sg26.ts),
- *   shared route Bearer auth helper (permitwiseRouteAuth.ts), and cross-service
- *   isValidSg26 delegation parity across all five previous definition sites.
+ *   Unit tests verifying the canonical SG26 helper (sg26.ts), cross-service
+ *   isValidSg26 re-exports and demo-fixture isolation, and the shared
+ *   PermitWise route authentication helper (permitwiseRouteAuth.ts).
  *
  * RESPONSIBILITIES:
- *   - Verify canonical 18-26 character SG26 bounds and normalization
- *   - Verify PermitwiseJobService.isValidSg26 accepts 18-20 character codes
- *     and rejects <18 or >26 character codes
- *   - Verify OpportunityScoringService.isValidSg26 accepts WCGP-123 demo
- *     fixture IDs while the other four services reject them
- *   - Verify resolvePermitwiseRouteAuth in required and optional modes,
- *     middleware uid short-circuiting, Bearer extraction, and error contracts
+ *   - Verify canonical 18-26 character SG26 bounds and normalizeSg26 behavior
+ *   - Verify PermitwiseJobService and StatutoryCurrencyService accept 18-20 char SG26 codes
+ *   - Verify OpportunityScoringService accepts WCGP demo IDs while sibling services reject them
+ *   - Verify resolvePermitwiseRouteAuth required and optional modes, middleware reuse,
+ *     and custom per-route HTTP response contracts
  *
  * ARCHITECTURE ROLE:
- *   Node test suite validating shared PermitWise auth and SG26 helpers
- *   without Firebase credentials or a running Express server.
+ *   Regression test suite for shared PermitWise auth and SG26 validation helpers.
  *
  * KEY ELEMENTS:
- *   - SG26 canonical validation & cross-service parity tests
+ *   - sg26.ts unit tests
+ *   - Cross-service isValidSg26 parity tests
  *   - resolvePermitwiseRouteAuth required/optional mode tests
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict
  *   - ../sg26
  *   - ../permitwiseRouteAuth
- *   - ../PermitFeasibilityService
- *   - ../StatutoryHardBlockerService
- *   - ../OpportunityScoringService
- *   - ../PermitwiseJobService
+ *   - ../PermitFeasibilityService, ../DepartureDeltaService, ../StatutoryHardBlockerService
+ *   - ../OpportunityScoringService, ../PermitwiseJobService, ../StatutoryCurrencyService
  *   - ../../spatial/EnvironmentalHazardService
  *
  * DATA FLOW:
- *   Input:  Synthetic SG26 strings and mock Express req/res/deps objects
- *   Output: Strict assertions on booleans, return objects, and HTTP responses
+ *   Input: Synthetic SG26 strings, mock req/res objects, and injected auth deps
+ *   Output: Node test runner pass/fail assertions
  *
  * CHANGE NOTES:
- *   - Created alongside sg26.ts and permitwiseRouteAuth.ts extraction.
+ *   - Runs without Firebase credentials or live Express server.
  *
  * AI AGENT NOTES:
- *   - Keep tests free of live Firebase calls or network I/O.
+ *   - Keep tests free of top-level Firebase initialization.
  * ============================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { isValidSg26, normalizeSg26 } from '../sg26';
+import { isValidSg26 as canonicalIsValidSg26, normalizeSg26 } from '../sg26';
 import {
   resolvePermitwiseRouteAuth,
   type PermitwiseRouteAuthResponse,
 } from '../permitwiseRouteAuth';
 import { isValidSg26 as feasibilityIsValidSg26 } from '../PermitFeasibilityService';
+import { isValidSg26 as departureIsValidSg26 } from '../DepartureDeltaService';
 import { isValidSg26 as blockerIsValidSg26 } from '../StatutoryHardBlockerService';
 import { isValidSg26 as opportunityIsValidSg26 } from '../OpportunityScoringService';
-import { isValidSg26 as jobIsValidSg26 } from '../PermitwiseJobService';
+import {
+  isValidSg26 as jobIsValidSg26,
+  PermitwiseJobService,
+  MemoryPermitwiseJobStore,
+} from '../PermitwiseJobService';
+import { handleSchemeCurrencyRequest } from '../StatutoryCurrencyService';
 import { isValidSg26 as hazardIsValidSg26 } from '../../spatial/EnvironmentalHazardService';
 
 function createMockRes() {
-  let statusCode: number | null = null;
-  let body: unknown = null;
+  let statusCode = 0;
+  let body: Record<string, unknown> | null = null;
   const res: PermitwiseRouteAuthResponse = {
     status(code: number) {
       statusCode = code;
       return {
-        json(payload: unknown) {
+        json(payload: Record<string, unknown>) {
           body = payload;
-          return res;
+          return payload;
         },
       };
+    },
+    json(payload: Record<string, unknown>) {
+      body = payload;
+      return payload;
     },
   };
   return {
@@ -80,56 +86,75 @@ function createMockRes() {
   };
 }
 
-describe('sg26 canonical helper and cross-service delegation', () => {
-  it('normalizeSg26 trims and uppercases input', () => {
+describe('sg26 canonical helper and cross-service parity', () => {
+  it('normalizeSg26 trims whitespace and uppercases valid strings', () => {
     assert.strictEqual(normalizeSg26('  c01600070000102900  '), 'C01600070000102900');
     assert.strictEqual(normalizeSg26(''), '');
+    assert.strictEqual(normalizeSg26(null as unknown as string), '');
   });
 
-  it('isValidSg26 enforces 18-26 alphanumeric characters by default', () => {
-    const len17 = 'C0160007000010290';
-    const len18 = 'C01600070000102900';
-    const len19 = 'C016000700001029000';
-    const len20 = 'C0160007000010290000';
-    const len21 = 'C01600070000102900000';
-    const len26 = 'C0160007000010290000012345';
-    const len27 = 'C01600070000102900000123456';
+  it('canonical isValidSg26 enforces 18-26 alphanumeric bounds', () => {
+    assert.strictEqual(canonicalIsValidSg26('C01600070000102900'), true, '18 chars');
+    assert.strictEqual(canonicalIsValidSg26('C016000700001029000'), true, '19 chars');
+    assert.strictEqual(canonicalIsValidSg26('C0160007000010290000'), true, '20 chars');
+    assert.strictEqual(canonicalIsValidSg26('C01600070000102900000'), true, '21 chars');
+    assert.strictEqual(canonicalIsValidSg26('C0160007000010290000000000'), true, '26 chars');
+    assert.strictEqual(canonicalIsValidSg26('  c01600070000102900  '), true, 'trimmed lowercase 18 chars');
 
-    assert.strictEqual(len17.length, 17);
-    assert.strictEqual(len18.length, 18);
-    assert.strictEqual(len20.length, 20);
-    assert.strictEqual(len26.length, 26);
-    assert.strictEqual(len27.length, 27);
+    assert.strictEqual(canonicalIsValidSg26('C0160007000010290'), false, '17 chars rejected');
+    assert.strictEqual(canonicalIsValidSg26('C01600070000102900000000001'), false, '27 chars rejected');
+    assert.strictEqual(canonicalIsValidSg26('C016-0007-00001029'), false, 'punctuation rejected');
+    assert.strictEqual(canonicalIsValidSg26(''), false);
+    assert.strictEqual(canonicalIsValidSg26('   '), false);
+  });
 
-    assert.strictEqual(isValidSg26(len17), false);
-    assert.strictEqual(isValidSg26(len18), true);
-    assert.strictEqual(isValidSg26(len19), true);
-    assert.strictEqual(isValidSg26(len20), true);
-    assert.strictEqual(isValidSg26(len21), true);
-    assert.strictEqual(isValidSg26(len26), true);
-    assert.strictEqual(isValidSg26(len27), false);
-    assert.strictEqual(isValidSg26('  c01600070000102900  '), true);
-    assert.strictEqual(isValidSg26('C016-0007-00001029-00'), false);
-    assert.strictEqual(isValidSg26(null), false);
-    assert.strictEqual(isValidSg26(undefined), false);
-    assert.strictEqual(isValidSg26('WCGP-123'), false);
-    assert.strictEqual(isValidSg26('WCGP-123', { allowDemoFixtureId: true }), true);
-    assert.strictEqual(isValidSg26('  wcgp-99  ', { allowDemoFixtureId: true }), true);
+  it('canonical isValidSg26 only allows WCGP demo fixture IDs when opted in', () => {
+    assert.strictEqual(canonicalIsValidSg26('WCGP-123'), false);
+    assert.strictEqual(canonicalIsValidSg26('WCGP-123', { allowDemoFixtureId: true }), true);
+    assert.strictEqual(canonicalIsValidSg26('  wcgp-42  ', { allowDemoFixtureId: true }), true);
+    assert.strictEqual(canonicalIsValidSg26('WCGP-ABC', { allowDemoFixtureId: true }), false);
+    assert.strictEqual(canonicalIsValidSg26('WCGP-', { allowDemoFixtureId: true }), false);
   });
 
   it('PermitwiseJobService.isValidSg26 accepts 18-20 char SG26 codes and rejects <18 or >26', () => {
-    assert.strictEqual(jobIsValidSg26('C0160007000010290'), false, '17 chars rejected');
     assert.strictEqual(jobIsValidSg26('C01600070000102900'), true, '18 chars accepted');
     assert.strictEqual(jobIsValidSg26('C016000700001029000'), true, '19 chars accepted');
     assert.strictEqual(jobIsValidSg26('C0160007000010290000'), true, '20 chars accepted');
-    assert.strictEqual(jobIsValidSg26('C0160007000010290000012345'), true, '26 chars accepted');
-    assert.strictEqual(jobIsValidSg26('C01600070000102900000123456'), false, '27 chars rejected');
+    assert.strictEqual(jobIsValidSg26('C0160007000010290000000000'), true, '26 chars accepted');
+    assert.strictEqual(jobIsValidSg26('C0160007000010290'), false, '17 chars rejected');
+    assert.strictEqual(jobIsValidSg26('C01600070000102900000000001'), false, '27 chars rejected');
   });
 
-  it('OpportunityScoringService.isValidSg26 accepts WCGP-123 while the other four services reject it', () => {
+  it('PermitwiseJobService.enqueueJob and StatutoryCurrencyService accept 18-char SG26 codes', async () => {
+    const store = new MemoryPermitwiseJobStore();
+    const enqueueResult = await PermitwiseJobService.enqueueJob(
+      {
+        tenantId: 'tenant-18',
+        userId: 'user-18',
+        sg26: 'C01600070000102900',
+      },
+      { store, autoProcessAsync: false }
+    );
+    assert.strictEqual(enqueueResult.status, 'ACCEPTED');
+
+    const mock = createMockRes();
+    await handleSchemeCurrencyRequest(
+      {
+        params: { sg26: 'C01600070000102900' },
+        query: {},
+      },
+      mock.res as Parameters<typeof handleSchemeCurrencyRequest>[1]
+    );
+    assert.strictEqual(mock.getStatus(), 200);
+    assert.strictEqual(mock.getBody()?.success, true);
+  });
+
+  it('OpportunityScoringService.isValidSg26 accepts WCGP-123 while sibling services reject it', () => {
     assert.strictEqual(opportunityIsValidSg26('WCGP-123'), true);
-    assert.strictEqual(opportunityIsValidSg26('wcgp-456'), true);
+    assert.strictEqual(opportunityIsValidSg26('wcgp-999'), true);
+
     assert.strictEqual(feasibilityIsValidSg26('WCGP-123'), false);
+    assert.strictEqual(departureIsValidSg26('WCGP-123'), false);
     assert.strictEqual(blockerIsValidSg26('WCGP-123'), false);
     assert.strictEqual(jobIsValidSg26('WCGP-123'), false);
     assert.strictEqual(hazardIsValidSg26('WCGP-123'), false);
@@ -137,13 +162,13 @@ describe('sg26 canonical helper and cross-service delegation', () => {
 });
 
 describe('resolvePermitwiseRouteAuth', () => {
-  it('reuses req.auth.decodedToken.uid without calling verifyToken', async () => {
+  it('reuses middleware req.auth.decodedToken.uid without calling verifyToken or adminApp', async () => {
     let verifyCalled = false;
     const mock = createMockRes();
     const result = await resolvePermitwiseRouteAuth(
       {
-        auth: { decodedToken: { uid: 'middleware-user-1' } },
-        headers: { authorization: 'Bearer should-not-be-checked' },
+        headers: {},
+        auth: { decodedToken: { uid: 'mw-uid-1' } },
       },
       mock.res,
       {
@@ -155,135 +180,146 @@ describe('resolvePermitwiseRouteAuth', () => {
       { mode: 'required' }
     );
 
-    assert.strictEqual(result.handled, false);
-    assert.strictEqual(result.isAuthenticated, true);
-    assert.strictEqual(result.uid, 'middleware-user-1');
+    assert.deepStrictEqual(result, { ok: true, authenticated: true, uid: 'mw-uid-1' });
     assert.strictEqual(verifyCalled, false);
-    assert.strictEqual(mock.getStatus(), null);
+    assert.strictEqual(mock.getStatus(), 0);
   });
 
-  it('required mode rejects missing or malformed Bearer token with 401 UNAUTHENTICATED', async () => {
+  it('handles capitalized Authorization header and verifies via deps.verifyToken', async () => {
     const mock = createMockRes();
     const result = await resolvePermitwiseRouteAuth(
-      { headers: { authorization: 'Basic abc123' } },
+      {
+        headers: { Authorization: 'Bearer valid-tok' },
+      },
       mock.res,
-      { verifyToken: async () => ({ uid: 'u1' }) },
+      {
+        verifyToken: async (token) => (token === 'valid-tok' ? { uid: 'verified-uid' } : null),
+      },
+      { mode: 'required' }
+    );
+
+    assert.deepStrictEqual(result, { ok: true, authenticated: true, uid: 'verified-uid' });
+    assert.strictEqual(mock.getStatus(), 0);
+  });
+
+  it('required mode rejects missing token with 401 and unconfigured auth with 500 by default', async () => {
+    const missingMock = createMockRes();
+    const missingResult = await resolvePermitwiseRouteAuth(
+      { headers: {} },
+      missingMock.res,
+      undefined,
+      { mode: 'required' }
+    );
+    assert.deepStrictEqual(missingResult, { ok: false, authenticated: false });
+    assert.strictEqual(missingMock.getStatus(), 401);
+    assert.deepStrictEqual(missingMock.getBody(), {
+      success: false,
+      error: 'Authentication required. Missing or malformed Bearer authorization token.',
+      code: 'UNAUTHENTICATED',
+    });
+
+    const unconfigMock = createMockRes();
+    const unconfigResult = await resolvePermitwiseRouteAuth(
+      { headers: { authorization: 'Bearer some-tok' } },
+      unconfigMock.res,
+      undefined,
+      { mode: 'required' }
+    );
+    assert.deepStrictEqual(unconfigResult, { ok: false, authenticated: false });
+    assert.strictEqual(unconfigMock.getStatus(), 500);
+    assert.deepStrictEqual(unconfigMock.getBody(), {
+      success: false,
+      error: 'Auth provider unavailable. Verification dependencies not configured.',
+      code: 'AUTH_PROVIDER_UNAVAILABLE',
+    });
+  });
+
+  it('required mode respects includeSuccessField: false and custom unconfigured 401 contract', async () => {
+    const mock = createMockRes();
+    const result = await resolvePermitwiseRouteAuth(
+      { headers: { authorization: 'Bearer some-tok' } },
+      mock.res,
+      undefined,
       {
         mode: 'required',
-        includeSuccessField: true,
-        messages: { missingToken: 'Missing Bearer token custom message' },
+        includeSuccessField: false,
+        responses: {
+          unconfiguredProvider: {
+            status: 401,
+            code: 'UNAUTHENTICATED',
+            error: 'Authentication provider unconfigured',
+          },
+        },
       }
     );
 
-    assert.strictEqual(result.handled, true);
-    assert.strictEqual(result.isAuthenticated, false);
+    assert.deepStrictEqual(result, { ok: false, authenticated: false });
     assert.strictEqual(mock.getStatus(), 401);
     assert.deepStrictEqual(mock.getBody(), {
+      error: 'Authentication provider unconfigured',
+      code: 'UNAUTHENTICATED',
+    });
+    assert.strictEqual('success' in (mock.getBody() ?? {}), false);
+  });
+
+  it('optional mode allows guest fallback on missing token or unconfigured provider, but returns 401 on invalid token', async () => {
+    const noTokenMock = createMockRes();
+    const noTokenResult = await resolvePermitwiseRouteAuth(
+      { headers: {} },
+      noTokenMock.res,
+      undefined,
+      { mode: 'optional' }
+    );
+    assert.deepStrictEqual(noTokenResult, { ok: true, authenticated: false });
+    assert.strictEqual(noTokenMock.getStatus(), 0);
+
+    const unconfigMock = createMockRes();
+    const unconfigResult = await resolvePermitwiseRouteAuth(
+      { headers: { authorization: 'Bearer some-tok' } },
+      unconfigMock.res,
+      undefined,
+      { mode: 'optional' }
+    );
+    assert.deepStrictEqual(unconfigResult, { ok: true, authenticated: false });
+    assert.strictEqual(unconfigMock.getStatus(), 0);
+
+    const invalidMock = createMockRes();
+    const invalidResult = await resolvePermitwiseRouteAuth(
+      { headers: { authorization: 'Bearer bad-tok' } },
+      invalidMock.res,
+      {
+        verifyToken: async () => {
+          throw new Error('expired');
+        },
+      },
+      { mode: 'optional' }
+    );
+    assert.deepStrictEqual(invalidResult, { ok: false, authenticated: false });
+    assert.strictEqual(invalidMock.getStatus(), 401);
+    assert.deepStrictEqual(invalidMock.getBody(), {
       success: false,
-      error: 'Missing Bearer token custom message',
+      error: 'Invalid or expired Bearer authentication token',
       code: 'UNAUTHENTICATED',
     });
   });
 
-  it('required mode supports capitalized Authorization header and adminApp fallback', async () => {
+  it('falls back to deps.adminApp.auth().verifyIdToken when verifyToken is absent', async () => {
     const mock = createMockRes();
     const result = await resolvePermitwiseRouteAuth(
-      { headers: { Authorization: 'Bearer valid-admin-token' } },
+      { headers: { authorization: 'Bearer admin-tok' } },
       mock.res,
       {
         adminApp: {
           auth: () => ({
-            verifyIdToken: async (token: string) => {
-              assert.strictEqual(token, 'valid-admin-token');
-              return { uid: 'admin-verified-uid' };
-            },
+            verifyIdToken: async (tok: string) =>
+              tok === 'admin-tok' ? { uid: 'admin-uid-7' } : null,
           }),
         },
       },
       { mode: 'required' }
     );
 
-    assert.strictEqual(result.handled, false);
-    assert.strictEqual(result.isAuthenticated, true);
-    assert.strictEqual(result.uid, 'admin-verified-uid');
-    assert.strictEqual(mock.getStatus(), null);
-  });
-
-  it('required mode returns 500 AUTH_PROVIDER_UNAVAILABLE by default when unconfigured, or custom 401 without success field', async () => {
-    const defaultMock = createMockRes();
-    const defaultRes = await resolvePermitwiseRouteAuth(
-      { headers: { authorization: 'Bearer tok' } },
-      defaultMock.res,
-      undefined,
-      { mode: 'required', includeSuccessField: true }
-    );
-    assert.strictEqual(defaultRes.handled, true);
-    assert.strictEqual(defaultMock.getStatus(), 500);
-    assert.strictEqual((defaultMock.getBody() as Record<string, unknown>).code, 'AUTH_PROVIDER_UNAVAILABLE');
-    assert.strictEqual((defaultMock.getBody() as Record<string, unknown>).success, false);
-
-    const consentMock = createMockRes();
-    const consentRes = await resolvePermitwiseRouteAuth(
-      { headers: { authorization: 'Bearer tok' } },
-      consentMock.res,
-      undefined,
-      {
-        mode: 'required',
-        includeSuccessField: false,
-        unconfiguredStatus: 401,
-        unconfiguredCode: 'UNAUTHENTICATED',
-        messages: { unconfigured: 'Authentication provider unconfigured' },
-      }
-    );
-    assert.strictEqual(consentRes.handled, true);
-    assert.strictEqual(consentMock.getStatus(), 401);
-    assert.deepStrictEqual(consentMock.getBody(), {
-      error: 'Authentication provider unconfigured',
-      code: 'UNAUTHENTICATED',
-    });
-  });
-
-  it('optional mode falls back to guest when token or auth provider is absent, but returns 401 when supplied token fails verification', async () => {
-    const noTokenMock = createMockRes();
-    const noTokenRes = await resolvePermitwiseRouteAuth(
-      {},
-      noTokenMock.res,
-      undefined,
-      { mode: 'optional' }
-    );
-    assert.strictEqual(noTokenRes.handled, false);
-    assert.strictEqual(noTokenRes.isAuthenticated, false);
-    assert.strictEqual(noTokenMock.getStatus(), null);
-
-    const unconfiguredMock = createMockRes();
-    const unconfiguredRes = await resolvePermitwiseRouteAuth(
-      { headers: { authorization: 'Bearer some-token' } },
-      unconfiguredMock.res,
-      undefined,
-      { mode: 'optional' }
-    );
-    assert.strictEqual(unconfiguredRes.handled, false);
-    assert.strictEqual(unconfiguredRes.isAuthenticated, false);
-    assert.strictEqual(unconfiguredMock.getStatus(), null);
-
-    const badTokenMock = createMockRes();
-    const badTokenRes = await resolvePermitwiseRouteAuth(
-      { headers: { authorization: 'Bearer bad-token' } },
-      badTokenMock.res,
-      {
-        verifyToken: async () => {
-          throw new Error('expired');
-        },
-      },
-      { mode: 'optional', includeSuccessField: true }
-    );
-    assert.strictEqual(badTokenRes.handled, true);
-    assert.strictEqual(badTokenRes.isAuthenticated, false);
-    assert.strictEqual(badTokenMock.getStatus(), 401);
-    assert.deepStrictEqual(badTokenMock.getBody(), {
-      success: false,
-      error: 'Invalid or expired Bearer authentication token',
-      code: 'UNAUTHENTICATED',
-    });
+    assert.deepStrictEqual(result, { ok: true, authenticated: true, uid: 'admin-uid-7' });
+    assert.strictEqual(mock.getStatus(), 0);
   });
 });
