@@ -206,7 +206,7 @@ test('GET surfaces a service failure as 500 with the service message', async () 
   try {
     const res = await get('/api/db/property-leads/PROP-1');
     assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: 'boom from db' });
+    assert.deepEqual(await res.json(), { error: 'boom from db', code: 'INTERNAL_ERROR' });
   } finally { stop(); }
 });
 
@@ -216,7 +216,7 @@ test('GET falls back to the documented safe message when the error has none', as
   try {
     const res = await get('/api/db/property-leads/PROP-1');
     assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: 'Failed to fetch property leads.' });
+    assert.deepEqual(await res.json(), { error: 'Failed to fetch property leads.', code: 'INTERNAL_ERROR' });
   } finally { stop(); }
 });
 
@@ -367,7 +367,7 @@ test('POST surfaces a service failure as 500 with the service message', async ()
   try {
     const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme' });
     assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: 'write rejected' });
+    assert.deepEqual(await res.json(), { error: 'write rejected', code: 'INTERNAL_ERROR' });
   } finally { stop(); }
 });
 
@@ -377,7 +377,7 @@ test('POST falls back to the documented safe message when the error has none', a
   try {
     const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme' });
     assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: 'Failed to record lead.' });
+    assert.deepEqual(await res.json(), { error: 'Failed to record lead.', code: 'INTERNAL_ERROR' });
   } finally { stop(); }
 });
 
