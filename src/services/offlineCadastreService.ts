@@ -52,6 +52,8 @@
  *   - Precomputed normalized address/suburb strings and lowercase fields at hydration and IndexedDB
  *     warm load; added in-memory secondary indexes (exact erf, erf prefix, token, token prefix,
  *     suburb) and bounded top-K heap selection to eliminate linear scans and per-query regex passes.
+ *   - Pruned multi-word address substring candidate generation to entries matching
+ *     normalizedQueryString and hoisted prefix-fallback eligibility checks out of the scoring loop.
  *
  * AI AGENT NOTES:
  *   - Never flip coordinates: EPSG:4326 format is strictly [longitude, latitude].
@@ -420,6 +422,33 @@ function addSetWithFilter(source: Set<string> | undefined, target: Set<string>, 
   } else {
     for (const id of source) {
       if (allowedSet.has(id)) target.add(id);
+    }
+  }
+}
+
+function addAddressSubstringCandidates(
+  source: Set<string> | undefined,
+  target: Set<string>,
+  normalizedQuery: string,
+  allowedSet?: Set<string>
+): void {
+  if (!source || source.size === 0) return;
+  if (allowedSet && allowedSet.size < source.size) {
+    for (const id of allowedSet) {
+      if (target.has(id) || !source.has(id)) continue;
+      const entry = inMemoryEntries.get(id);
+      if (entry && entry.normalizedAddress.includes(normalizedQuery)) {
+        target.add(id);
+      }
+    }
+    return;
+  }
+  for (const id of source) {
+    if (target.has(id)) continue;
+    if (allowedSet && !allowedSet.has(id)) continue;
+    const entry = inMemoryEntries.get(id);
+    if (entry && entry.normalizedAddress.includes(normalizedQuery)) {
+      target.add(id);
     }
   }
 }
@@ -855,7 +884,7 @@ export async function searchOfflineCadastre(
 
   // 2. Token and token-prefix candidates with exact Pigeonhole threshold pruning
   const effectiveTokens = meaningfulTokens.length > 0 ? meaningfulTokens : queryTokens;
-  const tokenPrefixMatches: (Set<string> | undefined)[] = new Array(effectiveTokens.length);
+  const tokenExtraPrefixMatches: (Set<string> | undefined)[] = new Array(effectiveTokens.length);
 
   if (effectiveTokens.length > 0) {
     const tokenPostingInfo: { matchingTokens: Set<string> | undefined; estimatedSize: number }[] = [];
@@ -863,7 +892,10 @@ export async function searchOfflineCadastre(
     for (let i = 0; i < effectiveTokens.length; i++) {
       const qToken = effectiveTokens[i];
       const matchingTokens = tokenPrefixIndex.get(qToken);
-      tokenPrefixMatches[i] = matchingTokens;
+      tokenExtraPrefixMatches[i] =
+        matchingTokens && (matchingTokens.size > 1 || !matchingTokens.has(qToken))
+          ? matchingTokens
+          : undefined;
 
       let estimatedSize = 0;
       if (matchingTokens) {
@@ -928,11 +960,21 @@ export async function searchOfflineCadastre(
           const matchingTokens = tokenPrefixIndex.get(word);
           if (matchingTokens) {
             for (const mt of matchingTokens) {
-              addSetWithFilter(tokenIndex.get(mt), candidateIds, allowedSuburbIds);
+              addAddressSubstringCandidates(
+                tokenIndex.get(mt),
+                candidateIds,
+                normalizedQueryString,
+                allowedSuburbIds
+              );
             }
           }
         } else {
-          addSetWithFilter(tokenIndex.get(word), candidateIds, allowedSuburbIds);
+          addAddressSubstringCandidates(
+            tokenIndex.get(word),
+            candidateIds,
+            normalizedQueryString,
+            allowedSuburbIds
+          );
         }
       }
     }
@@ -989,8 +1031,8 @@ export async function searchOfflineCadastre(
       if (entry.tokenSet.has(qToken)) {
         matchedTokens++;
       } else {
-        const prefixMatches = tokenPrefixMatches[i];
-        if (prefixMatches && (prefixMatches.size > 1 || !prefixMatches.has(qToken))) {
+        const prefixMatches = tokenExtraPrefixMatches[i];
+        if (prefixMatches) {
           if (prefixMatches.size <= entry.tokenSet.size) {
             for (const matchedToken of prefixMatches) {
               if (entry.tokenSet.has(matchedToken)) {
