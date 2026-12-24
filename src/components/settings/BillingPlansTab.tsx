@@ -66,6 +66,13 @@ import {
 } from '@/services/billing/planCatalog';
 import type { PlanTier } from '@/services/billing/types';
 import { BILLING_COPY, formatWorkspaceLabel } from '@/utils/displayCopy';
+import { formatZar } from '@/utils/formatters';
+
+const BILLING_ZAR_OPTIONS = {
+  spaceAfterSymbol: false,
+  maximumFractionDigits: 2,
+  omitWholeDecimals: true,
+} as const;
 
 export interface SubscriptionSnapshot {
   tenantId: string;
@@ -106,10 +113,6 @@ export interface BillingPlansTabProps {
   onSubscriptionChanged?: () => void;
 }
 
-function formatZar(amount: number): string {
-  return `R${amount.toLocaleString('en-ZA', { minimumFractionDigits: amount % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 })}`;
-}
-
 function formatDate(iso?: string | null): string {
   if (!iso) return '—';
   const parsed = new Date(iso);
@@ -133,9 +136,9 @@ function downloadVatReceipt(invoice: InvoiceRecord, tenantName: string): void {
     `Status         : ${invoice.status.toUpperCase()}`,
     '--------------------------------------------------------------------',
     `Description    : ${invoice.description}`,
-    `Subtotal (Excl): ${formatZar(invoice.subtotalZar)}`,
-    `VAT (15%)      : ${formatZar(invoice.vatZar)}`,
-    `Total (ZAR)    : ${formatZar(invoice.amountZar)}`,
+    `Subtotal (Excl): ${formatZar(invoice.subtotalZar, BILLING_ZAR_OPTIONS)}`,
+    `VAT (15%)      : ${formatZar(invoice.vatZar, BILLING_ZAR_OPTIONS)}`,
+    `Total (ZAR)    : ${formatZar(invoice.amountZar, BILLING_ZAR_OPTIONS)}`,
     '====================================================================',
     'Thank you for subscribing to CapeWise.',
   ].join('\n');
@@ -447,7 +450,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
             <p className="text-sm font-bold text-surface-900">
               {activePlan.monthlyPriceZar === 0
                 ? 'R0 / month'
-                : `${formatZar(activePlan.monthlyPriceZar)} / month (incl. 15% VAT)`}
+                : `${formatZar(activePlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)} / month (incl. 15% VAT)`}
             </p>
           </div>
 
@@ -575,7 +578,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
                   <div>
                     <span className="text-2xl font-extrabold font-mono text-surface-900">
-                      {formatZar(plan.monthlyPriceZar)}
+                      {formatZar(plan.monthlyPriceZar, BILLING_ZAR_OPTIONS)}
                     </span>
                     <span className="text-xs text-surface-500"> / mo</span>
                   </div>
@@ -670,9 +673,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                     <td className="px-4 py-3 font-mono font-semibold text-surface-900">{inv.invoiceNumber}</td>
                     <td className="px-4 py-3 text-surface-600">{formatDate(inv.createdAt)}</td>
                     <td className="px-4 py-3 text-surface-800">{inv.description}</td>
-                    <td className="px-4 py-3 text-right font-mono text-surface-600">{formatZar(inv.vatZar)}</td>
+                    <td className="px-4 py-3 text-right font-mono text-surface-600">{formatZar(inv.vatZar, BILLING_ZAR_OPTIONS)}</td>
                     <td className="px-4 py-3 text-right font-mono font-bold text-surface-900">
-                      {formatZar(inv.amountZar)}
+                      {formatZar(inv.amountZar, BILLING_ZAR_OPTIONS)}
                     </td>
                     <td className="px-4 py-3">
                       <span
