@@ -27,7 +27,7 @@
  *   - exportCadastreCsv, exportCadastreGeoJson, exportCadastreDxf, exportCadastreJson, generateCadastreGisPdf
  *   - buildCadastreDxfContent, buildCadastreGisPdfBytes
  *   - exportDealsCsv, exportDealsGeoJson, buildDealCsvContent
- *   - getExportFilename, triggerDownload, formatZar, resolveLngLat
+ *   - getExportFilename, triggerDownload, formatZarPlain, resolveLngLat
  *
  * DEPENDENCIES:
  *   - pdf-lib (PDFDocument, rgb, StandardFonts) dynamic/static
@@ -69,6 +69,7 @@ import {
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
 import type { DxfCoordinateMode } from '@/utils/geoExport';
 import { wgs84ToLo19, formatLoDisplay } from '@/services/coordinateTransformService';
+import { formatZar } from '@/utils/formatters';
 
 export type { DxfCoordinateMode } from '@/utils/geoExport';
 
@@ -182,15 +183,6 @@ export const DEAL_CSV_HEADERS = [
 // ---------------------------------------------------------------------------
 // Formatting helpers — CoCT-intelligent, deterministic
 // ---------------------------------------------------------------------------
-
-export function formatZar(value: number | null | undefined): string {
-  if (value == null || Number.isNaN(Number(value))) return '—';
-  return new Intl.NumberFormat('en-ZA', {
-    style: 'currency',
-    currency: 'ZAR',
-    maximumFractionDigits: 0,
-  }).format(Number(value));
-}
 
 export function formatZarPlain(value: number | null | undefined): string {
   if (value == null || Number.isNaN(Number(value))) return '';
