@@ -21,6 +21,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run lint` — `eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`
 - `npm run test:quality` — quality regression suite (CI `tests` job)
 - `npm run test:all` — quality + authz + domain + unit suites
+- `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
@@ -111,6 +112,7 @@ Run before push/merge; paste output tails.
 npx tsc --noEmit
 npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
 npm run test:quality
+npm run qa:test-scripts
 npm run security:scan
 npm run security:gate
 npm run compliance:check

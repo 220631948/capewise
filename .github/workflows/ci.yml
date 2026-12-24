@@ -18,7 +18,7 @@
 # KEY ELEMENTS:
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
 #   - jobs.tests (quality, authz, domain, and unit test suites)
-#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, governance, security gate, workflow lint)
+#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, test script integrity, doc links, governance, security gate, workflow lint)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
@@ -48,6 +48,9 @@
 #   - 2026-12-21: added fail-closed GitHub Actions workflow lint step
 #     (actionlint + zizmor) to security-compliance so unsafe interpolations, syntax
 #     errors, and overly broad permissions are blocked by CI & Security Checks.
+#   - 2026-12-24: added fail-closed test script manifest integrity check
+#     (`npm run qa:test-scripts`) to security-compliance so stray runner tokens,
+#     duplicate entries, or missing test paths in package.json block merges.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
@@ -152,6 +155,12 @@ jobs:
       # mode here (no --staged): CI certifies the commit, not the committer's index.
       - name: Verify no committed conflict markers
         run: node scripts/qa/verify-no-conflict-markers.mjs
+
+      # Test-script manifest integrity. Node v22 `node --test` exits 0 without warning on
+      # nonexistent test paths when at least one valid test file also runs, so stray runner
+      # tokens or deleted test paths in package.json otherwise slip through CI silently.
+      - name: Verify test script manifest integrity
+        run: npm run qa:test-scripts
 
       # Documentation link integrity. Nothing else in the pipeline covers this; the gate
       # scans tracked AND unstaged Markdown and fails on unresolvable relative links and on
