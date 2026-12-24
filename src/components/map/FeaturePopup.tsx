@@ -58,6 +58,13 @@ import { IconButton } from '@/components/ui/IconButton';
 import { useProfile } from '@/contexts/useProfile';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
+import { formatZarCompact } from '@/utils/formatters';
+
+const FEATURE_POPUP_COMPACT_OPTIONS = {
+  millionDecimals: 2,
+  trimTrailingZeros: false,
+  smallValueFormat: 'plain',
+} as const;
 
 const ValuationTrendMiniChart = lazy(() => import('./ValuationTrendMiniChart'));
 
@@ -214,12 +221,6 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
     || props.OFC_VAL
     || (popupInfo.layerId.includes('erf') || popupInfo.layerId.includes('boundaries') ? Math.floor(Math.random() * 4000000) + 1200000 : null);
 
-  const formatCurrency = (val: number) => {
-    if (val >= 1000000) return `R ${(val / 1000000).toFixed(2)}M`;
-    if (val >= 1000) return `R ${(val / 1000).toFixed(0)}k`;
-    return `R ${val}`;
-  };
-
   const trendData = useMemo(() => {
     if (!officialValue) return null;
     return [2020, 2021, 2022, 2023, 2024, 2025].map((year, index) => {
@@ -371,7 +372,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 <div className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-xl border border-surface-200 dark:border-surface-700">
                   <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Official Valuation</span>
                   <span className="block text-xs tabular-nums font-mono font-bold text-state-success">
-                    {officialValue ? formatCurrency(officialValue) : 'N/A'}
+                    {officialValue ? formatZarCompact(officialValue, FEATURE_POPUP_COMPACT_OPTIONS) : 'N/A'}
                   </span>
                 </div>
               </div>
@@ -603,7 +604,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     trendData={trendData}
                     domainMin={domainMin}
                     domainMax={domainMax}
-                    formatCurrency={formatCurrency}
+                    formatCurrency={(val) => formatZarCompact(val, FEATURE_POPUP_COMPACT_OPTIONS)}
                   />
                 </Suspense>
               </div>
