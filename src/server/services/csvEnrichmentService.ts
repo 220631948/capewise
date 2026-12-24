@@ -37,6 +37,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-21: Initial implementation for bulk address/erf CSV import parity.
+ *   - 2026-12-24: Replaced `outFields=*` with explicit parcel and zoning field projections
+ *     (`CSV_PARCEL_OUT_FIELDS`, `CSV_ZONING_OUT_FIELDS`) across all three ArcGIS query helpers.
  *
  * AI AGENT NOTES:
  *   - Never import or fall back to CADASTRE_PARCELS_STORE / demo fixtures.
@@ -299,6 +301,12 @@ async function defaultGeocodeAddress(query: string, timeoutMs: number): Promise<
   return candidate;
 }
 
+export const CSV_PARCEL_OUT_FIELDS =
+  'OBJECTID,PRTY_NMBR,OFC_SBRB_NAME,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,ZONING,Shape__Area';
+
+export const CSV_ZONING_OUT_FIELDS =
+  'OBJECTID,SL_LAND_PRCL_KEY,LU_IZNG_CD_KEY,INT_ZONE_CODE,INT_ZONE_DESC,INT_ZONE_VALUE';
+
 async function defaultQueryParcelsByPoint(
   lng: number,
   lat: number,
@@ -306,7 +314,7 @@ async function defaultQueryParcelsByPoint(
 ): Promise<GeoJSON.Feature[]> {
   if (!isValidLngLat([lng, lat])) return [];
   const geometry = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true&resultRecordCount=5`;
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${CSV_PARCEL_OUT_FIELDS}&returnGeometry=true&resultRecordCount=5`;
   try {
     const data = (await fetchJsonWithTimeout(url, { Accept: 'application/json' }, timeoutMs)) as {
       features?: GeoJSON.Feature[];
@@ -330,7 +338,7 @@ async function defaultQueryParcelsByErfSuburb(
   const escapedErf = cleanErf.replace(/'/g, "''");
   const escapedSuburb = cleanSuburb.toUpperCase().replace(/'/g, "''");
   const where = `PRTY_NMBR = '${escapedErf}' AND UPPER(OFC_SBRB_NAME) LIKE '%${escapedSuburb}%'`;
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outSR=4326&outFields=*&returnGeometry=true&resultRecordCount=10`;
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outSR=4326&outFields=${CSV_PARCEL_OUT_FIELDS}&returnGeometry=true&resultRecordCount=10`;
 
   try {
     const data = (await fetchJsonWithTimeout(url, { Accept: 'application/json' }, timeoutMs)) as {
@@ -351,7 +359,7 @@ async function defaultQueryZoningByPoint(
 ): Promise<GeoJSON.Feature | null> {
   if (!isValidLngLat([lng, lat])) return null;
   const geometry = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
-  const url = `${CCT_OPEN_DATA_CONFIG.zoningEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=false&resultRecordCount=1`;
+  const url = `${CCT_OPEN_DATA_CONFIG.zoningEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${CSV_ZONING_OUT_FIELDS}&returnGeometry=false&resultRecordCount=1`;
   try {
     const data = (await fetchJsonWithTimeout(url, { Accept: 'application/json' }, timeoutMs)) as {
       features?: GeoJSON.Feature[];

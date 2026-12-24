@@ -42,6 +42,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { createImportRouter } from './importRoutes.ts';
+import {
+  enrichCsvBatch,
+  CSV_PARCEL_OUT_FIELDS,
+  CSV_ZONING_OUT_FIELDS,
+} from '../services/csvEnrichmentService.ts';
 
 const stubDeps = {
   getDb: () => null,
@@ -508,5 +513,123 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
     assert.ok(peakConcurrency <= 3, `concurrency (${peakConcurrency}) must stay bounded to <= 3`);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('csvEnrichmentService default ArcGIS helpers send explicit outFields and preserve parcel geometry', async () => {
+  const originalFetch = globalThis.fetch;
+  const capturedUrls: URL[] = [];
+
+  const parcelPolygon: GeoJSON.Polygon = {
+    type: 'Polygon',
+    coordinates: [[
+      [18.4107, -33.9078],
+      [18.4113, -33.9078],
+      [18.4113, -33.9082],
+      [18.4107, -33.9082],
+      [18.4107, -33.9078],
+    ]],
+  };
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const parsed = new URL(String(input));
+    capturedUrls.push(parsed);
+
+    if (parsed.pathname.includes('/Property/FeatureServer/0/query')) {
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: parcelPolygon,
+              properties: {
+                OBJECTID: 2045,
+                PRTY_NMBR: '2045',
+                OFC_SBRB_NAME: 'GREEN POINT',
+                ADR_NO: 42,
+                ADR_NO_SFX: null,
+                STR_NAME: 'SOMERSET',
+                LU_STR_NAME_TYPE: 'RD',
+                ZONING: 'GR4',
+                Shape__Area: 720.5,
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+
+    if (parsed.pathname.includes('/Zoning/FeatureServer/0/query')) {
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: null,
+              properties: {
+                OBJECTID: 901,
+                SL_LAND_PRCL_KEY: 'KEY-2045',
+                LU_IZNG_CD_KEY: 'GR4',
+                INT_ZONE_CODE: 'GR4',
+                INT_ZONE_DESC: 'General Residential 4',
+                INT_ZONE_VALUE: 'GR4',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+
+    throw new Error(`Unexpected upstream URL in test: ${parsed.href}`);
+  }) as typeof fetch;
+
+  try {
+    const results = await enrichCsvBatch([
+      { latitude: -33.908, longitude: 18.411 },
+      { erfNumber: '2045', suburb: 'Green Point' },
+    ]);
+
+    assert.strictEqual(results.length, 2);
+    for (const row of results) {
+      assert.strictEqual(row.status, 'matched');
+      assert.strictEqual(row.erfNumber, '2045');
+      assert.strictEqual(row.suburb, 'GREEN POINT');
+      assert.strictEqual(row.address, '42 SOMERSET RD, GREEN POINT');
+      assert.strictEqual(row.zoningCode, 'GR4');
+      assert.strictEqual(row.zoningDescription, 'General Residential 4');
+      assert.strictEqual(row.extentM2, 720.5);
+      assert.strictEqual(row.geometry?.type, 'Polygon');
+    }
+
+    const parcelByPointUrl = capturedUrls.find(
+      (u) => u.pathname.includes('/Property/FeatureServer/0/query') && u.searchParams.get('geometryType') === 'esriGeometryPoint',
+    );
+    const parcelByErfUrl = capturedUrls.find(
+      (u) => u.pathname.includes('/Property/FeatureServer/0/query') && u.searchParams.has('where'),
+    );
+    const zoningByPointUrl = capturedUrls.find((u) => u.pathname.includes('/Zoning/FeatureServer/0/query'));
+
+    assert.ok(parcelByPointUrl, 'expected defaultQueryParcelsByPoint request');
+    assert.ok(parcelByErfUrl, 'expected defaultQueryParcelsByErfSuburb request');
+    assert.ok(zoningByPointUrl, 'expected defaultQueryZoningByPoint request');
+
+    for (const u of capturedUrls) {
+      assert.notStrictEqual(u.searchParams.get('outFields'), '*', `wildcard outFields=* forbidden on ${u.href}`);
+    }
+
+    assert.strictEqual(parcelByPointUrl.searchParams.get('outFields'), CSV_PARCEL_OUT_FIELDS);
+    assert.strictEqual(parcelByPointUrl.searchParams.get('returnGeometry'), 'true');
+
+    assert.strictEqual(parcelByErfUrl.searchParams.get('outFields'), CSV_PARCEL_OUT_FIELDS);
+    assert.strictEqual(parcelByErfUrl.searchParams.get('returnGeometry'), 'true');
+
+    assert.strictEqual(zoningByPointUrl.searchParams.get('outFields'), CSV_ZONING_OUT_FIELDS);
+    assert.strictEqual(zoningByPointUrl.searchParams.get('returnGeometry'), 'false');
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });
