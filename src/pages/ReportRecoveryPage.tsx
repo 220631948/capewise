@@ -77,7 +77,7 @@ export const ReportRecoveryPage: React.FC = () => {
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail.trim());
   const sealValid = sealId.trim().length >= 6;
 
-  const handleSubmit = async (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!emailValid || !sealValid || status === 'submitting') return;
 

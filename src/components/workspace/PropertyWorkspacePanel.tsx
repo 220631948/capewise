@@ -200,7 +200,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   }, [parcel]);
 
   // Handler for adding dynamic notes
-  const handleAddNote = async (e: React.FormEvent) => {
+  const handleAddNote = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!newNoteContent.trim() && !newNoteTitle.trim()) return;
 
@@ -315,7 +315,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   };
 
   // Handler for recording high-fidelity property observations
-  const handleAddObservation = async (e: React.FormEvent) => {
+  const handleAddObservation = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!newObservationText.trim()) return;
 
@@ -349,7 +349,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   };
 
   // Handler for CRM Leads pipeline
-  const handleAddLead = async (e: React.FormEvent) => {
+  const handleAddLead = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!newLeadName.trim() || !newLeadContact.trim()) return;
 

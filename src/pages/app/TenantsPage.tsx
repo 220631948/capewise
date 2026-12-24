@@ -112,7 +112,7 @@ export const TenantsPage: React.FC = () => {
     }
   };
 
-  const handleCreateTenant = async (e: React.FormEvent) => {
+  const handleCreateTenant = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!newOrgName.trim()) return;
     setSaving(true);
@@ -154,7 +154,7 @@ export const TenantsPage: React.FC = () => {
     setEditTier(tenant.tier || 'enterprise');
   };
 
-  const handleUpdateTenant = async (e: React.FormEvent) => {
+  const handleUpdateTenant = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!editTenant) return;
     setUpdating(true);

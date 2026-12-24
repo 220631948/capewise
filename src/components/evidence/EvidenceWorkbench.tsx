@@ -101,7 +101,7 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
     ? evidence
     : evidence.filter(e => e.type === selectedType);
 
-  const handleCreateEvidence = (e: React.FormEvent) => {
+  const handleCreateEvidence = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setFormError(null);
 

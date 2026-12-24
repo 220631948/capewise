@@ -136,7 +136,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
     setShowWatchlistModal(true);
   };
 
-  const handleSaveWatchlistConfirm = async (e: React.FormEvent) => {
+  const handleSaveWatchlistConfirm = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!watchlistName.trim()) return;
 

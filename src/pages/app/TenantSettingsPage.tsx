@@ -314,7 +314,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
     }
   };
 
-  const handleCreateApiKey = async (e: React.FormEvent) => {
+  const handleCreateApiKey = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!newKeyName.trim() || loadError) return;
     setSaving(true);

@@ -157,7 +157,7 @@ export const SignInPage = () => {
     }
   };
 
-  const handleEmailSignIn = async (e: React.FormEvent) => {
+  const handleEmailSignIn = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     try {
       setError('');
@@ -174,7 +174,7 @@ export const SignInPage = () => {
     }
   };
 
-  const handleForgotPassword = async (e: React.FormEvent) => {
+  const handleForgotPassword = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setForgotStatus('loading');
     try {
