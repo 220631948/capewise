@@ -39,7 +39,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Extracted from `server.ts` to eliminate legacy root
- *     `firebase-admin` default import, `adminApp: any`, and
+ *     `firebase-admin` default import, untyped `adminApp`, and
  *     dynamic `.auth()` compatibility monkey-patching.
  *
  * AI AGENT NOTES:
