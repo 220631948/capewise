@@ -17,7 +17,7 @@
  *
  * ARCHITECTURE ROLE:
  *   Core MCP engine consumed by both the local CLI stdio transport (bin/capewise-mcp.ts)
- *   and remote Express SSE endpoints (/api/mcp/sse, /api/mcp/messages in server.ts)
+ *   and remote Express Streamable HTTP endpoint (/api/mcp in server.ts)
  *   fulfilling the Dual-Transport architecture (Decision D19).
  *
  * KEY ELEMENTS:
@@ -49,6 +49,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-10: Initial implementation fulfilling outbound MCP server requirements (Decision D19)
+ *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -138,22 +139,24 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
   // ==========================================================================
   // TOOL 1: search_parcels
   // ==========================================================================
-  server.tool(
+  server.registerTool(
     'search_parcels',
-    'Search Erf number, street address, or suburb across Cape Town cadastre with <5ms indexing.',
     {
-      query: z
-        .string()
-        .min(1)
-        .describe("Erf number (e.g. '1029'), street address (e.g. '5 Retreat Road'), or suburb (e.g. 'Cafda Village', 'Retreat')"),
-      limit: z
-        .number()
-        .int()
-        .positive()
-        .max(50)
-        .optional()
-        .default(10)
-        .describe('Maximum number of results to return (default: 10)'),
+      description: 'Search Erf number, street address, or suburb across Cape Town cadastre with <5ms indexing.',
+      inputSchema: {
+        query: z
+          .string()
+          .min(1)
+          .describe("Erf number (e.g. '1029'), street address (e.g. '5 Retreat Road'), or suburb (e.g. 'Cafda Village', 'Retreat')"),
+        limit: z
+          .number()
+          .int()
+          .positive()
+          .max(50)
+          .optional()
+          .default(10)
+          .describe('Maximum number of results to return (default: 10)'),
+      },
     },
     async ({ query, limit = 10 }) => {
       const startTime = performance.now();
@@ -274,19 +277,21 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
   // ==========================================================================
   // TOOL 2: get_property_dossier
   // ==========================================================================
-  server.tool(
+  server.registerTool(
     'get_property_dossier',
-    'Full spatial context dossier (weather, NASA FIRMS fire WUI, USGS seismic, OSM transit, Sentinel-2 NDVI, CoCT municipal rates).',
     {
-      erfNumber: z.string().optional().describe("Cape Town erf number (e.g., '1029')"),
-      address: z.string().optional().describe("Street address of the property (e.g., '5 Retreat Road, Cafda Village')"),
-      coordinates: z
-        .tuple([z.number(), z.number()])
-        .optional()
-        .describe('EPSG:4326 coordinates as [longitude, latitude]'),
-      suburb: z.string().optional().describe('Property suburb name'),
-      zoningCode: z.string().optional().describe("Zoning code (e.g., 'SR1', 'GR2', 'GB1')"),
-      marketValuationZar: z.number().positive().optional().describe('Property valuation in ZAR'),
+      description: 'Full spatial context dossier (weather, NASA FIRMS fire WUI, USGS seismic, OSM transit, Sentinel-2 NDVI, CoCT municipal rates).',
+      inputSchema: {
+        erfNumber: z.string().optional().describe("Cape Town erf number (e.g., '1029')"),
+        address: z.string().optional().describe("Street address of the property (e.g., '5 Retreat Road, Cafda Village')"),
+        coordinates: z
+          .tuple([z.number(), z.number()])
+          .optional()
+          .describe('EPSG:4326 coordinates as [longitude, latitude]'),
+        suburb: z.string().optional().describe('Property suburb name'),
+        zoningCode: z.string().optional().describe("Zoning code (e.g., 'SR1', 'GR2', 'GB1')"),
+        marketValuationZar: z.number().positive().optional().describe('Property valuation in ZAR'),
+      },
     },
     async (args) => {
       let coords: [number, number] | null = null;
@@ -351,28 +356,30 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
   // ==========================================================================
   // TOOL 3: compute_zoning_envelope
   // ==========================================================================
-  server.tool(
+  server.registerTool(
     'compute_zoning_envelope',
-    '3D building envelope, permissible height, floor factor, GFA caps, coverage %, and setbacks.',
     {
-      zoningCode: z
-        .string()
-        .min(1)
-        .describe("City of Cape Town DMS zoning code (e.g. 'SR1', 'SR2', 'GR1', 'GR2', 'GB1', 'GB7', 'MU2', 'GI1')"),
-      parcelAreaM2: z
-        .number()
-        .positive()
-        .describe('Cadastral parcel land area in square meters (e.g. 540 for Erf 1029)'),
-      coordinates: z
-        .tuple([z.number(), z.number()])
-        .optional()
-        .describe('Optional property coordinates [longitude, latitude] in EPSG:4326'),
-      erfNumber: z.string().optional().describe('Optional Cape Town erf number'),
-      heightOption: z
-        .enum(['wallPlate', 'roof'])
-        .optional()
-        .default('wallPlate')
-        .describe("Height calculation reference ('wallPlate' or 'roof')"),
+      description: '3D building envelope, permissible height, floor factor, GFA caps, coverage %, and setbacks.',
+      inputSchema: {
+        zoningCode: z
+          .string()
+          .min(1)
+          .describe("City of Cape Town DMS zoning code (e.g. 'SR1', 'SR2', 'GR1', 'GR2', 'GB1', 'GB7', 'MU2', 'GI1')"),
+        parcelAreaM2: z
+          .number()
+          .positive()
+          .describe('Cadastral parcel land area in square meters (e.g. 540 for Erf 1029)'),
+        coordinates: z
+          .tuple([z.number(), z.number()])
+          .optional()
+          .describe('Optional property coordinates [longitude, latitude] in EPSG:4326'),
+        erfNumber: z.string().optional().describe('Optional Cape Town erf number'),
+        heightOption: z
+          .enum(['wallPlate', 'roof'])
+          .optional()
+          .default('wallPlate')
+          .describe("Height calculation reference ('wallPlate' or 'roof')"),
+      },
     },
     async ({ zoningCode, parcelAreaM2, coordinates, erfNumber, heightOption = 'wallPlate' }) => {
       if (coordinates) {
@@ -423,30 +430,32 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
   // ==========================================================================
   // TOOL 4: calculate_municipal_rates
   // ==========================================================================
-  server.tool(
+  server.registerTool(
     'calculate_municipal_rates',
-    'City of Cape Town statutory property rates, water, electricity, refuse, and statutory rebates.',
     {
-      marketValueZar: z
-        .number()
-        .nonnegative()
-        .describe('Official or estimated property market valuation in ZAR (e.g. 1450000)'),
-      zoningCode: z
-        .string()
-        .optional()
-        .default('SR1')
-        .describe("Property zoning classification code (e.g. 'SR1', 'GB1', 'GR2')"),
-      propertyType: z.enum(['residential', 'commercial']).optional().describe('Explicit property type override'),
-      pensionerRebate: z
-        .boolean()
-        .optional()
-        .default(false)
-        .describe('Whether senior citizen / pensioner rebate applies'),
-      fiscalYear: z
-        .string()
-        .optional()
-        .default('2025')
-        .describe("Municipal fiscal year ('2024', '2025', '2026')"),
+      description: 'City of Cape Town statutory property rates, water, electricity, refuse, and statutory rebates.',
+      inputSchema: {
+        marketValueZar: z
+          .number()
+          .nonnegative()
+          .describe('Official or estimated property market valuation in ZAR (e.g. 1450000)'),
+        zoningCode: z
+          .string()
+          .optional()
+          .default('SR1')
+          .describe("Property zoning classification code (e.g. 'SR1', 'GB1', 'GR2')"),
+        propertyType: z.enum(['residential', 'commercial']).optional().describe('Explicit property type override'),
+        pensionerRebate: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe('Whether senior citizen / pensioner rebate applies'),
+        fiscalYear: z
+          .string()
+          .optional()
+          .default('2025')
+          .describe("Municipal fiscal year ('2024', '2025', '2026')"),
+      },
     },
     async ({ marketValueZar, zoningCode = 'SR1', propertyType, pensionerRebate = false, fiscalYear = '2025' }) => {
       if (!Number.isFinite(marketValueZar) || marketValueZar < 0) {
@@ -509,19 +518,21 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
   // ==========================================================================
   // TOOL 5: query_overpass_transit
   // ==========================================================================
-  server.tool(
+  server.registerTool(
     'query_overpass_transit',
-    'Standalone Overpass QL transit stop search near coordinates with 6000ms abort timeout.',
     {
-      longitude: z.number().describe('WGS84 EPSG:4326 longitude (e.g. 18.4720)'),
-      latitude: z.number().describe('WGS84 EPSG:4326 latitude (e.g. -34.0580)'),
-      radiusMeters: z
-        .number()
-        .positive()
-        .max(5000)
-        .optional()
-        .default(800)
-        .describe('Search radius in meters (default: 800m, max: 5000m)'),
+      description: 'Standalone Overpass QL transit stop search near coordinates with 6000ms abort timeout.',
+      inputSchema: {
+        longitude: z.number().describe('WGS84 EPSG:4326 longitude (e.g. 18.4720)'),
+        latitude: z.number().describe('WGS84 EPSG:4326 latitude (e.g. -34.0580)'),
+        radiusMeters: z
+          .number()
+          .positive()
+          .max(5000)
+          .optional()
+          .default(800)
+          .describe('Search radius in meters (default: 800m, max: 5000m)'),
+      },
     },
     async ({ longitude, latitude, radiusMeters = 800 }) => {
       assertValidCoordinates(longitude, latitude);
@@ -561,26 +572,28 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
   // ==========================================================================
   // TOOL 6: get_satellite_ndvi
   // ==========================================================================
-  server.tool(
+  server.registerTool(
     'get_satellite_ndvi',
-    'Standalone Sentinel-2 STAC NDVI and canopy health calculation with 90-day low-cloud fallback.',
     {
-      longitude: z.number().describe('WGS84 EPSG:4326 longitude (e.g. 18.4720)'),
-      latitude: z.number().describe('WGS84 EPSG:4326 latitude (e.g. -34.0580)'),
-      maxCloudCoverPercent: z
-        .number()
-        .min(0)
-        .max(100)
-        .optional()
-        .default(15)
-        .describe('Maximum acceptable cloud cover percentage (default 15%)'),
-      maxLookbackDays: z
-        .number()
-        .positive()
-        .max(365)
-        .optional()
-        .default(90)
-        .describe('Historical low-cloud fallback window in days (default 90)'),
+      description: 'Standalone Sentinel-2 STAC NDVI and canopy health calculation with 90-day low-cloud fallback.',
+      inputSchema: {
+        longitude: z.number().describe('WGS84 EPSG:4326 longitude (e.g. 18.4720)'),
+        latitude: z.number().describe('WGS84 EPSG:4326 latitude (e.g. -34.0580)'),
+        maxCloudCoverPercent: z
+          .number()
+          .min(0)
+          .max(100)
+          .optional()
+          .default(15)
+          .describe('Maximum acceptable cloud cover percentage (default 15%)'),
+        maxLookbackDays: z
+          .number()
+          .positive()
+          .max(365)
+          .optional()
+          .default(90)
+          .describe('Historical low-cloud fallback window in days (default 90)'),
+      },
     },
     async ({ longitude, latitude, maxCloudCoverPercent = 15, maxLookbackDays = 90 }) => {
       assertValidCoordinates(longitude, latitude);

@@ -68,6 +68,7 @@
 
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import type { App } from 'firebase-admin/app';
 import { FieldValue } from 'firebase-admin/firestore';
 import {
   enrichCsvBatch,
@@ -114,7 +115,8 @@ interface ImportJob {
 
 export interface ImportRouteDependencies {
   getDb: () => import('firebase-admin/firestore').Firestore | null;
-  adminApp: { auth: () => { verifyIdToken: (token: string) => Promise<unknown> } };
+  getAdminApp: () => App | null;
+  adminApp?: App | null;
   enrichmentDeps?: CsvEnrichmentDeps;
 }
 
@@ -448,7 +450,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     // ---- Phase 2: persist matched parcels (tenant-scoped Firestore layer) ----
     const db = deps.getDb();
-    if (!deps.adminApp || !db) {
+    if (!deps.getAdminApp() || !db) {
       job.status = job.errorRows.length > 0 && validFeatures.length === 0 ? 'failed' : 'completed';
       job.warning = 'Persistence unavailable; rows validated and enriched but not written.';
       job.updatedAt = Date.now();
@@ -602,7 +604,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     }
 
     const db = deps.getDb();
-    if (deps.adminApp && db) {
+    if ((deps.getAdminApp() || deps.adminApp) && db) {
       try {
         const colRef = db.collection('import_jobs');
         if (typeof colRef.where === 'function') {
@@ -670,7 +672,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     }
 
     const db = deps.getDb();
-    if (deps.adminApp && db) {
+    if ((deps.getAdminApp() || deps.adminApp) && db) {
       try {
         const persistedJob = await loadImportJobFromFirestore(db, normalizedId, callerTenantId);
         if (persistedJob) {

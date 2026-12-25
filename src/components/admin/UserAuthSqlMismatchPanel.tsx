@@ -38,6 +38,10 @@
  *     /api/admin/fix-user-mismatch; ConfirmDialog flow; rendered report.
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added optional controlled props (report, loading, onRefresh)
+ *     and firestoreUsers on MismatchReportResponse so SuperAdminUsersPage shares
+ *     a single /api/admin/user-mismatch-report fetch while standalone dashboard
+ *     mounts continue to self-fetch.
  *   - The file opens with a leading blank line (line 1) — keep it intact.
  *   - Fix path writes to both SQL users and Firestore; it is destructive
  *     and requires explicit confirmation before POST.
@@ -66,6 +70,7 @@ import {
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { useProfile } from '@/contexts/useProfile';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 
 export interface UserMismatchItem {
   id: string;
@@ -96,12 +101,24 @@ export interface MismatchReportResponse {
   mismatches: UserMismatchItem[];
   authUsers: any[];
   sqlUsers: any[];
+  firestoreUsers?: any[];
 }
 
-export const UserAuthSqlMismatchPanel: React.FC = () => {
+export interface UserAuthSqlMismatchPanelProps {
+  report?: MismatchReportResponse | null;
+  loading?: boolean;
+  onRefresh?: () => void | Promise<void>;
+}
+
+export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> = ({
+  report: controlledReport,
+  loading: controlledLoading,
+  onRefresh,
+}) => {
   const { isSuperAdmin } = useProfile();
-  const [report, setReport] = useState<MismatchReportResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+  const isControlled = controlledReport !== undefined || onRefresh !== undefined;
+  const [internalReport, setInternalReport] = useState<MismatchReportResponse | null>(null);
+  const [internalLoading, setInternalLoading] = useState(false);
   const [fixing, setFixing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fixResults, setFixResults] = useState<{ success: boolean; actionsTaken: string[]; message: string } | null>(null);
@@ -113,9 +130,12 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
     onConfirm: () => void;
   }>({ open: false, title: '', description: '', onConfirm: () => {} });
 
+  const report = isControlled ? (controlledReport ?? null) : internalReport;
+  const loading = controlledLoading !== undefined ? controlledLoading : internalLoading;
+
   const fetchReport = async () => {
     if (!isSuperAdmin) return;
-    setLoading(true);
+    setInternalLoading(true);
     setError(null);
     try {
       const res = await fetchWithAuthRetry('/api/admin/user-mismatch-report');
@@ -125,12 +145,20 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
         throw new Error(data.error || 'Failed to fetch diagnostic report');
       }
 
-      setReport(data);
+      setInternalReport(data);
     } catch (err: any) {
       console.error("[USER_MISMATCH_PANEL_ERR]", err);
       setError(err.message || 'Error executing diagnostic report');
     } finally {
-      setLoading(false);
+      setInternalLoading(false);
+    }
+  };
+
+  const handleRefresh = async () => {
+    if (onRefresh) {
+      await onRefresh();
+    } else {
+      await fetchReport();
     }
   };
 
@@ -157,7 +185,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
 
           setFixResults(data);
           // Refresh report after fix
-          await fetchReport();
+          await handleRefresh();
         } catch (err: any) {
           console.error("[FIX_MISMATCH_ERR]", err);
           setError(err.message || 'Error executing mismatch reconciliation');
@@ -172,8 +200,10 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
   fetchReportRef.current = fetchReport;
 
   useEffect(() => {
-    fetchReportRef.current();
-  }, [isSuperAdmin]);
+    if (!isControlled) {
+      fetchReportRef.current();
+    }
+  }, [isSuperAdmin, isControlled]);
 
   if (!isSuperAdmin) return null;
 
@@ -202,7 +232,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
 
         <div className="flex items-center gap-2 shrink-0">
           <button
-            onClick={fetchReport}
+            onClick={handleRefresh}
             disabled={loading || fixing}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-white text-xs font-semibold rounded-lg cursor-pointer transition-all disabled:opacity-50 shadow-xs"
           >
@@ -223,31 +253,23 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
 
       {/* Error Banner */}
       {error && (
-        <div className="p-4 bg-state-error/10 text-state-error text-xs rounded-lg border border-state-error/25 flex items-start gap-2.5">
-          <AlertTriangle className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
-          <div>
-            <span className="font-bold block">Diagnostic Failure</span>
-            <p>{error}</p>
-          </div>
-        </div>
+        <InlineAlert variant="error" title="Diagnostic Failure" className="p-4">
+          <p>{error}</p>
+        </InlineAlert>
       )}
 
       {/* Fix Execution Log Feedback */}
       {fixResults && (
-        <div className="p-4 bg-state-success/10 text-state-success text-xs rounded-lg border border-state-success/25 space-y-2">
-          <div className="flex items-center gap-2 font-bold text-sm">
-            <CheckCircle2 className="w-4 h-4 text-state-success" />
-            <span>Reconciliation Complete</span>
-          </div>
+        <InlineAlert variant="success" title={<span className="font-bold text-sm">Reconciliation Complete</span>} className="p-4">
           <p>{fixResults.message}</p>
           {fixResults.actionsTaken.length > 0 && (
-            <ul className="list-disc pl-5 space-y-1 font-mono text-[11px] text-state-success">
+            <ul className="list-disc pl-5 space-y-1 font-mono text-[11px] text-state-success mt-1">
               {fixResults.actionsTaken.map((act, i) => (
                 <li key={i}>{act}</li>
               ))}
             </ul>
           )}
-        </div>
+        </InlineAlert>
       )}
 
       {/* Reserved space: the report resolves asynchronously. Without a same-size

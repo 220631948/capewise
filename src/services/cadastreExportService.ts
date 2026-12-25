@@ -27,7 +27,7 @@
  *   - exportCadastreCsv, exportCadastreGeoJson, exportCadastreDxf, exportCadastreJson, generateCadastreGisPdf
  *   - buildCadastreDxfContent, buildCadastreGisPdfBytes
  *   - exportDealsCsv, exportDealsGeoJson, buildDealCsvContent
- *   - getExportFilename, triggerDownload, formatZarPlain, resolveLngLat
+ *   - getExportFilename, formatZarPlain, resolveLngLat
  *
  * DEPENDENCIES:
  *   - pdf-lib (PDFDocument, rgb, StandardFonts) dynamic/static
@@ -68,8 +68,13 @@ import {
 } from '@/services/SpatialComputationService';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
 import type { DxfCoordinateMode } from '@/utils/geoExport';
+import { downloadBlob } from '@/utils/blobDownload';
 import { wgs84ToLo19, formatLoDisplay } from '@/services/coordinateTransformService';
-import { formatZar } from '@/utils/formatters';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  isNullIsland as isNullIslandGuard,
+} from '@/utils/coordinateGuards';
+import { formatZar, formatNumberZa } from '@/utils/formatters';
 
 export type { DxfCoordinateMode } from '@/utils/geoExport';
 
@@ -200,10 +205,6 @@ function resolveLngLat(center: CadastreExportRecord['center']): { lng: number; l
   return { lng: 18.4241, lat: -33.9249 };
 }
 
-function isNullIsland(lng: number, lat: number): boolean {
-  return lng === 0 && lat === 0;
-}
-
 function escapeCsvCell(value: unknown): string {
   if (value == null) return '';
   const raw = String(value);
@@ -237,18 +238,6 @@ export function getDealExportFilename(
   return `capewise_deals_${dateStr}${suffix}.${ext}`;
 }
 
-function triggerDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.setAttribute('download', filename);
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 // ---------------------------------------------------------------------------
 // CSV — cadastre
 // ---------------------------------------------------------------------------
@@ -259,8 +248,8 @@ export function buildCadastreCsvContent(records: CadastreExportRecord[]): string
   const rows = records.map((p) => {
     const { lng, lat } = resolveLngLat(p.center);
     // Null-island guard: surface warning but still export row with original coords
-    const safeLng = isNullIsland(lng, lat) ? '' : String(lng);
-    const safeLat = isNullIsland(lng, lat) ? '' : String(lat);
+    const safeLng = isNullIslandGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT) ? '' : String(lng);
+    const safeLat = isNullIslandGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT) ? '' : String(lat);
     const columns: (string | number)[] = [
       escapeCsvCellAlwaysQuotedString(p.erfNumber),
       escapeCsvCellAlwaysQuotedString(p.address),
@@ -292,7 +281,7 @@ export function exportCadastreCsv(
   const content = buildCadastreCsvContent(records);
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
   const filename = getExportFilename('csv', mode, opts?.dateStr ?? isoDate());
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -360,7 +349,7 @@ export function buildEnrichedImportCsvContent(
       item.lng <= 180 &&
       item.lat >= -90 &&
       item.lat <= 90 &&
-      !isNullIsland(item.lng, item.lat);
+      !isNullIslandGuard(item.lng, item.lat, NULL_ISLAND_EPSILON_EXACT);
 
     // Never fabricate valuation: leave blank when absent from public CoCT registers.
     const valuationCell =
@@ -404,7 +393,7 @@ export function exportEnrichedImportCsv(
   const dateStr = opts?.dateStr ?? isoDate();
   const suffix = opts?.errorsOnly ? 'errors' : 'enriched';
   const filename = `capewise_import_${dateStr}_${suffix}.csv`;
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -489,7 +478,7 @@ export function exportCadastreGeoJson(
   };
   const blob = new Blob([JSON.stringify(enriched, null, 2)], { type: 'application/geo+json;charset=utf-8;' });
   const filename = getExportFilename('geojson', opts.mode, opts.dateStr ?? isoDate());
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -566,7 +555,7 @@ export function exportCadastreDxf(
   const dxfText = buildCadastreDxfContent(records, { crs: opts.crs, mode: opts.mode });
   const blob = new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' });
   const filename = getExportFilename('dxf', opts.mode, opts.dateStr ?? isoDate());
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -591,12 +580,12 @@ export function exportCadastreJson(
   };
   const blob = new Blob([JSON.stringify(dataset, null, 2)], { type: 'application/json;charset=utf-8;' });
   const filename = getExportFilename('json', mode, opts?.dateStr ?? isoDate());
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
 // ---------------------------------------------------------------------------
-// Deals — CSV / GeoJSON (reuse triggerDownload, ZAR, filename)
+// Deals — CSV / GeoJSON (reuse downloadBlob, ZAR, filename)
 // ---------------------------------------------------------------------------
 
 function toCsvCellDeals(v: unknown, quoted = false): string {
@@ -638,7 +627,7 @@ export function exportDealsCsv(records: DealExportRecord[], mode: ExportMode | '
   const content = buildDealsCsvContent(records);
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
   const filename = getDealExportFilename('csv', mode, opts?.dateStr ?? isoDate());
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -697,7 +686,7 @@ export function exportDealsGeoJson(
   };
   const blob = new Blob([JSON.stringify(enriched, null, 2)], { type: 'application/geo+json;charset=utf-8;' });
   const filename = getDealExportFilename('geojson', mode, opts?.dateStr ?? isoDate());
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -711,7 +700,7 @@ export function exportDealsJson(
     { type: 'application/json;charset=utf-8;' },
   );
   const filename = getDealExportFilename('json', mode, opts?.dateStr ?? isoDate());
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -818,7 +807,7 @@ export async function buildCadastreGisPdfBytes(
   const centerLng = centerCoord.lng.toFixed(4);
   const centerLat = centerCoord.lat.toFixed(4);
   let loSummary = '';
-  if (!isNullIsland(centerCoord.lng, centerCoord.lat)) {
+  if (!isNullIslandGuard(centerCoord.lng, centerCoord.lat, NULL_ISLAND_EPSILON_EXACT)) {
     try {
       loSummary = `  ·  ${formatLoDisplay(wgs84ToLo19(centerCoord.lng, centerCoord.lat))}`;
     } catch {
@@ -949,10 +938,10 @@ export async function buildCadastreGisPdfBytes(
     drawText(String(r.erfNumber).slice(0, 10), colX[0], cursorY - 8, 6.5, slate, fontMono);
     drawText(String(r.suburb).slice(0, 16), colX[1], cursorY - 8, 6, slate);
     drawText(String(r.zoningCode).slice(0, 12), colX[2], cursorY - 8, 6, isCommercial ? rgb(0.02, 0.4, 0.62) : rgb(0.68, 0.52, 0.04), fontMono);
-    drawText(Number(r.extentM2).toLocaleString('en-ZA'), colX[3], cursorY - 8, 6, slate, fontMono);
-    drawText(`R ${Number(r.valuationZar).toLocaleString('en-ZA')}`, colX[4], cursorY - 8, 6, slate, fontMono);
-    drawText(`R ${Number(monthlyRates).toLocaleString('en-ZA')}`, colX[5], cursorY - 8, 6, primary, fontMono);
-    drawText(`R ${Number(utility).toLocaleString('en-ZA')}`, colX[6], cursorY - 8, 6, surface500, fontMono);
+    drawText(formatNumberZa(Number(r.extentM2)), colX[3], cursorY - 8, 6, slate, fontMono);
+    drawText(`R ${formatNumberZa(Number(r.valuationZar))}`, colX[4], cursorY - 8, 6, slate, fontMono);
+    drawText(`R ${formatNumberZa(Number(monthlyRates))}`, colX[5], cursorY - 8, 6, primary, fontMono);
+    drawText(`R ${formatNumberZa(Number(utility))}`, colX[6], cursorY - 8, 6, surface500, fontMono);
     drawText(`${lng.toFixed(4)}, ${lat.toFixed(4)}`, colX[7], cursorY - 8, 5.5, surface500, fontMono);
     cursorY -= rowH;
   }
@@ -1016,7 +1005,7 @@ export async function generateCadastreGisPdf(
   try {
     const bytes = await buildCadastreGisPdfBytes(records, { ...opts, dateStr });
     const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
-    triggerDownload(blob, filename);
+    downloadBlob(blob, filename);
     return filename;
   } catch (err) {
     // Graceful fallback: attempt print

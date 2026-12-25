@@ -356,7 +356,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       </div>
                     </div>
 
-                    <div className="p-3 rounded-lg border border-state-error-border bg-state-error/50 dark:bg-state-error-bg">
+                    <div className="p-3 rounded-lg border border-state-error-border bg-state-error-bg">
                       <div className="text-[10px] uppercase font-bold text-state-error tracking-wider flex items-center justify-between">
                         <span>GV2025 Certified Roll</span>
                         <span className="text-[9px] px-1.5 py-0.5 rounded bg-state-error-bg text-state-error font-bold">
@@ -408,7 +408,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   </div>
 
                   {/* Cumulative Financial Savings Hero Card */}
-                  <div className="p-4 rounded-xl border border-state-success-border bg-state-success/60 dark:bg-state-success-bg">
+                  <div className="p-4 rounded-xl border border-state-success-border bg-state-success-bg">
                     <div className="text-[10px] uppercase font-bold text-state-success tracking-wider flex items-center justify-between">
                       <span>Potential Statutory Rates Relief</span>
                       <span className="text-[9px] px-2 py-0.5 rounded-full bg-state-success-bg text-state-success font-bold">
@@ -698,14 +698,14 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     <motion.div
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
-                      className="p-4 rounded-xl border border-state-success-border bg-state-success/70 dark:bg-state-success-bg space-y-3"
+                      className="p-4 rounded-xl border border-state-success-border bg-state-success-bg space-y-3"
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-state-success flex items-center gap-1.5">
                           <Check className="w-4 h-4 text-state-success" />
                           Objection Dossier Ready
                         </span>
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-state-success/60 dark:bg-state-success-bg text-state-success">
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-state-success-border bg-state-success-bg text-state-success">
                           {generatedPacket.objectionNumber}
                         </span>
                       </div>

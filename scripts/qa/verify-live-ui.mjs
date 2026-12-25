@@ -73,7 +73,7 @@ const VIEWPORTS = [
   { name: 'desktop', width: 1440, height: 900 },
 ];
 
-let findings = [];
+const findings = [];
 let checks = 0;
 let skipped = 0;
 let unmeasurable = 0;

@@ -49,6 +49,7 @@ import { useParams, useNavigate } from 'react-router';
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useProfile } from '@/contexts/useProfile';
 import { canManageRoles } from '@/lib/roles';
 import { getTenantRoles, createTenantRole, updateTenantRole } from '@/lib/tenancy';
@@ -141,7 +142,7 @@ export const TenantRoleEditPage: React.FC = () => {
     );
   };
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!profile?.tenantId) return;
     
@@ -202,9 +203,9 @@ export const TenantRoleEditPage: React.FC = () => {
       <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
         <form onSubmit={handleSave} className="p-6 space-y-6">
           {error && (
-            <div className="bg-state-error-bg text-state-error p-4 rounded-lg text-sm border border-state-error-border">
+            <InlineAlert variant="error" className="p-4 text-sm">
               {error}
-            </div>
+            </InlineAlert>
           )}
           
           <div className="space-y-6">

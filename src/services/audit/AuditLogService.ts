@@ -48,6 +48,8 @@ export type AuditAction =
   | 'role.change'
   | 'tenant.create'
   | 'tenant.update'
+  | 'tenant.invite.redeemed'
+  | 'tenant.workspace.upgraded'
   | 'billing.checkout'
   | 'billing.webhook'
   | 'dossier.seal'

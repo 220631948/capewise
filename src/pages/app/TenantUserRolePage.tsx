@@ -50,6 +50,7 @@ import { canManageTeamMembers, normalizeRole } from '@/lib/roles';
 import { getTenantUsers, getTenantRoles, updateMemberRole, TenantRole } from '@/lib/tenancy';
 import { PermissionToggle } from '@/components/ui/PermissionToggle';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const TenantUserRolePage: React.FC = () => {
@@ -172,9 +173,9 @@ export const TenantUserRolePage: React.FC = () => {
       </div>
 
       {error && (
-        <div className="bg-state-error-bg text-state-error p-4 rounded-lg text-sm border border-state-error-border">
+        <InlineAlert variant="error" className="p-4 text-sm">
           {error}
-        </div>
+        </InlineAlert>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

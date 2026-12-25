@@ -50,7 +50,9 @@ import React, { useState, useRef } from 'react';
 import { useOGCAutoDetection } from '../../hooks/useOGCAutoDetection';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useTenantData } from '../../hooks/useTenantData';
 import { useProfile } from '../../contexts/useProfile';
 import { FolderUp, Link as LinkIcon, X, CheckCircle2, AlertTriangle } from 'lucide-react';
@@ -130,25 +132,15 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
     }
   };
 
-  const onCloseRef = React.useRef(onClose);
-  onCloseRef.current = onClose;
-
-  // Keyboard accessibility: Escape key dismisses open dialog
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[var(--z-dialog,100)] animate-in fade-in duration-200">
-      <div className="bg-surface-50 rounded-2xl shadow-2xl max-w-sm w-full p-6 text-surface-900 border-none relative overflow-hidden">
+    <Dialog open={true} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        size="sm"
+        hideCloseButton
+        className="bg-surface-50 rounded-2xl shadow-2xl p-6 gap-0 text-surface-900 border-none overflow-hidden"
+      >
         <div className="flex items-start justify-between mb-1">
-          <h2 className="text-xl font-bold tracking-tight">Add Map Layer</h2>
+          <DialogTitle className="text-xl font-bold tracking-tight">Add Map Layer</DialogTitle>
           <Button
             variant="ghost"
             size="icon"
@@ -159,7 +151,9 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             <X className="h-4 w-4" />
           </Button>
         </div>
-        <p className="text-[11px] text-surface-500 mb-4 font-medium leading-relaxed">Import data via URL or upload a GeoJSON file.</p>
+        <DialogDescription className="text-[11px] text-surface-500 mb-4 font-medium leading-relaxed">
+          Import data via URL or upload a GeoJSON file.
+        </DialogDescription>
         
         <Tabs value={tab} onValueChange={(v) => setTab(v as 'url' | 'upload')}>
           <TabsList variant="segmented" aria-label="Add layer methods" className="mb-6 w-full">
@@ -213,7 +207,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               </div>
             )}
 
-            {ogcError && <div className="text-[10px] text-state-error bg-state-error-bg p-3 rounded-lg border border-state-error-border font-medium animate-in shake-in-1">{ogcError}</div>}
+            {ogcError && <InlineAlert variant="error" className="text-[10px] font-medium animate-in shake-in-1">{ogcError}</InlineAlert>}
           </TabsContent>
 
           <TabsContent value="upload" className="mt-0 space-y-4 animate-in fade-in-50 slide-in-from-right-2">
@@ -297,7 +291,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               </div>
             )}
 
-            {uploadError && <div className="text-[10px] text-state-error bg-state-error-bg p-3 rounded-lg border border-state-error-border font-medium animate-in shake-in-1">{uploadError}</div>}
+            {uploadError && <InlineAlert variant="error" className="text-[10px] font-medium animate-in shake-in-1">{uploadError}</InlineAlert>}
             
             {!profile?.tenantId && (
               <div className="text-[10px] text-state-warning bg-state-warning-bg p-3 rounded-lg border border-state-warning-border font-medium">
@@ -310,8 +304,8 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
         <div className="mt-6 flex justify-center">
           <Button variant="ghost" onClick={onClose} className="h-9 text-surface-400 font-bold hover:text-surface-900 hover:bg-transparent text-[10px]">Close</Button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };
 

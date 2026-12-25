@@ -48,16 +48,57 @@
  *   - CompareItemType union drives both icons and LiveCompareColumn behavior
  * ============================================================
  */
-import React, { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
-import { ArrowLeft, Trash2, Map, LayoutDashboard, Component, Bookmark, Building2, MapPin, Tag, MessageSquare, Plus, ShieldCheck, Info } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { ArrowLeft, Trash2, Map, LayoutDashboard, Component, Bookmark, Building2, MapPin, Tag, MessageSquare, Plus, ShieldCheck, Info, Link2 } from 'lucide-react';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { Button, EmptyState } from '@/components/ui';
+import { downloadBlob } from '@/utils/blobDownload';
+import { useToast } from '@/components/ui/useToast';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useProjects } from '@/hooks/useProjects';
 import { LiveCompareColumn } from '@/components/compare/LiveCompareColumn';
 import { AIComparisonSummary } from '@/components/compare/AIComparisonSummary';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+
+/**
+ * Parses a comma-separated `?erfs=id1,id2` query value into deduplicated,
+ * non-empty parcel IDs capped at MAX_COMPARE_ITEMS.
+ */
+export function parseCompareErfsParam(raw: string | null): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of raw.split(',')) {
+    const cleaned = part.trim();
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    result.push(cleaned);
+    if (result.length >= MAX_COMPARE_ITEMS) break;
+  }
+  return result;
+}
+
+/**
+ * Builds the canonical shareable URL for `/app/compare` preserving existing
+ * query parameters while setting or removing `erfs`.
+ */
+export function buildCompareShareUrl(
+  origin: string,
+  pathname: string,
+  currentParams: URLSearchParams,
+  parcelIds: string[]
+): string {
+  const nextParams = new URLSearchParams(currentParams);
+  const capped = parseCompareErfsParam(parcelIds.join(','));
+  if (capped.length > 0) {
+    nextParams.set('erfs', capped.join(','));
+  } else {
+    nextParams.delete('erfs');
+  }
+  const qs = nextParams.toString();
+  return `${origin}${pathname}${qs ? `?${qs}` : ''}`;
+}
 
 interface ScenarioWeights {
   extent: number;
@@ -137,9 +178,92 @@ export function scoreCompareScenarios(
 export const ComparePage = () => {
   useRouteMeta({ title: 'Compare Targets — CapeWise GIS' });
   const navigate = useNavigate();
-  const { compareItems, removeFromCompare, clearCompare } = useCompareState();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { compareItems, addToCompare, removeFromCompare, clearCompare } = useCompareState();
   const { projects } = useProjects();
+  const { toast } = useToast();
   const [weights, setWeights] = useState<ScenarioWeights>({ extent: 4, affordability: 3, evidence: 3 });
+  const hasHydratedErfsRef = useRef(false);
+  const skipNextSyncRef = useRef(false);
+
+  // Hydrate parcel stubs from `?erfs=id1,id2` on mount so LiveCompareColumn fetches live records.
+  useEffect(() => {
+    if (hasHydratedErfsRef.current) return;
+    hasHydratedErfsRef.current = true;
+    const erfIds = parseCompareErfsParam(searchParams.get('erfs'));
+    if (erfIds.length === 0) return;
+
+    const existingIds = new Set(compareItems.map((item) => item.id));
+    const existingNormalized = new Set(
+      compareItems.map((item) => item.id.replace(/^cct-/i, '').toLowerCase())
+    );
+
+    let addedAny = false;
+    for (const id of erfIds) {
+      const normalized = id.replace(/^cct-/i, '').toLowerCase();
+      if (existingIds.has(id) || existingNormalized.has(normalized)) continue;
+      addedAny = true;
+      addToCompare({
+        id,
+        type: 'parcel',
+        title: `Erf ${id.replace(/^cct-/i, '')}`,
+        projectId: null,
+      });
+    }
+    if (addedAny) {
+      skipNextSyncRef.current = true;
+    }
+  }, [searchParams, compareItems, addToCompare]);
+
+  // Sync parcel compare items back to `?erfs` with `{ replace: true }`.
+  useEffect(() => {
+    if (!hasHydratedErfsRef.current) return;
+    if (skipNextSyncRef.current) {
+      skipNextSyncRef.current = false;
+      return;
+    }
+    const parcelIds = compareItems
+      .filter((item) => item.type === 'parcel')
+      .map((item) => item.id)
+      .slice(0, MAX_COMPARE_ITEMS);
+    const targetParam = parcelIds.join(',');
+    const currentParam = searchParams.get('erfs') ?? '';
+    if (targetParam === currentParam) return;
+
+    const nextParams = new URLSearchParams(searchParams);
+    if (parcelIds.length > 0) {
+      nextParams.set('erfs', targetParam);
+    } else {
+      nextParams.delete('erfs');
+    }
+    setSearchParams(nextParams, { replace: true });
+  }, [compareItems, searchParams, setSearchParams]);
+
+  const handleCopyCompareLink = useCallback(async () => {
+    const parcelIds = compareItems
+      .filter((item) => item.type === 'parcel')
+      .map((item) => item.id);
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '/app/compare';
+    const shareUrl = buildCompareShareUrl(origin, pathname, searchParams, parcelIds);
+    try {
+      if (!navigator?.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText(shareUrl);
+      toast({
+        title: 'Comparison link copied',
+        description: 'Share this URL to open the same parcel comparison.',
+        variant: 'success',
+      });
+    } catch {
+      toast({
+        title: 'Could not copy link',
+        description: shareUrl,
+        variant: 'destructive',
+      });
+    }
+  }, [compareItems, searchParams, toast]);
 
   const scores = useMemo(
     () => (compareItems.length >= 2 ? scoreCompareScenarios(compareItems as Array<{ id: string; title?: string; data?: unknown }>, weights) : []),
@@ -151,14 +275,7 @@ export const ComparePage = () => {
     const header = 'rank,label,total,extent,affordability,evidence,missing\n';
     const rows = scores.map((s) => [s.rank, `"${s.label.replace(/"/g, '""')}"`, s.total ?? '', s.extent ?? '', s.affordability ?? '', s.evidence ?? '', `"${s.missing.join(';')}"`].join(',')).join('\n');
     const blob = new Blob([header + rows], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'capewise-scenario-scores.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, 'capewise-scenario-scores.csv');
   };
 
 
@@ -193,9 +310,19 @@ export const ComparePage = () => {
                </div>
             </div>
             {compareItems.length > 0 && (
-              <Button variant="outline" size="sm" onClick={clearCompare} className="text-state-error hover:text-state-error hover:bg-state-error/15">
-                <Trash2 className="w-4 h-4 mr-2" /> Clear All
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCopyCompareLink}
+                  aria-label="Copy comparison link"
+                >
+                  <Link2 className="w-4 h-4 mr-2" /> Copy Link
+                </Button>
+                <Button variant="outline" size="sm" onClick={clearCompare} className="text-state-error hover:text-state-error hover:bg-state-error/15">
+                  <Trash2 className="w-4 h-4 mr-2" /> Clear All
+                </Button>
+              </div>
             )}
           </div>
         </div>
@@ -237,7 +364,7 @@ export const ComparePage = () => {
                           <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100">Scenario weighting (MVP)</h2>
                           <p className="text-xs text-surface-500">Deterministic ranking from observed fields only. Missing fields show as insufficient data.</p>
                         </div>
-                        <Button variant="outline" size="sm" onClick={exportCsv} aria-label="Export scenario scores as CSV">
+                        <Button variant="outline" size="sm" onClick={exportCsv} accessibleDescription="Export scenario scores as CSV">
                           Export CSV
                         </Button>
                       </div>

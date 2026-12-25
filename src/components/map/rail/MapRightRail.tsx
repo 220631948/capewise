@@ -136,7 +136,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
   const isVisible = showGisAgent || showMarketChat;
   if (!isVisible) return null;
 
-  const showTabs = showGisAgent && showMarketChat;
+  const showTabs = true;
 
   const TABS: RightRailTab[] = ['agent', 'chat'];
   const onTabKeyDown = (event: React.KeyboardEvent) => {

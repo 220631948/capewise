@@ -87,3 +87,51 @@ test("ApiErrorBanner renders accessible dismiss button for 403 Forbidden state",
 test("ApiErrorBanner renders accessible dismiss button for partial failure state", () => {
   renderBannerWithError(new ApiError("Service degraded", 503), "Dismiss partial data error alert");
 });
+
+test("ApiErrorBanner invokes registered onRetry callback and clears store without reloading", () => {
+  const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>");
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevActEnv = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+  (globalThis as Record<string, unknown>).window = dom.window;
+  (globalThis as Record<string, unknown>).document = dom.window.document;
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+  const container = dom.window.document.getElementById("root")!;
+  const root = createRoot(container);
+
+  let retryCount = 0;
+
+  try {
+    useApiErrorStore.getState().setApiError(new ApiError("Gateway timeout", 504), () => {
+      retryCount += 1;
+    });
+
+    act(() => {
+      root.render(<ApiErrorBanner />);
+    });
+
+    const retryBtn = (
+      Array.from(container.querySelectorAll("button")) as HTMLButtonElement[]
+    ).find((b) => b.textContent?.trim() === "Retry");
+    assert.ok(retryBtn, "expected Retry button in partial failure banner");
+
+    act(() => {
+      retryBtn.click();
+    });
+
+    assert.equal(retryCount, 1, "clicking Retry should invoke registered onRetry callback");
+    assert.equal(useApiErrorStore.getState().error, null, "clicking Retry should clear error");
+    assert.equal(useApiErrorStore.getState().onRetry, null, "clicking Retry should clear onRetry");
+  } finally {
+    act(() => {
+      root.unmount();
+    });
+    useApiErrorStore.getState().clearApiError();
+    (globalThis as Record<string, unknown>).window = prevWindow;
+    (globalThis as Record<string, unknown>).document = prevDocument;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+    dom.window.close();
+  }
+});

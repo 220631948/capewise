@@ -42,10 +42,8 @@
  *   Output: polled job progress -> persisted tenant layer + enriched CSV export
  *
  * CHANGE NOTES:
- *   - 2026-12-24: Added Recent Imports history panel backed by GET /api/import/history,
- *     URL `?jobId=` synchronization, deep-linked `/app/map?importLayer=` and per-row
- *     `/app/map?erf=&importLayer=` links, bulk Save to Project bookmarks, quick
- *     Watchlist creation, and inline retry for failed/ambiguous rows.
+ *   - 2026-12-24: Pass encoded resultLayerId via `?importLayer=` in View on Map
+ *     link so MapPage activates imported_geojson and fits bounds to the layer.
  *   - 2026-12-21: Upgraded to full bulk address/erf CSV import workflow with
  *     fetchWithAuthRetry, sample template, schema guide, interactive column
  *     mapper, live matched/ambiguous/failed progress, and enriched CSV export.
@@ -61,7 +59,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
-  AlertCircle,
   AlertTriangle,
   BarChart3,
   BellPlus,
@@ -75,6 +72,7 @@ import {
   MapPin,
   RefreshCw,
   RotateCcw,
+  AlertCircle,
   Table2,
   Upload,
 } from 'lucide-react';
@@ -82,6 +80,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
@@ -100,10 +99,17 @@ import {
   exportEnrichedImportCsv,
   type EnrichedImportExportRow,
 } from '@/services/cadastreExportService';
+import {
+  POLL_INTERVAL_MS,
+  STALL_TIMEOUT_MS,
+  createStallTracker,
+  type StallTracker,
+} from '@/utils/importPolling';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useProjects } from '@/hooks/useProjects';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { useWatchlists } from '@/hooks/useWatchlists';
+import { buildImportLayerMapHref } from '@/pages/app/map/importLayerDeepLink';
 
 export type { CsvRow };
 
@@ -148,7 +154,6 @@ interface ImportJobHistoryItem {
 type ResultFilter = 'all' | 'matched' | 'ambiguous' | 'failed';
 
 const MAX_CLIENT_ROWS = 500;
-const POLL_INTERVAL_MS = 1200;
 const MAX_POLL_ATTEMPTS = 90;
 const NEW_PROJECT_OPTION = '__new__';
 
@@ -195,7 +200,15 @@ function formatImportTimestamp(ts: number | null | undefined): string {
   }
 }
 
-export const ImportPage = () => {
+export interface ImportPageProps {
+  pollIntervalMs?: number;
+  maxPollAttempts?: number;
+}
+
+export const ImportPage = ({
+  pollIntervalMs = POLL_INTERVAL_MS,
+  maxPollAttempts = MAX_POLL_ATTEMPTS,
+}: ImportPageProps = {}) => {
   useRouteMeta({ title: 'CSV Import — CapeWise GIS' });
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -213,8 +226,10 @@ export const ImportPage = () => {
 
   const [jobId, setJobId] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | 'submitting' | 'polling' | 'done' | 'error'>('idle');
+  const [pollErrorKind, setPollErrorKind] = useState<'timeout' | 'error' | null>(null);
   const [jobResult, setJobResult] = useState<ImportJobState | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [pollingStalled, setPollingStalled] = useState(false);
   const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
 
   // Recent Imports history state
@@ -243,6 +258,7 @@ export const ImportPage = () => {
   const pollAttemptsRef = useRef(0);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydratedJobIdRef = useRef<string | null>(null);
+const stallTrackerRef = useRef<StallTracker | null>(null);
 
   const mappingValidation = useMemo(
     () => validateColumnMapping(columnMapping),
@@ -309,6 +325,7 @@ export const ImportPage = () => {
     setColumnMapping({});
     setParseError(null);
     setSubmitError(null);
+    setPollingStalled(false);
     setStatus('idle');
     setJobId(null);
     setJobResult(null);
@@ -338,6 +355,7 @@ export const ImportPage = () => {
     setFile(f);
     setParseError(null);
     setSubmitError(null);
+    setPollingStalled(false);
     setJobId(null);
     setStatus('idle');
     setJobResult(null);
@@ -387,8 +405,14 @@ export const ImportPage = () => {
   };
 
   const startPolling = useCallback(
-    (jid: string) => {
-      pollAttemptsRef.current = 0;
+    (jid: string, initialProcessedRows = -1) => {
+      stopPolling();
+      setPollingStalled(false);
+      stallTrackerRef.current = createStallTracker(
+        STALL_TIMEOUT_MS,
+        () => Date.now(),
+        initialProcessedRows,
+      );
       const poll = async () => {
         try {
           const res = await fetchWithAuthRetry(`/api/import/${encodeURIComponent(jid)}/status`);
@@ -398,6 +422,7 @@ export const ImportPage = () => {
           };
           if (!res.ok) {
             setSubmitError(body?.error?.message || `Status check failed (HTTP ${res.status}).`);
+            setPollErrorKind('error');
             setStatus('error');
             return;
           }
@@ -417,10 +442,11 @@ export const ImportPage = () => {
             warning: body.warning ?? null,
           };
           setJobResult(nextState);
-          pollAttemptsRef.current += 1;
 
           if (body.status === 'completed' || body.status === 'failed') {
+            setPollErrorKind(null);
             setStatus('done');
+            setPollingStalled(false);
             stopPolling();
             void fetchImportHistory();
             toast({
@@ -431,21 +457,25 @@ export const ImportPage = () => {
             return;
           }
 
-          if (pollAttemptsRef.current >= MAX_POLL_ATTEMPTS) {
-            setSubmitError('Import is taking longer than expected. Please check status again shortly.');
+          const stallDecision = stallTrackerRef.current?.record(nextState.processedRows);
+          if (stallDecision?.stalled) {
+            setPollingStalled(true);
+            setSubmitError('Import progress has stalled. Click Retry Status Check to continue checking this job.');
             setStatus('error');
+            stopPolling();
             return;
           }
-          pollTimerRef.current = setTimeout(poll, POLL_INTERVAL_MS);
+          pollTimerRef.current = setTimeout(poll, pollIntervalMs);
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : 'Status poll failed.';
           setSubmitError(msg);
+          setPollErrorKind('error');
           setStatus('error');
         }
       };
       void poll();
     },
-    [fetchImportHistory, rows.length, stopPolling, toast],
+    [fetchImportHistory, rows.length, stopPolling, toast, pollIntervalMs],
   );
 
   const loadJobById = useCallback(
@@ -587,6 +617,14 @@ export const ImportPage = () => {
     },
     [fetchImportHistory, startPolling, stopPolling, syncJobIdToUrl],
   );
+
+  const handleRetryPolling = useCallback(() => {
+    if (!jobId) return;
+    setSubmitError(null);
+    setPollingStalled(false);
+    setStatus('polling');
+    startPolling(jobId, jobResult?.processedRows ?? -1);
+  }, [jobId, jobResult?.processedRows, startPolling]);
 
   const handleSubmit = async () => {
     if (!rows.length || !mappingValidation.valid) return;
@@ -926,9 +964,9 @@ export const ImportPage = () => {
                 onChange={handleFileChange}
               />
               {parseError && (
-                <p className="mt-2 text-sm text-state-error flex items-center gap-1.5">
-                  <AlertCircle className="h-4 w-4 shrink-0" /> {parseError}
-                </p>
+                <InlineAlert variant="error" className="mt-2 text-sm items-center gap-1.5">
+                  {parseError}
+                </InlineAlert>
               )}
             </div>
 
@@ -1075,7 +1113,25 @@ export const ImportPage = () => {
             </div>
 
             {submitError && (
-              <DataStatusBanner variant="error" title="Import failed" description={submitError} />
+              <div className="space-y-2">
+                <DataStatusBanner
+                  variant="error"
+                  title={pollingStalled ? 'Import progress stalled' : 'Import failed'}
+                  description={submitError}
+                />
+                {jobId && status === 'error' && (
+                  <div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleRetryPolling}
+                      className="flex items-center gap-1.5"
+                    >
+                      <RefreshCw className="h-4 w-4" /> Retry Status Check
+                    </Button>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </Card>
@@ -1192,6 +1248,8 @@ export const ImportPage = () => {
               <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                 {status === 'polling' ? (
                   <Loader2 className="h-5 w-5 animate-spin text-primary-500" />
+                ) : status === 'error' ? (
+                  <AlertCircle className="h-5 w-5 text-state-error" />
                 ) : (
                   <CheckCircle className="h-5 w-5 text-state-success" />
                 )}
@@ -1199,8 +1257,22 @@ export const ImportPage = () => {
               </h2>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={status === 'done' ? 'default' : 'outline'}>
-                  {status === 'polling' ? `Processing (${progressPct}%)` : 'Completed'}
+                  {status === 'polling'
+                    ? `Processing (${progressPct}%)`
+                    : status === 'error'
+                      ? (pollingStalled ? 'Stalled' : 'Error')
+                      : 'Completed'}
                 </Badge>
+                {status === 'error' && jobId && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleRetryPolling}
+                    className="flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="h-4 w-4" /> Retry
+                  </Button>
+                )}
                 {jobResult.enrichedRows.length > 0 && (
                   <Button
                     size="sm"
@@ -1277,7 +1349,7 @@ export const ImportPage = () => {
                   </span>
                 </div>
                 <Link
-                  to={buildImportLayerMapUrl(jobResult.resultLayerId)}
+                  to={buildImportLayerMapHref(jobResult.resultLayerId)}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-600 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded px-2 py-1"
                 >
                   <MapPin className="h-3.5 w-3.5" /> View on Map

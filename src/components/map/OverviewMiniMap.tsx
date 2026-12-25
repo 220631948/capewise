@@ -51,6 +51,18 @@ import '@/utils/maplibreConfig';
 import { Minimize2, Maximize2, Compass, AlertTriangle, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import { AccessibleResizeHandle, ResizePresetMenu } from '@/components/ui/AccessibleResizeHandle';
+
+const MIN_MINIMAP_WIDTH = 160;
+const MAX_MINIMAP_WIDTH = 400;
+const MIN_MINIMAP_HEIGHT = 120;
+const MAX_MINIMAP_HEIGHT = 300;
+
+const MINIMAP_SIZE_PRESETS = [
+  { label: 'Compact (160×120)', width: 160, height: 120 },
+  { label: 'Default (240×180)', width: 240, height: 180 },
+  { label: 'Large (360×270)', width: 360, height: 270 },
+] as const;
 
 interface OverviewMiniMapProps {
   mainViewState: {
@@ -132,9 +144,9 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   }, [isOpen, retryKey]);
   
   // Resizing state
-  const [size, setSize] = useState({ width: 220, height: 180 });
+  const [size, setSize] = useState({ width: 240, height: 180 });
   const [isResizing, setIsResizing] = useState(false);
-  const resizeRef = useRef<{ startX: number; startY: number; startW: number; startH: number } | null>(null);
+  const resizeRef = useRef<{ pointerId: number; target: HTMLDivElement | null; startX: number; startY: number; startW: number; startH: number } | null>(null);
 
   useEffect(() => {
     const handleExclusive = (e: any) => {
@@ -210,12 +222,20 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
     };
   }, [viewportBBox, mainViewState.latitude, mainViewState.longitude]);
 
-  // Drag resizing handlers
-  const handleResizeStart = (e: React.MouseEvent) => {
+  // Pointer drag resizing handlers (mouse, touch, and pen)
+  const handleResizeStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore if pointerId is not an active hardware pointer.
+    }
     setIsResizing(true);
     resizeRef.current = {
+      pointerId: e.pointerId,
+      target: e.currentTarget,
       startX: e.clientX,
       startY: e.clientY,
       startW: size.width,
@@ -224,31 +244,40 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   };
 
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
+    const handlePointerMove = (e: PointerEvent) => {
       if (!isResizing || !resizeRef.current) return;
       
       const deltaX = resizeRef.current.startX - e.clientX; // Dragging left/up increases size when anchored to bottom-right
       const deltaY = resizeRef.current.startY - e.clientY;
       
-      const newWidth = Math.max(160, Math.min(400, resizeRef.current.startW + deltaX));
-      const newHeight = Math.max(120, Math.min(300, resizeRef.current.startH + deltaY));
+      const newWidth = Math.max(MIN_MINIMAP_WIDTH, Math.min(MAX_MINIMAP_WIDTH, Math.round(resizeRef.current.startW + deltaX)));
+      const newHeight = Math.max(MIN_MINIMAP_HEIGHT, Math.min(MAX_MINIMAP_HEIGHT, Math.round(resizeRef.current.startH + deltaY)));
       
       setSize({ width: newWidth, height: newHeight });
     };
 
-    const handleMouseUp = () => {
+    const handlePointerEnd = () => {
+      if (resizeRef.current?.target) {
+        try {
+          resizeRef.current.target.releasePointerCapture?.(resizeRef.current.pointerId);
+        } catch {
+          // Ignore if capture was already released.
+        }
+      }
       setIsResizing(false);
       resizeRef.current = null;
     };
 
     if (isResizing) {
-      window.addEventListener('mousemove', handleMouseMove);
-      window.addEventListener('mouseup', handleMouseUp);
+      window.addEventListener('pointermove', handlePointerMove);
+      window.addEventListener('pointerup', handlePointerEnd);
+      window.addEventListener('pointercancel', handlePointerEnd);
     }
 
     return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerEnd);
+      window.removeEventListener('pointercancel', handlePointerEnd);
     };
   }, [isResizing]);
 
@@ -272,30 +301,71 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
         ...style
       }}
     >
-      {/* Resizing Handle - Top-Left Corner (relative to a absolute bottom-right placement on parent page) */}
+      {/* Resizing Handle - Top-Left Corner (relative to an absolute bottom-right placement on parent page) */}
       {isOpen && (
-        <div 
-          className="absolute -top-1 -left-1 w-4 h-4 bg-surface-100 dark:bg-surface-800 hover:bg-primary-500/20 border-r border-b border-surface-200/70 dark:border-surface-700/60 hover:border-primary-400 cursor-nwse-resize z-[var(--z-drawer,50)] flex items-center justify-center rounded-br-lg rounded-tl-xl transition"
-          onMouseDown={handleResizeStart}
-          title="Drag to Resize"
+        <AccessibleResizeHandle
+          label="Resize overview mini-map"
+          orientation="vertical"
+          value={size.width}
+          min={MIN_MINIMAP_WIDTH}
+          max={MAX_MINIMAP_WIDTH}
+          valueText={`${size.width} by ${size.height} pixels`}
+          step={20}
+          largeStep={40}
+          invertDirection={true}
+          onResize={(nextWidth) =>
+            setSize((prev) => ({
+              width: nextWidth,
+              height: Math.max(
+                MIN_MINIMAP_HEIGHT,
+                Math.min(MAX_MINIMAP_HEIGHT, Math.round((nextWidth / 4) * 3))
+              ),
+            }))
+          }
+          onSecondaryResize={(deltaY) =>
+            setSize((prev) => ({
+              ...prev,
+              height: Math.max(MIN_MINIMAP_HEIGHT, Math.min(MAX_MINIMAP_HEIGHT, prev.height + deltaY)),
+            }))
+          }
+          onPointerDown={handleResizeStart}
+          title="Drag or use arrow keys to resize overview mini-map"
+          className="absolute top-0 left-0 h-7 w-7 min-h-[24px] min-w-[24px] bg-surface-100/95 dark:bg-surface-800/95 hover:bg-primary-500/20 border-r border-b border-surface-200/70 dark:border-surface-700/60 hover:border-primary-400 cursor-nwse-resize z-[var(--z-drawer,50)] flex items-center justify-center rounded-br-lg rounded-tl-xl"
         >
-          <div className="w-1.5 h-1.5 bg-surface-400 rounded-full" />
-        </div>
+          <div className="w-2 h-2 bg-surface-400 rounded-full" aria-hidden="true" />
+        </AccessibleResizeHandle>
       )}
 
       {/* Title Bar */}
-      <div className="flex items-center justify-between px-3 py-1 bg-surface-50/80 dark:bg-surface-900/80 border-b border-surface-200/70 dark:border-surface-700/60 shrink-0 select-none min-h-[44px]">
-        <div className="flex items-center gap-1.5">
-          <Compass className="h-3.5 w-3.5 text-primary-500" />
-          <span className="text-[11px] font-medium tracking-normal text-surface-500 font-mono">Overview Map</span>
+      <div className={cn(
+        "flex items-center justify-between pr-2 py-1 bg-surface-50/80 dark:bg-surface-900/80 border-b border-surface-200/70 dark:border-surface-700/60 shrink-0 select-none min-h-[44px]",
+        isOpen ? "pl-8" : "pl-3"
+      )}>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Compass className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
+          <span className="text-[11px] font-medium tracking-normal text-surface-500 font-mono truncate">Overview Map</span>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5 shrink-0">
+          {isOpen && (
+            <ResizePresetMenu
+              label="Overview mini-map size presets"
+              menuHeading="Mini-map size"
+              density="default"
+              presets={MINIMAP_SIZE_PRESETS.map((preset) => ({
+                label: preset.label,
+                value: preset.width,
+                onSelect: () => setSize({ width: preset.width, height: preset.height }),
+              }))}
+              className="text-surface-500 hover:text-surface-900 dark:hover:text-surface-100"
+            />
+          )}
           <button 
+            type="button"
             onClick={() => setIsOpen(!isOpen)}
             aria-label={isOpen ? "Minimize mini-map" : "Maximize mini-map"}
             className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 hover:bg-surface-100 dark:hover:bg-surface-800 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
           >
-            {isOpen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            {isOpen ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
           </button>
         </div>
       </div>

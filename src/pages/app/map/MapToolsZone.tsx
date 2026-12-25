@@ -115,6 +115,8 @@ export interface MapToolsZoneProps {
   onCreateDeal?: (dealData: any) => Promise<void> | void;
   /** Returns the current vector feature snapshot for attribute/location queries. */
   getSelectionFeatures?: () => GeoJSON.Feature[];
+  /** Copies a shareable map link for the current viewport and active layers. */
+  onShareLinkClick?: () => void;
 }
 
 export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
@@ -152,6 +154,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   onOpenSpreadsheet,
   onCreateDeal,
   getSelectionFeatures,
+  onShareLinkClick,
 }) => {
   const [isQueryBuilderOpen, setIsQueryBuilderOpen] = React.useState(false);
   const [isAttributeTableOpen, setIsAttributeTableOpen] = React.useState(false);
@@ -208,6 +211,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               description: "Click the map to place the centre, then set the radius in Buffer Tools.",
             });
           }}
+          onShareLinkClick={onShareLinkClick}
         />
         {lassoFeedback && (
           <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300 max-w-full text-center">
@@ -275,8 +279,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               aria-pressed={isBufferPanelOpen}
               aria-label={
                 isBufferPanelOpen
-                  ? "Hide parametric buffer tools"
-                  : "Show parametric buffer tools"
+                  ? "Hide Buffer — parametric buffer tools"
+                  : "Buffer Tools — show parametric buffer tools"
               }
               className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 px-3.5 py-2 text-xs font-bold text-surface-700 dark:text-surface-300 shadow-xl backdrop-blur-md hover:bg-surface-100 dark:hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >

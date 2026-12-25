@@ -275,14 +275,10 @@ export class StacSentinelProvider implements GeospatialDataProvider {
 
   public async checkHealth(): Promise<ProviderHealthStatus> {
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 6000);
-
       const res = await fetch('https://earth-search.aws.element84.com/v1', {
-        signal: controller.signal,
+        signal: AbortSignal.timeout(6000),
         headers: { Accept: 'application/json' }
       });
-      clearTimeout(timeout);
 
       if (res.ok) {
         return {

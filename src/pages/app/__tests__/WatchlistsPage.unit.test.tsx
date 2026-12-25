@@ -33,7 +33,12 @@
  *   Output: Verified DOM state, toast queue state, and deleteWatchlist calls
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added unit tests for watchlist editing via updateWatchlist,
+ *     structured CoCT DMS zoning selector and suburb suggestions (with fallback
+ *     and legacy custom value preservation), and View on Map URL navigation.
  *   - 2026-12-21: Initial test suite for ConfirmDialog and deferred Undo toast deletion.
+ *   - 2026-12-24: Expose dom.window.EventTarget on globalThis in withDom so
+ *     @radix-ui/utils aria-hidden prototype lookups bind to JSDOM EventTarget.
  * ============================================================
  */
 
@@ -65,9 +70,17 @@ const SAMPLE_WATCHLISTS: Watchlist[] = [
 
 interface DomHarness {
   doc: Document;
-  mountPage: (hook: typeof useWatchlists, deleteDelayMs?: number) => Promise<void>;
+  mountPage: (
+    hook: typeof useWatchlists,
+    deleteDelayMs?: number,
+    options?: {
+      suburbFetcher?: () => Promise<string[]>;
+      onMapNavigate?: (url: string) => void;
+    }
+  ) => Promise<void>;
   unmount: () => Promise<void>;
   click: (el: Element | null) => Promise<void>;
+  setInputValue: (el: HTMLInputElement | HTMLSelectElement | null, value: string) => Promise<void>;
   findButtonByText: (text: string) => HTMLButtonElement | null;
   wait: (ms: number) => Promise<void>;
 }
@@ -82,8 +95,11 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     window: g.window,
     document: g.document,
     HTMLElement: g.HTMLElement,
+    HTMLFormElement: g.HTMLFormElement,
+    NodeFilter: g.NodeFilter,
     Element: g.Element,
     Node: g.Node,
+    EventTarget: g.EventTarget,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
     MouseEvent: g.MouseEvent,
@@ -100,9 +116,13 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   g.window = dom.window;
   g.document = dom.window.document;
   g.HTMLElement = dom.window.HTMLElement;
+  g.HTMLFormElement = dom.window.HTMLFormElement;
+  g.NodeFilter = dom.window.NodeFilter;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
+  g.EventTarget = dom.window.EventTarget;
   g.Event = dom.window.Event;
+  g.EventTarget = dom.window.EventTarget;
   g.CustomEvent = dom.window.CustomEvent;
   g.MouseEvent = dom.window.MouseEvent;
   g.KeyboardEvent = dom.window.KeyboardEvent;
@@ -125,7 +145,8 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   const ReactMod = await import('react');
   const { act } = ReactMod;
   const { createRoot } = await import('react-dom/client');
-  const { MemoryRouter } = await import('react-router');
+  const { MemoryRouter, Route, Routes, useLocation } = await import('react-router');
+  const { DestructiveActionProvider } = await import('@/contexts/DestructiveActionContext');
   const { WatchlistsPage } = await import('@/pages/app/WatchlistsPage');
   const { Toaster } = await import('@/components/ui/Toaster');
   const { useToast } = await import('@/components/ui/useToast');
@@ -142,15 +163,41 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 
   const h: DomHarness = {
     doc: dom.window.document,
-    mountPage: async (hook, deleteDelayMs = 80) => {
+    mountPage: async (hook, deleteDelayMs, options) => {
+      function MapProbe() {
+        const loc = useLocation();
+        const fullUrl = `${loc.pathname}${loc.search}`;
+        options?.onMapNavigate?.(fullUrl);
+        return ReactMod.createElement('div', { 'data-testid': 'map-route' }, fullUrl);
+      }
+
       await act(async () => {
         root.render(
           ReactMod.createElement(
             MemoryRouter,
-            null,
-            ReactMod.createElement(ToastCleaner),
-            ReactMod.createElement(WatchlistsPage, { watchlistsHook: hook, deleteDelayMs }),
-            ReactMod.createElement(Toaster)
+            { initialEntries: ['/app/watchlists'] },
+            ReactMod.createElement(
+              DestructiveActionProvider,
+              { defaultDelayMs: deleteDelayMs },
+              ReactMod.createElement(ToastCleaner),
+              ReactMod.createElement(
+                Routes,
+                null,
+                ReactMod.createElement(Route, {
+                  path: '/app/watchlists',
+                  element: ReactMod.createElement(WatchlistsPage, {
+                    watchlistsHook: hook,
+                    deleteDelayMs,
+                    suburbFetcher: options?.suburbFetcher,
+                  }),
+                }),
+                ReactMod.createElement(Route, {
+                  path: '/app/map',
+                  element: ReactMod.createElement(MapProbe),
+                })
+              ),
+              ReactMod.createElement(Toaster)
+            )
           )
         );
       });
@@ -164,6 +211,19 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
       assert.ok(el, 'Expected element to exist before clicking');
       await act(async () => {
         (el as HTMLElement).click();
+      });
+    },
+    setInputValue: async (el, value) => {
+      assert.ok(el, 'Expected form control to exist');
+      const proto =
+        el.tagName === 'SELECT'
+          ? dom.window.HTMLSelectElement.prototype
+          : dom.window.HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      assert.ok(setter, 'Expected native value setter');
+      await act(async () => {
+        setter.call(el, value);
+        el.dispatchEvent(new dom.window.Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
       });
     },
     findButtonByText: (text) => {
@@ -189,9 +249,13 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     g.window = prev.window;
     g.document = prev.document;
     g.HTMLElement = prev.HTMLElement;
+    g.HTMLFormElement = prev.HTMLFormElement;
+    g.NodeFilter = prev.NodeFilter;
     g.Element = prev.Element;
     g.Node = prev.Node;
+    g.EventTarget = prev.EventTarget;
     g.Event = prev.Event;
+    g.EventTarget = prev.EventTarget;
     g.CustomEvent = prev.CustomEvent;
     g.MouseEvent = prev.MouseEvent;
     g.KeyboardEvent = prev.KeyboardEvent;
@@ -209,24 +273,28 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 function makeWatchlistsHook(options: {
   watchlists?: Watchlist[];
   deleteWatchlist?: (id: string) => Promise<void>;
+  updateWatchlist?: (id: string, updates: Partial<Watchlist>) => Promise<void>;
+  createWatchlist?: (name: string, filters: Watchlist['filters'], alertsEnabled?: boolean) => Promise<string>;
 }): typeof useWatchlists {
   const items = options.watchlists ?? SAMPLE_WATCHLISTS;
   const deleteFn = options.deleteWatchlist ?? (async () => {});
+  const updateFn = options.updateWatchlist ?? (async () => {});
+  const createFn = options.createWatchlist ?? (async () => 'new-id');
   return () => ({
     watchlists: items,
     matchLogs: [],
     isLoading: false,
     error: null,
     retry: () => {},
-    createWatchlist: async () => 'new-id',
-    updateWatchlist: async () => {},
+    createWatchlist: createFn,
+    updateWatchlist: updateFn,
     deleteWatchlist: deleteFn,
     markMatchLogRead: async () => {},
   });
 }
 
-describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
-  it('opens ConfirmDialog on delete click and preserves watchlist on Cancel', async () => {
+describe('WatchlistsPage shared deferred undo delete', () => {
+  it('hides watchlist immediately without a blocking dialog and restores + dismisses toast promptly on Undo', async () => {
     const deletedIds: string[] = [];
     const hook = makeWatchlistsHook({
       deleteWatchlist: async (id) => {
@@ -235,42 +303,15 @@ describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
     });
 
     await withDom(async (h) => {
-      await h.mountPage(hook, 80);
+      await h.mountPage(hook, 600);
 
       assert.ok(h.doc.body.textContent?.includes('Camps Bay Luxury'));
 
-      const deleteBtn = h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]');
-      await h.click(deleteBtn);
-
-      assert.equal(deletedIds.length, 0, 'deleteWatchlist must not run on initial click');
-      assert.ok(h.doc.body.textContent?.includes('Delete Watchlist'), 'ConfirmDialog title should render');
-      assert.ok(h.doc.body.textContent?.includes('Camps Bay Luxury'), 'ConfirmDialog should mention watchlist name');
-
-      const cancelBtn = h.findButtonByText('Cancel');
-      await h.click(cancelBtn);
-
-      assert.equal(deletedIds.length, 0, 'deleteWatchlist must not run after Cancel');
-      assert.ok(!h.doc.body.textContent?.includes('Delete Watchlist'), 'ConfirmDialog should close on Cancel');
-      assert.ok(h.doc.body.textContent?.includes('Camps Bay Luxury'), 'Watchlist should remain visible');
-    });
-  });
-
-  it('defers deletion on Confirm and restores watchlist + dismisses toast promptly on Undo', async () => {
-    const deletedIds: string[] = [];
-    const hook = makeWatchlistsHook({
-      deleteWatchlist: async (id) => {
-        deletedIds.push(id);
-      },
-    });
-
-    await withDom(async (h) => {
-      await h.mountPage(hook, 250);
-
       await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       // Hidden immediately, toast with Undo visible, Firestore delete not yet called
       assert.equal(deletedIds.length, 0, 'deleteWatchlist must be deferred during undo window');
+      assert.ok(!h.doc.body.textContent?.includes('Delete Watchlist'), 'Should not render a blocking ConfirmDialog');
       assert.ok(!h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'), 'Watchlist should be hidden immediately');
       const undoBtn = h.findButtonByText('Undo');
       assert.ok(undoBtn, 'Undo ToastAction button should be rendered');
@@ -283,7 +324,7 @@ describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
       assert.equal(h.findButtonByText('Undo'), null, 'Toast should be dismissed promptly on Undo');
 
       // Wait past original delay to verify timer was cancelled
-      await h.wait(320);
+      await h.wait(700);
       assert.equal(deletedIds.length, 0, 'deleteWatchlist must never run after Undo');
     });
   });
@@ -300,7 +341,6 @@ describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
       await h.mountPage(hook, 250);
 
       await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       assert.equal(deletedIds.length, 0, 'Should not commit before timer expires');
 
@@ -321,7 +361,6 @@ describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
       await h.mountPage(hook, 150);
 
       await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       assert.ok(!h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'), 'Watchlist hidden during pending window');
 
@@ -346,11 +385,9 @@ describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
 
       // Delete first watchlist
       await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       // Immediately delete second watchlist
       await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Claremont Infill"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       // Two Undo buttons exist; click Undo specifically on the Claremont Infill (wl-2) toast
       const undoButtons = (Array.from(h.doc.querySelectorAll('button')) as HTMLButtonElement[]).filter(
@@ -381,7 +418,6 @@ describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
       await h.mountPage(hook, 5000);
 
       await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       assert.equal(deletedIds.length, 0, 'Should still be pending before unmount');
 
@@ -389,5 +425,244 @@ describe('WatchlistsPage confirmation dialog and deferred undo delete', () => {
 
       assert.deepEqual(deletedIds, ['wl-1'], 'Uncancelled pending delete must flush immediately on unmount');
     });
+  });
+
+  it('keeps default Undo toast persistent (no 5s forced expiry) and commits on manual Close dismissal', async () => {
+    const deletedIds: string[] = [];
+    const hook = makeWatchlistsHook({
+      deleteWatchlist: async (id) => {
+        deletedIds.push(id);
+      },
+    });
+
+    await withDom(async (h) => {
+      // Pass undefined to exercise the production default (duration: Infinity)
+      await h.mountPage(hook, undefined);
+
+      await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'));
+
+      const undoBtn = h.findButtonByText('Undo');
+      assert.ok(undoBtn, 'Undo button should render');
+
+      undoBtn.focus();
+      await h.wait(250);
+      assert.equal(deletedIds.length, 0, 'Persistent Undo toast must not auto-commit while open or focused');
+
+      const closeBtn = h.doc.querySelector('button[aria-label="Close notification"]');
+      await h.click(closeBtn);
+      await h.wait(20);
+
+      assert.deepEqual(deletedIds, ['wl-1'], 'Dismissing Undo toast must commit permanent deletion');
+    });
+  });
+});
+
+describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
+  it('loads a watchlist into edit mode and persists updates via updateWatchlist', async () => {
+    const updates: Array<{ id: string; data: Partial<Watchlist> }> = [];
+    const hook = makeWatchlistsHook({
+      watchlists: [
+        {
+          id: 'wl-edit-1',
+          ownerUid: 'user-1',
+          name: 'Camps Bay Luxury',
+          filters: { allotmentArea: 'CAMPS BAY', zoning: 'SR1', minPrice: 4000000, maxPrice: 9000000 },
+          alertsEnabled: true,
+        },
+      ],
+      updateWatchlist: async (id, data) => {
+        updates.push({ id, data });
+      },
+    });
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        suburbFetcher: async () => ['BANTRY BAY', 'FRESNAYE'],
+      });
+
+      const editBtn = h.doc.querySelector('button[aria-label="Edit watchlist Camps Bay Luxury"]');
+      await h.click(editBtn);
+
+      assert.ok(h.doc.body.textContent?.includes('Edit Watchlist'), 'Form heading should indicate edit mode');
+
+      const nameInput = h.doc.querySelector('#watchlist-name') as HTMLInputElement;
+      const areaInput = h.doc.querySelector('#watchlist-area') as HTMLInputElement;
+      const zoningSelect = h.doc.querySelector('#watchlist-zoning') as HTMLSelectElement;
+      const minPriceInput = h.doc.querySelector('#watchlist-min-price') as HTMLInputElement;
+
+      assert.equal(nameInput.value, 'Camps Bay Luxury');
+      assert.equal(areaInput.value, 'CAMPS BAY');
+      assert.equal(zoningSelect.value, 'SR1');
+      assert.equal(minPriceInput.value, '4000000');
+
+      await h.setInputValue(nameInput, 'Sea Point High-Density');
+      await h.setInputValue(areaInput, 'SEA POINT');
+      await h.setInputValue(zoningSelect, 'GR4');
+      await h.setInputValue(minPriceInput, '5500000');
+
+      const updateBtn = h.findButtonByText('Update Watchlist');
+      await h.click(updateBtn);
+
+      assert.equal(updates.length, 1);
+      assert.equal(updates[0].id, 'wl-edit-1');
+      assert.equal(updates[0].data.name, 'Sea Point High-Density');
+      assert.deepEqual(updates[0].data.filters, {
+        allotmentArea: 'SEA POINT',
+        zoning: 'GR4',
+        minPrice: 5500000,
+        maxPrice: 9000000,
+      });
+      assert.equal(updates[0].data.alertsEnabled, true);
+    });
+  });
+
+  it('preserves legacy custom zoning and falls back to static Cape Town suburbs when /api/suburbs fails', async () => {
+    const hook = makeWatchlistsHook({
+      watchlists: [
+        {
+          id: 'wl-legacy',
+          ownerUid: 'user-1',
+          name: 'Legacy Custom Search',
+          filters: { allotmentArea: 'CUSTOM HERITAGE PRECINCT', zoning: 'LEGACY-Z9' },
+          alertsEnabled: false,
+        },
+      ],
+    });
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        suburbFetcher: async () => {
+          throw new Error('upstream unavailable');
+        },
+      });
+
+      await h.click(h.doc.querySelector('button[aria-label="Edit watchlist Legacy Custom Search"]'));
+      await h.wait(20);
+
+      const zoningSelect = h.doc.querySelector('#watchlist-zoning') as HTMLSelectElement;
+      const optionValues = Array.from(zoningSelect.options).map((o) => o.value);
+      assert.equal(zoningSelect.value, 'LEGACY-Z9', 'Legacy custom zoning must stay selected');
+      assert.ok(optionValues.includes('LEGACY-Z9'), 'Legacy custom zoning must be present as an option');
+      assert.ok(optionValues.includes('SR1') && optionValues.includes('GR4') && optionValues.includes('GB1'), 'CoCT DMS codes must be listed');
+
+      const datalistOptions = Array.from(
+        h.doc.querySelectorAll('#watchlist-area-suggestions option')
+      ).map((o) => o.getAttribute('value'));
+      assert.ok(datalistOptions.includes('CAMPS BAY'), 'Static Cape Town fallback suburbs must populate datalist');
+      assert.ok(datalistOptions.includes('CLAREMONT'), 'Static Cape Town fallback suburbs must populate datalist');
+    });
+  });
+
+  it('merges live /api/suburbs suggestions into the allotment area datalist', async () => {
+    const hook = makeWatchlistsHook({ watchlists: [] });
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        suburbFetcher: async () => ['Bantry Bay', 'Oranjezicht'],
+      });
+
+      await h.click(h.findButtonByText('New Watchlist'));
+      await h.wait(20);
+
+      const datalistOptions = Array.from(
+        h.doc.querySelectorAll('#watchlist-area-suggestions option')
+      ).map((o) => o.getAttribute('value'));
+      assert.ok(datalistOptions.includes('BANTRY BAY'));
+      assert.ok(datalistOptions.includes('ORANJEZICHT'));
+      assert.ok(datalistOptions.includes('SEA POINT'));
+    });
+  });
+
+  it('navigates to /app/map with watchlist criteria query params on View on Map click', async () => {
+    let navigatedUrl = '';
+    const hook = makeWatchlistsHook({
+      watchlists: [
+        {
+          id: 'wl-map-1',
+          ownerUid: 'user-1',
+          name: 'Camps Bay Preview',
+          filters: {
+            allotmentArea: 'CAMPS BAY',
+            zoning: 'SR1',
+            minPrice: 5000000,
+            maxPrice: 12000000,
+          },
+          alertsEnabled: true,
+        },
+      ],
+    });
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        onMapNavigate: (url) => {
+          navigatedUrl = url;
+        },
+      });
+
+      const mapBtn = h.doc.querySelector('button[aria-label="View Camps Bay Preview on map"]');
+      await h.click(mapBtn);
+
+      assert.ok(navigatedUrl.startsWith('/app/map?'), `Expected /app/map navigation, got: ${navigatedUrl}`);
+      const params = new URLSearchParams(navigatedUrl.split('?')[1]);
+      assert.equal(params.get('allotmentArea'), 'CAMPS BAY');
+      assert.equal(params.get('zoning'), 'SR1');
+      assert.equal(params.get('priceMin'), '5000000');
+      assert.equal(params.get('priceMax'), '12000000');
+    });
+  });
+
+  it('aborts in-flight /api/suburbs fetch on unmount using AbortSignal.any and falls back if unavailable', async () => {
+    const hook = makeWatchlistsHook({ watchlists: [] });
+    const origFetch = globalThis.fetch;
+
+    try {
+      let capturedSignal: AbortSignal | undefined;
+      globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise<Response>(() => {});
+      }) as typeof fetch;
+
+      await withDom(async (h) => {
+        await h.mountPage(hook, 80);
+        await h.click(h.findButtonByText('New Watchlist'));
+        await h.wait(10);
+        assert.ok(capturedSignal instanceof AbortSignal, 'Expected AbortSignal passed to fetch');
+        assert.equal(capturedSignal?.aborted, false, 'Signal should remain active while mounted');
+        await h.unmount();
+        assert.equal(capturedSignal?.aborted, true, 'Signal must abort on component unmount');
+      });
+
+      // Verify fallback guard when AbortSignal.any is unavailable
+      const origAny = AbortSignal.any;
+      let fallbackSignal: AbortSignal | undefined;
+      globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+        fallbackSignal = init?.signal ?? undefined;
+        return new Promise<Response>(() => {});
+      }) as typeof fetch;
+      try {
+        Object.defineProperty(AbortSignal, 'any', {
+          value: null,
+          configurable: true,
+          writable: true,
+        });
+        await withDom(async (h) => {
+          await h.mountPage(hook, 80);
+          await h.click(h.findButtonByText('New Watchlist'));
+          await h.wait(10);
+          assert.ok(fallbackSignal instanceof AbortSignal, 'Expected fallback AbortSignal');
+          assert.equal(fallbackSignal?.aborted, false);
+          await h.unmount();
+          assert.equal(fallbackSignal?.aborted, true, 'Fallback signal must still abort on unmount');
+        });
+      } finally {
+        Object.defineProperty(AbortSignal, 'any', {
+          value: origAny,
+          configurable: true,
+          writable: true,
+        });
+      }
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

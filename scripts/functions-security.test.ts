@@ -14,6 +14,8 @@
  *     cross-tenant alert leakage, and custom-claim overwrite
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Updated watched-field mutation fixture for municipality,
+ *     propertyType, and parcelType added to WATCHED_PROPERTY_FIELDS.
  *   - 2026-12-21: Added watchlistAlerts tests for watched-field update gating,
  *     filter-first evaluation, batched user/match_logs lookups, chunked batch commits,
  *     and instrumented RPC-count regression checks.
@@ -38,7 +40,7 @@ import {
   type WatchlistDbAdapter,
   type WatchlistUserDoc,
 } from '../functions/src/watchlistAlerts.js';
-import { mergeInviteCustomClaims } from '../functions/src/invite.js';
+import { assertInviteEmailLock, mergeInviteCustomClaims } from '../functions/src/invite.js';
 
 function createMockResponse() {
   const state: {
@@ -398,7 +400,10 @@ test('watchlistAlerts onPropertyUpdated skips checkWatchlists when only unwatche
   const baseProperty = {
     erfNumber: '1234',
     allotmentArea: 'Sea Point',
+    municipality: 'City of Cape Town',
     zoning: 'GR4',
+    propertyType: 'residential',
+    parcelType: 'full_title',
     askingPrice: 5_000_000,
     lastValuation: 4_500_000,
     landValue: 3_000_000,
@@ -426,7 +431,10 @@ test('watchlistAlerts onPropertyUpdated skips checkWatchlists when only unwatche
   // Every watched field must trigger checkWatchlists when changed
   const watchedMutations: Record<(typeof WATCHED_PROPERTY_FIELDS)[number], unknown> = {
     allotmentArea: 'Green Point',
+    municipality: 'Stellenbosch',
     zoning: 'GB5',
+    propertyType: 'commercial',
+    parcelType: 'sectional_title',
     askingPrice: 5_250_000,
     lastValuation: 4_750_000,
     landValue: 3_100_000,
@@ -841,6 +849,38 @@ test('invite.ts mergeInviteCustomClaims handles empty customClaims and defaults 
     role: 'standard_user',
   });
   assert.deepEqual(writtenClaims, merged);
+});
+
+test('invite.ts assertInviteEmailLock enforces email_verified and redacts raw target email', () => {
+  // 1. Open invite (null/empty/whitespace) allows unverified callers
+  assert.doesNotThrow(() => assertInviteEmailLock(null, undefined, false));
+  assert.doesNotThrow(() => assertInviteEmailLock('', 'user@example.test', false));
+  assert.doesNotThrow(() => assertInviteEmailLock('   ', 'user@example.test', false));
+
+  // 2. Unverified matching email throws permission-denied and omits raw target email
+  assert.throws(
+    () => assertInviteEmailLock('invitee@example.test', 'invitee@example.test', false),
+    (err: any) => {
+      assert.equal(err.code, 'permission-denied');
+      assert.equal(err.message.includes('invitee@example.test'), false);
+      return true;
+    }
+  );
+
+  // 3. Mismatched verified email throws permission-denied and omits raw target email
+  assert.throws(
+    () => assertInviteEmailLock('invitee@example.test', 'other@example.test', true),
+    (err: any) => {
+      assert.equal(err.code, 'permission-denied');
+      assert.equal(err.message.includes('invitee@example.test'), false);
+      return true;
+    }
+  );
+
+  // 4. Verified matching email (case-insensitive) succeeds
+  assert.doesNotThrow(() =>
+    assertInviteEmailLock('invitee@example.test', 'INVITEE@example.test', true)
+  );
 });
 
 test('functions/src/ uses modular Firebase SDK subpath imports without root namespace imports', () => {

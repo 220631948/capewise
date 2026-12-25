@@ -49,18 +49,20 @@ export class ApiError extends Error {
 
 interface ApiErrorState {
   error: ApiError | null;
+  onRetry: (() => void) | null;
   slowNetwork: boolean;
 
-  setApiError: (error: ApiError | null) => void;
+  setApiError: (error: ApiError | null, onRetry?: () => void) => void;
   clearApiError: () => void;
   setSlowNetwork: (slow: boolean) => void;
 }
 
 export const useApiErrorStore = create<ApiErrorState>((set) => ({
   error: null,
+  onRetry: null,
   slowNetwork: false,
 
-  setApiError: (error) => set({ error }),
-  clearApiError: () => set({ error: null }),
+  setApiError: (error, onRetry) => set({ error, onRetry: onRetry ?? null }),
+  clearApiError: () => set({ error: null, onRetry: null }),
   setSlowNetwork: (slow) => set({ slowNetwork: slow }),
 }));

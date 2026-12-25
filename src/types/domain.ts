@@ -88,6 +88,12 @@ import type {
 import type { LayerCapabilities } from './LayerCapabilities';
 import type { ValuationResult, ComparableSale, ConfidenceCategory } from './valuation';
 import type { PropertyData } from './property';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  isNullIsland as isNullIslandGuard,
+  isValidLngLat as isValidLngLatGuard,
+  assertValidLngLat as assertValidLngLatGuard,
+} from '../utils/coordinateGuards';
 
 // ============================================================
 // Re-exports — canonical surface without duplication
@@ -155,15 +161,12 @@ export interface GeoPoint {
 
 /** True when [lng, lat] is exactly Null Island [0, 0] (rejected per AGENTS.md). */
 export function isNullIsland(coords: LngLatTuple): boolean {
-  return coords[0] === 0 && coords[1] === 0;
+  return isNullIslandGuard(coords[0], coords[1], NULL_ISLAND_EPSILON_EXACT);
 }
 
 /** Range + Null-Island + NaN check. */
 export function isValidLngLat(coords: LngLatTuple): boolean {
-  const [lng, lat] = coords;
-  if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat)) return false;
-  if (isNullIsland(coords)) return false;
-  return lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90;
+  return isValidLngLatGuard(coords[0], coords[1], NULL_ISLAND_EPSILON_EXACT);
 }
 
 /**
@@ -171,16 +174,19 @@ export function isValidLngLat(coords: LngLatTuple): boolean {
  * Use in SpatialComputationService.calculateBuffer and cctOpenDataClient entry points.
  */
 export function assertValidLngLat(coords: LngLatTuple, context = 'coordinate'): asserts coords is LngLatTuple {
-  const [lng, lat] = coords;
-  if (Number.isNaN(lng) || Number.isNaN(lat)) {
-    throw new Error(`[EPSG:4326] ${context} [${lng}, ${lat}] contains NaN — rejected.`);
-  }
-  if (isNullIsland(coords)) {
-    throw new Error(`[EPSG:4326] ${context} is Null Island [0, 0] — spatial calculation rejected.`);
-  }
-  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-    throw new Error(`[EPSG:4326] ${context} [${lng}, ${lat}] violates range lng[-180,180] lat[-90,90].`);
-  }
+  assertValidLngLatGuard(coords, {
+    tolerance: NULL_ISLAND_EPSILON_EXACT,
+    messages: {
+      nonFinite: (lng, lat) =>
+        Number.isNaN(lng) || Number.isNaN(lat)
+          ? `[EPSG:4326] ${context} [${lng}, ${lat}] contains NaN — rejected.`
+          : `[EPSG:4326] ${context} [${lng}, ${lat}] violates range lng[-180,180] lat[-90,90].`,
+      outOfBounds: (lng, lat) =>
+        `[EPSG:4326] ${context} [${lng}, ${lat}] violates range lng[-180,180] lat[-90,90].`,
+      nullIsland: () =>
+        `[EPSG:4326] ${context} is Null Island [0, 0] — spatial calculation rejected.`,
+    },
+  });
 }
 
 /** Convert LngLatTuple [lng, lat] -> GeoPoint { lat, lng }. */

@@ -2,6 +2,8 @@ const noRawFirestoreWrites = require('./no-raw-firestore-writes.cjs');
 const noUndefinedFirestorePayload = require('./no-undefined-firestore-payload.cjs');
 const requireExplicitNullForIds = require('./require-explicit-null-for-ids.cjs');
 const noClickableNonSemantic = require('./no-clickable-non-semantic.cjs');
+const noBareOutlineNone = require('./no-bare-outline-none.cjs');
+const noRawFixedOverlay = require('./no-raw-fixed-overlay.cjs');
 
 module.exports = {
   rules: {
@@ -9,5 +11,7 @@ module.exports = {
     'no-undefined-firestore-payload': noUndefinedFirestorePayload,
     'require-explicit-null-for-ids': requireExplicitNullForIds,
     'no-clickable-non-semantic': noClickableNonSemantic,
+    'no-bare-outline-none': noBareOutlineNone,
+    'no-raw-fixed-overlay': noRawFixedOverlay,
   },
 };

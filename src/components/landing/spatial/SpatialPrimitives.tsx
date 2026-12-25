@@ -186,8 +186,8 @@ export const SpatialMetric: React.FC<SpatialMetricProps> = ({
 
   return (
     <motion.div
-      initial={reduceMotion ? false : { opacity: 0, y: 10 }}
-      whileInView={{ opacity: 1, y: 0 }}
+      initial={reduceMotion ? false : { y: 10 }}
+      whileInView={{ y: 0 }}
       viewport={{ once: true }}
       transition={reduceMotion ? { duration: 0 } : { delay, duration: 0.4 }}
       className={`text-center ${className}`}

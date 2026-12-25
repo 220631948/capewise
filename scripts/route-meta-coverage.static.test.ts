@@ -124,9 +124,24 @@ function extractMountedPageComponents(appSource: string): {
     return found;
   };
 
+  const appPages = extractFromSection(appSection);
+
+  // Manifest-driven /app/* routes map paths to components in APP_ROUTE_COMPONENTS
+  const manifestMapMatch = appSource.match(
+    /const\s+APP_ROUTE_COMPONENTS\b[^=]*=\s*\{([\s\S]*?)\};/,
+  );
+  if (manifestMapMatch) {
+    const entryRe = /:\s*([A-Z][A-Za-z0-9]*)\b/g;
+    for (const m of manifestMapMatch[1].matchAll(entryRe)) {
+      if (!NON_PAGE_COMPONENTS.has(m[1])) {
+        appPages.add(m[1]);
+      }
+    }
+  }
+
   return {
     publicPages: extractFromSection(publicSection),
-    appPages: extractFromSection(appSection),
+    appPages,
   };
 }
 

@@ -24,16 +24,21 @@ test('PBI-012: authenticateMcp strictly guards MCP endpoints with rate limiting'
     'server.ts must define mcpLimiter with max 60 req/min and RATE_LIMIT_EXCEEDED code'
   );
 
-  // 2. Verify /api/mcp/sse and /api/mcp/messages use mcpLimiter
+  // 2. Verify /api/mcp (POST, GET, DELETE) uses mcpLimiter
   assert.match(
     serverContent,
-    /app\.get\(['"]\/api\/mcp\/sse['"],\s*mcpLimiter/,
-    '/api/mcp/sse must be guarded with mcpLimiter'
+    /app\.post\(['"]\/api\/mcp['"],\s*mcpLimiter/,
+    'POST /api/mcp must be guarded with mcpLimiter'
   );
   assert.match(
     serverContent,
-    /app\.post\(['"]\/api\/mcp\/messages['"],\s*mcpLimiter/,
-    '/api/mcp/messages must be guarded with mcpLimiter'
+    /app\.get\(['"]\/api\/mcp['"],\s*mcpLimiter/,
+    'GET /api/mcp must be guarded with mcpLimiter'
+  );
+  assert.match(
+    serverContent,
+    /app\.delete\(['"]\/api\/mcp['"],\s*mcpLimiter/,
+    'DELETE /api/mcp must be guarded with mcpLimiter'
   );
 
   // 3. Verify authenticateMcp requires valid key or bearer token

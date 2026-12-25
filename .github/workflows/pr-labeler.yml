@@ -1,62 +1,216 @@
 # ============================================================
 # FILE: .github/workflows/pr-labeler.yml
 # PURPOSE:
-#   Auto-label pull requests by touched paths using the rules in
-#   .github/labeler.yml (area:frontend, area:api, area:ci, ...).
-#   Runs on pull_request (same-repo branches only in this repo).
+#   Auto-label pull requests by touched paths using .github/labeler.yml
+#   and classify risk using the shared sensitive-path rules in
+#   .github/sensitive-paths.txt so low-risk PRs receive `auto-merge`
+#   and security-sensitive PRs receive `manual-review`.
+#   Supports manual `workflow_dispatch` backfill for open PRs.
 #
 # RESPONSIBILITIES:
-#   - Apply path-based labels so reviewers can triage at a glance
+#   - Apply path-based area:* labels via actions/labeler@v5 on PR events
+#   - Classify open, non-draft PRs targeting master or main:
+#     - Sensitive path match -> add `manual-review`, omit/remove `auto-merge`
+#     - Zero sensitive path matches & no `do-not-merge`/`manual-review` ->
+#       add `auto-merge`
+#   - Support manual workflow_dispatch single-PR or open-PR backfill
+#     without overriding existing `manual-review` or `do-not-merge` labels
 #
 # ARCHITECTURE ROLE:
 #   Read-only except label writes; complements CODEOWNERS-style
-#   routing (no teams exist, so labels carry the triage load).
+#   routing and feeds risk-gated auto-merge (auto-merge-jules.yml
+#   remains the fail-closed merge gate).
 #
 # KEY ELEMENTS:
-#   - jobs.label (actions/labeler)
+#   - jobs.label (actions/labeler + risk-classification step)
 #
 # DEPENDENCIES:
-#   - actions/labeler@v5 (verified 2026-09-13)
-#   - .github/labeler.yml (glob rules)
+#   - actions/labeler@v5 (pinned to 40-char SHA)
+#   - .github/labeler.yml (area glob rules)
+#   - .github/sensitive-paths.txt & .github/scripts/check-sensitive-paths.sh
 #
 # DATA FLOW:
 #   Input:
-#     pull_request event payload
+#     pull_request event payload or workflow_dispatch (optional pr_number)
 #   Output:
-#     Labels on the PR
+#     Area labels + risk labels (`auto-merge` or `manual-review`) on PRs
 #
 # CHANGE NOTES:
 #   - Uses pull_request (not pull_request_target): all PR branches
 #     live in-repo, so no fork-execution risk
-#   - Keep job permission at pull-requests: write (labeling only)
+#   - Checks out default branch so PRs cannot weaken sensitive-path rules
+#   - Keep job permission at contents: read + pull-requests: write
+#   - 2026-12-24: pinned all external actions to 40-char commit SHAs and set
+#     persist-credentials: false on checkout.
+#   - 2026-12-25: added risk-classification step using shared
+#     .github/sensitive-paths.txt + .github/scripts/check-sensitive-paths.sh,
+#     added ready_for_review trigger, and added workflow_dispatch backfill.
 #
 # AI AGENT NOTES:
-#   - When adding repo areas, update labeler.yml, not this file
+#   - When adding repo areas, update .github/labeler.yml
+#   - When updating security-sensitive paths, update .github/sensitive-paths.txt
 # ============================================================
 name: PR Labeler
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Optional PR number to classify (leave empty to backfill all open PRs)
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.inputs.pr_number || 'backfill' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   label:
-    name: Apply path labels
+    name: Apply path and risk labels
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
 
       - name: Apply labels by path
-        uses: actions/labeler@v5
+        if: github.event_name == 'pull_request'
+        uses: actions/labeler@8558fd74291d67161a8a78ce36a881fa63b766a9 # v5
+
+      - name: Classify PR risk and apply merge labels
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER_INPUT: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+        run: |
+          set -euo pipefail
+
+          {
+            echo "## PR Risk Classification — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+            echo "| PR | Base | Risk | Action |"
+            echo "|----|------|------|--------|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          classify_pr() {
+            local pr_num="$1"
+            local pr_json state is_draft base_ref has_dnm has_mr has_am changed_files risk_reason risk_exit
+
+            if ! pr_json=$(gh pr view "$pr_num" \
+              --repo "$REPO" \
+              --json number,state,isDraft,baseRefName,labels \
+              2>&1); then
+              echo "::warning::Failed to fetch PR #$pr_num metadata: $pr_json"
+              echo "| #$pr_num | - | ⚠️ error | Skipped (metadata fetch failed) |" >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+
+            state=$(printf '%s\n' "$pr_json" | jq -r '.state')
+            is_draft=$(printf '%s\n' "$pr_json" | jq -r '.isDraft')
+            base_ref=$(printf '%s\n' "$pr_json" | jq -r '.baseRefName')
+
+            if [[ "$state" != "OPEN" ]]; then
+              echo "| #$pr_num | \`$base_ref\` | - | ⏭ Skipped (state: $state) |" >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+
+            if [[ "$is_draft" == "true" ]]; then
+              echo "| #$pr_num | \`$base_ref\` | - | ⏭ Skipped (draft) |" >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+
+            if [[ "$base_ref" != "master" && "$base_ref" != "main" ]]; then
+              echo "| #$pr_num | \`$base_ref\` | - | ⏭ Skipped (non-trunk base) |" >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+
+            has_dnm=$(printf '%s\n' "$pr_json" | jq -r 'any(.labels[]?; .name == "do-not-merge")')
+            has_mr=$(printf '%s\n' "$pr_json" | jq -r 'any(.labels[]?; .name == "manual-review")')
+            has_am=$(printf '%s\n' "$pr_json" | jq -r 'any(.labels[]?; .name == "auto-merge")')
+
+            if ! changed_files=$(gh api --paginate \
+              "repos/$REPO/pulls/$pr_num/files" \
+              --jq '.[].filename' \
+              2>&1); then
+              echo "::warning::Failed to fetch changed files for PR #$pr_num: $changed_files"
+              echo "| #$pr_num | \`$base_ref\` | ⚠️ error | Skipped (file list fetch failed) |" >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+
+            risk_exit=0
+            if [[ -f .github/scripts/check-sensitive-paths.sh ]]; then
+              risk_reason=$(printf '%s\n' "$changed_files" | bash .github/scripts/check-sensitive-paths.sh 2>&1) || risk_exit=$?
+            else
+              echo "::warning::.github/scripts/check-sensitive-paths.sh not found on default branch; failing closed to manual-review."
+              risk_reason=".github/scripts/check-sensitive-paths.sh not yet present on default branch (fail-closed)"
+              risk_exit=1
+            fi
+
+            if [[ $risk_exit -eq 1 ]]; then
+              echo "PR #$pr_num matches sensitive path: $risk_reason"
+              if [[ "$has_mr" == "false" && "$has_am" == "true" ]]; then
+                gh pr edit "$pr_num" --repo "$REPO" --add-label "manual-review" --remove-label "auto-merge" 2>&1
+                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Added \`manual-review\`, removed \`auto-merge\` |" >> "$GITHUB_STEP_SUMMARY"
+              elif [[ "$has_mr" == "false" ]]; then
+                gh pr edit "$pr_num" --repo "$REPO" --add-label "manual-review" 2>&1
+                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Added \`manual-review\` |" >> "$GITHUB_STEP_SUMMARY"
+              elif [[ "$has_am" == "true" ]]; then
+                gh pr edit "$pr_num" --repo "$REPO" --remove-label "auto-merge" 2>&1
+                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Removed \`auto-merge\` (\`manual-review\` already set) |" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "| #$pr_num | \`$base_ref\` | 🔴 high | ✅ Already \`manual-review\` |" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            elif [[ $risk_exit -eq 0 ]]; then
+              if [[ "$has_dnm" == "true" || "$has_mr" == "true" ]]; then
+                echo "| #$pr_num | \`$base_ref\` | 🟢 low | ⏭ Preserved existing blocking label |" >> "$GITHUB_STEP_SUMMARY"
+              elif [[ "$has_am" == "true" ]]; then
+                echo "| #$pr_num | \`$base_ref\` | 🟢 low | ✅ Already \`auto-merge\` |" >> "$GITHUB_STEP_SUMMARY"
+              else
+                gh pr edit "$pr_num" --repo "$REPO" --add-label "auto-merge" 2>&1
+                echo "| #$pr_num | \`$base_ref\` | 🟢 low | Added \`auto-merge\` |" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            else
+              echo "::error::Sensitive-path check failed (exit $risk_exit) for PR #$pr_num: $risk_reason"
+              exit 1
+            fi
+          }
+
+          if [[ -n "$PR_NUMBER_INPUT" ]]; then
+            if ! [[ "$PR_NUMBER_INPUT" =~ ^[0-9]+$ ]]; then
+              echo "::error::Invalid PR number: $PR_NUMBER_INPUT"
+              exit 1
+            fi
+            classify_pr "$PR_NUMBER_INPUT"
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            OPEN_PRS=$(gh pr list \
+              --repo "$REPO" \
+              --state open \
+              --limit 200 \
+              --json number,isDraft,baseRefName \
+              2>&1)
+
+            if ! printf '%s\n' "$OPEN_PRS" | jq -e 'type == "array"' > /dev/null 2>&1; then
+              echo "::error::Failed to list open PRs for backfill: $OPEN_PRS"
+              exit 1
+            fi
+
+            while IFS= read -r pr_num; do
+              [[ -z "$pr_num" ]] && continue
+              classify_pr "$pr_num"
+            done < <(printf '%s\n' "$OPEN_PRS" | jq -r '.[] | select(.isDraft == false and (.baseRefName == "master" or .baseRefName == "main")) | .number')
+          else
+            echo "::warning::No PR number available for event '$EVENT_NAME'; nothing to classify."
+          fi

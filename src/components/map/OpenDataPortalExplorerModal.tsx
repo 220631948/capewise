@@ -66,7 +66,7 @@ import { CuratedTab } from './openData/CuratedTab';
 import { LiveSearchTab } from './openData/LiveSearchTab';
 import { EarthEngineTab } from './openData/EarthEngineTab';
 import { CustomFeedTab } from './openData/CustomFeedTab';
-import { motion } from 'motion/react';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import {
   X,
   Search,
@@ -144,18 +144,6 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   const [isValidatingCustomFeed, setIsValidatingCustomFeed] = useState(false);
   const [validatedCustomLayer, setValidatedCustomLayer] = useState<DiscoveredGeospatialLayer | null>(null);
   const [validatedCustomPayload, setValidatedCustomPayload] = useState<OpenDatasetFeaturePayload | null>(null);
-
-  // Keyboard accessibility: Escape key dismisses open modal
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   // Filter curated datasets
   const filteredCurated = useMemo(() => {
@@ -393,17 +381,11 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   if (!isOpen) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="open-data-modal-title"
-      className="fixed inset-0 z-[var(--z-modal,100)] flex items-center justify-center p-3 sm:p-6 bg-surface-50/80 dark:bg-surface-100/80 backdrop-blur-md overflow-hidden animate-in fade-in duration-200"
-    >
-      <motion.div
-        initial={{ opacity: 0, scale: 0.98, y: 10 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.98, y: 10 }}
-        className="relative w-full max-w-6xl max-h-[92vh] flex flex-col bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl shadow-2xl overflow-hidden"
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        size="6xl"
+        hideCloseButton
+        className="max-h-[92vh] flex flex-col bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 rounded-2xl shadow-2xl overflow-hidden p-0 gap-0"
       >
         <Tabs
           value={activeTab}
@@ -419,16 +401,16 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 id="open-data-modal-title" className="text-lg sm:text-xl font-bold text-surface-900 font-display">
+                <DialogTitle id="open-data-modal-title" className="text-lg sm:text-xl font-bold text-surface-900 font-display">
                   CapeWise Open Geospatial Hub
-                </h2>
+                </DialogTitle>
                 <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold font-mono bg-state-success/10 text-state-success border border-state-success/20">
                   EPSG:4326 Boundary
                 </span>
               </div>
-              <p className="text-xs sm:text-sm text-surface-400">
+              <DialogDescription className="text-xs sm:text-sm text-surface-400">
                 Authoritative City of Cape Town cadastre, Western Cape data, Google Earth Engine & custom spatial feeds.
-              </p>
+              </DialogDescription>
             </div>
           </div>
 
@@ -724,7 +706,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
           </TabsContent>
         </div>
         </Tabs>
-      </motion.div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

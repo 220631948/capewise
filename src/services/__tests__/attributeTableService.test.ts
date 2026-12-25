@@ -64,6 +64,29 @@ describe('buildAttributeColumns', () => {
     );
     assert.equal(buildAttributeColumns([wide], 40).length, 40);
   });
+
+  it('skips internal __ properties and resolves sparse column types in a single pass', () => {
+    const sparse: GeoJSON.Feature[] = [
+      feature({ __internal: 'skip', A: null, B: 'text', C: null }),
+      feature({ __hidden: 1, A: 42, B: 'more', C: true, D: 'extra' }),
+    ];
+    let accessCount = 0;
+    const tracked = sparse.map((item) =>
+      new Proxy(item, {
+        get(target, prop, receiver) {
+          if (prop === 'properties') accessCount += 1;
+          return Reflect.get(target, prop, receiver);
+        },
+      })
+    );
+    const columns = buildAttributeColumns(tracked, 3);
+    assert.deepEqual(columns, [
+      { name: 'A', type: 'number' },
+      { name: 'B', type: 'string' },
+      { name: 'C', type: 'boolean' },
+    ]);
+    assert.ok(accessCount <= sparse.length, `expected at most ${sparse.length} feature visits, got ${accessCount}`);
+  });
 });
 
 describe('filterFeatures', () => {
@@ -92,6 +115,13 @@ describe('filterFeatures', () => {
     });
     assert.equal(scoped.length, 1);
     assert.equal((scoped[0].properties as Props).ERF_NO, '103');
+  });
+
+  it('trims whitespace-only search to match all and handles trimmed mixed-case terms', () => {
+    assert.equal(filterFeatures(FEATURES, { search: '   ' }).length, FEATURES.length);
+    const matched = filterFeatures(FEATURES, { search: '  WoOdStOcK  ' });
+    assert.equal(matched.length, 1);
+    assert.equal((matched[0].properties as Props).ERF_NO, '102');
   });
 });
 
@@ -124,6 +154,46 @@ describe('sortFeatures', () => {
     const before = FEATURES.map((entry) => (entry.properties as Props).ERF_NO);
     sortFeatures(FEATURES, 'VALUE', 'desc', 'number');
     assert.deepEqual(FEATURES.map((entry) => (entry.properties as Props).ERF_NO), before);
+  });
+
+  it('preserves input order on ties and multiple null/empty values in both directions', () => {
+    const rows = [
+      feature({ ID: 'n1', GROUP: null }),
+      feature({ ID: 'a1', GROUP: 'Alpha' }),
+      feature({ ID: 'b1', GROUP: 'Beta' }),
+      feature({ ID: 'a2', GROUP: 'alpha' }),
+      feature({ ID: 'n2', GROUP: '' }),
+      feature({ ID: 'n3' }),
+    ];
+    const asc = sortFeatures(rows, 'GROUP', 'asc', 'string');
+    assert.deepEqual(
+      asc.map((entry) => (entry.properties as Props).ID),
+      ['a1', 'a2', 'b1', 'n1', 'n2', 'n3']
+    );
+    const desc = sortFeatures(rows, 'GROUP', 'desc', 'string');
+    assert.deepEqual(
+      desc.map((entry) => (entry.properties as Props).ID),
+      ['b1', 'a1', 'a2', 'n1', 'n2', 'n3']
+    );
+  });
+
+  it('sorts booleans with false before true in asc and nulls last', () => {
+    const rows = [
+      feature({ ID: '1', ACTIVE: true }),
+      feature({ ID: '2', ACTIVE: null }),
+      feature({ ID: '3', ACTIVE: false }),
+      feature({ ID: '4', ACTIVE: true }),
+    ];
+    const asc = sortFeatures(rows, 'ACTIVE', 'asc', 'boolean');
+    assert.deepEqual(
+      asc.map((entry) => (entry.properties as Props).ID),
+      ['3', '1', '4', '2']
+    );
+    const desc = sortFeatures(rows, 'ACTIVE', 'desc', 'boolean');
+    assert.deepEqual(
+      desc.map((entry) => (entry.properties as Props).ID),
+      ['1', '4', '3', '2']
+    );
   });
 });
 

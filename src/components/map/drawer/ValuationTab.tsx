@@ -56,6 +56,10 @@
  *   - 2026-11-27 (CAPE-004): Added `whitespace-nowrap` + `min-w-0` to the statutory
  *     rates & fixed utility tariff value spans so the `/ mo` suffix no longer wraps
  *     onto its own line and large ZAR figures do not clip inside the narrow drawer.
+ *   - 2026-12-24: Wired useCadastreComparables into CMA Studio card so Radius,
+ *     Zoning Match, and Window controls drive live cadastre-backed comparable
+ *     results, median ZAR/m², municipal roll variance, provenance badges
+ *     (COMPUTED / UNAVAILABLE), empty states, and map:center-on-feature fly-to.
  *   - 2026-11-29 (unslop pass 8): M15 replaced the decorative Sparkles glyph on the
  *     UDZ Tax Studio header with Calculator; L7 — the CMA filter row is no longer
  *     three equal selects: Radius leads at half width with Zoning Match and Window
@@ -69,8 +73,15 @@
 
 import React from 'react';
 import { Link } from 'react-router';
-import { Info, Filter, Calculator } from 'lucide-react';
+import { Info, Filter, Calculator, MapPin, Building2, ChevronRight, AlertCircle } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
+import {
+  useCadastreComparables,
+  extractParcelLngLat,
+  dispatchCenterOnComparable,
+  type CadastreComparable,
+} from '@/hooks/useCadastreComparables';
 import { ValuationExplainPanel } from '@/components/valuation/ValuationExplainPanel';
 import { EstimatedValuePanel } from '@/components/valuation/EstimatedValuePanel';
 import { RentalEstimatePanel } from '@/components/rentals/RentalEstimatePanel';
@@ -85,6 +96,7 @@ import {
   type CoctRatesCategory,
 } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
+import { formatZar } from '@/utils/formatters';
 import type { DrawerTabComponentProps } from './types';
 
 function resolveCategoryFromZoning(zoning?: string): CoctRatesCategory {
@@ -114,6 +126,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
   compDateWindowMonths,
   setCompDateWindowMonths,
   onOpenRatesCalculator,
+  isActive = true,
   className,
 }) => {
   const rawValuationZar = feature.lastValuation ?? feature.landValue ?? valuationResult.estimatedValue ?? null;
@@ -135,6 +148,59 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
       return null;
     }
   }, [rawValuationZar, ratesCategory]);
+
+  const subjectCoordinates = React.useMemo(() => extractParcelLngLat(feature), [feature]);
+  const subjectAreaSqm = React.useMemo(() => {
+    const featAny = feature as Record<string, any>;
+    const raw =
+      featAny.areaSqm ??
+      featAny.extentSqm ??
+      featAny.properties?.['SHAPE.STArea()'] ??
+      featAny.properties?.SHAPE_Area ??
+      featAny.properties?.OFC_AREA;
+    const num = Number(raw);
+    return Number.isFinite(num) && num > 0 ? num : null;
+  }, [feature]);
+
+  const subjectParcelInput = React.useMemo(
+    () => ({
+      id: feature.id,
+      erfNumber: feature.erfNumber,
+      coordinates: subjectCoordinates,
+      areaSqm: subjectAreaSqm,
+      zoning: feature.zoning,
+      suburb: (feature as Record<string, any>).suburb || feature.allotmentArea || null,
+      municipalValuationZar:
+        typeof rawValuationZar === 'number' && Number.isFinite(rawValuationZar) && rawValuationZar > 0
+          ? rawValuationZar
+          : null,
+    }),
+    [feature, subjectCoordinates, subjectAreaSqm, rawValuationZar]
+  );
+
+  const {
+    comparables,
+    summary: compSummary,
+    hasVerifiedTransferDates,
+    isLoadingOffline: isLoadingComparables,
+    isHydratingRemote: isHydratingRemoteComparables,
+    hasValidLocation: hasValidComparableCoords,
+  } = useCadastreComparables({
+    subject: subjectParcelInput,
+    radiusKm: compRadiusKm,
+    zoningMatchOnly: compZoningMatchOnly,
+    dateWindowMonths: compDateWindowMonths,
+    disabled: !isActive,
+  });
+
+  const handleSelectComparable = React.useCallback((comp: CadastreComparable) => {
+    dispatchCenterOnComparable(comp);
+  }, []);
+
+  const handleWidenFilters = React.useCallback(() => {
+    setCompRadiusKm(compRadiusKm < 2.0 ? 2.0 : 5.0);
+    setCompZoningMatchOnly(false);
+  }, [compRadiusKm, setCompRadiusKm, setCompZoningMatchOnly]);
 
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
@@ -287,14 +353,24 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
       {hasVerifiedValuation && marketSegment && <MarketSegmentsPanel segmentation={marketSegment} />}
       {hasVerifiedValuation && priceForecast && <ForecastPanel forecast={priceForecast} />}
 
-      {/* Comparable Sales CMA Filter Toolbar */}
-      <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
-        <div className="flex items-center justify-between">
+      {/* Comparable Sales CMA Filter Toolbar & Live Cadastre Results */}
+      <div
+        className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs"
+        data-testid="cma-studio-card"
+      >
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <h4 className="text-xs font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300 flex items-center gap-1.5">
-            <Filter className="h-3.5 w-3.5 text-primary-500" />
+            <Filter className="h-3.5 w-3.5 text-primary-500" aria-hidden="true" />
             Comparable Sales (CMA Studio)
           </h4>
-          <span className="text-[10px] tabular-nums font-mono text-surface-500 font-semibold">Radius: {compRadiusKm} km</span>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] tabular-nums font-mono text-primary-700 dark:text-primary-300 bg-primary-500/10 border border-primary-500/20 px-2 py-0.5 rounded-full font-semibold">
+              {compSummary.comparableCount} {compSummary.comparableCount === 1 ? 'match' : 'matches'}
+            </span>
+            <span className="text-[10px] tabular-nums font-mono text-surface-500 font-semibold">
+              Radius: {compRadiusKm} km
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1">
@@ -332,7 +408,17 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
               id="cma-date-window"
               value={compDateWindowMonths}
               onChange={(e) => setCompDateWindowMonths(Number(e.target.value))}
-              className="w-full min-w-0 text-xs tabular-nums font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              disabled={!hasVerifiedTransferDates}
+              title={
+                hasVerifiedTransferDates
+                  ? 'Filter comparables by Deeds Office transfer recency'
+                  : 'Date window disabled: verified Deeds Office transfer dates are not yet available for cadastre comparables'
+              }
+              aria-describedby={!hasVerifiedTransferDates ? 'cma-date-window-hint' : undefined}
+              className={cn(
+                'w-full min-w-0 text-xs tabular-nums font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                hasVerifiedTransferDates ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
+              )}
             >
               <option value={12}>12 Months</option>
               <option value={24}>24 Months</option>
@@ -340,6 +426,154 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
             </select>
           </div>
         </div>
+
+        {!hasVerifiedTransferDates && (
+          <p id="cma-date-window-hint" className="text-[10px] text-surface-500 dark:text-surface-400">
+            Date window is disabled until verified Deeds Office transfer dates are available.
+          </p>
+        )}
+
+        {/* CMA Summary Metrics */}
+        {hasValidComparableCoords && (
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            <div className="rounded-lg bg-surface-100 dark:bg-surface-800/80 border border-surface-200/80 dark:border-surface-700/80 p-2.5 min-w-0">
+              <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Comparables</span>
+              <span className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
+                {compSummary.comparableCount}
+              </span>
+            </div>
+            <div className="rounded-lg bg-surface-100 dark:bg-surface-800/80 border border-surface-200/80 dark:border-surface-700/80 p-2.5 min-w-0">
+              <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Median ZAR/m²</span>
+              <span className="tabular-nums font-mono text-sm font-bold text-primary-700 dark:text-primary-300 whitespace-nowrap">
+                {compSummary.medianPricePerSqm != null ? `R ${compSummary.medianPricePerSqm.toLocaleString()}` : '—'}
+              </span>
+            </div>
+            <div className="rounded-lg bg-surface-100 dark:bg-surface-800/80 border border-surface-200/80 dark:border-surface-700/80 p-2.5 min-w-0">
+              <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Roll Variance</span>
+              <span
+                className={cn(
+                  'tabular-nums font-mono text-sm font-bold whitespace-nowrap',
+                  compSummary.municipalValuationVariancePct == null
+                    ? 'text-surface-500'
+                    : compSummary.municipalValuationVariancePct >= 0
+                      ? 'text-state-success'
+                      : 'text-state-warning'
+                )}
+              >
+                {compSummary.municipalValuationVariancePct != null
+                  ? `${compSummary.municipalValuationVariancePct >= 0 ? '+' : ''}${compSummary.municipalValuationVariancePct}%`
+                  : '—'}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Ranked Comparable Parcels List */}
+        {!hasValidComparableCoords ? (
+          <div className="rounded-lg bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 p-3 text-xs text-surface-500 dark:text-surface-400 flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 text-state-warning shrink-0" aria-hidden="true" />
+            <span>Valid parcel coordinates are required to locate nearby cadastre comparables.</span>
+          </div>
+        ) : comparables.length === 0 ? (
+          <div className="rounded-lg bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 p-4 text-center space-y-2">
+            <AlertCircle className="h-4 w-4 text-state-warning mx-auto" aria-hidden="true" />
+            <p className="text-xs font-medium text-surface-700 dark:text-surface-300">
+              {isLoadingComparables || isHydratingRemoteComparables
+                ? 'Searching nearby cadastre parcels...'
+                : 'No comparable parcels matched the current radius and zoning filters.'}
+            </p>
+            {!isLoadingComparables && (
+              <button
+                type="button"
+                onClick={handleWidenFilters}
+                className="inline-flex items-center justify-center min-h-[44px] px-3 py-1.5 rounded-lg border border-primary-500/30 bg-primary-500/10 text-primary-700 dark:text-primary-300 hover:bg-primary-500/20 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Widen filters ({compRadiusKm < 2.0 ? '2.0 km' : '5.0 km'}, Any Zoning)
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1" role="list" aria-label="Ranked comparable parcels">
+            {comparables.map((comp) => (
+              <div key={comp.id} role="listitem">
+              <button
+                type="button"
+                onClick={() => handleSelectComparable(comp)}
+                aria-label={`Focus map on ERF ${comp.erfNumber} (${comp.displayLabel})`}
+                className="w-full min-h-[44px] p-3 rounded-lg bg-surface-100/90 dark:bg-surface-800/70 border border-surface-200/80 dark:border-surface-700/80 hover:border-primary-500/50 hover:bg-surface-100 dark:hover:bg-surface-800 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring space-y-1.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate">
+                        ERF {comp.erfNumber}
+                      </span>
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-surface-200 dark:bg-surface-700 text-surface-700 dark:text-surface-200">
+                        {comp.zoningCode || comp.zoning}
+                      </span>
+                      <span className="text-[10px] font-mono text-primary-700 dark:text-primary-300 font-semibold">
+                        {comp.score}% match
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-surface-600 dark:text-surface-400 truncate mt-0.5">
+                      {comp.displayLabel}
+                    </p>
+                  </div>
+
+                  <div className="text-right shrink-0 space-y-0.5">
+                    <div className="flex items-center justify-end gap-1">
+                      <span className="tabular-nums font-mono text-xs font-bold text-surface-900 dark:text-surface-100 whitespace-nowrap">
+                        {formatZar(comp.valuationZar)}
+                      </span>
+                      <ConfidenceBadge
+                        tier={comp.valuationProvenance.tier}
+                        source={comp.valuationProvenance.source}
+                        size="sm"
+                      />
+                    </div>
+                    <div className="text-[10px] tabular-nums font-mono text-surface-500">
+                      {comp.pricePerSqm != null ? `R ${comp.pricePerSqm.toLocaleString()}/m²` : 'Rate/m² unavailable'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-surface-200/60 dark:border-surface-700/60 text-[10px] text-surface-500 dark:text-surface-400">
+                  <div className="flex items-center gap-2.5 flex-wrap tabular-nums font-mono">
+                    <span className="inline-flex items-center gap-0.5">
+                      <MapPin className="h-3 w-3 text-primary-500" aria-hidden="true" />
+                      {comp.distanceMeter >= 1000
+                        ? `${(comp.distanceMeter / 1000).toFixed(2)} km`
+                        : `${comp.distanceMeter} m`}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <Building2 className="h-3 w-3" aria-hidden="true" />
+                      {comp.areaSqm != null ? `${comp.areaSqm.toLocaleString()} m²` : 'Area N/A'}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span>Deeds Sale:</span>
+                      <ConfidenceBadge
+                        tier={comp.deedsProvenance.tier}
+                        source={comp.deedsProvenance.source}
+                        size="sm"
+                      />
+                    </span>
+                  </div>
+                  <span className="inline-flex items-center gap-0.5 text-primary-600 dark:text-primary-400 font-semibold">
+                    Fly to
+                    <ChevronRight className="h-3 w-3" aria-hidden="true" />
+                  </span>
+                </div>
+              </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {isHydratingRemoteComparables && (
+          <p className="text-[10px] font-mono text-surface-500 dark:text-surface-400">
+            Hydrating additional CoCT spatial neighbors...
+          </p>
+        )}
       </div>
 
       {/* SARS Section 13quat UDZ Tax Depreciation Studio */}
