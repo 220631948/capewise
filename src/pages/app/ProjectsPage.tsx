@@ -67,14 +67,17 @@ export const STARTER_PROJECT_TEMPLATES = [
 
 export interface ProjectsPageProps {
    createProjectOverride?: (title: string) => Promise<string>;
+   projectsHook?: typeof useProjects;
    useProjectsHook?: typeof useProjects;
 }
 
 export const ProjectsPage = ({
    createProjectOverride,
-   useProjectsHook = useProjects,
+   projectsHook,
+   useProjectsHook,
 }: ProjectsPageProps = {}) => {
-   const { projects, isLoading, error, fetchProjects, createProject: hookCreateProject } = useProjects();
+   const resolvedUseProjects = projectsHook ?? useProjectsHook ?? useProjects;
+   const { projects, isLoading, error, fetchProjects, createProject: hookCreateProject } = resolvedUseProjects();
    const createProject = createProjectOverride ?? hookCreateProject;
    const [searchQuery, setSearchQuery] = useState('');
    const [newTitle, setNewTitle] = useState('');
@@ -83,7 +86,6 @@ export const ProjectsPage = ({
    const [searchParams] = useSearchParams();
 
    const loadingFallback = <div className="p-8 text-surface-600 text-sm">Loading projects…</div>;
-   const emptyFallback = <div className="p-8 text-surface-600 text-sm">No projects found.</div>;
 
    useEffect(() => {
       if (searchParams.get('create') === '1') {
@@ -117,27 +119,21 @@ export const ProjectsPage = ({
       await executeCreateProject(targetTitle, Boolean(titleOverride));
    };
 
-   if (error) {
-      return (
-         <div className="p-8 max-w-4xl mx-auto flex flex-col justify-center items-center gap-4">
-            <ErrorState
-               title="Failed to load projects"
-               description={error}
-               onRetry={() => void fetchProjects()}
-            />
-            <h2 className="text-lg font-semibold text-surface-900 mb-2">
-               {searchQuery ? 'No projects match your filter' : 'No projects yet'}
-            </h2>
-            <p className="text-surface-600 text-balance max-w-sm">
-               {searchQuery ? '' : 'Create a project to organize saved maps and bookmarks, or start from a Cape Town template.'}
-            </p>
-            {!searchQuery && (
-               <div className="mt-6 w-full max-w-2xl">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 mb-3">
-                     Starter templates
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
-                     {STARTER_PROJECT_TEMPLATES.map((template) => (
+   const emptyFallback = (
+      <div className="p-8 max-w-4xl mx-auto flex flex-col justify-center items-center gap-4 text-center">
+         <h2 className="text-lg font-semibold text-surface-900 mb-2">
+            {searchQuery ? 'No projects match your filter' : 'No projects yet'}
+         </h2>
+         <p className="text-surface-600 text-balance max-w-sm">
+            {searchQuery ? '' : 'Create a project to organize saved maps and bookmarks, or start from a Cape Town template.'}
+         </p>
+         {!searchQuery && (
+            <div className="mt-6 w-full max-w-2xl">
+               <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 mb-3">
+                  Starter templates
+               </p>
+               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
+                  {STARTER_PROJECT_TEMPLATES.map((template) => (
                      <button
                         key={template.title}
                         type="button"
@@ -159,6 +155,18 @@ export const ProjectsPage = ({
          )}
       </div>
    );
+
+   if (error) {
+      return (
+         <div className="p-8 max-w-4xl mx-auto flex justify-center">
+            <ErrorState
+               title="Failed to load projects"
+               description={error}
+               onRetry={() => void fetchProjects()}
+            />
+         </div>
+      );
+   }
 
    return (
       <div className="p-6 md:p-10 max-w-7xl mx-auto flex flex-col gap-8 h-full overflow-y-auto">
@@ -274,5 +282,3 @@ export const ProjectsPage = ({
       </div>
    );
 };
-
-}

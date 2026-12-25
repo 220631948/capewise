@@ -53,11 +53,16 @@ import { Link, useNavigate } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
 
 export interface SavedMapsPageProps {
+  savedMapsHook?: typeof useSavedMaps;
   useSavedMapsHook?: typeof useSavedMaps;
 }
 
-export const SavedMapsPage = ({ useSavedMapsHook = useSavedMaps }: SavedMapsPageProps = {}) => {
-  const { savedMaps, isLoading, error, deleteSavedMap, fetchSavedMaps } = useSavedMaps();
+export const SavedMapsPage = ({
+  savedMapsHook,
+  useSavedMapsHook,
+}: SavedMapsPageProps = {}) => {
+  const resolvedUseSavedMaps = savedMapsHook ?? useSavedMapsHook ?? useSavedMaps;
+  const { savedMaps, isLoading, error, deleteSavedMap, fetchSavedMaps } = resolvedUseSavedMaps();
   const { deferDelete, isPendingDelete } = useDestructiveAction();
   const [searchQuery, setSearchQuery] = useState('');
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
@@ -204,8 +209,7 @@ export const SavedMapsPage = ({ useSavedMapsHook = useSavedMaps }: SavedMapsPage
                </div>
             ))}
          </div>
-   </CollectionStateView>
-      )
+      </CollectionStateView>
     </div>
   );
 };

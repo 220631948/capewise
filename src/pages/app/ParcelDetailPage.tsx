@@ -100,7 +100,13 @@ import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLP
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 
-export const ParcelDetailPage = () => {
+export interface ParcelDetailPageProps {
+  fetchParcelById?: typeof getLiveErfRecordById;
+}
+
+export const ParcelDetailPage = ({
+  fetchParcelById = getLiveErfRecordById,
+}: ParcelDetailPageProps = {}) => {
   const { parcelId } = useParams();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -114,6 +120,9 @@ export const ParcelDetailPage = () => {
   const [isLoadingProximity, setIsLoadingProximity] = useState(false);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
   const { bookmarks } = useBookmarks();
+
+  const fetchParcelByIdRef = React.useRef(fetchParcelById);
+  fetchParcelByIdRef.current = fetchParcelById;
 
   const [parcelData, setParcelData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -171,7 +180,7 @@ export const ParcelDetailPage = () => {
               : "Unable to establish a secure connection to the spatial data source. Please verify your network or try again later."
           );
         } finally {
-          if (timeoutId) clearTimeout(timeoutId);
+          if (timeoutId !== undefined) clearTimeout(timeoutId);
           if (!cancelled) setIsLoading(false);
         }
       };
@@ -180,12 +189,12 @@ export const ParcelDetailPage = () => {
         const objectId = parcelId.replace('cct-', '').replace('wcgp-', '');
         setIsLoading(true);
         setError(null);
-        runLookup(getLiveErfRecordById(objectId, { allowFallback: false }));
+        runLookup(fetchParcelByIdRef.current(objectId, { allowFallback: false }));
       } else {
         // Just try raw ID if no prefix
         setIsLoading(true);
         setError(null);
-        runLookup(getLiveErfRecordById(parcelId, { allowFallback: false }));
+        runLookup(fetchParcelByIdRef.current(parcelId, { allowFallback: false }));
       }
     } else {
       setIsLoading(false);
@@ -193,7 +202,7 @@ export const ParcelDetailPage = () => {
     }
     return () => {
       cancelled = true;
-      if (timeoutId) clearTimeout(timeoutId);
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
     };
   }, [parcelId, retryTick]);
 

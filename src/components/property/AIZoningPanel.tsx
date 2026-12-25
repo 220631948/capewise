@@ -255,7 +255,7 @@ isGR ? `- **Institution / Care facility / Retirement village**
                 variant="outline"
                 size="sm"
                 onClick={fetchAIZoningExplanation}
-                className="mt-3 border-state-error-border text-state-error hover:bg-state-error/50 h-7 text-[10px] uppercase font-bold"
+                className="mt-3 border-state-error-border text-state-error hover:bg-state-error-bg h-7 text-[10px] uppercase font-bold"
               >
                 Retry Request
               </Button>
