@@ -59,6 +59,7 @@ import { useProjects } from '@/hooks/useProjects';
 import { LiveCompareColumn } from '@/components/compare/LiveCompareColumn';
 import { AIComparisonSummary } from '@/components/compare/AIComparisonSummary';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { downloadBlob } from '@/utils/blobDownload';
 
 /**
  * Parses a comma-separated `?erfs=id1,id2` query value into deduplicated,
@@ -274,14 +275,7 @@ export const ComparePage = () => {
     const header = 'rank,label,total,extent,affordability,evidence,missing\n';
     const rows = scores.map((s) => [s.rank, `"${s.label.replace(/"/g, '""')}"`, s.total ?? '', s.extent ?? '', s.affordability ?? '', s.evidence ?? '', `"${s.missing.join(';')}"`].join(',')).join('\n');
     const blob = new Blob([header + rows], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'capewise-scenario-scores.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, 'capewise-scenario-scores.csv');
   };
 
 

@@ -121,6 +121,7 @@ import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer'
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
+import { downloadBlob } from '@/utils/blobDownload';
 import { formatZar } from '@/utils/formatters';
 import {
   exportDealsCsv,
@@ -703,14 +704,7 @@ export default function DealsPage() {
         const suffix = mode === 'full' ? '' : `_${mode}`;
         filename = `capewise_deals_${dateStr}${suffix}.dxf`;
         const blob = new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        downloadBlob(blob, filename, { revokeDelayMs: 1000 });
       }
       else if (format === 'json') filename = exportDealsJson(rows as unknown as never, mode);
       else if (format === 'pdf') {
