@@ -62,6 +62,8 @@
  *   - 2026-09-14 (TD-1): chat/insights proxy paths forward the Firebase ID
  *     token (Authorization Bearer); guests/401 degrade to local fallbacks
  *     (chat/parcel) or null (text/report); parseQuery stays public.
+ *   - 2026-12-25: Added optional AbortSignal parameter to streamMarketChat
+ *     and streamLocalMarketChat for safe client-side cancellation.
  *
  * AI AGENT NOTES:
  *   - Never send raw owner fields to the proxy: always run scrubParcelData
@@ -276,19 +278,21 @@ export const geminiService = {
   ) {
     if (signal?.aborted) return;
 
-    await new Promise<void>((resolve, reject) => {
+    await new Promise<void>((resolve) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        resolve();
+      };
       const timer = setTimeout(() => {
         signal?.removeEventListener('abort', onAbort);
         resolve();
       }, 400);
-      const onAbort = () => {
-        clearTimeout(timer);
-        const abortErr = new Error('Stream aborted');
-        abortErr.name = 'AbortError';
-        reject(abortErr);
-      };
       if (signal) {
-        signal.addEventListener('abort', onAbort, { once: true });
+        if (signal.aborted) {
+          onAbort();
+        } else {
+          signal.addEventListener('abort', onAbort, { once: true });
+        }
       }
     });
 
@@ -316,7 +320,6 @@ export const geminiService = {
     signal?: AbortSignal
   ) {
     if (signal?.aborted) return;
-
     // Guests (no ID token) degrade to the local deterministic engine.
     const idToken = await resolveIdToken();
     if (signal?.aborted) return;
@@ -328,6 +331,7 @@ export const geminiService = {
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
+        signal,
         body: JSON.stringify({
           action: 'chat',
           payload: {
@@ -335,7 +339,6 @@ export const geminiService = {
             systemInstruction: SYSTEM_INSTRUCTION + " Provide a short, highly analytical response regarding current market trends based ONLY on the viewport stats provided."
           }
         }),
-        signal,
       });
 
       if (signal?.aborted) return;

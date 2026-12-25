@@ -48,9 +48,11 @@
  *     Developer due diligence and Heritage HPOZ + Section 34 workflows.
  *   - 2026-12-24: Scoped useAgentScratchpadStore subscriptions to atomic
  *     selectors so unrelated querySummary updates do not re-render the rail.
- *   - 2026-12-25: Separated fresh run submission (mode: 'run') from explicit
- *     mid-stream resumption (mode: 'resume'), added generation guarding, and
- *     wired handleStop to POST /api/agent/stream/cancel.
+ *   - 2026-12-25: Added explicit run lifecycle state machine (idle, running,
+ *     completed, errored, canceled, interrupted), explicit mode ('run' | 'resume')
+ *     submission with fresh runId minting, session_status handling, dedicated
+ *     Resume Stream recovery with viewport fallback, and server-side cancel
+ *     propagation via POST /api/agent/stream/cancel.
  *
  * AI AGENT NOTES:
  *   - Always use surface-* tokens (surface-50, surface-200, surface-800, etc.)
@@ -83,6 +85,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { cn } from '@/lib/utils';
 import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
@@ -107,6 +110,33 @@ interface UiStep {
   evidenceCount?: number;
 }
 
+type RunStatus =
+  | 'idle'
+  | 'running'
+  | 'completed'
+  | 'errored'
+  | 'canceled'
+  | 'interrupted';
+
+class HttpResponseError extends Error {
+  readonly status: number;
+
+  constructor(status: number, statusText: string) {
+    super(`HTTP error ${status}: ${statusText}`);
+    this.name = 'HttpResponseError';
+    this.status = status;
+  }
+}
+
+function viewportCentersMatch(
+  a?: [number, number],
+  b?: [number, number]
+): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
+}
+
 const PRESET_QUERIES = [
   'Full planning due diligence & flood risk near current center',
   'Heritage HPOZ & Section 34 check at current center',
@@ -122,22 +152,25 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   initialQuery,
 }) => {
   const [query, setQuery] = useState(initialQuery || '');
-  const [isRunning, setIsRunning] = useState(false);
+  const [runStatus, setRunStatus] = useState<RunStatus>('idle');
   const [currentPlan, setCurrentPlan] = useState<AgentPlan | null>(null);
   const [steps, setSteps] = useState<UiStep[]>([]);
   const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
   const [finalAnswer, setFinalAnswer] = useState<string | null>(null);
-  // Replay/resume and cancellation bookkeeping.
-  // Kept in refs so per-event cursor updates do not re-render the panel.
-  const activeRunIdRef = useRef<string | null>(null);
+  const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
+  const isRunning = runStatus === 'running';
+  // Replay/resume bookkeeping.
+  //
+  // The server's ring buffer (/api/agent/stream) is keyed by the runId we supply
+  // in the request body, which the server echoes back as its buffer key.
+  // Kept in refs, not state: they change on every streamed event and must not
+  // re-render the panel.
+  const resumeRunIdRef = useRef<string | null>(null);
   const lastEventIdRef = useRef(-1);
-  const runGenerationRef = useRef(0);
-  const resumableRequestRef = useRef<{
-    query: string;
-    center?: { lng: number; lat: number };
-  } | null>(null);
+  const resumeQueryRef = useRef<string | null>(null);
+  const resumeViewportCenterRef = useRef<[number, number] | undefined>(undefined);
   const collectedFeaturesRef = useRef<Feature[]>([]);
-  const [canResume, setCanResume] = useState(false);
+  const runGenerationRef = useRef(0);
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     steps: true,
     evidence: true,
@@ -214,22 +247,28 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
     };
   }, []);
 
+  const clearResumeState = useCallback(() => {
+    resumeRunIdRef.current = null;
+    lastEventIdRef.current = -1;
+    resumeQueryRef.current = null;
+    resumeViewportCenterRef.current = undefined;
+  }, []);
+
   const toggleSection = (key: string) => {
     setExpandedSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const handleStop = useCallback(() => {
-    const runIdToCancel = activeRunIdRef.current;
+    const runIdToCancel = resumeRunIdRef.current;
     runGenerationRef.current += 1;
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
-    activeRunIdRef.current = null;
-    resumableRequestRef.current = null;
-    setCanResume(false);
-    setIsRunning(false);
+    clearResumeState();
+    setConnectionNotice(null);
     setFinalAnswer('Agent run canceled by user.');
+    setRunStatus('canceled');
 
     if (runIdToCancel) {
       void fetch('/api/agent/stream/cancel', {
@@ -240,33 +279,61 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         // Ignore network failure during best-effort server cancel notification
       });
     }
-  }, []);
+  }, [clearResumeState]);
 
-  const consumeStream = useCallback(
-    async (options: {
-      mode: 'run' | 'resume';
-      queryText: string;
-      center?: { lng: number; lat: number };
-      runId: string;
-      lastEventId?: number;
-    }) => {
-      const generation = ++runGenerationRef.current;
+  const executeQuery = useCallback(
+    async (queryText: string, options?: { resume?: boolean }) => {
+      const trimmed = queryText.trim();
+      if (!trimmed || runStatus === 'running') return;
+
+      const canResume =
+        Boolean(options?.resume) &&
+        runStatus === 'interrupted' &&
+        resumeRunIdRef.current !== null &&
+        resumeQueryRef.current === trimmed &&
+        viewportCentersMatch(resumeViewportCenterRef.current, viewportCenter);
+
+      const generation = runGenerationRef.current + 1;
+      runGenerationRef.current = generation;
+
+      setRunStatus('running');
+      setConnectionNotice(null);
+
+      if (!canResume) {
+        setCurrentPlan(null);
+        setSteps([]);
+        setEvidenceList([]);
+        setFinalAnswer(null);
+        clearScratchpad();
+        collectedFeaturesRef.current = [];
+        resumeRunIdRef.current = crypto.randomUUID();
+        lastEventIdRef.current = -1;
+        resumeQueryRef.current = trimmed;
+        resumeViewportCenterRef.current = viewportCenter
+          ? [viewportCenter[0], viewportCenter[1]]
+          : undefined;
+      }
+
       const controller = new AbortController();
       abortControllerRef.current = controller;
-      let receivedTerminalEvent = false;
+      let terminalState: RunStatus | null = null;
 
       try {
+        const mode: 'run' | 'resume' = canResume ? 'resume' : 'run';
         const requestPayload: Record<string, unknown> = {
-          mode: options.mode,
-          query: options.queryText,
-          center: options.center,
-          runId: options.runId,
+          mode,
+          query: trimmed,
+          center: viewportCenter
+            ? { lng: viewportCenter[0], lat: viewportCenter[1] }
+            : undefined,
+          // Fresh runs always mint a new runId with no lastEventId. Only an
+          // explicit Resume after a mid-stream network interruption sends
+          // mode: 'resume', the interrupted runId, and lastEventId (in the body,
+          // not Last-Event-ID, because CORS allowedHeaders omits that header).
+          runId: resumeRunIdRef.current ?? undefined,
         };
-        if (options.mode === 'resume') {
-          requestPayload.lastEventId =
-            typeof options.lastEventId === 'number' && options.lastEventId >= 0
-              ? options.lastEventId
-              : -1;
+        if (canResume && lastEventIdRef.current >= 0) {
+          requestPayload.lastEventId = lastEventIdRef.current;
         }
 
         const response = await fetch('/api/agent/stream', {
@@ -279,7 +346,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         });
 
         if (!response.ok || !response.body) {
-          throw new Error(`HTTP error ${response.status}: ${response.statusText}`);
+          throw new HttpResponseError(response.status, response.statusText);
         }
 
         const reader = response.body.getReader();
@@ -379,30 +446,28 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                   return [...prev, event.evidence];
                 });
               } else if (event.type === 'done') {
-                receivedTerminalEvent = true;
-                activeRunIdRef.current = null;
-                resumableRequestRef.current = null;
-                setCanResume(false);
+                terminalState = 'completed';
                 setFinalAnswer(event.result.answer);
-                setIsRunning(false);
+                clearResumeState();
+                setRunStatus('completed');
               } else if (event.type === 'error') {
-                receivedTerminalEvent = true;
-                activeRunIdRef.current = null;
-                resumableRequestRef.current = null;
-                setCanResume(false);
+                terminalState = 'errored';
                 setFinalAnswer(`Error: ${event.message}`);
-                setIsRunning(false);
+                clearResumeState();
+                setRunStatus('errored');
               } else if (event.type === 'session_status') {
-                receivedTerminalEvent = true;
-                activeRunIdRef.current = null;
-                resumableRequestRef.current = null;
-                setCanResume(false);
                 if (event.status === 'completed') {
+                  terminalState = 'completed';
                   setFinalAnswer((prev) => prev || event.message);
+                } else if (event.status === 'canceled') {
+                  terminalState = 'canceled';
+                  setFinalAnswer(event.message);
                 } else {
+                  terminalState = 'errored';
                   setFinalAnswer(event.message);
                 }
-                setIsRunning(false);
+                clearResumeState();
+                setRunStatus(terminalState);
               }
             } catch {
               // Ignore partial JSON parse errors on chunk boundaries
@@ -410,92 +475,62 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           }
         }
 
-        if (
-          runGenerationRef.current === generation &&
-          !receivedTerminalEvent &&
-          activeRunIdRef.current
-        ) {
-          setCanResume(true);
-          setFinalAnswer(
-            (prev) =>
-              prev ||
-              'Stream interrupted before completion. Click Resume Stream to continue.'
+        if (runGenerationRef.current !== generation) return;
+
+        // Stream closed cleanly without a terminal done/error/session_status frame:
+        // treat as interrupted so the analyst can resume from lastEventId without
+        // losing accumulated progress.
+        if (!terminalState) {
+          terminalState = 'interrupted';
+          setConnectionNotice(
+            'Stream connection closed before analysis completed. Click Resume Stream to continue or Run to start fresh.'
           );
+          setRunStatus('interrupted');
         }
       } catch (err: unknown) {
         if (runGenerationRef.current !== generation) return;
-        if (err instanceof Error && err.name === 'AbortError') {
-          setCanResume(false);
+
+        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          terminalState = 'canceled';
+          clearResumeState();
           setFinalAnswer('Agent run canceled by user.');
+          setRunStatus('canceled');
+        } else if (err instanceof HttpResponseError) {
+          terminalState = 'errored';
+          clearResumeState();
+          setFinalAnswer(`Error: ${err.message}`);
+          setRunStatus('errored');
         } else {
+          terminalState = 'interrupted';
           const msg = err instanceof Error ? err.message : String(err);
-          setFinalAnswer(`Connection error: ${msg}`);
-          if (activeRunIdRef.current) {
-            setCanResume(true);
-          }
+          setConnectionNotice(
+            `Connection interrupted (${msg}). Click Resume Stream to continue from the last received step.`
+          );
+          setRunStatus('interrupted');
         }
       } finally {
-        if (runGenerationRef.current === generation) {
-          setIsRunning(false);
+        if (abortControllerRef.current === controller) {
           abortControllerRef.current = null;
+        }
+        if (runGenerationRef.current === generation && !terminalState) {
+          setRunStatus('idle');
         }
       }
     },
-    [setScratchpadFeatures]
+    [runStatus, viewportCenter, clearScratchpad, setScratchpadFeatures, clearResumeState]
   );
 
-  const executeQuery = useCallback(
-    async (queryText: string) => {
-      const trimmed = queryText.trim();
-      if (!trimmed || isRunning) return;
+  const handleResume = useCallback(() => {
+    const targetQuery = resumeQueryRef.current ?? query;
+    if (!targetQuery.trim()) return;
+    setQuery(targetQuery);
+    void executeQuery(targetQuery, { resume: true });
+  }, [executeQuery, query]);
 
-      const freshRunId = crypto.randomUUID();
-      const centerPayload = viewportCenter
-        ? { lng: viewportCenter[0], lat: viewportCenter[1] }
-        : undefined;
-
-      activeRunIdRef.current = freshRunId;
-      lastEventIdRef.current = -1;
-      resumableRequestRef.current = {
-        query: trimmed,
-        center: centerPayload,
-      };
-      collectedFeaturesRef.current = [];
-
-      setIsRunning(true);
-      setCanResume(false);
-      setCurrentPlan(null);
-      setSteps([]);
-      setEvidenceList([]);
-      setFinalAnswer(null);
-      clearScratchpad();
-
-      await consumeStream({
-        mode: 'run',
-        queryText: trimmed,
-        center: centerPayload,
-        runId: freshRunId,
-      });
-    },
-    [isRunning, viewportCenter, clearScratchpad, consumeStream]
-  );
-
-  const resumeStream = useCallback(async () => {
-    if (isRunning || !activeRunIdRef.current || !resumableRequestRef.current) {
-      return;
-    }
-
-    setIsRunning(true);
-    setCanResume(false);
-
-    await consumeStream({
-      mode: 'resume',
-      queryText: resumableRequestRef.current.query,
-      center: resumableRequestRef.current.center,
-      runId: activeRunIdRef.current,
-      lastEventId: lastEventIdRef.current,
-    });
-  }, [isRunning, consumeStream]);
+  const handleClearScratchpad = () => {
+    collectedFeaturesRef.current = [];
+    clearScratchpad();
+  };
 
   const handleSaveToWorkspace = () => {
     if (!onSaveToWorkspace || scratchpadFeatures.features.length === 0) return;
@@ -508,6 +543,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   return (
     <aside
       aria-label="Unified Intelligence Rail"
+      data-run-status={runStatus}
       className={cn(
         'fixed top-16 right-0 z-40 w-full sm:w-[460px] md:w-[500px] h-[calc(100vh-4rem)]',
         'bg-surface-50/95 backdrop-blur-md border-l border-surface-200',
@@ -543,60 +579,58 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 
       {/* Query Bar */}
       <div className="p-3 border-b border-surface-200 shrink-0 space-y-2.5">
-        <div className="relative flex items-center">
+        <div className="flex items-center gap-1.5">
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !isRunning) {
-                executeQuery(query);
+                void executeQuery(query);
               }
             }}
             placeholder="Ask a spatial query in Cape Town..."
+            aria-label="Spatial analysis query"
             disabled={isRunning}
-            className="w-full h-10 pl-3 pr-20 text-xs rounded-xl bg-surface-100 border border-surface-200 text-surface-900 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500/30 transition-all"
+            className="flex-1 min-w-0 h-10 px-3 text-xs rounded-xl bg-surface-100 border border-surface-200 text-surface-900 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500/30 transition-all"
           />
-          <div className="absolute right-1.5 flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0">
             {isRunning ? (
               <Button
                 size="sm"
                 variant="destructive"
                 onClick={handleStop}
-                className="h-7 px-2 text-xs rounded-lg flex items-center gap-1"
+                className="h-8 px-2.5 text-xs rounded-lg flex items-center gap-1"
               >
                 <Square className="w-3 h-3 fill-current" />
                 <span>Stop</span>
               </Button>
             ) : (
-              <Button
-                size="sm"
-                onClick={() => executeQuery(query)}
-                disabled={!query.trim()}
-                className="h-7 px-2.5 text-xs rounded-lg flex items-center gap-1 bg-primary-500 hover:bg-primary-600 text-surface-50"
-              >
-                <Play className="w-3 h-3 fill-current" />
-                <span>Run</span>
-              </Button>
+              <>
+                {runStatus === 'interrupted' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleResume}
+                    className="h-8 px-2.5 text-xs rounded-lg flex items-center gap-1 border-state-warning text-state-warning hover:bg-state-warning-bg"
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    <span>Resume Stream</span>
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  onClick={() => void executeQuery(query)}
+                  disabled={!query.trim()}
+                  className="h-8 px-2.5 text-xs rounded-lg flex items-center gap-1 bg-primary-500 hover:bg-primary-600 text-surface-50"
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>Run</span>
+                </Button>
+              </>
             )}
           </div>
         </div>
-
-        {/* Explicit Resume Control after Mid-Stream Interruption */}
-        {!isRunning && canResume && (
-          <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-state-warning/10 border border-state-warning/30 text-[11px] text-surface-800">
-            <span>Connection interrupted mid-run.</span>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={resumeStream}
-              className="h-7 px-2.5 text-[11px] flex items-center gap-1 border-primary-500/40 text-primary-600 hover:bg-primary-50"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Resume Stream</span>
-            </Button>
-          </div>
-        )}
 
         {/* Preset Prompt Chips */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
@@ -621,6 +655,12 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 
       {/* Main Body: Scrollable Content */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+        {connectionNotice && (
+          <InlineAlert variant="warning" title="Connection Interrupted">
+            <p>{connectionNotice}</p>
+          </InlineAlert>
+        )}
+
         {/* Execution Plan & Live Steps */}
         {steps.length > 0 && (
           <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
@@ -820,7 +860,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           <Button
             size="sm"
             variant="ghost"
-            onClick={clearScratchpad}
+            onClick={handleClearScratchpad}
             disabled={scratchpadFeatures.features.length === 0}
             className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-500 hover:text-state-error"
             title="Clear map scratchpad"

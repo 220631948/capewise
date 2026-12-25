@@ -81,6 +81,14 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
   const abortControllerRef = useRef<AbortController | null>(null);
   const streamGenerationRef = useRef(0);
 
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages]);
+
   const cancelActiveStream = () => {
     streamGenerationRef.current += 1;
     if (abortControllerRef.current) {
@@ -100,14 +108,6 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
     };
   }, []);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
-  useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
-
   const handleClearChat = () => {
     cancelActiveStream();
     setMessages([{ id: Date.now().toString(), role: 'ai', content: 'Chat history cleared. How can I help you today?' }]);
@@ -122,9 +122,10 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
     e.preventDefault();
     if (!input.trim() || isTyping) return;
 
+    const generation = streamGenerationRef.current + 1;
+    streamGenerationRef.current = generation;
     const controller = new AbortController();
     abortControllerRef.current = controller;
-    const generation = ++streamGenerationRef.current;
 
     const userMessage: ChatMessage = { id: Date.now().toString(), role: 'user', content: input };
     setMessages(prev => [...prev, userMessage]);
@@ -147,7 +148,7 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
         
       for await (const chunk of stream) {
         if (streamGenerationRef.current !== generation || controller.signal.aborted) {
-          return;
+          break;
         }
         setMessages(prev => prev.map(msg => 
           msg.id === aiMessageId 
@@ -170,12 +171,14 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
           : msg
       ));
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       if (streamGenerationRef.current === generation) {
         setMessages(prev => prev.map(msg => 
           msg.id === aiMessageId ? { ...msg, isStreaming: false } : msg
         ));
         setIsTyping(false);
-        abortControllerRef.current = null;
       }
     }
   };
