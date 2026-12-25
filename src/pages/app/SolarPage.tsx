@@ -46,27 +46,24 @@ export function SolarPage() {
                 <Sun className="h-5 w-5" aria-hidden="true" />
               </span>
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900">
-                Solar Insights Layer
+                Solar Analysis
               </h1>
-              <Badge variant="outline" className="text-xs bg-surface-100 text-surface-700 border-surface-200">
-                FEAT-SOL-001
-              </Badge>
             </div>
             <p className="text-sm text-surface-600">
-              Tiered solar intelligence: public screening, authenticated site capture,
-              and professional feasibility workbench with provenance-badged figures.
+              Suburb solar screening, tenant-scoped rooftop capture, and two-branch
+              City of Cape Town and Eskom feasibility analysis with provenance-badged figures.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" className="text-xs bg-state-success-bg text-state-success border-state-success-border">
-              Public Screening — Free
-            </Badge>
+          <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="text-xs bg-primary-50 text-primary-700 border-primary-200">
-              Authenticated Sites — Session-Scoped
+              Authenticated Workspace
+            </Badge>
+            <Badge variant="outline" className="text-xs bg-surface-100 text-surface-700 border-surface-200">
+              Pre-Computed Screening
             </Badge>
             <Badge variant="outline" className="text-xs bg-state-warning-bg text-state-warning border-state-warning-border">
-              Professional Insights — Paid Tier
+              Tenant-Scoped Sites &amp; Reports
             </Badge>
           </div>
         </header>
@@ -97,13 +94,13 @@ export function SolarPage() {
           <TabsContent value="screen" className="mt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm text-surface-900 font-bold">Solar Screening — Free, Public, No Login</CardTitle>
-                <CardDescription className="text-[10px] text-surface-500">
-                  Suburb heatmap + parcel opportunity scores from pre-computed nightly tiles.
-                  Zero live PVGIS calls for anonymous users. Zero Google Solar API dependency.
+                <CardTitle className="text-sm text-surface-900 font-bold">Cape Town Suburb Solar Screening</CardTitle>
+                <CardDescription className="text-xs text-surface-500">
+                  Compare pre-computed suburb ROI, capacity, payback period, and CO₂ offset
+                  derived from PVGIS TMY v6 irradiance and City of Cape Town tariff schedules.
                 </CardDescription>
               </CardHeader>
-              <CardContent className="p-0">
+              <CardContent className="p-4 pt-0">
                 <ScreenTab />
               </CardContent>
             </Card>
@@ -112,13 +109,13 @@ export function SolarPage() {
           <TabsContent value="sites" className="mt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm text-surface-900 font-bold">Solar Sites — Authenticated Roof Capture</CardTitle>
-                <CardDescription className="text-[10px] text-surface-500">
-                  Tenant-scoped site creation, rooftop polygon editor (desktop) and
-                  photo-to-polygon flow (mobile). USER_AUTHORED provenance per D-10.
+                <CardTitle className="text-sm text-surface-900 font-bold">Solar Sites — Roof Capture</CardTitle>
+                <CardDescription className="text-xs text-surface-500">
+                  Tenant-scoped rooftop site creation, Cape Town bounds validation,
+                  and metric roof area calculation in UTM Zone 34S with user-authored provenance.
                 </CardDescription>
               </CardHeader>
-              <CardContent className="p-0">
+              <CardContent className="p-4 pt-0">
                 <SitesTab />
               </CardContent>
             </Card>
@@ -135,14 +132,13 @@ export function SolarPage() {
             }>
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm text-surface-900 font-bold">Insights Workbench — Paid Tier</CardTitle>
-                  <CardDescription className="text-[10px] text-surface-500">
-                    Rooftop layout optimizer, structural screening, electrical single-line,
-                    3D massing + seasonal shading, trends dashboard, two-branch CoCT/Eskom
-                    comparison, NPV/IRR + sensitivity, permissions checklist, sealed reports.
+                  <CardTitle className="text-sm text-surface-900 font-bold">Solar Insights Workbench</CardTitle>
+                  <CardDescription className="text-xs text-surface-500">
+                    Two-branch City of Cape Town and Eskom dispatch comparison, multi-year
+                    financial modelling, and downloadable PDF feasibility dossiers.
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="p-0">
+                <CardContent className="p-4 pt-0">
                   <InsightsTab />
                 </CardContent>
               </Card>

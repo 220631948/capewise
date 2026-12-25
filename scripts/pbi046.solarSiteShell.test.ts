@@ -20,6 +20,7 @@ import {
   calculateUtm34SPlanarArea,
   calculateRoofAreaM2,
   handleCreateSolarSiteRequest,
+  handleListSolarSitesRequest,
   handleGetSolarSiteRequest,
 } from '../src/services/solar/SolarSiteService.ts';
 import {
@@ -292,5 +293,53 @@ describe('PBI-046: Solar Site Shell, Roof Capture & CRS Architecture', () => {
     assert.equal(nextCalled, false, 'Guard must not call next() without token');
     assert.equal(respondedCode, 401);
     assert.equal(responseJson.code, 'UNAUTHENTICATED');
+  });
+
+  test('10. Express Route Integration: GET /api/solar/sites tenant-scoped listing', async () => {
+    const mockRes = () => {
+      const res: any = {
+        statusCode: 200,
+        body: null,
+        status(code: number) {
+          this.statusCode = code;
+          return this;
+        },
+        json(payload: any) {
+          this.body = payload;
+          return this;
+        },
+      };
+      return res;
+    };
+
+    await service.createSite('tenant_alpha', {
+      name: 'Alpha Rooftop',
+      centerCoordinate: [18.4241, -33.9249],
+      roofCaptures: [{ name: 'Plane A', coordinates: [validClosedCapeTownRing] }],
+    });
+    await service.createSite('tenant_beta', {
+      name: 'Beta Rooftop',
+      centerCoordinate: [18.4241, -33.9249],
+      roofCaptures: [{ name: 'Plane B', coordinates: [validClosedCapeTownRing] }],
+    });
+
+    const alphaRes = mockRes();
+    await handleListSolarSitesRequest(
+      { auth: { identity: { tenantId: 'tenant_alpha' } } } as unknown as Request,
+      alphaRes as Response,
+      service
+    );
+    assert.equal(alphaRes.statusCode, 200);
+    assert.equal(alphaRes.body.sites.length, 1);
+    assert.equal(alphaRes.body.sites[0].name, 'Alpha Rooftop');
+
+    const missingTenantRes = mockRes();
+    await handleListSolarSitesRequest(
+      { auth: { identity: {} } } as unknown as Request,
+      missingTenantRes as Response,
+      service
+    );
+    assert.equal(missingTenantRes.statusCode, 403);
+    assert.equal(missingTenantRes.body.code, 'TENANT_REQUIRED');
   });
 });
