@@ -2,72 +2,50 @@
  * ============================================================
  * FILE: src/lib/firestoreUtils.ts
  * PURPOSE:
- *   Provides zero-dependency Firestore helpers: sanitizeForFirestore for
- *   recursively converting undefined values to null, plus
- *   getFirestoreTimestampMillis and compareByUpdatedAtDesc for consistent
- *   client-side sorting by updatedAt across workspace hooks.
+ *   Provides zero-dependency Firestore data utilities:
+ *   - sanitizeForFirestore: recursively converts undefined values to null
+ *     so payloads can be written to Firestore without schema errors.
+ *   - getFirestoreTimestampMillis: normalizes Firestore Timestamp-like values
+ *     into epoch milliseconds.
+ *   - compareByUpdatedAtDesc: descending comparator for records with updatedAt.
  *
  * RESPONSIBILITIES:
  *   - Recursively sanitize objects/arrays for Firestore compatibility
  *   - Convert undefined values to null
- *   - Normalize Firestore Timestamp-like values (toMillis / seconds) to epoch ms
- *   - Sort records descending by updatedAt without importing firebase/firestore
+ *   - Normalize Firestore Timestamp-like objects/values to epoch milliseconds
+ *   - Sort records newest-first by updatedAt without importing firebase/firestore
  *
  * ARCHITECTURE ROLE:
- *   Shared zero-dependency data utility used by safeFirestore, write paths,
- *   and workspace collection hooks (including lazy-loaded hooks like useProjects).
+ *   Shared zero-dependency utility module used by safeFirestore, Firestore
+ *   collection helpers, and workspace data hooks (including lazy-loaded
+ *   Firebase hooks such as useProjects).
  *
  * KEY ELEMENTS:
  *   - sanitizeForFirestore (exported generic function)
+ *   - HasUpdatedAt (exported interface)
  *   - FirestoreTimestampLike (exported interface)
  *   - getFirestoreTimestampMillis (exported pure function)
  *   - compareByUpdatedAtDesc (exported pure comparator)
  *
  * DEPENDENCIES:
- *   - None (no imports)
+ *   - None (no imports; preserves lazy Firebase loading boundaries)
  *
  * DATA FLOW:
  *   Input:
- *     arbitrary write payloads (T) or Firestore timestamp-like values / records
+ *     arbitrary data (T), Firestore timestamp-like values, or records with updatedAt
  *   Output:
- *     sanitized payloads with undefined -> null, epoch milliseconds, or sort order
+ *     sanitized data with undefined -> null, epoch millis, or sort order delta
  *
  * CHANGE NOTES:
  *   - Replaced the previous leading comment block with this header
  *   - Added pure getFirestoreTimestampMillis and compareByUpdatedAtDesc helpers
  *
  * AI AGENT NOTES:
- *   - Mutates a copy, not the original reference
- *   - Must remain free of firebase/firestore imports to preserve lazy chunk boundaries
+ *   - Keep this module free of external/Firebase imports so callers with lazy
+ *     Firebase loading boundaries (e.g. useProjects) can import it eagerly.
+ *   - sanitizeForFirestore mutates a copy, not the original reference.
  * ============================================================
  */
-export interface FirestoreTimestampLike {
-  toMillis?: () => number;
-  seconds?: number;
-}
-
-export function getFirestoreTimestampMillis(timestamp: unknown): number {
-  if (!timestamp || typeof timestamp !== 'object') {
-    return 0;
-  }
-
-  const candidate = timestamp as FirestoreTimestampLike;
-  if (typeof candidate.toMillis === 'function') {
-    return candidate.toMillis();
-  }
-  if (typeof candidate.seconds === 'number') {
-    return candidate.seconds * 1000;
-  }
-  return 0;
-}
-
-export function compareByUpdatedAtDesc(
-  a: { updatedAt?: unknown },
-  b: { updatedAt?: unknown },
-): number {
-  return getFirestoreTimestampMillis(b.updatedAt) - getFirestoreTimestampMillis(a.updatedAt);
-}
-
 export function sanitizeForFirestore<T>(data: T): T {
   if (data === undefined) return null as any;
   if (data === null || typeof data !== 'object') return data;
@@ -89,4 +67,43 @@ export function sanitizeForFirestore<T>(data: T): T {
     }
   }
   return sanitized as T;
+}
+
+export interface HasUpdatedAt {
+  updatedAt?: unknown;
+}
+
+export interface FirestoreTimestampLike {
+  toMillis?: () => number;
+  seconds?: number;
+}
+
+export function getFirestoreTimestampMillis(value: unknown): number {
+  if (value === null || value === undefined) return 0;
+
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
+  if (typeof value === 'object') {
+    const ts = value as FirestoreTimestampLike;
+    if (typeof ts.toMillis === 'function') {
+      const ms = ts.toMillis();
+      return typeof ms === 'number' && Number.isFinite(ms) ? ms : 0;
+    }
+    if (typeof ts.seconds === 'number' && Number.isFinite(ts.seconds)) {
+      return ts.seconds * 1000;
+    }
+  }
+
+  return 0;
+}
+
+export function compareByUpdatedAtDesc(a: HasUpdatedAt, b: HasUpdatedAt): number {
+  return getFirestoreTimestampMillis(b.updatedAt) - getFirestoreTimestampMillis(a.updatedAt);
 }

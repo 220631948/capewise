@@ -30,7 +30,7 @@
  *   - @/contexts/AuthContext (useAuth)
  *   - @/hooks/useSafeFirestoreListener (useSafeFirestoreListener)
  *   - @/lib/firestoreRetry (withFirestoreRetry)
- *   - @/lib/firestoreUtils (compareByUpdatedAtDesc)
+ *   - @/lib/firestoreCollectionHelpers (mapAndSortSnapshotDocs)
  *
  * DATA FLOW:
  *   Input:
@@ -55,7 +55,7 @@ import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSafeFirestoreListener } from '@/hooks/useSafeFirestoreListener';
 import { withFirestoreRetry } from '@/lib/firestoreRetry';
-import { compareByUpdatedAtDesc } from '@/lib/firestoreUtils';
+import { mapAndSortSnapshotDocs } from '@/lib/firestoreCollectionHelpers';
 
 export interface TenantCollectionFilter {
   field: string;
@@ -162,9 +162,7 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     try {
       const baseQ = buildTenantCollectionQuery(db, collectionName, tenantId, stableFilters);
       const snap = await withFirestoreRetry(() => getDocs(baseQ));
-      const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
-      data.sort(compareByUpdatedAtDesc);
-      setItems(data);
+      setItems(mapAndSortSnapshotDocs<T>(snap));
     } catch (err: unknown) {
       setError(getErrorMessage(err, errorFallback));
     } finally {
@@ -203,9 +201,7 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     listenerId,
     q,
     (snap) => {
-      const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
-      data.sort(compareByUpdatedAtDesc);
-      setItems(data);
+      setItems(mapAndSortSnapshotDocs<T>(snap));
       setIsLoading(false);
     },
     (err) => {
