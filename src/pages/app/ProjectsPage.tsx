@@ -71,16 +71,19 @@ export const STARTER_PROJECT_TEMPLATES = [
 export interface ProjectsPageProps {
    createProjectOverride?: (title: string) => Promise<string>;
    projectsStateOverride?: Partial<ReturnType<typeof useProjects>>;
+   projectsHook?: typeof useProjects;
    useProjectsHook?: typeof useProjects;
 }
 
 export const ProjectsPage = ({
    createProjectOverride,
    projectsStateOverride,
-   useProjectsHook = useProjects,
+   projectsHook,
+   useProjectsHook,
 }: ProjectsPageProps = {}) => {
    useRouteMeta({ title: 'Projects — CapeWise GIS' });
-   const hookState = useProjectsHook();
+   const resolvedUseProjects = projectsHook ?? useProjectsHook ?? useProjects;
+   const hookState = resolvedUseProjects();
    const projects = projectsStateOverride?.projects ?? hookState.projects;
    const isLoading = projectsStateOverride?.isLoading ?? hookState.isLoading;
    const error = projectsStateOverride?.error !== undefined ? projectsStateOverride.error : hookState.error;

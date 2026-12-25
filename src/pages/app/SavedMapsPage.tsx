@@ -55,15 +55,18 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface SavedMapsPageProps {
   savedMapsStateOverride?: Partial<ReturnType<typeof useSavedMaps>>;
+  savedMapsHook?: typeof useSavedMaps;
   useSavedMapsHook?: typeof useSavedMaps;
 }
 
 export const SavedMapsPage = ({
   savedMapsStateOverride,
-  useSavedMapsHook = useSavedMaps,
+  savedMapsHook,
+  useSavedMapsHook,
 }: SavedMapsPageProps = {}) => {
   useRouteMeta({ title: 'Saved Maps — CapeWise GIS' });
-  const hookState = useSavedMapsHook();
+  const resolvedUseSavedMaps = savedMapsHook ?? useSavedMapsHook ?? useSavedMaps;
+  const hookState = resolvedUseSavedMaps();
   const savedMaps = savedMapsStateOverride?.savedMaps ?? hookState.savedMaps;
   const isLoading = savedMapsStateOverride?.isLoading ?? hookState.isLoading;
   const error = savedMapsStateOverride?.error !== undefined ? savedMapsStateOverride.error : hookState.error;

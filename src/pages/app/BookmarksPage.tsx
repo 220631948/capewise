@@ -159,15 +159,18 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: a
 
 export interface BookmarksPageProps {
    bookmarksStateOverride?: Partial<ReturnType<typeof useBookmarks>>;
+   bookmarksHook?: typeof useBookmarks;
    useBookmarksHook?: typeof useBookmarks;
 }
 
 export const BookmarksPage = ({
    bookmarksStateOverride,
-   useBookmarksHook = useBookmarks,
+   bookmarksHook,
+   useBookmarksHook,
 }: BookmarksPageProps = {}) => {
    useRouteMeta({ title: 'Bookmarks — CapeWise GIS' });
-   const hookState = useBookmarksHook();
+   const resolvedUseBookmarks = bookmarksHook ?? useBookmarksHook ?? useBookmarks;
+   const hookState = resolvedUseBookmarks();
    const bookmarks = bookmarksStateOverride?.bookmarks ?? hookState.bookmarks;
    const isLoading = bookmarksStateOverride?.isLoading ?? hookState.isLoading;
    const error = bookmarksStateOverride?.error !== undefined ? bookmarksStateOverride.error : hookState.error;

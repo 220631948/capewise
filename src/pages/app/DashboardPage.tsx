@@ -53,15 +53,18 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface DashboardPageProps {
   projectsStateOverride?: Partial<ReturnType<typeof useProjects>>;
+  projectsHook?: typeof useProjects;
   useProjectsHook?: typeof useProjects;
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   projectsStateOverride,
-  useProjectsHook = useProjects,
+  projectsHook,
+  useProjectsHook,
 } = {}) => {
   useRouteMeta({ title: 'Dashboard — CapeWise GIS' });
-  const hookState = useProjectsHook();
+  const resolvedUseProjects = projectsHook ?? useProjectsHook ?? useProjects;
+  const hookState = resolvedUseProjects();
   const projects = projectsStateOverride?.projects ?? hookState.projects;
   const isLoading = projectsStateOverride?.isLoading ?? hookState.isLoading;
   const error = projectsStateOverride?.error !== undefined ? projectsStateOverride.error : hookState.error;
@@ -88,7 +91,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     },
   );
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleCreate = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmedTitle = newTitle.trim();
     if (!trimmedTitle) return;

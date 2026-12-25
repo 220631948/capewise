@@ -144,7 +144,7 @@ export const VerifyReportPage: React.FC = () => {
     }
   }, [routeSealId, fetchVerification]);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
+  const handleSearchSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const clean = searchQuery.trim();
     if (!clean) return;
