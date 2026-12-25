@@ -42,6 +42,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import type { SanitizedPublicVerification } from '@/services/reports/ReportVerificationService';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 
 export function formatVerificationTimestamp(verifiedAt?: string | null): string | null {
   if (!verifiedAt || !Number.isFinite(Date.parse(verifiedAt))) {
@@ -263,16 +264,17 @@ export const VerifyReportPage: React.FC = () => {
 
         {/* Error Alert */}
         {error && (
-          <div className="bg-state-error-bg border border-state-error-border rounded-xl p-5 flex items-start gap-4 text-state-error">
-            <ShieldAlert className="w-6 h-6 text-state-error shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <h3 className="font-semibold text-state-error">Seal Not Registered</h3>
-              <p className="text-sm">{error}</p>
-              <p className="text-xs text-state-error pt-1">
-                Please double-check the 8-character code printed in your PDF footer or scan the QR code again.
-              </p>
-            </div>
-          </div>
+          <InlineAlert
+            variant="error"
+            title={<h3 className="font-semibold text-state-error">Seal Not Registered</h3>}
+            icon={<ShieldAlert className="w-6 h-6 text-state-error shrink-0 mt-0.5" aria-hidden="true" />}
+            className="rounded-xl p-5 gap-4"
+          >
+            <p className="text-sm">{error}</p>
+            <p className="text-xs text-state-error pt-1">
+              Please double-check the 8-character code printed in your PDF footer or scan the QR code again.
+            </p>
+          </InlineAlert>
         )}
 
         {/* Verification Result Card */}
