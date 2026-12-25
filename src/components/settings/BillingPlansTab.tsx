@@ -61,6 +61,7 @@ import {
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { Button } from '@/components/ui/Button';
+import { downloadBlob } from '@/utils/blobDownload';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
@@ -72,7 +73,6 @@ import {
 } from '@/services/billing/planCatalog';
 import type { PlanTier } from '@/services/billing/types';
 import { formatZar } from '@/utils/formatters';
-import { downloadBlob } from '@/utils/blobDownload';
 
 const BILLING_ZAR_OPTIONS = {
   spaceAfterSymbol: false,
