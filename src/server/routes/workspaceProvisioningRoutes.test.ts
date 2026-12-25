@@ -196,8 +196,8 @@ function createMockAdminApp(initialClaims: Record<string, Record<string, unknown
 
 function createMockRes() {
   let statusCode = 200;
-  let body: any = null;
-  const res: any = {
+  let body: unknown = null;
+  const res: unknown = {
     status(code: number) {
       statusCode = code;
       return res;
@@ -218,7 +218,7 @@ test('provisions a personal workspace on first call and writes tenants, users, u
     getAdminAuth: () => adminAuth,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: {
         uid: 'uid_solo_1',
@@ -272,7 +272,7 @@ test('is strictly idempotent across repeat calls for the same uid without creati
     getAdminAuth: () => adminAuth,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: {
         uid: 'uid_retry_2',
@@ -321,7 +321,7 @@ test('preserves existing organization tenantId and super_admin role without over
     getAdminAuth: () => adminAuth,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: {
         uid: 'uid_super_3',
@@ -351,7 +351,7 @@ test('fails closed with 500 when Firebase Admin or Firestore DB is unavailable',
     getAdminAuth: () => null,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: { decodedToken: { uid: 'uid_uninit' } },
   };
   const { res, getStatus, getBody } = createMockRes();
@@ -396,7 +396,7 @@ test('preserves standard_user role for existing organization members without pro
     getAdminApp: () => adminApp,
   });
 
-  const req: any = {
+  const req: unknown = {
     body: {},
     auth: {
       decodedToken: {
@@ -462,7 +462,7 @@ test('defaults existing organization member with missing role field to standard_
     getAdminApp: () => adminApp,
   });
 
-  const req: any = {
+  const req: unknown = {
     body: {},
     auth: {
       decodedToken: {
@@ -521,7 +521,7 @@ test('HTTP POST /api/provision-personal-workspace keeps seeded org_acme standard
   app.use(express.json());
   app.post(
     '/api/provision-personal-workspace',
-    (req: any, _res, next) => {
+    (req: unknown, _res, next) => {
       req.auth = {
         decodedToken: {
           uid: 'u_standard_1',
@@ -592,7 +592,7 @@ test('auto-provision creates personal tenant, sets tenant_admin claims, writes u
     getAdminAuth: () => adminAuth,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: { uid: 'user-solo-1', email: 'alex@capewise.test', name: 'Alex' },
       identity: { uid: 'user-solo-1', email: 'alex@capewise.test', role: null, isSuperAdmin: false, tenantId: null },
@@ -650,7 +650,7 @@ test('auto-provision is idempotent: calling twice returns original personal tena
     getAdminAuth: () => adminAuth,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: { uid: 'user-idemp-2', email: 'sam@capewise.test' },
       identity: { uid: 'user-idemp-2', email: 'sam@capewise.test', role: null, isSuperAdmin: false, tenantId: null },
@@ -708,7 +708,7 @@ test('auto-provision detects existing legacy personal_{uid} tenant document with
     getAdminAuth: () => adminAuth,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: { uid: 'user-existing-3', email: 'member@org.test', role: 'standard_user', tenantId: 'tenant_existing_org' },
       identity: { uid: 'user-existing-3', email: 'member@org.test', role: 'standard_user', isSuperAdmin: false, tenantId: 'tenant_existing_org' },
@@ -758,7 +758,7 @@ test('auto-provision preserves existing organization tenantId from Firestore use
     getAdminAuth: () => adminAuth,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: { uid: 'user-fs-4', email: 'fs@org.test' },
       identity: { uid: 'user-fs-4', email: 'fs@org.test', role: null, isSuperAdmin: false, tenantId: null },
@@ -797,7 +797,7 @@ test('auto-provision never overwrites super_admin claims', async () => {
     getAdminAuth: () => adminAuth,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: { uid: 'super-1', email: 'admin@capewise.test', role: 'super_admin', superadmin: true },
       identity: { uid: 'super-1', email: 'admin@capewise.test', role: 'super_admin', isSuperAdmin: true, tenantId: 'tenant_firm_99' },
@@ -832,7 +832,7 @@ test('auto-provision never overwrites tenantless super_admin claims', async () =
     getAdminApp: () => adminApp,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: { uid: 'super-2', email: 'global-admin@capewise.test', role: 'super_admin', superadmin: true },
       identity: { uid: 'super-2', email: 'global-admin@capewise.test', role: 'super_admin', isSuperAdmin: true, tenantId: null },

@@ -321,7 +321,7 @@ test('t12. POST /api/places/nearbySearch ignores spoofed x-tenant-id and never r
   };
 
   const readDocIds: string[] = [];
-  const mockDb: any = {
+  const mockDb: unknown = {
     collection: (_col: string) => ({
       doc: (docId: string) => ({
         get: async () => {
@@ -374,7 +374,7 @@ test('t12. POST /api/places/nearbySearch ignores spoofed x-tenant-id and never r
     });
     assert.equal(authedRes.status, 200);
     assert.equal(authedRes.headers.get('x-places-cache'), 'HIT');
-    const authedJson: any = await authedRes.json();
+    const authedJson: unknown = await authedRes.json();
     assert.equal(authedJson.places[0].id, 'tenant-a-place');
     assert.ok(!readDocIds.some((id) => id.includes('tenant-b')), 'must never query tenant-b cache key');
 
@@ -389,7 +389,7 @@ test('t12. POST /api/places/nearbySearch ignores spoofed x-tenant-id and never r
       body: JSON.stringify({ center, parcelId: safeParcelId, radiusMeters, categories }),
     });
     assert.equal(publicRes.status, 200);
-    const publicJson: any = await publicRes.json();
+    const publicJson: unknown = await publicRes.json();
     assert.equal(publicJson.places[0].id, 'public-default-place');
     assert.equal(readDocIds[0], `tenant_default_${suffix}`);
 
@@ -429,7 +429,7 @@ test('t13. GET /api/places/details/:placeId ignores spoofed x-tenant-id and scop
   };
 
   const readDocIds: string[] = [];
-  const mockDb: any = {
+  const mockDb: unknown = {
     collection: (_col: string) => ({
       doc: (docId: string) => ({
         get: async () => {
@@ -478,7 +478,7 @@ test('t13. GET /api/places/details/:placeId ignores spoofed x-tenant-id and scop
     });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('x-places-cache'), 'HIT');
-    const json: any = await res.json();
+    const json: unknown = await res.json();
     assert.equal(json.displayName.text, 'Tenant A Place');
     assert.deepEqual(readDocIds, ['tenant_tenant-a_place_details_ChIJ_test']);
   } finally {

@@ -42,11 +42,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { createImportRouter } from './importRoutes.ts';
-import {
-  enrichCsvBatch,
-  CSV_PARCEL_OUT_FIELDS,
-  CSV_ZONING_OUT_FIELDS,
-} from '../services/csvEnrichmentService.ts';
+
+
 
 const stubDeps = {
   getDb: () => null,
@@ -566,7 +563,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
     assert.ok(asyncBody.jobId);
 
     // Poll until completed
-    let finalStatus: any = null;
+    let finalStatus: unknown = null;
     for (let attempt = 0; attempt < 40; attempt++) {
       const pollRes = await fetch(`${url}/api/import/${asyncBody.jobId}/status`);
       finalStatus = await pollRes.json();

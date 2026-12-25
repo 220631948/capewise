@@ -75,11 +75,11 @@ function makeDeps(opts: {
   const deps: PropertyLeadsRouteDependencies = {
     getDb: () => db,
     getAdminApp: () => (opts.admin === undefined ? ({ name: 'test', options: {} } as any) : (opts.admin as any)),
-    getPropertyLeads: (async (id: any, d: any, scope: any) => {
+    getPropertyLeads: (async (id: unknown, d: unknown, scope: any) => {
       calls.getPropertyLeads.push([id, scope]);
       return opts.getPropertyLeads ? opts.getPropertyLeads(id, d, scope) : [{ id: 'l1' }];
     }) as PropertyLeadsRouteDependencies['getPropertyLeads'],
-    savePropertyLead: (async (id: any, item: any, d: any) => {
+    savePropertyLead: (async (id: unknown, item: unknown, d: any) => {
       calls.savePropertyLead.push([id, item]);
       return opts.savePropertyLead ? opts.savePropertyLead(id, item, d) : { id: 'saved', ...item };
     }) as PropertyLeadsRouteDependencies['savePropertyLead'],
@@ -99,7 +99,7 @@ let baseUrl = '';
 async function start(deps: PropertyLeadsRouteDependencies, caller: { uid: string; isSuperAdmin: boolean }) {
   const app = express();
   app.use(express.json());
-  app.use((req: any, _res, next) => {
+  app.use((req: unknown, _res, next) => {
     // One uid resolution, used for BOTH fields: the real requireAuth populates
     // decodedToken from a single verified token, so a stub that mixed a header uid
     // with a default-derived email would be testing the fixture, not the handler.
@@ -349,12 +349,12 @@ test('POST forwards a non-numeric budgetZar as NaN (pre-existing, not validated)
 });
 
 test('POST returns the success envelope with the saved lead', async () => {
-  const { deps } = makeDeps({ savePropertyLead: async (_id: any, item: any) => ({ id: 'lead-9', ...item }) });
+  const { deps } = makeDeps({ savePropertyLead: async (_id: unknown, item: any) => ({ id: 'lead-9', ...item }) });
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
     const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme' });
     assert.equal(res.status, 200);
-    const body: any = await res.json();
+    const body: unknown = await res.json();
     assert.equal(body.success, true);
     assert.equal(body.lead.id, 'lead-9');
     assert.equal(body.lead.clientName, 'Acme');
@@ -416,7 +416,7 @@ test('POST with an explicit empty JSON body succeeds and applies defaults', asyn
  * to a deliberately broken handler and asserts it reports a regression — otherwise
  * the passing real tests could be passing because the assertion is unreachable.
  */
-function scopeRegression(scope: any, callerUid: string, callerIsSuper: boolean): boolean {
+function scopeRegression(scope: unknown, callerUid: string, callerIsSuper: boolean): boolean {
   try {
     assert.deepEqual(scope, { uid: callerUid, isSuperAdmin: callerIsSuper });
     return false;
@@ -429,7 +429,7 @@ test('POSITIVE CONTROL: the scope predicate flags a handler that omits the scope
   const { deps, calls } = makeDeps();
   const mutated: PropertyLeadsRouteDependencies = {
     ...deps,
-    getPropertyLeads: (async (id: any, _d: any) => {
+    getPropertyLeads: (async (id: unknown, _d: any) => {
       // Mutant: calls the service with no third argument at all.
       calls.getPropertyLeads.push([id, undefined]);
       return [];
@@ -450,7 +450,7 @@ test('POSITIVE CONTROL: the scope predicate flags a handler that fabricates supe
   const { deps, calls } = makeDeps();
   const mutated: PropertyLeadsRouteDependencies = {
     ...deps,
-    getPropertyLeads: (async (id: any, _d: any, _scope: any) => {
+    getPropertyLeads: (async (id: unknown, _d: unknown, _scope: any) => {
       // Mutant: ignores the resolved identity and grants elevation.
       calls.getPropertyLeads.push([id, { uid: 'u-100', isSuperAdmin: true }]);
       return [];
@@ -485,7 +485,7 @@ test('POSITIVE CONTROL: a handler that skips the admin/db guard is detected', as
   const app = express();
   app.use(express.json());
   // Mutant: same route, no guard, so a null db reaches the query.
-  app.get('/api/db/property-leads/:propertyId', async (req: any, res) => {
+  app.get('/api/db/property-leads/:propertyId', async (req: unknown, res) => {
     reached.push(req.params.propertyId);
     res.json([{ id: 'leaked' }]);
   });
