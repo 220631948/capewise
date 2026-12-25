@@ -250,11 +250,26 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
       });
     }
 
-    console.log(`[CCT_CADASTRE_PROXY] Requesting: ${resolved.targetUrl}`);
+    const parsedRequestUrl = new URL(resolved.targetUrl);
+    const safeOriginPrefix =
+      resolved.upstreamKey === 'provincial'
+        ? 'https://gis.westerncape.gov.za/'
+        : 'https://services6.arcgis.com/';
+    if (`${parsedRequestUrl.origin}/` !== safeOriginPrefix) {
+      return res.status(400).json({
+        error: 'Requested path escapes allowed cadastre upstream prefix.',
+        features: [],
+        fallback: true,
+      });
+    }
+    const normalizedPath = parsedRequestUrl.pathname.replace(/^\/+/, '');
+    const requestUrl = `${safeOriginPrefix}${normalizedPath}${parsedRequestUrl.search}`;
+
+    console.log(`[CCT_CADASTRE_PROXY] Requesting: ${requestUrl}`);
 
     try {
       return await withTimeoutSignal(timeoutMs, async (signal) => {
-        const response = await fetchImpl(resolved.targetUrl, {
+        const response = await fetchImpl(requestUrl, {
           method,
           headers: {
             Accept: 'application/json, application/geo+json',
