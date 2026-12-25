@@ -84,9 +84,6 @@ const RESOLVE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cj
 export const ALLOWLIST = new Map([
   ['src/db/drizzle.config.ts', 'Drizzle CLI configuration and scripts/pbi043.energySchema.test.ts'],
   ['src/server/functions/seedDatabase.ts', 'CLI-invoked via scripts/seed.ts and scripts/db/run_seed.ts'],
-  ['src/services/solar/pvgisAdapter.ts', 'Tested by scripts/pbi047.pvgisAdapter.test.ts and screeningTileService.ts'],
-  ['src/services/solar/pvgisCache.ts', 'CLI/test-covered via scripts/generate-screening-tiles.ts and pbi047.pvgisAdapter.test.ts'],
-  ['src/services/solar/screeningTileService.ts', 'CLI-invoked via scripts/generate-screening-tiles.ts'],
 ]);
 
 /**
