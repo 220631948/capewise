@@ -34,6 +34,10 @@
  *   Input:  firestore.rules + fake principals + REST requests to the emulator
  *   Output: ALLOW|DENY lines with firestore.rules:NNN citations, SUMMARY tail
  * CHANGE NOTES:
+ *   - 2026-12-25: Added SCOPE 10 (tenantId immutability and request tenant
+ *     validation across deals, erfs, source_catalog, import_jobs,
+ *     import_jobs/rows, property_notes, field_observations, property_leads,
+ *     propertyEnrichment, and placeCache, including split rows delete).
  *   - 2026-12-24: Added SCOPE 9 (update request tenant validation and tenantId
  *     immutability across saved_projects, drawings, annotations, saved_views,
  *     bookmarks, imported_geojson, imported_geojson/features, jobs,
@@ -239,6 +243,10 @@ async function runInner() {
       'gis_reports/rep-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'Rep A' },
       'gis_reports/rep-solo-empty': { ownerUid: 'u-solo', tenantId: '', title: 'Solo Empty' },
       'gis_reports/rep-solo-null': { ownerUid: 'u-solo', tenantId: null, title: 'Solo Null' },
+      // Remaining ten-collection tenant immutability fixtures (SCOPE 10)
+      'import_jobs/job-A': { ownerId: 'u-su-a', tenantId: 'tenant-A', status: 'queued' },
+      'import_jobs/job-A/rows/chunk-A': { tenantId: 'tenant-A', rowCount: 10 },
+      'import_jobs/job-A/rows/chunk-del': { tenantId: 'tenant-A', rowCount: 5 },
     };
     for (const [path, data] of Object.entries(seeds)) {
       await db.doc(path).set(data);
@@ -634,6 +642,67 @@ async function runInner() {
     WRITE('gis_reports/rep-solo-null', P.SOLO, { ownerUid: 'u-solo', tenantId: 'tenant-B', title: 'Injected' }, 'update'));
   await assert('ALLOW', 'gis_reports/rep-A cross-tenant migration by super_admin', 'firestore.rules:gis_reports',
     WRITE('gis_reports/rep-A', P.SUPER, { ownerUid: 'u-su-a', tenantId: 'tenant-B', title: 'Migrated' }, 'update'));
+
+  // ═══ SCOPE 10 — remaining ten-collection tenantId immutability & /import_jobs request tenant validation ═══
+  // 1. /erfs/{erfId} — empty-tenantId & solo-UID stripping must be denied
+  await assert('ALLOW', 'erfs/erf-A same-tenant update keeping tenantId', 'firestore.rules:erfs',
+    WRITE('erfs/erf-A', P.SU_A, { tenantId: 'tenant-A', erfNumber: '1001-keep' }, 'update'));
+  await assert('DENY', 'erfs/erf-A strip tenantId to empty with ownerUid=self (global exposure vector)', 'firestore.rules:erfs',
+    WRITE('erfs/erf-A', P.SU_A, { tenantId: '', ownerUid: 'u-su-a', erfNumber: 'exposed' }, 'update'));
+  await assert('DENY', 'erfs/erf-A rebind tenantId to caller UID (solo-scope detachment)', 'firestore.rules:erfs',
+    WRITE('erfs/erf-A', P.SU_A, { tenantId: 'u-su-a', ownerUid: 'u-su-a', erfNumber: 'detached' }, 'update'));
+  await assert('ALLOW', 'erfs/erf-A cross-tenant migration by super_admin', 'firestore.rules:erfs',
+    WRITE('erfs/erf-A', P.SUPER, { tenantId: 'tenant-B', erfNumber: '1001-migrated' }, 'update'));
+
+  // 2. /source_catalog/{sourceId} — empty-tenantId stripping must be denied
+  await assert('ALLOW', 'source_catalog/src-A same-tenant update keeping tenantId', 'firestore.rules:source_catalog',
+    WRITE('source_catalog/src-A', P.SU_A, { tenantId: 'tenant-A', name: 'Src A Keep' }, 'update'));
+  await assert('DENY', 'source_catalog/src-A strip tenantId to empty with ownerUid=self (global exposure vector)', 'firestore.rules:source_catalog',
+    WRITE('source_catalog/src-A', P.SU_A, { tenantId: '', ownerUid: 'u-su-a', name: 'exposed' }, 'update'));
+  await assert('ALLOW', 'source_catalog/src-A cross-tenant migration by super_admin', 'firestore.rules:source_catalog',
+    WRITE('source_catalog/src-A', P.SUPER, { tenantId: 'tenant-B', name: 'Src A Migrated' }, 'update'));
+
+  // 3. /import_jobs/{jobId} — cross-tenant & empty-tenantId rebinding must be denied
+  await assert('ALLOW', 'import_jobs/job-A same-tenant update by ownerId', 'firestore.rules:import_jobs',
+    WRITE('import_jobs/job-A', P.SU_A, { ownerId: 'u-su-a', tenantId: 'tenant-A', status: 'running' }, 'update'));
+  await assert('DENY', 'import_jobs/job-A cross-tenant rebinding by ownerId', 'firestore.rules:import_jobs',
+    WRITE('import_jobs/job-A', P.SU_A, { ownerId: 'u-su-a', tenantId: 'tenant-B', status: 'injected' }, 'update'));
+  await assert('DENY', 'import_jobs/job-A empty-tenantId stripping by ownerId', 'firestore.rules:import_jobs',
+    WRITE('import_jobs/job-A', P.SU_A, { ownerId: 'u-su-a', ownerUid: 'u-su-a', tenantId: '', status: 'stripped' }, 'update'));
+  await assert('DENY', 'import_jobs/job-A cross-tenant rebinding by tenant_admin', 'firestore.rules:import_jobs',
+    WRITE('import_jobs/job-A', P.TA_A, { ownerId: 'u-su-a', tenantId: 'tenant-B', status: 'injected' }, 'update'));
+  await assert('ALLOW', 'import_jobs/job-A cross-tenant migration by super_admin', 'firestore.rules:import_jobs',
+    WRITE('import_jobs/job-A', P.SUPER, { ownerId: 'u-su-a', tenantId: 'tenant-B', status: 'migrated' }, 'update'));
+
+  // 4. /import_jobs/{jobId}/rows/{chunkId} — split update/delete rules
+  await assert('ALLOW', 'import_jobs/job-A/rows/chunk-A same-tenant update by tenant_admin', 'firestore.rules:import_jobs/rows',
+    WRITE('import_jobs/job-A/rows/chunk-A', P.TA_A, { tenantId: 'tenant-A', rowCount: 12 }, 'update'));
+  await assert('DENY', 'import_jobs/job-A/rows/chunk-A cross-tenant rebinding by tenant_admin', 'firestore.rules:import_jobs/rows',
+    WRITE('import_jobs/job-A/rows/chunk-A', P.TA_A, { tenantId: 'tenant-B', rowCount: 99 }, 'update'));
+  await assert('ALLOW', 'import_jobs/job-A/rows/chunk-del delete by tenant_admin (no request.resource)', 'firestore.rules:import_jobs/rows',
+    DEL('import_jobs/job-A/rows/chunk-del', P.TA_A));
+
+  // 5. /deals/{dealId} — solo-scope detachment & cross-tenant rebinding denied
+  await assert('DENY', 'deals/deal-A strip tenantId to empty by tenant_admin', 'firestore.rules:deals',
+    WRITE('deals/deal-A', P.TA_A, { ownerUid: 'u-ta-a', tenantId: '', label: 'detached' }, 'update'));
+  await assert('DENY', 'deals/deal-A cross-tenant rebinding by tenant_admin', 'firestore.rules:deals',
+    WRITE('deals/deal-A', P.TA_A, { ownerUid: 'u-su-a', tenantId: 'tenant-B', label: 'injected' }, 'update'));
+  await assert('ALLOW', 'deals/deal-A cross-tenant migration by super_admin', 'firestore.rules:deals',
+    WRITE('deals/deal-A', P.SUPER, { ownerUid: 'u-su-a', tenantId: 'tenant-B', label: 'migrated' }, 'update'));
+
+  // 6. /property_notes, /field_observations, /property_leads, /propertyEnrichment, /placeCache — solo-scope detachment denied
+  await assert('DENY', 'property_notes/note-A strip tenantId to empty with ownerUid=self', 'firestore.rules:property_notes',
+    WRITE('property_notes/note-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', text: 'detached' }, 'update'));
+  await assert('DENY', 'property_notes/note-A rebind tenantId to caller UID', 'firestore.rules:property_notes',
+    WRITE('property_notes/note-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'u-su-a', text: 'detached' }, 'update'));
+  await assert('DENY', 'field_observations/obs-A strip tenantId to empty with ownerUid=self', 'firestore.rules:field_observations',
+    WRITE('field_observations/obs-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', note: 'detached' }, 'update'));
+  await assert('DENY', 'property_leads/lead-A strip tenantId to empty with ownerUid=self', 'firestore.rules:property_leads',
+    WRITE('property_leads/lead-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', title: 'detached' }, 'update'));
+  await assert('DENY', 'propertyEnrichment/enrich-A strip tenantId to empty with ownerUid=self', 'firestore.rules:propertyEnrichment',
+    WRITE('propertyEnrichment/enrich-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', summary: 'detached' }, 'update'));
+  await assert('DENY', 'placeCache/place-A strip tenantId to empty with ownerUid=self', 'firestore.rules:placeCache',
+    WRITE('placeCache/place-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', label: 'detached' }, 'update'));
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));
