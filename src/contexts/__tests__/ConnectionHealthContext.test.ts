@@ -9,6 +9,7 @@
  */
 
 import assert from 'node:assert';
+import { resolveProbeErrorMessage } from '../ConnectionHealthContext.tsx';
 
 // Custom lightweight test framework for standalone tsx execution
 let passed = 0;
@@ -106,16 +107,12 @@ async function runCheckService(
       }
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3000);
-
     try {
       const response = await deps.fetchImpl(service.endpoint, {
         method: 'GET',
         cache: 'no-store',
-        signal: controller.signal,
+        signal: AbortSignal.timeout(3000),
       });
-      clearTimeout(timeoutId);
 
       if (response.ok) {
         try {
@@ -159,13 +156,12 @@ async function runCheckService(
           errorMessage: `HTTP ${response.status}`,
         };
       }
-    } catch (e: any) {
-      clearTimeout(timeoutId);
+    } catch (e: unknown) {
       return {
         ...service,
         status: 'degraded',
         lastChecked: new Date(),
-        errorMessage: e.name === 'AbortError' ? 'Probe timed out' : e.message || 'Network probe failed',
+        errorMessage: resolveProbeErrorMessage(e),
       };
     }
   } catch (error) {
@@ -381,8 +377,8 @@ async function runAllTests() {
     assert.strictEqual(result.errorMessage, 'HTTP 500');
   });
 
-  // Test 8: REST probe returns degraded on AbortError timeout
-  await test('REST probe - AbortError network timeout returns degraded', async () => {
+  // Test 8: REST probe returns degraded on AbortError and TimeoutError
+  await test('REST probe - AbortError and TimeoutError network timeouts return degraded', async () => {
     const service: ServiceHealth = {
       id: 'open-basemap',
       name: 'Open MapGL Tile Services',
@@ -391,20 +387,30 @@ async function runAllTests() {
       lastChecked: null,
     };
 
-    const mockFetch = (async () => {
-      const err = new Error('The operation was aborted') as any;
-      err.name = 'AbortError';
-      throw err;
-    }) as typeof fetch;
+    for (const errorName of ['AbortError', 'TimeoutError'] as const) {
+      const mockFetch = (async () => {
+        throw new DOMException(`Simulated ${errorName}`, errorName);
+      }) as typeof fetch;
 
-    const result = await runCheckService(service, {
-      getDocFromServer: async () => {},
-      docRef: {},
-      fetchImpl: mockFetch,
-    });
+      const result = await runCheckService(service, {
+        getDocFromServer: async () => {},
+        docRef: {},
+        fetchImpl: mockFetch,
+      });
 
-    assert.strictEqual(result.status, 'degraded');
-    assert.strictEqual(result.errorMessage, 'Probe timed out');
+      assert.strictEqual(result.status, 'degraded');
+      assert.strictEqual(result.errorMessage, 'Probe timed out');
+    }
+
+    assert.strictEqual(
+      resolveProbeErrorMessage(new DOMException('Timed out', 'TimeoutError')),
+      'Probe timed out'
+    );
+    assert.strictEqual(
+      resolveProbeErrorMessage(new DOMException('Aborted', 'AbortError')),
+      'Probe timed out'
+    );
+    assert.strictEqual(resolveProbeErrorMessage(new Error('ECONNRESET')), 'ECONNRESET');
   });
 
   // Test 9: getServiceStatus resolves existing service status and defaults to offline
