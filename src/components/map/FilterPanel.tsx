@@ -64,7 +64,6 @@ import {
   Building2,
   Ruler,
   CircleDollarSign,
-  AlertTriangle,
 } from 'lucide-react';
 import { useMapFilters } from '@/hooks/useMapFilters';
 import { cn } from '@/lib/utils';
@@ -96,19 +95,7 @@ interface FilterPanelProps {
   mapFiltersHook?: typeof useMapFilters;
 }
 
-export const FilterPanel: React.FC<FilterPanelProps> = ({
-  onClose,
-  className,
-  onZoomToFit,
-  watchlistsHook = useWatchlists,
-  mapFiltersHook = useMapFilters,
-}) => {
-  const { filters, setFilters, clearFilters, activeCount } = mapFiltersHook();
-  const { availableMunicipalities, isLoading: loadingMunicipalities } = useMapFilterStore();
   
-  const [minPriceTemp, setMinPriceTemp] = useState(filters.priceMin?.toString() || '');
-  const [maxPriceTemp, setMaxPriceTemp] = useState(filters.priceMax?.toString() || '');
-
 function normalizeMunicipalitySelection(
   raw: string,
   availableMunicipalities: string[],
@@ -172,6 +159,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
   onZoomToFit,
 }) => {
   const { filters, setFilters, clearFilters, activeCount } = useMapFilters();
+
   const {
     availableMunicipalities,
     isLoading: loadingMunicipalities,
@@ -737,3 +725,4 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
     </div>
   );
 };
+

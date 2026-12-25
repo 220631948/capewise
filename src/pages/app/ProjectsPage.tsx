@@ -45,7 +45,7 @@
  */
 import React, { useState, useEffect, useRef } from 'react';
 import { Plus, FolderKanban, Search, Bookmark, MapPin, ShieldCheck } from 'lucide-react';
-import { Button, CollectionStateView, Skeleton } from '@/components/ui';
+import { Button, CollectionStateView } from '@/components/ui';
 import { useProjects } from '@/hooks/useProjects';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -117,26 +117,25 @@ export const ProjectsPage = ({
 
    if (error) {
       return (
-         <div className="p-8 max-w-4xl mx-auto flex justify-center">
+         <div className="p-8 max-w-4xl mx-auto flex flex-col justify-center items-center gap-4">
             <ErrorState
                title="Failed to load projects"
                description={error}
                onRetry={() => void fetchProjects()}
             />
-         </div>
-         <h2 className="text-lg font-semibold text-surface-900 mb-2">
-            {searchQuery ? 'No projects match your filter' : 'No projects yet'}
-         </h2>
-         <p className="text-surface-600 text-balance max-w-sm">
-            {searchQuery ? '' : 'Create a project to organize saved maps and bookmarks, or start from a Cape Town template.'}
-         </p>
-         {!searchQuery && (
-            <div className="mt-6 w-full max-w-2xl">
-               <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 mb-3">
-                  Starter templates
-               </p>
-               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
-                  {STARTER_PROJECT_TEMPLATES.map((template) => (
+            <h2 className="text-lg font-semibold text-surface-900 mb-2">
+               {searchQuery ? 'No projects match your filter' : 'No projects yet'}
+            </h2>
+            <p className="text-surface-600 text-balance max-w-sm">
+               {searchQuery ? '' : 'Create a project to organize saved maps and bookmarks, or start from a Cape Town template.'}
+            </p>
+            {!searchQuery && (
+               <div className="mt-6 w-full max-w-2xl">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 mb-3">
+                     Starter templates
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
+                     {STARTER_PROJECT_TEMPLATES.map((template) => (
                      <button
                         key={template.title}
                         type="button"
@@ -273,3 +272,5 @@ export const ProjectsPage = ({
       </div>
    );
 };
+
+}

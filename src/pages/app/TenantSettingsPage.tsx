@@ -1564,7 +1564,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 value={createdTokenDialog?.token ?? ''}
                 aria-label="Newly created API token secret"
                 data-testid="one-time-api-token-value"
-                className="w-full bg-transparent font-mono text-xs text-surface-900 outline-none select-all"
+                className="w-full bg-transparent font-mono text-xs text-surface-900 outline-none select-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:ring-offset-canvas"
               />
               <Button
                 type="button"

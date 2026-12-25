@@ -206,7 +206,8 @@ export const SavedMapsPage = ({ useSavedMapsHook = useSavedMaps }: SavedMapsPage
                </div>
             ))}
          </div>
-      )}
+   </CollectionStateView>
+      )
     </div>
   );
 };

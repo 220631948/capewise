@@ -225,13 +225,14 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
               </DialogDescription>
             </div>
           </div>
-          <button 
-            type="button"
-            aria-label="Close Street View preview"
-            onClick={() => setExpanded(false)}
-            className="min-h-[44px] px-4 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-200 border border-surface-200/70 dark:border-surface-700/60 rounded-xl transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer inline-flex items-center gap-1.5"
-          >
-            {/* Header */}
+          </div>
+
+
+
+
+
+
+
             <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-surface-200/70 dark:border-surface-700/60 text-surface-900 dark:text-surface-100">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-primary-500/10 border border-primary-500/30 rounded-xl">
@@ -242,6 +243,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
                   <p className="text-[11px] text-surface-500 tabular-nums font-mono mt-0.5">Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}</p>
                 </div>
               </div>
+          </div>
               <button 
                 type="button"
                 aria-label="Close Preview — Street View"
@@ -249,8 +251,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
                 className="min-h-[44px] px-4 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-200 border border-surface-200/70 dark:border-surface-700/60 rounded-xl transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" /> Close Preview
-              </button>
-            </div>
+          </button>
 
         {/* Img Body */}
         <div className="aspect-video relative bg-surface-900 flex items-center justify-center overflow-hidden rounded-xl border border-surface-200/50 dark:border-surface-800">

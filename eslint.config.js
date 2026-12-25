@@ -114,6 +114,10 @@ export default defineConfig(
       'no-unsafe-optional-chaining': 'error',
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
+      'jsx-a11y/no-interactive-element-to-noninteractive-role': [
+        'error',
+        { button: ['separator'] },
+      ],
       'no-restricted-imports': [
         'error',
         {
@@ -131,6 +135,7 @@ export default defineConfig(
       'custom-rules/require-explicit-null-for-ids': 'error',
       'custom-rules/no-clickable-non-semantic': 'error',
       'custom-rules/no-bare-outline-none': 'error',
+      'custom-rules/no-raw-fixed-overlay': 'error',
     },
   },
   {

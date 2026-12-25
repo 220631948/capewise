@@ -99,8 +99,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ useProjectsHook = 
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
       </div>
-    );
-  }
+    </div>
+  );
 
   if (error) {
     return (

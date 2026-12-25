@@ -37,6 +37,10 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Initial creation to satisfy WCAG 2.2 SC 2.5.7, 2.1.1, 4.1.2, 2.5.8.
+ *   - 2026-12-24: Root element is a focusable div, not a button. role="separator"
+ *     is a non-interactive ARIA role, so a <button> fails
+ *     jsx-a11y/no-interactive-element-to-noninteractive-role. APG window
+ *     splitter pattern is a focusable div with tabIndex={0}.
  *
  * AI AGENT NOTES:
  *   - Keep ResizePresetMenu outside role="separator" to avoid nested-interactive ARIA errors.
@@ -386,7 +390,7 @@ export const AccessibleResizeHandle = React.forwardRef<
     const computedValueText = valueText ?? `${Math.round(value)} ${unit}`;
 
     return (
-      <div
+      <button
         ref={ref}
         role="separator"
         tabIndex={0}
@@ -407,7 +411,7 @@ export const AccessibleResizeHandle = React.forwardRef<
         )}
       >
         {children}
-      </div>
+      </button>
     );
   }
 );

@@ -216,20 +216,8 @@ export const LinkToProjectDialog: React.FC<LinkToProjectDialogProps> = ({
     (mode === 'existing' ? Boolean(selectedProjectId) : Boolean(newProjectTitle.trim()));
 
   return (
-    <div className="fixed inset-0 z-[var(--z-dialog,100)] flex items-center justify-center p-4">
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 bg-surface-900/40 backdrop-blur-sm"
-        onClick={() => {
-          if (!isSubmitting) onClose();
-        }}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="bg-surface-50 border border-surface-200 rounded-xl shadow-xl w-full max-w-md overflow-hidden relative z-[var(--z-status,10)] animate-in fade-in zoom-in-95 duration-200"
-      >
+    <Dialog open={isOpen} onOpenChange={(open) => open || onClose()}>
+      <DialogContent className="bg-surface-50 border border-surface-200 rounded-xl shadow-xl w-full max-w-md overflow-hidden relative animate-in fade-in zoom-in-95 duration-200">
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200 shrink-0">
           <h2 id={titleId} className="text-lg font-semibold text-surface-900 flex items-center gap-2">
             <FolderPlus className="h-5 w-5 text-primary-600" aria-hidden="true" />
@@ -405,7 +393,7 @@ export const LinkToProjectDialog: React.FC<LinkToProjectDialogProps> = ({
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

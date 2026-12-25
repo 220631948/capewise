@@ -47,13 +47,11 @@
 import { useSearchParams } from 'react-router';
 import { useCallback, useEffect, useRef } from 'react';
 import {
-  areMapFiltersEqual,
   countActiveMapFilters,
   EMPTY_MAP_FILTERS,
   mapFilterStore,
   normalizeMapFilters,
   useMapFilterStore,
-  type UnifiedMapFilters,
 } from '@/store/mapFilterStore';
 
 export interface MapFilters {
@@ -135,8 +133,8 @@ export function useMapFilters() {
         if (!filters.listingStatus || filters.listingStatus === 'All') next.delete('status');
         else next.set('status', filters.listingStatus);
       }
-    }
-  }, [urlSignature, urlFilters]);
+    })
+  }, [setSearchParams]);
 
   // Sync mapFilterStore -> URL when another control (e.g. MunicipalitySelector) mutates store
   useEffect(() => {
@@ -150,7 +148,7 @@ export function useMapFilters() {
         { replace: true },
       );
     }
-  }, [storeSignature, setSearchParams]);
+  }, [setSearchParams]);
 
   const setFilters = useCallback(
     (partial: Partial<MapFilters>) => {

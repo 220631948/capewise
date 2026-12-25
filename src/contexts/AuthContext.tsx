@@ -799,7 +799,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     } finally {
       endWorkspaceProvisioning();
     }
-  }, [initializeAuthListener, provisionPersonalWorkspace, beginWorkspaceProvisioning, endWorkspaceProvisioning]);
+  }, [initializeAuthListener, provisionPersonalWorkspace, endWorkspaceProvisioning]);
 
   const signUpWithEmail = useCallback(async (email: string, pass: string, options?: AuthSignInOptions) => {
     const shouldAutoProvision = !options?.deferPersonalWorkspaceProvisioning;
@@ -827,7 +827,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     } finally {
       endWorkspaceProvisioning();
     }
-  }, [initializeAuthListener, provisionPersonalWorkspace, beginWorkspaceProvisioning, endWorkspaceProvisioning]);
+  }, [initializeAuthListener, provisionPersonalWorkspace, endWorkspaceProvisioning]);
   
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
     await initializeAuthListener();

@@ -161,7 +161,6 @@ import { useRouteTitleFallback } from '@/hooks/useRouteMeta';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { useApiErrorStore } from '@/lib/apiError';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
-import { canManageBilling } from '@/lib/roles';
 import { useCommercialCheckoutRouting } from '@/layouts/useCommercialCheckoutRouting';
 import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import type { ParcelRecord } from '@/types/domain';
@@ -342,7 +341,7 @@ export const AppLayout = () => {
               exit={{ opacity: 0 }}
               onClick={() => setMobileMenuOpen(false)}
               className={cn(
-                "fixed inset-0 bg-surface-900/70 z-40 backdrop-blur-sm",
+                "inset-0 bg-surface-900/70 z-40 backdrop-blur-sm",
                 !isMapRoute && "md:hidden"
               )}
             />

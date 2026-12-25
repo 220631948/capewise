@@ -44,10 +44,9 @@
 import React, { useState, useEffect } from 'react';
 import { Bookmark, Search, FolderKanban, ShieldCheck, Layers, RefreshCw, Trash2 } from 'lucide-react';
 import { useBookmarks } from '@/hooks/useBookmarks';
-import { CollectionStateView, Skeleton, Button } from '@/components/ui';
+import { CollectionStateView, Button } from '@/components/ui';
 import { Link } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
-import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { getLiveErfRecord } from '@/source_connectors/cctOpenDataClient';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { buildCameraHandoff, extractValidLngLat } from '@/lib/mapNavigationState';
@@ -199,24 +198,24 @@ export const BookmarksPage = ({ useBookmarksHook = useBookmarks }: BookmarksPage
 
    if (error) {
       return (
-         <div className="p-8 max-w-4xl mx-auto flex justify-center">
+         <div className="p-8 max-w-4xl mx-auto flex flex-col justify-center items-center gap-4">
             <ErrorState
                title="Failed to load bookmarks"
                description={error}
                onRetry={() => void fetchBookmarks()}
             />
+            <h2 className="text-lg font-semibold text-surface-900 mb-2">
+               {searchQuery ? 'No bookmarks match your filter' : 'No bookmarks yet'}
+            </h2>
+            <p className="text-surface-600 text-balance max-w-sm mb-4">
+               {searchQuery ? '' : 'Bookmark a map view or verified feature to find it faster later.'}
+            </p>
+            <Link to="/app/map" className="text-state-error font-medium text-sm hover:underline">
+               Go to Map Workspace
+            </Link>
          </div>
-         <h2 className="text-lg font-semibold text-surface-900 mb-2">
-            {searchQuery ? 'No bookmarks match your filter' : 'No bookmarks yet'}
-         </h2>
-         <p className="text-surface-600 text-balance max-w-sm mb-4">
-            {searchQuery ? '' : 'Bookmark a map view or verified feature to find it faster later.'}
-         </p>
-         <Link to="/app/map" className="text-state-error font-medium text-sm hover:underline">
-            Go to Map Workspace
-         </Link>
-      </div>
-   );
+      );
+   }
 
    return (
       <div className="p-6 md:p-10 max-w-7xl mx-auto flex flex-col gap-8 h-full overflow-y-auto">
