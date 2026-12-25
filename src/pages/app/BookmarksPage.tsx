@@ -25,7 +25,7 @@
  *   - @/hooks/useBookmarks
  *   - @/source_connectors/cctOpenDataClient (getLiveErfRecord)
  *   - @/contexts/CompareContext (useCompareState)
- *   - @/components/ui (ErrorState, Button)
+ *   - @/components/ui (CollectionStateView, Skeleton, Button)
  *
  * DATA FLOW:
  *   Input:
@@ -34,6 +34,7 @@
  *     Bookmark cards UI; live parcel lookups; compare updates; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Migrated collection state rendering to CollectionStateView wired to fetchBookmarks.
  *   - Some compare/bookmark payloads are any-typed
  *
  * AI AGENT NOTES:
@@ -41,15 +42,30 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { Bookmark, Search, FolderKanban, ShieldCheck, Layers, RefreshCw } from 'lucide-react';
+import { Bookmark, Search, FolderKanban, ShieldCheck, Layers, RefreshCw, Trash2 } from 'lucide-react';
 import { useBookmarks } from '@/hooks/useBookmarks';
-import { ErrorState, Button } from '@/components/ui';
+import { CollectionStateView, Button, ErrorState, Skeleton } from '@/components/ui';
 import { Link } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { getLiveErfRecord } from '@/source_connectors/cctOpenDataClient';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { buildCameraHandoff, extractValidLngLat } from '@/lib/mapNavigationState';
 
-const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
+const buildBookmarkMapLinkState = (mapState: any): { targetCoordinates: [number, number]; targetZoom: number } | undefined => {
+   if (!mapState || typeof mapState !== 'object') return undefined;
+   const lng = Number(mapState.lng ?? mapState.longitude);
+   const lat = Number(mapState.lat ?? mapState.latitude);
+   if (!Number.isFinite(lng) || !Number.isFinite(lat) || (lng === 0 && lat === 0)) {
+      return undefined;
+   }
+   return {
+      targetCoordinates: [lng, lat],
+      targetZoom: mapState.zoom ?? 16,
+   };
+};
+
+const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: any) => {
    const [liveData, setLiveData] = useState<any>(null);
    const [isUpgrading, setIsUpgrading] = useState(false);
 
@@ -68,6 +84,15 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
             .finally(() => setIsUpgrading(false));
       }
    }, [bookmark]);
+
+   const cameraCenter = extractValidLngLat(bookmark.mapState);
+   const cameraZoom =
+      bookmark.mapState && typeof bookmark.mapState === 'object' && typeof bookmark.mapState.zoom === 'number'
+         ? bookmark.mapState.zoom
+         : undefined;
+   const cameraHandoffState = cameraCenter
+      ? buildCameraHandoff({ center: cameraCenter, zoom: cameraZoom })
+      : undefined;
 
    return (
       <div className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
@@ -112,22 +137,57 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
                   </Button>
                ) : (
                   <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-primary-600 hover:bg-primary-700 text-white">
-                     <Link to={`/app/map`} state={bookmark.mapState ? { focusErf: { center: bookmark.mapState } } : undefined}>Open Map</Link>
+                     <Link to={`/app/map`} state={buildBookmarkMapLinkState(bookmark.mapState)}>Open Map</Link>
                   </Button>
                )}
+               <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-surface-500 hover:text-state-error hover:bg-state-error/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  onClick={() => onDelete(bookmark.id)}
+                  aria-label={`Delete bookmark ${bookmark.label}`}
+                  title="Delete bookmark"
+               >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+               </Button>
             </div>
          </div>
       </div>
    );
 };
 
-export const BookmarksPage = () => {
+export interface BookmarksPageProps {
+   bookmarksHook?: typeof useBookmarks;
+   useBookmarksHook?: typeof useBookmarks;
+}
+
+export const BookmarksPage = ({
+   bookmarksHook,
+   useBookmarksHook,
+}: BookmarksPageProps = {}) => {
    useRouteMeta({ title: 'Bookmarks — CapeWise GIS' });
-   const { bookmarks, isLoading, error } = useBookmarks();
+   const resolvedUseBookmarks = bookmarksHook ?? useBookmarksHook ?? useBookmarks;
+   const { bookmarks, isLoading, error, fetchBookmarks, deleteBookmark } = resolvedUseBookmarks();
+   const { deferDelete, isPendingDelete } = useDestructiveAction();
    const [searchQuery, setSearchQuery] = useState('');
    const { addToCompare, isComparing, removeFromCompare } = useCompareState();
 
-   const filteredBookmarks = bookmarks.filter(b => b.label.toLowerCase().includes(searchQuery.toLowerCase()));
+   const visibleBookmarks = bookmarks.filter((b) => !isPendingDelete(`bookmark:${b.id}`));
+   const filteredBookmarks = visibleBookmarks.filter((b) => b.label.toLowerCase().includes(searchQuery.toLowerCase()));
+
+   const handleDeleteBookmark = (bookmark: { id: string; label?: string }) => {
+      const label = bookmark.label || 'Untitled Bookmark';
+      deferDelete({
+         key: `bookmark:${bookmark.id}`,
+         title: 'Bookmark deleted',
+         description: `"${label}" has been removed.`,
+         undoAltText: 'Undo bookmark deletion',
+         errorTitle: 'Failed to delete bookmark',
+         errorDescriptionFallback: 'Failed to delete bookmark.',
+         onCommit: () => deleteBookmark(bookmark.id),
+      });
+   };
 
    const handleCompareClick = (bookmark: any) => {
       if (isComparing(bookmark.id)) {
@@ -146,10 +206,29 @@ export const BookmarksPage = () => {
    if (error) {
       return (
          <div className="p-8 max-w-4xl mx-auto flex justify-center">
-            <ErrorState title="Failed to load bookmarks" description={error} />
+            <ErrorState
+               title="Failed to load bookmarks"
+               description={error}
+               onRetry={() => void fetchBookmarks()}
+            />
          </div>
       );
    }
+
+   const LoadingFallback = () => <Skeleton className="h-96 w-full" />;
+   const EmptyFallback = () => (
+      <div className="text-center py-12 flex flex-col items-center">
+         <h2 className="text-lg font-semibold text-surface-900 mb-2">
+            {searchQuery ? 'No bookmarks match your filter' : 'No bookmarks yet'}
+         </h2>
+         <p className="text-surface-600 text-balance max-w-sm mb-4">
+            {searchQuery ? '' : 'Bookmark a map view or verified feature to find it faster later.'}
+         </p>
+         <Link to="/app/map" className="text-state-error font-medium text-sm hover:underline">
+            Go to Map Workspace
+         </Link>
+      </div>
+   );
 
    return (
       <div className="p-6 md:p-10 max-w-7xl mx-auto flex flex-col gap-8 h-full overflow-y-auto">
@@ -180,38 +259,29 @@ export const BookmarksPage = () => {
             <span><strong>Authoritative Provenance:</strong> Property records are now linked directly to the City of Cape Town and Western Cape Spatial Data Warehouse. Bookmarks automatically synchronize with live source IDs for verified parcels.</span>
          </div>
 
-         {filteredBookmarks.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center p-12 bg-surface-50 rounded-xl border border-dashed border-surface-300 relative overflow-hidden">
-               {isLoading && (
-                 <div className="absolute top-0 inset-x-0 h-0.5 bg-primary-500/20">
-                    <div className="h-full bg-primary-500 w-1/3 animate-pulse" />
-                 </div>
-               )}
-               <div className="h-16 w-16 bg-surface-100 rounded-full flex items-center justify-center mb-4">
-                  <Bookmark className="h-8 w-8 text-surface-400" />
-               </div>
-               <h2 className="text-lg font-semibold text-surface-900 mb-2">
-                  {searchQuery ? 'No bookmarks match your filter' : 'No bookmarks yet'}
-               </h2>
-               <p className="text-surface-600 text-balance max-w-sm mb-4">
-                  {searchQuery ? '' : 'Bookmark a map view or verified feature to find it faster later.'}
-               </p>
-               <Link to="/app/map" className="text-state-error font-medium text-sm hover:underline">
-                  Go to Map Workspace
-               </Link>
-            </div>
-         ) : (
+         <CollectionStateView
+            isLoading={isLoading}
+            error={error}
+            isEmpty={filteredBookmarks.length === 0}
+            onRetry={() => {
+               void fetchBookmarks();
+            }}
+            errorTitle="Failed to load bookmarks"
+            loadingFallback={<LoadingFallback />}
+            emptyFallback={<EmptyFallback />}
+         >
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                {filteredBookmarks.map((bookmark) => (
                   <LiveBookmarkItem 
                     key={bookmark.id} 
                     bookmark={bookmark} 
                     onCompareClick={handleCompareClick} 
-                    isComparing={isComparing} 
+                    isComparing={isComparing}
+                    onDelete={handleDeleteBookmark}
                   />
                ))}
             </div>
-         )}
+         </CollectionStateView>
       </div>
    );
 };

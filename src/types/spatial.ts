@@ -81,19 +81,27 @@
  * ============================================================
  */
 
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  isValidLongitude as isValidLongitudeGuard,
+  isValidLatitude as isValidLatitudeGuard,
+  isWithinWgs84Bounds,
+  isNullIsland as isNullIslandGuard,
+} from '../utils/coordinateGuards';
+
 export type Wgs84Coord = [longitude: number, latitude: number];
 
 export const isValidLongitude = (v: number): v is number =>
-  Number.isFinite(v) && v >= -180 && v <= 180;
+  isValidLongitudeGuard(v);
 
 export const isValidLatitude = (v: number): v is number =>
-  Number.isFinite(v) && v >= -90 && v <= 90;
+  isValidLatitudeGuard(v);
 
 export const isValidWgs84Coord = (coord: Wgs84Coord): boolean =>
-  isValidLongitude(coord[0]) && isValidLatitude(coord[1]);
+  isWithinWgs84Bounds(coord[0], coord[1]);
 
 export const nullIslandGuard = (coord: Wgs84Coord): void => {
-  if (coord[0] === 0 && coord[1] === 0) {
+  if (isNullIslandGuard(coord[0], coord[1], NULL_ISLAND_EPSILON_EXACT)) {
     throw new Error(
       "Geographic threshold failure: spatial calculation centred on Null Island [0,0], which is not a valid location.",
     );
@@ -102,7 +110,7 @@ export const nullIslandGuard = (coord: Wgs84Coord): void => {
 
 export const validateCoordinate = (coord: unknown): coord is Wgs84Coord => {
   if (!Array.isArray(coord) || coord.length !== 2) return false;
-  return isValidWgs84Coord(coord as Wgs84Coord);
+  return isWithinWgs84Bounds(coord[0], coord[1]);
 };
 
 export enum ZoningCode {

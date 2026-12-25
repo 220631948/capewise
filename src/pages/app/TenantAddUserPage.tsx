@@ -43,6 +43,7 @@ import { Link, useNavigate } from 'react-router';
 import { ArrowLeft, Mail, Info, CreditCard, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useProfile } from '@/contexts/useProfile';
 import { canManageTeamMembers } from '@/lib/roles';
 import {
@@ -81,7 +82,7 @@ export const TenantAddUserPage: React.FC = () => {
     loadRoles();
   }, [profile]);
 
-  const handleInvite = async (e: React.FormEvent) => {
+  const handleInvite = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!inviteEmail) return;
     
@@ -174,9 +175,9 @@ export const TenantAddUserPage: React.FC = () => {
           )}
 
           {error && (
-            <div className="bg-state-error-bg text-state-error p-4 rounded-lg text-sm border border-state-error-border">
+            <InlineAlert variant="error" className="p-4 text-sm">
               {error}
-            </div>
+            </InlineAlert>
           )}
           
           <div className="space-y-4">
@@ -205,7 +206,7 @@ export const TenantAddUserPage: React.FC = () => {
                   <label
                     key={role.id}
                     className={`
-                      relative flex cursor-pointer rounded-lg border p-4 shadow-sm focus:outline-none 
+                      relative flex cursor-pointer rounded-lg border p-4 shadow-sm focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-2 focus-within:ring-offset-surface-50 
                       ${inviteRole === role.id ? 'border-primary-600 ring-1 ring-primary-600 bg-primary-50' : 'border-surface-200 bg-surface-50 hover:bg-surface-50'}
                     `}
                   >

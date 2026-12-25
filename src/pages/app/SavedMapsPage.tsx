@@ -23,7 +23,7 @@
  *
  * DEPENDENCIES:
  *   - @/hooks/useSavedMaps
- *   - @/components/ui (EmptyState, ErrorState, DataStatusBanner, Button, ConfirmDialog)
+ *   - @/components/ui (EmptyState, CollectionStateView, Skeleton, DataStatusBanner, Button, ConfirmDialog)
  *   - @/contexts/CompareContext
  *   - lucide-react icons; react-router Link/useNavigate
  *
@@ -34,6 +34,7 @@
  *     Saved-map cards UI; delete write; compare updates; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Migrated collection state rendering to CollectionStateView wired to fetchSavedMaps.
  *   - Uses ConfirmDialog instead of window.confirm for delete
  *   - 2026-09-04 UI/UX: Compare/Delete/Open actions meet 44px, text-xs.
  *
@@ -44,28 +45,46 @@
 
 import React, { useState } from 'react';
 import { LayoutDashboard, Search, FolderKanban, Layers, Map as MapIcon } from 'lucide-react';
-import { EmptyState, ErrorState, Button } from '@/components/ui';
+import { EmptyState, CollectionStateView, Skeleton, Button } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { Link, useNavigate } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-export const SavedMapsPage = () => {
+export interface SavedMapsPageProps {
+  savedMapsHook?: typeof useSavedMaps;
+  useSavedMapsHook?: typeof useSavedMaps;
+}
+
+export const SavedMapsPage = ({
+  savedMapsHook,
+  useSavedMapsHook,
+}: SavedMapsPageProps = {}) => {
   useRouteMeta({ title: 'Saved Maps — CapeWise GIS' });
-  const [confirmDialog, setConfirmDialog] = useState<{
-    open: boolean;
-    title: string;
-    description: string;
-    onConfirm: () => void;
-  }>({ open: false, title: '', description: '', onConfirm: () => {} });
-  const { savedMaps, isLoading, error, deleteSavedMap } = useSavedMaps();
+  const resolvedUseSavedMaps = savedMapsHook ?? useSavedMapsHook ?? useSavedMaps;
+  const { savedMaps, isLoading, error, deleteSavedMap, fetchSavedMaps } = resolvedUseSavedMaps();
+  const { deferDelete, isPendingDelete } = useDestructiveAction();
   const [searchQuery, setSearchQuery] = useState('');
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
   const navigate = useNavigate();
 
-  const filteredMaps = savedMaps.filter(m => m.title.toLowerCase().includes(searchQuery.toLowerCase()));
+  const visibleMaps = savedMaps.filter((m) => !isPendingDelete(`saved-map:${m.id}`));
+  const filteredMaps = visibleMaps.filter((m) => m.title.toLowerCase().includes(searchQuery.toLowerCase()));
+
+  const handleDeleteSavedMap = (map: { id: string; title?: string }) => {
+    const title = map.title || 'Untitled Map';
+    deferDelete({
+      key: `saved-map:${map.id}`,
+      title: 'Saved map deleted',
+      description: `"${title}" has been removed.`,
+      undoAltText: 'Undo saved map deletion',
+      errorTitle: 'Failed to delete saved map',
+      errorDescriptionFallback: 'Failed to delete saved map.',
+      onCommit: () => deleteSavedMap(map.id),
+    });
+  };
 
   const handleCompareClick = (map: any) => {
     if (isComparing(map.id)) {
@@ -80,16 +99,13 @@ export const SavedMapsPage = () => {
     }
   };
 
-  if (error) {
-    return (
-      <div className="p-6 md:p-8 max-w-6xl mx-auto w-full">
-        <ErrorState 
-          title="Couldn't load saved maps"
-          description={error}
-        />
-      </div>
-    );
-  }
+  const loadingFallback = (
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" role="status" aria-label="Loading saved maps">
+      {[1, 2, 3].map((i) => (
+        <Skeleton key={i} className="h-44 w-full rounded-xl" />
+      ))}
+    </div>
+  );
 
   return (
     <div className="p-6 md:p-8 max-w-6xl mx-auto w-full space-y-6">
@@ -117,21 +133,24 @@ export const SavedMapsPage = () => {
          />
       </div>
 
-      {filteredMaps.length === 0 ? (
-         <div className="relative">
-            {isLoading && (
-              <div className="absolute top-0 inset-x-0 h-0.5 bg-primary-500/20 z-10 overflow-hidden">
-                 <div className="h-full bg-primary-500 w-1/3 animate-pulse" />
-              </div>
-            )}
+      <CollectionStateView
+         isLoading={isLoading}
+         error={error}
+         isEmpty={filteredMaps.length === 0}
+         onRetry={() => {
+            void fetchSavedMaps();
+         }}
+         errorTitle="Couldn't load saved maps"
+         loadingFallback={loadingFallback}
+         emptyFallback={
             <EmptyState
                icon={MapIcon}
                title={searchQuery ? "No maps match your search" : "No saved maps yet"}
                description={searchQuery ? "" : "Explore the Cape on the interactive map and save specific views or layer setups to return to them instantly."}
                action={!searchQuery ? { label: "Go to Map Workspace", onClick: () => navigate('/app/map') } : undefined}
             />
-         </div>
-      ) : (
+         }
+      >
          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredMaps.map((map) => (
                <div key={map.id} className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
@@ -179,14 +198,8 @@ export const SavedMapsPage = () => {
                            variant="ghost" 
                            size="sm" 
                            className="min-h-[44px] text-xs px-2 text-state-error hover:text-state-error hover:bg-state-error/15"
-                           onClick={() => {
-                              setConfirmDialog({
-                                open: true,
-                                title: 'Delete Saved Map',
-                                description: 'Are you sure you want to delete this saved map? This action cannot be undone.',
-                                onConfirm: async () => { await deleteSavedMap(map.id); },
-                              });
-                           }}
+                           onClick={() => handleDeleteSavedMap(map)}
+                           aria-label={`Delete saved map ${map.title}`}
                         >
                            Delete
                         </Button>
@@ -198,16 +211,7 @@ export const SavedMapsPage = () => {
                </div>
             ))}
          </div>
-      )}
-      <ConfirmDialog
-        open={confirmDialog.open}
-        onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}
-        title={confirmDialog.title}
-        description={confirmDialog.description}
-        confirmText="Delete"
-        variant="destructive"
-        onConfirm={confirmDialog.onConfirm}
-      />
+      </CollectionStateView>
     </div>
   );
 };

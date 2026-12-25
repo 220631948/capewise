@@ -57,7 +57,7 @@ AI AGENT NOTES:
 - Data: Firestore (dev) / PostgreSQL via Drizzle with `SQL_*` env names
   (`SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_ADMIN_USER`,
   `SQL_ADMIN_PASSWORD`); `POSTGRES_URL` does not exist.
-- Node 22; single npm app (`package-lock.json`; never pnpm/yarn). No Docker, no monorepo.
+- Node 24 LTS (`>=24.15.0`, pinned via `.nvmrc`); single npm app (`package-lock.json`; never pnpm/yarn). No Docker, no monorepo.
 - Analytics: GA4 via `src/services/analytics/`; consent denied by default (POPIA).
 
 ## Invariants (non-negotiable)
@@ -87,6 +87,7 @@ npx eslint "src/" --quiet
 npm run test:quality      # the real CI-gated regression suite
 npx playwright test        # optional; specs in e2e-verification/
 bash -n <script> && shellcheck <script>   # for shell scripts
+actionlint && zizmor --no-online-audits .github/workflows/  # for GitHub Actions workflows
 npm run security:scan     # secrets (gitleaks)
 ```
 

@@ -1,0 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/__tests__/Badge.unit.test.tsx
+ * PURPOSE:
+ *   Unit tests for the shared Badge primitive verifying all 7
+ *   supported variants render with explicit semantic token pairs.
+ * ============================================================
+ */
+
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Badge, type BadgeProps } from '../Badge';
+
+describe('Badge primitive', () => {
+  test('renders semantic bg-state-*-bg, border-state-*-border, and text-state-* pairs for status variants', () => {
+    const cases: Array<{ variant: NonNullable<BadgeProps['variant']>; expected: string[] }> = [
+      { variant: 'success', expected: ['bg-state-success-bg', 'border-state-success-border', 'text-state-success'] },
+      { variant: 'warning', expected: ['bg-state-warning-bg', 'border-state-warning-border', 'text-state-warning'] },
+      { variant: 'destructive', expected: ['bg-state-error-bg', 'border-state-error-border', 'text-state-error'] },
+      { variant: 'info', expected: ['bg-state-info-bg', 'border-state-info-border', 'text-state-info'] },
+    ];
+
+    for (const { variant, expected } of cases) {
+      const html = renderToStaticMarkup(React.createElement(Badge, { variant }, variant));
+      for (const token of expected) {
+        assert.ok(html.includes(token), `Expected Badge variant="${variant}" to include "${token}", got: ${html}`);
+      }
+    }
+  });
+
+  test('supports default, secondary, and outline variants', () => {
+    for (const variant of ['default', 'secondary', 'outline'] as const) {
+      const html = renderToStaticMarkup(React.createElement(Badge, { variant }, variant));
+      assert.ok(html.includes(`<span`), `Expected span for variant="${variant}"`);
+      assert.ok(html.includes(variant));
+    }
+  });
+});

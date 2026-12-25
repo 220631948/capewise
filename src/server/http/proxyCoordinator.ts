@@ -18,6 +18,13 @@
  * ARCHITECTURE ROLE:
  *   Extracted HTTP infrastructure module under `src/server/http/` wired into
  *   `app.all('/api/proxy', ...)` in `server.ts`. Zero external dependencies.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-24: Enforced strict upstream Content-Type media-type allowlist
+ *     (application/json, application/geo+json, text/plain, text/csv), rejected
+ *     HTML/SVG/XML/other active types with HTTP 415 (or JSON fallback for JSON
+ *     callers), and added sandbox CSP, X-Content-Type-Options: nosniff, and
+ *     Content-Disposition: attachment headers on non-JSON responses.
  * ============================================================
  */
 
@@ -232,6 +239,23 @@ export function isPrivateIpAddress(address: string, family: number): boolean {
   );
 }
 
+export const ALLOWED_JSON_MEDIA_TYPES: ReadonlySet<string> = new Set([
+  'application/json',
+  'application/geo+json',
+]);
+
+export const ALLOWED_NON_JSON_MEDIA_TYPES: ReadonlySet<string> = new Set([
+  'text/plain',
+  'text/csv',
+]);
+
+const PROXY_SANDBOX_CSP = "default-src 'none'; sandbox";
+
+export function parseMediaType(contentType: string | null | undefined): string {
+  if (!contentType) return '';
+  return contentType.split(';', 1)[0].trim().toLowerCase();
+}
+
 export type ProxyFetchOutcome =
   | {
       kind: 'ok';
@@ -241,6 +265,11 @@ export type ProxyFetchOutcome =
       body: Buffer;
       isContentJson: boolean;
       jsonValid: boolean;
+    }
+  | {
+      kind: 'disallowed_content_type';
+      mediaType: string;
+      contentType: string;
     }
   | {
       kind: 'private_ip';
@@ -499,6 +528,7 @@ function attachClientAbort(res: Response): AbortController {
 }
 
 function sendCachedEntry(res: Response, cached: CachedProxyEntry): void {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('content-type', cached.contentType);
   if (cached.cacheControl) res.setHeader('cache-control', cached.cacheControl);
   if (cached.expires) res.setHeader('expires', cached.expires);
@@ -527,6 +557,8 @@ function sendProxyOutcome(
   clientSignal: AbortSignal
 ): void {
   if (clientSignal.aborted || res.writableEnded) return;
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
 
   switch (outcome.kind) {
     case 'aborted':
@@ -561,13 +593,25 @@ function sendProxyOutcome(
         fallback: true,
       });
       return;
+    case 'disallowed_content_type': {
+      const label = outcome.mediaType || 'unknown';
+      res.setHeader('Content-Security-Policy', PROXY_SANDBOX_CSP);
+      console.warn(`[PROXY] Rejected disallowed upstream Content-Type (${label}) for ${url}`);
+      const status = requestPrefersJson(req, url) ? 200 : 415;
+      res.status(status).json({
+        error: `Unsupported upstream Content-Type: ${label}`,
+        features: [],
+        fallback: true,
+      });
+      return;
+    }
     case 'ok': {
-      if (outcome.contentType) res.setHeader('content-type', outcome.contentType);
       if (outcome.cacheControl) res.setHeader('cache-control', outcome.cacheControl);
       if (outcome.expires) res.setHeader('expires', outcome.expires);
 
       if (outcome.isContentJson) {
         if (outcome.jsonValid) {
+          if (outcome.contentType) res.setHeader('content-type', outcome.contentType);
           res.setHeader('x-capewise-cache', 'MISS');
           res.send(outcome.body);
         } else {
@@ -587,6 +631,19 @@ function sendProxyOutcome(
           fallback: true,
         });
       } else {
+        const mediaType = parseMediaType(outcome.contentType);
+        if (!ALLOWED_NON_JSON_MEDIA_TYPES.has(mediaType)) {
+          res.setHeader('Content-Security-Policy', PROXY_SANDBOX_CSP);
+          res.status(415).json({
+            error: `Unsupported upstream Content-Type: ${mediaType || 'unknown'}`,
+            features: [],
+            fallback: true,
+          });
+          return;
+        }
+        res.setHeader('content-type', `${mediaType}; charset=utf-8`);
+        res.setHeader('Content-Security-Policy', PROXY_SANDBOX_CSP);
+        res.setHeader('Content-Disposition', 'attachment');
         res.send(outcome.body);
       }
       return;
@@ -730,14 +787,9 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
       const cacheControl = response.headers.get('cache-control') || undefined;
       const expires = response.headers.get('expires') || undefined;
 
-      let responseText: string;
-      try {
-        responseText = await response.text();
-      } finally {
-        if (responseTimeout) clearTimeout(responseTimeout);
-      }
-
       if (!response.ok) {
+        if (responseTimeout) clearTimeout(responseTimeout);
+        void response.body?.cancel?.().catch(() => {});
         console.warn(`[PROXY] Upstream status ${response.status} for ${url}`);
         return {
           kind: 'upstream_status',
@@ -747,9 +799,27 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
         };
       }
 
-      const isContentJson =
-        responseContentType.includes('application/json') ||
-        responseContentType.includes('application/geo+json');
+      const mediaType = parseMediaType(responseContentType);
+      const isContentJson = ALLOWED_JSON_MEDIA_TYPES.has(mediaType);
+      const isAllowedNonJson = ALLOWED_NON_JSON_MEDIA_TYPES.has(mediaType);
+
+      if (!isContentJson && !isAllowedNonJson) {
+        if (responseTimeout) clearTimeout(responseTimeout);
+        void response.body?.cancel?.().catch(() => {});
+        return {
+          kind: 'disallowed_content_type',
+          mediaType,
+          contentType: responseContentType,
+        };
+      }
+
+      let responseText: string;
+      try {
+        responseText = await response.text();
+      } finally {
+        if (responseTimeout) clearTimeout(responseTimeout);
+      }
+
       const bodyBuffer = Buffer.from(responseText, 'utf8');
 
       if (isContentJson) {

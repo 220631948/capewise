@@ -27,7 +27,7 @@
  * DEPENDENCIES:
  *   - @/lib/firebase (auth)
  *   - @/services/billing/planCatalog (listPublicPlans, SubscriptionPlanDefinition, PaidPlanTier)
- *   - @/components/ui/Button, @/components/ui/ConfirmDialog, @/components/ui/useToast
+ *   - @/components/ui/Button, @/components/ui/ConfirmDialog, @/components/ui/CollectionStateView, @/components/ui/useToast
  *   - lucide-react icons
  *
  * DATA FLOW:
@@ -35,6 +35,8 @@
  *   Output: Live billing API calls, PayFast redirect, VAT receipt download
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Tracked invoice fetch errors separately from subscription errors and
+ *     rendered payment history through CollectionStateView with an invoice retry handler.
  *   - 2026-12-21: Initial self-serve Billing & Plans tab with PayFast recurring checkout,
  *     live quota meters, VAT-ready invoices, and period-end cancellation.
  * ============================================================
@@ -59,7 +61,9 @@ import {
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { Button } from '@/components/ui/Button';
+import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import {
   listPublicPlans,
@@ -112,6 +116,7 @@ export interface BillingPlansTabProps {
   canManageBilling: boolean;
   billingReturnStatus?: 'success' | 'cancelled' | null;
   onSubscriptionChanged?: () => void;
+  getIdTokenOverride?: () => Promise<string>;
 }
 
 function formatDate(iso?: string | null): string {
@@ -162,10 +167,13 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   canManageBilling,
   billingReturnStatus,
   onSubscriptionChanged,
+  getIdTokenOverride,
 }) => {
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [invoicesLoading, setInvoicesLoading] = useState(true);
+  const [invoicesError, setInvoicesError] = useState<string | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [subscription, setSubscription] = useState<SubscriptionSnapshot | null>(null);
   const [seatUsage, setSeatUsage] = useState<{ currentUsers: number; maxUsers: number }>({
@@ -181,23 +189,55 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const [resuming, setResuming] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
 
+  const resolveAuthHeaders = useCallback(async () => {
+    if (getIdTokenOverride) {
+      const token = await getIdTokenOverride();
+      return { Authorization: `Bearer ${token}` };
+    }
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      throw new Error('Authentication required to view billing details.');
+    }
+    const idToken = await currentUser.getIdToken();
+    return { Authorization: `Bearer ${idToken}` };
+  }, [getIdTokenOverride]);
+
+  const loadInvoices = useCallback(async (prefetchedHeaders?: Record<string, string>) => {
+    if (!canManageBilling || !tenantId) {
+      setInvoicesLoading(false);
+      return;
+    }
+
+    setInvoicesLoading(true);
+    setInvoicesError(null);
+    try {
+      const headers = prefetchedHeaders ?? (await resolveAuthHeaders());
+      const invRes = await fetch('/api/billing/invoices', { headers });
+      const invPayload = await invRes.json().catch(() => ({}));
+      if (!invRes.ok) {
+        throw new Error(invPayload?.error || `Failed to load payment history (HTTP ${invRes.status}).`);
+      }
+      setInvoices(Array.isArray(invPayload.invoices) ? invPayload.invoices : []);
+    } catch (err: any) {
+      setInvoicesError(err?.message || 'Unable to load payment history.');
+    } finally {
+      setInvoicesLoading(false);
+    }
+  }, [canManageBilling, tenantId, resolveAuthHeaders]);
+
   const loadBillingData = useCallback(async () => {
     if (!tenantId) {
       setLoading(false);
+      setInvoicesLoading(false);
       return;
     }
 
     setLoading(true);
     setError(null);
+    setInvoicesLoading(true);
+    setInvoicesError(null);
     try {
-      const currentUser = auth.currentUser;
-      if (!currentUser) {
-        throw new Error('Authentication required to view billing details.');
-      }
-      const idToken = await currentUser.getIdToken();
-      const headers = {
-        Authorization: `Bearer ${idToken}`,
-      };
+      const headers = await resolveAuthHeaders();
 
       const subRes = await fetch('/api/billing/subscription', { headers });
       const subPayload = await subRes.json().catch(() => ({}));
@@ -231,8 +271,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       setError(err?.message || 'Unable to retrieve billing information.');
     } finally {
       setLoading(false);
+      setInvoicesLoading(false);
     }
-  }, [canManageBilling, tenantId]);
+  }, [canManageBilling, tenantId, resolveAuthHeaders]);
 
   useEffect(() => {
     loadBillingData();
@@ -490,10 +531,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       )}
 
       {checkoutError && (
-        <div className="p-4 rounded-xl bg-state-error-bg border border-state-error-border text-state-error flex items-start gap-3 text-xs font-medium">
-          <AlertTriangle className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
+        <InlineAlert variant="error" className="p-4 rounded-xl gap-3 font-medium">
           <span>{checkoutError}</span>
-        </div>
+        </InlineAlert>
       )}
 
       {/* Current Subscription & Quota Overview */}
@@ -753,14 +793,23 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           </div>
         </div>
 
-        {invoices.length === 0 ? (
-          <div className="p-6 rounded-2xl border border-dashed border-surface-300 text-center space-y-1">
-            <p className="text-xs font-semibold text-surface-700">No invoices yet</p>
-            <p className="text-xs text-surface-500">
-              Completed PayFast subscription receipts will appear here for immediate download.
-            </p>
-          </div>
-        ) : (
+        <CollectionStateView
+          isLoading={invoicesLoading}
+          error={invoicesError}
+          isEmpty={invoices.length === 0}
+          onRetry={() => {
+            void loadInvoices();
+          }}
+          errorTitle="Failed to load payment history"
+          emptyFallback={
+            <div className="p-6 rounded-2xl border border-dashed border-surface-300 text-center space-y-1">
+              <p className="text-xs font-semibold text-surface-700">No invoices yet</p>
+              <p className="text-xs text-surface-500">
+                Completed PayFast subscription receipts will appear here for immediate download.
+              </p>
+            </div>
+          }
+        >
           <div className="overflow-x-auto rounded-2xl border border-surface-200">
             <table className="w-full text-left text-xs">
               <thead className="bg-surface-100 text-surface-600 uppercase text-[10px] tracking-wider">
@@ -814,7 +863,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               </tbody>
             </table>
           </div>
-        )}
+        </CollectionStateView>
       </div>
       )}
 

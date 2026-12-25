@@ -63,7 +63,7 @@ function makeDeps(opts: { admin?: unknown; db?: unknown; syncUser?: (...a: any[]
 
   const deps: SyncUserRouteDependencies = {
     getDb: () => db,
-    getAdminApp: () => (opts.admin === undefined ? { auth: {} } : opts.admin),
+    getAdminApp: () => (opts.admin === undefined ? ({ name: 'test', options: {} } as any) : (opts.admin as any)),
     syncUser: (async (uid: any, email: any, d: any) => {
       calls.syncUser.push([uid, email]);
       return opts.syncUser ? opts.syncUser(uid, email, d) : { uid, email, synced: true };
