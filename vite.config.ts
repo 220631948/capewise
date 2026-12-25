@@ -180,6 +180,27 @@ function manualChunks(id: string): string | undefined {
   ) {
     return 'vendor-react';
   }
+  // Keep @radix-ui/react-toast and its leaf primitives in vendor-toast so
+  // unconditionally pre-mounting Toaster at app root (WCAG 2.2 SC 4.1.3) does
+  // not pull unused Dialog/Select/Tabs overlays from vendor-radix onto `/`.
+  if (
+    id.includes('/@radix-ui/react-toast/') ||
+    id.includes('/@radix-ui/primitive/') ||
+    id.includes('/@radix-ui/react-collection/') ||
+    id.includes('/@radix-ui/react-context/') ||
+    id.includes('/@radix-ui/react-dismissable-layer/') ||
+    id.includes('/@radix-ui/react-portal/') ||
+    id.includes('/@radix-ui/react-presence/') ||
+    id.includes('/@radix-ui/react-primitive/') ||
+    id.includes('/@radix-ui/react-use-callback-ref/') ||
+    id.includes('/@radix-ui/react-use-controllable-state/') ||
+    id.includes('/@radix-ui/react-use-effect-event/') ||
+    id.includes('/@radix-ui/react-use-escape-keydown/') ||
+    id.includes('/@radix-ui/react-use-layout-effect/') ||
+    id.includes('/@radix-ui/react-visually-hidden/')
+  ) {
+    return 'vendor-toast';
+  }
   if (id.includes('/@radix-ui/')) {
     return 'vendor-radix';
   }
@@ -232,6 +253,11 @@ export default defineConfig(() => {
                 name: 'vendor-react',
                 test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
                 priority: 20,
+              },
+              {
+                name: 'vendor-toast',
+                test: /\/node_modules\/@radix-ui\/(?:react-toast|primitive|react-collection|react-context|react-dismissable-layer|react-portal|react-presence|react-primitive|react-use-callback-ref|react-use-controllable-state|react-use-effect-event|react-use-escape-keydown|react-use-layout-effect|react-visually-hidden)(?:\/|$)/,
+                priority: 15,
               },
               { name: 'vendor-turf', test: /\/@turf\//, priority: 10 },
               { name: 'vendor-pdf', test: /\/pdf-lib\//, priority: 10 },
