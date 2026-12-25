@@ -13,16 +13,17 @@
  *   - Recursively sanitize objects/arrays for Firestore compatibility
  *   - Convert undefined values to null
  *   - Normalize Firestore Timestamp-like objects/values to epoch milliseconds
- *   - Sort records newest-first by updatedAt timestamp
+ *   - Sort records newest-first by updatedAt without importing firebase/firestore
  *
  * ARCHITECTURE ROLE:
  *   Shared zero-dependency utility module used by safeFirestore, Firestore
- *   collection helpers, and data hooks (including lazy-loaded Firebase hooks
- *   such as useProjects).
+ *   collection helpers, and workspace data hooks (including lazy-loaded
+ *   Firebase hooks such as useProjects).
  *
  * KEY ELEMENTS:
  *   - sanitizeForFirestore (exported generic function)
  *   - HasUpdatedAt (exported interface)
+ *   - FirestoreTimestampLike (exported interface)
  *   - getFirestoreTimestampMillis (exported pure function)
  *   - compareByUpdatedAtDesc (exported pure comparator)
  *
@@ -72,7 +73,7 @@ export interface HasUpdatedAt {
   updatedAt?: unknown;
 }
 
-interface FirestoreTimestampLike {
+export interface FirestoreTimestampLike {
   toMillis?: () => number;
   seconds?: number;
 }

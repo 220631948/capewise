@@ -79,6 +79,18 @@ interface ConnectionHealthContextType {
   registerConsumer: () => () => void;
 }
 
+export function resolveProbeErrorMessage(error: unknown): string {
+  const errName = error instanceof Error ? error.name : (error as { name?: unknown } | null)?.name;
+  if (errName === 'AbortError' || errName === 'TimeoutError') {
+    return 'Probe timed out';
+  }
+  const errMessage =
+    error instanceof Error ? error.message : (error as { message?: unknown } | null)?.message;
+  return typeof errMessage === 'string' && errMessage.length > 0
+    ? errMessage
+    : 'Network probe failed';
+}
+
 const ConnectionHealthContext = createContext<ConnectionHealthContextType | undefined>(undefined);
 
 const INITIAL_SERVICES: ServiceHealth[] = [
@@ -179,16 +191,12 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
        }
 
       // Use GET with 3s timeout to prevent hanging connections
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3000);
-      
       try {
         const response = await fetch(service.endpoint, { 
           method: 'GET', 
           cache: 'no-store',
-          signal: controller.signal
+          signal: AbortSignal.timeout(3000)
         });
-        clearTimeout(timeoutId);
         
         if (response.ok) {
           // CoCT proxies return HTTP 200 with {error:{code,message}} JSON when EGISViewer
@@ -230,13 +238,12 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
             errorMessage: `HTTP ${response.status}`,
           };
         }
-      } catch (e: any) {
-        clearTimeout(timeoutId);
+      } catch (e: unknown) {
         return {
           ...service,
           status: 'degraded',
           lastChecked: new Date(),
-          errorMessage: e.name === 'AbortError' ? 'Probe timed out' : (e.message || 'Network probe failed')
+          errorMessage: resolveProbeErrorMessage(e)
         };
       }
     } catch (error) {

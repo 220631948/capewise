@@ -504,7 +504,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 </button>
 
                 {/* Image Overlay Label & Fullscreen Hint */}
-                <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
+                <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
                   <span className="text-xs font-semibold text-surface-100 truncate">
                     {propertyPhotos[carouselIndex].title}
                   </span>
