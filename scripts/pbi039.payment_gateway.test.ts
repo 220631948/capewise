@@ -21,6 +21,7 @@ import {
   buildPaymentGatewayService,
   doesEntitlementTokenMatchRequest,
   doesProfileCover,
+  isValidOrderLookupToken,
   resolvePaymentProvider,
   type CreateCheckoutParams,
   type WebhookPayload,
@@ -718,6 +719,68 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         }),
         false
       );
+    });
+  });
+
+  describe('High-entropy order status lookup tokens', () => {
+    test('24. createCheckoutSession uses 128-bit ord_ reference and PayFast embeds session_id in return_url', async () => {
+      const passphrase = 'test_passphrase_secret';
+      const pfProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase,
+        isSandbox: true,
+      });
+      const pfGateway = new PaymentGatewayService({
+        provider: pfProvider,
+        db: mockDb as any,
+        secretKey,
+      });
+
+      const session = await pfGateway.createCheckoutSession({
+        profile: 'TIER_1_FACTUAL',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        buyerEmail: 'investor@example.com',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+
+      assert.match(session.sessionId, /^pf_ord_[0-9a-f]{32}$/);
+      assert.equal(isValidOrderLookupToken(session.sessionId), true);
+
+      const checkoutUrl = new URL(session.checkoutUrl);
+      assert.match(checkoutUrl.searchParams.get('m_payment_id') || '', /^ord_[0-9a-f]{32}$/);
+      assert.equal(checkoutUrl.searchParams.get('m_payment_id'), session.sessionId.replace(/^pf_/, ''));
+
+      const returnUrl = new URL(checkoutUrl.searchParams.get('return_url') || '');
+      assert.equal(returnUrl.pathname, '/commercial/success');
+      assert.equal(returnUrl.searchParams.get('session_id'), session.sessionId);
+
+      // Verify MD5 signature covers the updated return_url
+      const providedSig = checkoutUrl.searchParams.get('signature');
+      const withoutSig = new URLSearchParams(checkoutUrl.searchParams);
+      withoutSig.delete('signature');
+      const expectedSig = crypto
+        .createHash('md5')
+        .update(`${withoutSig.toString()}&passphrase=${encodeURIComponent(passphrase)}`)
+        .digest('hex');
+      assert.equal(providedSig, expectedSig);
+    });
+
+    test('25. isValidOrderLookupToken accepts high-entropy session tokens and rejects numeric pf_payment_id', () => {
+      assert.equal(isValidOrderLookupToken(`pf_ord_${'a'.repeat(32)}`), true);
+      assert.equal(isValidOrderLookupToken(`pf_ord_${'0123456789abcdef'}`), true);
+      assert.equal(isValidOrderLookupToken(`sess_${'b'.repeat(32)}`), true);
+      assert.equal(isValidOrderLookupToken('cs_live_a1B2c3D4e5F6g7H8i9J0'), true);
+
+      // Sequential numeric PayFast payment IDs and arbitrary doc IDs must be rejected
+      assert.equal(isValidOrderLookupToken('1000001'), false);
+      assert.equal(isValidOrderLookupToken('12345678901234567890'), false);
+      assert.equal(isValidOrderLookupToken('ord_concierge_12345678'), false);
+      assert.equal(isValidOrderLookupToken('pf_ord_1234'), false);
+      assert.equal(isValidOrderLookupToken('pf_ord_' + 'g'.repeat(32)), false);
+      assert.equal(isValidOrderLookupToken(''), false);
     });
   });
 });
