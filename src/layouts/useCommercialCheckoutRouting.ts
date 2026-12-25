@@ -4,16 +4,23 @@
  * PURPOSE:
  *   Window-event listener and URL builder connecting in-app
  *   'capewise:open-commercial-checkout' CustomEvents (e.g. from
- *   SectionalUnitsTab) to the /pilot intake route.
+ *   SectionalUnitsTab or solar InsightsTab) to self-serve billing.
  *
  * RESPONSIBILITIES:
  *   - Guard event.detail against missing or non-object payloads
- *   - Build /pilot?intent=team_workspace[&erf=...]&source=... URLs
+ *   - Build /app/settings?tab=billing[&erf=...]&source=... URLs for billing admins
+ *   - Show a workspace-admin toast instead of navigating for non-admin members
+ *   - Route guests to /sign-up
  *   - Attach and clean up the window listener on mount/unmount
  *
  * ARCHITECTURE ROLE:
- *   Consumed by AppLayout so any authenticated /app route can dispatch
- *   'capewise:open-commercial-checkout' without importing router state.
+ *   Consumed by AppLayout so any /app route can dispatch
+ *   'capewise:open-commercial-checkout' without importing router or role state.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-24: Routed in-app upgrade events to /app/settings?tab=billing for
+ *     billing admins, added non-admin toast fallback to avoid RequireRole denial,
+ *     and routed guests to /sign-up.
  * ============================================================
  */
 
@@ -22,13 +29,25 @@ import type { NavigateFunction } from 'react-router';
 
 export const COMMERCIAL_CHECKOUT_EVENT = 'capewise:open-commercial-checkout';
 
-export function buildCommercialCheckoutPilotUrl(rawDetail: unknown): string {
+export interface CommercialCheckoutToastPayload {
+  title?: string;
+  description?: string;
+  variant?: 'default' | 'destructive';
+}
+
+export interface CommercialCheckoutRoutingOptions {
+  isAuthenticated: boolean;
+  canManageBilling: boolean;
+  toast?: (payload: CommercialCheckoutToastPayload) => unknown;
+}
+
+export function buildCommercialCheckoutBillingUrl(rawDetail: unknown): string {
   const detail =
     rawDetail && typeof rawDetail === 'object'
       ? (rawDetail as Record<string, unknown>)
       : null;
 
-  const params = new URLSearchParams({ intent: 'team_workspace' });
+  const params = new URLSearchParams({ tab: 'billing' });
 
   const rawErf = detail?.erf;
   if (typeof rawErf === 'string' && rawErf.trim()) {
@@ -44,19 +63,38 @@ export function buildCommercialCheckoutPilotUrl(rawDetail: unknown): string {
       : 'commercial_checkout';
   params.set('source', source);
 
-  return `/pilot?${params.toString()}`;
+  return `/app/settings?${params.toString()}`;
 }
 
-export function useCommercialCheckoutRouting(navigate: NavigateFunction): void {
+export function useCommercialCheckoutRouting(
+  navigate: NavigateFunction,
+  options: CommercialCheckoutRoutingOptions
+): void {
+  const { isAuthenticated, canManageBilling, toast } = options;
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleOpenCommercialCheckout = (event: Event) => {
-      const target = buildCommercialCheckoutPilotUrl((event as CustomEvent<unknown>).detail);
+      if (!isAuthenticated) {
+        navigate('/sign-up');
+        return;
+      }
+
+      if (!canManageBilling) {
+        toast?.({
+          title: 'Workspace admin required',
+          description:
+            'Only workspace administrators can manage billing and plan upgrades. Contact your workspace admin to upgrade in Settings > Billing.',
+        });
+        return;
+      }
+
+      const target = buildCommercialCheckoutBillingUrl((event as CustomEvent<unknown>).detail);
       navigate(target);
     };
     window.addEventListener(COMMERCIAL_CHECKOUT_EVENT, handleOpenCommercialCheckout);
     return () => {
       window.removeEventListener(COMMERCIAL_CHECKOUT_EVENT, handleOpenCommercialCheckout);
     };
-  }, [navigate]);
+  }, [navigate, isAuthenticated, canManageBilling, toast]);
 }

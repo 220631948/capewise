@@ -72,6 +72,34 @@ test('P0-R1: tile properties filters features by caller tenant', () => {
     serverContent,
     'if (isSuper) return true; // super_admin sees all tenant data'
   );
+  assertContains(
+    'P0-R1 tile properties delegates to propertiesTileFallbackHandler',
+    serverContent,
+    'return propertiesTileFallbackHandler(req, res, next);'
+  );
+  const propertiesTileFallbackContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/server/routes/propertiesTileFallbackRoute.ts'),
+    'utf8'
+  );
+  assertContains(
+    'P0-R1 propertiesTileFallbackRoute delegates to propertyTileService',
+    propertiesTileFallbackContent,
+    'const pbfBuffer = await deps.propertyTileService.getTilePbf({'
+  );
+  assertContains(
+    'P0-R1 propertiesTileFallbackRoute uses privilege-scoped cache key',
+    propertiesTileFallbackContent,
+    'const cacheKey = buildPropertiesTileCacheKey(isSuper, callerTenant);'
+  );
+  const propertyTileServiceContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/server/tiles/propertyTileService.ts'),
+    'utf8'
+  );
+  assertContains(
+    'P0-R1 propertyTileService uses privilege-scoped cache scope',
+    propertyTileServiceContent,
+    'return buildTileCacheScope(isSuper, callerTenant);'
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -211,7 +239,7 @@ test('P0-R6: MCP SSE route passes resolved identity to createCapewiseMcpServer',
   assertContains(
     'P0-R6 authenticateMcp returns decoded token',
     serverContent,
-    'const decoded = await adminApp.auth().verifyIdToken(token);'
+    'const decoded = await adminAuth.verifyIdToken(token);'
   );
   assertContains(
     'P0-R6 authenticateMcp returns authed object',
@@ -244,7 +272,7 @@ test('P0-R7: resolvePlanningTenant rejects header identity, requires Bearer toke
   assertContains(
     'P0-R7 verifyIdToken called',
     fn,
-    "adminApp.auth().verifyIdToken(bearerToken)"
+    "adminAuth.verifyIdToken(bearerToken)"
   );
   assertNotContains(
     'P0-R7 header identity NOT used in resolvePlanningTenant',
@@ -329,6 +357,47 @@ test('P0-R10: search tenant query failure returns 500 instead of all-tenant fall
     serverContent,
     "console.warn('[LOCAL_SEARCH_TENANT] tenant-scoped query failed, falling back to client-side filter:"
   );
+});
+
+// ---------------------------------------------------------------------------
+// R11: server.ts and src/server/ must use modular firebase-admin subpath imports
+// (mirrors scripts/functions-security.test.ts root namespace import guard)
+// ---------------------------------------------------------------------------
+test('P0-R11: server.ts and src/server/ use modular firebase-admin subpath imports without root namespace imports', () => {
+  const rootAdminImportPattern = /(?:from\s+|require\(\s*)['"]firebase-admin['"]/;
+  const serverRootDir = path.resolve('src/server');
+
+  const collectTsFiles = (dir: string): string[] => {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    const files: string[] = [];
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        files.push(...collectTsFiles(fullPath));
+      } else if (entry.isFile() && entry.name.endsWith('.ts')) {
+        files.push(fullPath);
+      }
+    }
+    return files;
+  };
+
+  const targets = [path.resolve('server.ts'), ...collectTsFiles(serverRootDir).sort()];
+  assert.ok(targets.length > 1, 'expected server.ts and TypeScript source files under src/server/');
+
+  for (const filePath of targets) {
+    const rel = path.relative(process.cwd(), filePath);
+    const content = fs.readFileSync(filePath, 'utf8');
+    assert.equal(
+      rootAdminImportPattern.test(content),
+      false,
+      `${rel} must not import the root 'firebase-admin' namespace`
+    );
+    assert.equal(
+      content.includes('ensureAdminAppCompat'),
+      false,
+      `${rel} must not reference legacy ensureAdminAppCompat`
+    );
+  }
 });
 
 console.log('\nP0 Security Fix Regression Suite: All static contract tests defined.');
