@@ -46,10 +46,10 @@
  *   - Data shown is largely placeholder/static until live area sources are connected
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, Link } from 'react-router';
-import { Map as MapIcon, ChevronRight, Activity, BookOpen, Layers, Info, FolderPlus, Bookmark, ArrowUpRight } from 'lucide-react';
-import { Button, ProvenanceCard, Skeleton } from '@/components/ui';
+import { Map as MapIcon, ChevronRight, Activity, BookOpen, Layers, Info, FolderPlus, Bookmark, ArrowUpRight, FolderKanban, MapPin } from 'lucide-react';
+import { Button, ProvenanceCard, Skeleton, InlineAlert } from '@/components/ui';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
@@ -58,32 +58,55 @@ import { useCompareState } from '@/contexts/CompareContext';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useBookmarks, type Bookmark as WorkspaceBookmark } from '@/hooks/useBookmarks';
+import { useProjects, type SavedProject } from '@/hooks/useProjects';
 import type { SuburbListItem } from '@/types/suburb';
+import {
+  normalizeAreaSlug,
+  matchSuburbForAreaId,
+  toAreaSlug,
+  buildAreaDetailPath,
+  buildAreaMapPath,
+} from '@/utils/areaSlug';
 
-export function normalizeAreaSlug(areaId: string): string {
-  try {
-    return decodeURIComponent(areaId).replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
-  } catch {
-    return areaId.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
-  }
+export {
+  normalizeAreaSlug,
+  matchSuburbForAreaId,
+  toAreaSlug,
+  buildAreaDetailPath,
+  buildAreaMapPath,
+};
+
+export interface LinkedAreaProjectEntry {
+  bookmark: WorkspaceBookmark;
+  projectId: string;
+  project: SavedProject | null;
 }
 
-export function matchSuburbForAreaId(areaId: string, suburbs: SuburbListItem[]): SuburbListItem | null {
-  if (!areaId || !Array.isArray(suburbs) || suburbs.length === 0) return null;
-  const normalizedTarget = normalizeAreaSlug(areaId).toLowerCase();
-  if (!normalizedTarget) return null;
+export function getLinkedAreaProjects(
+  areaId: string | undefined,
+  bookmarks: WorkspaceBookmark[],
+  projects: SavedProject[],
+): LinkedAreaProjectEntry[] {
+  if (!areaId || !Array.isArray(bookmarks) || bookmarks.length === 0) return [];
+  const normalizedAreaId = normalizeAreaSlug(areaId).toLowerCase();
+  const projectById = new Map(projects.map((p) => [p.id, p]));
 
-  const exact = suburbs.find((item) => item.suburb.trim().toLowerCase() === normalizedTarget);
-  if (exact) return exact;
-
-  if (suburbs.length === 1) {
-    return suburbs[0];
-  }
-
-  return (
-    suburbs.find((item) => item.suburb.trim().toLowerCase().startsWith(normalizedTarget)) ??
-    null
-  );
+  return bookmarks
+    .filter((b) => {
+      if (b.type !== 'area' || !b.projectId) return false;
+      const refId = typeof b.featureRef?.id === 'string' ? b.featureRef.id : '';
+      if (!refId) return false;
+      return (
+        refId === areaId ||
+        normalizeAreaSlug(refId).toLowerCase() === normalizedAreaId
+      );
+    })
+    .map((bookmark) => ({
+      bookmark,
+      projectId: bookmark.projectId as string,
+      project: projectById.get(bookmark.projectId as string) ?? null,
+    }));
 }
 
 function formatZar(value: number | null | undefined): string {
@@ -104,8 +127,25 @@ export const AreaDetailPage = () => {
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
+  const {
+    bookmarks,
+    isLoading: isLoadingBookmarks,
+    error: bookmarksError,
+  } = useBookmarks();
+  const {
+    projects,
+    isLoading: isLoadingProjects,
+    error: projectsError,
+    fetchProjects,
+  } = useProjects();
+
+  const linkedAreaProjects = useMemo(
+    () => getLinkedAreaProjects(areaId, bookmarks, projects),
+    [areaId, bookmarks, projects],
+  );
 
   const displayAreaName = matchedSuburb?.suburb || formattedArea || areaId || 'Area';
+  const areaMapPath = buildAreaMapPath(matchedSuburb?.suburb || displayAreaName);
 
   useRouteMeta({
     title: displayAreaName ? `${displayAreaName} — Area Analysis — CapeWise GIS` : 'Area Analysis — CapeWise GIS',
@@ -200,21 +240,28 @@ export const AreaDetailPage = () => {
                 {displayAreaName}
               </h1>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button asChild variant="outline" size="sm" className="min-h-[44px]">
+                <Link to={areaMapPath}>
+                  <MapPin className="w-4 h-4 mr-2" aria-hidden="true" />
+                  View on Map
+                </Link>
+              </Button>
               <Button 
                 variant={isComparing(areaId!) ? "secondary" : "outline"} 
                 size="sm" 
+                className="min-h-[44px]"
                 onClick={handleCompareClick}
                 disabled={!areaId}
               >
                 <Layers className="w-4 h-4 mr-2" />
                 {isComparing(areaId!) ? 'Remove from Compare' : 'Compare'}
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setBookmarkDialogOpen(true)} disabled={!areaId}>
+              <Button variant="outline" size="sm" className="min-h-[44px]" onClick={() => setBookmarkDialogOpen(true)} disabled={!areaId}>
                 <Bookmark className="w-4 h-4 mr-2" />
                 Bookmark Area
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setLinkDialogOpen(true)} disabled={!areaId}>
+              <Button variant="outline" size="sm" className="min-h-[44px]" onClick={() => setLinkDialogOpen(true)} disabled={!areaId}>
                 <FolderPlus className="w-4 h-4 mr-2" />
                 Link to Project
               </Button>
@@ -411,12 +458,100 @@ export const AreaDetailPage = () => {
                  </div>
           </TabsContent>
 
-          <TabsContent value="projects" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
-                <FolderPlus className="w-12 h-12 text-surface-300 mb-4" />
-                <h2 className="text-lg font-semibold text-surface-900">Projects & Activity</h2>
-                <p className="text-surface-500 max-w-md">
-                  No linked user projects, saved maps, or drawings found for this area. Features will populate once connected by user workflows.
-                </p>
+          <TabsContent value="projects" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                      <FolderKanban className="w-5 h-5 text-primary-600" aria-hidden="true" />
+                      Projects &amp; Activity
+                    </h2>
+                    <p className="text-xs text-surface-600 mt-0.5">
+                      Workspace projects linked to {displayAreaName}.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[44px]"
+                    onClick={() => setLinkDialogOpen(true)}
+                    disabled={!areaId}
+                  >
+                    <FolderPlus className="w-4 h-4 mr-2" aria-hidden="true" />
+                    Link to Project
+                  </Button>
+                </div>
+
+                {(bookmarksError || projectsError) && (
+                  <InlineAlert variant="error" className="rounded-lg">
+                    {bookmarksError || projectsError}
+                  </InlineAlert>
+                )}
+
+                {isLoadingBookmarks || isLoadingProjects ? (
+                  <div className="space-y-3" aria-busy="true" aria-label="Loading linked projects">
+                    <Skeleton className="h-20 w-full rounded-lg" />
+                    <Skeleton className="h-20 w-full rounded-lg" />
+                  </div>
+                ) : linkedAreaProjects.length === 0 ? (
+                  <div className="flex flex-col items-center py-10 text-center border border-dashed border-surface-200 rounded-lg px-4">
+                    <FolderPlus className="w-10 h-10 text-surface-300 mb-3" aria-hidden="true" />
+                    <h3 className="text-base font-semibold text-surface-900">No linked projects yet</h3>
+                    <p className="text-surface-600 text-sm max-w-md mt-1">
+                      Link {displayAreaName} to an existing due-diligence project or create a new project to track area notes and evidence.
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="mt-4 min-h-[44px]"
+                      onClick={() => setLinkDialogOpen(true)}
+                      disabled={!areaId}
+                    >
+                      <FolderPlus className="w-4 h-4 mr-2" aria-hidden="true" />
+                      Link to Project
+                    </Button>
+                  </div>
+                ) : (
+                  <ul className="space-y-3" aria-label="Linked workspace projects">
+                    {linkedAreaProjects.map(({ bookmark, projectId, project }) => (
+                      <li
+                        key={bookmark.id}
+                        className="rounded-lg border border-surface-200 bg-surface-50 p-4 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3"
+                      >
+                        <div className="space-y-1.5 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Link
+                              to={`/app/projects/${projectId}`}
+                              className="text-sm font-semibold text-primary-700 hover:text-primary-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-sm"
+                            >
+                              {project?.title || bookmark.label || 'Linked Project'}
+                            </Link>
+                            {project?.status && (
+                              <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-surface-100 text-surface-700 border border-surface-200">
+                                {project.status}
+                              </span>
+                            )}
+                          </div>
+                          {project?.description && (
+                            <p className="text-xs text-surface-600">{project.description}</p>
+                          )}
+                          {bookmark.notes && (
+                            <p className="text-xs text-surface-700 bg-surface-100/80 border border-surface-200 rounded-md px-3 py-2">
+                              <span className="font-semibold text-surface-600">Note: </span>
+                              {bookmark.notes}
+                            </p>
+                          )}
+                        </div>
+                        <Button asChild size="sm" variant="outline" className="min-h-[44px] shrink-0">
+                          <Link to={`/app/projects/${projectId}`}>
+                            Open Project
+                            <ArrowUpRight className="w-4 h-4 ml-1.5" aria-hidden="true" />
+                          </Link>
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
           </TabsContent>
 
           <TabsContent value="provenance" className="mt-0 space-y-6">
@@ -468,6 +603,9 @@ export const AreaDetailPage = () => {
         entityType="area"
         entitySuburb={matchedSuburb?.suburb || formattedArea || undefined}
         defaultProjectTitle={displayAreaName ? `${displayAreaName} Area Study` : ''}
+        onLinked={() => {
+          void fetchProjects();
+        }}
       />
     </Tabs>
   );
