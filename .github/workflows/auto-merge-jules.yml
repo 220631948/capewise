@@ -244,14 +244,20 @@ jobs:
           HIGH_RISK=false
           RISK_REASON=""
 
-          CHECK_EXIT=0
-          RISK_REASON=$(printf '%s\n' "$CHANGED_FILES" | bash .github/scripts/check-sensitive-paths.sh --patterns .github/sensitive-paths.txt) || CHECK_EXIT=$?
-
-          if [[ $CHECK_EXIT -eq 1 ]]; then
+          if [[ ! -f .github/scripts/check-sensitive-paths.sh || ! -f .github/sensitive-paths.txt ]]; then
+            echo "::warning::Sensitive-path policy or checker is not yet present on base branch. Failing closed to manual-review."
             HIGH_RISK=true
-          elif [[ $CHECK_EXIT -ne 0 ]]; then
-            echo "::error::Sensitive-path check failed (exit $CHECK_EXIT). Failing closed."
-            exit 1
+            RISK_REASON="sensitive-path policy not present on base branch (fail-closed)"
+          else
+            CHECK_EXIT=0
+            RISK_REASON=$(printf '%s\n' "$CHANGED_FILES" | bash .github/scripts/check-sensitive-paths.sh --patterns .github/sensitive-paths.txt) || CHECK_EXIT=$?
+
+            if [[ $CHECK_EXIT -eq 1 ]]; then
+              HIGH_RISK=true
+            elif [[ $CHECK_EXIT -ne 0 ]]; then
+              echo "::error::Sensitive-path check failed (exit $CHECK_EXIT). Failing closed."
+              exit 1
+            fi
           fi
 
           if [[ "$HIGH_RISK" == "true" ]]; then

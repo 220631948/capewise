@@ -173,7 +173,13 @@ jobs:
 
             local check_exit=0
             local match_reason=""
-            match_reason=$(printf '%s\n' "$changed_files" | bash .github/scripts/check-sensitive-paths.sh --patterns .github/sensitive-paths.txt) || check_exit=$?
+            if [[ ! -f .github/scripts/check-sensitive-paths.sh || ! -f .github/sensitive-paths.txt ]]; then
+              echo "::warning::Sensitive-path policy or checker is not yet present on base branch '$base_ref'. Failing closed to manual-review for PR #$pr_num."
+              check_exit=1
+              match_reason="sensitive-path policy not present on base branch (fail-closed)"
+            else
+              match_reason=$(printf '%s\n' "$changed_files" | bash .github/scripts/check-sensitive-paths.sh --patterns .github/sensitive-paths.txt) || check_exit=$?
+            fi
 
             if [[ $check_exit -eq 1 ]]; then
               # Security-sensitive PR: enforce manual-review and ensure auto-merge is absent
