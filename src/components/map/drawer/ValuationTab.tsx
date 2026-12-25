@@ -96,6 +96,7 @@ import {
   type CoctRatesCategory,
 } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
+import { formatZar } from '@/utils/formatters';
 import type { DrawerTabComponentProps } from './types';
 
 function resolveCategoryFromZoning(zoning?: string): CoctRatesCategory {
@@ -191,15 +192,6 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
     dateWindowMonths: compDateWindowMonths,
     disabled: !isActive,
   });
-
-  const formatZar = React.useCallback((val: number | null) => {
-    if (val === null || !Number.isFinite(val)) return '—';
-    return new Intl.NumberFormat('en-ZA', {
-      style: 'currency',
-      currency: 'ZAR',
-      maximumFractionDigits: 0,
-    }).format(val);
-  }, []);
 
   const handleSelectComparable = React.useCallback((comp: CadastreComparable) => {
     dispatchCenterOnComparable(comp);
@@ -503,10 +495,9 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
         ) : (
           <div className="space-y-2 max-h-72 overflow-y-auto pr-1" role="list" aria-label="Ranked comparable parcels">
             {comparables.map((comp) => (
+              <div key={comp.id} role="listitem">
               <button
-                key={comp.id}
                 type="button"
-                role="listitem"
                 onClick={() => handleSelectComparable(comp)}
                 aria-label={`Focus map on ERF ${comp.erfNumber} (${comp.displayLabel})`}
                 className="w-full min-h-[44px] p-3 rounded-lg bg-surface-100/90 dark:bg-surface-800/70 border border-surface-200/80 dark:border-surface-700/80 hover:border-primary-500/50 hover:bg-surface-100 dark:hover:bg-surface-800 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring space-y-1.5"
@@ -573,6 +564,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
                   </span>
                 </div>
               </button>
+              </div>
             ))}
           </div>
         )}

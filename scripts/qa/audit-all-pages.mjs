@@ -41,7 +41,6 @@ import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import fs from 'node:fs';
 import path from 'node:path';
-import http from 'node:http';
 import express from 'express';
 
 const app = express();

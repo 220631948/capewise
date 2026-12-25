@@ -40,6 +40,7 @@ let container: HTMLElement;
 let root: Root;
 let originalConsoleError: typeof console.error;
 let originalConsoleWarn: typeof console.warn;
+const originalEventTarget = globalThis.EventTarget;
 
 function setupDom() {
   dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -52,9 +53,13 @@ function setupDom() {
   (globalThis as unknown as Record<string, unknown>).Node = dom.window.Node;
   (globalThis as unknown as Record<string, unknown>).Element = dom.window.Element;
   (globalThis as unknown as Record<string, unknown>).Event = dom.window.Event;
+  (globalThis as unknown as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+  (globalThis as unknown as Record<string, unknown>).EventTarget = dom.window.EventTarget;
   (globalThis as unknown as Record<string, unknown>).MouseEvent = dom.window.MouseEvent;
   (globalThis as unknown as Record<string, unknown>).KeyboardEvent = dom.window.KeyboardEvent;
   (globalThis as unknown as Record<string, unknown>).SVGElement = dom.window.SVGElement;
+  (globalThis as unknown as Record<string, unknown>).MutationObserver = dom.window.MutationObserver;
+  (globalThis as unknown as Record<string, unknown>).NodeFilter = dom.window.NodeFilter;
   (globalThis as unknown as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle;
   if (!('navigator' in globalThis)) {
     Object.defineProperty(globalThis, 'navigator', {
@@ -72,6 +77,7 @@ function teardownDom() {
     root.unmount();
   });
   dom.window.close();
+  globalThis.EventTarget = originalEventTarget;
 }
 
 function createReporter() {
@@ -496,7 +502,8 @@ describe('Local Error Boundaries (Map, OmniSearch, Drawer)', () => {
       );
     });
 
-    const text = container.textContent ?? '';
+    const portalRoot = dom.window.document.body;
+    const text = portalRoot.textContent ?? '';
     assert.ok(text.includes('Search palette unavailable'));
     assert.ok(!text.includes(rawMsg), 'OmniSearchErrorBoundary must not expose raw error.message');
     assert.strictEqual(calls.length, 1);
@@ -505,7 +512,9 @@ describe('Local Error Boundaries (Map, OmniSearch, Drawer)', () => {
       'omni-search'
     );
 
-    const closeBtn = findButtonByText('Close');
+    const closeBtn = Array.from<HTMLButtonElement>(portalRoot.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Close')
+    );
     assert.ok(closeBtn, 'Close button should render when onClose is provided');
     act(() => {
       closeBtn.click();
@@ -513,7 +522,9 @@ describe('Local Error Boundaries (Map, OmniSearch, Drawer)', () => {
     assert.strictEqual(closed, true);
 
     shouldCrash = false;
-    const retryBtn = findButtonByText('Retry');
+    const retryBtn = Array.from<HTMLButtonElement>(portalRoot.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Retry')
+    );
     assert.ok(retryBtn);
     act(() => {
       retryBtn.click();

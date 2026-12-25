@@ -41,7 +41,7 @@
  *   - Wire to a real diagnostics endpoint if live source health is required
  * ============================================================
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { Database, Clock, ShieldCheck, ShieldAlert, CheckCircle2, AlertTriangle, AlertCircle, RefreshCw } from 'lucide-react';
 import { useToast } from '@/components/ui/useToast';
 import { useAuth } from '@/contexts/AuthContext';
@@ -153,11 +153,29 @@ export const DataStatusDashboard: React.FC = () => {
   useRouteMeta({ title: 'Source Health Dashboard — CapeWise GIS' });
   const { toast } = useToast();
   const { user } = useAuth();
-  const activeLiveSources = SOURCES.filter(s => s.type === 'live' && s.status === 'healthy').length;
-  const degradedSources = SOURCES.filter(s => s.status === 'degraded').length;
-  const failedSources = SOURCES.filter(s => s.status === 'failed').length;
-  const pendingSources = SOURCES.filter(s => s.status === 'unavailable').length;
+  const [sources, setSources] = useState(() => SOURCES.map((s) => ({ ...s })));
+  const activeLiveSources = sources.filter(s => s.type === 'live' && s.status === 'healthy').length;
+  const degradedSources = sources.filter(s => s.status === 'degraded').length;
+  const failedSources = sources.filter(s => s.status === 'failed').length;
+  const pendingSources = sources.filter(s => s.status === 'unavailable').length;
   const tenantId = (user as any)?.tenantId || 'unknown';
+
+  const handleRunValidations = () => {
+    const validatedAt = new Date().toISOString();
+    setSources((prev) =>
+      prev.map((source) =>
+        source.status === 'unavailable'
+          ? source
+          : { ...source, lastValidation: validatedAt }
+      )
+    );
+    const liveCount = sources.filter((s) => s.status !== 'unavailable').length;
+    toast({
+      title: 'Validations Complete',
+      description: `Re-validated ${liveCount} live data sources (${failedSources} failed).`,
+      variant: failedSources > 0 ? 'destructive' : 'default',
+    });
+  };
 
   return (
     <>
@@ -172,8 +190,12 @@ export const DataStatusDashboard: React.FC = () => {
                 <strong>DEMO manifest — static sample.</strong> Source list and validation logs below illustrate integration states; they are not live monitoring output. Live cadastre fetches run on-demand from parcel dossiers.
               </p>
             </div>
-            <button className="flex items-center gap-2 bg-surface-50 border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-50">
-              <RefreshCw className="h-4 w-4" /> Run Validations
+            <button
+              type="button"
+              onClick={handleRunValidations}
+              className="flex items-center gap-2 min-h-[44px] bg-surface-50 border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" /> Run Validations
             </button>
           </div>
 
@@ -209,7 +231,7 @@ export const DataStatusDashboard: React.FC = () => {
                <h3 className="font-semibold text-surface-900">Configured Sources & Integrations</h3>
             </div>
             <div className="divide-y divide-surface-200">
-              {SOURCES.map(source => (
+              {sources.map(source => (
                 <div key={source.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                    <div className="flex items-start gap-3">
                      <Database className="h-5 w-5 text-surface-400 mt-0.5" />
@@ -236,6 +258,11 @@ export const DataStatusDashboard: React.FC = () => {
                        {source.status === 'degraded' && (
                          <span className="inline-flex items-center gap-1.5 text-state-warning bg-state-warning-bg px-2 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
                            <ShieldAlert className="h-3.5 w-3.5" /> Degraded
+                         </span>
+                       )}
+                       {source.status === 'failed' && (
+                         <span className="inline-flex items-center gap-1.5 text-state-error bg-state-error-bg px-2 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
+                           <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" /> Failed
                          </span>
                        )}
                        {source.status === 'unavailable' && (

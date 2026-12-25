@@ -41,6 +41,10 @@
  */
 
 import { CCT_OPEN_DATA_CONFIG } from '../../config/cctOpenDataConfig.js';
+import {
+  NULL_ISLAND_EPSILON_1E4,
+  isValidLngLat,
+} from '../../utils/coordinateGuards.js';
 
 export interface LiveCoctParcelRecord {
   sg26Code: string;
@@ -79,18 +83,12 @@ export class CoctCadastreUnavailableError extends Error {
 
 const VALID_ERF_PATTERN = /^[A-Z0-9\-/ ]{1,32}$/i;
 
-function isValidWgs84Coord(lng: number, lat: number): boolean {
-  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false;
-  if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) return false;
-  return lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90;
-}
-
 function extractCentroidFromGeometry(geometry: any): [number, number] | null {
   if (!geometry || typeof geometry !== 'object') return null;
 
   if (geometry.type === 'Point' && Array.isArray(geometry.coordinates) && geometry.coordinates.length >= 2) {
     const [lng, lat] = geometry.coordinates;
-    return isValidWgs84Coord(Number(lng), Number(lat)) ? [Number(lng), Number(lat)] : null;
+    return isValidLngLat(Number(lng), Number(lat), NULL_ISLAND_EPSILON_1E4) ? [Number(lng), Number(lat)] : null;
   }
 
   let ring: number[][] | null = null;
@@ -109,7 +107,7 @@ function extractCentroidFromGeometry(geometry: any): [number, number] | null {
     if (Array.isArray(pt) && pt.length >= 2) {
       const lng = Number(pt[0]);
       const lat = Number(pt[1]);
-      if (isValidWgs84Coord(lng, lat)) {
+      if (isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
         sumLng += lng;
         sumLat += lat;
         count += 1;
@@ -120,7 +118,7 @@ function extractCentroidFromGeometry(geometry: any): [number, number] | null {
   if (count === 0) return null;
   const avgLng = Number((sumLng / count).toFixed(6));
   const avgLat = Number((sumLat / count).toFixed(6));
-  return isValidWgs84Coord(avgLng, avgLat) ? [avgLng, avgLat] : null;
+  return isValidLngLat(avgLng, avgLat, NULL_ISLAND_EPSILON_1E4) ? [avgLng, avgLat] : null;
 }
 
 function buildAddress(props: Record<string, any>): string {

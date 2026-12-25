@@ -349,8 +349,10 @@ describe('ComparableSalesPanel & ValuationTab CMA surfaces', () => {
         assert.ok(cmaCard.textContent?.includes('ERF 9101'));
 
         // Clicking row dispatches map:center-on-feature
+        const rowButton = rows[0].querySelector('button') as HTMLButtonElement;
+        assert.ok(rowButton, 'Comparable listitem should wrap an interactive button');
         await act(async () => {
-          (rows[0] as HTMLButtonElement).dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+          rowButton.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
         });
         assert.strictEqual(dispatched.length, 1);
         assert.deepStrictEqual((dispatched[0] as Record<string, any>).center, [18.4112, -33.9082]);
