@@ -36,6 +36,9 @@
  *     metadata consumed by App.tsx
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Moved experimental statutory pre-screeners (/app/planning/wizard
+ *     and /app/heritage) from navGroup 'spatial' to 'lab' with explicit 'Preview'
+ *     badges while keeping both routes mounted, reachable, and searchable.
  *   - 2026-12-25: Demoted /app/solar from default Spatial sidebar and OmniSearch
  *     (showInSidebar: false, searchable: false) behind the explicit solar preview
  *     flag (VITE_SOLAR_PREVIEW=true or localStorage capewise_solar_preview=true)
@@ -144,6 +147,8 @@ export interface AppRouteManifestEntry extends AppRouteTableEntry {
   previewFlag?: 'solar';
   /** Search keywords for Cmd+K matching. */
   keywords: readonly string[];
+  /** Optional short badge label (e.g. 'Preview') shown next to the sidebar item. */
+  badge?: string;
   /** Redirect destination when disposition === 'redirect'. */
   redirectTo?: string;
 }
@@ -277,10 +282,11 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     description: 'Guided MPBL rezoning and departure application workflow',
     icon: Wand2,
     iconName: 'Wand2',
-    navGroup: 'spatial',
+    navGroup: 'lab',
     guard: 'auth',
     showInSidebar: true,
     searchable: true,
+    badge: 'Preview',
     keywords: ['rezoning', 'wizard', 'departure', 'mpbl', 'planning', 'application', 'consent'],
   },
   {
@@ -292,10 +298,11 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     description: 'NHRA heritage overlays, HPOZ zones, and environmental constraints',
     icon: Landmark,
     iconName: 'Landmark',
-    navGroup: 'spatial',
+    navGroup: 'lab',
     guard: 'auth',
     showInSidebar: true,
     searchable: true,
+    badge: 'Preview',
     keywords: ['heritage', 'environmental', 'studio', 'nhra', 'hpoz', 'conservation', 'biodiversity'],
   },
   {

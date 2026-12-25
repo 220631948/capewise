@@ -31,7 +31,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-25: Updated minimum unique /app/* page component count from 42 to 41
- *     after /app/areas (AreaIndexPage) was consolidated into /app/suburbs.
+ *     after /app/areas (AreaIndexPage) was consolidated into a redirect alias to /app/suburbs.
  *   - 2026-12-21: Created alongside authenticated useRouteMeta rollout.
  *
  * AI AGENT NOTES:

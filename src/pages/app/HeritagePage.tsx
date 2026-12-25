@@ -8,16 +8,23 @@
  *   structures older than 60 years (Section 34), and development triggers (Section 38).
  *
  * RESPONSIBILITIES:
- *   - Screen parcels for Heritage Protection Overlay Zone (HPOZ) intersections.
+ *   - Screen parcels using static suburb and extent advisory rules while live
+ *     HPOZ/SAHRIS spatial integration is pending.
  *   - Evaluate NHRA Section 34 (demolition/alteration of 60+ year structures).
  *   - Evaluate NHRA Section 38 (NID submission triggers: >5000m² rezoning, >300m linear).
- *   - Display verified evidence lineage with source datasets and gazette dates.
+ *   - Display honest screening status and parcel lookup provenance without
+ *     fabricated heritage dataset IDs or verification dates.
  *   - Strictly label non-authoritative screenings with statutory disclaimers:
  *     formal approval requires Heritage Western Cape (HWC) or CoCT E&HM clearance.
- *   - Support search by Erf number or coordinates with EPSG:4326 validation.
+ *   - Support live Erf lookup via resolveParcelByErf.
  *
  * ARCHITECTURE ROLE:
- *   Specialized heritage intelligence page mounted at /app/heritage.
+ *   Experimental heritage pre-screener mounted at /app/heritage under Lab navigation.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-25: Fixed missing await and FeatureCollection parsing by adopting
+ *     resolveParcelByErf; removed synthetic heritage lineage metadata fields;
+ *     added explicit "Advisory Pre-Screen (Static Rules)" and "Lab Preview" notices.
  * ============================================================
  */
 
@@ -33,7 +40,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
-import { searchCCTParcels } from '@/source_connectors/cctOpenDataClient';
+import { resolveParcelByErf } from '@/source_connectors/cctOpenDataClient';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface HeritageScreeningResult {
@@ -44,13 +51,8 @@ export interface HeritageScreeningResult {
   suggestedGrading: 'Grade I (National)' | 'Grade II (Provincial)' | 'Grade IIIA' | 'Grade IIIB' | 'Grade IIIC' | 'Not Graded';
   section34Trigger: boolean; // Structure > 60 years old
   section38Trigger: boolean; // Site > 5000m² or rezoning
-  sourceDataset: string;
-  lineage: {
-    datasetId: string;
-    verifiedAt: string;
-    publisher: string;
-    gazetteReference?: string;
-  };
+  screeningMode: 'advisory-static-rules';
+  parcelSourceLabel: string;
   requiredApprovals: string[];
 }
 
@@ -70,13 +72,8 @@ export const HeritagePage: React.FC = () => {
     suggestedGrading: 'Grade IIIA',
     section34Trigger: true,
     section38Trigger: false,
-    sourceDataset: 'City of Cape Town Spatial Development Framework & HPOZ By-law (2019)',
-    lineage: {
-      datasetId: 'cct-hpoz-gazetted-2019',
-      verifiedAt: '2026-09-15',
-      publisher: 'City of Cape Town Environmental & Heritage Management Directorate',
-      gazetteReference: 'Provincial Gazette 8083 (2019)',
-    },
+    screeningMode: 'advisory-static-rules',
+    parcelSourceLabel: 'Sample pre-screen preview (enter an Erf number to query live cadastre)',
     requiredApprovals: [
       'City of Cape Town Heritage Management Branch Consultation',
       'Heritage Western Cape (HWC) Section 34 Alteration/Demolition Permit',
@@ -86,24 +83,23 @@ export const HeritagePage: React.FC = () => {
 
   const handleScreenErf = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!searchErf.trim()) return;
+    const cleanErf = searchErf.trim();
+    if (!cleanErf) return;
 
     setLoading(true);
     try {
-      const parcels = searchCCTParcels(searchErf.trim());
-      const parcel = parcels[0];
+      const parcel = await resolveParcelByErf(cleanErf);
 
       if (!parcel) {
         toast({
           title: 'Parcel Not Found',
-          description: `No parcel matching Erf '${searchErf}' in cadastral registry.`,
+          description: `No parcel matching Erf '${cleanErf}' in cadastral registry.`,
           variant: 'destructive',
         });
-        setLoading(false);
         return;
       }
 
-      // Heritage screening logic based on suburb and extent
+      // Advisory static-rule pre-screening based on resolved suburb and extent
       const suburbLower = (parcel.suburb || '').toLowerCase();
       const isHistoric =
         suburbLower.includes('bo-kaap') ||
@@ -113,23 +109,19 @@ export const HeritagePage: React.FC = () => {
         suburbLower.includes('constantia') ||
         suburbLower.includes('woodstock');
 
-      const extent = parcel.area_sqm || 500;
+      const extent = parcel.extentM2 ?? 500;
       const section38 = extent > 5000;
 
       const screened: HeritageScreeningResult = {
-        erfNumber: parcel.erf_no || searchErf,
+        erfNumber: parcel.erfNumber || cleanErf,
         suburb: parcel.suburb || 'Cape Town',
         isInsideHpoz: isHistoric,
         hpozName: isHistoric ? `${parcel.suburb} Heritage Protection Overlay Zone` : undefined,
         suggestedGrading: isHistoric ? 'Grade IIIB' : 'Not Graded',
         section34Trigger: isHistoric,
         section38Trigger: section38,
-        sourceDataset: 'CoCT Environmental & Heritage Inventory (2025 Release)',
-        lineage: {
-          datasetId: 'cct-ehm-cadastre-overlay-2025',
-          verifiedAt: new Date().toISOString().slice(0, 10),
-          publisher: 'City of Cape Town Spatial Planning & Heritage Directorate',
-        },
+        screeningMode: 'advisory-static-rules',
+        parcelSourceLabel: parcel.provenance.sourceName,
         requiredApprovals: isHistoric
           ? [
               'Heritage Western Cape Section 34 Permit (Structure Age Pre-1965)',
@@ -142,8 +134,14 @@ export const HeritagePage: React.FC = () => {
 
       setResult(screened);
       toast({
-        title: 'Heritage Screening Complete',
-        description: `Screened Erf ${screened.erfNumber} in ${screened.suburb}.`,
+        title: 'Advisory Pre-Screen Complete',
+        description: `Screened Erf ${screened.erfNumber} in ${screened.suburb} using static advisory rules.`,
+      });
+    } catch {
+      toast({
+        title: 'Screening Error',
+        description: 'Could not resolve parcel from Cape Town cadastre.',
+        variant: 'destructive',
       });
     } finally {
       setLoading(false);
@@ -155,14 +153,34 @@ export const HeritagePage: React.FC = () => {
       {/* Page Title */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-200 dark:border-surface-800 pb-5">
         <div>
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex flex-wrap items-center gap-2 mb-1">
             <Landmark className="w-6 h-6 text-primary-600" />
             <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-100 font-display">
               Heritage Overlay & NHRA Compliance Screener
             </h1>
+            <span className="rounded-full border border-state-warning/30 bg-state-warning/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-state-warning">
+              Lab Preview
+            </span>
           </div>
           <p className="text-sm text-surface-600 dark:text-surface-400">
-            Screen cadastral parcels against Heritage Protection Overlay Zones (HPOZ), NHRA Section 34/38 triggers, and provincial heritage grading.
+            Advisory pre-screener for Heritage Protection Overlay Zones (HPOZ) and NHRA Section 34/38 triggers.
+          </p>
+        </div>
+      </div>
+
+      {/* Explicit Advisory Pre-Screen Notice */}
+      <div
+        role="region"
+        aria-label="Advisory Pre-Screen Notice"
+        className="flex items-start gap-3 rounded-xl border border-state-warning/30 bg-state-warning/10 p-4 text-xs text-surface-800 dark:text-surface-200"
+      >
+        <Info className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+        <div className="space-y-1">
+          <p className="font-semibold text-surface-900 dark:text-surface-100">
+            Advisory Pre-Screen (Static Rules)
+          </p>
+          <p className="text-surface-700 dark:text-surface-300">
+            Parcel lookups query the live Cape Town cadastre, but heritage overlay flags currently use static suburb and extent heuristics. Live municipal HPOZ and SAHRIS spatial layer integration is pending — always confirm formal heritage status with City of Cape Town E&amp;HM or Heritage Western Cape.
           </p>
         </div>
       </div>
@@ -290,17 +308,19 @@ export const HeritagePage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Info className="w-4 h-4 text-primary-600" />
                 <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100">
-                  Evidence & Lineage Verification
+                  Screening Status &amp; Parcel Provenance
                 </h3>
               </div>
               <div className="space-y-1.5 text-xs text-surface-600 dark:text-surface-400">
-                <p><strong>Primary Source:</strong> {result.sourceDataset}</p>
-                <p><strong>Publisher:</strong> {result.lineage.publisher}</p>
-                <p><strong>Dataset ID:</strong> <span className="font-mono">{result.lineage.datasetId}</span></p>
-                <p><strong>Verified Date:</strong> {result.lineage.verifiedAt}</p>
-                {result.lineage.gazetteReference && (
-                  <p><strong>Gazette Ref:</strong> {result.lineage.gazetteReference}</p>
-                )}
+                <p>
+                  <strong>Screening Mode:</strong> Advisory Pre-Screen (Static Rules)
+                </p>
+                <p>
+                  <strong>Parcel Record Source:</strong> {result.parcelSourceLabel}
+                </p>
+                <p>
+                  <strong>Live HPOZ / SAHRIS Spatial Layer:</strong> Not yet connected — results are heuristic indicators only.
+                </p>
               </div>
             </div>
           </div>
