@@ -614,7 +614,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
                   actor: actorLabel,
                   earthObservation: result.data,
                   lifecycleState: result.state,
-                  attribution: result.data.attribution,
+                  attribution: result.data?.attribution ?? null,
                 },
                 null,
                 2
