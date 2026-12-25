@@ -30,14 +30,8 @@
 #   - The workflow never bypasses required status checks
 #
 # SECURITY-SENSITIVE PATHS (require manual-review label):
-#   - .github/workflows/**, .github/actions/**, .github/zizmor.yml
-#   - .githooks/**
-#   - firebase.json, firestore.rules, firestore.indexes.json
-#   - src/server.ts, server.ts, functions/**
-#   - **/.env*, **/secrets*, **/credentials*
-#   - **/auth/**, **/middleware/**, **/rbac/**
-#   - scripts/seed.ts, scripts/deploy-*.sh, scripts/quality/**, scripts/package-azure-artifact.sh
-#   - vite.config*, eslint.config.js, package.json, package-lock.json
+#   Defined in .github/sensitive-paths.txt and evaluated via
+#   .github/scripts/check-sensitive-paths.sh (shared with pr-labeler.yml).
 #
 # MERGE STRATEGY: squash (clean linear history on master)
 #
@@ -52,6 +46,7 @@
 #   - Ruleset: "Protect Default Branch (master & main)"
 #   - Required check: "CI & Security Checks"
 #   - Labels: auto-merge, do-not-merge, manual-review
+#   - .github/sensitive-paths.txt & .github/scripts/check-sensitive-paths.sh
 #
 # CHANGE NOTES:
 #   - Uses pull_request (not pull_request_target): private repo,
@@ -68,6 +63,10 @@
 #   - Eligibility checks consolidated into a single fail-closed
 #     step (`eligibility`) using exact JSON label membership and
 #     step env variables; concurrency keyed by PR number.
+#   - 2026-12-25: read shared sensitive-path patterns from trusted base
+#     branch (.github/sensitive-paths.txt via .github/scripts/check-sensitive-paths.sh)
+#     and paginate PR file listings via REST API so PRs with >100 files are
+#     fully inspected.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -116,12 +115,20 @@ jobs:
       pull-requests: write
 
     steps:
+      - name: Checkout base branch configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref || github.ref_name }}
+          persist-credentials: false
+          sparse-checkout: .github
+
       - name: Gather PR metadata
         id: pr_meta
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          REPO: ${{ github.repository }}
         run: |
           if [[ -z "$PR_NUMBER" ]]; then
             echo "No PR number available (manual dispatch without input). Exiting."
@@ -130,8 +137,8 @@ jobs:
           fi
 
           PR_JSON=$(gh pr view "$PR_NUMBER" \
-            --repo "${{ github.repository }}" \
-            --json number,title,state,isDraft,labels,headRefName,baseRefName,mergeable,reviewDecision,headRefOid,files \
+            --repo "$REPO" \
+            --json number,title,state,isDraft,labels,headRefName,baseRefName,mergeable,reviewDecision,headRefOid \
             2>&1)
 
           if ! echo "$PR_JSON" | jq -e '.number' > /dev/null 2>&1; then
@@ -147,8 +154,10 @@ jobs:
           MERGEABLE=$(echo "$PR_JSON" | jq -r '.mergeable')
           LABELS_JSON=$(echo "$PR_JSON" | jq -c '[.labels[].name]')
 
-          # Changed file paths for security classification
-          CHANGED_FILES=$(echo "$PR_JSON" | jq -r '[.files[].path] | join("\n")')
+          # Changed file paths for security classification (paginated REST API covers >100 files)
+          CHANGED_FILES=$(gh api --paginate \
+            "repos/$REPO/pulls/$PR_NUMBER/files" \
+            --jq '.[].filename')
           CHANGED_FILES_EOF="EOF_$(openssl rand -hex 16)"
           {
             echo "state=$STATE"
@@ -235,44 +244,15 @@ jobs:
           HIGH_RISK=false
           RISK_REASON=""
 
-          # Security-sensitive path patterns
-          SENSITIVE_PATTERNS=(
-            ".github/workflows/"
-            ".github/actions/"
-            ".github/zizmor.yml"
-            ".githooks/"
-            "firebase.json"
-            "firestore.rules"
-            "firestore.indexes.json"
-            "server.ts"
-            "src/server"
-            "functions/"
-            ".env"
-            "secrets"
-            "credentials"
-            "/auth/"
-            "/middleware/"
-            "/rbac/"
-            "scripts/seed"
-            "scripts/deploy"
-            "scripts/quality/"
-            "scripts/package-azure-artifact.sh"
-            "vite.config"
-            "eslint.config.js"
-            "package.json"
-            "package-lock.json"
-          )
+          CHECK_EXIT=0
+          RISK_REASON=$(printf '%s\n' "$CHANGED_FILES" | bash .github/scripts/check-sensitive-paths.sh --patterns .github/sensitive-paths.txt) || CHECK_EXIT=$?
 
-          while IFS= read -r file; do
-            [[ -z "$file" ]] && continue
-            for pattern in "${SENSITIVE_PATTERNS[@]}"; do
-              if printf '%s\n' "$file" | grep -qiF -- "$pattern"; then
-                HIGH_RISK=true
-                RISK_REASON="File matches sensitive pattern '$pattern': $file"
-                break 2
-              fi
-            done
-          done <<< "$CHANGED_FILES"
+          if [[ $CHECK_EXIT -eq 1 ]]; then
+            HIGH_RISK=true
+          elif [[ $CHECK_EXIT -ne 0 ]]; then
+            echo "::error::Sensitive-path check failed (exit $CHECK_EXIT). Failing closed."
+            exit 1
+          fi
 
           if [[ "$HIGH_RISK" == "true" ]]; then
             echo "::warning::HIGH RISK change detected: $RISK_REASON"

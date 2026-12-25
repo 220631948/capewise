@@ -1,0 +1,55 @@
+# ============================================================
+# FILE: .github/sensitive-paths.txt
+# PURPOSE:
+#   Single source of truth for security-sensitive file path
+#   patterns that require human review (`manual-review` label)
+#   and must never be auto-merged automatically.
+#
+# RESPONSIBILITIES:
+#   - Define case-insensitive substring patterns matched against
+#     PR changed file paths by .github/scripts/check-sensitive-paths.sh
+#   - Protect CI/CD workflows, security configs, auth/RBAC,
+#     server entrypoints, deployment scripts, and dependency manifests
+#
+# ARCHITECTURE ROLE:
+#   Consumed from the trusted base branch by both
+#   .github/workflows/pr-labeler.yml and
+#   .github/workflows/auto-merge-jules.yml so both workflows
+#   enforce identical risk-classification rules.
+#
+# CHANGE NOTES:
+#   - 2026-12-25: extracted from .github/workflows/auto-merge-jules.yml
+#     and added .github/sensitive-paths.txt and .github/scripts/ so
+#     changes to the policy itself also require manual-review.
+#
+# AI AGENT NOTES:
+#   - Never remove or weaken patterns without explicit human review
+#   - One pattern per line; blank lines and `#` comments are ignored
+# ============================================================
+
+.github/workflows/
+.github/actions/
+.github/scripts/
+.github/sensitive-paths.txt
+.github/zizmor.yml
+.githooks/
+firebase.json
+firestore.rules
+firestore.indexes.json
+server.ts
+src/server
+functions/
+.env
+secrets
+credentials
+/auth/
+/middleware/
+/rbac/
+scripts/seed
+scripts/deploy
+scripts/quality/
+scripts/package-azure-artifact.sh
+vite.config
+eslint.config.js
+package.json
+package-lock.json
