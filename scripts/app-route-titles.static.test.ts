@@ -65,6 +65,7 @@ import { APP_ROUTE_MANIFEST } from '../src/config/routeManifest.ts';
 
 const ROOT = process.cwd();
 const APP_TSX_PATH = path.resolve(ROOT, 'src/App.tsx');
+const APP_ROUTE_SHELL_PATH = path.resolve(ROOT, 'src/layouts/AppRouteShell.tsx');
 const APP_LAYOUT_PATH = path.resolve(ROOT, 'src/layouts/AppLayout.tsx');
 const APP_TITLE_HOOK_PATH = path.resolve(ROOT, 'src/hooks/useAppRouteTitle.ts');
 const APP_ROUTE_TITLES_PATH = path.resolve(ROOT, 'src/config/appRouteTitles.ts');
@@ -75,7 +76,7 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
  * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMatch = /<Route\s+path="\/app"\s+element=\{\s*<(?:AppRouteShell|AppLayout)\s*\/>\s*\}\s*>/.exec(
+  const startMatch = /<Route\s+path="\/app"\s+element=\{<(?:AppRouteShell|AppLayout)\s*\/>\}\s*>/.exec(
     appTsxSource,
   );
   assert.ok(
