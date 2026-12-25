@@ -221,6 +221,13 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.strictEqual(searchManifestRoutes('Heritage', standardAccess)[0]?.fullPath, '/app/heritage');
     assert.strictEqual(searchManifestRoutes('Workspaces', tenantAdminAccess)[0]?.fullPath, '/app/workspaces');
     assert.strictEqual(searchManifestRoutes('Rezoning', standardAccess)[0]?.fullPath, '/app/planning/wizard');
+    // Experimental statutory pre-screeners live in 'lab' with Preview badges;
+    // Valuation Appeals stays in primary 'spatial' navigation.
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['planning/wizard']?.navGroup, 'lab');
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['planning/wizard']?.badge, 'Preview');
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['heritage']?.navGroup, 'lab');
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['heritage']?.badge, 'Preview');
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['appeals']?.navGroup, 'spatial');
   });
 
   it('redirects duplicate legacy aliases cleanly to canonical paths', () => {
