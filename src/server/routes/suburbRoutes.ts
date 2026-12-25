@@ -34,10 +34,10 @@
  * CHANGE NOTES:
  *   - 2026-11-27: Initial registration. The page, service and types existed since
  *     2026-11-10 but no route was ever mounted, so the dashboard was dead code.
- *   - The choropleth endpoint from the design doc is intentionally NOT implemented:
- *     it requires a committed public/data/suburb-choropleth.geojson build artifact
- *     that does not exist, and no consumer requests it. A route that always answers
- *     503 is worse than no route.
+ *   - 2026-12-24: Replaced synchronous statSync/readFileSync in loadChoroplethArtifact()
+ *     with async node:fs/promises loading, single-flight cold-start coalescing,
+ *     process-lifetime caching in production (zero disk I/O after first load),
+ *     optional async mtimeMs revalidation outside production, and warm/reset helpers.
  *
  * AI AGENT NOTES:
  *   - Public route (no requireAuth) matching the public dashboard page it serves.
@@ -48,7 +48,7 @@
 
 import type { Express, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
-import { readFileSync, statSync } from 'node:fs';
+import fsp from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { getSuburbList } from '../../services/suburbRegistryService.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
@@ -85,22 +85,85 @@ function normalizeSuburbName(name: string): string {
 }
 
 interface CachedChoropleth {
+  path: string;
   mtimeMs: number;
   artifact: { features: Array<{ properties: Record<string, unknown>; geometry: unknown }> };
 }
 
 let choroplethCache: CachedChoropleth | null = null;
+let choroplethInFlight: Promise<CachedChoropleth> | null = null;
+let choroplethInFlightPath: string | null = null;
 
-function loadChoroplethArtifact(): CachedChoropleth {
-  const stat = statSync(CHOROPLETH_PATH);
-  if (choroplethCache && choroplethCache.mtimeMs === stat.mtimeMs) {
+export async function loadChoroplethArtifact(artifactPath = CHOROPLETH_PATH): Promise<CachedChoropleth> {
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (isProd && choroplethCache !== null && choroplethCache.path === artifactPath) {
     return choroplethCache;
   }
-  const parsed = JSON.parse(readFileSync(CHOROPLETH_PATH, 'utf8')) as {
-    features?: Array<{ properties: Record<string, unknown>; geometry: unknown }>;
-  };
-  choroplethCache = { mtimeMs: stat.mtimeMs, artifact: { features: parsed.features ?? [] } };
-  return choroplethCache;
+
+  if (choroplethInFlight !== null && choroplethInFlightPath === artifactPath) {
+    return choroplethInFlight;
+  }
+
+  const loadPromise = (async (): Promise<CachedChoropleth> => {
+    try {
+      let mtimeMs = 0;
+      if (!isProd) {
+        const fileStat = await fsp.stat(artifactPath);
+        mtimeMs = fileStat.mtimeMs;
+        if (
+          choroplethCache !== null &&
+          choroplethCache.path === artifactPath &&
+          choroplethCache.mtimeMs === mtimeMs
+        ) {
+          return choroplethCache;
+        }
+      }
+
+      const raw = await fsp.readFile(artifactPath, 'utf8');
+      const parsed = JSON.parse(raw) as {
+        features?: Array<{ properties: Record<string, unknown>; geometry: unknown }>;
+      };
+      const cached: CachedChoropleth = {
+        path: artifactPath,
+        mtimeMs,
+        artifact: { features: parsed.features ?? [] },
+      };
+      choroplethCache = cached;
+      return cached;
+    } finally {
+      if (choroplethInFlight === loadPromise) {
+        choroplethInFlight = null;
+        choroplethInFlightPath = null;
+      }
+    }
+  })();
+
+  choroplethInFlight = loadPromise;
+  choroplethInFlightPath = artifactPath;
+  return loadPromise;
+}
+
+/**
+ * Preloads the suburb choropleth GeoJSON artifact into memory at startup.
+ * Returns null when the generated artifact is absent so startup never fails.
+ */
+export async function warmChoroplethCache(artifactPath = CHOROPLETH_PATH): Promise<CachedChoropleth | null> {
+  try {
+    return await loadChoroplethArtifact(artifactPath);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Clears the in-memory choropleth cache and any in-flight promise.
+ * Intended for test isolation.
+ */
+export function resetChoroplethCache(): void {
+  choroplethCache = null;
+  choroplethInFlight = null;
+  choroplethInFlightPath = null;
 }
 
 const suburbLimiter = rateLimit({
@@ -210,7 +273,7 @@ export function registerSuburbRoutes(app: Express): void {
 
     let artifact: CachedChoropleth;
     try {
-      artifact = loadChoroplethArtifact();
+      artifact = await loadChoroplethArtifact();
     } catch {
       // The polygon artifact is generated (`npm run data:suburbs`) and is not
       // part of the source tree, so a fresh checkout has none. Report it rather

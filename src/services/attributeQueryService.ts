@@ -36,6 +36,9 @@
  *   - 2026-11-13: Created for Phase 4 Selection & Feature Inspection.
  *     Field types are resolved once per evaluation so a mixed-type field
  *     cannot change comparison semantics feature-by-feature.
+ *   - 2026-12-24: Collapsed describeFields to a single pass over features
+ *     and pre-compiled AttributeFilter ASTs so inList uses typed Set lookups
+ *     and comparison predicates reuse pre-normalized values.
  * ============================================================
  */
 
@@ -170,7 +173,15 @@ export function operatorsForFieldType(type: FieldType): AttributeOperator[] {
 }
 
 function propertyValue(feature: GeoJSON.Feature, field: string): unknown {
-  return ((feature.properties ?? {}) as Record<string, unknown>)[field];
+  const props = feature.properties as Record<string, unknown> | null | undefined;
+  return props ? props[field] : undefined;
+}
+
+function inferValueType(value: unknown): FieldType {
+  if (typeof value === 'number') return 'number';
+  if (typeof value === 'boolean') return 'boolean';
+  if (typeof value === 'string') return 'string';
+  return 'unknown';
 }
 
 /**
@@ -182,38 +193,55 @@ export function inferFieldType(features: GeoJSON.Feature[], field: string): Fiel
   for (const feature of features) {
     const value = propertyValue(feature, field);
     if (value === null || value === undefined) continue;
-    if (typeof value === 'number') return 'number';
-    if (typeof value === 'boolean') return 'boolean';
-    if (typeof value === 'string') return 'string';
+    const inferred = inferValueType(value);
+    if (inferred !== 'unknown') return inferred;
   }
   return 'unknown';
 }
 
+interface FieldAccumulator {
+  type: FieldType;
+  nonNullCount: number;
+  distinct: Set<string>;
+}
+
 export function describeFields(features: GeoJSON.Feature[]): FieldDescriptor[] {
-  const names = new Set<string>();
-  for (const feature of features) {
-    for (const key of Object.keys((feature.properties ?? {}) as Record<string, unknown>)) {
-      names.add(key);
+  const accumulators: Record<string, FieldAccumulator> = Object.create(null);
+
+  for (let i = 0; i < features.length; i += 1) {
+    const props = features[i].properties as Record<string, unknown> | null | undefined;
+    if (!props) continue;
+
+    const keys = Object.keys(props);
+    for (let j = 0; j < keys.length; j += 1) {
+      const key = keys[j];
+      let acc = accumulators[key];
+      if (acc === undefined) {
+        acc = { type: 'unknown', nonNullCount: 0, distinct: new Set<string>() };
+        accumulators[key] = acc;
+      }
+      const value = props[key];
+      if (value === null || value === undefined) continue;
+      acc.nonNullCount += 1;
+      if (acc.type === 'unknown') {
+        acc.type = inferValueType(value);
+      }
+      if (acc.distinct.size < 25) {
+        acc.distinct.add(typeof value === 'string' ? value : String(value));
+      }
     }
   }
 
-  return Array.from(names)
+  return Object.keys(accumulators)
     .sort((a, b) => a.localeCompare(b))
     .map((name) => {
-      let nonNullCount = 0;
-      const distinct = new Set<string>();
-      for (const feature of features) {
-        const value = propertyValue(feature, name);
-        if (value === null || value === undefined) continue;
-        nonNullCount += 1;
-        if (distinct.size < 25) distinct.add(String(value));
-      }
+      const acc = accumulators[name];
       return {
         name,
-        type: inferFieldType(features, name),
-        nonNullCount,
-        distinctSampledCount: distinct.size,
-        sampleValues: Array.from(distinct),
+        type: acc.type,
+        nonNullCount: acc.nonNullCount,
+        distinctSampledCount: acc.distinct.size,
+        sampleValues: Array.from(acc.distinct),
       };
     });
 }
@@ -227,16 +255,11 @@ function asNumber(value: unknown): number {
 
 function asText(value: unknown): string {
   if (value === null || value === undefined) return '';
-  return String(value).toLowerCase();
+  return (typeof value === 'string' ? value : String(value)).toLowerCase();
 }
 
-function equalsValue(actual: unknown, expected: unknown, type: FieldType): boolean {
-  if (type === 'number') return asNumber(actual) === asNumber(expected);
-  if (type === 'boolean') {
-    const toBool = (v: unknown) => v === true || v === 'true' || v === 1 || v === '1';
-    return toBool(actual) === toBool(expected);
-  }
-  return asText(actual) === asText(expected);
+function toBool(value: unknown): boolean {
+  return value === true || value === 'true' || value === 1 || value === '1';
 }
 
 export function validateFilter(filter: AttributeFilter): ValidationResult {
@@ -297,92 +320,216 @@ function validatePredicate(node: AttributePredicate): void {
   }
 }
 
-function matchesPredicate(
-  feature: GeoJSON.Feature,
+type CompiledFilter = (feature: GeoJSON.Feature) => boolean;
+
+function compilePredicate(
   predicate: AttributePredicate,
   fieldTypes: Map<string, FieldType>
-): boolean {
-  const value = propertyValue(feature, predicate.field);
-  const isNull = value === null || value === undefined;
+): CompiledFilter {
+  const field = predicate.field;
 
-  if (predicate.operator === 'isNull') return isNull;
-  if (predicate.operator === 'isNotNull') return !isNull;
-  if (isNull) return false;
+  if (predicate.operator === 'isNull') {
+    return (feature) => {
+      const value = propertyValue(feature, field);
+      return value === null || value === undefined;
+    };
+  }
+  if (predicate.operator === 'isNotNull') {
+    return (feature) => {
+      const value = propertyValue(feature, field);
+      return value !== null && value !== undefined;
+    };
+  }
 
-  const type = fieldTypes.get(predicate.field) ?? 'unknown';
+  const type = fieldTypes.get(field) ?? 'unknown';
 
   switch (predicate.operator) {
     case 'equals':
-      return equalsValue(value, predicate.value, type);
-    case 'notEquals':
-      return !equalsValue(value, predicate.value, type);
-    case 'greaterThan':
-      return asNumber(value) > asNumber(predicate.value);
-    case 'lessThan':
-      return asNumber(value) < asNumber(predicate.value);
-    case 'greaterThanOrEqual':
-      return asNumber(value) >= asNumber(predicate.value);
-    case 'lessThanOrEqual':
-      return asNumber(value) <= asNumber(predicate.value);
-    case 'contains':
-      return asText(value).includes(asText(predicate.value));
-    case 'doesNotContain':
-      return !asText(value).includes(asText(predicate.value));
-    case 'startsWith':
-      return asText(value).startsWith(asText(predicate.value));
-    case 'endsWith':
-      return asText(value).endsWith(asText(predicate.value));
-    case 'between':
-      return asNumber(value) >= asNumber(predicate.low) && asNumber(value) <= asNumber(predicate.high);
-    case 'inList':
-      return (predicate.list ?? []).some((candidate) => equalsValue(value, candidate, type));
+    case 'notEquals': {
+      const negate = predicate.operator === 'notEquals';
+      if (type === 'number') {
+        const expected = asNumber(predicate.value);
+        return (feature) => {
+          const value = propertyValue(feature, field);
+          if (value === null || value === undefined) return false;
+          const matched = asNumber(value) === expected;
+          return negate ? !matched : matched;
+        };
+      }
+      if (type === 'boolean') {
+        const expected = toBool(predicate.value);
+        return (feature) => {
+          const value = propertyValue(feature, field);
+          if (value === null || value === undefined) return false;
+          const matched = toBool(value) === expected;
+          return negate ? !matched : matched;
+        };
+      }
+      const expected = asText(predicate.value);
+      return (feature) => {
+        const value = propertyValue(feature, field);
+        if (value === null || value === undefined) return false;
+        const matched = asText(value) === expected;
+        return negate ? !matched : matched;
+      };
+    }
+    case 'greaterThan': {
+      const threshold = asNumber(predicate.value);
+      return (feature) => {
+        const value = propertyValue(feature, field);
+        return value !== null && value !== undefined && asNumber(value) > threshold;
+      };
+    }
+    case 'lessThan': {
+      const threshold = asNumber(predicate.value);
+      return (feature) => {
+        const value = propertyValue(feature, field);
+        return value !== null && value !== undefined && asNumber(value) < threshold;
+      };
+    }
+    case 'greaterThanOrEqual': {
+      const threshold = asNumber(predicate.value);
+      return (feature) => {
+        const value = propertyValue(feature, field);
+        return value !== null && value !== undefined && asNumber(value) >= threshold;
+      };
+    }
+    case 'lessThanOrEqual': {
+      const threshold = asNumber(predicate.value);
+      return (feature) => {
+        const value = propertyValue(feature, field);
+        return value !== null && value !== undefined && asNumber(value) <= threshold;
+      };
+    }
+    case 'contains': {
+      const needle = asText(predicate.value);
+      return (feature) => {
+        const value = propertyValue(feature, field);
+        return value !== null && value !== undefined && asText(value).includes(needle);
+      };
+    }
+    case 'doesNotContain': {
+      const needle = asText(predicate.value);
+      return (feature) => {
+        const value = propertyValue(feature, field);
+        return value !== null && value !== undefined && !asText(value).includes(needle);
+      };
+    }
+    case 'startsWith': {
+      const prefix = asText(predicate.value);
+      return (feature) => {
+        const value = propertyValue(feature, field);
+        return value !== null && value !== undefined && asText(value).startsWith(prefix);
+      };
+    }
+    case 'endsWith': {
+      const suffix = asText(predicate.value);
+      return (feature) => {
+        const value = propertyValue(feature, field);
+        return value !== null && value !== undefined && asText(value).endsWith(suffix);
+      };
+    }
+    case 'between': {
+      const low = asNumber(predicate.low);
+      const high = asNumber(predicate.high);
+      return (feature) => {
+        const value = propertyValue(feature, field);
+        if (value === null || value === undefined) return false;
+        const numeric = asNumber(value);
+        return numeric >= low && numeric <= high;
+      };
+    }
+    case 'inList': {
+      const list = predicate.list ?? [];
+      if (list.length === 0) return () => false;
+      if (type === 'number') {
+        const allowed = new Set<number>(list.map(asNumber));
+        return (feature) => {
+          const value = propertyValue(feature, field);
+          return value !== null && value !== undefined && allowed.has(asNumber(value));
+        };
+      }
+      if (type === 'boolean') {
+        const allowed = new Set<boolean>(list.map(toBool));
+        return (feature) => {
+          const value = propertyValue(feature, field);
+          return value !== null && value !== undefined && allowed.has(toBool(value));
+        };
+      }
+      const allowed = new Set<string>(list.map(asText));
+      return (feature) => {
+        const value = propertyValue(feature, field);
+        return value !== null && value !== undefined && allowed.has(asText(value));
+      };
+    }
     default:
-      return false;
+      return () => false;
   }
 }
 
-function matchesFilter(
-  feature: GeoJSON.Feature,
+function compileFilter(
   filter: AttributeFilter,
   fieldTypes: Map<string, FieldType>
-): boolean {
+): CompiledFilter {
   switch (filter.type) {
-    case 'constant':
-      return filter.value;
+    case 'constant': {
+      const constantValue = filter.value;
+      return () => constantValue;
+    }
     case 'predicate':
-      return matchesPredicate(feature, filter, fieldTypes);
-    case 'and':
-      return (
-        matchesFilter(feature, filter.left, fieldTypes) &&
-        matchesFilter(feature, filter.right, fieldTypes)
-      );
-    case 'or':
-      return (
-        matchesFilter(feature, filter.left, fieldTypes) ||
-        matchesFilter(feature, filter.right, fieldTypes)
-      );
-    case 'not':
-      return !matchesFilter(feature, filter.operand, fieldTypes);
+      return compilePredicate(filter, fieldTypes);
+    case 'and': {
+      const left = compileFilter(filter.left, fieldTypes);
+      const right = compileFilter(filter.right, fieldTypes);
+      return (feature) => left(feature) && right(feature);
+    }
+    case 'or': {
+      const left = compileFilter(filter.left, fieldTypes);
+      const right = compileFilter(filter.right, fieldTypes);
+      return (feature) => left(feature) || right(feature);
+    }
+    case 'not': {
+      const operand = compileFilter(filter.operand, fieldTypes);
+      return (feature) => !operand(feature);
+    }
     default:
-      return false;
+      return () => false;
   }
 }
 
 /**
- * Resolve every field type touched by the filter once, before evaluation.
+ * Resolve every field type touched by the filter once, before evaluation,
+ * in a single pass over features with early exit once all fields resolve.
  */
 function collectFieldTypes(filter: AttributeFilter, features: GeoJSON.Feature[]): Map<string, FieldType> {
-  const names = new Set<string>();
+  const unresolved = new Set<string>();
   const walk = (node: AttributeFilter): void => {
-    if (node.type === 'predicate') names.add(node.field);
+    if (node.type === 'predicate') unresolved.add(node.field);
     else if (node.type === 'and' || node.type === 'or') {
       walk(node.left);
       walk(node.right);
     } else if (node.type === 'not') walk(node.operand);
   };
   walk(filter);
+
   const types = new Map<string, FieldType>();
-  names.forEach((name) => types.set(name, inferFieldType(features, name)));
+  for (const name of unresolved) {
+    types.set(name, 'unknown');
+  }
+  if (unresolved.size === 0) return types;
+
+  for (const feature of features) {
+    const props = feature.properties as Record<string, unknown> | null | undefined;
+    if (!props) continue;
+    for (const name of unresolved) {
+      const inferred = inferValueType(props[name]);
+      if (inferred !== 'unknown') {
+        types.set(name, inferred);
+        unresolved.delete(name);
+      }
+    }
+    if (unresolved.size === 0) break;
+  }
   return types;
 }
 
@@ -391,13 +538,15 @@ export function evaluateFilterAgainstFeatures(
   features: GeoJSON.Feature[]
 ): AttributeQueryResult {
   const fieldTypes = collectFieldTypes(filter, features);
-  const matched = features.filter((feature) => matchesFilter(feature, filter, fieldTypes));
+  const compiled = compileFilter(filter, fieldTypes);
+  const matched = features.filter(compiled);
   return { features: matched, count: matched.length, totalCount: features.length };
 }
 
 /** Evaluate against one feature (convenience; prefers the array form). */
 export function evaluateFilter(filter: AttributeFilter, feature: GeoJSON.Feature): boolean {
-  return matchesFilter(feature, filter, collectFieldTypes(filter, [feature]));
+  const fieldTypes = collectFieldTypes(filter, [feature]);
+  return compileFilter(filter, fieldTypes)(feature);
 }
 
 export function predicate(

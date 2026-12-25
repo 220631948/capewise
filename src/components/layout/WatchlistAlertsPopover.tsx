@@ -10,7 +10,7 @@
  * RESPONSIBILITIES:
  *   - Subscribe to user-scoped watchlists and match_logs via useWatchlists
  *   - Render an accessible Radix DropdownMenu popover with >=44px targets
- *   - Support one-click markMatchLogRead and parcel focus via focusErf state
+ *   - Support one-click markMatchLogRead and parcel lookup via queryErfNumber state
  *   - Provide a secondary footer link to /app/watchlists for full rule editing
  *
  * ARCHITECTURE ROLE:
@@ -34,7 +34,7 @@
  *   Input:
  *     unreadCount (from useNotifications), matchLogs & watchlists (from useWatchlists)
  *   Output:
- *     markMatchLogRead Firestore writes; /app/map navigation with focusErf state;
+ *     markMatchLogRead Firestore writes; /app/map navigation with queryErfNumber state;
  *     /app/watchlists navigation via secondary footer link
  *
  * CHANGE NOTES:
@@ -65,17 +65,19 @@ export interface WatchlistAlertsPopoverProps {
   unreadCount?: number;
 }
 
+const MATCHED_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('en-ZA', {
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
 function formatMatchedTimestamp(iso?: string): string {
   if (!iso) return 'Recently';
   const parsed = Date.parse(iso);
   if (Number.isNaN(parsed)) return iso;
   try {
-    return new Intl.DateTimeFormat('en-ZA', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(parsed));
+    return MATCHED_TIMESTAMP_FORMATTER.format(new Date(parsed));
   } catch {
     return iso;
   }
@@ -149,11 +151,7 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
     }
     navigate('/app/map', {
       state: {
-        focusErf: {
-          id: log.erfNumber,
-          erfNumber: log.erfNumber,
-          allotmentArea: log.allotmentArea,
-        },
+        queryErfNumber: log.erfNumber,
       },
     });
   };

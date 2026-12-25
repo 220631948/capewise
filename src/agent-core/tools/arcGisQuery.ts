@@ -53,6 +53,10 @@
  */
 import type { FeatureCollection, Position } from 'geojson';
 import type { LngLat } from '../types';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  assertValidLngLat as assertValidLngLatGuard,
+} from '../../utils/coordinateGuards';
 
 export const COCT_FEATURE_ENDPOINTS = {
   parcels:
@@ -62,20 +66,17 @@ export const COCT_FEATURE_ENDPOINTS = {
 } as const;
 
 function assertValidCenter(lngLat: LngLat): void {
-  const [lng, lat] = lngLat;
-  if (lng === 0 && lat === 0) {
-    throw new Error(
-      'Null-Island guardrail: refusing to run spatial analysis centered on [0,0]'
-    );
-  }
-  if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
-    throw new Error('center must contain finite numbers');
-  }
-  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-    throw new Error(
-      `center out of range: lng ${lng} ([-180,180]), lat ${lat} ([-90,90])`
-    );
-  }
+  assertValidLngLatGuard(lngLat, {
+    tolerance: NULL_ISLAND_EPSILON_EXACT,
+    order: 'null-first',
+    messages: {
+      nullIsland: () =>
+        'Null-Island guardrail: refusing to run spatial analysis centered on [0,0]',
+      nonFinite: () => 'center must contain finite numbers',
+      outOfBounds: (lng, lat) =>
+        `center out of range: lng ${lng} ([-180,180]), lat ${lat} ([-90,90])`,
+    },
+  });
 }
 
 function toEsriPolygonGeometry(polygonJson: unknown): string {

@@ -159,7 +159,7 @@ export interface DrawerTabContext {
   setEditingNote: (note: Annotation | null) => void;
   handleSaveNote: (data: { title: string; body: string; projectId: string | null; sourceRefs: string[] }) => Promise<void>;
   startEditNote: (note: Annotation) => void;
-  deleteAnnotation: (id: string) => Promise<void>;
+  deleteAnnotation: (id: string) => Promise<void> | void;
   getProjectName: (projectId?: string) => string | null | undefined;
 
   /** Comparison state */

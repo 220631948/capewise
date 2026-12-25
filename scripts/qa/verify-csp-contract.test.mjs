@@ -35,6 +35,10 @@
  *     flash plus a normal-flow overlay that shifted #root. index.html now
  *     links public/boot-shell.css and public/theme-init.js instead, and this
  *     test fails if any of the three inline forms come back.
+ *   - 2026-12-24: Added server.ts wiring assertions ensuring server.ts imports
+ *     and applies contentSecurityPolicyForMode(), passes cspNonce to Vite in
+ *     development, and contains no hardcoded 'unsafe-inline' in script-src or
+ *     style-src.
  * ============================================================
  */
 import { test } from 'node:test';
@@ -80,6 +84,47 @@ test('firebase.json and the production CSP constant define the same CSP', () => 
   assert.ok(hosted, 'firebase.json is missing the SPA Content-Security-Policy header');
   assert.ok(server, 'server.ts is missing the Content-Security-Policy header');
   assert.deepEqual(directives(hosted), directives(server));
+});
+
+test('server.ts wires contentSecurityPolicyForMode and has no hardcoded unsafe-inline in script-src or style-src', () => {
+  const serverSource = readFileSync(resolve(ROOT, 'server.ts'), 'utf8');
+
+  assert.match(
+    serverSource,
+    /import\s*\{[^}]*\bcontentSecurityPolicyForMode\b[^}]*\}\s*from\s*['"]\.\/src\/server\/contentSecurityPolicy(?:\.ts)?['"]/,
+    'server.ts must import contentSecurityPolicyForMode from ./src/server/contentSecurityPolicy',
+  );
+
+  assert.match(
+    serverSource,
+    /\bcontentSecurityPolicyForMode\s*\(/,
+    'server.ts must invoke contentSecurityPolicyForMode() to build the active CSP',
+  );
+
+  const cspHeaderMatch = serverSource.match(
+    /res\.setHeader\s*\(\s*['"]Content-Security-Policy['"]\s*,\s*([^)]+)\)/,
+  );
+  assert.ok(
+    cspHeaderMatch,
+    'server.ts must set the Content-Security-Policy response header',
+  );
+  const cspHeaderArg = cspHeaderMatch[1].trim();
+  assert.ok(
+    !/^['"`]/.test(cspHeaderArg),
+    `server.ts must not pass a hardcoded CSP string to Content-Security-Policy (found ${cspHeaderArg})`,
+  );
+
+  assert.match(
+    serverSource,
+    /cspNonce\s*:/,
+    'server.ts must pass html.cspNonce to Vite createServer in development mode',
+  );
+
+  assert.doesNotMatch(
+    serverSource,
+    /(?:script-src|style-src)(?!-attr)\b[^;\n]*'unsafe-inline'/i,
+    "server.ts must not hardcode 'unsafe-inline' in script-src or style-src",
+  );
 });
 
 test('development CSP uses a nonce without weakening the production policy', () => {
@@ -189,6 +234,19 @@ test('index.html carries no inline script, inline style or style attribute', () 
     styleAttributes,
     [],
     'index.html must not contain style="..." attributes: nonces never cover attributes, and inline attributes there are dead code. Runtime style attributes are allowed through style-src-attr.'
+  );
+});
+
+test('server.ts delegates its Content-Security-Policy header to contentSecurityPolicyForMode', () => {
+  const serverSrc = readFileSync(resolve(ROOT, 'server.ts'), 'utf8');
+  assert.match(
+    serverSrc,
+    /contentSecurityPolicyForMode\s*\(/,
+    'server.ts must build its Content-Security-Policy via contentSecurityPolicyForMode',
+  );
+  assert.ok(
+    !serverSrc.includes("script-src 'self' 'unsafe-inline'"),
+    "server.ts must not hardcode script-src 'self' 'unsafe-inline'",
   );
 });
 

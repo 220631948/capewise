@@ -115,6 +115,8 @@ export interface MapToolsZoneProps {
   onCreateDeal?: (dealData: any) => Promise<void> | void;
   /** Returns the current vector feature snapshot for attribute/location queries. */
   getSelectionFeatures?: () => GeoJSON.Feature[];
+  /** Copies a shareable map link for the current viewport and active layers. */
+  onShareLinkClick?: () => void;
 }
 
 export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
@@ -152,6 +154,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   onOpenSpreadsheet,
   onCreateDeal,
   getSelectionFeatures,
+  onShareLinkClick,
 }) => {
   const [isQueryBuilderOpen, setIsQueryBuilderOpen] = React.useState(false);
   const [isAttributeTableOpen, setIsAttributeTableOpen] = React.useState(false);
@@ -208,6 +211,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               description: "Click the map to place the centre, then set the radius in Buffer Tools.",
             });
           }}
+          onShareLinkClick={onShareLinkClick}
         />
         {lassoFeedback && (
           <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300 max-w-full text-center">
