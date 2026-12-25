@@ -47,6 +47,8 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Added Suburbs & Areas profile search results and per-hit Area Profile
+ *     navigation to /app/areas/:slug alongside existing /app/map focus behavior.
  *   - 2026-12-24: Made the search trigger compact below sm: (44x44px minimum target
  *     with zero outer wrapper padding and hidden placeholder/kbd chrome) to satisfy
  *     WCAG 2.2 SC 2.5.8 Target Size (Minimum) on 320px-390px viewports.
@@ -100,6 +102,7 @@ import type { ParcelRecord } from '@/types/domain';
 import {
   Search,
   MapPin,
+  MapPinned,
   Layers,
   Clock,
   X,
@@ -136,6 +139,9 @@ import {
   searchManifestRoutes,
   type AppRouteManifestEntry,
 } from '@/config/routeManifest';
+import { toAreaSlug, extractSuburbLabelFromHit } from '@/utils/areaSlug';
+import { searchMunicipalAreas } from '@/utils/capeTownMunicipalSearch';
+import type { SuburbListItem } from '@/types/suburb';
 import { OmniSearchErrorBoundary } from './OmniSearchErrorBoundary';
 
 export { OmniSearchErrorBoundary };
@@ -169,6 +175,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const [results, setResults] = useState<any[]>([]);
   const [instantCadastreResults, setInstantCadastreResults] = useState<any[]>([]);
   const [googleResults, setGoogleResults] = useState<any[]>([]);
+  const [matchingSuburbs, setMatchingSuburbs] = useState<SuburbListItem[]>([]);
   const [matchingLayers, setMatchingLayers] = useState<VectorLayerConfig[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [isGoogleSearching, setIsGoogleSearching] = useState(false);
@@ -196,6 +203,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const algoliaTimerRef = useRef<number | null>(null);
   const googleTimerRef = useRef<number | null>(null);
   const erfTimerRef = useRef<number | null>(null);
+  const suburbTimerRef = useRef<number | null>(null);
   // In-memory LRU query cache for sub-16ms instant response on repeat/backspace typing
   const searchCacheRef = useRef<Map<string, any[]>>(new Map());
 
@@ -247,6 +255,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       setResults([]);
       setInstantCadastreResults([]);
       setGoogleResults([]);
+      setMatchingSuburbs([]);
       setMatchingLayers([]);
       setSelectedIndex(0);
       setAiError(null);
@@ -317,6 +326,60 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     },
     [navigate],
   );
+
+  // Debounced live suburb profile lookup (GET /api/suburbs) with municipal area fallback
+  useEffect(() => {
+    if (filterMode !== 'all' && filterMode !== 'address') {
+      setMatchingSuburbs((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+    const clean = query.trim();
+    if (clean.length < 2) {
+      setMatchingSuburbs((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+
+    if (suburbTimerRef.current) window.clearTimeout(suburbTimerRef.current);
+    let cancelled = false;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({
+          search: clean,
+          pageSize: '5',
+        });
+        const res = await fetch(`/api/suburbs?${params.toString()}`);
+        if (!cancelled && res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data?.suburbs) && data.suburbs.length > 0) {
+            setMatchingSuburbs(data.suburbs.slice(0, 5));
+            return;
+          }
+        }
+      } catch {
+        // Silent fallback to municipal area registry below
+      }
+
+      if (cancelled) return;
+      const fallbackAreas = searchMunicipalAreas(clean).slice(0, 5);
+      setMatchingSuburbs(
+        fallbackAreas.map((area) => ({
+          suburb: area.suburb,
+          medianValueZar: area.avgLandValueZar,
+          zarPerSqm: null,
+          propertyCount: 0,
+          valueChangePct: null,
+          provenanceBadge: `CoCT Area Index ${area.code}`,
+        }))
+      );
+    }, 300);
+
+    suburbTimerRef.current = timer as unknown as number;
+    return () => {
+      cancelled = true;
+      if (suburbTimerRef.current) window.clearTimeout(suburbTimerRef.current);
+    };
+  }, [query, filterMode]);
 
   // Instant 0ms Offline Cadastre lookup — queries local IndexedDB/memory immediately
   useEffect(() => {
@@ -723,6 +786,28 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     }
   };
 
+  const handleOpenAreaProfile = useCallback(
+    (suburbName: string) => {
+      const cleaned = suburbName.trim();
+      if (!cleaned) return;
+      saveRecentSearch(cleaned);
+      setIsOpen(false);
+      navigate(`/app/areas/${toAreaSlug(cleaned)}`);
+    },
+    [navigate, saveRecentSearch],
+  );
+
+  const handleFocusSuburbOnMap = useCallback(
+    (suburbName: string) => {
+      const cleaned = suburbName.trim();
+      if (!cleaned) return;
+      saveRecentSearch(cleaned);
+      setIsOpen(false);
+      navigate(`/app/map?allotmentArea=${encodeURIComponent(cleaned)}`);
+    },
+    [navigate, saveRecentSearch],
+  );
+
   // Handle item selection (Erf, Address, Place) — EPSG guarded, tenant-agnostic
   const handleSelectHit = async (hit: any) => {
     // Google Place needs detail fetch
@@ -996,12 +1081,14 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 aria-label="Search address, erf, AI spatial query, or layers"
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
+                  const visibleSuburbCount =
+                    filterMode === 'all' || filterMode === 'address' ? matchingSuburbs.length : 0;
                   const totalSelectable =
                     filterMode === 'pages'
                       ? matchingPages.length
                       : filterMode === 'layers'
                       ? matchingLayers.length
-                      : matchingPages.length + combinedAddressResults.length;
+                      : matchingPages.length + visibleSuburbCount + combinedAddressResults.length;
                   if (e.key === 'Enter') {
                     if (filterMode === 'ai') {
                       handleExecuteAiQuery();
@@ -1009,8 +1096,16 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                       handleSelectPage(matchingPages[selectedIndex] || matchingPages[0]);
                     } else if (matchingPages.length > 0 && selectedIndex < matchingPages.length) {
                       handleSelectPage(matchingPages[selectedIndex]);
+                    } else if (
+                      visibleSuburbCount > 0 &&
+                      selectedIndex >= matchingPages.length &&
+                      selectedIndex < matchingPages.length + visibleSuburbCount
+                    ) {
+                      const suburbIdx = selectedIndex - matchingPages.length;
+                      const chosen = matchingSuburbs[suburbIdx] || matchingSuburbs[0];
+                      if (chosen) handleOpenAreaProfile(chosen.suburb);
                     } else if (combinedAddressResults.length > 0) {
-                      const parcelIdx = Math.max(0, selectedIndex - matchingPages.length);
+                      const parcelIdx = Math.max(0, selectedIndex - matchingPages.length - visibleSuburbCount);
                       handleSelectHit(combinedAddressResults[parcelIdx] || combinedAddressResults[0]);
                     } else if (results.length > 0) {
                       handleSelectHit(results[selectedIndex] || results[0]);
@@ -1314,6 +1409,70 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 </div>
               )}
 
+              {/* Suburb & Area Profiles — direct /app/areas/:slug navigation alongside map focus */}
+              {(filterMode === 'all' || filterMode === 'address') && matchingSuburbs.length > 0 && (
+                <div className="space-y-1 p-2">
+                  <span className="text-[11px] font-bold text-surface-500 uppercase tracking-wider flex items-center gap-1.5 pb-1">
+                    <MapPinned className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
+                    Suburbs &amp; Areas ({matchingSuburbs.length})
+                  </span>
+                  {matchingSuburbs.map((suburbItem, idx) => {
+                    const rowIndex = matchingPages.length + idx;
+                    const isSelected = selectedIndex === rowIndex;
+                    return (
+                      <div
+                        key={suburbItem.suburb}
+                        onMouseEnter={() => setSelectedIndex(rowIndex)}
+                        className={cn(
+                          "flex items-center justify-between gap-2 p-1.5 rounded-xl border border-transparent hover:bg-primary-50 dark:hover:bg-primary-950/40 hover:border-primary-200 dark:hover:border-primary-800 transition-all",
+                          isSelected && "bg-primary-50/70 dark:bg-primary-950/30 border-primary-300 dark:border-primary-800"
+                        )}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAreaProfile(suburbItem.suburb)}
+                          className="flex flex-1 items-center justify-between gap-3 min-w-0 min-h-[44px] px-2 py-1.5 rounded-lg text-left cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800 text-primary-600 dark:text-primary-400 group-hover:bg-primary-100 dark:group-hover:bg-primary-900/40 transition-colors shrink-0">
+                              <MapPinned className="w-4 h-4" aria-hidden="true" />
+                            </div>
+                            <div className="flex flex-col min-w-0 flex-1">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate">
+                                  {suburbItem.suburb}
+                                </span>
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary-100 text-primary-700 shrink-0">
+                                  Area profile
+                                </span>
+                              </div>
+                              <span className="text-[11px] text-surface-500 dark:text-surface-400 truncate">
+                                {suburbItem.medianValueZar != null
+                                  ? `Median R ${Math.round(suburbItem.medianValueZar).toLocaleString('en-ZA')}`
+                                  : 'Live suburb profile'}
+                                {suburbItem.propertyCount > 0
+                                  ? ` · ${suburbItem.propertyCount.toLocaleString('en-ZA')} properties`
+                                  : ''}
+                              </span>
+                            </div>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5 shrink-0" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleFocusSuburbOnMap(suburbItem.suburb)}
+                          aria-label={`View on map: ${suburbItem.suburb}`}
+                          className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-xs font-medium text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-700 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
+                          <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>View on map</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               {/* Address / Erf + Places Parcel Hits — unified Algolia → Google → Erf */}
               {(filterMode === 'address' || filterMode === 'places' || filterMode === 'all') && combinedAddressResults.length > 0 && (
                 <div className="space-y-1 p-2">
@@ -1326,20 +1485,28 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     const zoningBadge = extractZoningBadge(hit);
                     const isLowLying = isStormwaterRisk(hit);
                     const suburbName = hit.suburb || hit.allotmentArea || hit.properties?.Town_name;
+                    const profileSuburb = extractSuburbLabelFromHit(hit);
                     const areaFormatted = extractAreaSqm(hit);
                     const confidenceTier = extractConfidenceTier(hit);
+                    const rowIndex =
+                      matchingPages.length +
+                      (filterMode === 'all' || filterMode === 'address' ? matchingSuburbs.length : 0) +
+                      idx;
 
                     return (
-                      <button
+                      <div
                         key={hit.objectID || hit.id || idx}
-                        type="button"
-                        onClick={() => handleSelectHit(hit)}
-                        onMouseEnter={() => setSelectedIndex(idx)}
+                        onMouseEnter={() => setSelectedIndex(rowIndex)}
                         className={cn(
-                          "flex w-full items-center justify-between p-3 rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/40 border border-transparent hover:border-primary-200 dark:hover:border-primary-800 transition-all cursor-pointer group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                          selectedIndex === idx && "bg-primary-50/70 dark:bg-primary-950/30 border-primary-300 dark:border-primary-800"
+                          "flex w-full items-center justify-between gap-2 p-1.5 rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/40 border border-transparent hover:border-primary-200 dark:hover:border-primary-800 transition-all",
+                          selectedIndex === rowIndex && "bg-primary-50/70 dark:bg-primary-950/30 border-primary-300 dark:border-primary-800"
                         )}
                       >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectHit(hit)}
+                          className="flex flex-1 items-center justify-between min-w-0 min-h-[44px] p-1.5 rounded-lg cursor-pointer group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <div className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800 text-primary-500 group-hover:bg-primary-100 dark:group-hover:bg-primary-900 transition-colors shrink-0">
                             <Building className="w-4 h-4" />
@@ -1423,7 +1590,19 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           )}
                           <ArrowRight className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
                         </div>
-                      </button>
+                        </button>
+                        {profileSuburb && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenAreaProfile(profileSuburb)}
+                            aria-label={`Area profile: ${profileSuburb}`}
+                            className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-xs font-medium text-primary-700 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/40 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          >
+                            <MapPinned className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>Area profile</span>
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                   {totalSearching && (
@@ -1482,7 +1661,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               )}
 
               {/* Empty search state */}
-              {query && !totalSearching && !isAiProcessing && matchingPages.length === 0 && combinedAddressResults.length === 0 && matchingLayers.length === 0 && (
+              {query && !totalSearching && !isAiProcessing && matchingPages.length === 0 && matchingSuburbs.length === 0 && combinedAddressResults.length === 0 && matchingLayers.length === 0 && (
                 <div className="py-8 text-center flex flex-col items-center justify-center gap-2">
                   <Search className="w-8 h-8 text-surface-300 dark:text-surface-600" />
                   <p className="text-xs font-semibold text-surface-700 dark:text-surface-300">

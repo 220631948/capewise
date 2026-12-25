@@ -198,7 +198,7 @@ export const SourcesPage = () => {
       <div className="max-w-7xl mx-auto px-8 py-16 space-y-20">
 
         {/* City of Cape Town & Western Cape Open Data Hub Spotlight */}
-        <section aria-labelledby="opendata-spotlight-title" className="bg-gradient-to-r from-primary-950/60 via-surface-900/80 to-surface-900/60 border border-primary-500/30 p-6 sm:p-8 rounded-2xl backdrop-blur-xl relative overflow-hidden shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <section aria-labelledby="opendata-spotlight-title" className="bg-linear-to-r from-primary-950/60 via-surface-900/80 to-surface-900/60 border border-primary-500/30 p-6 sm:p-8 rounded-2xl backdrop-blur-xl relative overflow-hidden shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl relative z-10">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-primary-500/10 border border-primary-500/20 text-primary-400 text-xs font-mono font-bold">
               <Globe className="w-3.5 h-3.5" />
