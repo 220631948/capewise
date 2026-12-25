@@ -13,7 +13,7 @@
  *   Reusable form-control primitive of the UI kit.
  *
  * KEY ELEMENTS:
- *   - Checkbox component (forwardRef wrapper of CheckboxPrimitive.Root)
+ *   - Checkbox component (wrapper of CheckboxPrimitive.Root)
  *
  * DEPENDENCIES:
  *   - @radix-ui/react-checkbox
@@ -42,10 +42,11 @@ import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const Checkbox = React.forwardRef<
-  React.ComponentRef<typeof CheckboxPrimitive.Root>,
-  React.ComponentPropsWithoutRef<typeof CheckboxPrimitive.Root>
->(({ className, ...props }, ref) => (
+const Checkbox = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<typeof CheckboxPrimitive.Root>) => (
   <CheckboxPrimitive.Root
     ref={ref}
     className={cn(
@@ -58,7 +59,7 @@ const Checkbox = React.forwardRef<
       <Check className="h-4 w-4" />
     </CheckboxPrimitive.Indicator>
   </CheckboxPrimitive.Root>
-));
+);
 Checkbox.displayName = CheckboxPrimitive.Root.displayName;
 
 export { Checkbox };

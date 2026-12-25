@@ -18,17 +18,17 @@
  *   - Provide formal sign-off approval lines for credit/investment committee
  *
  * ARCHITECTURE ROLE:
- *   Printable document component referenced via React forwardRef by
+ *   Printable document component accepting a React ref prop for
  *   DealDossierDrawer and rendered with react-to-print. Consumes
  *   DealRecord and DealEvidenceDossier data contracts.
  *
  * KEY ELEMENTS:
- *   - DealMemoPDFReport (exported React.forwardRef<HTMLDivElement, DealMemoPDFReportProps>)
+ *   - DealMemoPDFReport (exported component accepting ref?: React.Ref<HTMLDivElement>)
  *   - Format helpers for currency, percentages, and dates
  *   - Printable styling using standard CSS print media queries
  *
  * DEPENDENCIES:
- *   - React (forwardRef, useMemo)
+ *   - React (useMemo)
  *   - @/types/domain (DealRecord, DEAL_STAGE_LABELS, DealStage)
  *   - @/types/confidence (DataConfidenceTier)
  *   - @/components/ui/ConfidenceBadge (ConfidenceBadge)
@@ -57,7 +57,7 @@
  * ============================================================
  */
 
-import React, { forwardRef } from 'react';
+import React from 'react';
 import type { DealRecord } from '@/types/domain';
 import { DEAL_STAGE_LABELS } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
@@ -73,6 +73,7 @@ interface DealMemoPDFReportProps {
     monthlyRatesZar?: number;
     netAnnualYield?: number;
   };
+  ref?: React.Ref<HTMLDivElement>;
 }
 
 const DEAL_MEMO_ZAR_OPTIONS = { fallback: 'R 0' } as const;
@@ -86,7 +87,7 @@ function formatDate(isoString: string | undefined | null): string {
   }
 }
 
-export const DealMemoPDFReport = forwardRef<HTMLDivElement, DealMemoPDFReportProps>(({ deal }, ref) => {
+export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
   const dossier = deal.evidenceDossier;
 
   // Resolve statutory rates math: either from frozen dossier or canonical coctFY2025()
@@ -469,6 +470,6 @@ export const DealMemoPDFReport = forwardRef<HTMLDivElement, DealMemoPDFReportPro
       </div>
     </div>
   );
-});
+};
 
 DealMemoPDFReport.displayName = 'DealMemoPDFReport';
