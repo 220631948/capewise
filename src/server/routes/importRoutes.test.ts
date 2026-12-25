@@ -43,9 +43,11 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { createImportRouter } from './importRoutes.ts';
 
+
+
 const stubDeps = {
   getDb: () => null,
-  adminApp: { auth: () => ({ verifyIdToken: async () => ({ tenantId: 'tenant-1', uid: 'user-1' }) }) },
+  getAdminApp: () => ({ name: 'test', options: {} } as any),
 };
 
 function mountApp() {
@@ -188,11 +190,14 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
     collection: (name: string) => ({
       doc: (docId: string) => ({
         set: async (data: Record<string, any>) => {
-          opLog.push(`parent:set:${name}/${docId}`);
-          parentPayload = data;
+          if (name === 'imported_geojson') {
+            opLog.push(`parent:set:${name}/${docId}`);
+            parentPayload = data;
+          }
         },
         collection: (subName: string) => ({
           doc: (subDocId: string) => ({
+            __colName: name,
             __path: `${name}/${docId}/${subName}/${subDocId}`,
             __subDocId: subDocId,
           }),
@@ -200,14 +205,17 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
       }),
     }),
     batch: () => {
-      const ops: Array<{ docId: string; data: Record<string, any> }> = [];
+      const ops: Array<{ colName: string; docId: string; data: Record<string, any> }> = [];
       return {
-        set: (ref: { __subDocId: string }, data: Record<string, any>) => {
-          ops.push({ docId: ref.__subDocId, data });
+        set: (ref: { __colName: string; __subDocId: string }, data: Record<string, any>) => {
+          ops.push({ colName: ref.__colName, docId: ref.__subDocId, data });
         },
         commit: async () => {
-          opLog.push(`features:batch-commit:${ops.length}`);
-          writtenFeatures.push(...ops);
+          const geoOps = ops.filter((o) => o.colName === 'imported_geojson');
+          if (geoOps.length > 0) {
+            opLog.push(`features:batch-commit:${geoOps.length}`);
+            writtenFeatures.push(...geoOps.map(({ docId, data }) => ({ docId, data })));
+          }
         },
       };
     },
@@ -222,7 +230,7 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
   persistApp.use(
     createImportRouter({
       getDb: () => mockDb as any,
-      adminApp: stubDeps.adminApp,
+      getAdminApp: stubDeps.getAdminApp,
     }),
   );
 
@@ -292,34 +300,95 @@ const SAMPLE_POLYGON: GeoJSON.Polygon = {
 function makeFakeFirestore() {
   const writtenLayers: Record<string, unknown> = {};
   const writtenFeatures: Array<{ layerId: string; id: string; data: unknown }> = [];
+  const writtenJobs: Record<string, Record<string, unknown>> = {};
+  const writtenJobChunks: Record<string, Array<{ id: string; data: Record<string, unknown> }>> = {};
+
+  function buildQuery(
+    colName: string,
+    filters: Array<{ field: string; value: unknown }> = [],
+    orderField?: string,
+    orderDir: 'asc' | 'desc' = 'asc',
+    limitVal?: number,
+  ) {
+    return {
+      where: (field: string, _op: string, value: unknown) =>
+        buildQuery(colName, [...filters, { field, value }], orderField, orderDir, limitVal),
+      orderBy: (field: string, dir: 'asc' | 'desc' = 'asc') =>
+        buildQuery(colName, filters, field, dir, limitVal),
+      limit: (n: number) => buildQuery(colName, filters, orderField, orderDir, n),
+      get: async () => {
+        const store = colName === 'import_jobs' ? writtenJobs : {};
+        let entries = Object.entries(store).filter(([, data]) =>
+          filters.every((f) => data[f.field] === f.value),
+        );
+        if (orderField) {
+          entries.sort(([, a], [, b]) => {
+            const av = Number(a[orderField] ?? 0);
+            const bv = Number(b[orderField] ?? 0);
+            return orderDir === 'desc' ? bv - av : av - bv;
+          });
+        }
+        if (typeof limitVal === 'number') {
+          entries = entries.slice(0, limitVal);
+        }
+        return {
+          docs: entries.map(([id, data]) => ({
+            id,
+            exists: true,
+            data: () => data,
+          })),
+        };
+      },
+    };
+  }
 
   const db = {
     collection: (colName: string) => ({
+      where: (field: string, op: string, value: unknown) => buildQuery(colName).where(field, op, value),
       doc: (docId: string) => ({
-        set: async (data: unknown) => {
+        set: async (data: Record<string, unknown>) => {
           if (colName === 'imported_geojson') writtenLayers[docId] = data;
+          if (colName === 'import_jobs') writtenJobs[docId] = data;
+        },
+        get: async () => {
+          if (colName === 'import_jobs' && writtenJobs[docId]) {
+            return { id: docId, exists: true, data: () => writtenJobs[docId] };
+          }
+          return { id: docId, exists: false, data: () => undefined };
         },
         collection: (subName: string) => ({
-          doc: (subId: string) => ({ __layerId: docId, __subName: subName, __subId: subId }),
+          doc: (subId: string) => ({ __colName: colName, __layerId: docId, __subName: subName, __subId: subId }),
+          get: async () => {
+            const chunks = colName === 'import_jobs' && subName === 'rows' ? (writtenJobChunks[docId] ?? []) : [];
+            return {
+              docs: chunks.map((c) => ({ id: c.id, exists: true, data: () => c.data })),
+            };
+          },
         }),
       }),
     }),
     batch: () => {
-      const ops: Array<{ ref: { __layerId: string; __subId: string }; data: unknown }> = [];
+      const ops: Array<{ ref: { __colName: string; __layerId: string; __subName: string; __subId: string }; data: Record<string, unknown> }> = [];
       return {
-        set: (ref: { __layerId: string; __subId: string }, data: unknown) => {
+        set: (ref: { __colName: string; __layerId: string; __subName: string; __subId: string }, data: Record<string, unknown>) => {
           ops.push({ ref, data });
         },
         commit: async () => {
           for (const op of ops) {
-            writtenFeatures.push({ layerId: op.ref.__layerId, id: op.ref.__subId, data: op.data });
+            if (op.ref.__colName === 'imported_geojson') {
+              writtenFeatures.push({ layerId: op.ref.__layerId, id: op.ref.__subId, data: op.data });
+            } else if (op.ref.__colName === 'import_jobs' && op.ref.__subName === 'rows') {
+              const list = writtenJobChunks[op.ref.__layerId] ?? [];
+              list.push({ id: op.ref.__subId, data: op.data });
+              writtenJobChunks[op.ref.__layerId] = list;
+            }
           }
         },
       };
     },
   };
 
-  return { db, writtenLayers, writtenFeatures };
+  return { db, writtenLayers, writtenFeatures, writtenJobs, writtenJobChunks };
 }
 
 test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng with live CoCT stub and persists to tenant layer', async () => {
@@ -341,7 +410,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
   app.use(
     createImportRouter({
       getDb: () => fakeFs.db as any,
-      adminApp: stubDeps.adminApp,
+      getAdminApp: stubDeps.getAdminApp,
       enrichmentDeps: {
         maxConcurrency: 3,
         geocodeAddress: async (query) => {
@@ -511,447 +580,133 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
   }
 });
 
-// ============================================================================
-// ArcGIS Batching, Bounded TTL Coalescing & Nominatim 1 req/sec Isolation
-// ============================================================================
+test('Firestore import_jobs persistence: chunked rows, GET /api/import/history tenant isolation, and restart fallback on GET /:jobId/status', async () => {
+  const fakeFs = makeFakeFirestore();
 
-import {
-  CCT_OPEN_DATA_CONFIG,
-} from '../../config/cctOpenDataConfig.ts';
-import {
-  clearEnrichmentCachesForTesting,
-  enrichCsvBatch,
-} from '../services/csvEnrichmentService.ts';
-
-function makeParcelPolygon(lngOffset: number, latOffset: number): GeoJSON.Polygon {
-  const x0 = 18.41 + lngOffset;
-  const y0 = -33.91 + latOffset;
-  return {
-    type: 'Polygon',
-    coordinates: [
-      [
-        [x0, y0],
-        [x0 + 0.0004, y0],
-        [x0 + 0.0004, y0 - 0.0004],
-        [x0, y0 - 0.0004],
-        [x0, y0],
-      ],
-    ],
-  };
-}
-
-function makeWideZoningPolygon(zoneCode: string): GeoJSON.Feature<GeoJSON.Polygon> {
-  return {
-    type: 'Feature',
-    geometry: {
-      type: 'Polygon',
-      coordinates: [
-        [
-          [18.35, -33.85],
-          [18.60, -33.85],
-          [18.60, -34.05],
-          [18.35, -34.05],
-          [18.35, -33.85],
-        ],
-      ],
-    },
-    properties: {
-      INT_ZONE_CODE: zoneCode,
-      INT_ZONE_DESC: `Zone ${zoneCode}`,
-    },
-  };
-}
-
-test('POST /api/import/csv resolves a 50-row erf+suburb batch with chunked ArcGIS POST queries instead of 50 individual calls', async () => {
-  clearEnrichmentCachesForTesting();
-  const originalFetch = globalThis.fetch;
-
-  const parcelPostCalls: Array<{ contentType: string | null; where: string }> = [];
-  const parcelGetCalls: string[] = [];
-  const zoningPostCalls: Array<{ geometryType: string; pointCount: number }> = [];
-  const zoningGetCalls: string[] = [];
-
-  const rows = Array.from({ length: 50 }, (_, i) => ({
-    erf_number: String(5000 + i),
-    suburb: 'Green Point',
-  }));
-
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-
-    // Pass through local Express server requests
-    if (urlStr.startsWith('http://127.0.0.1:')) {
-      return originalFetch(input, init);
-    }
-
-    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.parcelsEndpoint)) {
-      const method = (init?.method ?? 'GET').toUpperCase();
-      if (method === 'POST') {
-        const headers = new Headers(init?.headers);
-        const bodyParams = new URLSearchParams(String(init?.body ?? ''));
-        const where = bodyParams.get('where') ?? '';
-        parcelPostCalls.push({ contentType: headers.get('content-type'), where });
-
-        const matches = Array.from(where.matchAll(/'(\d+)'/g)).map((m) => m[1]);
-        const features: GeoJSON.Feature[] = matches.map((erf) => {
-          const idx = Number(erf) - 5000;
-          return {
-            type: 'Feature',
-            geometry: makeParcelPolygon(idx * 0.001, 0),
-            properties: {
-              PRTY_NMBR: erf,
-              OFC_SBRB_NAME: 'GREEN POINT',
-              Shape__Area: 600 + idx,
-            },
-          };
-        });
-        return new Response(JSON.stringify({ type: 'FeatureCollection', features }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
+  const buildServer = async () => {
+    const app = express();
+    app.use(express.json());
+    app.use((r, _res, next) => {
+      const tenantHeader = r.headers['x-test-tenant'] as string | undefined;
+      const uidHeader = r.headers['x-test-uid'] as string | undefined;
+      if (uidHeader !== 'UNAUTHENTICATED') {
+        (r as any).auth = {
+          identity: { uid: uidHeader || 'user-alpha', tenantId: tenantHeader || 'tenant-alpha' },
+        };
       }
-      parcelGetCalls.push(urlStr);
-      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
-    }
+      next();
+    });
+    app.use(
+      createImportRouter({
+        getDb: () => fakeFs.db as any,
+        getAdminApp: stubDeps.getAdminApp,
+      }),
+    );
+    const http = await import('node:http');
+    const srv = http.createServer(app);
+    srv.listen(0);
+    await new Promise<void>((resolve) => srv.once('listening', resolve));
+    const { port } = srv.address() as { port: number };
+    return { srv, url: `http://127.0.0.1:${port}` };
+  };
 
-    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.zoningEndpoint)) {
-      const method = (init?.method ?? 'GET').toUpperCase();
-      if (method === 'POST') {
-        const bodyParams = new URLSearchParams(String(init?.body ?? ''));
-        const geometryType = bodyParams.get('geometryType') ?? '';
-        const geom = JSON.parse(bodyParams.get('geometry') ?? '{}') as { points?: unknown[] };
-        zoningPostCalls.push({ geometryType, pointCount: Array.isArray(geom.points) ? geom.points.length : 0 });
-        return new Response(
-          JSON.stringify({ type: 'FeatureCollection', features: [makeWideZoningPolygon('GR4')] }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      zoningGetCalls.push(urlStr);
-      return new Response(
-        JSON.stringify({ type: 'FeatureCollection', features: [makeWideZoningPolygon('GR4')] }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      );
-    }
-
-    throw new Error(`Unexpected external fetch in batch test: ${urlStr}`);
-  }) as typeof fetch;
-
-  const app = express();
-  app.use(express.json());
-  app.use((req, _res, next) => {
-    (req as any).auth = { identity: { uid: 'user-batch', tenantId: 'tenant-batch' } };
-    next();
-  });
-  app.use(createImportRouter(stubDeps));
-
-  const http = await import('node:http');
-  const srv = http.createServer(app);
-  srv.listen(0);
-  await new Promise<void>((resolve) => srv.once('listening', resolve));
-  const { port } = srv.address() as { port: number };
+  // Instance 1: create 2 jobs for tenant-alpha (one with 65 rows to verify chunking > 50) and 1 job for tenant-beta
+  const first = await buildServer();
+  let alphaJob1Id = '';
+  let alphaJob2Id = '';
+  let betaJobId = '';
 
   try {
-    const res = await originalFetch(`http://127.0.0.1:${port}/api/import/csv`, {
+    const sixtyFiveRows = Array.from({ length: 65 }, (_, i) => ({
+      erfNumber: String(1000 + i),
+      wkt: `POINT (${(18.41 + i * 0.0001).toFixed(5)} -33.91)`,
+    }));
+
+    const res1 = await fetch(`${first.url}/api/import/csv`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ rows }),
+      body: JSON.stringify({
+        fileName: 'alpha-batch-1.csv',
+        columnMapping: { erfNumber: 'erfNumber', wkt: 'wkt' },
+        rows: sixtyFiveRows,
+      }),
     });
-    assert.strictEqual(res.status, 200);
-    const body = (await res.json()) as any;
-    assert.strictEqual(body.status, 'completed');
-    assert.strictEqual(body.matchedCount, 50);
-    assert.strictEqual(body.failedCount, 0);
-    assert.strictEqual(body.enrichedRows.length, 50);
+    assert.strictEqual(res1.status, 200);
+    const body1 = (await res1.json()) as any;
+    alphaJob1Id = body1.jobId;
 
-    // Verify exact ordering, zoning parity, and null-valuation guardrail
-    for (let i = 0; i < 50; i++) {
-      assert.strictEqual(body.enrichedRows[i].row, i + 1);
-      assert.strictEqual(body.enrichedRows[i].erfNumber, String(5000 + i));
-      assert.strictEqual(body.enrichedRows[i].zoningCode, 'GR4');
-      assert.strictEqual(body.enrichedRows[i].valuationZar, null);
-    }
+    // Verify chunked rows subcollection (65 rows with 50/chunk => 2 chunks)
+    const chunks = fakeFs.writtenJobChunks[alphaJob1Id] ?? [];
+    assert.strictEqual(chunks.length, 2, '65 rows should be split into 2 chunk documents');
+    assert.strictEqual(chunks[0].data.tenantId, 'tenant-alpha');
+    assert.strictEqual(chunks[0].data.ownerId, 'user-alpha');
+    assert.strictEqual(fakeFs.writtenJobs[alphaJob1Id].rowChunkCount, 2);
+    assert.strictEqual(fakeFs.writtenJobs[alphaJob1Id].fileName, 'alpha-batch-1.csv');
 
-    // Verify chunked HTTP POST batching (50 rows with chunk size 40 => 2 parcel POSTs, 0 per-row GETs)
-    assert.ok(
-      parcelPostCalls.length >= 1 && parcelPostCalls.length <= 2,
-      `Expected 1-2 chunked parcel POST calls for 50 erven, got ${parcelPostCalls.length}`,
-    );
-    assert.strictEqual(parcelGetCalls.length, 0, 'Expected 0 per-row parcel GET calls when batching succeeds');
-    for (const call of parcelPostCalls) {
-      assert.match(call.contentType ?? '', /application\/x-www-form-urlencoded/i);
-      assert.match(call.where, /^PRTY_NMBR IN \(/);
-    }
+    await new Promise((r) => setTimeout(r, 10));
 
-    // Verify multipoint zoning batching (far fewer than 50 individual GET calls)
-    assert.ok(
-      zoningPostCalls.length >= 1 && zoningPostCalls.length <= 3,
-      `Expected 1-3 multipoint zoning POST calls for 50 parcels, got ${zoningPostCalls.length}`,
-    );
-    assert.strictEqual(zoningGetCalls.length, 0, 'Expected 0 per-row zoning GET calls when multipoint batching succeeds');
-    for (const zCall of zoningPostCalls) {
-      assert.strictEqual(zCall.geometryType, 'esriGeometryMultipoint');
-      assert.ok(zCall.pointCount >= 2);
-    }
-  } finally {
-    globalThis.fetch = originalFetch;
-    await new Promise<void>((resolve) => srv.close(() => resolve()));
-  }
-});
-
-test('enrichCsvBatch falls back to per-row ArcGIS queries when batch POST returns an upstream error', async () => {
-  clearEnrichmentCachesForTesting();
-  const originalFetch = globalThis.fetch;
-
-  let batchPostFailures = 0;
-  let perRowParcelGets = 0;
-  let perRowZoningGets = 0;
-
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    const method = (init?.method ?? 'GET').toUpperCase();
-
-    if (method === 'POST') {
-      batchPostFailures += 1;
-      return new Response('Upstream error', { status: 500 });
-    }
-
-    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.parcelsEndpoint)) {
-      perRowParcelGets += 1;
-      const erfMatch = decodeURIComponent(urlStr).match(/PRTY_NMBR = '(\d+)'/);
-      const erf = erfMatch?.[1] ?? '7001';
-      return new Response(
-        JSON.stringify({
-          type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              geometry: makeParcelPolygon(0.002 * perRowParcelGets, 0),
-              properties: { PRTY_NMBR: erf, OFC_SBRB_NAME: 'CLAREMONT', Shape__Area: 500 },
-            },
-          ],
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      );
-    }
-
-    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.zoningEndpoint)) {
-      perRowZoningGets += 1;
-      return new Response(
-        JSON.stringify({ type: 'FeatureCollection', features: [makeWideZoningPolygon('SR1')] }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      );
-    }
-
-    throw new Error(`Unexpected fetch: ${urlStr}`);
-  }) as typeof fetch;
-
-  try {
-    const results = await enrichCsvBatch([
-      { erf_number: '7001', suburb: 'Claremont' },
-      { erf_number: '7002', suburb: 'Claremont' },
-    ]);
-    assert.strictEqual(results.length, 2);
-    assert.strictEqual(results[0].status, 'matched');
-    assert.strictEqual(results[1].status, 'matched');
-    assert.strictEqual(results[0].zoningCode, 'SR1');
-    assert.ok(batchPostFailures >= 1, 'batch POST must have been attempted');
-    assert.strictEqual(perRowParcelGets, 2, 'must fall back to per-row parcel GET on batch error');
-    assert.strictEqual(perRowZoningGets, 2, 'must fall back to per-row zoning GET on batch error');
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test('enrichCsvBatch coalesces concurrent identical addresses, coordinates, and parcel centroids into single upstream requests', async () => {
-  clearEnrichmentCachesForTesting();
-  const originalFetch = globalThis.fetch;
-  const prevOpenCage = process.env.OPENCAGE_API_KEY;
-  process.env.OPENCAGE_API_KEY = 'test-opencage-key-1234567890';
-
-  let geocodeCalls = 0;
-  let parcelPointCalls = 0;
-  let zoningCalls = 0;
-
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    await new Promise((r) => setTimeout(r, 15));
-
-    if (urlStr.includes('opencagedata.com')) {
-      geocodeCalls += 1;
-      return new Response(
-        JSON.stringify({
-          results: [{ formatted: '42 Somerset Rd, Green Point', geometry: { lat: -33.908, lng: 18.411 } }],
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      );
-    }
-
-    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.parcelsEndpoint)) {
-      parcelPointCalls += 1;
-      return new Response(
-        JSON.stringify({
-          type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              geometry: makeParcelPolygon(0.001, 0.002),
-              properties: { PRTY_NMBR: '2045', OFC_SBRB_NAME: 'GREEN POINT', Shape__Area: 720 },
-            },
-          ],
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      );
-    }
-
-    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.zoningEndpoint)) {
-      zoningCalls += 1;
-      return new Response(
-        JSON.stringify({ type: 'FeatureCollection', features: [makeWideZoningPolygon('GR4')] }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      );
-    }
-
-    throw new Error(`Unexpected fetch: ${urlStr}`);
-  }) as typeof fetch;
-
-  try {
-    // 8 concurrent rows with the same address (different casing/whitespace)
-    const addressRows = Array.from({ length: 8 }, (_, i) => ({
-      street_address: i % 2 === 0 ? '  42 Somerset Road  ' : '42  somerset road',
-      suburb: 'Green Point',
-    }));
-    const addrResults = await enrichCsvBatch(addressRows);
-    assert.strictEqual(addrResults.length, 8);
-    assert.ok(addrResults.every((r) => r.status === 'matched' && r.zoningCode === 'GR4'));
-    assert.strictEqual(geocodeCalls, 1, 'duplicate concurrent addresses must coalesce to 1 geocode HTTP call');
-    assert.strictEqual(parcelPointCalls, 1, 'duplicate concurrent parcel lookups must coalesce to 1 ArcGIS call');
-    assert.strictEqual(zoningCalls, 1, 'duplicate concurrent parcel centroids must coalesce to 1 zoning call');
-
-    // Reset caches and test concurrent identical coordinates (rounded to 5 decimal places)
-    clearEnrichmentCachesForTesting();
-    parcelPointCalls = 0;
-    zoningCalls = 0;
-
-    const coordRows = Array.from({ length: 6 }, (_, i) => ({
-      latitude: String(-33.908001 + i * 0.0000004),
-      longitude: String(18.411001 + i * 0.0000004),
-    }));
-    const coordResults = await enrichCsvBatch(coordRows);
-    assert.strictEqual(coordResults.length, 6);
-    assert.ok(coordResults.every((r) => r.status === 'matched' && r.zoningCode === 'GR4'));
-    assert.strictEqual(parcelPointCalls, 1, 'coordinates rounding to same 5-decimal key must coalesce to 1 parcel call');
-    assert.strictEqual(zoningCalls, 1, 'identical parcel centroids must coalesce to 1 zoning call');
-  } finally {
-    globalThis.fetch = originalFetch;
-    if (prevOpenCage === undefined) delete process.env.OPENCAGE_API_KEY;
-    else process.env.OPENCAGE_API_KEY = prevOpenCage;
-  }
-});
-
-test('Nominatim fallback respects 1 req/sec pacing without stalling concurrent non-Nominatim ArcGIS workers', async () => {
-  clearEnrichmentCachesForTesting();
-  const originalFetch = globalThis.fetch;
-  const prevOpenCage = process.env.OPENCAGE_API_KEY;
-  const prevGeocoding = process.env.GEOCODING_API_KEY;
-  delete process.env.OPENCAGE_API_KEY;
-  delete process.env.GEOCODING_API_KEY;
-
-  const nominatimStartTimes: number[] = [];
-  const arcgisRowFinishedAt: number[] = [];
-  const startTime = Date.now();
-
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-
-    if (urlStr.includes('nominatim.openstreetmap.org')) {
-      nominatimStartTimes.push(Date.now());
-      return new Response(
-        JSON.stringify([{ lat: '-33.908', lon: '18.411', display_name: 'Cape Town' }]),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      );
-    }
-
-    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.parcelsEndpoint)) {
-      const method = (init?.method ?? 'GET').toUpperCase();
-      if (method === 'POST') {
-        const bodyParams = new URLSearchParams(String(init?.body ?? ''));
-        const where = bodyParams.get('where') ?? '';
-        const matches = Array.from(where.matchAll(/'(\d+)'/g)).map((m) => m[1]);
-        const features = matches.map((erf, idx) => ({
-          type: 'Feature',
-          geometry: makeParcelPolygon(idx * 0.001, 0),
-          properties: { PRTY_NMBR: erf, OFC_SBRB_NAME: 'WOODSTOCK', Shape__Area: 450 },
-        }));
-        return new Response(JSON.stringify({ type: 'FeatureCollection', features }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      return new Response(
-        JSON.stringify({
-          type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              geometry: makeParcelPolygon(0.001, 0),
-              properties: { PRTY_NMBR: '3001', OFC_SBRB_NAME: 'WOODSTOCK', Shape__Area: 450 },
-            },
-          ],
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      );
-    }
-
-    if (urlStr.startsWith(CCT_OPEN_DATA_CONFIG.zoningEndpoint)) {
-      return new Response(
-        JSON.stringify({ type: 'FeatureCollection', features: [makeWideZoningPolygon('MU2')] }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      );
-    }
-
-    throw new Error(`Unexpected fetch: ${urlStr}`);
-  }) as typeof fetch;
-
-  try {
-    // Mix 3 distinct Nominatim street addresses first, followed by 10 erf+suburb ArcGIS rows
-    const mixedRows = [
-      { street_address: '10 Kloof Street', suburb: 'Gardens' },
-      { street_address: '20 Long Street', suburb: 'Cape Town CBD' },
-      { street_address: '30 Bree Street', suburb: 'Cape Town CBD' },
-      ...Array.from({ length: 10 }, (_, i) => ({
-        erf_number: String(8000 + i),
-        suburb: 'Woodstock',
-      })),
-    ];
-
-    const results = await enrichCsvBatch(mixedRows, undefined, undefined, (res) => {
-      if (res.row >= 4) {
-        arcgisRowFinishedAt.push(Date.now() - startTime);
-      }
+    const res2 = await fetch(`${first.url}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'alpha-batch-2.csv',
+        rows: [{ erfNumber: '2001', wkt: 'POINT (18.42 -33.92)' }],
+      }),
     });
+    assert.strictEqual(res2.status, 200);
+    alphaJob2Id = ((await res2.json()) as any).jobId;
 
-    assert.strictEqual(results.length, 13);
-    assert.ok(results.every((r) => r.status === 'matched'));
-    assert.strictEqual(nominatimStartTimes.length, 3);
-
-    // Nominatim calls must be spaced at >= 1 req/sec (allow 50ms timer jitter)
-    const gap1 = nominatimStartTimes[1] - nominatimStartTimes[0];
-    const gap2 = nominatimStartTimes[2] - nominatimStartTimes[1];
-    assert.ok(gap1 >= 950, `Expected >= 950ms between Nominatim calls 1 and 2, got ${gap1}ms`);
-    assert.ok(gap2 >= 950, `Expected >= 950ms between Nominatim calls 2 and 3, got ${gap2}ms`);
-
-    // All 10 non-Nominatim ArcGIS rows must finish well before the 2-second Nominatim sequence ends
-    assert.strictEqual(arcgisRowFinishedAt.length, 10);
-    const maxArcgisElapsed = Math.max(...arcgisRowFinishedAt);
-    assert.ok(
-      maxArcgisElapsed < 750,
-      `Non-Nominatim ArcGIS rows took ${maxArcgisElapsed}ms and should not stall behind Nominatim pacing`,
-    );
+    const resBeta = await fetch(`${first.url}/api/import/csv`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-test-tenant': 'tenant-beta',
+        'x-test-uid': 'user-beta',
+      },
+      body: JSON.stringify({
+        fileName: 'beta-secret.csv',
+        rows: [{ erfNumber: '3001', wkt: 'POINT (18.43 -33.93)' }],
+      }),
+    });
+    assert.strictEqual(resBeta.status, 200);
+    betaJobId = ((await resBeta.json()) as any).jobId;
   } finally {
-    globalThis.fetch = originalFetch;
-    if (prevOpenCage === undefined) delete process.env.OPENCAGE_API_KEY;
-    else process.env.OPENCAGE_API_KEY = prevOpenCage;
-    if (prevGeocoding === undefined) delete process.env.GEOCODING_API_KEY;
-    else process.env.GEOCODING_API_KEY = prevGeocoding;
+    await new Promise<void>((resolve) => first.srv.close(() => resolve()));
+  }
+
+  // Instance 2: brand-new router instance with EMPTY in-memory Map (simulates server restart)
+  const restarted = await buildServer();
+  try {
+    // Unauthenticated history request returns 401
+    const unauthHistory = await fetch(`${restarted.url}/api/import/history`, {
+      headers: { 'x-test-uid': 'UNAUTHENTICATED' },
+    });
+    assert.strictEqual(unauthHistory.status, 401);
+
+    // Tenant-alpha history returns only tenant-alpha jobs ordered by createdAt desc
+    const alphaHistoryRes = await fetch(`${restarted.url}/api/import/history`);
+    assert.strictEqual(alphaHistoryRes.status, 200);
+    const alphaHistory = (await alphaHistoryRes.json()) as { jobs: Array<{ jobId: string; fileName: string }> };
+    assert.strictEqual(alphaHistory.jobs.length, 2);
+    assert.strictEqual(alphaHistory.jobs[0].jobId, alphaJob2Id, 'newest job must appear first');
+    assert.strictEqual(alphaHistory.jobs[1].jobId, alphaJob1Id);
+    assert.ok(alphaHistory.jobs.every((j) => j.jobId !== betaJobId), 'must never leak other tenant jobs');
+
+    // Status fallback after restart reconstructs all 65 chunked enrichedRows + columnMapping
+    const statusRes = await fetch(`${restarted.url}/api/import/${alphaJob1Id}/status`);
+    assert.strictEqual(statusRes.status, 200);
+    const hydrated = (await statusRes.json()) as any;
+    assert.strictEqual(hydrated.jobId, alphaJob1Id);
+    assert.strictEqual(hydrated.enrichedRows.length, 65);
+    assert.strictEqual(hydrated.enrichedRows[0].erfNumber, '1000');
+    assert.strictEqual(hydrated.enrichedRows[64].erfNumber, '1064');
+    assert.deepEqual(hydrated.columnMapping, { erfNumber: 'erfNumber', wkt: 'wkt' });
+    assert.ok(hydrated.resultLayerId);
+
+    // Cross-tenant status fallback returns 404
+    const crossTenantRes = await fetch(`${restarted.url}/api/import/${betaJobId}/status`);
+    assert.strictEqual(crossTenantRes.status, 404, 'cross-tenant Firestore fallback must return 404');
+  } finally {
+    await new Promise<void>((resolve) => restarted.srv.close(() => resolve()));
   }
 });

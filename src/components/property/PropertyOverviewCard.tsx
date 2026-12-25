@@ -61,7 +61,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useId } from 'react';
 import {
   MapPin,
   Building2,
@@ -86,6 +86,7 @@ import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
+import { downloadBlob } from '@/utils/blobDownload';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/components/ui/useToast';
 
@@ -117,6 +118,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
 }) => {
   const [copiedCoords, setCopiedCoords] = useState(false);
   const [copiedSg26, setCopiedSg26] = useState(false);
+  const idPrefix = useId();
 
   const featAny = feature as Record<string, unknown>;
 
@@ -324,15 +326,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
       const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
       const filename = `erf_${safeErf}_lo19.dxf`;
       const blob = new Blob([dxfContent], { type: 'application/dxf;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadBlob(blob, filename, { revokeDelayMs: 1000 });
       toast({
         title: 'DXF boundary exported',
         description: `${filename} downloaded in Hartebeesthoek94 Lo19 metres.`,
@@ -441,7 +435,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <button
               type="button"
               onClick={handleCopySg26}
-              aria-label="Copy Surveyor-General 26-character code"
+              aria-describedby={`${idPrefix}-sg26-desc`}
               className="inline-flex items-center gap-1 font-mono text-[10px] px-2 py-1 rounded bg-surface-100 dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
               title={`Surveyor-General Key: ${sg26Code} (Click to copy)`}
             >
@@ -453,17 +447,25 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
                 <Copy className="h-3 w-3 text-surface-400 shrink-0" aria-hidden="true" />
               )}
             </button>
+            <span id={`${idPrefix}-sg26-desc`} className="sr-only">
+              Copy Surveyor-General 26-character code
+            </span>
             {parcelPolygonGeometry && (
-              <button
-                type="button"
-                onClick={handleQuickExportDxf}
-                aria-label={`Export ERF ${erfNumber} boundary as AutoCAD DXF in Lo19 metres`}
-                title="Download AutoCAD DXF boundary (Hartebeesthoek94 Lo19 metres)"
-                className="min-h-[44px] inline-flex items-center gap-1 rounded-md border border-primary-500/40 bg-primary-500/10 px-2.5 py-1 text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:bg-primary-500/20 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
-              >
-                <Compass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Export DXF</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleQuickExportDxf}
+                  aria-describedby={`${idPrefix}-dxf-desc`}
+                  title="Download AutoCAD DXF boundary (Hartebeesthoek94 Lo19 metres)"
+                  className="min-h-[44px] inline-flex items-center gap-1 rounded-md border border-primary-500/40 bg-primary-500/10 px-2.5 py-1 text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:bg-primary-500/20 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
+                >
+                  <Compass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Export DXF</span>
+                </button>
+                <span id={`${idPrefix}-dxf-desc`} className="sr-only">
+                  {`Export ERF ${erfNumber} boundary as AutoCAD DXF in Lo19 metres`}
+                </span>
+              </>
             )}
           </div>
         </div>
@@ -612,7 +614,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <button
               type="button"
               onClick={handleCopyCoords}
-              aria-label="Copy WGS84 coordinates to clipboard"
+              aria-describedby={`${idPrefix}-coords-desc`}
               className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md border border-surface-200 bg-surface-100/80 px-2 py-1 text-xs font-semibold text-surface-700 hover:bg-surface-200 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:bg-surface-700 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer"
             >
               {copiedCoords ? (
@@ -627,6 +629,9 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
                 </>
               )}
             </button>
+            <span id={`${idPrefix}-coords-desc`} className="sr-only">
+              WGS84 coordinates to clipboard
+            </span>
           </div>
         </div>
       </div>
@@ -639,7 +644,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
           <button
             type="button"
             onClick={onAddDeal}
-            aria-label={`Add ERF ${erfNumber} to deals pipeline`}
+            aria-describedby={`${idPrefix}-deal-desc`}
             className="min-h-[44px] px-3 py-2 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98]"
           >
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -649,7 +654,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
           <button
             type="button"
             onClick={onAskAI}
-            aria-label={`Ask CapeWise AI about ERF ${erfNumber}`}
+            aria-describedby={`${idPrefix}-ai-desc`}
             className="min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-500/10 hover:bg-primary-500/20 text-primary-700 dark:text-primary-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98]"
           >
             <Sparkles className="h-4 w-4 shrink-0 text-primary-500" aria-hidden="true" />
@@ -659,7 +664,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
           <button
             type="button"
             onClick={onGenerateReport}
-            aria-label={`Export PDF summary report for ERF ${erfNumber}`}
+            aria-describedby={`${idPrefix}-report-desc`}
             className="min-h-[44px] px-3 py-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98]"
           >
             <FileDown className="h-4 w-4 shrink-0 text-surface-600 dark:text-surface-300" aria-hidden="true" />
@@ -669,7 +674,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
           <button
             type="button"
             onClick={onCompare}
-            aria-label={`Compare ERF ${erfNumber} with other properties`}
+            aria-describedby={`${idPrefix}-compare-desc`}
             className={cn(
               'min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98] border',
               isComparing
@@ -681,6 +686,10 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <span>{isComparing ? 'Comparing' : 'Compare'}</span>
           </button>
         </div>
+        <span id={`${idPrefix}-deal-desc`} className="sr-only">{`Add ERF ${erfNumber} to deals pipeline`}</span>
+        <span id={`${idPrefix}-ai-desc`} className="sr-only">{`Ask CapeWise AI about ERF ${erfNumber}`}</span>
+        <span id={`${idPrefix}-report-desc`} className="sr-only">{`Export PDF summary report for ERF ${erfNumber}`}</span>
+        <span id={`${idPrefix}-compare-desc`} className="sr-only">{`Compare ERF ${erfNumber} with other properties`}</span>
       </div>
     </section>
   );

@@ -46,6 +46,11 @@
  * ============================================================
  */
 
+import {
+  NULL_ISLAND_EPSILON_1E3,
+  assertValidLngLat as assertValidLngLatGuard,
+} from '../utils/coordinateGuards';
+
 export type UdzProjectType = 'refurbishment' | 'new_erection' | 'low_cost_residential';
 
 export type UdzAcquisitionMode = 'direct_cost' | 'developer_new' | 'developer_refurb';
@@ -143,17 +148,15 @@ export interface UdzCalculationInput {
  * Validates EPSG:4326 [longitude, latitude] coordinates with Null-Island rejection.
  */
 export function assertValidWgs84Coord(coord: [number, number]): void {
-  if (!Array.isArray(coord) || coord.length !== 2) {
-    throw new Error('Coordinates must be a [longitude, latitude] tuple.');
-  }
-  const [lon, lat] = coord;
-  if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-    throw new Error('Coordinates must be finite numeric values.');
-  }
-  if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-    throw new Error(`Coordinates out of EPSG:4326 bounds: lon=${lon}, lat=${lat}.`);
-  }
-  if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-    throw new Error('SpatialThresholdFailure: Null-Island [0,0] coordinates rejected.');
-  }
+  assertValidLngLatGuard(coord, {
+    tolerance: NULL_ISLAND_EPSILON_1E3,
+    requireTuple: true,
+    messages: {
+      invalidTuple: () => 'Coordinates must be a [longitude, latitude] tuple.',
+      nonFinite: () => 'Coordinates must be finite numeric values.',
+      outOfBounds: (lon, lat) =>
+        `Coordinates out of EPSG:4326 bounds: lon=${lon}, lat=${lat}.`,
+      nullIsland: () => 'SpatialThresholdFailure: Null-Island [0,0] coordinates rejected.',
+    },
+  });
 }

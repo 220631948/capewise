@@ -2,18 +2,22 @@
 # FILE: .github/workflows/codeql.yml
 # PURPOSE:
 #   CodeQL SAST for JavaScript/TypeScript on trunk pushes, PRs, and
-#   weekly schedule. Runs source analysis only: the analyze step carries
-#   `upload: false`, so no code-scanning alerts are published and the job
-#   acts as a gate, not a dashboard.
+#   weekly schedule. Runs source analysis, writes SARIF to
+#   `sarif-results/`, verifies non-empty SARIF output, and uploads
+#   results to GitHub Code Scanning so alerts and PR gating are
+#   enforced natively.
 #
 # RESPONSIBILITIES:
 #   - Static vulnerability analysis of first-party code
+#   - Upload SARIF findings to GitHub Code Scanning
+#   - Fail closed if analysis produces no non-empty SARIF output
 #
 # ARCHITECTURE ROLE:
 #   Complements ci.yml gitleaks (secrets) and GitGuardian.
 #
 # KEY ELEMENTS:
-#   - jobs.analyze (codeql-action init/analyze — no build step)
+#   - jobs.analyze (codeql-action init/analyze — no build step — plus
+#     non-empty SARIF verification)
 #
 # DEPENDENCIES:
 #   - github/codeql-action v4 bundle (init, analyze)
@@ -22,10 +26,11 @@
 #   Input:
 #     Trunk push, PR, weekly cron, manual dispatch
 #   Output:
-#     Job pass/fail only (result upload is disabled)
+#     Local SARIF in `sarif-results/` (verified non-empty) and native
+#     GitHub Code Scanning SARIF upload for PR and trunk alert gating
 #
 # CHANGE NOTES:
-#   - Concurrency cancels superseded runs per workflow+ref
+#   - Concurrency cancels superseded pull_request runs per workflow+ref and isolates non-PR runs by github.run_id so trunk pushes are never cancelled or dropped
 #   - 2026-10-02: actions/pull-requests permissions were mis-indented under
 #     concurrency, making every run fail as a workflow-file issue; moved to
 #     permissions where they belong (codeql-action/init needs actions:read)
@@ -34,49 +39,79 @@
 #     analysis needs no build step, so no autobuild was added.
 #   - 2026-12-21: removed unused top-level `security-events: write` because
 #     codeql-action/analyze sets `upload: false`.
+#   - 2026-12-24: enabled native GitHub Code Scanning upload (`upload: always`,
+#     `output: sarif-results`) with a fail-closed non-empty SARIF verification
+#     step; tightened `timeout-minutes` from 360 to 30; kept top-level
+#     `permissions` read-only (`contents: read`) and scoped
+#     `security-events: write` (with `contents: read`, `actions: read`,
+#     `pull-requests: read`) to `jobs.analyze` for zizmor compliance.
+#   - 2026-12-25: retired legacy main branch from push/pull_request triggers.
 #
 # AI AGENT NOTES:
-#   - Enabling code scanning itself is a settings change, not code
+#   - Repository Code Security settings must keep Default Setup disabled
+#     (so it does not conflict with Advanced Setup uploads), and branch
+#     ruleset 22940676 enforcement is a repository settings change.
 # ============================================================
 
 name: "CodeQL Security Analysis"
 
 on:
   push:
-    branches: [ master, main ]
+    branches: [ master ]
   pull_request:
-    branches: [ master, main ]
+    branches: [ master ]
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
 
 permissions:
   contents: read
-  actions: read
-  pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   analyze:
     name: Analyze (JavaScript / TypeScript)
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      security-events: write
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: 'javascript-typescript'
           queries: security-extended,security-and-quality
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           category: "/language:javascript-typescript"
-          upload: false
+          output: sarif-results
+          upload: always
+
+      - name: Verify non-empty SARIF output
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -d sarif-results ]]; then
+            echo "Expected SARIF output directory sarif-results/ does not exist." >&2
+            exit 1
+          fi
+          mapfile -t sarif_files < <(find sarif-results -type f -name '*.sarif' -size +0c)
+          if [[ ${#sarif_files[@]} -eq 0 ]]; then
+            echo "Expected at least one non-empty .sarif file in sarif-results/, found none." >&2
+            exit 1
+          fi
+          echo "Verified ${#sarif_files[@]} non-empty SARIF file(s) in sarif-results/."

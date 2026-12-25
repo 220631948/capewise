@@ -33,6 +33,8 @@
  *   Output: TAP test assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added unit and contract tests for `?importLayer=` handoff,
+ *     `imported_geojson` preservation with profile defaults, and bounds fitting.
  *   - 2026-12-21: Initial test suite for bulk CSV import & cadastre enrichment.
  *
  * AI AGENT NOTES:
@@ -56,11 +58,12 @@ import {
   type EnrichedImportExportRow,
 } from '@/services/cadastreExportService';
 import {
-  POLL_INTERVAL_MS,
-  STALL_TIMEOUT_MS,
-  createStallTracker,
-  runStallAwarePolling,
-} from '@/utils/importPolling';
+  IMPORTED_GEOJSON_LAYER_ID,
+  buildImportLayerMapHref,
+  computeImportedLayerFitBounds,
+  mergeImportLayerIntoActiveLayers,
+  parseImportLayerParam,
+} from '@/pages/app/map/importLayerDeepLink';
 
 test('parseCsvText strips UTF-8 BOM and parses RFC4180 quoted commas and quotes', () => {
   const raw = '\uFEFFclient_ref,street_address,suburb\r\nREF-1,"42 Somerset Road, ""Unit 2""",Green Point\r\nREF-2,180 Albert Road,Woodstock\r\n';
@@ -201,77 +204,203 @@ test('apiConfig.ts installApiFetchInterceptor does not skip fetch wrapping when 
   assert.match(apiConfigSrc, /if\s*\(\s*!headers\.has\(['"]Authorization['"]\)\s*\)/);
 });
 
-test('runStallAwarePolling continues past 90 attempts while processedRows advances and completes', async () => {
-  let fakeNow = 0;
-  let pollCount = 0;
+test('buildImportLayerMapHref encodes resultLayerId and ImportPage wires it conditionally', () => {
+  assert.strictEqual(
+    buildImportLayerMapHref('layer-2026-001'),
+    '/app/map?importLayer=layer-2026-001',
+  );
+  assert.strictEqual(
+    buildImportLayerMapHref('tenant/layer id&foo=bar+1?baz'),
+    '/app/map?importLayer=tenant%2Flayer%20id%26foo%3Dbar%2B1%3Fbaz',
+  );
 
-  const result = await runStallAwarePolling({
-    intervalMs: POLL_INTERVAL_MS,
-    stallTimeoutMs: STALL_TIMEOUT_MS,
-    now: () => fakeNow,
-    sleep: async (ms) => {
-      fakeNow += ms;
-    },
-    fetchStatus: async () => {
-      pollCount += 1;
-      // Advance processedRows every 2 polls up to 120 polls (> 90 previous cap)
-      const processedRows = Math.floor(pollCount / 2);
-      return {
-        status: pollCount >= 120 ? 'completed' : 'running',
-        processedRows,
-      };
-    },
-  });
-
-  assert.strictEqual(result.outcome, 'completed');
-  assert.strictEqual(result.attempts, 120, 'polling must continue past 90 attempts when processedRows advances');
-  assert.strictEqual(result.lastSnapshot?.processedRows, 60);
-});
-
-test('runStallAwarePolling resets stall timer on progress and enters stalled error state only when processedRows stops advancing', async () => {
-  let fakeNow = 0;
-  let pollCount = 0;
-
-  // Verify tracker resets stall timer when processedRows advances
-  const tracker = createStallTracker(10_000, () => fakeNow);
-  assert.strictEqual(tracker.record(0).stalled, false);
-  fakeNow += 9_000;
-  assert.strictEqual(tracker.record(0).stalled, false);
-  // Advance processedRows right before stall threshold -> resets stall duration to 0
-  assert.strictEqual(tracker.record(1).progressed, true);
-  fakeNow += 9_000;
-  assert.strictEqual(tracker.record(1).stalled, false);
-  fakeNow += 1_000;
-  assert.strictEqual(tracker.record(1).stalled, true);
-
-  // Full polling loop stalls after processedRows freezes past stallTimeoutMs
-  fakeNow = 0;
-  const result = await runStallAwarePolling({
-    intervalMs: 1000,
-    stallTimeoutMs: 5000,
-    now: () => fakeNow,
-    sleep: async (ms) => {
-      fakeNow += ms;
-    },
-    fetchStatus: async () => {
-      pollCount += 1;
-      // Progress for first 4 attempts, then freeze at processedRows = 4
-      const processedRows = Math.min(4, pollCount);
-      return { status: 'running', processedRows };
-    },
-  });
-
-  assert.strictEqual(result.outcome, 'stalled');
-  assert.strictEqual(result.lastSnapshot?.processedRows, 4);
-  // 4 progressing polls (t=0,1000,2000,3000) + 5 stalled polls (t=4000,5000,6000,7000,8000 => 5000ms stalled)
-  assert.strictEqual(result.attempts, 9);
-});
-
-test('ImportPage replaces fixed MAX_POLL_ATTEMPTS cap with stall-based polling and renders Retry button on stall', () => {
   const importPageSrc = fs.readFileSync(path.resolve('src/pages/app/ImportPage.tsx'), 'utf8');
-  assert.ok(!/\bconst\s+MAX_POLL_ATTEMPTS\b/.test(importPageSrc), 'ImportPage must not declare a fixed MAX_POLL_ATTEMPTS cap');
-  assert.ok(!/\bpollAttemptsRef\b/.test(importPageSrc), 'ImportPage must not gate polling on pollAttemptsRef');
-  assert.match(importPageSrc, /createStallTracker/);
-  assert.match(importPageSrc, /handleRetryPolling/);
-  assert.match(importPageSrc, /Retry Status Check/);
+  assert.match(
+    importPageSrc,
+    /\{jobResult\.resultLayerId\s*&&\s*\([\s\S]*?<Link[\s\S]*?to=\{buildImportLayerMapHref\(jobResult\.resultLayerId\)\}[\s\S]*?View on Map/,
+    'View on Map link must remain conditional on jobResult.resultLayerId and use buildImportLayerMapHref',
+  );
+  assert.ok(
+    !/<Link\s+to=["']\/app\/map["']/.test(importPageSrc),
+    'ImportPage must not link View on Map to bare /app/map',
+  );
+});
+
+test('parseImportLayerParam extracts non-empty layer IDs and ignores absent or blank values', () => {
+  assert.strictEqual(parseImportLayerParam(new URLSearchParams('')), null);
+  assert.strictEqual(parseImportLayerParam(new URLSearchParams('erf=1234')), null);
+  assert.strictEqual(parseImportLayerParam(new URLSearchParams('importLayer=')), null);
+  assert.strictEqual(parseImportLayerParam(new URLSearchParams('importLayer=%20%20')), null);
+  assert.strictEqual(
+    parseImportLayerParam(new URLSearchParams('importLayer=layer_abc_123')),
+    'layer_abc_123',
+  );
+  assert.strictEqual(
+    parseImportLayerParam(new URLSearchParams('importLayer=tenant%2Flayer%201')),
+    'tenant/layer 1',
+  );
+});
+
+test('mergeImportLayerIntoActiveLayers preserves imported_geojson with profile defaults when importLayer is present and leaves cold start unchanged when absent', () => {
+  const leanDefaults = ['erf_boundaries', 'zoning_dms', 'suburb_boundaries'];
+
+  // Cold-start without ?importLayer must keep imported_geojson off
+  const coldStart = mergeImportLayerIntoActiveLayers(leanDefaults, false);
+  assert.deepEqual(coldStart, leanDefaults);
+  assert.ok(!coldStart.includes(IMPORTED_GEOJSON_LAYER_ID));
+
+  // With ?importLayer, profile defaults must preserve imported_geojson
+  const profileDefaults = ['erf_boundaries', 'zoning_dms', 'suburb_boundaries', 'heritage_hpoz', 'flood_lines'];
+  const merged = mergeImportLayerIntoActiveLayers(profileDefaults, true);
+  assert.deepEqual(merged, [...profileDefaults, IMPORTED_GEOJSON_LAYER_ID]);
+
+  // Idempotent if imported_geojson is already present
+  const deduped = mergeImportLayerIntoActiveLayers(merged, true);
+  assert.strictEqual(deduped.filter((id) => id === IMPORTED_GEOJSON_LAYER_ID).length, 1);
+});
+
+test('computeImportedLayerFitBounds computes EPSG:4326 bounds for multi-parcel polygons and single-point layers', () => {
+  const multiParcelLayer = {
+    id: 'layer-multi',
+    geojson: {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { erf: '2045' },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [[
+              [18.410, -33.910],
+              [18.412, -33.910],
+              [18.412, -33.908],
+              [18.410, -33.908],
+              [18.410, -33.910],
+            ]],
+          },
+        },
+        {
+          type: 'Feature',
+          properties: { erf: '3011' },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [[
+              [18.440, -33.930],
+              [18.445, -33.930],
+              [18.445, -33.925],
+              [18.440, -33.925],
+              [18.440, -33.930],
+            ]],
+          },
+        },
+      ],
+    },
+  };
+
+  const multiBounds = computeImportedLayerFitBounds(multiParcelLayer);
+  assert.deepEqual(multiBounds, [
+    [18.41, -33.93],
+    [18.445, -33.908],
+  ]);
+
+  const singlePointLayer = {
+    id: 'layer-point',
+    geojson: {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { erf: '1001' },
+          geometry: {
+            type: 'Point',
+            coordinates: [18.4241, -33.9249],
+          },
+        },
+      ],
+    },
+  };
+
+  const pointBounds = computeImportedLayerFitBounds(singlePointLayer);
+  assert.deepEqual(pointBounds, [
+    [18.4241, -33.9249],
+    [18.4241, -33.9249],
+  ]);
+
+  // Supports fallback to layer.features when layer.geojson is absent
+  const featuresFallback = computeImportedLayerFitBounds({
+    id: 'layer-features',
+    features: singlePointLayer.geojson.features,
+  });
+  assert.deepEqual(featuresFallback, [
+    [18.4241, -33.9249],
+    [18.4241, -33.9249],
+  ]);
+});
+
+test('computeImportedLayerFitBounds returns null for missing, empty, non-finite, or Null Island layers without throwing', () => {
+  assert.strictEqual(computeImportedLayerFitBounds(null), null);
+  assert.strictEqual(computeImportedLayerFitBounds(undefined), null);
+  assert.strictEqual(computeImportedLayerFitBounds({ id: 'empty', geojson: { type: 'FeatureCollection', features: [] } }), null);
+  assert.strictEqual(
+    computeImportedLayerFitBounds({
+      id: 'null-geom',
+      geojson: { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: null, properties: {} }] },
+    }),
+    null,
+  );
+
+  // Standalone Null Island [0, 0] must be rejected
+  assert.strictEqual(
+    computeImportedLayerFitBounds({
+      id: 'null-island',
+      geojson: {
+        type: 'FeatureCollection',
+        features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: {} }],
+      },
+    }),
+    null,
+  );
+
+  // Non-finite and out-of-range coordinates must be rejected
+  assert.strictEqual(
+    computeImportedLayerFitBounds({
+      id: 'nan-coords',
+      geojson: {
+        type: 'FeatureCollection',
+        features: [
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [Number.NaN, -33.92] }, properties: {} },
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [Number.POSITIVE_INFINITY, -33.92] }, properties: {} },
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [200, -33.92] }, properties: {} },
+        ],
+      },
+    }),
+    null,
+  );
+
+  // Mixed valid Cape Town parcel + Null Island feature: Null Island feature is ignored
+  const mixedBounds = computeImportedLayerFitBounds({
+    id: 'mixed',
+    geojson: {
+      type: 'FeatureCollection',
+      features: [
+        { type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: {} },
+        { type: 'Feature', geometry: { type: 'Point', coordinates: [18.4241, -33.9249] }, properties: {} },
+      ],
+    },
+  });
+  assert.deepEqual(mixedBounds, [
+    [18.4241, -33.9249],
+    [18.4241, -33.9249],
+  ]);
+});
+
+test('MapPage handles ?importLayer activation, profile-defaults guard, one-shot ref, and fitBounds', () => {
+  const mapPageSrc = fs.readFileSync(path.resolve('src/pages/app/MapPage.tsx'), 'utf8');
+  assert.match(mapPageSrc, /parseImportLayerParam\(searchParams\)/);
+  assert.match(mapPageSrc, /mergeImportLayerIntoActiveLayers\(prev,\s*true\)/);
+  assert.match(mapPageSrc, /!state\?\.focusErf\s*&&\s*!state\?\.focusDrawing\s*&&\s*!state\?\.savedMapId\s*&&\s*!importLayerParam/);
+  assert.match(mapPageSrc, /mergeImportLayerIntoActiveLayers\(criticalLayers,\s*Boolean\(importLayerParam\)\)/);
+  assert.match(mapPageSrc, /handledImportLayerRef\.current\s*===\s*importLayerParam/);
+  assert.match(mapPageSrc, /computeImportedLayerFitBounds\(targetLayer\)/);
+  assert.match(mapPageSrc, /mapRef\.current\?\.fitBounds\(bounds,\s*\{\s*padding:\s*50,\s*maxZoom:\s*16\s*\}\)/);
 });

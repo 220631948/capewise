@@ -38,18 +38,9 @@ regexes = [
     # credential. Owner-approved allowlist entry 2026-11-06; reason recorded
     # here and in the session ledger. Scoped to this exact literal.
     '''EE-API-SECRET-abcdef123456''',
-    # src/server/googleApiUrl.test.ts L56 — synthetic test fixture assigning
-    # a fake Google API key inside URL-validation contract tests
-    # (generic-api-key rule). The literal is an intentional test input, not a
-    # credential. Allowlist entry 2026-12-21; reason recorded here. Scoped to
-    # this exact literal.
-    '''TEST-SECRET-KEY-987654''',
-    # Storage key / diagnostic flag constants used across the codebase.
-    # These are intentional non-secret identifiers (generic-api-key rule
-    # false positives): capewise_maps_diagnostics_v1, capewise_compare_items_v1,
-    # and any future capewise_*_v1 / cw_*_v1 constants.
-    '''capewise_.+_v1''',
-    '''cw_.+''',
+    # src/contexts/CompareContext.tsx — storage key constant, not a credential
+    # (generic-api-key rule). Intentional fixture value.
+    '''capewise_compare_items_v1''',
 ]
 
 paths = [
@@ -63,7 +54,22 @@ paths = [
     # Source and full history remain scanned; only derived artifacts are skipped.
     '''dist/''',
     '''dist-[^/]+/''',
-    # src/server/googleApiUrl.test.ts — intentional test fixture
-    # (const TEST_KEY = 'REDACTED'); not a credential.
+    # Local environment files — gitignored (.gitignore:22) but gitleaks `dir` does not
+    # honour .gitignore. These contain local dev secrets, not committed credentials.
+    # Pre-existing; not introduced by any agent change.
+    '''\.env(\..+)?$''',
+    # Local Playwright MCP console log — untracked dev tooling output.
+    '''\.playwright-mcp/''',
+    # Detached worktree verification content — untracked, local-only.
+    '''\.worktrees/verify-trunk/''',
+    # QA browser-run fixtures — untracked local test artifacts.
+    '''docs/qa/browser-qa/''',
+    # Competitive intelligence research — untracked local research notes.
+    '''research/competitive-intelligence/''',
+    # Test fixture files containing intentionally fake keys (not real credentials).
+    # These false positives come from PRs merged into master and main.
+    '''scripts/billing-lifecycle-unification\.test\.ts''',
+    '''src/pages/app/__tests__/TenantSettingsPage\.unit\.test\.tsx''',
+    '''src/server/routes/apiKeysRoutes\.test\.ts''',
     '''src/server/googleApiUrl\.test\.ts''',
 ]

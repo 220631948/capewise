@@ -1,0 +1,144 @@
+/**
+ * ============================================================
+ * FILE: scripts/qa/verify-lazy-chunk-boundaries.test.mjs
+ * PURPOSE:
+ *   Positive- and negative-control unit tests for
+ *   scripts/qa/verify-lazy-chunk-boundaries.mjs.
+ *
+ * RESPONSIBILITIES:
+ *   - Verify extractStaticImports captures minified static imports and
+ *     ignores dynamic import() and __vite__mapDeps preload lists
+ *   - Verify isStubReexportChunk distinguishes Rolldown re-export stubs
+ *     from real component chunks
+ *   - Verify verifyDistAssets passes on a clean build graph and fails on
+ *     collapsed stubs, direct forbidden imports, and transitive leaks
+ * ============================================================
+ */
+
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import {
+  extractStaticImports,
+  isStubReexportChunk,
+  verifyDistAssets,
+} from './verify-lazy-chunk-boundaries.mjs';
+
+function withTempAssets(files, fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'capewise-lazy-chunks-'));
+  try {
+    for (const [name, content] of Object.entries(files)) {
+      writeFileSync(join(dir, name), content, 'utf8');
+    }
+    return fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function makeCleanAssets() {
+  return {
+    'RightDetailDrawer-AAA111.js':
+      'const __vite__mapDeps=["assets/vendor-pdf-PPP.js","assets/CartesianChart-CCC.js"];' +
+      'import{a as r}from"./vendor-react-RRR.js";' +
+      'export const RightDetailDrawer=()=>import("./PropertyTab-P1.js");',
+    'PropertyTab-P1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function PropertyTab(){return r("div",null,"overview")}',
+    'PlanningTab-P2.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function PlanningTab(){const dl=()=>import("./dossierPdfService-D1.js");return r("div",null,dl)}',
+    'ValuationTab-V1.js':
+      'import{a as r}from"./CartesianChart-CCC.js";export function ValuationTab(){return r("div",null,"val")}',
+    'EnvironmentTab-E1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function EnvironmentTab(){return r("div",null,"env")}',
+    'DealsTab-D1.js':
+      'import{a as u}from"./UdzTaxSimulatorStudio-U1.js";export function DealsTab(){return u()}',
+    'RecentActivityPanel-R1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function RecentActivityPanel(){return r("div",null,"act")}',
+    'dossierPdfService-D1.js':
+      'import{PDFDocument as p}from"./vendor-pdf-PPP.js";export const build=()=>p.create();',
+    'vendor-react-RRR.js': 'export const a=(t)=>t;',
+    'vendor-pdf-PPP.js': 'export const PDFDocument={create:()=>null};',
+    'CartesianChart-CCC.js': 'export const a=(t)=>t;',
+    'UdzTaxSimulatorStudio-U1.js': 'export const a=()=>null;',
+  };
+}
+
+describe('verify-lazy-chunk-boundaries', () => {
+  test('extractStaticImports captures minified static imports and ignores dynamic imports', () => {
+    const code =
+      'const __vite__mapDeps=["assets/vendor-pdf-AAA.js"];' +
+      'import{a as b}from"./vendor-react-123.js";' +
+      'import c from"./MapPage-456.js";' +
+      'import"./side-effect-789.js";' +
+      'const lazy=()=>import("./PlanningTab-999.js");';
+
+    const imports = extractStaticImports(code).sort();
+    assert.deepStrictEqual(imports, [
+      'MapPage-456.js',
+      'side-effect-789.js',
+      'vendor-react-123.js',
+    ]);
+  });
+
+  test('isStubReexportChunk flags Rolldown re-export stubs and accepts real chunks', () => {
+    assert.strictEqual(
+      isStubReexportChunk('import{t as o}from"./RightDetailDrawer-CL2Jg_u6.js";export{o as DealsTab};'),
+      true,
+    );
+    assert.strictEqual(
+      isStubReexportChunk('import{u as i}from"./MapPage-6IqGe4kr.js";export{i as RecentActivityPanel};'),
+      true,
+    );
+    assert.strictEqual(
+      isStubReexportChunk('import{a as r}from"./vendor-react-1.js";export function DealsTab(){return r("div")}'),
+      false,
+    );
+  });
+
+  test('verifyDistAssets passes when all lazy chunks are standalone and heavy deps are excluded', () => {
+    const result = withTempAssets(makeCleanAssets(), (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, true, `Unexpected violations: ${result.violations.join('\n')}`);
+    assert.strictEqual(result.violations.length, 0);
+  });
+
+  test('verifyDistAssets fails when a lazy tab collapses into a re-export stub', () => {
+    const assets = makeCleanAssets();
+    assets['DealsTab-D1.js'] = 'import{t as o}from"./RightDetailDrawer-AAA111.js";export{o as DealsTab};';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false);
+    assert.ok(
+      result.violations.some((v) => v.includes('DealsTab-D1.js') && v.includes('re-export stub')),
+      `Expected stub violation, got: ${result.violations.join('\n')}`,
+    );
+  });
+
+  test('verifyDistAssets fails when RightDetailDrawer transitively statically imports CartesianChart', () => {
+    const assets = makeCleanAssets();
+    assets['LineChart-L1.js'] = 'import{a}from"./CartesianChart-CCC.js";export const LineChart=a;';
+    assets['RightDetailDrawer-AAA111.js'] =
+      'import{LineChart as l}from"./LineChart-L1.js";export const RightDetailDrawer=()=>l;';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false);
+    assert.ok(
+      result.violations.some((v) => v.includes('RightDetailDrawer') && v.includes('CartesianChart-CCC.js')),
+      `Expected transitive CartesianChart leak violation, got: ${result.violations.join('\n')}`,
+    );
+  });
+
+  test('verifyDistAssets fails when PlanningTab statically imports vendor-pdf', () => {
+    const assets = makeCleanAssets();
+    assets['PlanningTab-P2.js'] =
+      'import{build}from"./dossierPdfService-D1.js";export function PlanningTab(){return build()}';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false);
+    assert.ok(
+      result.violations.some((v) => v.includes('PlanningTab-P2.js') && v.includes('vendor-pdf-PPP.js')),
+      `Expected PlanningTab vendor-pdf leak violation, got: ${result.violations.join('\n')}`,
+    );
+  });
+});

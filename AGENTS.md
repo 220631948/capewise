@@ -11,19 +11,20 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - React 19 + Vite `^8.3.5` + Tailwind CSS v4 (`@theme` in `src/index.css`)
 - MapLibre GL `^6.15`, Turf.js, `@vis.gl/react-google-maps`, React Router 8, Zustand
 - Express 5 (`server.ts`), Firebase Auth + Firestore (dev), PostgreSQL via Drizzle (`src/db`), Azure Blob (prod uploads)
-- npm + `package-lock.json` only — never pnpm/yarn. Node 22 in CI.
+- npm + `package-lock.json` only — never pnpm/yarn. Node 24 LTS (`>=24.15.0`, pinned via `.nvmrc`) in local dev and CI.
 
 ## Exact commands
 
 - `npm run dev` — `tsx server.ts`; Vite middleware mounted inside Express (no separate dev server). HMR port follows `PORT`/`CLIENT_PORT`.
 - `npm run build` — `vite build` + esbuild server bundle → `dist/`
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
-- `npm run lint` — `eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`
-- `npm run test:discover` — deterministic CI test discovery runner (`src/**/*.test.{ts,tsx}`, CI-safe `scripts/**/*.test.{ts,mjs}`, plus legacy `test:quality` suites; CI `tests` job)
-- `npm run test:quality` — quality regression suite
+- `npm run typecheck` — `tsc --noEmit && tsc -p scripts/learning/tsconfig.json --noEmit` (covers `src/`, `server.ts`, `bin/`, and strict `scripts/learning/`)
+- `npm run lint` — `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`
+- `npm run test:quality` — quality regression suite (CI `tests` job)
 - `npm run test:all` — quality + authz + domain + unit suites
-- `npm run docs:specs`, `npm run docs:mermaid`, `npm run security:env-names` — specification suite, Mermaid diagram, and `VITE_` secret-name QA gates (CI `security-compliance` job)
-- `npm --prefix functions ci && npm --prefix functions run build` — deterministic install + TypeScript build for `functions/` (CI `functions-build` job)
+- `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
+- `npm run citations:gate` — verify instruction citations have no dead numbered sections or unresolved heading references (CI `security-compliance` job)
+- `npm run jargon:gate -- --dir .` — verify user-facing copy under `src/` contains no internal engineering jargon leaks (CI `security-compliance` job)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
@@ -105,25 +106,27 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 - Fetch upstream first (`git fetch --all --prune`), work on short-lived `feat/*`/`fix/*`/`chore/*` branches, rebase onto trunk, one branch per task, never mix unrelated work.
 - `git push --force` forbidden without authorization (use `--force-with-lease` on isolated branches only). Never force-push to trunk.
 - Diff hygiene before completing: `git status`, `git diff --stat`, `git diff`. Stage explicit paths, never `git add -A`. Conventional commits `type(scope): subject`.
+- Conflict triage & lockfiles: `.github/workflows/jules-pr-reconcile.yml` labels conflicting PRs with hot-file tags (`conflict:package-json`, `conflict:package-lock`, `conflict:server-ts`, `conflict:ci-yml`, `conflict:pages-app`) and wave priority (`conflict-wave:1`–`4`). Root `.gitattributes` applies `merge=union` only to append-only files (`CHANGELOG.md`) — never structured JSON/YAML/TS/lockfiles. Resolve `package-lock.json` conflicts by regenerating: `git checkout --theirs package-lock.json && npm install --package-lock-only && npm ci` (see `docs/engineering/domains/git-and-ci.md`).
 
 ## Quality gates
 
 Run before push/merge; paste output tails.
 
 ```bash
-npx tsc --noEmit
-npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
-npm run test:discover
-npm --prefix functions ci
-npm --prefix functions run build
+npm run typecheck
+npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
+npm run test:quality
+npm run qa:test-scripts
 npm run security:scan
-npm run security:env-names
 npm run security:gate
+npm run security:env-names
 npm run compliance:check
 npm run docs:links
+npm run citations:gate
 npm run docs:specs
 npm run docs:mermaid
 npm run governance:gate -- --dir .
+npm run jargon:gate -- --dir .
 ```
 
 Shell scripts additionally: `bash -n` + `shellcheck`.
@@ -132,7 +135,7 @@ GitHub Actions workflows additionally (mirrors `jobs.security-compliance` in `.g
 
 ```bash
 actionlint
-zizmor --no-online-audits .github/workflows/
+zizmor --no-online-audits .github/workflows/ .github/actions/
 ```
 
 **Proof discipline:** a gate that did not run is NOT RUN, never green. Wrapper exit codes can mask earlier failures (tsx IPC EPERM returns 0) — verify by reading the actual output. Evidence beats assertion; state exact commands and their tails.

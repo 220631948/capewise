@@ -13,7 +13,8 @@
  *   - Trigger super-admin impersonation sessions
  *
  * ARCHITECTURE ROLE:
- *   Super-admin console page; direct Firestore reads plus admin REST calls.
+ *   Super-admin console page; consumes shared /api/admin/user-mismatch-report
+ *   payload and invokes admin REST endpoints.
  *
  * KEY ELEMENTS:
  *   - SuperAdminUsersPage component (named export)
@@ -22,7 +23,7 @@
  *   - startImpersonating flow
  *
  * DEPENDENCIES:
- *   - @/lib/firebase (db, auth), firebase/firestore (collection, getDocs)
+ *   - @/utils/apiConfig (fetchWithAuthRetry)
  *   - @/contexts/AuthContext, useProfile, ImpersonationContext
  *   - @/components/admin/RBACDiagnosticView, FirebaseAuthUsersTable,
  *     UserAuthSqlMismatchPanel
@@ -30,11 +31,15 @@
  *
  * DATA FLOW:
  *   Input:
- *     Firestore user_profiles; no local ID-token handling (apiConfig supplies it)
+ *     GET /api/admin/user-mismatch-report (firestoreUsers, authUsers, sqlUsers,
+ *     mismatches); no local ID-token handling (apiConfig supplies it)
  *   Output:
  *     User directory UI; role sync POSTs; impersonation sessions
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Removed redundant client-side getDocs(collection(db, 'user_profiles'))
+ *     scan; now populates directory from reportData.firestoreUsers and passes
+ *     shared report/loading/onRefresh props to UserAuthSqlMismatchPanel.
  *   - Admin endpoints get their Bearer token via fetchWithAuthRetry, which force-refreshes
  *     once on 401/403 (ADM-002); do not reintroduce auth.currentUser.getIdToken() here
  *   - fetchUsersAndDiagnostics is gated on isAuthReady to prevent permission-denied
@@ -56,9 +61,7 @@ import { useNavigate } from 'react-router';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { useProfile } from '@/contexts/useProfile';
 import { useAuth } from '@/contexts/AuthContext';
-import { db } from '@/lib/firebase';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
-import { collection, getDocs } from 'firebase/firestore';
 import { Search, Play, Building, Mail, RefreshCw, AlertTriangle, ShieldCheck, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { RBACDiagnosticView } from '@/components/admin/RBACDiagnosticView';
 import { FirebaseAuthUsersTable } from '@/components/admin/FirebaseAuthUsersTable';
@@ -90,21 +93,15 @@ export const SuperAdminUsersPage: React.FC = () => {
     }
     setLoading(true);
     try {
-      // 1. Fetch Firestore user profiles
-      const snap = await getDocs(collection(db, 'user_profiles'));
-      const items = snap.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-      // Deduplicate by ID
-      const uniqueItems = Array.from(new Map(items.map(item => [item.id, item])).values());
-      setUsers(uniqueItems);
-
-      // 2. Fetch diagnostic mismatch report
+      // Single diagnostic report fetch supplies Firestore profiles, Auth users, SQL users, and mismatches
       const res = await fetchWithAuthRetry('/api/admin/user-mismatch-report');
       if (res.ok) {
-        const reportData = await res.json();
+        const reportData: MismatchReportResponse = await res.json();
         setMismatchReport(reportData);
+        const items = Array.isArray(reportData.firestoreUsers) ? reportData.firestoreUsers : [];
+        // Deduplicate by ID
+        const uniqueItems = Array.from(new Map(items.map((item: any) => [item.id, item])).values());
+        setUsers(uniqueItems);
       }
     } catch (err: any) {
       console.warn("Failed to fetch user directory or diagnostics:", err);
@@ -223,7 +220,7 @@ export const SuperAdminUsersPage: React.FC = () => {
             disabled={syncingAll || loading}
             className="px-3 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-bold shadow-xs transition-all disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             title="Sync all roles between Firebase Auth, SQL database, and Firestore"
-            aria-label="Sync All Roles: reconcile Firebase Auth, SQL database, and Firestore"
+            aria-label={syncingAll ? "Syncing All Roles..." : "Sync All Roles: reconcile Firebase Auth, SQL database, and Firestore"}
           >
             <ShieldCheck className={`w-4 h-4 ${syncingAll ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>{syncingAll ? 'Syncing All Roles...' : 'Sync All Roles'}</span>
@@ -446,7 +443,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                                 : 'bg-surface-50 dark:bg-surface-900 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-800'
                             }`}
                             title={`Sync roles for ${user.email}: reconcile Auth custom claims, SQL users, and Firestore`}
-                            aria-label={`Sync roles for ${user.email}`}
+                            aria-label={syncingUid === user.id ? `Syncing... roles for ${user.email}` : `Sync Roles for ${user.email}`}
                           >
                             <ShieldCheck className={`w-3 h-3 ${syncingUid === user.id ? 'animate-spin' : ''}`} aria-hidden="true" />
                             <span>{syncingUid === user.id ? 'Syncing...' : 'Sync Roles'}</span>
@@ -461,7 +458,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                               disabled={impingUid === user.id}
                               className="inline-flex items-center gap-1.5 px-3 py-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[11px] font-semibold text-surface-700 dark:text-surface-300 rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                               title={`Impersonate user ${user.email}`}
-                              aria-label={`Impersonate user ${user.email}`}
+                              aria-label={impingUid === user.id ? `Loading... impersonate ${user.email}` : `Impersonate user ${user.email}`}
                             >
                               <Play className="w-3 h-3 fill-current shrink-0" aria-hidden="true" />
                               <span>{impingUid === user.id ? 'Loading...' : 'Impersonate'}</span>
@@ -481,7 +478,11 @@ export const SuperAdminUsersPage: React.FC = () => {
           </table>
         </div>
       </div>
-      <UserAuthSqlMismatchPanel />
+      <UserAuthSqlMismatchPanel
+        report={mismatchReport}
+        loading={loading}
+        onRefresh={fetchUsersAndDiagnostics}
+      />
       <RBACDiagnosticView />
       <FirebaseAuthUsersTable />
     </div>

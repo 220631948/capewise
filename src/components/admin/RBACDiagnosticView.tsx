@@ -150,7 +150,7 @@ export const RBACDiagnosticView: React.FC = () => {
           {loadingSessions ? (
             <p className="text-xs text-surface-400">Loading sessions...</p>
           ) : sessionError ? (
-            <div data-testid="audit-log-error" className="p-3 rounded-lg border border-state-error-border bg-state-error/50 dark:bg-state-error-bg text-xs text-state-error">
+            <div data-testid="audit-log-error" className="p-3 rounded-lg border border-state-error-border bg-state-error-bg text-xs text-state-error">
               {sessionError}
             </div>
           ) : activeSessions.length === 0 && !isImpersonating ? (
@@ -168,7 +168,7 @@ export const RBACDiagnosticView: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
                   {isImpersonating && (
-                    <tr className="bg-state-success/50 dark:bg-state-success-bg">
+                    <tr className="bg-state-success-bg">
                       <td className="py-3 px-3 font-mono text-[11px] font-bold text-state-success">
                         {impersonatingAdminUid || 'You'}
                       </td>
@@ -236,7 +236,7 @@ export const RBACDiagnosticView: React.FC = () => {
           ) : (
             <div className="space-y-3">
               {logs.map(log => (
-                <div key={log.id} className="p-3 rounded-lg border border-state-error-border bg-state-error/50 dark:bg-state-error-bg flex gap-3">
+                <div key={log.id} className="p-3 rounded-lg border border-state-error-border bg-state-error-bg flex gap-3">
                   <div className="shrink-0 mt-0.5">
                     <FileWarning className="w-4 h-4 text-state-error" />
                   </div>
