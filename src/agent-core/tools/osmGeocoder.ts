@@ -65,6 +65,7 @@ import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
 } from '../../utils/coordinateGuards';
+import { withTimeoutSignal } from '../../lib/fetchWithTimeout';
 
 export interface OsmGeocoderInput {
   query?: string;
@@ -160,10 +161,7 @@ export function createOsmGeocoderTool(
       mode = 'reverse';
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    let raw: NominatimResult | NominatimResult[] | { error: string };
-    try {
+    const raw = await withTimeoutSignal(TIMEOUT_MS, async (signal) => {
       const res = await deps.fetch(endpoint, {
         method: 'GET',
         headers: {
@@ -171,19 +169,16 @@ export function createOsmGeocoderTool(
           'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
           Referer: 'https://capewise-fd-dev.web.app',
         },
-        signal: controller.signal,
+        signal,
       });
       if (!res.ok) {
         throw new Error(`Nominatim HTTP ${res.status} (${mode} geocode)`);
       }
       if (mode === 'forward') {
-        raw = (await res.json()) as NominatimResult[];
-      } else {
-        raw = (await res.json()) as NominatimResult | { error: string };
+        return (await res.json()) as NominatimResult[];
       }
-    } finally {
-      clearTimeout(timer);
-    }
+      return (await res.json()) as NominatimResult | { error: string };
+    });
 
     const results =
       mode === 'forward'

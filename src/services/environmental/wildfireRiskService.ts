@@ -38,6 +38,7 @@
  */
 
 import { FirmsFireProvider } from '@/services/geospatialProviders/FirmsFireProvider';
+import { withTimeoutSignal } from '@/lib/fetchWithTimeout';
 import type {
   EnvironmentalRiskQuery,
   EnvironmentalRiskResult,
@@ -253,15 +254,13 @@ export async function queryWildfireRisk(
   const endpoint = dependencies.endpoint ?? FIRMS_ENDPOINT;
   const fetchImpl = dependencies.fetchImpl ?? fetch;
   const timeoutMs = dependencies.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
-  try {
+  return withTimeoutSignal(timeoutMs, async (signal) => {
     let response: Response;
     try {
-      response = await fetchImpl(endpoint, { signal: controller.signal });
-    } catch (error) {
-      if (controller.signal.aborted) {
+      response = await fetchImpl(endpoint, { signal });
+    } catch {
+      if (signal.aborted) {
         return unavailableResult(query, now, endpoint, 'timeout');
       }
       return unavailableResult(query, now, endpoint, 'upstream_error');
@@ -324,7 +323,5 @@ export async function queryWildfireRisk(
         endpoint,
       },
     };
-  } finally {
-    clearTimeout(timeout);
-  }
+  });
 }

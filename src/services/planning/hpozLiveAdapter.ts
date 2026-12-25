@@ -49,6 +49,7 @@ import pointToPolygonDistance from '@turf/point-to-polygon-distance';
 import { multiPolygon, point, polygon } from '@turf/helpers';
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from 'geojson';
 import { COCT_HERITAGE_BOUNDARIES } from '../../data/coctHeritageBoundaries';
+import { withTimeoutSignal } from '../../lib/fetchWithTimeout';
 import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
@@ -630,24 +631,18 @@ export async function fetchLiveHpozFeatures(
     f: 'geojson',
   });
 
-  const controller = new AbortController();
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-  let rawText: string;
-  try {
+  const rawText = await withTimeoutSignal(timeoutMs, async (signal) => {
     const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
       method: 'GET',
       headers: { Accept: 'application/geo+json, application/json' },
-      signal: controller.signal,
+      signal,
     });
     if (!res.ok) {
       throw new Error(`HPOZ live upstream HTTP ${res.status}`);
     }
-    rawText = await res.text();
-  } finally {
-    clearTimeout(timer);
-  }
+    return res.text();
+  });
 
   if (rawText.length > MAX_RESPONSE_BYTES) {
     throw new Error('HPOZ live response exceeded size budget');
