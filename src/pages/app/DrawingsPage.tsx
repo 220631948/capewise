@@ -67,7 +67,6 @@ import {
   sortableKeyboardCoordinates,
   rectSortingStrategy,
 } from '@dnd-kit/sortable';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const UNDO_DELETE_DELAY_MS = 5000;
 
@@ -88,7 +87,6 @@ export const DrawingsPage = ({
   projectsHook = useProjects,
   deleteDelayMs = UNDO_DELETE_DELAY_MS,
 }: DrawingsPageProps = {}) => {
-  useRouteMeta({ title: 'My Drawings — CapeWise GIS' });
   const navigate = useNavigate();
   const { drawings, isLoading, error, fetchDrawings, updateDrawing, deleteDrawing, reorderDrawings } = drawingsHook();
   const { projects } = projectsHook();

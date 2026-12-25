@@ -45,10 +45,8 @@ import { useNavigate } from 'react-router';
 import { useProjects } from '@/hooks/useProjects';
 import { TriPanelDashboard } from '@/components/dashboard/TriPanelDashboard';
 import { Skeleton, ErrorState, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const DashboardPage: React.FC = () => {
-  useRouteMeta({ title: 'Dashboard — CapeWise GIS' });
   const { projects, isLoading, error, createProject } = useProjects();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');

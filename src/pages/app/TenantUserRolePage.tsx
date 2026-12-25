@@ -50,7 +50,6 @@ import { canManageTeamMembers, normalizeRole } from '@/lib/roles';
 import { getTenantUsers, getTenantRoles, updateMemberRole, TenantRole } from '@/lib/tenancy';
 import { PermissionToggle } from '@/components/ui/PermissionToggle';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const TenantUserRolePage: React.FC = () => {
   const { uid } = useParams();
@@ -58,11 +57,6 @@ export const TenantUserRolePage: React.FC = () => {
   const { profile } = useProfile();
   
   const [user, setUser] = useState<any>(null);
-  useRouteMeta({
-    title: user?.fullName
-      ? `Edit ${user.fullName} Role — CapeWise GIS`
-      : 'Edit Team Member Role — CapeWise GIS',
-  });
   const [selectedRole, setSelectedRole] = useState<string>('');
   const [selectedCrud, setSelectedCrud] = useState<string[]>([]);
   const [roles, setRoles] = useState<TenantRole[]>([]);

@@ -154,7 +154,6 @@ import { useToast } from '@/components/ui/useToast';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { AppTitleContext, useAppRouteTitle } from '@/hooks/useAppRouteTitle';
-import { useRouteTitleFallback } from '@/hooks/useRouteMeta';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { useApiErrorStore } from '@/lib/apiError';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
@@ -179,9 +178,6 @@ export const AppLayout = () => {
   const location = useLocation();
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
-  // WCAG 2.2 SC 2.4.2: clear stale public titles during auth-gate / Suspense transitions
-  // without overwriting a mounted child route's useRouteMeta title.
-  useRouteTitleFallback('Workspace — CapeWise GIS', `${location.pathname}:${isAuthReady}`);
   // WCAG 2.2 SC 2.4.2: sync document.title and polite route announcements unconditionally
   // above the !isAuthReady early return to prevent React #310 on guest loads.
   const { announcement: routeAnnouncement, contextValue: titleContextValue } = useAppRouteTitle();

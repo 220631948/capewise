@@ -44,10 +44,8 @@ import { db } from '@/lib/firebase';
 import { collection, getDocs } from 'firebase/firestore';
 import { Search, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const ImpersonationLogsPage: React.FC = () => {
-  useRouteMeta({ title: 'Session Impersonation Logs — CapeWise GIS' });
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');

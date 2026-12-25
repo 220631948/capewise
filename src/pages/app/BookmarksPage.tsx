@@ -47,7 +47,6 @@ import { ErrorState, Button } from '@/components/ui';
 import { Link } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
 import { getLiveErfRecord } from '@/source_connectors/cctOpenDataClient';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
    const [liveData, setLiveData] = useState<any>(null);
@@ -122,7 +121,6 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
 };
 
 export const BookmarksPage = () => {
-   useRouteMeta({ title: 'Bookmarks — CapeWise GIS' });
    const { bookmarks, isLoading, error } = useBookmarks();
    const [searchQuery, setSearchQuery] = useState('');
    const { addToCompare, isComparing, removeFromCompare } = useCompareState();

@@ -81,10 +81,8 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { TenantInviteManager } from '@/components/admin/TenantInviteManager';
 import { normalizeRole, roleBadgeTone, canManageTeamMembers, canManageRoles } from '@/lib/roles';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const TenantUsersPage: React.FC = () => {
-  useRouteMeta({ title: 'Team Directory — CapeWise GIS' });
   const navigate = useNavigate();
   const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
   const { impersonateUser } = useImpersonation();

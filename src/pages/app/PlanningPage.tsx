@@ -135,7 +135,6 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 type StudioTab = 
   | 'observatory' 
@@ -151,7 +150,6 @@ type StudioTab =
   | 'tax_udz';
 
 export const PlanningPage: React.FC = () => {
-  useRouteMeta({ title: 'Urban Planning Intelligence — CapeWise GIS' });
   const location = useLocation();
   const navigate = useNavigate();
   const { toast } = useToast();

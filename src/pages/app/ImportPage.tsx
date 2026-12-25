@@ -91,7 +91,6 @@ import {
   exportEnrichedImportCsv,
   type EnrichedImportExportRow,
 } from '@/services/cadastreExportService';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export type { CsvRow };
 
@@ -121,7 +120,6 @@ const POLL_INTERVAL_MS = 1200;
 const MAX_POLL_ATTEMPTS = 90;
 
 export const ImportPage = () => {
-  useRouteMeta({ title: 'CSV Import — CapeWise GIS' });
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [file, setFile] = useState<File | null>(null);

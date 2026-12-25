@@ -59,10 +59,8 @@ import { TenantUsageChart } from '@/components/admin/TenantUsageChart';
 import { UserAuthSqlMismatchPanel } from '@/components/admin/UserAuthSqlMismatchPanel';
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const SuperAdminDashboard: React.FC = () => {
-  useRouteMeta({ title: 'SuperAdmin Dashboard — CapeWise GIS' });
   const { profile, isSuperAdmin } = useProfile();
   const { toast } = useToast();
   const [stats, setStats] = useState({

@@ -571,7 +571,6 @@ export {
  * one mapping.
  */
 import { applyDrawModeToControl } from './map/mapDrawModeControl';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const DEFAULT_STYLE: DrawingStyle = {
   strokeColor: "#e11d48", // rose-600
@@ -594,7 +593,6 @@ const CRITICAL_UTILITY_POIS = [
 ];
 
 export const MapPage = () => {
-  useRouteMeta({ title: 'Interactive Map — CapeWise GIS' });
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
   const mapRef = useRef<any>(null);
   if (!mapRef.current) mapRef.current = createMapRefBridge();

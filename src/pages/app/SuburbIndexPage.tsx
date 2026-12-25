@@ -59,10 +59,8 @@ import {
   SuburbTermsOfUseBanner,
 } from '@/components/suburb';
 import { Button } from '@/components/ui/Button';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const SuburbIndexPage: React.FC = () => {
-  useRouteMeta({ title: 'Suburb Comparison — CapeWise GIS' });
   const navigate = useNavigate();
   const [suburbs, setSuburbs] = useState<SuburbListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);

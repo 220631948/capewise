@@ -67,7 +67,6 @@ import { useBookmarks } from '@/hooks/useBookmarks';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { useWatchlists } from '@/hooks/useWatchlists';
 import { cn } from '@/lib/utils';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 type LibraryTabId = 'drawings' | 'notes' | 'bookmarks' | 'saved-maps' | 'watchlists';
 
@@ -88,7 +87,6 @@ const TAB_ICONS: Record<LibraryTabId, React.ReactNode> = {
 };
 
 export const LibraryPage: React.FC = () => {
-  useRouteMeta({ title: 'Library — CapeWise GIS' });
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = (searchParams.get('tab') as LibraryTabId) || 'drawings';

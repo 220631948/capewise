@@ -48,10 +48,8 @@ import { canManageTeamMembers } from '@/lib/roles';
 import { getTenantRoles, deleteTenantRole, TenantRole, getTenantUsers } from '@/lib/tenancy';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const TenantRolesPage: React.FC = () => {
-  useRouteMeta({ title: 'Roles & Custom Permissions — CapeWise GIS' });
   const navigate = useNavigate();
   const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
   const canManage = canManageTeamMembers(profile?.role);

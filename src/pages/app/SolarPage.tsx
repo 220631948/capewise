@@ -27,12 +27,10 @@ import { Sun } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui';
 import { ScreenTab } from '@/components/solar/ScreenTab';
 import { SitesTab } from '@/components/solar/SitesTab';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const InsightsTab = lazy(() => import('@/components/solar/InsightsTab').then((mod) => ({ default: mod.InsightsTab })));
 
 export function SolarPage() {
-  useRouteMeta({ title: 'Solar Insights — CapeWise GIS' });
   return (
     <main
       role="main"

@@ -50,10 +50,8 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { Link, useNavigate } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const SavedMapsPage = () => {
-  useRouteMeta({ title: 'Saved Maps — CapeWise GIS' });
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
     title: string;

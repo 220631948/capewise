@@ -88,7 +88,6 @@ import { AIZoningPanel } from '@/components/property/AIZoningPanel';
 import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLPanel';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const ParcelDetailPage = () => {
   const { parcelId } = useParams();
@@ -106,11 +105,6 @@ export const ParcelDetailPage = () => {
     : !isLoading && parcelId
       ? `Parcel ${parcelId}`
       : null;
-  useRouteMeta({
-    title: parcelData?.erfNumber
-      ? `ERF ${parcelData.erfNumber}${parcelData.allotmentArea ? `, ${parcelData.allotmentArea}` : ''} — CapeWise GIS`
-      : 'Parcel Detail — CapeWise GIS',
-  });
   useAppTitleOverride(parcelTitleOverride);
 
   const reportRef = React.useRef<HTMLDivElement>(null);

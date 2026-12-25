@@ -35,10 +35,8 @@
  */
 import React from 'react';
 import { Check, ShieldAlert } from 'lucide-react';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const TenantPermissionsPage: React.FC = () => {
-  useRouteMeta({ title: 'Platform Permissions — CapeWise GIS' });
   const categories = [
     {
       group: 'Map & Data',

@@ -53,14 +53,10 @@ import { useProfile } from '@/contexts/useProfile';
 import { canManageRoles } from '@/lib/roles';
 import { getTenantRoles, createTenantRole, updateTenantRole } from '@/lib/tenancy';
 import { cn } from '@/lib/utils';
-import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const TenantRoleEditPage: React.FC = () => {
   const { roleId } = useParams();
   const isNewRole = !roleId || roleId === 'new';
-  useRouteMeta({
-    title: isNewRole ? 'Create Custom Role — CapeWise GIS' : 'Edit Custom Role — CapeWise GIS',
-  });
   const navigate = useNavigate();
   const { profile } = useProfile();
   
