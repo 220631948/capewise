@@ -12,7 +12,7 @@
  *   - Slide over from right viewport with backdrop and keyboard dismiss
  *   - Render 4 tabs: Underwriting, Zoning Rights, Spatial Evidence, Due Diligence
  *   - Interactive Due Diligence checklist item toggling (persisted via onUpdateDeal)
- *   - Direct stage advancement and regression controls with toast feedback
+ *   - Direct stage advancement and regression controls (delegating toast feedback to DealsPage)
  *   - 1-click deep-link to /app/map with focused parcel coordinates
  *   - 1-click Investment Committee Deal Memo PDF export via react-to-print
  *
@@ -49,9 +49,10 @@
  *   - 2026-09-25: Created for Task 02 of evidence-to-decision-pipeline campaign.
  *     Implements slide-over DealDossierDrawer with advisory DD banner,
  *     coctFY2025 rates breakdown, and 1-click IC memo print.
- *   - 2026-12-25: Removed unconditional stage success toasts; guarded stage
- *     mutations with useAsyncAction + parent isStageUpdating prop and disabled
- *     both footer stage buttons while updates are in flight.
+ *   - 2026-12-25: Removed unconditional Deal Advanced/Regressed toasts so
+ *     DealsPage owns stage mutation feedback; guarded stage mutations with
+ *     useAsyncAction + parent isStageUpdating prop and disabled both footer
+ *     stage buttons while updates are in flight.
  *
  * AI AGENT NOTES:
  *   - Design tokens: surface-*, primary-*, valid shades 50-950 only
@@ -104,7 +105,7 @@ export interface DealDossierDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onUpdateDeal?: (id: string, updates: Partial<DealRecord>) => Promise<void> | void;
-  onStageChange?: (id: string, newStage: DealStage) => Promise<void> | void;
+  onStageChange?: (id: string, newStage: DealStage) => Promise<boolean | void> | boolean | void;
   isStageUpdating?: boolean;
   onLocate?: (deal: DealRecord) => void;
 }
@@ -135,7 +136,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     { showErrorToast: false },
   );
 
-  const isStageBusy = isStageUpdating || isStageActionPending;
+  const isStageBusy = Boolean(isStageUpdating || isStageActionPending);
 
   const handlePrint = useReactToPrint({
     contentRef: reportRef,
