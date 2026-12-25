@@ -72,6 +72,10 @@
  *     'cct-property-featureserver'.
  *   - 2026-09-16 perf: modular @turf/* imports replace the @turf/turf barrel
  *     (zero call-site changes via `turf` shim).
+ *   - 2026-12-24 perf: replaced `outFields=*` with explicit per-layer field projections
+ *     across all eight ArcGIS query functions, pruned unused polygon geometry on
+ *     `queryCctSuburbWards` and `queryAllCctSuburbWards` (`returnGeometry=false`), and
+ *     added `maxAllowableOffset=0.0002` simplification on `queryAllCctSuburbWardsGeoJson`.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to EPSG:4326 [lng, lat] format
@@ -80,7 +84,7 @@
  *     surface DEMO badge in UI (DealsPage, ComparableSalesPanel, ValuationExplainPanel).
  * ============================================================
  */
-/* eslint-disable @typescript-eslint/no-explicit-any, no-useless-assignment */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
 import { point } from '@turf/helpers';
@@ -502,6 +506,21 @@ function normalizeGeoJSON(data: any) {
   return data;
 }
 
+export const PARCEL_OUT_FIELDS =
+  'OBJECTID,SG26_CODE,SL_LAND_PRCL_KEY,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,OFC_SBRB_NAME,ALT_NAME,WARD_NAME,PRTY_NMBR,ZONING,Shape__Area';
+
+export const ZONING_OUT_FIELDS =
+  'OBJECTID,SL_LAND_PRCL_KEY,LU_IZNG_CD_KEY,INT_ZONE_CODE,INT_ZONE_DESC,INT_ZONE_VALUE';
+
+export const STREET_ADDRESS_OUT_FIELDS =
+  'OBJECTID,ADR_NO,ADR_NO_PRF,ADR_NO_SFX,STR_NAME,FULL_ADR,OFC_SBRB_NAME,LU_ADR_STS_KEY,LU_ADR_TYPE_KEY';
+
+export const SUBURB_WARDS_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_CODE,SUB_COUNCIL';
+
+export const SUBURB_WARDS_GEOJSON_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_CODE';
+
+export const SUBURB_WARDS_MAX_ALLOWABLE_OFFSET = 0.0002;
+
 export interface CCTParcel {
   OBJECTID: number;
   PRTY_NMBR?: string;
@@ -522,7 +541,7 @@ export async function queryCCTParcelsByCoords(lng: number, lat: number) {
   if (cached) return cached;
 
   const geometry = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true`;
 
   try {
     const data = await proxiedFetch(url);
@@ -544,7 +563,7 @@ export async function queryCCTZoningByCoords(lng: number, lat: number) {
   if (cached) return cached;
 
   const geometry = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
-  const url = `${CCT_OPEN_DATA_CONFIG.zoningEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
+  const url = `${CCT_OPEN_DATA_CONFIG.zoningEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${ZONING_OUT_FIELDS}&returnGeometry=true`;
 
   try {
     const data = await proxiedFetch(url);
@@ -621,7 +640,7 @@ export async function queryCctStreetAddressNumbers(
   const geometry = encodeURIComponent(
     JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
   );
-  let url = `${STREET_ADDRESS_NUMBERS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
+  let url = `${STREET_ADDRESS_NUMBERS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${STREET_ADDRESS_OUT_FIELDS}&returnGeometry=true`;
   if (radiusM != null && Number.isFinite(radiusM) && radiusM > 0) {
     url += `&distance=${Number(radiusM)}&units=esriSRUnit_Meter`;
   }
@@ -694,7 +713,7 @@ export async function queryCctSuburbWards(
   const geometry = encodeURIComponent(
     JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
   );
-  let url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
+  let url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${SUBURB_WARDS_OUT_FIELDS}&returnGeometry=false`;
   if (radiusM != null && Number.isFinite(radiusM) && radiusM > 0) {
     url += `&distance=${Number(radiusM)}&units=esriSRUnit_Meter`;
   }
@@ -735,7 +754,7 @@ export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
   // Fetch all 118 Cape Town wards without a spatial filter — the ward
   // layer is small enough (n=118) to load in a single request.
   const retrievedAt = new Date().toISOString();
-  const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=*&returnGeometry=true`;
+  const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=${SUBURB_WARDS_OUT_FIELDS}&returnGeometry=false`;
 
   try {
     const data = await proxiedFetch(url);
@@ -766,9 +785,9 @@ export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
   }
 }
 
-/** Fetch all 118 Cape Town wards as a GeoJSON FeatureCollection (with polygon geometry) for map rendering. */
+/** Fetch all 118 Cape Town wards as a GeoJSON FeatureCollection (with simplified polygon geometry) for map rendering. */
 export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureCollection'; features: any[] }> {
-  const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=*&returnGeometry=true`;
+  const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=${SUBURB_WARDS_GEOJSON_OUT_FIELDS}&returnGeometry=true&maxAllowableOffset=${SUBURB_WARDS_MAX_ALLOWABLE_OFFSET}`;
   try {
     const data = await proxiedFetch(url);
     return data ?? { type: 'FeatureCollection', features: [] };
@@ -790,7 +809,7 @@ export async function queryCCTParcelById(objectId: string, options: { signal?: A
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
 
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=OBJECTID=${objectId}&outFields=*&returnGeometry=true`;
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=OBJECTID=${objectId}&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true`;
   try {
     const data = await proxiedFetch(url, options);
     const normalized = normalizeGeoJSON(data);
@@ -842,7 +861,7 @@ export async function searchCCTParcels(searchTerm: string) {
     where = `Town_name LIKE '${escapedTerm.toUpperCase()}%' OR MUNICNAME LIKE '${escapedTerm.toUpperCase()}%'`;
   }
   
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=*&returnGeometry=true&resultRecordCount=10`;
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true&resultRecordCount=10`;
   
   try {
     const data = await proxiedFetch(url);

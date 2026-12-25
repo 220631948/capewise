@@ -95,7 +95,7 @@ test('departure authentication accepts case-insensitive Bearer scheme and Admin 
   const res = responseCapture();
   await handleDepartureEvaluationRequest({
     params: { sg26: VALID_SG26 }, headers: { authorization: 'bearer opaque' }, body: { zoneCode: 'SR1' },
-  }, res, { adminApp: { auth: () => ({ verifyIdToken: async () => ({ uid: 'admin-verified' }) }) } });
+  }, res, { adminAuth: { verifyIdToken: async () => ({ uid: 'admin-verified' }) } as any });
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, true);
 });

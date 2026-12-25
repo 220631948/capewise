@@ -161,7 +161,7 @@ const normalizeNominatim = (data: any): GeocodeResult[] => {
 
 export interface GeocodeRouteDependencies {
   getDb: () => import('firebase-admin/firestore').Firestore | null;
-  adminApp: { auth: () => { verifyIdToken: (token: string) => Promise<any> } };
+  getAdminApp: () => import('firebase-admin/app').App | null;
 }
 
 export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
