@@ -1,14 +1,14 @@
 # ============================================================
 # FILE: .github/workflows/auto-rebase-and-merge.yml
 # PURPOSE:
-#   Automatically rebase PR branches onto main/master when they
+#   Automatically rebase PR branches onto master when they
 #   fall behind, and enable native GitHub auto-merge so PRs are
 #   merged as soon as all required checks pass.
 #
 # RESPONSIBILITIES:
-#   - Detect open PRs targeting master/main whose branch is
+#   - Detect open PRs targeting master whose branch is
 #     behind the base branch
-#   - Rebase the PR branch onto main/master (history rewrite via
+#   - Rebase the PR branch onto master (history rewrite via
 #     force-with-lease) to keep the diff clean and linear
 #   - Enable native GitHub squash auto-merge so the PR merges
 #     automatically once required checks pass
@@ -43,7 +43,7 @@
 #   - Skips PRs with blocking labels (do-not-merge,
 #     manual-review)
 #   - Skips PRs with merge conflicts (needs manual resolution)
-#   - Only rebases PRs targeting master or main
+#   - Only rebases PRs targeting master
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it checks out code and runs git
@@ -64,7 +64,7 @@ on:
       - labeled
       - unlabeled
   schedule:
-    # Every 6 hours to catch drift from main/master
+    # Every 6 hours to catch drift from master
     - cron: '0 */6 * * *'
   workflow_dispatch:
     inputs:
@@ -84,11 +84,10 @@ jobs:
   rebase-and-automerge:
     name: Rebase PR and enable auto-merge
     runs-on: ubuntu-latest
-    # Only run on PRs targeting master or main
+    # Only run on PRs targeting master
     if: >
       github.event_name == 'workflow_dispatch' ||
-      (github.event.pull_request.base.ref == 'master' ||
-       github.event.pull_request.base.ref == 'main')
+      github.event.pull_request.base.ref == 'master'
     permissions:
       contents: write
       pull-requests: write
@@ -168,14 +167,14 @@ jobs:
           fi
           echo "✓ No blocking labels"
 
-      - name: Gate — base branch must be master or main
+      - name: Gate — base branch must be master
         if: steps.pr_meta.outputs.skip != 'true'
         shell: bash
         env:
           BASE: ${{ steps.pr_meta.outputs.base_ref }}
         run: |
-          if [[ "$BASE" != "master" && "$BASE" != "main" ]]; then
-            echo "Base branch is '$BASE', not master/main. Skipping."
+          if [[ "$BASE" != "master" ]]; then
+            echo "Base branch is '$BASE', not master. Skipping."
             exit 0
           fi
           echo "✓ Base branch: $BASE"
