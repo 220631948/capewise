@@ -23,6 +23,8 @@
  *   - @/components/ui/Toaster, @/components/ui/useToast
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Bind globalThis.EventTarget to dom.window.EventTarget in withToasterDom
+ *     so Radix UI prototype lookups work under Node 24 native EventTarget.
  *   - 2026-12-24: Initial test suite for pre-mounted pausable toasts.
  * ============================================================
  */
@@ -56,6 +58,7 @@ async function withToasterDom(fn: (h: ToastHarness) => Promise<void>): Promise<v
     SVGElement: g.SVGElement,
     Element: g.Element,
     Node: g.Node,
+    EventTarget: g.EventTarget,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
     MouseEvent: g.MouseEvent,
@@ -74,6 +77,7 @@ async function withToasterDom(fn: (h: ToastHarness) => Promise<void>): Promise<v
   g.SVGElement = dom.window.SVGElement;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
+  g.EventTarget = dom.window.EventTarget;
   g.Event = dom.window.Event;
   g.CustomEvent = dom.window.CustomEvent;
   g.MouseEvent = dom.window.MouseEvent;
@@ -143,6 +147,7 @@ async function withToasterDom(fn: (h: ToastHarness) => Promise<void>): Promise<v
     g.SVGElement = prev.SVGElement;
     g.Element = prev.Element;
     g.Node = prev.Node;
+    g.EventTarget = prev.EventTarget;
     g.Event = prev.Event;
     g.CustomEvent = prev.CustomEvent;
     g.MouseEvent = prev.MouseEvent;

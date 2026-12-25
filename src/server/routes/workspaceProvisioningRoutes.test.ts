@@ -570,7 +570,6 @@ test('auto-provision creates personal tenant, sets tenant_admin claims, writes u
     },
     async createCustomToken(uid: string, claims: Record<string, unknown>) {
       customTokenCalls += 1;
-      customTokenCalls += 1;
       return `custom_token_${uid}_${claims.tenantId}`;
     },
   } as any;
@@ -679,20 +678,7 @@ test('auto-provision detects existing legacy personal_{uid} tenant document with
       },
     },
   });
-  const { adminApp, claimsByUid, setCalls, customTokenCalls } = createMockAdminApp();
-  let setClaimsCalls = 0;
-
-  const adminAuth = {
-    async getUser() {
-      return { customClaims: { role: 'standard_user', tenantId: 'tenant_existing_org' } };
-    },
-    async setCustomUserClaims() {
-      setClaimsCalls += 1;
-    },
-    async createCustomToken() {
-      throw new Error('should not mint token for existing tenant');
-    },
-  } as any;
+  const { adminAuth, setCalls, customTokenCalls } = createMockAdminApp();
 
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => db,
@@ -701,8 +687,8 @@ test('auto-provision detects existing legacy personal_{uid} tenant document with
 
   const req: unknown = {
     auth: {
-      decodedToken: { uid: 'user-existing-3', email: 'member@org.test', role: 'standard_user', tenantId: 'tenant_existing_org' },
-      identity: { uid: 'user-existing-3', email: 'member@org.test', role: 'standard_user', isSuperAdmin: false, tenantId: 'tenant_existing_org' },
+      decodedToken: { uid: 'uid_legacy_1', email: 'legacy@capewise.test' },
+      identity: { uid: 'uid_legacy_1', email: 'legacy@capewise.test', role: null, isSuperAdmin: false, tenantId: null },
     },
   };
   const mockRes = createMockRes();
@@ -711,14 +697,11 @@ test('auto-provision detects existing legacy personal_{uid} tenant document with
 
   assert.equal(mockRes.getStatus(), 200);
   assert.equal(mockRes.getBody().provisioned, false);
-  assert.equal(mockRes.getBody().tenantId, 'tenant_existing_org');
+  assert.equal(mockRes.getBody().tenantId, 'personal_uid_legacy_1');
   assert.equal(db.getTenantSetCount(), 0);
+  assert.equal(Object.keys(db.store.tenants).length, 1);
   assert.equal(setCalls.length, 0);
   assert.equal(customTokenCalls.length, 0);
-  assert.deepEqual(claimsByUid.get('user-existing-3'), {
-    role: 'standard_user',
-    tenantId: 'tenant_existing_org',
-  });
 });
 
 test('auto-provision preserves existing organization tenantId from Firestore users and user_profiles without overwriting claims', async () => {
