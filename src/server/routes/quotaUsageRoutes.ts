@@ -49,6 +49,10 @@ import { sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
 import type { App } from 'firebase-admin/app';
 import type { AuthedRequest } from '../authGuard.ts';
+import {
+  isValidTenantSegment,
+  resolveAuthorizedTenantCore,
+} from '../middleware/requireAuthorizedTenant.ts';
 
 export const MAX_QUOTA_INCREMENT_PER_REQUEST = 100;
 
@@ -57,10 +61,6 @@ export interface QuotaUsageRouteDependencies {
   getAdminApp: () => App | null;
   increment: (n: number) => unknown;
   now?: () => Date;
-}
-
-function isValidTenantId(value: string): boolean {
-  return value.length > 0 && value.length <= 128 && !value.includes('/');
 }
 
 /** POST /api/quota/maps/increment — atomically increment daily Maps quota for the caller's tenant. */
@@ -78,25 +78,23 @@ export function createIncrementMapsQuotaHandler(
       ? (req.body as Record<string, unknown>)
       : {};
 
-    const requestedTenant = typeof body.tenantId === 'string' ? body.tenantId.trim() : '';
+    const resolution = resolveAuthorizedTenantCore(identity, body.tenantId, {
+      validator: isValidTenantSegment,
+      trimClaimTenant: true,
+      trimRequestedTenant: true,
+    });
 
-    let tenantId: string;
-    if (identity.isSuperAdmin) {
-      const candidate = requestedTenant || (typeof identity.tenantId === 'string' ? identity.tenantId.trim() : '');
-      if (!isValidTenantId(candidate)) {
+    if ('failure' in resolution) {
+      if (resolution.failure.isSuperAdmin) {
         return res.status(400).json({ error: 'A valid tenantId is required to record quota usage.' });
       }
-      tenantId = candidate;
-    } else {
-      const claimTenant = typeof identity.tenantId === 'string' ? identity.tenantId.trim() : '';
-      if (!isValidTenantId(claimTenant)) {
-        return res.status(403).json({ error: 'A verified tenant identity is required to record quota usage.' });
-      }
-      if (requestedTenant && requestedTenant !== claimTenant) {
+      if (resolution.failure.reason === 'cross_tenant') {
         return res.status(403).json({ error: 'Cross-tenant quota updates are not permitted.' });
       }
-      tenantId = claimTenant;
+      return res.status(403).json({ error: 'A verified tenant identity is required to record quota usage.' });
     }
+
+    const tenantId = resolution.tenantId;
 
     const rawAmount = body.amount === undefined ? 1 : body.amount;
     if (

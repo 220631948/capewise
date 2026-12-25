@@ -825,3 +825,76 @@ describe('POST /api/survey/import-package tenant ownership isolation', () => {
     );
   });
 });
+
+describe('Survey routes tenant authorization middleware', () => {
+  let srv: http.Server;
+  let baseUrl: string;
+  let activeIdentity: Record<string, unknown> | null = null;
+
+  before(async () => {
+    const app = express();
+    app.use(express.json());
+    const mockAuth = (req: any, _res: any, next: any) => {
+      if (activeIdentity) {
+        req.auth = {
+          decodedToken: { uid: activeIdentity.uid ?? 'u-test' },
+          identity: activeIdentity,
+        };
+      }
+      next();
+    };
+    const mockRole = () => (_req: any, _res: any, next: any) => next();
+
+    app.use(createSurveyRouter(mockAuth, mockRole));
+    srv = http.createServer(app);
+    await new Promise<void>((resolve) => srv.listen(0, resolve));
+    baseUrl = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  });
+
+  after(async () => {
+    if (srv) {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
+  it('rejects unauthenticated requests with 401 before handler execution', async () => {
+    activeIdentity = null;
+    const res = await fetch(`${baseUrl}/api/survey/inspections/PARCEL_1`);
+    assert.equal(res.status, 401);
+    assert.deepEqual(await res.json(), { error: 'Authentication required' });
+  });
+
+  it('rejects non-super-admin without tenant affiliation with 403', async () => {
+    activeIdentity = { uid: 'u-notenant', role: 'standard_user', isSuperAdmin: false, tenantId: null };
+    const res = await fetch(`${baseUrl}/api/survey/inspections/PARCEL_1`);
+    assert.equal(res.status, 403);
+    assert.deepEqual(await res.json(), { error: 'Requester has no tenant affiliation' });
+  });
+
+  it('rejects cross-tenant x-tenant-id header from non-super-admin with 403', async () => {
+    activeIdentity = { uid: 'u-a', role: 'tenant_admin', isSuperAdmin: false, tenantId: 'tenant_a' };
+    const res = await fetch(`${baseUrl}/api/survey/inspections/PARCEL_1`, {
+      headers: { 'x-tenant-id': 'tenant_b' },
+    });
+    assert.equal(res.status, 403);
+    assert.deepEqual(await res.json(), { error: 'Requester identity does not match requested tenant' });
+  });
+
+  it('rejects invalid tenantId format with 400', async () => {
+    activeIdentity = { uid: 'u-super', role: 'super_admin', isSuperAdmin: true, tenantId: null };
+    const res = await fetch(`${baseUrl}/api/survey/inspections/PARCEL_1`, {
+      headers: { 'x-tenant-id': 'bad/tenant' },
+    });
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'Invalid tenantId format' });
+  });
+
+  it('falls back to tenant_capewise_demo for super-admin with no requested or claim tenant', async () => {
+    activeIdentity = { uid: 'u-super', role: 'super_admin', isSuperAdmin: true, tenantId: null };
+    const res = await fetch(`${baseUrl}/api/survey/inspections/PARCEL_DEMO_CHECK`);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.equal(body.tenantId, 'tenant_capewise_demo');
+  });
+});
+

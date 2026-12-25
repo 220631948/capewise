@@ -592,6 +592,10 @@ import {
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
+import {
+  createRequireAuthorizedTenant,
+  getAuthorizedTenantId,
+} from './src/server/middleware/requireAuthorizedTenant.ts';
 import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
 import {
   createListApiKeysHandler,
@@ -2123,33 +2127,50 @@ async function startServer() {
     }
   });
 
-  // Tenant-scoped member invitation with seat limit enforcement & automated onboarding email
-  app.post('/api/tenants/invites', adminRequireRole(['tenant_admin', 'owner', 'super_admin']), adminWriteLimiter, async (req, res) => {
-    const db = getDb();
-    if (!db) {
-      return res.status(500).json({ error: 'Database not initialized' });
+  const requireDbInitialized: express.RequestHandler = (_req, res, next) => {
+    if (!getDb()) {
+      res.status(500).json({ error: 'Database not initialized' });
+      return;
     }
+    next();
+  };
 
-    const { decodedToken, identity } = (req as AuthedRequest).auth;
-    const requestedTenantId = typeof req.body?.tenantId === 'string' ? req.body.tenantId.trim() : '';
+  const validateInviteEmail: express.RequestHandler = (req, res, next) => {
     const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const requestedRoleRaw = typeof req.body?.role === 'string' ? req.body.role.trim() : 'standard_user';
-
     if (!emailRaw || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
-      return res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
+      res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
+      return;
     }
+    next();
+  };
 
-    const resolvedTenantId = identity.isSuperAdmin
-      ? (requestedTenantId || identity.tenantId || '')
-      : (identity.tenantId || '');
+  const requireInviteTenant = createRequireAuthorizedTenant({
+    extractRequestedTenant: (req) => req.body?.tenantId,
+    trimClaimTenant: false,
+    trimRequestedTenant: true,
+    validateRequestedBeforeCrossTenant: false,
+    formatError: (failure) => {
+      if (failure.reason === 'cross_tenant') {
+        return { status: 403, body: { error: 'Cross-tenant invite access denied', code: 'TENANT_MISMATCH' } };
+      }
+      return { status: 403, body: { error: 'Tenant context required', code: 'TENANT_REQUIRED' } };
+    },
+  });
 
-    if (!resolvedTenantId) {
-      return res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
-    }
-
-    if (!identity.isSuperAdmin && requestedTenantId && requestedTenantId !== resolvedTenantId) {
-      return res.status(403).json({ error: 'Cross-tenant invite access denied', code: 'TENANT_MISMATCH' });
-    }
+  // Tenant-scoped member invitation with seat limit enforcement & automated onboarding email
+  app.post(
+    '/api/tenants/invites',
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    adminWriteLimiter,
+    requireDbInitialized,
+    validateInviteEmail,
+    requireInviteTenant,
+    async (req, res) => {
+      const db = getDb()!;
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
+      const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const requestedRoleRaw = typeof req.body?.role === 'string' ? req.body.role.trim() : 'standard_user';
+      const resolvedTenantId = getAuthorizedTenantId(res);
 
     const normalizedRequestedRole = normalizeRole(requestedRoleRaw);
     if (normalizedRequestedRole === 'super_admin' && !identity.isSuperAdmin) {
@@ -2720,78 +2741,64 @@ async function startServer() {
     return buildPaymentGatewayService(db);
   }
 
-  function resolveMemberBillingTenant(req: AuthedRequest, res: express.Response): string | null {
-    const identity = req.auth?.identity;
-    const requestedTenantId =
-      (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
-      (typeof req.query?.tenantId === 'string' && req.query.tenantId.trim()) ||
-      '';
-    const tenantId = identity?.isSuperAdmin
-      ? (requestedTenantId || identity?.tenantId || '')
-      : (identity?.tenantId || '');
-
-    if (!tenantId) {
-      res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
-      return null;
-    }
-
-    if (!identity?.isSuperAdmin && requestedTenantId && requestedTenantId !== tenantId) {
-      res.status(403).json({ error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' });
-      return null;
-    }
-
-    return tenantId;
-  }
-
-  function resolveAuthorizedBillingTenant(req: AuthedRequest, res: express.Response): string | null {
-    const identity = req.auth?.identity;
+  const requireBillingManagementPermission: express.RequestHandler = (req, res, next) => {
+    const authReq = req as AuthedRequest;
+    const identity = authReq.auth?.identity;
     const rawRole = identity?.role ?? null;
-    const tokenPermissions = Array.isArray(req.auth?.decodedToken?.permissions)
-      ? (req.auth.decodedToken.permissions as string[])
+    const tokenPermissions = Array.isArray(authReq.auth?.decodedToken?.permissions)
+      ? (authReq.auth.decodedToken.permissions as string[])
       : undefined;
 
     if (!identity?.isSuperAdmin && !canManageBilling(rawRole, tokenPermissions)) {
       res.status(403).json({ error: 'Billing management permission required', code: 'BILLING_FORBIDDEN' });
-      return null;
+      return;
     }
+    next();
+  };
 
-    const requestedTenantId =
+  const requireBillingTenant = createRequireAuthorizedTenant({
+    extractRequestedTenant: (req) =>
       (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
       (typeof req.query?.tenantId === 'string' && req.query.tenantId.trim()) ||
-      '';
-    const tenantId = identity?.isSuperAdmin
-      ? (requestedTenantId || identity?.tenantId || '')
-      : (identity?.tenantId || '');
+      '',
+    trimClaimTenant: false,
+    trimRequestedTenant: true,
+    validateRequestedBeforeCrossTenant: false,
+    formatError: (failure) => {
+      if (failure.reason === 'cross_tenant') {
+        return { status: 403, body: { error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' } };
+      }
+      return { status: 403, body: { error: 'Tenant context required', code: 'TENANT_REQUIRED' } };
+    },
+  });
 
-    if (!tenantId) {
-      res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
-      return null;
+  const requireSubscriptionCheckoutTenant: express.RequestHandler = (req, res, next) => {
+    if (req.body?.planId === undefined) {
+      next();
+      return;
     }
-
-    if (!identity?.isSuperAdmin && requestedTenantId && requestedTenantId !== tenantId) {
-      res.status(403).json({ error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' });
-      return null;
-    }
-
-    return tenantId;
-  }
+    requireBillingManagementPermission(req, res, () => {
+      requireBillingTenant(req, res, next);
+    });
+  };
 
   // 1. Checkout session initialization (Recurring SaaS subscriptions + Single-parcel dossiers)
-  app.post("/api/billing/create-checkout-session", requireAuth({ structuredErrors: true }), async (req: express.Request, res: express.Response) => {
-    const db = getDb();
-    if (!db) {
-      return res.status(500).json({ error: "Database not initialized" });
-    }
+  app.post(
+    "/api/billing/create-checkout-session",
+    requireAuth({ structuredErrors: true }),
+    requireDbInitialized,
+    requireSubscriptionCheckoutTenant,
+    async (req: express.Request, res: express.Response) => {
+      const db = getDb()!;
 
-    const body = req.body || {};
-    const authReq = req as AuthedRequest;
-    const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
-    const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || body.buyerEmail || 'buyer@capewise.co.za';
+      const body = req.body || {};
+      const authReq = req as AuthedRequest;
+      const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
+      const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || body.buyerEmail || 'buyer@capewise.co.za';
 
-    // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
-    if (body.planId !== undefined) {
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
+      if (body.planId !== undefined) {
+        const tenantId = getAuthorizedTenantId(res);
 
       if (!isPaidPlanTier(body.planId)) {
         return res.status(400).json({
@@ -3117,14 +3124,14 @@ async function startServer() {
 
   // 5. Query current tenant subscription state, live seat usage, and plan catalog
   // Accessible in read-only mode to all authenticated workspace members for their own tenant.
-  app.get("/api/billing/subscription", requireAuth(), async (req: express.Request, res: express.Response) => {
-    const db = getDb();
-    if (!db) {
-      res.status(500).json({ error: "Database not initialized" });
-      return;
-    }
-    const tenantId = resolveMemberBillingTenant(req as AuthedRequest, res);
-    if (!tenantId) return;
+  app.get(
+    "/api/billing/subscription",
+    requireAuth(),
+    requireDbInitialized,
+    requireBillingTenant,
+    async (req: express.Request, res: express.Response) => {
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
     try {
       const subStore = new SubscriptionStore({ db });
@@ -3192,13 +3199,12 @@ async function startServer() {
   app.get(
     "/api/billing/invoices",
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       try {
         const ledger = new TransactionLedger({ db });
@@ -3229,13 +3235,12 @@ async function startServer() {
   app.post(
     "/api/billing/subscription/cancel",
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       try {
         const subStore = new SubscriptionStore({ db });
@@ -3332,13 +3337,12 @@ async function startServer() {
   app.post(
     "/api/billing/subscription/resume",
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       try {
         const subStore = new SubscriptionStore({ db });
@@ -3443,13 +3447,12 @@ async function startServer() {
   app.post(
     "/api/billing/subscription/change-plan",
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       const body = req.body || {};
       if (!isPaidPlanTier(body.planId)) {
@@ -3656,13 +3659,12 @@ async function startServer() {
   app.post(
     "/api/billing/create-customer-portal",
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       try {
         const subStore = new SubscriptionStore({ db });
