@@ -50,13 +50,16 @@ const APP_LAYOUT_PATH = path.resolve(REPO_ROOT, 'src/layouts/AppLayout.tsx');
 const NON_PAGE_COMPONENTS = new Set([
   'Route',
   'PublicLayout',
+  'SourcesHealthLayout',
   'AppLayout',
+  'AppRouteShell',
   'TenantAuthGuard',
   'RequireAuth',
   'RequireRole',
   'Navigate',
   'Outlet',
   'IndexRedirect',
+  'AppIndexRedirect',
   'Suspense',
 ]);
 
@@ -96,7 +99,7 @@ function extractMountedPageComponents(appSource: string): {
   publicPages: Set<string>;
   appPages: Set<string>;
 } {
-  const appRouteStart = appSource.indexOf('<Route path="/app" element={<AppLayout />}>');
+  const appRouteStart = appSource.indexOf('<Route path="/app" element={<AppRouteShell />}>');
   assert.ok(appRouteStart !== -1, 'Could not locate /app route block in src/App.tsx');
 
   const appRouteEnd = appSource.indexOf('Direct root aliases for admin routes', appRouteStart);

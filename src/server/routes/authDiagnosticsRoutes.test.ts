@@ -227,7 +227,7 @@ test('a malformed DIAGNOSTIC_EXPECTED_USERS value is a 500, not a crash', async 
   try {
     const { status, body } = await get('/api/admin/auth-diagnostics');
     assert.equal(status, 500);
-    assert.deepEqual(body, { error: 'DIAGNOSTIC_EXPECTED_USERS is not valid JSON' });
+    assert.deepEqual(body, { error: 'DIAGNOSTIC_EXPECTED_USERS is not valid JSON', code: 'INTERNAL_ERROR' });
     assert.deepEqual(calls.getUser, [], 'the env read happens before any lookup');
   } finally { stop(); }
 });
@@ -297,7 +297,7 @@ test('status surfaces a query failure as 500 with the service message', async ()
   try {
     const { status, body } = await get('/api/auth/status');
     assert.equal(status, 500);
-    assert.deepEqual(body, { error: 'unavailable' });
+    assert.deepEqual(body, { error: 'unavailable', code: 'INTERNAL_ERROR' });
   } finally { stop(); }
 });
 
