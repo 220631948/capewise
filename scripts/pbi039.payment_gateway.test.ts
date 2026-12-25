@@ -326,13 +326,22 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
   });
 
   test('10b. PayFast Webhook Signature: accepts valid signed payload and rejects tampered or malformed signatures', async () => {
-    const passphrase = 'test_passphrase_secret';
+    const itnSalt = 'test_itn_salt_value';
     const pfProvider = new PayFastPaymentProvider({
       merchantId: '10000100',
       merchantKey: '46f0cd694581a',
-      passphrase,
+      passphrase: itnSalt,
       isSandbox: true,
     });
+
+    const computePayFastDigest = (payloadFields: Record<string, string>): string => {
+      const paramString =
+        Object.keys(payloadFields)
+          .sort()
+          .map((k) => `${k}=${encodeURIComponent(String(payloadFields[k]).trim()).replace(/%20/g, '+')}`)
+          .join('&') + `&passphrase=${encodeURIComponent(itnSalt.trim())}`;
+      return crypto.createHash('md5').update(paramString).digest('hex');
+    };
 
     const fields = {
       merchant_id: '10000100',
@@ -341,23 +350,13 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       amount_gross: '199.00',
       item_name: 'CapeWise Factual Snapshot',
     };
-    const pfParamString =
-      Object.keys(fields)
-        .sort()
-        .map((k) => `${k}=${encodeURIComponent(String((fields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
-    const validSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
+    const validSignature = computePayFastDigest(fields);
 
     assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: validSignature }), true);
 
     // Mismatched or missing merchant_id must be rejected even with a valid MD5 signature
     const wrongMerchantFields = { ...fields, merchant_id: '99999999' };
-    const wrongMerchantParamString =
-      Object.keys(wrongMerchantFields)
-        .sort()
-        .map((k) => `${k}=${encodeURIComponent(String((wrongMerchantFields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
-    const wrongMerchantSig = crypto.createHash('md5').update(wrongMerchantParamString).digest('hex');
+    const wrongMerchantSig = computePayFastDigest(wrongMerchantFields);
     assert.equal(await pfProvider.verifyWebhook({}, { ...wrongMerchantFields, signature: wrongMerchantSig }), false);
 
     // Tampered signature (same length)

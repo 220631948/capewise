@@ -61,12 +61,12 @@ import {
   PaymentGatewayService,
 } from '../src/services/commercial/PaymentGatewayService.ts';
 
-function signPayFastPayload(fields: Record<string, string>, passphrase: string): string {
+function signPayFastPayload(fields: Record<string, string>, itnSalt: string): string {
   const paramString =
     Object.keys(fields)
       .filter((k) => fields[k] !== undefined && fields[k] !== null && String(fields[k]).trim() !== '')
       .map((k) => `${k}=${encodeURIComponent(String(fields[k]).trim()).replace(/%20/g, '+')}`)
-      .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim()).replace(/%20/g, '+')}`;
+      .join('&') + `&passphrase=${encodeURIComponent(itnSalt.trim()).replace(/%20/g, '+')}`;
   return crypto.createHash('md5').update(paramString).digest('hex');
 }
 
@@ -275,11 +275,11 @@ describe('2. SubscriptionWebhookProcessor amount validation', () => {
 });
 
 describe('3. PayFastPaymentProvider merchant_id validation', () => {
-  const passphrase = 'unit_test_pf_passphrase';
+  const itnSalt = 'unit_test_pf_itn_salt';
   const provider = new PayFastPaymentProvider({
     merchantId: '10000100',
     merchantKey: '46f0cd694581a',
-    passphrase,
+    passphrase: itnSalt,
     isSandbox: true,
   });
 
@@ -290,7 +290,7 @@ describe('3. PayFastPaymentProvider merchant_id validation', () => {
       payment_status: 'COMPLETE',
       amount_gross: '199.00',
     };
-    const validSig = signPayFastPayload(validFields, passphrase);
+    const validSig = signPayFastPayload(validFields, itnSalt);
     assert.equal(await provider.verifyWebhook({}, { ...validFields, signature: validSig }), true);
 
     const mismatchedFields = {
@@ -299,7 +299,7 @@ describe('3. PayFastPaymentProvider merchant_id validation', () => {
       payment_status: 'COMPLETE',
       amount_gross: '199.00',
     };
-    const mismatchedSig = signPayFastPayload(mismatchedFields, passphrase);
+    const mismatchedSig = signPayFastPayload(mismatchedFields, itnSalt);
     assert.equal(await provider.verifyWebhook({}, { ...mismatchedFields, signature: mismatchedSig }), false);
 
     const missingMidFields = {
@@ -307,7 +307,7 @@ describe('3. PayFastPaymentProvider merchant_id validation', () => {
       payment_status: 'COMPLETE',
       amount_gross: '199.00',
     };
-    const missingMidSig = signPayFastPayload(missingMidFields, passphrase);
+    const missingMidSig = signPayFastPayload(missingMidFields, itnSalt);
     assert.equal(await provider.verifyWebhook({}, { ...missingMidFields, signature: missingMidSig }), false);
   });
 });
@@ -438,7 +438,7 @@ describe('5. Mounted HTTP webhook routes regression tests', () => {
   test('POST /api/billing/webhook and POST /api/commercial/webhook/payment reject mismatched merchant_id, snapshot-to-subscription confusion, and underpaid payloads', { timeout: 45000 }, async () => {
     const port = await freePort();
     const merchantId = '10000100';
-    const passphrase = 'http_test_payfast_passphrase';
+    const itnSalt = 'http_test_payfast_itn_salt';
     const child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
       cwd: process.cwd(),
       env: {
@@ -450,7 +450,7 @@ describe('5. Mounted HTTP webhook routes regression tests', () => {
         PORT: String(port),
         PAYFAST_MERCHANT_ID: merchantId,
         PAYFAST_MERCHANT_KEY: 'test-merchant-key',
-        PAYFAST_PASSPHRASE: passphrase,
+        PAYFAST_PASSPHRASE: itnSalt,
         PAYMENT_HMAC_SECRET: 'test-hmac-secret',
       },
       stdio: 'ignore',
@@ -488,7 +488,7 @@ describe('5. Mounted HTTP webhook routes regression tests', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           ...wrongMidBilling,
-          signature: signPayFastPayload(wrongMidBilling, passphrase),
+          signature: signPayFastPayload(wrongMidBilling, itnSalt),
         }),
       });
       assert.equal(resWrongMidBilling.status, 400);
@@ -508,7 +508,7 @@ describe('5. Mounted HTTP webhook routes regression tests', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           ...wrongMidCommercial,
-          signature: signPayFastPayload(wrongMidCommercial, passphrase),
+          signature: signPayFastPayload(wrongMidCommercial, itnSalt),
         }),
       });
       assert.equal(resWrongMidCommercial.status, 401);
@@ -528,7 +528,7 @@ describe('5. Mounted HTTP webhook routes regression tests', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           ...underpaidSub,
-          signature: signPayFastPayload(underpaidSub, passphrase),
+          signature: signPayFastPayload(underpaidSub, itnSalt),
         }),
       });
       assert.equal(resUnderpaidSub.status, 400);
@@ -552,7 +552,7 @@ describe('5. Mounted HTTP webhook routes regression tests', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           ...snapshotConfused,
-          signature: signPayFastPayload(snapshotConfused, passphrase),
+          signature: signPayFastPayload(snapshotConfused, itnSalt),
         }),
       });
       assert.equal(resSnapshotConfused.status, 400);
@@ -581,7 +581,7 @@ describe('5. Mounted HTTP webhook routes regression tests', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           ...underpaidCommercial,
-          signature: signPayFastPayload(underpaidCommercial, passphrase),
+          signature: signPayFastPayload(underpaidCommercial, itnSalt),
         }),
       });
       assert.equal(resUnderpaidCommercial.status, 400);
