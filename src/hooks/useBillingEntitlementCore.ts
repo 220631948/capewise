@@ -51,10 +51,6 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
 
-import type { PlanTier } from '@/services/billing/types';
-
-export type ClientEntitlementSource = 'per_parcel_token' | 'subscription' | null;
-
 export interface BillingCheckoutUrls {
   returnUrl: string;
   cancelUrl: string;
@@ -76,12 +72,14 @@ export interface UseBillingEntitlementCoreOptions {
   logTag: string;
 }
 
+export type EntitlementSource = 'per_parcel_token' | 'subscription';
+
 export interface BillingEntitlementState {
   isEntitled: boolean;
+  entitlementSource: EntitlementSource | null;
   entitlementToken: string | null;
   expiresAt: string | null;
-  entitlementSource: ClientEntitlementSource;
-  planId: PlanTier | null;
+  planId: string | null;
   exportsUsed: number | null;
   exportQuota: number | null;
   quotaExhausted: boolean;
@@ -105,10 +103,10 @@ export function useBillingEntitlementCore({
   logTag,
 }: UseBillingEntitlementCoreOptions): BillingEntitlementState {
   const [isEntitled, setIsEntitled] = useState(false);
+  const [entitlementSource, setEntitlementSource] = useState<EntitlementSource | null>(null);
   const [entitlementToken, setEntitlementToken] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
-  const [entitlementSource, setEntitlementSource] = useState<ClientEntitlementSource>(null);
-  const [planId, setPlanId] = useState<PlanTier | null>(null);
+  const [planId, setPlanId] = useState<string | null>(null);
   const [exportsUsed, setExportsUsed] = useState<number | null>(null);
   const [exportQuota, setExportQuota] = useState<number | null>(null);
   const [quotaExhausted, setQuotaExhausted] = useState(false);
@@ -151,29 +149,22 @@ export function useBillingEntitlementCore({
       requestId === statusRequestIdRef.current && requestKey === activeKeyRef.current;
 
     // Deny locally; ignore the write when a newer request has already started.
-    const applyDenied = (quotaInfo?: {
-      planId: PlanTier | null;
-      exportsUsed: number | null;
-      exportQuota: number | null;
-      quotaExhausted: boolean;
+    const applyDenied = (subscriptionMeta?: {
+      planId?: string | null;
+      exportsUsed?: number | null;
+      exportQuota?: number | null;
+      quotaExhausted?: boolean;
+      entitlementSource?: EntitlementSource | null;
     }): boolean => {
       if (!isCurrent()) return false;
       setIsEntitled(false);
       setEntitlementToken(null);
       setExpiresAt(null);
-      if (quotaInfo) {
-        setEntitlementSource('subscription');
-        setPlanId(quotaInfo.planId);
-        setExportsUsed(quotaInfo.exportsUsed);
-        setExportQuota(quotaInfo.exportQuota);
-        setQuotaExhausted(quotaInfo.quotaExhausted);
-      } else {
-        setEntitlementSource(null);
-        setPlanId(null);
-        setExportsUsed(null);
-        setExportQuota(null);
-        setQuotaExhausted(false);
-      }
+      setEntitlementSource(subscriptionMeta?.entitlementSource ?? null);
+      setPlanId(subscriptionMeta?.planId ?? null);
+      setExportsUsed(subscriptionMeta?.exportsUsed ?? null);
+      setExportQuota(subscriptionMeta?.exportQuota ?? null);
+      setQuotaExhausted(Boolean(subscriptionMeta?.quotaExhausted));
       return false;
     };
 
@@ -207,31 +198,37 @@ export function useBillingEntitlementCore({
       // an entitlement grant behind.
       if (!auth.currentUser) return applyDenied();
       if (!isCurrent()) return false;
-      if (data.entitled && (data.token || data.entitlementSource === 'subscription')) {
-        const resolvedSource: ClientEntitlementSource =
-          data.entitlementSource === 'subscription' ? 'subscription' : 'per_parcel_token';
+      const source: EntitlementSource | null =
+        data.entitlementSource === 'subscription' || data.entitlementSource === 'per_parcel_token'
+          ? data.entitlementSource
+          : data.token
+            ? 'per_parcel_token'
+            : null;
+      const parsedPlanId = typeof data.planId === 'string' ? data.planId : null;
+      const parsedExportsUsed = typeof data.exportsUsed === 'number' ? data.exportsUsed : null;
+      const parsedExportQuota = typeof data.exportQuota === 'number' ? data.exportQuota : null;
+      const isQuotaExhausted =
+        Boolean(data.quotaExhausted) ||
+        data.reason === 'QUOTA_EXHAUSTED' ||
+        (parsedExportsUsed !== null && parsedExportQuota !== null && parsedExportsUsed >= parsedExportQuota);
+
+      if (data.entitled && (source === 'subscription' || Boolean(data.token))) {
         setIsEntitled(true);
-        setEntitlementToken(data.token || null);
-        setExpiresAt(data.expiresAt || data.currentPeriodEnd || null);
-        setEntitlementSource(resolvedSource);
-        setPlanId(data.planId ?? null);
-        setExportsUsed(typeof data.exportsUsed === 'number' ? data.exportsUsed : null);
-        setExportQuota(typeof data.exportQuota === 'number' ? data.exportQuota : null);
+        setEntitlementSource(source);
+        setEntitlementToken(typeof data.token === 'string' ? data.token : null);
+        setExpiresAt(data.expiresAt || null);
+        setPlanId(parsedPlanId);
+        setExportsUsed(parsedExportsUsed);
+        setExportQuota(parsedExportQuota);
         setQuotaExhausted(false);
         return true;
       }
-      if (
-        !data.entitled &&
-        data.entitlementSource === 'subscription' &&
-        (data.reason === 'QUOTA_EXHAUSTED' ||
-          (typeof data.exportsUsed === 'number' &&
-            typeof data.exportQuota === 'number' &&
-            data.exportsUsed >= data.exportQuota))
-      ) {
+      if (source === 'subscription' && isQuotaExhausted) {
         return applyDenied({
-          planId: data.planId ?? null,
-          exportsUsed: typeof data.exportsUsed === 'number' ? data.exportsUsed : null,
-          exportQuota: typeof data.exportQuota === 'number' ? data.exportQuota : null,
+          entitlementSource: 'subscription',
+          planId: parsedPlanId,
+          exportsUsed: parsedExportsUsed,
+          exportQuota: parsedExportQuota,
           quotaExhausted: true,
         });
       }
@@ -315,7 +312,9 @@ export function useBillingEntitlementCore({
 
         const completeData = await completeResp.json();
         setIsEntitled(true);
+        setEntitlementSource('per_parcel_token');
         setEntitlementToken(completeData.entitlementToken);
+        setQuotaExhausted(false);
         setIsCheckingOut(false);
         return true;
       }
@@ -374,9 +373,9 @@ export function useBillingEntitlementCore({
 
   return {
     isEntitled,
+    entitlementSource,
     entitlementToken,
     expiresAt,
-    entitlementSource,
     planId,
     exportsUsed,
     exportQuota,

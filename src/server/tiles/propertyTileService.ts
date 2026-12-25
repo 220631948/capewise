@@ -58,6 +58,7 @@
 
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
+import { buildTileCacheScope } from '../http/tileCache.ts';
 import {
   SPATIAL_BUCKET_ZOOM,
   computeDocumentSpatialBuckets,
@@ -471,8 +472,7 @@ export function createPropertyTileService(
   };
 
   function resolveTenantScope(callerTenant: string | null, isSuper: boolean): string {
-    if (isSuper) return 'super_admin';
-    return callerTenant || 'public';
+    return buildTileCacheScope(isSuper, callerTenant);
   }
 
   function snapshotDocs(snap: FirestoreSnapshotLike): FirestoreDocLike[] {

@@ -164,12 +164,8 @@ export function useProjects() {
       updatedAt: serverTimestamp(),
     };
     
-    try {
-      await setDoc(doc(db, 'saved_projects', id), newProject);
-      await fetchProjects();
-    } catch {
-      setProjects(prev => [newProject, ...prev]);
-    }
+    await setDoc(doc(db, 'saved_projects', id), newProject);
+    await fetchProjects();
     return id;
   }, [user, fetchProjects]);
 

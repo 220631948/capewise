@@ -3,45 +3,39 @@
  * FILE: src/services/billing/BillingEntitlementResolver.ts
  * PURPOSE:
  *   Shared server-side entitlement resolver unifying per-parcel
- *   HMAC tokens, 24-hour commercial transactions, and active
- *   workspace subscriptions for both GET /api/billing/entitlements/status
- *   and POST /api/planning/dossier/generate.
+ *   HMAC tokens, commercial_transactions records, and tenant
+ *   workspace subscriptions (/subscriptions/{tenantId}).
  *
  * RESPONSIBILITIES:
- *   - Verify per-parcel HMAC entitlement tokens with claim binding first
- *   - Fall back to 24-hour commercial_transactions records for the parcel
- *   - Check /subscriptions/{tenantId} via SubscriptionStore for an active
- *     paid subscription (Pro, Team, Enterprise) with remaining exportQuota
- *   - Report structured quota-exhausted metadata when monthly quota is 0
- *   - Bound Firestore lookups with a timeout so unreachable stores fail closed
+ *   - Check bound per-parcel HMAC tokens first (stateless fast-path)
+ *   - Fall back to 24-hour commercial_transactions lookup for the parcel
+ *   - Fall back to /subscriptions/{tenantId} via SubscriptionStore for active
+ *     paid subscriptions with remaining monthly export quota
+ *   - Surface quota exhaustion details and subscription metadata cleanly
  *
  * ARCHITECTURE ROLE:
- *   Single source of truth for dossier entitlement resolution shared across
- *   billing status queries and dossier generation middleware in server.ts.
+ *   Single source of truth consumed by both GET /api/billing/entitlements/status
+ *   and dossierEntitlementMiddleware in server.ts.
  *
  * KEY ELEMENTS:
+ *   - EntitlementSource, ResolveEntitlementInput, ResolvedEntitlementResult
  *   - BillingEntitlementResolver
- *   - BillingEntitlementRequest, BillingEntitlementResolution
- *   - EntitlementSource ('per_parcel_token' | 'subscription')
  *
  * DEPENDENCIES:
- *   - ./SubscriptionStore.js (SubscriptionStore)
- *   - ./planCatalog.js (isPaidPlanTier)
+ *   - ./planCatalog.js (PLAN_CATALOG, isPaidPlanTier)
  *   - ./types.js (PlanTier, SubscriptionRecord)
  *   - ../commercial/PaymentGatewayService.js (DossierProfile, doesEntitlementTokenMatchRequest)
  *
  * DATA FLOW:
- *   Input: Requester identity (uid, buyerEmail, tenantId, role), parcel (sg26),
- *     profile, optional raw HMAC token
- *   Output: BillingEntitlementResolution with entitlementSource and quota details
+ *   Input: Requester identity (uid, buyerEmail, tenantId, isSuperAdmin), parcel (sg26, profile), optional token
+ *   Output: ResolvedEntitlementResult indicating grant source, plan, and quota usage
  *
  * CHANGE NOTES:
- *   - 2026-12-24: Created shared resolver to unify per-parcel and workspace
- *     subscription entitlements across status and PDF generation routes.
+ *   - 2026-12-24: Initial unified entitlement resolver bridging per-parcel and workspace subscription access.
  * ============================================================
  */
 
-import { isPaidPlanTier } from './planCatalog.js';
+import { PLAN_CATALOG, isPaidPlanTier } from './planCatalog.js';
 import type { PlanTier, SubscriptionRecord } from './types.js';
 import {
   doesEntitlementTokenMatchRequest,
@@ -51,18 +45,22 @@ import {
 
 export type EntitlementSource = 'per_parcel_token' | 'subscription';
 
-export interface BillingEntitlementRequest {
+export type EntitlementDenialReason =
+  | 'SUBSCRIPTION_REQUIRED'
+  | 'SUBSCRIPTION_INACTIVE'
+  | 'QUOTA_EXHAUSTED';
+
+export interface ResolveEntitlementInput {
   uid?: string;
   buyerEmail?: string;
   tenantId?: string;
-  role?: string | null;
   isSuperAdmin?: boolean;
   sg26?: string;
   profile?: DossierProfile;
-  rawToken?: string;
+  token?: string;
 }
 
-export interface BillingEntitlementResolution {
+export interface ResolvedEntitlementResult {
   entitled: boolean;
   entitlementSource?: EntitlementSource;
   token?: string;
@@ -72,130 +70,115 @@ export interface BillingEntitlementResolution {
   planId?: PlanTier;
   exportsUsed?: number;
   exportQuota?: number;
-  currentPeriodEnd?: string | null;
-  reason?: 'QUOTA_EXHAUSTED' | 'SUBSCRIPTION_INACTIVE' | 'SUBSCRIPTION_REQUIRED';
+  quotaExhausted?: boolean;
+  currentPeriodEnd?: string;
   subscriptionStatus?: SubscriptionRecord['status'];
+  reason?: EntitlementDenialReason;
 }
 
 export interface BillingEntitlementResolverDeps {
   verifyEntitlementToken?: (token: string) => TokenVerificationResult;
-  checkCommercialEntitlement?: (params: {
+  checkCommercialTransaction?: (params: {
     uid?: string;
     buyerEmail?: string;
     sg26: string;
     profile: DossierProfile;
   }) => Promise<{ entitled: boolean; token?: string; expiresAt?: string; orderId?: string }>;
   getSubscription: (tenantId: string) => Promise<SubscriptionRecord | null>;
-  timeoutMs?: number;
-}
-
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => {
-      timeoutId = setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), timeoutMs);
-    }),
-  ]).finally(() => {
-    if (timeoutId) clearTimeout(timeoutId);
-  });
 }
 
 export class BillingEntitlementResolver {
-  private readonly timeoutMs: number;
+  constructor(private readonly deps: BillingEntitlementResolverDeps) {}
 
-  constructor(private readonly deps: BillingEntitlementResolverDeps) {
-    this.timeoutMs = deps.timeoutMs ?? 5000;
-  }
+  async resolve(input: ResolveEntitlementInput): Promise<ResolvedEntitlementResult> {
+    const profile: DossierProfile = input.profile || 'TIER_1_FACTUAL';
+    const trimmedToken = typeof input.token === 'string' ? input.token.trim() : '';
 
-  async resolve(req: BillingEntitlementRequest): Promise<BillingEntitlementResolution> {
-    const profile: DossierProfile = req.profile || 'TIER_1_FACTUAL';
-    const sg26 = typeof req.sg26 === 'string' ? req.sg26.trim() : '';
-    const token = typeof req.rawToken === 'string' ? req.rawToken.trim() : '';
-
-    // 1. Per-parcel HMAC token check (stateless, zero DB latency)
-    if (token && this.deps.verifyEntitlementToken) {
-      const verifyRes = this.deps.verifyEntitlementToken(token);
+    // 1. Stateless bound per-parcel HMAC token fast-path
+    if (trimmedToken && this.deps.verifyEntitlementToken) {
+      const verifyRes = this.deps.verifyEntitlementToken(trimmedToken);
       if (
         verifyRes.valid &&
         doesEntitlementTokenMatchRequest(verifyRes, {
-          uid: req.uid,
-          buyerEmail: req.buyerEmail,
-          sg26: sg26 || undefined,
+          uid: input.uid,
+          buyerEmail: input.buyerEmail,
+          sg26: input.sg26,
           profile,
         })
       ) {
         return {
           entitled: true,
           entitlementSource: 'per_parcel_token',
-          token,
+          token: trimmedToken,
           expiresAt: verifyRes.expiresAt ? new Date(verifyRes.expiresAt).toISOString() : undefined,
           sealId: verifyRes.sealId,
         };
       }
     }
 
-    // 2. Per-parcel 24-hour commercial_transactions record check
-    if (sg26 && this.deps.checkCommercialEntitlement && (req.uid || req.buyerEmail)) {
-      const commercial = await withTimeout(
-        this.deps.checkCommercialEntitlement({
-          uid: req.uid,
-          buyerEmail: req.buyerEmail,
-          sg26,
-          profile,
-        }),
-        this.timeoutMs
-      );
-      if (commercial.entitled && commercial.token) {
+    // 2. Database 24-hour commercial_transactions lookup (single-parcel purchase)
+    if (input.sg26 && this.deps.checkCommercialTransaction) {
+      const txRes = await this.deps.checkCommercialTransaction({
+        uid: input.uid,
+        buyerEmail: input.buyerEmail,
+        sg26: input.sg26,
+        profile,
+      });
+      if (txRes.entitled) {
         return {
           entitled: true,
           entitlementSource: 'per_parcel_token',
-          token: commercial.token,
-          expiresAt: commercial.expiresAt,
-          orderId: commercial.orderId,
+          token: txRes.token,
+          expiresAt: txRes.expiresAt,
+          orderId: txRes.orderId,
         };
       }
     }
 
-    // 3. Super admins bypass workspace subscription quotas
-    if (req.isSuperAdmin || req.role === 'super_admin') {
+    // 3. Super-admin bypass
+    if (input.isSuperAdmin) {
       return {
         entitled: true,
         entitlementSource: 'subscription',
         planId: 'enterprise',
         exportsUsed: 0,
-        exportQuota: 1000,
+        exportQuota: PLAN_CATALOG.enterprise.exportQuota,
+        quotaExhausted: false,
       };
     }
 
-    // 4. Active paid workspace subscription check (/subscriptions/{tenantId})
-    const tenantId = typeof req.tenantId === 'string' ? req.tenantId.trim() : '';
+    // 4. Active workspace subscription check via SubscriptionStore
+    const tenantId = typeof input.tenantId === 'string' ? input.tenantId.trim() : '';
     if (!tenantId) {
-      return { entitled: false, reason: 'SUBSCRIPTION_REQUIRED' };
+      return {
+        entitled: false,
+        reason: 'SUBSCRIPTION_REQUIRED',
+      };
     }
 
-    const subscription = await withTimeout(
-      this.deps.getSubscription(tenantId),
-      this.timeoutMs
-    );
-
+    const subscription = await this.deps.getSubscription(tenantId);
     if (!subscription || !isPaidPlanTier(subscription.planId)) {
-      return { entitled: false, reason: 'SUBSCRIPTION_REQUIRED' };
+      return {
+        entitled: false,
+        reason: 'SUBSCRIPTION_REQUIRED',
+      };
     }
 
+    const plan = PLAN_CATALOG[subscription.planId];
     const exportsUsed = Number(subscription.exportsUsed || 0);
-    const exportQuota = Number(subscription.exportQuota || 0);
+    const exportQuota = Number(subscription.exportQuota ?? plan.exportQuota);
 
     if (subscription.status !== 'active') {
       return {
         entitled: false,
         entitlementSource: 'subscription',
-        reason: 'SUBSCRIPTION_INACTIVE',
-        subscriptionStatus: subscription.status,
         planId: subscription.planId,
         exportsUsed,
         exportQuota,
-        currentPeriodEnd: subscription.currentPeriodEnd ?? null,
+        quotaExhausted: false,
+        currentPeriodEnd: subscription.currentPeriodEnd || undefined,
+        subscriptionStatus: subscription.status,
+        reason: 'SUBSCRIPTION_INACTIVE',
       };
     }
 
@@ -203,11 +186,13 @@ export class BillingEntitlementResolver {
       return {
         entitled: false,
         entitlementSource: 'subscription',
-        reason: 'QUOTA_EXHAUSTED',
         planId: subscription.planId,
         exportsUsed,
         exportQuota,
-        currentPeriodEnd: subscription.currentPeriodEnd ?? null,
+        quotaExhausted: true,
+        currentPeriodEnd: subscription.currentPeriodEnd || undefined,
+        subscriptionStatus: subscription.status,
+        reason: 'QUOTA_EXHAUSTED',
       };
     }
 
@@ -217,7 +202,10 @@ export class BillingEntitlementResolver {
       planId: subscription.planId,
       exportsUsed,
       exportQuota,
-      currentPeriodEnd: subscription.currentPeriodEnd ?? null,
+      quotaExhausted: false,
+      expiresAt: subscription.currentPeriodEnd || undefined,
+      currentPeriodEnd: subscription.currentPeriodEnd || undefined,
+      subscriptionStatus: subscription.status,
     };
   }
 }

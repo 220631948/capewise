@@ -74,7 +74,8 @@ import {
   CircleDot,
   PenTool,
   Filter,
-  Table2
+  Table2,
+  Share2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
@@ -109,6 +110,8 @@ export interface SpatialActionPillProps {
   onOpenAttributeTable?: () => void;
   /** Whether the attribute table is currently open */
   isAttributeTableOpen?: boolean;
+  /** Copy a shareable map link for the current viewport and active layers */
+  onShareLinkClick?: () => void;
   className?: string;
 }
 
@@ -127,6 +130,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
   onSelectByCircle,
   onOpenAttributeTable,
   isAttributeTableOpen = false,
+  onShareLinkClick,
   className,
 }) => {
   const [selectMenuOpen, setSelectMenuOpen] = useState(false);
@@ -554,6 +558,27 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
           <Ruler className="w-4 h-4 shrink-0" />
           <span className="hidden sm:inline">Measure</span>
         </button>
+      )}
+
+      {/* 5. Share Map View Link */}
+      {onShareLinkClick && (
+        <>
+          <div className="h-5 w-px bg-surface-200 dark:bg-surface-700 mx-0.5" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={onShareLinkClick}
+            title="Copy shareable map link"
+            aria-label="Share map link"
+            className={cn(
+              'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              'text-primary-600 hover:bg-primary-500/10 hover:text-primary-700 dark:text-primary-400 dark:hover:bg-primary-500/20 dark:hover:text-primary-300'
+            )}
+          >
+            <Share2 className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">Share</span>
+          </button>
+        </>
       )}
     </div>
   );

@@ -48,8 +48,8 @@ import { useCallback } from 'react';
 import {
   useBillingEntitlementCore,
   type BillingCheckoutUrls,
-  type BillingEntitlementState,
   type BillingMockCompleteSession,
+  type EntitlementSource,
 } from '@/hooks/useBillingEntitlementCore';
 
 export interface UseEntitlementProps {
@@ -58,7 +58,21 @@ export interface UseEntitlementProps {
   featureSlug?: string;
 }
 
-export type EntitlementState = BillingEntitlementState;
+export interface EntitlementState {
+  isEntitled: boolean;
+  entitlementSource: EntitlementSource | null;
+  entitlementToken: string | null;
+  expiresAt: string | null;
+  planId: string | null;
+  exportsUsed: number | null;
+  exportQuota: number | null;
+  quotaExhausted: boolean;
+  isLoading: boolean;
+  isCheckingOut: boolean;
+  checkoutError: string | null;
+  checkStatus: () => Promise<boolean>;
+  startCheckout: () => Promise<boolean>;
+}
 
 export function useEntitlement({
   sg26,

@@ -40,8 +40,8 @@ import { useCallback } from 'react';
 import {
   useBillingEntitlementCore,
   type BillingCheckoutUrls,
-  type BillingEntitlementState,
   type BillingMockCompleteSession,
+  type EntitlementSource,
 } from '@/hooks/useBillingEntitlementCore';
 import { DossierProfile } from '@/services/permitwise/FeasibilityDossierService';
 
@@ -52,7 +52,21 @@ export interface UseDossierEntitlementProps {
   suburb?: string;
 }
 
-export type DossierEntitlementState = BillingEntitlementState;
+export interface DossierEntitlementState {
+  isEntitled: boolean;
+  entitlementSource: EntitlementSource | null;
+  entitlementToken: string | null;
+  expiresAt: string | null;
+  planId: string | null;
+  exportsUsed: number | null;
+  exportQuota: number | null;
+  quotaExhausted: boolean;
+  isLoading: boolean;
+  isCheckingOut: boolean;
+  checkoutError: string | null;
+  checkStatus: () => Promise<boolean>;
+  startCheckout: () => Promise<boolean>;
+}
 
 export function useDossierEntitlement({
   sg26,

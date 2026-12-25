@@ -185,20 +185,21 @@ export class SubscriptionWebhookProcessor {
       };
 
       const existingSub = subSnap.exists ? (subSnap.data() as SubscriptionRecord) : null;
-      const incomingToken = typeof input.subscriptionToken === 'string' ? input.subscriptionToken.trim() : '';
-      const existingToken = typeof existingSub?.gatewaySubscriptionToken === 'string'
-        ? existingSub.gatewaySubscriptionToken.trim()
-        : '';
-      const pendingPreviousToken = typeof existingSub?.pendingPlanChange?.previousSubscriptionToken === 'string'
-        ? existingSub.pendingPlanChange.previousSubscriptionToken.trim()
-        : '';
+      const incomingToken = typeof input.subscriptionToken === 'string' && input.subscriptionToken.trim()
+        ? input.subscriptionToken.trim()
+        : null;
+      const candidatePriorToken =
+        existingSub?.previousGatewaySubscriptionToken?.trim() ||
+        existingSub?.gatewaySubscriptionToken?.trim() ||
+        null;
 
-      if (incomingToken) {
-        if (pendingPreviousToken && pendingPreviousToken !== incomingToken) {
-          priorTokenToCancel = pendingPreviousToken;
-        } else if (existingToken && existingToken !== incomingToken) {
-          priorTokenToCancel = existingToken;
-        }
+      if (candidatePriorToken && incomingToken && candidatePriorToken !== incomingToken) {
+        priorTokenToCancel = candidatePriorToken;
+      } else if (
+        existingSub?.previousGatewaySubscriptionToken?.trim() &&
+        existingSub.previousGatewaySubscriptionToken.trim() !== incomingToken
+      ) {
+        priorTokenToCancel = existingSub.previousGatewaySubscriptionToken.trim();
       }
 
       const nextSubscription: SubscriptionRecord = {
@@ -213,9 +214,10 @@ export class SubscriptionWebhookProcessor {
         monthlyPriceZar: plan.monthlyPriceZar,
         cancelAtPeriodEnd: false,
         canceledAt: null,
-        gatewaySubscriptionToken: incomingToken || existingToken || null,
-        pendingPlanChange: null,
-        manualReconciliationRequired: false,
+        pendingPlanId: null,
+        previousGatewaySubscriptionToken: null,
+        requiresManualReconciliation: false,
+        gatewaySubscriptionToken: incomingToken ?? existingSub?.gatewaySubscriptionToken ?? null,
         updatedAt: nowIso,
       };
 
@@ -245,30 +247,24 @@ export class SubscriptionWebhookProcessor {
       };
     });
 
-    if (!txResult.alreadyProcessed && priorTokenToCancel && this.deps.cancelPriorSubscription) {
+    if (
+      txResult.success &&
+      !txResult.alreadyProcessed &&
+      priorTokenToCancel &&
+      this.deps.cancelPriorSubscription
+    ) {
       try {
         const cancelRes = await this.deps.cancelPriorSubscription(priorTokenToCancel);
-        if (cancelRes.success) {
-          return { ...txResult, priorTokenCanceled: true };
-        }
-        await subRef.set(
-          { manualReconciliationRequired: true, updatedAt: new Date().toISOString() },
-          { merge: true }
-        );
         return {
           ...txResult,
-          priorTokenCanceled: false,
-          priorTokenCancelError: cancelRes.message || 'PRIOR_TOKEN_CANCEL_FAILED',
+          priorTokenCanceled: cancelRes.success,
+          ...(cancelRes.success ? {} : { priorTokenCancelError: cancelRes.message || 'PRIOR_TOKEN_CANCEL_FAILED' }),
         };
-      } catch (err: any) {
-        await subRef.set(
-          { manualReconciliationRequired: true, updatedAt: new Date().toISOString() },
-          { merge: true }
-        );
+      } catch (cancelErr: any) {
         return {
           ...txResult,
           priorTokenCanceled: false,
-          priorTokenCancelError: err?.message || 'PRIOR_TOKEN_CANCEL_ERROR',
+          priorTokenCancelError: cancelErr?.message || 'PRIOR_TOKEN_CANCEL_FAILED',
         };
       }
     }
