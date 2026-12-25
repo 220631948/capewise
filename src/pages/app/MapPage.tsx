@@ -1847,7 +1847,7 @@ export const MapPage = () => {
 
   // Zoom to an ERF's polygon geometry (or center fallback). Stable identity via useCallback
   // so effect deps that reference it don't change on every render.
-  const zoomToErfPolygon = useCallback((erf: ErfRecord) => {
+  const zoomToErfPolygon = useCallback((erf: ParcelRecord) => {
     if (!erf) return;
     const geom = (erf.geometry || (erf.parcelFeature as any)?.geometry) as any;
     if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) {
@@ -2283,16 +2283,6 @@ export const MapPage = () => {
     is3D: is3DMap
   });
 
-  const setActiveLayers = useCallback((updater: React.SetStateAction<string[]>) => {
-    setActiveLayersRaw((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      // Guarantee canonicalized and unique layers to prevent duplicated UI toolbars or repeated data layers
-      const canonicalized = next.map(migrateLegacyLayerId);
-      const unique = Array.from(new Set(canonicalized));
-      return unique;
-    });
-  }, [setActiveLayersRaw]);
-
   // Activate imported_geojson when navigating via /app/map?importLayer=<layerId>.
   // Cold-start loads without ?importLayer keep imported_geojson disabled.
   useEffect(() => {
@@ -2418,7 +2408,6 @@ export const MapPage = () => {
                       geometry: bufferedGeom,
                       privacy: 'private',
                       sourceRefs: [],
-                      projectId: activeProject?.id || null,
                       style: {
                          fillColor: '#818cf8',
                          fillOpacity: 0.2,
@@ -4244,7 +4233,7 @@ export const MapPage = () => {
     }
   };
 
-  const zoomToErfPolygon = useCallback((erf: ParcelRecord) => {
+  const zoomToParcelRecordPolygon = useCallback((erf: ParcelRecord) => {
     if (!erf) return;
     const geom = (erf.geometry || (erf.parcelFeature as any)?.geometry) as any;
     if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) {
@@ -4283,7 +4272,7 @@ export const MapPage = () => {
       });
     }
   }, [dynamicCameraPadding]);
-  zoomToErfPolygonRef.current = zoomToErfPolygon;
+  zoomToErfPolygonRef.current = zoomToParcelRecordPolygon;
 
   const handleSearchResultSelect = async (result: any) => {
     try {
@@ -4302,7 +4291,7 @@ export const MapPage = () => {
         
         if (targetErf) {
           setSelectedErf(targetErf);
-          zoomToErfPolygon(targetErf);
+          zoomToParcelRecordPolygon(targetErf);
           setDrawerOpen(true);
         }
         setIsFetchingFeature(false);
@@ -4407,7 +4396,7 @@ export const MapPage = () => {
         setDrawerOpen(true);
 
         if (resolvedErf.geometry && resolvedErf.geometry.type !== 'Point') {
-          zoomToErfPolygon(resolvedErf);
+          zoomToParcelRecordPolygon(resolvedErf);
         } else if (mapRef.current && location?.lng && location?.lat) {
           mapRef.current.flyTo({
             center: [location.lng, location.lat],
@@ -4843,8 +4832,8 @@ export const MapPage = () => {
 
   const handleSelectSingleParcel = useCallback((p: ParcelRecord) => {
     setSelectedErf(p);
-    zoomToErfPolygon(p);
-  }, [setSelectedErf, zoomToErfPolygon]);
+    zoomToParcelRecordPolygon(p);
+  }, [setSelectedErf, zoomToParcelRecordPolygon]);
 
   const handleRemoveSelectedParcel = useCallback((idOrErf: string) => {
     const match = spatialSelectedFeatures.find(
