@@ -144,6 +144,26 @@ describe('resolveCctCadastreTargetUrl', () => {
     );
     assert.equal(duplicateMixed.ok, false);
   });
+
+  test('preserves valid percent-encoded path segments and base-only requests without changing origin', () => {
+    const encoded = resolveCctCadastreTargetUrl(
+      '/api/cct-cadastre/My%20Layer/MapServer/0/query?upstream=provincial&f=json',
+      'provincial'
+    );
+    assert.equal(encoded.ok, true);
+    if (encoded.ok) {
+      assert.equal(
+        encoded.targetUrl,
+        `${CCT_UPSTREAMS.provincial}/My%20Layer/MapServer/0/query?f=json`
+      );
+    }
+
+    const baseOnly = resolveCctCadastreTargetUrl('/api/cct-cadastre?upstream=parcels', 'parcels');
+    assert.equal(baseOnly.ok, true);
+    if (baseOnly.ok) {
+      assert.equal(baseOnly.targetUrl, `${CCT_UPSTREAMS.parcels}?f=json`);
+    }
+  });
 });
 
 async function rawHttpGet(
@@ -272,6 +292,42 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
       assert.equal(body.error, 'Upstream cadastre service unavailable');
       assert.doesNotMatch(body.error, /10\.0\.0\.42|internal-host/);
     });
+  });
+
+  test('maps both TimeoutError and AbortError to the CoCT MapServer timeout fallback', async () => {
+    for (const errorName of ['TimeoutError', 'AbortError'] as const) {
+      const mockFetch: typeof fetch = async () => {
+        throw new DOMException(`Simulated ${errorName}`, errorName);
+      };
+
+      await withTestServer(mockFetch, async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
+        assert.equal(res.status, 200);
+        const body = (await res.json()) as { error: string; fallback: boolean; features: unknown[] };
+        assert.equal(body.fallback, true);
+        assert.deepEqual(body.features, []);
+        assert.equal(body.error, 'Timeout reaching CoCT MapServer');
+      });
+    }
+
+    const slowFetch: typeof fetch = (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(init.signal?.reason ?? new DOMException('Timed out', 'TimeoutError'));
+        });
+      });
+
+    await withTestServer(
+      slowFetch,
+      async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
+        assert.equal(res.status, 200);
+        const body = (await res.json()) as { error: string; fallback: boolean };
+        assert.equal(body.fallback, true);
+        assert.equal(body.error, 'Timeout reaching CoCT MapServer');
+      },
+      10
+    );
   });
 
   test('serves valid ArcGIS JSON and GeoJSON responses unchanged', async () => {
