@@ -193,9 +193,9 @@ export const DataStatusDashboard: React.FC = () => {
             <button
               type="button"
               onClick={handleRunValidations}
-              className="flex items-center gap-2 min-h-[44px] bg-surface-50 border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="flex items-center gap-2 min-h-[44px] bg-surface-50 border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
             >
-              <RefreshCw className="h-4 w-4" /> Run Validations
+              <RefreshCw className="h-4 w-4" aria-hidden="true" /> Run Validations
             </button>
           </div>
 
@@ -262,7 +262,7 @@ export const DataStatusDashboard: React.FC = () => {
                        )}
                        {source.status === 'failed' && (
                          <span className="inline-flex items-center gap-1.5 text-state-error bg-state-error-bg px-2 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
-                           <AlertCircle className="h-3.5 w-3.5" /> Failed
+                           <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" /> Failed
                          </span>
                        )}
                        {source.status === 'unavailable' && (

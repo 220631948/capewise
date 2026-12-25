@@ -590,8 +590,8 @@ test('no credential literals are embedded in shipped client code', () => {
     'src/contexts/AuthContext.tsx',
     'src/contexts/ImpersonationContext.tsx',
     'src/pages/auth/OnboardPage.tsx',
+    'src/pages/JoinPage.tsx',
     'src/pages/RegisterTenantPage.tsx',
-    'src/pages/SignUpPage.tsx',
     'src/components/TenantSwitcher.tsx',
     'src/components/WorkspaceOnboardingModal.tsx',
   ];
