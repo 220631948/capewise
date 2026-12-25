@@ -150,46 +150,13 @@ function extractNonEmptyUid(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value : undefined;
 }
 
-/**
- * Resolves authentication for a PermitWise route handler.
- * Checks middleware-populated `req.auth.decodedToken.uid` first, then falls back
- * to Bearer token extraction via `extractBearerToken` and verification via
- * `deps.verifyToken` or `deps.adminApp.auth().verifyIdToken`.
- */
-export async function resolvePermitwiseRouteAuth(
-  req: PermitwiseRouteAuthRequest,
+async function resolvePrincipalFromToken(
+  bearerToken: string,
   res: PermitwiseRouteAuthResponse,
   deps: PermitwiseRouteAuthDeps | undefined,
-  options: PermitwiseRouteAuthOptions
+  options: PermitwiseRouteAuthOptions,
+  includeSuccessField: boolean
 ): Promise<PermitwiseRouteAuthResult> {
-  const includeSuccessField = options.includeSuccessField ?? true;
-
-  // 1. Reuse already-verified Express requireAuth middleware identity when present
-  const middlewareUid = extractNonEmptyUid(req.auth?.decodedToken?.uid);
-  if (middlewareUid) {
-    return { ok: true, authenticated: true, uid: middlewareUid };
-  }
-
-  // 2. Extract Bearer token via shared authGuard helper (accepting Authorization or authorization)
-  const rawAuthHeader = req.headers?.authorization ?? req.headers?.Authorization;
-  const bearerToken = extractBearerToken({
-    headers: {
-      authorization: typeof rawAuthHeader === 'string' ? rawAuthHeader : undefined,
-    },
-  } as Request);
-
-  if (!bearerToken) {
-    if (options.mode === 'optional') {
-      return { ok: true, authenticated: false };
-    }
-    return sendAuthError(
-      res,
-      options.responses?.missingToken ?? DEFAULT_MISSING_TOKEN,
-      DEFAULT_MISSING_TOKEN,
-      includeSuccessField
-    );
-  }
-
   const invalidTokenSpec = options.responses?.invalidToken ?? DEFAULT_INVALID_TOKEN;
   const verifyTokenFailedSpec = options.responses?.verifyTokenFailed ?? invalidTokenSpec;
   const invalidAdminTokenSpec = options.responses?.invalidAdminToken ?? invalidTokenSpec;
@@ -249,4 +216,47 @@ export async function resolvePermitwiseRouteAuth(
     DEFAULT_UNCONFIGURED_PROVIDER,
     includeSuccessField
   );
+}
+
+/**
+ * Resolves authentication for a PermitWise route handler.
+ * Checks middleware-populated `req.auth.decodedToken.uid` first, then falls back
+ * to Bearer token extraction via `extractBearerToken` and verification via
+ * `deps.verifyToken`, `deps.adminAuth.verifyIdToken`, or `deps.adminApp.auth().verifyIdToken`.
+ */
+export async function resolvePermitwiseRouteAuth(
+  req: PermitwiseRouteAuthRequest,
+  res: PermitwiseRouteAuthResponse,
+  deps: PermitwiseRouteAuthDeps | undefined,
+  options: PermitwiseRouteAuthOptions
+): Promise<PermitwiseRouteAuthResult> {
+  const includeSuccessField = options.includeSuccessField ?? true;
+
+  // 1. Reuse already-verified Express requireAuth middleware identity when present
+  const middlewareUid = extractNonEmptyUid(req.auth?.decodedToken?.uid);
+  if (middlewareUid) {
+    return { ok: true, authenticated: true, uid: middlewareUid };
+  }
+
+  // 2. Extract Bearer token via shared authGuard helper (accepting Authorization or authorization)
+  const rawAuthHeader = req.headers?.authorization ?? req.headers?.Authorization;
+  const bearerToken = extractBearerToken({
+    headers: {
+      authorization: typeof rawAuthHeader === 'string' ? rawAuthHeader : undefined,
+    },
+  } as Request);
+
+  if (!bearerToken) {
+    if (options.mode === 'optional') {
+      return { ok: true, authenticated: false };
+    }
+    return sendAuthError(
+      res,
+      options.responses?.missingToken ?? DEFAULT_MISSING_TOKEN,
+      DEFAULT_MISSING_TOKEN,
+      includeSuccessField
+    );
+  }
+
+  return resolvePrincipalFromToken(bearerToken, res, deps, options, includeSuccessField);
 }

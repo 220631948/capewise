@@ -28,6 +28,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { once } from 'node:events';
 import { createRequireAuth } from '../src/server/authGuard';
 import {
@@ -114,7 +115,14 @@ test('mounted departure guard returns structured 401 and passes one verified pri
     },
     resolveIdentity: async () => ({ role: 'standard_user', isSuperAdmin: false }),
   }, { structuredErrors: true });
-  app.post('/api/permitwise/parcels/:sg26/departure-eval', guard, async (req, res) => {
+  const departureTestLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 100,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+  app.post('/api/permitwise/parcels/:sg26/departure-eval', departureTestLimiter, guard, async (req, res) => {
     handlerCalls++;
     await handleDepartureEvaluationRequest(req, res);
   });
