@@ -308,6 +308,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { recordMapActivity } from "@/components/map/RecentActivityUtils";
+import { InlineAlert } from "@/components/ui/InlineAlert";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
 
 import {
@@ -353,6 +354,7 @@ import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { createMapRefBridge } from "@/components/map/mapRefBridge";
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
+import { executeMapParcelLookup } from "./map/MapParcelLookupErrorBanner";
 import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
@@ -1317,6 +1319,13 @@ export const MapPage = () => {
     isFetchingFeature, setIsFetchingFeature,
   } = useParcelSelection();
   const isFetchingFeatureRef = useRef(false);
+  const isMapPageMountedRef = useRef(true);
+  useEffect(() => {
+    isMapPageMountedRef.current = true;
+    return () => {
+      isMapPageMountedRef.current = false;
+    };
+  }, []);
 
   const [parcelLookupError, setParcelLookupError] = useState<ParcelLookupError | null>(null);
   useEffect(() => {
@@ -3770,28 +3779,21 @@ export const MapPage = () => {
   }, [setActiveLayers, setOamHealth]);
   const fetchParcelAtCoordinates = useCallback(async (lng: number, lat: number) => {
     if (isFetchingFeatureRef.current) return;
-    isFetchingFeatureRef.current = true;
-    setIsFetchingFeature(true);
-    setParcelLookupError(null);
-    try {
-      const liveFeature = await getLiveErfRecord(lng, lat, null);
-      if (liveFeature) {
-        setSelectedErf(liveFeature);
-        setDrawerOpen(true);
+    await executeMapParcelLookup({
+      lng,
+      lat,
+      fetchParcel: getLiveErfRecord,
+      isFetchingRef: isFetchingFeatureRef,
+      isMountedRef: isMapPageMountedRef,
+      setIsFetchingFeature,
+      setParcelLookupError,
+      setSelectedErf,
+      setDrawerOpen,
+      onSuccess: () => {
         // Parcel selection supersedes the Cmd+K command palette (INV-05).
         window.dispatchEvent(new CustomEvent('omni:close'));
-      }
-    } catch (e) {
-      console.error('Error handling map click:', e);
-      const message =
-        e instanceof Error && e.message
-          ? e.message
-          : 'Unable to load parcel details at this location. Please try again.';
-      setParcelLookupError({ message, lng, lat });
-    } finally {
-      isFetchingFeatureRef.current = false;
-      setIsFetchingFeature(false);
-    }
+      },
+    });
   }, [setDrawerOpen, setIsFetchingFeature, setParcelLookupError, setSelectedErf]);
   const handleViewportClick = useCallback(async (evt: any) => {
     if (contextMenuRef.current) {
@@ -6941,36 +6943,34 @@ export const MapPage = () => {
             )}
 
              {mapsAuthError && (
-               <div className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full bg-state-error/10 dark:bg-state-error/20 border border-state-error/30 dark:border-state-error rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
-                 <div className="flex gap-3">
-                   <AlertTriangle className="h-5 w-5 text-state-error dark:text-state-error shrink-0 mt-0.5" />
-                   <div className="flex-1">
-                     <h4 className="text-xs font-bold text-state-error dark:text-state-error">Google Maps Authorization Issue</h4>
-                     <p className="text-[10px] text-state-error dark:text-state-error mt-1 leading-relaxed">
-                       The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
-                       Street view sessions, geocoding address autocomplete, or 3D elevation rendering might be restricted.
-                     </p>
-                     <p className="text-[11px] text-state-error dark:text-state-error mt-1.5 font-mono">
-                       Sandbox Origin: {window.location.origin}
-                     </p>
-                     <div className="flex gap-2 mt-3">
-                       <button 
-                         onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
-                         className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error dark:text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                       >
-                         Manage Credentials Referrer
-                       </button>
-                       <button 
-                         onClick={() => setMapsAuthError(false)}
-                         aria-label="Dismiss Google Maps authorization warning"
-                         className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-state-error hover:text-state-error dark:text-state-error dark:hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                       >
-                         Dismiss
-                       </button>
-                     </div>
-                   </div>
+               <InlineAlert
+                 variant="error"
+                 title={<h4 className="text-xs font-bold text-state-error">Google Maps Authorization Issue</h4>}
+                 className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto gap-3"
+               >
+                 <p className="text-[10px] text-state-error mt-1 leading-relaxed">
+                   The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
+                   Street view sessions, geocoding address autocomplete, or 3D elevation rendering might be restricted.
+                 </p>
+                 <p className="text-[11px] text-state-error mt-1.5 font-mono">
+                   Sandbox Origin: {window.location.origin}
+                 </p>
+                 <div className="flex gap-2 mt-3">
+                   <button 
+                     onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
+                     className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                   >
+                     Manage Credentials Referrer
+                   </button>
+                   <button 
+                     onClick={() => setMapsAuthError(false)}
+                     aria-label="Dismiss Google Maps authorization warning"
+                     className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-state-error hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                   >
+                     Dismiss
+                   </button>
                  </div>
-               </div>
+               </InlineAlert>
              )}
 
               {/* === Unified Right Context Rail (GIS Agent + Market Chat) === */}
@@ -7079,10 +7079,16 @@ export const MapPage = () => {
               pill used to render here for the same condition with different wording. */}
 
           {oamErrorMsg && (
-            <div className="bg-state-error/10 backdrop-blur border border-state-error/30 shadow-md rounded-md px-3 py-2 text-xs font-medium text-state-error shadow-surface-900/5 max-w-[300px] text-center pointer-events-auto flex items-center justify-between gap-3">
-              <span>{oamErrorMsg}</span>
-              <button onClick={() => setOamErrorMsg(null)} aria-label="Dismiss aerial imagery warning" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-state-error hover:text-state-error text-lg leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">&times;</button>
-            </div>
+            <InlineAlert
+              variant="error"
+              icon={false}
+              className="backdrop-blur shadow-md rounded-md px-3 py-2 text-xs font-medium shadow-surface-900/5 max-w-[300px] text-center pointer-events-auto"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span>{oamErrorMsg}</span>
+                <button onClick={() => setOamErrorMsg(null)} aria-label="Dismiss aerial imagery warning" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-state-error hover:text-state-error text-lg leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">&times;</button>
+              </div>
+            </InlineAlert>
           )}
 
           {baseMap === 'satellite' && (

@@ -58,7 +58,7 @@ on:
   pull_request:
     types:
       - opened
-      - synchronized
+      - synchronize
       - reopened
       - ready_for_review
       - labeled
@@ -144,17 +144,20 @@ jobs:
       - name: Gate — PR must be open
         if: steps.pr_meta.outputs.skip != 'true'
         shell: bash
+        env:
+          PR_STATE: ${{ steps.pr_meta.outputs.state }}
         run: |
-          if [[ "${{ steps.pr_meta.outputs.state }}" != "OPEN" ]]; then
-            echo "PR is not open (state: ${{ steps.pr_meta.outputs.state }}). Skipping."
+          if [[ "$PR_STATE" != "OPEN" ]]; then
+            echo "PR is not open (state: $PR_STATE). Skipping."
             exit 0
           fi
 
       - name: Gate — blocking labels must not be present
         if: steps.pr_meta.outputs.skip != 'true'
         shell: bash
+        env:
+          LABELS: ${{ steps.pr_meta.outputs.labels }}
         run: |
-          LABELS="${{ steps.pr_meta.outputs.labels }}"
           if echo "$LABELS" | grep -q "do-not-merge"; then
             echo "Label 'do-not-merge' present. Skipping auto-rebase-and-merge."
             exit 0
@@ -168,8 +171,9 @@ jobs:
       - name: Gate — base branch must be master or main
         if: steps.pr_meta.outputs.skip != 'true'
         shell: bash
+        env:
+          BASE: ${{ steps.pr_meta.outputs.base_ref }}
         run: |
-          BASE="${{ steps.pr_meta.outputs.base_ref }}"
           if [[ "$BASE" != "master" && "$BASE" != "main" ]]; then
             echo "Base branch is '$BASE', not master/main. Skipping."
             exit 0
@@ -182,16 +186,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          BASE_REF: ${{ steps.pr_meta.outputs.base_ref }}
+          HEAD_SHA: ${{ steps.pr_meta.outputs.head_sha }}
         run: |
           # Fetch latest base ref to get accurate ahead/behind counts
-          git fetch origin ${{ steps.pr_meta.outputs.base_ref }} 2>&1 || true
+          git fetch origin "$BASE_REF" 2>&1 || true
 
           # Get ahead/behind counts using merge base
-          BASE_SHA=$(git rev-parse "origin/${{ steps.pr_meta.outputs.base_ref }}" 2>&1 || echo "")
-          HEAD_SHA="${{ steps.pr_meta.outputs.head_sha }}"
+          BASE_SHA=$(git rev-parse "origin/$BASE_REF" 2>&1 || echo "")
 
           if [[ -z "$BASE_SHA" ]]; then
-            echo "⚠️ Could not resolve origin/${{ steps.pr_meta.outputs.base_ref }} — skipping behind/ahead check"
+            echo "⚠️ Could not resolve origin/$BASE_REF — skipping behind/ahead check"
             echo "behind=0" >> "$GITHUB_OUTPUT"
             echo "ahead=0" >> "$GITHUB_OUTPUT"
             echo "base_sha=" >> "$GITHUB_OUTPUT"

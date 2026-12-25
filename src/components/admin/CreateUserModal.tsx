@@ -56,6 +56,7 @@
 import React, { useState } from 'react';
 import { UserPlus, X, Loader2, Key } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 
@@ -75,7 +76,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!email || !password || !displayName) {
       setError("Please fill all required fields.");
@@ -135,9 +136,9 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           {error && (
-            <div className="p-3 text-xs bg-state-error-bg text-state-error border border-state-error-border rounded-lg">
+            <InlineAlert variant="error">
               {error}
-            </div>
+            </InlineAlert>
           )}
 
           <div>

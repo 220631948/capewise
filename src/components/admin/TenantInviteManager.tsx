@@ -47,13 +47,13 @@ import {
   RefreshCw, 
   Mail, 
   Users, 
-  AlertTriangle,
   Key
 } from 'lucide-react';
 import { fetchWithAuthRetry, getCachedIdToken } from '@/utils/apiConfig';
 import { useProfile } from '@/contexts/useProfile';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
 
@@ -128,7 +128,7 @@ export const TenantInviteManager: React.FC = () => {
     fetchInvites();
   }, [fetchInvites]);
 
-  const handleCreateInvite = async (e: React.FormEvent) => {
+  const handleCreateInvite = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSubmitting(true);
     setErrorMessage(null);
@@ -265,10 +265,9 @@ export const TenantInviteManager: React.FC = () => {
       </div>
 
       {errorMessage && (
-        <div className="p-3 rounded-lg bg-state-error-bg border border-state-error-border text-state-error text-xs flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0 text-state-error" />
+        <InlineAlert variant="error" className="items-center gap-2">
           <span>{errorMessage}</span>
-        </div>
+        </InlineAlert>
       )}
 
       {/* Creation Form Panel */}

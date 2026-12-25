@@ -40,6 +40,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Passed active parcel coordinates, area, zoning, suburb,
+ *     erfNumber, parcelId, and municipalValuationZar into ComparableSalesPanel
+ *     so ParcelDetailPage uses the shared cadastre-backed comparable engine.
  *   - 2026-12-24: Wired Link to Project, Create Project from ERF, Request Valuation
  *     Audit, and Download Feasibility Dossier (vector PDF); updated suburb breadcrumb
  *     to /app/suburbs?search=<suburb>; replaced static priority card with dynamic
@@ -101,7 +104,13 @@ import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-export const ParcelDetailPage = () => {
+export interface ParcelDetailPageProps {
+  fetchParcelById?: typeof getLiveErfRecordById;
+}
+
+export const ParcelDetailPage = ({
+  fetchParcelById = getLiveErfRecordById,
+}: ParcelDetailPageProps = {}) => {
   const { parcelId } = useParams();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -115,6 +124,9 @@ export const ParcelDetailPage = () => {
   const [isLoadingProximity, setIsLoadingProximity] = useState(false);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
   const { bookmarks } = useBookmarks();
+
+  const fetchParcelByIdRef = React.useRef(fetchParcelById);
+  fetchParcelByIdRef.current = fetchParcelById;
 
   const [parcelData, setParcelData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -177,7 +189,7 @@ export const ParcelDetailPage = () => {
               : "Unable to establish a secure connection to the spatial data source. Please verify your network or try again later."
           );
         } finally {
-          if (timeoutId) clearTimeout(timeoutId);
+          if (timeoutId !== undefined) clearTimeout(timeoutId);
           if (!cancelled) setIsLoading(false);
         }
       };
@@ -186,12 +198,12 @@ export const ParcelDetailPage = () => {
         const objectId = parcelId.replace('cct-', '').replace('wcgp-', '');
         setIsLoading(true);
         setError(null);
-        runLookup(getLiveErfRecordById(objectId, { allowFallback: false }));
+        runLookup(fetchParcelByIdRef.current(objectId, { allowFallback: false }));
       } else {
         // Just try raw ID if no prefix
         setIsLoading(true);
         setError(null);
-        runLookup(getLiveErfRecordById(parcelId, { allowFallback: false }));
+        runLookup(fetchParcelByIdRef.current(parcelId, { allowFallback: false }));
       }
     } else {
       setIsLoading(false);
@@ -199,7 +211,7 @@ export const ParcelDetailPage = () => {
     }
     return () => {
       cancelled = true;
-      if (timeoutId) clearTimeout(timeoutId);
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
     };
   }, [parcelId, retryTick]);
 
@@ -862,9 +874,34 @@ export const ParcelDetailPage = () => {
 
               {/* Advanced Geospatial Radial Comparable Sales Finder */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis (1KM Buffer)</h4>
-                <div className="p-1 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
-                  <ComparableSalesPanel />
+                <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis</h4>
+                <div className="p-1 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-sm">
+                  <ComparableSalesPanel
+                    parcelId={parcelData?.id ? String(parcelData.id) : parcelId}
+                    erfNumber={parcelData?.erfNumber ? String(parcelData.erfNumber) : undefined}
+                    parcelCoordinates={
+                      parcelData?.center &&
+                      typeof parcelData.center.lng === 'number' &&
+                      typeof parcelData.center.lat === 'number'
+                        ? [parcelData.center.lng, parcelData.center.lat]
+                        : Array.isArray(parcelData?.center) && parcelData.center.length >= 2
+                          ? [parcelData.center[0], parcelData.center[1]]
+                          : typeof parcelData?.centroidLng === 'number' &&
+                              typeof parcelData?.centroidLat === 'number'
+                            ? [parcelData.centroidLng, parcelData.centroidLat]
+                            : undefined
+                    }
+                    parcelAreaSqm={
+                      typeof parcelData?.properties?.SHAPE_Area === 'number'
+                        ? parcelData.properties.SHAPE_Area
+                        : typeof parcelData?.areaSqm === 'number'
+                          ? parcelData.areaSqm
+                          : undefined
+                    }
+                    zoning={parcelData?.zoning}
+                    suburb={parcelData?.allotmentArea || parcelData?.suburb}
+                    municipalValuationZar={officialRollValue ?? null}
+                  />
                 </div>
               </div>
 
