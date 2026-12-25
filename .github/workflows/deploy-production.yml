@@ -84,7 +84,7 @@ jobs:
         run: npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
 
       - name: TypeScript typecheck
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
       - name: Run automated test suites
         if: ${{ !inputs.skip_tests }}
