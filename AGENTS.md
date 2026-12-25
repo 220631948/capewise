@@ -107,6 +107,7 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 - Fetch upstream first (`git fetch --all --prune`), work on short-lived `feat/*`/`fix/*`/`chore/*` branches, rebase onto trunk, one branch per task, never mix unrelated work.
 - `git push --force` forbidden without authorization (use `--force-with-lease` on isolated branches only). Never force-push to trunk.
 - Diff hygiene before completing: `git status`, `git diff --stat`, `git diff`. Stage explicit paths, never `git add -A`. Conventional commits `type(scope): subject`.
+- Conflict triage & lockfiles: `.github/workflows/jules-pr-reconcile.yml` labels conflicting PRs with hot-file tags (`conflict:package-json`, `conflict:package-lock`, `conflict:server-ts`, `conflict:ci-yml`, `conflict:pages-app`) and wave priority (`conflict-wave:1`–`4`). Root `.gitattributes` applies `merge=union` only to append-only files (`CHANGELOG.md`) — never structured JSON/YAML/TS/lockfiles. Resolve `package-lock.json` conflicts by regenerating: `git checkout --theirs package-lock.json && npm install --package-lock-only && npm ci` (see `docs/engineering/domains/git-and-ci.md`).
 
 ## Quality gates
 
