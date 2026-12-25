@@ -7,7 +7,7 @@
 #   green build. Major bumps are always left for human review.
 #
 # RESPONSIBILITIES:
-#   - Detect dependabot actor + master/main base branch
+#   - Detect dependabot actor + master base branch
 #   - Skip PRs carrying `do-not-merge` or `manual-review` labels
 #   - Detect semver patch/minor from PR title
 #   - Enable --auto squash merge with explicit --repo (no checkout)
@@ -24,7 +24,7 @@
 #
 # DATA FLOW:
 #   Input:
-#     pull_request event (dependabot actor targeting master/main)
+#     pull_request event (dependabot actor targeting master)
 #   Output:
 #     Auto-merge enabled flag, or skip log line
 #
@@ -57,8 +57,7 @@ jobs:
     name: Auto-merge patch/minor bot updates
     if: >
       github.actor == 'dependabot[bot]' &&
-      (github.event.pull_request.base.ref == 'master' ||
-       github.event.pull_request.base.ref == 'main')
+      github.event.pull_request.base.ref == 'master'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -108,8 +107,8 @@ jobs:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           LABELS_JSON: ${{ toJson(github.event.pull_request.labels) }}
         run: |
-          if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
-            echo "::warning::Base branch is '$BASE_REF', not master/main. Skipping auto-merge."
+          if [[ "$BASE_REF" != "master" ]]; then
+            echo "::warning::Base branch is '$BASE_REF', not master. Skipping auto-merge."
             exit 0
           fi
 
