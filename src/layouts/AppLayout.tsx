@@ -270,7 +270,7 @@ export const AppLayout = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileMenuOpen]);
   // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
-  // to /app/settings?tab=billing for billing admins, toast for non-admins, /sign-up for guests.
+  // to self-serve billing for billing admins, toast for non-admins, and /sign-up for guests.
   useCommercialCheckoutRouting(navigate, {
     isAuthenticated: Boolean(user),
     canManageBilling: canManageBilling(profile?.role) || hasPermission('manage_billing'),
@@ -461,8 +461,8 @@ export const AppLayout = () => {
                 "inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-700 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
                 !isMapRoute && "md:hidden"
               )}
-              aria-label="Open portal navigation"
-              title="Open portal navigation"
+              aria-label="Open workspace navigation"
+              title="Open workspace navigation"
             >
               <Menu className="h-5 w-5" />
             </button>

@@ -39,6 +39,11 @@
  *     pendingDeleteKeys state, undo toasts, ConfirmDialog modal, backend commits
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Removed uncoordinated setTimeout on deferred Undo deletes;
+ *     default DEFAULT_UNDO_DELAY_MS to Infinity (persistent/user-dismissible)
+ *     and bind permanent deletion commit to the Radix Toast onOpenChange(false)
+ *     lifecycle unless Undo is activated, while preserving unmount flush
+ *     (WCAG 2.2 SC 2.2.1 G198 / G4).
  *   - 2026-12-24: Created shared destructive-action provider and hook to
  *     eliminate one-click permanent deletes and duplicated undo timers.
  *
@@ -61,7 +66,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ToastAction } from '@/components/ui/Toast';
 import { toast as imperativeToast, useToast } from '@/components/ui/useToast';
 
-export const DEFAULT_UNDO_DELAY_MS = 5000;
+export const DEFAULT_UNDO_DELAY_MS = Infinity;
 
 export interface DeferredDeleteOptions {
   /** Scoped key identifying the pending item, e.g. `drawing:${id}` */
@@ -111,7 +116,6 @@ export interface DestructiveActionContextValue {
 }
 
 interface PendingDeleteEntry {
-  timer: ReturnType<typeof setTimeout>;
   dismissToast: () => void;
   options: DeferredDeleteOptions;
 }
@@ -134,18 +138,37 @@ const FALLBACK_CONTEXT_VALUE: DestructiveActionContextValue = {
   deferDelete: (options) => {
     options.onOptimisticHide?.();
     const delay = options.delayMs ?? DEFAULT_UNDO_DELAY_MS;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    let settled = false;
     const handle = imperativeToast({
       title: options.title,
       description: options.description,
       duration: delay,
+      onOpenChange: (open) => {
+        if (!open && !settled) {
+          settled = true;
+          void Promise.resolve(options.onCommit())
+            .then(() => {
+              options.onCommitted?.();
+            })
+            .catch((err: unknown) => {
+              options.onError?.(err);
+              const msg =
+                err instanceof Error
+                  ? err.message
+                  : options.errorDescriptionFallback ?? 'Delete failed.';
+              imperativeToast({
+                title: options.errorTitle ?? 'Delete failed',
+                description: msg,
+                variant: 'destructive',
+              });
+            });
+        }
+      },
       action: (
         <ToastAction
           altText={options.undoAltText ?? 'Undo deletion'}
           onClick={() => {
-            cancelled = true;
-            if (timer !== null) clearTimeout(timer);
+            settled = true;
             options.onUndo?.();
             handle.dismiss();
           }}
@@ -154,25 +177,6 @@ const FALLBACK_CONTEXT_VALUE: DestructiveActionContextValue = {
         </ToastAction>
       ),
     });
-    timer = setTimeout(() => {
-      if (cancelled) return;
-      void Promise.resolve(options.onCommit())
-        .then(() => {
-          options.onCommitted?.();
-        })
-        .catch((err: unknown) => {
-          options.onError?.(err);
-          const msg =
-            err instanceof Error
-              ? err.message
-              : options.errorDescriptionFallback ?? 'Delete failed.';
-          imperativeToast({
-            title: options.errorTitle ?? 'Delete failed',
-            description: msg,
-            variant: 'destructive',
-          });
-        });
-    }, delay);
   },
   undoDelete: () => {},
   isPendingDelete: () => false,
@@ -251,7 +255,6 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
     (key: string) => {
       const entry = pendingEntriesRef.current.get(key);
       if (!entry) return;
-      clearTimeout(entry.timer);
       pendingEntriesRef.current.delete(key);
       removePendingKey(key);
       entry.options.onUndo?.();
@@ -264,9 +267,8 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
     (options: DeferredDeleteOptions) => {
       const existing = pendingEntriesRef.current.get(options.key);
       if (existing) {
-        clearTimeout(existing.timer);
-        existing.dismissToast();
         pendingEntriesRef.current.delete(options.key);
+        existing.dismissToast();
       }
 
       setPendingDeleteKeys((prev) => {
@@ -283,6 +285,14 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
         title: options.title,
         description: options.description,
         duration: delay,
+        onOpenChange: (open) => {
+          if (!open) {
+            const pending = pendingEntriesRef.current.get(options.key);
+            if (!pending) return;
+            pendingEntriesRef.current.delete(options.key);
+            void commitEntry(pending.options);
+          }
+        },
         action: (
           <ToastAction
             altText={options.undoAltText ?? 'Undo deletion'}
@@ -293,13 +303,7 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
         ),
       });
 
-      const timer = setTimeout(() => {
-        pendingEntriesRef.current.delete(options.key);
-        void commitEntry(options);
-      }, delay);
-
       pendingEntriesRef.current.set(options.key, {
-        timer,
         dismissToast: toastHandle.dismiss,
         options,
       });
@@ -310,7 +314,6 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
   const flushPendingDeletes = useCallback(() => {
     const entries = pendingEntriesRef.current;
     entries.forEach((entry, key) => {
-      clearTimeout(entry.timer);
       entries.delete(key);
       entry.dismissToast();
       void Promise.resolve(entry.options.onCommit()).catch((err: unknown) => {
