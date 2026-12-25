@@ -102,14 +102,14 @@ jobs:
             fi
 
             # Skip if blocking labels are present
-            if echo "$LABELS" | grep -q "do-not-merge\|manual-review"; then
+            if grep -q "do-not-merge\|manual-review" <<< "$LABELS"; then
               echo "| #$PR_NUM | \`$HEAD_REF\` | ⏭ Skipped (blocked label) |" >> "$GITHUB_STEP_SUMMARY"
               SKIP_COUNT=$((SKIP_COUNT + 1))
               continue
             fi
 
             # Skip if auto-merge label is not present (only manage our labeled PRs)
-            if ! echo "$LABELS" | grep -q "auto-merge"; then
+            if ! grep -q "auto-merge" <<< "$LABELS"; then
               continue
             fi
 
@@ -129,7 +129,7 @@ jobs:
               2>&1) || UPDATE_EXIT=$?
 
             if [[ $UPDATE_EXIT -eq 0 ]]; then
-              if echo "$UPDATE_RESULT" | grep -qi "already up-to-date\|nothing to update"; then
+              if grep -qi "already up-to-date\|nothing to update" <<< "$UPDATE_RESULT"; then
                 echo "| #$PR_NUM | \`$HEAD_REF\` | ✅ Already up-to-date |" >> "$GITHUB_STEP_SUMMARY"
               else
                 echo "| #$PR_NUM | \`$HEAD_REF\` | 🔄 Updated (merge from base) |" >> "$GITHUB_STEP_SUMMARY"

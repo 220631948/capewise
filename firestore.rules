@@ -327,6 +327,12 @@ service cloud.firestore {
         allow write: if isTenantAdmin(tenantId) || isSuperAdmin();
       }
 
+      // API keys are managed exclusively via server Admin SDK (/api/keys)
+      match /apiKeys/{keyId} {
+        allow read: if false;
+        allow write: if false;
+      }
+
       match /config/{configId} {
         allow read: if isTenantMember(tenantId);
         allow write: if isTenantAdmin(tenantId) || isSuperAdmin();

@@ -266,7 +266,7 @@ jobs:
           while IFS= read -r file; do
             [[ -z "$file" ]] && continue
             for pattern in "${SENSITIVE_PATTERNS[@]}"; do
-              if printf '%s\n' "$file" | grep -qiF -- "$pattern"; then
+              if grep -qiF -- "$pattern" <<< "$file"; then
                 HIGH_RISK=true
                 RISK_REASON="File matches sensitive pattern '$pattern': $file"
                 break 2
