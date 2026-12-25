@@ -817,6 +817,11 @@ export const MapPage = () => {
         createDeal: (payload) => createDeal(payload as any),
         toast,
         onOpenRecoveryDialog: (failedDraft) => setIntersectDealDraft(failedDraft),
+        toastConfig: {
+          persisted: { title: 'Persisted' },
+          stagedLocally: { title: 'Saved Locally (Pending Sync)' },
+          failed: { title: 'Save Failed' },
+        },
       });
     },
     { showErrorToast: false },

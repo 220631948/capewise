@@ -40,6 +40,7 @@
 import type React from 'react';
 import type { DealStage } from '@/types/domain';
 import { DEAL_STAGE_LABELS } from '@/types/domain';
+import type { DealMutationResult } from '@/hooks/useDeals';
 import { formatDealErrorMessage } from './dealErrorUtils';
 
 export interface StageToastPayload {
@@ -53,7 +54,7 @@ export interface RunDirectStageUpdateParams {
   newStage: DealStage;
   busyDealIdsRef: { current: Set<string> };
   setBusyDealIds: React.Dispatch<React.SetStateAction<Set<string>>>;
-  updateDealStage: (id: string, stage: DealStage | string) => Promise<void>;
+  updateDealStage: (id: string, stage: DealStage | string) => Promise<DealMutationResult | void>;
   toast: (payload: StageToastPayload) => unknown;
 }
 
@@ -73,7 +74,32 @@ export async function runDirectStageUpdate({
   setBusyDealIds((prev) => new Set(prev).add(dealId));
 
   try {
-    await updateDealStage(dealId, newStage);
+    const result = await updateDealStage(dealId, newStage);
+    if (result && typeof result === 'object' && 'status' in result) {
+      if (result.status === 'persisted') {
+        toast({
+          title: 'Persisted',
+          description: `Status set to ${DEAL_STAGE_LABELS[newStage]}.`,
+          variant: 'success',
+        });
+        return true;
+      }
+      if (result.status === 'staged_locally') {
+        toast({
+          title: 'Queued Locally',
+          description: `Stage change to ${DEAL_STAGE_LABELS[newStage]} saved locally and pending sync.`,
+          variant: 'warning',
+        });
+        return true;
+      }
+      toast({
+        title: 'Update Failed',
+        description: result.error || 'Unable to update deal stage.',
+        variant: 'destructive',
+      });
+      return false;
+    }
+
     toast({
       title: 'Stage Updated',
       description: `Status set to ${DEAL_STAGE_LABELS[newStage]}.`,

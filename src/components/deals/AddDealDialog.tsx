@@ -47,9 +47,9 @@
  *   - Canonical 10-stage pipeline support matching domain.ts
  *   - Form fields include priority, target close date, and investment notes
  *   - Direct integration into RightDetailDrawer and CadastreDataTableModal
- *   - Deterministic CoCT statutory rates underwriting (AGENTS.md §5) with live commercial/residential tariff calculation via canonical coctFY2025()
+ *   - Deterministic CoCT statutory rates underwriting with live commercial/residential tariff calculation via canonical coctFY2025()
  *   - 2026-09-25: Added DealEvidenceDossier comprehensive capture, automated due-diligence gap checklist compilation, expandable evidence preview, and WCAG AA surface token contrast fixes.
- *   - 2026-12-25: Replaced fake "Deal staged locally" fallback with useAsyncAction mutation guard, inline error alert, preserved form state on rejection, and in-flight close lock.
+ *   - 2026-12-25: Replaced fake "Deal staged locally" fallback with useAsyncAction mutation guard, structured DealMutationResult ('persisted', 'staged_locally', 'failed') handling, inline error alert, preserved form state on failure, and in-flight close lock.
  *
  * AI AGENT NOTES:
  *   - Currency values formatted in ZAR (South African Rand)
@@ -59,7 +59,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
-import { useDeals } from '@/hooks/useDeals';
+import { useDeals, type DealMutationResult } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { formatDealErrorMessage } from './dealErrorUtils';
@@ -117,19 +117,42 @@ export interface AddDealDialogProps {
   };
   onSuccess?: (dealId: string) => void;
   /** Optional persistence override (defaults to useDeals().createDeal). */
-  onCreateDeal?: (deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>) => Promise<string>;
+  onCreateDeal?: (
+    deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>,
+  ) => Promise<DealMutationResult | string>;
+  /** Optional override for dependency injection in tests; defaults to useDeals().createDeal */
+  createDealOverride?: (
+    deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>,
+  ) => Promise<DealMutationResult>;
 }
 
-export const AddDealDialog: React.FC<AddDealDialogProps> = ({
+export const AddDealDialog: React.FC<AddDealDialogProps> = (props) => {
+  const override = props.createDealOverride ?? props.onCreateDeal;
+  if (override) {
+    return <AddDealDialogInner {...props} createDeal={override} />;
+  }
+  return <AddDealDialogWithDeals {...props} />;
+};
+
+const AddDealDialogWithDeals: React.FC<AddDealDialogProps> = (props) => {
+  const { createDeal } = useDeals();
+  return <AddDealDialogInner {...props} createDeal={createDeal} />;
+};
+
+const AddDealDialogInner: React.FC<
+  AddDealDialogProps & {
+    createDeal: (
+      deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>,
+    ) => Promise<DealMutationResult | string>;
+  }
+> = ({
   isOpen,
   onClose,
   initialData,
   onSuccess,
-  onCreateDeal,
+  createDeal,
 }) => {
   const navigate = useNavigate();
-  const { createDeal: hookCreateDeal } = useDeals();
-  const createDeal = onCreateDeal ?? hookCreateDeal;
   const { toast } = useToast();
 
   const [projectName, setProjectName] = useState('');
@@ -140,11 +163,12 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
   const [value, setValue] = useState('');
   const [targetDate, setTargetDate] = useState('');
   const [notes, setNotes] = useState('');
+  const [failedResultError, setFailedResultError] = useState<string | null>(null);
 
   const {
     execute: executeCreateDeal,
     isPending: isSubmitting,
-    error: submitError,
+    error: thrownSubmitError,
     reset: resetSubmitError,
   } = useAsyncAction(
     async (
@@ -153,25 +177,56 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
       submittedProjectName: string,
       submittedStage: DealStage,
     ) => {
-      const newId = await createDeal(dealPayload);
-      return { newId, navigateToDeals, submittedProjectName, submittedStage };
+      setFailedResultError(null);
+      const rawResult = await createDeal(dealPayload);
+      const result: DealMutationResult =
+        typeof rawResult === 'string'
+          ? { status: 'persisted', dealId: rawResult }
+          : rawResult;
+      return { result, navigateToDeals, submittedProjectName, submittedStage };
     },
     {
       showErrorToast: false,
-      onSuccess: ({ newId, navigateToDeals, submittedProjectName, submittedStage }) => {
-        toast({
-          title: 'Deal Registered with Evidence Dossier',
-          description: `"${submittedProjectName}" successfully registered in ${DEAL_STAGE_LABELS[submittedStage]} stage with frozen spatial underwriting.`,
-        });
+      onSuccess: ({ result, navigateToDeals, submittedProjectName, submittedStage }) => {
+        if (result.status === 'persisted') {
+          toast({
+            title: 'Deal Registered with Evidence Dossier',
+            description: `"${submittedProjectName}" successfully saved to ${DEAL_STAGE_LABELS[submittedStage]} stage with frozen spatial underwriting.`,
+            variant: 'success',
+          });
 
-        onClose();
-        if (onSuccess) {
-          onSuccess(newId);
+          onClose();
+          if (onSuccess && result.dealId) {
+            onSuccess(result.dealId);
+          }
+
+          if (navigateToDeals) {
+            navigate('/app/deals');
+          }
+          return;
         }
 
-        if (navigateToDeals) {
-          navigate('/app/deals');
+        if (result.status === 'staged_locally') {
+          toast({
+            title: 'Saved Locally (Pending Sync)',
+            description: `"${submittedProjectName}" was saved to your local retry queue because cloud sync could not be reached. It will show as Unsynced until synced.`,
+            variant: 'warning',
+          });
+
+          onClose();
+          if (onSuccess && result.dealId) {
+            onSuccess(result.dealId);
+          }
+
+          if (navigateToDeals) {
+            navigate('/app/deals');
+          }
+          return;
         }
+
+        setFailedResultError(
+          result.error || 'Unable to save deal. Review your permissions or inputs and try again.',
+        );
       },
     },
   );
@@ -186,6 +241,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
       setValue(initialData.value ? String(initialData.value) : '');
       setNotes(initialData.notes || '');
       setTargetDate((initialData.targetDate as string) || '');
+      setFailedResultError(null);
       resetSubmitError();
     } else if (!isOpen) {
       setProjectName('');
@@ -196,6 +252,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
       setValue('');
       setNotes('');
       setTargetDate('');
+      setFailedResultError(null);
       resetSubmitError();
     }
   }, [initialData, isOpen, resetSubmitError]);
@@ -353,9 +410,14 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
     }
   };
 
-  const formattedSubmitError = submitError
-    ? formatDealErrorMessage(submitError, 'Could not save this deal. Your entries have been kept so you can try again.')
-    : null;
+  const formattedSubmitError =
+    failedResultError ??
+    (thrownSubmitError
+      ? formatDealErrorMessage(
+          thrownSubmitError,
+          'Could not save this deal. Your entries have been kept so you can try again.',
+        )
+      : null);
 
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
@@ -638,7 +700,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
 
           {/* Inline Save Error Alert */}
           {formattedSubmitError && (
-            <InlineAlert variant="error" title="Could not save deal">
+            <InlineAlert variant="error" role="alert" title="Could not save deal">
               <p>{formattedSubmitError}</p>
             </InlineAlert>
           )}

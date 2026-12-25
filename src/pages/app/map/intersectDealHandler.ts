@@ -42,6 +42,7 @@
 import React from 'react';
 import { ToastAction } from '@/components/ui/Toast';
 import type { ToastActionElement } from '@/components/ui/Toast';
+import type { DealMutationResult } from '@/hooks/useDeals';
 import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
 
 export interface IntersectDealPayload {
@@ -60,11 +61,18 @@ export interface IntersectToastPayload {
   action?: ToastActionElement;
 }
 
+export interface IntersectToastConfig {
+  persisted?: { title: string };
+  stagedLocally?: { title: string };
+  failed?: { title: string };
+}
+
 export interface ExecuteIntersectCreateDealParams {
   dealData: IntersectDealPayload;
-  createDeal: (dealData: IntersectDealPayload) => Promise<string | void>;
+  createDeal: (dealData: IntersectDealPayload) => Promise<DealMutationResult | string | void>;
   toast: (payload: IntersectToastPayload) => unknown;
   onOpenRecoveryDialog: (dealData: IntersectDealPayload) => void;
+  toastConfig?: IntersectToastConfig;
 }
 
 export async function executeIntersectCreateDeal({
@@ -72,11 +80,55 @@ export async function executeIntersectCreateDeal({
   createDeal,
   toast,
   onOpenRecoveryDialog,
+  toastConfig,
 }: ExecuteIntersectCreateDealParams): Promise<boolean> {
+  const persistedTitle = toastConfig?.persisted?.title ?? 'Deal Saved to Pipeline';
+  const stagedTitle = toastConfig?.stagedLocally?.title ?? 'Saved Locally (Pending Sync)';
+  const failedTitle = toastConfig?.failed?.title ?? 'Could Not Save Deal';
+
+  const makeRecoveryAction = () =>
+    React.createElement(
+      ToastAction,
+      {
+        altText: 'Open deal form to review and retry',
+        onClick: () => onOpenRecoveryDialog(dealData),
+      },
+      'Review & Retry',
+    ) as unknown as ToastActionElement;
+
   try {
-    await createDeal(dealData);
+    const result = await createDeal(dealData);
+    if (result && typeof result === 'object' && 'status' in result) {
+      if (result.status === 'persisted') {
+        toast({
+          title: persistedTitle,
+          description: `Successfully saved "${dealData.projectName}" to your acquisition pipeline.`,
+          variant: 'success',
+        });
+        return true;
+      }
+      if (result.status === 'staged_locally') {
+        toast({
+          title: stagedTitle,
+          description: `"${dealData.projectName}" was queued locally because cloud sync could not be reached. Open Deals to retry sync.`,
+          variant: 'warning',
+        });
+        return true;
+      }
+      const reason =
+        result.error ||
+        `Could not save "${dealData.projectName}". Open the deal form to review and retry.`;
+      toast({
+        title: failedTitle,
+        description: reason,
+        variant: 'destructive',
+        action: makeRecoveryAction(),
+      });
+      return false;
+    }
+
     toast({
-      title: 'Deal Saved to Pipeline',
+      title: persistedTitle,
       description: `Successfully registered "${dealData.projectName}" in acquisition CRM.`,
     });
     return true;
@@ -87,17 +139,10 @@ export async function executeIntersectCreateDeal({
     );
 
     toast({
-      title: 'Could Not Save Deal',
+      title: failedTitle,
       description: reason,
       variant: 'destructive',
-      action: React.createElement(
-        ToastAction,
-        {
-          altText: 'Open deal form to review and retry',
-          onClick: () => onOpenRecoveryDialog(dealData),
-        },
-        'Review & Retry',
-      ) as unknown as ToastActionElement,
+      action: makeRecoveryAction(),
     });
     return false;
   }

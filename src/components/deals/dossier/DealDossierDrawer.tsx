@@ -50,8 +50,9 @@
  *     Implements slide-over DealDossierDrawer with advisory DD banner,
  *     coctFY2025 rates breakdown, and 1-click IC memo print.
  *   - 2026-12-25: Removed unconditional Deal Advanced/Regressed toasts so
- *     DealsPage owns stage mutation feedback, and disabled footer stage buttons
- *     while stage updates are in flight.
+ *     DealsPage owns stage mutation feedback; guarded stage mutations with
+ *     useAsyncAction + parent isStageUpdating prop and disabled both footer
+ *     stage buttons while updates are in flight.
  *
  * AI AGENT NOTES:
  *   - Design tokens: surface-*, primary-*, valid shades 50-950 only
@@ -69,6 +70,7 @@ import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/useToast';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
 
@@ -124,9 +126,17 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   const navigate = useNavigate();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
-  const [isLocalStageUpdating, setIsLocalStageUpdating] = useState(false);
-  const stageInFlightRef = useRef(false);
   const reportRef = useRef<HTMLDivElement>(null);
+
+  const { execute: executeStageChange, isPending: isStageActionPending } = useAsyncAction(
+    async (dealId: string, targetStage: DealStage) => {
+      if (!onStageChange) return;
+      await onStageChange(dealId, targetStage);
+    },
+    { showErrorToast: false },
+  );
+
+  const isStageBusy = Boolean(isStageUpdating || isStageActionPending);
 
   const handlePrint = useReactToPrint({
     contentRef: reportRef,
@@ -234,26 +244,16 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     }
   };
 
-  const isStageBusy = Boolean(isStageUpdating || isLocalStageUpdating);
-
-  const runStageChange = async (targetStage: DealStage | null) => {
-    if (!targetStage || !onStageChange || isStageUpdating || stageInFlightRef.current) return;
-    stageInFlightRef.current = true;
-    setIsLocalStageUpdating(true);
-    try {
-      await onStageChange(deal.id, targetStage);
-    } finally {
-      stageInFlightRef.current = false;
-      setIsLocalStageUpdating(false);
-    }
-  };
-
   const handleAdvance = async () => {
-    await runStageChange(nextDealStage(deal.stage));
+    const next = nextDealStage(deal.stage);
+    if (!next || !onStageChange || isStageBusy) return;
+    await executeStageChange(deal.id, next);
   };
 
   const handlePrev = async () => {
-    await runStageChange(prevDealStage(deal.stage));
+    const prev = prevDealStage(deal.stage);
+    if (!prev || !onStageChange || isStageBusy) return;
+    await executeStageChange(deal.id, prev);
   };
 
   const handleInspectMap = () => {

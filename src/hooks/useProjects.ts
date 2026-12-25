@@ -22,10 +22,10 @@
  *   - linkSavedMap / unlinkSavedMap
  *
  * DEPENDENCIES:
- *   - firebase/firestore
- *   - @/lib/safeFirestore (setDoc, updateDoc, getDocs, waitForAuthToBeReady)
- *   - @/lib/firebase (db), @/contexts/AuthContext
+ *   - @/lib/firebaseLazy (lazy firebase/firestore + safeFirestore loaders)
+ *   - @/contexts/AuthContext
  *   - @/lib/firestoreRetry (withFirestoreRetry)
+ *   - @/lib/firestoreUtils (compareByUpdatedAtDesc)
  *
  * DATA FLOW:
  *   Input:
