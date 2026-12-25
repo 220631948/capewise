@@ -543,6 +543,3 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
     </div>
   );
 };
-
-export const PropertyPlanningTab = ParcelPlanningTab;
-export type PropertyPlanningTabProps = ParcelPlanningTabProps;

@@ -105,22 +105,6 @@ export const UI_ALLOWLIST = new Map([
     'Static contract test read via readFileSync in WorkspaceOnboardingModal.unit.test.ts and scripts/workspace-onboarding-flow.static.test.ts',
   ],
   [
-    'src/components/planning/PropertyPlanningTab.tsx',
-    'Imported by scripts/test-planning-heritage.ts',
-  ],
-  [
-    'src/components/planning/permitwise/AssessmentJobProgressCard.tsx',
-    'Imported by src/components/planning/permitwise/__tests__/AssessmentJobProgressCard.unit.test.ts',
-  ],
-  [
-    'src/components/planning/permitwise/ConsolidationYieldCard.tsx',
-    'Imported by src/components/planning/permitwise/__tests__/ConsolidationYieldCard.unit.test.ts',
-  ],
-  [
-    'src/components/planning/permitwise/RegulatoryCurrencyAlertBanner.tsx',
-    'Imported by src/components/planning/permitwise/__tests__/RegulatoryCurrencyAlertBanner.unit.test.ts',
-  ],
-  [
     'src/components/property/RatesScorecard.tsx',
     'Static contract test read via readRepoFile in scripts/slice1a.truthAndRoutes.test.ts',
   ],
