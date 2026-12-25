@@ -42,11 +42,12 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect } from 'react';
-import { collection, query, where, getDocs, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';;
+import { getDocs, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { setDoc, updateDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
+import { buildTenantCollectionQuery, mapAndSortSnapshotDocs } from '@/lib/firestoreCollectionHelpers';
 import { useSafeFirestoreListener } from '@/hooks/useSafeFirestoreListener';
 import { withFirestoreRetry } from '@/lib/firestoreRetry';
 
@@ -87,21 +88,9 @@ export function useBookmarks(projectId?: string) {
     setIsLoading(true);
     setError(null);
     try {
-      let baseQ = query(
-        collection(db, 'bookmarks'),
-        where('tenantId', '==', user.tenantId || user.uid)
-      );
-      if (projectId) {
-         baseQ = query(baseQ, where('projectId', '==', projectId));
-      }
+      const baseQ = buildTenantCollectionQuery(db, 'bookmarks', user.tenantId || user.uid, { projectId });
       const snap = await withFirestoreRetry(() => getDocs(baseQ));
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Bookmark));
-      data.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
-        return timeB - timeA;
-      });
-      setBookmarks(data);
+      setBookmarks(mapAndSortSnapshotDocs<Bookmark>(snap));
     } catch (err: any) {
       setError(err.message || 'Failed to load bookmarks.');
     } finally {
@@ -119,16 +108,9 @@ export function useBookmarks(projectId?: string) {
     }
   }, [user, projectId, fetchBookmarks]);
 
-  const q = user ? (() => {
-    let baseQ = query(
-      collection(db, 'bookmarks'),
-      where('tenantId', '==', user.tenantId || user.uid)
-    );
-    if (projectId) {
-       baseQ = query(baseQ, where('projectId', '==', projectId));
-    }
-    return baseQ;
-  })() : null;
+  const q = user
+    ? buildTenantCollectionQuery(db, 'bookmarks', user.tenantId || user.uid, { projectId })
+    : null;
 
   const listenerId = user ? `bookmarks-${user.tenantId || user.uid}-${projectId || 'all'}` : '';
 
@@ -136,13 +118,7 @@ export function useBookmarks(projectId?: string) {
     listenerId,
     q,
     (snap) => {
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Bookmark));
-      data.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
-        return timeB - timeA;
-      });
-      setBookmarks(data);
+      setBookmarks(mapAndSortSnapshotDocs<Bookmark>(snap));
       setIsLoading(false);
     },
     (err: any) => {
