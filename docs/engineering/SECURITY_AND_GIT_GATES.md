@@ -5,8 +5,8 @@ LAST-VERIFIED: 2026-12-24
 CHANGE NOTES:
   2026-12-24: Updated §4 gate-job documentation to reflect the fail-closed `if: always()` and
     `env:`-bound upstream result check contract on `jobs.gate` (`needs: [lint-typecheck-build,
-    tests, security-compliance, functions-build]`), removing the outdated claim that omitting
-    `if: always()` keeps merges blocked.
+    tests, security-compliance, a11y-audit, functions-build]`), removing the outdated claim that
+    omitting `if: always()` keeps merges blocked (GitHub treats skipped required checks as passing).
   2026-12-17 (BL-01): VQ-001 row and the regression-test note updated. The table previously
     asserted a control that the live route did not implement: `scrubObject(payload)` existed only in
     the unwired extracted handler (`src/server/routes/geminiRoutes.ts`), so a caller with a valid token
@@ -141,13 +141,14 @@ they disagree, the **stricter result governs** and the disagreement is a finding
 
 The required status context is the **`gate` job's name**, `CI & Security Checks` — GitHub matches required
 checks against job names, not workflow names. `gate` declares
-`needs: [lint-typecheck-build, tests, security-compliance, functions-build]` with `if: always()` and binds every upstream
-`needs.*.result` to step `env:` variables, exiting non-zero (concluding `failure`) whenever any upstream job
-does not conclude `success`. `if: always()` is mandatory because omitting it causes GitHub to mark
-`CI & Security Checks` as `skipped` on upstream failures, which branch protection rulesets treat as passing.
-New checks belong inside one of those four upstream jobs (or must be added to both `gate`'s `needs` list
-and its result check): a brand-new top-level job would not be part of the required context and would gate
-nothing until someone added it to branch protection.
+`needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build]` with
+`if: always()` and binds every upstream `needs.*.result` to step `env:` variables, exiting non-zero
+(concluding `failure`) whenever any upstream job does not conclude `success`. `if: always()` is
+mandatory because omitting it causes GitHub to mark `CI & Security Checks` as `skipped` on upstream
+failures, which branch protection rulesets treat as passing. New checks belong inside one of those
+five upstream jobs (or must be added to both `gate.needs` and its `env:` result checks): a brand-new
+top-level job not wired into `gate` would not be part of the required context and would gate nothing
+until added to branch protection.
 
 ### Scanner policy
 

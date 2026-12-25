@@ -63,6 +63,7 @@
 
 import { sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
+import type { App } from 'firebase-admin/app';
 import type { AuthedRequest } from '../authGuard.ts';
 import type {
   getFieldObservations as GetFieldObservations,
@@ -71,7 +72,7 @@ import type {
 
 export interface FieldObservationsRouteDependencies {
   getDb: () => any;
-  getAdminApp: () => any;
+  getAdminApp: () => App | null;
   getFieldObservations: typeof GetFieldObservations;
   saveFieldObservation: typeof SaveFieldObservation;
 }

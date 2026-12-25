@@ -644,3 +644,135 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// 2026-12-24 pass (CWE-863): POST /api/add-member target privilege and
+// fail-closed tenant binding enforcement across Auth claims + Firestore profile.
+// ---------------------------------------------------------------------------
+describe('CWE-863 — POST /api/add-member enforces target privilege and tenant binding', () => {
+  it('resolveEffectiveTargetClaims + evaluateAdminTargetAccess blocks tenant_admin against super_admin, owner, unassigned, cross-tenant, and drifted targets', async () => {
+    const {
+      evaluateAdminTargetAccess,
+      resolveEffectiveTargetClaims,
+    } = await import('../src/server/authGuard');
+
+    const tenantAdminCaller = {
+      role: 'tenant_admin',
+      tenantId: 'tenant_attacker',
+      isSuperAdmin: false,
+    };
+
+    const superAdminCaller = {
+      role: 'super_admin',
+      tenantId: null,
+      isSuperAdmin: true,
+    };
+
+    // 1. Existing super_admin with tenantId: null (platform provisioning shape) -> 403
+    const nullSuperClaims = resolveEffectiveTargetClaims(
+      { role: 'super_admin', tenantId: null, isSuperAdmin: true },
+      { role: 'super_admin', tenantId: null, isSuperAdmin: true }
+    );
+    const dNullSuper = evaluateAdminTargetAccess(tenantAdminCaller, nullSuperClaims, 'add or modify');
+    assert.equal(dNullSuper.allowed, false);
+    assert.equal(dNullSuper.status, 403);
+
+    // 2. Existing super_admin sharing the caller's tenantId -> 403 (target_super_admin)
+    const sameTenantSuper = resolveEffectiveTargetClaims(
+      { role: 'super_admin', tenantId: 'tenant_attacker', isSuperAdmin: true },
+      { role: 'super_admin', tenantId: 'tenant_attacker', isSuperAdmin: true }
+    );
+    const dSameTenantSuper = evaluateAdminTargetAccess(tenantAdminCaller, sameTenantSuper, 'add or modify');
+    assert.equal(dSameTenantSuper.allowed, false);
+    assert.equal(dSameTenantSuper.status, 403);
+    assert.equal(dSameTenantSuper.reason, 'target_super_admin');
+
+    // 3. Claim/profile drift: legacy 'superadmin' or isSuperAdmin only in Firestore profile -> 403
+    const driftedProfileSuper = resolveEffectiveTargetClaims(
+      { role: 'standard_user', tenantId: 'tenant_attacker' },
+      { role: 'superadmin', tenantId: 'tenant_attacker' }
+    );
+    const dDriftedProfileSuper = evaluateAdminTargetAccess(tenantAdminCaller, driftedProfileSuper, 'add or modify');
+    assert.equal(dDriftedProfileSuper.allowed, false);
+    assert.equal(dDriftedProfileSuper.status, 403);
+    assert.equal(dDriftedProfileSuper.reason, 'target_super_admin');
+
+    // 4. Claim/profile drift: isSuperAdmin: true only in Auth claims -> 403
+    const driftedAuthSuper = resolveEffectiveTargetClaims(
+      { role: 'standard_user', tenantId: 'tenant_attacker', isSuperAdmin: true },
+      { role: 'standard_user', tenantId: 'tenant_attacker' }
+    );
+    const dDriftedAuthSuper = evaluateAdminTargetAccess(tenantAdminCaller, driftedAuthSuper, 'add or modify');
+    assert.equal(dDriftedAuthSuper.allowed, false);
+    assert.equal(dDriftedAuthSuper.status, 403);
+    assert.equal(dDriftedAuthSuper.reason, 'target_super_admin');
+
+    // 5. Existing owner in the same tenant (both sources and profile-only drift) -> 403
+    for (const [authC, profC] of [
+      [{ role: 'owner', tenantId: 'tenant_attacker' }, { role: 'owner', tenantId: 'tenant_attacker' }],
+      [{ role: 'standard_user', tenantId: 'tenant_attacker' }, { role: 'owner', tenantId: 'tenant_attacker' }],
+    ]) {
+      const ownerClaims = resolveEffectiveTargetClaims(authC, profC);
+      const dOwner = evaluateAdminTargetAccess(tenantAdminCaller, ownerClaims, 'add or modify');
+      assert.equal(dOwner.allowed, false);
+      assert.equal(dOwner.status, 403);
+      assert.equal(dOwner.reason, 'target_higher_privilege');
+    }
+
+    // 6. Unassigned user (tenantId: null in both, missing profile doc, or missing Auth tenantId) -> 403
+    for (const [authC, profC] of [
+      [{ role: 'standard_user', tenantId: null }, { role: 'standard_user', tenantId: null }],
+      [{ role: 'standard_user', tenantId: 'tenant_attacker' }, null],
+      [{ role: 'standard_user', tenantId: null }, { role: 'standard_user', tenantId: 'tenant_attacker' }],
+      [{}, {}],
+    ]) {
+      const unassignedClaims = resolveEffectiveTargetClaims(authC, profC);
+      const dUnassigned = evaluateAdminTargetAccess(tenantAdminCaller, unassignedClaims, 'add or modify');
+      assert.equal(dUnassigned.allowed, false);
+      assert.equal(dUnassigned.status, 403);
+      assert.equal(dUnassigned.reason, 'tenant_mismatch');
+    }
+
+    // 7. User from another tenant (both sources or drifted across Auth/Firestore) -> 403
+    for (const [authC, profC] of [
+      [{ role: 'standard_user', tenantId: 'tenant_victim' }, { role: 'standard_user', tenantId: 'tenant_victim' }],
+      [{ role: 'standard_user', tenantId: 'tenant_attacker' }, { role: 'standard_user', tenantId: 'tenant_victim' }],
+      [{ role: 'standard_user', tenantId: 'tenant_victim' }, { role: 'standard_user', tenantId: 'tenant_attacker' }],
+    ]) {
+      const crossClaims = resolveEffectiveTargetClaims(authC, profC);
+      const dCross = evaluateAdminTargetAccess(tenantAdminCaller, crossClaims, 'add or modify');
+      assert.equal(dCross.allowed, false);
+      assert.equal(dCross.status, 403);
+      assert.equal(dCross.reason, 'tenant_mismatch');
+    }
+
+    // 8. Same-tenant standard_user and tenant_admin (matching in both Auth & Firestore) -> allowed
+    for (const role of ['standard_user', 'tenant_admin']) {
+      const sameTenantClaims = resolveEffectiveTargetClaims(
+        { role, tenantId: 'tenant_attacker' },
+        { role, tenantId: 'tenant_attacker' }
+      );
+      const dSame = evaluateAdminTargetAccess(tenantAdminCaller, sameTenantClaims, 'add or modify');
+      assert.equal(dSame.allowed, true);
+    }
+
+    // 9. Platform super_admin caller remains allowed against any existing target
+    for (const claims of [nullSuperClaims, sameTenantSuper, driftedProfileSuper]) {
+      const dSuper = evaluateAdminTargetAccess(superAdminCaller, claims, 'add or modify');
+      assert.equal(dSuper.allowed, true);
+    }
+  });
+
+  it('live /api/add-member route enforces resolveEffectiveTargetClaims + evaluateAdminTargetAccess before setCustomUserClaims and Firestore writes', () => {
+    const block = routeBlock(readRepoFile('server.ts'), "app.post('/api/add-member'");
+    const resolveIdx = block.indexOf('resolveEffectiveTargetClaims(');
+    const evalIdx = block.indexOf('evaluateAdminTargetAccess(');
+    const setClaimsIdx = block.indexOf('setCustomUserClaims(');
+    const setUserIdx = block.indexOf("db.collection('users').doc(targetUser.uid).set(");
+    assert.ok(resolveIdx > 0, '/api/add-member must call resolveEffectiveTargetClaims');
+    assert.ok(evalIdx > resolveIdx, '/api/add-member must call evaluateAdminTargetAccess after resolving effective claims');
+    assert.ok(setClaimsIdx > evalIdx, '/api/add-member must enforce evaluateAdminTargetAccess before setCustomUserClaims');
+    assert.ok(setUserIdx > evalIdx, '/api/add-member must enforce evaluateAdminTargetAccess before writing to Firestore');
+    assert.match(block, /res\.status\((?:access\.status \?\? )?403\)/, '/api/add-member must return 403 on target access denial');
+  });
+});
+
