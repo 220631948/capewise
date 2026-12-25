@@ -7,7 +7,7 @@
  *
  * RESPONSIBILITIES:
  *   - Render a rounded span with variant-specific color styling
- *   - Support default, secondary, outline, destructive, and success variants
+ *   - Support default, secondary, outline, destructive, success, warning, and info variants
  *
  * ARCHITECTURE ROLE:
  *   Reusable UI kit primitive; re-exported through src/components/ui/index.ts.
@@ -32,6 +32,9 @@
  *   - 2026-11-07: destructive and success variants changed dark-mode text from
  *     rose-300 / emerald-300 (landing-only accent colors, LPD-010) to state-error /
  *     state-success so they use sanctioned tokens in authenticated app surfaces.
+ *   - 2026-12-24: Added warning and info variants and migrated all status variants
+ *     to paired bg-state-*-bg, border-state-*-border, and text-state-* tokens for
+ *     WCAG 2.2 AA contrast across :root, .dark, and .public-editorial.
  *
  * AI AGENT NOTES:
  *   - Add new variants to the variant record, not bespoke overrides
@@ -43,7 +46,7 @@ import { cn } from '@/lib/utils';
 
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   key?: React.Key;
-  variant?: 'default' | 'secondary' | 'outline' | 'destructive' | 'success';
+  variant?: 'default' | 'secondary' | 'outline' | 'destructive' | 'success' | 'warning' | 'info';
   className?: string;
   children?: React.ReactNode;
 }
@@ -57,8 +60,10 @@ export function Badge({ className, variant = 'default', children, ...props }: Ba
           "border-transparent bg-surface-900 dark:bg-surface-800 text-surface-50 hover:bg-surface-900/80 dark:hover:bg-surface-700": variant === 'default',
           "border-transparent bg-surface-200/90 dark:bg-surface-800 text-surface-900 dark:text-surface-100 font-semibold hover:bg-surface-200": variant === 'secondary',
           "border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 font-medium": variant === 'outline',
-          "border-transparent bg-state-error/15 text-state-error dark:text-state-error hover:bg-state-error/20": variant === 'destructive',
-          "border-transparent bg-state-success/15 text-state-success dark:text-state-success hover:bg-state-success/20": variant === 'success',
+          "border-state-error-border bg-state-error-bg text-state-error": variant === 'destructive',
+          "border-state-success-border bg-state-success-bg text-state-success": variant === 'success',
+          "border-state-warning-border bg-state-warning-bg text-state-warning": variant === 'warning',
+          "border-state-info-border bg-state-info-bg text-state-info": variant === 'info',
         },
         className
       )}

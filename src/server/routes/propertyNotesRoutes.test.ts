@@ -116,7 +116,7 @@ function makeFixture(opts: FixtureOpts = {}) {
 
   const deps: PropertyNotesRouteDependencies = {
     getDb: () => db,
-    getAdminApp: () => (opts.admin === undefined ? { auth: {} } : opts.admin),
+    getAdminApp: () => (opts.admin === undefined ? ({ name: 'test', options: {} } as any) : (opts.admin as any)),
     getPropertyNotes: (async (id: any, d: any, scope: any) => {
       calls.getPropertyNotes.push([id, scope]);
       return opts.getPropertyNotes ? opts.getPropertyNotes(id, d, scope) : [{ id: 'n1' }];

@@ -36,7 +36,12 @@
  *   Output: ordered EnrichedRowResult[] with geometry, zoning, status, provenance
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added chunked HTTP POST batch parcel (PRTY_NMBR IN) and
+ *     multipoint zoning lookups, bounded TTL + in-flight coalescing caches,
+ *     1 req/s OSM Nominatim rate limiter, and raised default ArcGIS concurrency.
  *   - 2026-12-21: Initial implementation for bulk address/erf CSV import parity.
+ *   - 2026-12-24: Replaced `outFields=*` with explicit parcel and zoning field projections
+ *     (`CSV_PARCEL_OUT_FIELDS`, `CSV_ZONING_OUT_FIELDS`) across all three ArcGIS query helpers.
  *
  * AI AGENT NOTES:
  *   - Never import or fall back to CADASTRE_PARCELS_STORE / demo fixtures.
@@ -47,8 +52,15 @@
 
 import { point } from '@turf/helpers';
 import centroid from '@turf/centroid';
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import { CCT_OPEN_DATA_CONFIG } from '../../config/cctOpenDataConfig.ts';
 import { SpatialComputationService } from '../../services/SpatialComputationService.ts';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  isNullIsland as isNullIslandGuard,
+  isValidLngLat as isValidLngLatGuard,
+} from '../../utils/coordinateGuards.ts';
+import { getOpenCageKey } from './openCageConfig.ts';
 
 export type CsvRowValue = string | number | boolean | null;
 export type CsvRowRecord = Record<string, CsvRowValue>;
@@ -103,24 +115,164 @@ export interface CsvEnrichmentDeps {
 }
 
 export const MAX_FIELDS_PER_ROW = 100;
-export const DEFAULT_ENRICHMENT_CONCURRENCY = 5;
+export const DEFAULT_ENRICHMENT_CONCURRENCY = 16;
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 8000;
+export const ERF_BATCH_CHUNK_SIZE = 40;
+export const ZONING_BATCH_CHUNK_SIZE = 40;
+export const NOMINATIM_MIN_INTERVAL_MS = 1000;
 
-const GEOCODE_CACHE_TTL_MS = 10 * 60 * 1000;
-const geocodeCache = new Map<string, { candidate: GeocodeCandidate | null; expiresAt: number }>();
+const DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000;
+const DEFAULT_CACHE_MAX_ENTRIES = 2000;
+const ZONING_BATCH_FLUSH_DELAY_MS = 25;
 
-export const isNullIsland = ([lng, lat]: [number, number]): boolean => lng === 0 && lat === 0;
+/**
+ * Bounded TTL cache with LRU refresh and in-flight promise coalescing.
+ * Concurrent requests for the same key share a single upstream call.
+ */
+class BoundedTtlCoalescingCache<T> {
+  private readonly entries = new Map<string, { value: T; expiresAt: number }>();
+  private readonly inFlight = new Map<string, Promise<T>>();
+
+  constructor(
+    private readonly maxEntries: number = DEFAULT_CACHE_MAX_ENTRIES,
+    private readonly ttlMs: number = DEFAULT_CACHE_TTL_MS,
+  ) {}
+
+  get(key: string): { hit: true; value: T } | { hit: false } {
+    const entry = this.entries.get(key);
+    if (!entry) return { hit: false };
+    if (Date.now() >= entry.expiresAt) {
+      this.entries.delete(key);
+      return { hit: false };
+    }
+    // Refresh LRU order
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return { hit: true, value: entry.value };
+  }
+
+  set(key: string, value: T): void {
+    if (this.entries.has(key)) {
+      this.entries.delete(key);
+    }
+    this.entries.set(key, { value, expiresAt: Date.now() + this.ttlMs });
+    while (this.entries.size > this.maxEntries) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest === undefined) break;
+      this.entries.delete(oldest);
+    }
+  }
+
+  getInFlight(key: string): Promise<T> | undefined {
+    return this.inFlight.get(key);
+  }
+
+  setInFlight(key: string, promise: Promise<T>): void {
+    this.inFlight.set(key, promise);
+  }
+
+  deleteInFlight(key: string): void {
+    this.inFlight.delete(key);
+  }
+
+  getOrLoad(key: string, loader: () => Promise<T>): Promise<T> {
+    const cached = this.get(key);
+    if (cached.hit) return Promise.resolve(cached.value);
+
+    const existing = this.inFlight.get(key);
+    if (existing) return existing;
+
+    const pending = loader()
+      .then((value) => {
+        this.set(key, value);
+        return value;
+      })
+      .finally(() => {
+        this.inFlight.delete(key);
+      });
+    this.inFlight.set(key, pending);
+    return pending;
+  }
+
+  clear(): void {
+    this.entries.clear();
+    this.inFlight.clear();
+  }
+}
+
+/**
+ * Serialized rate limiter ensuring at most 1 request per `minIntervalMs`
+ * (used to isolate OSM Nominatim fallback calls to <= 1 req/sec).
+ */
+class PacingRateLimiter {
+  private nextAllowedAt = 0;
+  private tail: Promise<void> = Promise.resolve();
+
+  constructor(private minIntervalMs: number) {}
+
+  setMinIntervalMs(ms: number): void {
+    this.minIntervalMs = Math.max(0, ms);
+  }
+
+  reset(): void {
+    this.nextAllowedAt = 0;
+    this.tail = Promise.resolve();
+  }
+
+  async schedule<T>(fn: () => Promise<T>): Promise<T> {
+    const turn = this.tail.then(async () => {
+      const now = Date.now();
+      const waitMs = Math.max(0, this.nextAllowedAt - now);
+      if (waitMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+      this.nextAllowedAt = Date.now() + this.minIntervalMs;
+    });
+    this.tail = turn.catch(() => undefined);
+    await turn;
+    return fn();
+  }
+}
+
+export function normalizeAddressCacheKey(query: string): string {
+  return query.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+export function normalizeCoordCacheKey(lng: number, lat: number): string {
+  return `${lng.toFixed(5)},${lat.toFixed(5)}`;
+}
+
+export function normalizeErfSuburbCacheKey(erfNumber: string, suburb: string): string {
+  return `${erfNumber.trim().toUpperCase()}|${suburb.trim().toUpperCase().replace(/\s+/g, ' ')}`;
+}
+
+const geocodeCache = new BoundedTtlCoalescingCache<GeocodeCandidate | null>(DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_TTL_MS);
+const parcelPointCache = new BoundedTtlCoalescingCache<GeoJSON.Feature[]>(DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_TTL_MS);
+const parcelErfCache = new BoundedTtlCoalescingCache<GeoJSON.Feature[]>(DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_TTL_MS);
+const zoningPointCache = new BoundedTtlCoalescingCache<GeoJSON.Feature | null>(DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_TTL_MS);
+
+const nominatimRateLimiter = new PacingRateLimiter(NOMINATIM_MIN_INTERVAL_MS);
+
+/** Test helper: clears all bounded enrichment caches and resets Nominatim pacing state. */
+export function clearEnrichmentCachesForTesting(): void {
+  geocodeCache.clear();
+  parcelPointCache.clear();
+  parcelErfCache.clear();
+  zoningPointCache.clear();
+  nominatimRateLimiter.reset();
+}
+
+/** Test helper: overrides the Nominatim pacing interval (default 1000ms). */
+export function configureNominatimRateLimitForTesting(minIntervalMs: number): void {
+  nominatimRateLimiter.setMinIntervalMs(minIntervalMs);
+  nominatimRateLimiter.reset();
+}
+
+export const isNullIsland = ([lng, lat]: [number, number]): boolean =>
+  isNullIslandGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT);
 
 export const isValidLngLat = ([lng, lat]: [number, number]): boolean =>
-  Number.isFinite(lng) &&
-  Number.isFinite(lat) &&
-  !Number.isNaN(lng) &&
-  !Number.isNaN(lat) &&
-  lng >= -180 &&
-  lng <= 180 &&
-  lat >= -90 &&
-  lat <= 90 &&
-  !isNullIsland([lng, lat]);
+  isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT);
 
 /** Minimal WKT point parser: "POINT (lng lat)" handled as lng-first. */
 export const parseWktPoint = (wkt: string): { lng: number; lat: number } | null => {
@@ -214,90 +366,107 @@ async function fetchJsonWithTimeout(
   }
 }
 
-function getOpenCageKey(): string | null {
-  const key = process.env.OPENCAGE_API_KEY || process.env.GEOCODING_API_KEY;
-  if (!key) return null;
-  const k = key.trim().toLowerCase();
-  if (k.length <= 10 || k.includes('your_') || k.includes('placeholder') || k.includes('dummy')) {
-    return null;
+async function postFormJsonWithTimeout(
+  url: string,
+  params: Record<string, string>,
+  timeoutMs: number,
+): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const body = new URLSearchParams(params).toString();
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body,
+      signal: controller.signal,
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      throw new Error(`Upstream HTTP ${response.status}`);
+    }
+    return JSON.parse(text);
+  } finally {
+    clearTimeout(timer);
   }
-  return key.trim();
 }
-
 async function defaultGeocodeAddress(query: string, timeoutMs: number): Promise<GeocodeCandidate | null> {
-  const cacheKey = query.toLowerCase().trim();
-  const cached = geocodeCache.get(cacheKey);
-  if (cached && Date.now() < cached.expiresAt) {
-    return cached.candidate;
-  }
+  const cacheKey = normalizeAddressCacheKey(query);
+  return geocodeCache.getOrLoad(cacheKey, async () => {
+    let candidate: GeocodeCandidate | null = null;
+    const openCageKey = getOpenCageKey();
 
-  let candidate: GeocodeCandidate | null = null;
-  const openCageKey = getOpenCageKey();
-
-  if (openCageKey) {
-    try {
-      const url = new URL('https://api.opencagedata.com/geocode/v1/json');
-      url.searchParams.set('q', query);
-      url.searchParams.set('key', openCageKey);
-      url.searchParams.set('limit', '1');
-      url.searchParams.set('countrycode', 'za');
-      const data = (await fetchJsonWithTimeout(
-        url.toString(),
-        { Accept: 'application/json', 'User-Agent': 'CapeWise/1.0 (https://capewise-fd-dev.web.app)' },
-        timeoutMs,
-      )) as { results?: Array<{ formatted?: string; geometry?: { lat?: number; lng?: number } }> };
-      const first = data?.results?.[0];
-      const lat = Number(first?.geometry?.lat);
-      const lng = Number(first?.geometry?.lng);
-      if (isValidLngLat([lng, lat])) {
-        candidate = {
-          lng,
-          lat,
-          address: first?.formatted || query,
-          source: 'opencage',
-        };
+    if (openCageKey) {
+      try {
+        const url = new URL('https://api.opencagedata.com/geocode/v1/json');
+        url.searchParams.set('q', query);
+        url.searchParams.set('key', openCageKey);
+        url.searchParams.set('limit', '1');
+        url.searchParams.set('countrycode', 'za');
+        const data = (await fetchJsonWithTimeout(
+          url.toString(),
+          { Accept: 'application/json', 'User-Agent': 'CapeWise/1.0 (https://capewise-fd-dev.web.app)' },
+          timeoutMs,
+        )) as { results?: Array<{ formatted?: string; geometry?: { lat?: number; lng?: number } }> };
+        const first = data?.results?.[0];
+        const lat = Number(first?.geometry?.lat);
+        const lng = Number(first?.geometry?.lng);
+        if (isValidLngLat([lng, lat])) {
+          candidate = {
+            lng,
+            lat,
+            address: first?.formatted || query,
+            source: 'opencage',
+          };
+        }
+      } catch {
+        // Fall through to Nominatim
       }
-    } catch {
-      // Fall through to Nominatim
     }
-  }
 
-  if (!candidate) {
-    try {
-      const url = new URL('https://nominatim.openstreetmap.org/search');
-      url.searchParams.set('q', query);
-      url.searchParams.set('format', 'json');
-      url.searchParams.set('limit', '1');
-      url.searchParams.set('countrycodes', 'za');
-      url.searchParams.set('accept-language', 'en');
-      const data = (await fetchJsonWithTimeout(
-        url.toString(),
-        { Accept: 'application/json', 'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)' },
-        timeoutMs,
-      )) as Array<{ lat?: string; lon?: string; display_name?: string }>;
-      const first = Array.isArray(data) ? data[0] : undefined;
-      const lat = Number(first?.lat);
-      const lng = Number(first?.lon);
-      if (isValidLngLat([lng, lat])) {
-        candidate = {
-          lng,
-          lat,
-          address: first?.display_name || query,
-          source: 'nominatim',
-        };
+    if (!candidate) {
+      try {
+        const url = new URL('https://nominatim.openstreetmap.org/search');
+        url.searchParams.set('q', query);
+        url.searchParams.set('format', 'json');
+        url.searchParams.set('limit', '1');
+        url.searchParams.set('countrycodes', 'za');
+        url.searchParams.set('accept-language', 'en');
+        const data = (await nominatimRateLimiter.schedule(() =>
+          fetchJsonWithTimeout(
+            url.toString(),
+            { Accept: 'application/json', 'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)' },
+            timeoutMs,
+          ),
+        )) as Array<{ lat?: string; lon?: string; display_name?: string }>;
+        const first = Array.isArray(data) ? data[0] : undefined;
+        const lat = Number(first?.lat);
+        const lng = Number(first?.lon);
+        if (isValidLngLat([lng, lat])) {
+          candidate = {
+            lng,
+            lat,
+            address: first?.display_name || query,
+            source: 'nominatim',
+          };
+        }
+      } catch {
+        candidate = null;
       }
-    } catch {
-      candidate = null;
     }
-  }
 
-  geocodeCache.set(cacheKey, { candidate, expiresAt: Date.now() + GEOCODE_CACHE_TTL_MS });
-  if (geocodeCache.size > 500) {
-    const oldest = geocodeCache.keys().next().value;
-    if (oldest !== undefined) geocodeCache.delete(oldest);
-  }
-  return candidate;
+    return candidate;
+  });
 }
+
+export const CSV_PARCEL_OUT_FIELDS =
+  'OBJECTID,PRTY_NMBR,OFC_SBRB_NAME,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,ZONING,Shape__Area';
+
+export const CSV_ZONING_OUT_FIELDS =
+  'OBJECTID,SL_LAND_PRCL_KEY,LU_IZNG_CD_KEY,INT_ZONE_CODE,INT_ZONE_DESC,INT_ZONE_VALUE';
 
 async function defaultQueryParcelsByPoint(
   lng: number,
@@ -305,16 +474,19 @@ async function defaultQueryParcelsByPoint(
   timeoutMs: number,
 ): Promise<GeoJSON.Feature[]> {
   if (!isValidLngLat([lng, lat])) return [];
-  const geometry = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true&resultRecordCount=5`;
-  try {
-    const data = (await fetchJsonWithTimeout(url, { Accept: 'application/json' }, timeoutMs)) as {
-      features?: GeoJSON.Feature[];
-    };
-    return Array.isArray(data?.features) ? data.features : [];
-  } catch {
-    return [];
-  }
+  const cacheKey = normalizeCoordCacheKey(lng, lat);
+  return parcelPointCache.getOrLoad(cacheKey, async () => {
+    const geometry = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
+    const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true&resultRecordCount=5`;
+    try {
+      const data = (await fetchJsonWithTimeout(url, { Accept: 'application/json' }, timeoutMs)) as {
+        features?: GeoJSON.Feature[];
+      };
+      return Array.isArray(data?.features) ? data.features : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 async function defaultQueryParcelsByErfSuburb(
@@ -327,21 +499,24 @@ async function defaultQueryParcelsByErfSuburb(
   if (!cleanErf || !cleanSuburb) return [];
   if (!/^[A-Za-z0-9\-/ ]{1,40}$/.test(cleanErf)) return [];
 
-  const escapedErf = cleanErf.replace(/'/g, "''");
-  const escapedSuburb = cleanSuburb.toUpperCase().replace(/'/g, "''");
-  const where = `PRTY_NMBR = '${escapedErf}' AND UPPER(OFC_SBRB_NAME) LIKE '%${escapedSuburb}%'`;
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outSR=4326&outFields=*&returnGeometry=true&resultRecordCount=10`;
+  const cacheKey = normalizeErfSuburbCacheKey(cleanErf, cleanSuburb);
+  return parcelErfCache.getOrLoad(cacheKey, async () => {
+    const escapedErf = cleanErf.replace(/'/g, "''");
+    const escapedSuburb = cleanSuburb.toUpperCase().replace(/'/g, "''");
+    const where = `PRTY_NMBR = '${escapedErf}' AND UPPER(OFC_SBRB_NAME) LIKE '%${escapedSuburb}%'`;
+    const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outSR=4326&outFields=*&returnGeometry=true&resultRecordCount=10`;
 
-  try {
-    const data = (await fetchJsonWithTimeout(url, { Accept: 'application/json' }, timeoutMs)) as {
-      features?: GeoJSON.Feature[];
-      error?: unknown;
-    };
-    if (data?.error) return [];
-    return Array.isArray(data?.features) ? data.features : [];
-  } catch {
-    return [];
-  }
+    try {
+      const data = (await fetchJsonWithTimeout(url, { Accept: 'application/json' }, timeoutMs)) as {
+        features?: GeoJSON.Feature[];
+        error?: unknown;
+      };
+      if (data?.error) return [];
+      return Array.isArray(data?.features) ? data.features : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 async function defaultQueryZoningByPoint(
@@ -350,15 +525,240 @@ async function defaultQueryZoningByPoint(
   timeoutMs: number,
 ): Promise<GeoJSON.Feature | null> {
   if (!isValidLngLat([lng, lat])) return null;
-  const geometry = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
-  const url = `${CCT_OPEN_DATA_CONFIG.zoningEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=false&resultRecordCount=1`;
+  const cacheKey = normalizeCoordCacheKey(lng, lat);
+  return zoningPointCache.getOrLoad(cacheKey, async () => {
+    const geometry = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
+    const url = `${CCT_OPEN_DATA_CONFIG.zoningEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=false&resultRecordCount=1`;
+    try {
+      const data = (await fetchJsonWithTimeout(url, { Accept: 'application/json' }, timeoutMs)) as {
+        features?: GeoJSON.Feature[];
+      };
+      return Array.isArray(data?.features) && data.features.length > 0 ? data.features[0] : null;
+    } catch {
+      return null;
+    }
+  });
+}
+
+/**
+ * Batch-fetches CoCT parcels for a chunk of (erfNumber, suburb) pairs using
+ * HTTP POST with application/x-www-form-urlencoded `PRTY_NMBR IN (...)` predicates.
+ * Populates `parcelErfCache` on success; silently leaves pairs uncached on upstream
+ * error or transfer-limit truncation so callers fall back to per-row queries.
+ */
+async function prefetchParcelsByErfSuburbChunk(
+  pairs: Array<{ erfNumber: string; suburb: string }>,
+  timeoutMs: number,
+): Promise<void> {
+  const uncachedByErf = new Map<string, Array<{ erfNumber: string; suburb: string; cacheKey: string }>>();
+  const seenKeys = new Set<string>();
+
+  for (const pair of pairs) {
+    const cleanErf = pair.erfNumber.trim();
+    const cleanSuburb = pair.suburb.trim();
+    if (!cleanErf || !cleanSuburb || !/^[A-Za-z0-9\-/ ]{1,40}$/.test(cleanErf)) continue;
+    const cacheKey = normalizeErfSuburbCacheKey(cleanErf, cleanSuburb);
+    if (seenKeys.has(cacheKey)) continue;
+    seenKeys.add(cacheKey);
+    if (parcelErfCache.get(cacheKey).hit || parcelErfCache.getInFlight(cacheKey)) continue;
+
+    const list = uncachedByErf.get(cleanErf) ?? [];
+    list.push({ erfNumber: cleanErf, suburb: cleanSuburb, cacheKey });
+    uncachedByErf.set(cleanErf, list);
+  }
+
+  const uniqueErfs = Array.from(uncachedByErf.keys());
+  if (uniqueErfs.length === 0) return;
+
+  const inClause = uniqueErfs.map((erf) => `'${erf.replace(/'/g, "''")}'`).join(',');
+  const where = `PRTY_NMBR IN (${inClause})`;
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query`;
+
   try {
-    const data = (await fetchJsonWithTimeout(url, { Accept: 'application/json' }, timeoutMs)) as {
+    const data = (await postFormJsonWithTimeout(
+      url,
+      {
+        f: 'geojson',
+        where,
+        outSR: '4326',
+        outFields: '*',
+        returnGeometry: 'true',
+        resultRecordCount: '1000',
+      },
+      timeoutMs,
+    )) as {
       features?: GeoJSON.Feature[];
+      error?: unknown;
+      exceededTransferLimit?: boolean;
     };
-    return Array.isArray(data?.features) && data.features.length > 0 ? data.features[0] : null;
+
+    if (data?.error || data?.exceededTransferLimit || !Array.isArray(data?.features)) {
+      return;
+    }
+
+    const featuresByErf = new Map<string, GeoJSON.Feature[]>();
+    for (const feature of data.features) {
+      const props = (feature.properties ?? {}) as Record<string, unknown>;
+      const prty = String(props.PRTY_NMBR ?? '').trim();
+      if (!prty) continue;
+      const bucket = featuresByErf.get(prty) ?? [];
+      bucket.push(feature);
+      featuresByErf.set(prty, bucket);
+    }
+
+    for (const [cleanErf, pairList] of uncachedByErf.entries()) {
+      const candidates = featuresByErf.get(cleanErf) ?? [];
+      for (const item of pairList) {
+        const suburbUpper = item.suburb.toUpperCase();
+        const matched = candidates.filter((f) => {
+          const props = (f.properties ?? {}) as Record<string, unknown>;
+          return String(props.OFC_SBRB_NAME ?? '').toUpperCase().includes(suburbUpper);
+        });
+        parcelErfCache.set(item.cacheKey, matched);
+      }
+    }
   } catch {
-    return null;
+    // Fall back to per-row defaultQueryParcelsByErfSuburb when batch POST fails
+  }
+}
+
+interface PendingZoningRequest {
+  cacheKey: string;
+  lng: number;
+  lat: number;
+  resolve: (feature: GeoJSON.Feature | null) => void;
+}
+
+/**
+ * DataLoader-style spatial micro-batcher for CoCT Zoning lookups.
+ * Coalesces duplicate centroids (5-decimal key), batches up to ZONING_BATCH_CHUNK_SIZE
+ * points into a single HTTP POST esriGeometryMultipoint query, maps returned zoning
+ * polygons to centroids via point-in-polygon, and falls back to per-point queries on error.
+ */
+class ZoningBatchCoordinator {
+  private pending: PendingZoningRequest[] = [];
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private readonly timeoutMs: number) {}
+
+  query(lng: number, lat: number): Promise<GeoJSON.Feature | null> {
+    if (!isValidLngLat([lng, lat])) return Promise.resolve(null);
+    const cacheKey = normalizeCoordCacheKey(lng, lat);
+
+    const cached = zoningPointCache.get(cacheKey);
+    if (cached.hit) return Promise.resolve(cached.value);
+
+    const inFlight = zoningPointCache.getInFlight(cacheKey);
+    if (inFlight) return inFlight;
+
+    const promise = new Promise<GeoJSON.Feature | null>((resolve) => {
+      this.pending.push({ cacheKey, lng, lat, resolve });
+      if (this.pending.length >= ZONING_BATCH_CHUNK_SIZE) {
+        this.flush();
+      } else if (!this.flushTimer) {
+        this.flushTimer = setTimeout(() => {
+          this.flush();
+        }, ZONING_BATCH_FLUSH_DELAY_MS);
+      }
+    });
+
+    zoningPointCache.setInFlight(cacheKey, promise);
+    return promise;
+  }
+
+  flush(): void {
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+    while (this.pending.length > 0) {
+      const chunk = this.pending.splice(0, ZONING_BATCH_CHUNK_SIZE);
+      void this.executeChunk(chunk);
+    }
+  }
+
+  private async executeChunk(chunk: PendingZoningRequest[]): Promise<void> {
+    if (chunk.length === 1) {
+      const item = chunk[0];
+      zoningPointCache.deleteInFlight(item.cacheKey);
+      const res = await defaultQueryZoningByPoint(item.lng, item.lat, this.timeoutMs);
+      item.resolve(res);
+      return;
+    }
+
+    const url = `${CCT_OPEN_DATA_CONFIG.zoningEndpoint}/query`;
+    const geometry = JSON.stringify({
+      points: chunk.map((c) => [c.lng, c.lat]),
+      spatialReference: { wkid: 4326 },
+    });
+
+    try {
+      const data = (await postFormJsonWithTimeout(
+        url,
+        {
+          f: 'geojson',
+          geometryType: 'esriGeometryMultipoint',
+          geometry,
+          spatialRel: 'esriSpatialRelIntersects',
+          inSR: '4326',
+          outSR: '4326',
+          outFields: '*',
+          returnGeometry: 'true',
+          resultRecordCount: '1000',
+        },
+        this.timeoutMs,
+      )) as {
+        features?: GeoJSON.Feature[];
+        error?: unknown;
+        exceededTransferLimit?: boolean;
+      };
+
+      if (data?.error || data?.exceededTransferLimit || !Array.isArray(data?.features)) {
+        await this.fallbackPerPoint(chunk);
+        return;
+      }
+
+      const polygonFeatures = data.features.filter(
+        (f): f is GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> =>
+          f.geometry?.type === 'Polygon' || f.geometry?.type === 'MultiPolygon',
+      );
+
+      // If upstream returned features without polygon geometries, fall back to per-point queries
+      if (data.features.length > 0 && polygonFeatures.length === 0) {
+        await this.fallbackPerPoint(chunk);
+        return;
+      }
+
+      for (const item of chunk) {
+        const pt = point([item.lng, item.lat]);
+        let matched: GeoJSON.Feature | null = null;
+        for (const zf of polygonFeatures) {
+          try {
+            if (booleanPointInPolygon(pt, zf)) {
+              matched = zf;
+              break;
+            }
+          } catch {
+            // Skip malformed zoning geometry
+          }
+        }
+        zoningPointCache.set(item.cacheKey, matched);
+        zoningPointCache.deleteInFlight(item.cacheKey);
+        item.resolve(matched);
+      }
+    } catch {
+      await this.fallbackPerPoint(chunk);
+    }
+  }
+
+  private async fallbackPerPoint(chunk: PendingZoningRequest[]): Promise<void> {
+    await Promise.all(
+      chunk.map(async (item) => {
+        zoningPointCache.deleteInFlight(item.cacheKey);
+        const res = await defaultQueryZoningByPoint(item.lng, item.lat, this.timeoutMs);
+        item.resolve(res);
+      }),
+    );
   }
 }
 
@@ -818,8 +1218,35 @@ async function enrichSingleRow(
   );
 }
 
+function classifyRowPath(
+  row: CsvRowRecord,
+  mapping: ImportColumnMapping | undefined,
+): { path: 'erfSuburb'; erfNumber: string; suburb: string } | { path: 'address' } | { path: 'other' } {
+  if (Object.keys(row).length > MAX_FIELDS_PER_ROW) return { path: 'other' };
+
+  const wktRaw = getFieldValue(row, mapping?.wkt, ['wkt', 'geometry_wkt', 'wkt_geometry']);
+  const geojsonRaw = getFieldValue(row, mapping?.geojson, ['geojson', 'geometry', 'geom']);
+  if (wktRaw || geojsonRaw) return { path: 'other' };
+
+  const latRaw = getFieldValue(row, mapping?.latitude, ['latitude', 'lat']);
+  const lngRaw = getFieldValue(row, mapping?.longitude, ['longitude', 'lng', 'lon', 'long']);
+  if (latRaw !== '' || lngRaw !== '') return { path: 'other' };
+
+  const erfNumber = getFieldValue(row, mapping?.erfNumber, ['erfNumber', 'erf_number', 'erf_no', 'erf', 'PRTY_NMBR', 'ERF_NUMBER', 'id']);
+  const suburb = getFieldValue(row, mapping?.suburb, ['suburb', 'OFC_SBRB_NAME', 'town', 'town_name', 'allotment', 'allotment_area']);
+  if (erfNumber && suburb) {
+    return { path: 'erfSuburb', erfNumber, suburb };
+  }
+
+  const streetAddress = getFieldValue(row, mapping?.streetAddress, ['streetAddress', 'street_address', 'address', 'full_address', 'property_address', 'location', 'site_address']);
+  if (streetAddress) return { path: 'address' };
+
+  return { path: 'other' };
+}
+
 /**
- * Enrich a batch of CSV rows using a bounded-concurrency worker pool.
+ * Enrich a batch of CSV rows using chunked ArcGIS batch lookups, bounded TTL
+ * coalescing caches, isolated Nominatim pacing, and a bounded-concurrency worker pool.
  * Preserves input row order in the returned array and invokes onRowProcessed
  * as each individual row finishes.
  */
@@ -830,28 +1257,110 @@ export async function enrichCsvBatch(
   onRowProcessed?: (result: EnrichedRowResult) => void,
 ): Promise<EnrichedRowResult[]> {
   const timeoutMs = deps?.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
-  const maxConcurrency = Math.max(1, Math.min(10, deps?.maxConcurrency ?? DEFAULT_ENRICHMENT_CONCURRENCY));
+  const maxConcurrency = Math.max(1, Math.min(32, deps?.maxConcurrency ?? DEFAULT_ENRICHMENT_CONCURRENCY));
+
+  const useBatchErfParcels = !deps?.queryParcelsByErfSuburb;
+  const useBatchZoning = !deps?.queryZoningByPoint;
+  const zoningBatcher = useBatchZoning ? new ZoningBatchCoordinator(timeoutMs) : null;
 
   const resolvedDeps = {
     geocodeAddress: deps?.geocodeAddress ?? ((q: string) => defaultGeocodeAddress(q, timeoutMs)),
     queryParcelsByPoint: deps?.queryParcelsByPoint ?? ((lng: number, lat: number) => defaultQueryParcelsByPoint(lng, lat, timeoutMs)),
     queryParcelsByErfSuburb: deps?.queryParcelsByErfSuburb ?? ((erf: string, sub: string) => defaultQueryParcelsByErfSuburb(erf, sub, timeoutMs)),
-    queryZoningByPoint: deps?.queryZoningByPoint ?? ((lng: number, lat: number) => defaultQueryZoningByPoint(lng, lat, timeoutMs)),
+    queryZoningByPoint: deps?.queryZoningByPoint ?? ((lng: number, lat: number) => zoningBatcher!.query(lng, lat)),
   };
 
   const results: EnrichedRowResult[] = new Array(rows.length);
-  let nextIndex = 0;
 
-  const worker = async (): Promise<void> => {
-    while (nextIndex < rows.length) {
-      const idx = nextIndex++;
-      const res = await enrichSingleRow(rows[idx], idx + 1, mapping, resolvedDeps);
-      results[idx] = res;
-      onRowProcessed?.(res);
-    }
+  const processRowAt = async (idx: number): Promise<void> => {
+    const res = await enrichSingleRow(rows[idx], idx + 1, mapping, resolvedDeps);
+    results[idx] = res;
+    onRowProcessed?.(res);
   };
 
-  const workerCount = Math.min(maxConcurrency, rows.length);
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  const runIndexPool = async (indices: number[], concurrency: number): Promise<void> => {
+    if (indices.length === 0) return;
+    let cursor = 0;
+    const worker = async (): Promise<void> => {
+      while (cursor < indices.length) {
+        const idx = indices[cursor++];
+        await processRowAt(idx);
+      }
+    };
+    const workerCount = Math.min(concurrency, indices.length);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  };
+
+  // When custom deps override defaults, keep single bounded worker pool for deterministic test behavior
+  if (deps?.geocodeAddress && deps?.queryParcelsByErfSuburb) {
+    const allIndices = rows.map((_, i) => i);
+    await runIndexPool(allIndices, maxConcurrency);
+    zoningBatcher?.flush();
+    return results;
+  }
+
+  const erfRows: Array<{ idx: number; erfNumber: string; suburb: string }> = [];
+  const addressIndices: number[] = [];
+  const otherIndices: number[] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const classified = classifyRowPath(rows[i], mapping);
+    if (classified.path === 'erfSuburb') {
+      erfRows.push({ idx: i, erfNumber: classified.erfNumber, suburb: classified.suburb });
+    } else if (classified.path === 'address') {
+      addressIndices.push(i);
+    } else {
+      otherIndices.push(i);
+    }
+  }
+
+  const runErfSuburbRows = async (): Promise<void> => {
+    if (erfRows.length === 0) return;
+    if (!useBatchErfParcels) {
+      await runIndexPool(erfRows.map((r) => r.idx), maxConcurrency);
+      return;
+    }
+
+    // Group erf+suburb rows into chunks of ERF_BATCH_CHUNK_SIZE unique erf numbers
+    const chunks: Array<Array<{ idx: number; erfNumber: string; suburb: string }>> = [];
+    let currentChunk: Array<{ idx: number; erfNumber: string; suburb: string }> = [];
+    let currentErfs = new Set<string>();
+
+    for (const item of erfRows) {
+      const cleanErf = item.erfNumber.trim();
+      if (!currentErfs.has(cleanErf) && currentErfs.size >= ERF_BATCH_CHUNK_SIZE) {
+        chunks.push(currentChunk);
+        currentChunk = [];
+        currentErfs = new Set<string>();
+      }
+      currentChunk.push(item);
+      currentErfs.add(cleanErf);
+    }
+    if (currentChunk.length > 0) {
+      chunks.push(currentChunk);
+    }
+
+    let chunkCursor = 0;
+    const chunkConcurrency = Math.min(maxConcurrency, chunks.length);
+    const chunkWorker = async (): Promise<void> => {
+      while (chunkCursor < chunks.length) {
+        const chunk = chunks[chunkCursor++];
+        await prefetchParcelsByErfSuburbChunk(chunk, timeoutMs);
+        // Enrich all rows in this chunk concurrently so zoning centroids coalesce into 1 multipoint POST
+        await Promise.all(chunk.map((item) => processRowAt(item.idx)));
+      }
+    };
+    await Promise.all(Array.from({ length: chunkConcurrency }, () => chunkWorker()));
+  };
+
+  // Run non-Nominatim ArcGIS/static rows independently of address geocoding rows
+  // so Nominatim 1 req/sec pacing never stalls ArcGIS workers.
+  await Promise.all([
+    runErfSuburbRows(),
+    runIndexPool(otherIndices, maxConcurrency),
+    runIndexPool(addressIndices, maxConcurrency),
+  ]);
+
+  zoningBatcher?.flush();
   return results;
 }

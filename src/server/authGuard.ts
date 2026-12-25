@@ -38,6 +38,9 @@
  *           failures forwarded to Express error handling (500).
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added resolveEffectiveTargetClaims for fail-closed merging of
+ *     Firebase Auth customClaims and Firestore users/{uid} profile data in
+ *     POST /api/add-member target authorization checks.
  *   - 2026-10-15: PermitWise can opt into structured UNAUTHENTICATED
  *     codes and nonempty-uid validation; default callers retain their bodies.
  *   - Role decisions read resolver output (verified claims first), never
@@ -293,5 +296,53 @@ export function evaluateAdminTargetAccess(
   }
 
   return { allowed: true };
+}
+
+/**
+ * Merges Firebase Auth customClaims and Firestore users/{uid} profile data
+ * into a single fail-closed TargetClaimsLike view for evaluateAdminTargetAccess:
+ * - Privilege takes the higher tier across both sources (treating super_admin /
+ *   superadmin / isSuperAdmin in either source as authoritative).
+ * - tenantId is preserved only when BOTH sources contain a non-empty tenantId
+ *   and they match; otherwise tenantId is null so non-super-admin callers are
+ *   denied fail-closed on unassigned or drifted accounts.
+ */
+export function resolveEffectiveTargetClaims(
+  authClaims: TargetClaimsLike | null | undefined,
+  profileClaims: TargetClaimsLike | null | undefined
+): TargetClaimsLike {
+  const authIsSuper = isSuperAdminClaims(authClaims);
+  const profileIsSuper = isSuperAdminClaims(profileClaims);
+  const isSuper = authIsSuper || profileIsSuper;
+
+  const authTier = getPrivilegeTier(authClaims);
+  const profileTier = getPrivilegeTier(profileClaims);
+
+  let effectiveRole: unknown;
+  if (isSuper) {
+    effectiveRole = 'super_admin';
+  } else if (profileTier > authTier) {
+    effectiveRole = profileClaims?.role;
+  } else {
+    effectiveRole = authClaims?.role;
+  }
+
+  const authTenantId =
+    typeof authClaims?.tenantId === 'string' && authClaims.tenantId.trim()
+      ? authClaims.tenantId.trim()
+      : null;
+  const profileTenantId =
+    typeof profileClaims?.tenantId === 'string' && profileClaims.tenantId.trim()
+      ? profileClaims.tenantId.trim()
+      : null;
+
+  const effectiveTenantId =
+    authTenantId && profileTenantId && authTenantId === profileTenantId ? authTenantId : null;
+
+  return {
+    role: effectiveRole,
+    isSuperAdmin: isSuper,
+    tenantId: effectiveTenantId,
+  };
 }
 

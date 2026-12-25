@@ -226,7 +226,7 @@ export const ProfilePage = () => {
     }
   };
 
-  const handleSaveIdentity = async (e: React.FormEvent) => {
+  const handleSaveIdentity = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!user) return;
     
@@ -258,7 +258,7 @@ export const ProfilePage = () => {
     }
   };
 
-  const handleSavePrefs = async (e: React.FormEvent) => {
+  const handleSavePrefs = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!user) return;
     
@@ -290,7 +290,7 @@ export const ProfilePage = () => {
     }
   };
 
-  const handleSaveNotifs = async (e: React.FormEvent) => {
+  const handleSaveNotifs = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!user) return;
     

@@ -100,10 +100,15 @@ const turf = {
   booleanIntersects,
   buffer,
 };
-import { isValidLngLat as domainIsValidLngLat, isNullIsland } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { computeAABB } from '@/utils/spatialFilter';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  isNullIsland as isNullIslandGuard,
+  isWithinWgs84Bounds,
+  isValidLngLat as isValidLngLatGuard,
+} from '@/utils/coordinateGuards';
 
 export interface SpatialQueryResult {
   category: string;
@@ -140,13 +145,13 @@ export function validateLngLat(coords: LngLatTuple): { valid: boolean; reason?: 
   if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat)) {
     return { valid: false, reason: `Coordinate [${lng}, ${lat}] contains NaN.` };
   }
-  if (isNullIsland(coords)) {
+  if (isNullIslandGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) {
     return { valid: false, reason: 'Null Island [0, 0] rejected: not a valid coordinate.' };
   }
-  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
+  if (!isWithinWgs84Bounds(lng, lat)) {
     return { valid: false, reason: `Coordinate [${lng}, ${lat}] violates lng[-180,180] lat[-90,90].` };
   }
-  if (!domainIsValidLngLat(coords)) {
+  if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) {
     return { valid: false, reason: `Coordinate [${lng}, ${lat}] failed domain validation.` };
   }
   return { valid: true };

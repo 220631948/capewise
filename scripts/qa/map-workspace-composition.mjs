@@ -329,27 +329,18 @@ async function openSearch(page, notes) {
   return waitForMarker(page, OMNI_MARKER, 2500);
 }
 
-/** Expand the left dock "System & Intelligence" accordion and open a tool in it. */
-async function openDockTool(page, toolLabel, notes, effect) {
-  // A closed accordion does not render its payload at all, so the tool's own
-  // label appearing in the body text is the accordion's effect.
+/** Open the AI Command spatial query bar from the top search and command zone. */
+async function openAiCommand(page, notes, effect) {
   await activateControl(
     page,
     {
-      label: 'system and intelligence accordion',
-      name: /system & intelligence/i,
-      selectors: ['[title="System & Intelligence"]', '[aria-label="System & Intelligence"]'],
-      text: /system & intelligence/i,
+      label: 'AI Command',
+      name: /^ai command$/i,
+      selectors: ['[data-zone="map-search"] [aria-label="AI Command"]', '[aria-label="AI Command"]', '[title^="AI Command"]'],
+      text: /^ai command$/i,
     },
     notes,
-    [{ sel: 'body', text: toolLabel }]
-  );
-  await wait(500);
-  await activateControl(
-    page,
-    { label: toolLabel, name: new RegExp(toolLabel, 'i'), selectors: [`[title="${toolLabel}"]`, `[aria-label="${toolLabel}"]`] },
-    notes,
-    effect
+    effect ?? SPATIAL_QUERY_MARKER
   );
   await wait(600);
 }
@@ -393,8 +384,8 @@ const STATES = {
     label: 'spatial query bar (AI Command)',
     groups: [SPATIAL_QUERY_MARKER],
     drive: async (page, notes) => {
-      await openDockTool(page, 'AI Command', notes);
-      return 'opened the System & Intelligence accordion and clicked AI Command';
+      await openAiCommand(page, notes);
+      return 'clicked AI Command in the top search zone';
     },
   },
   S6: {
@@ -461,8 +452,8 @@ const STATES = {
     label: 'major overlay (geoprocessing HUD)',
     groups: [GEOPROCESSING_MARKER],
     drive: async (page, notes) => {
-      await waitForMarker(page, DRAW_MARKER, 1500) ||
-        (await activateControl(
+      if (!(await waitForMarker(page, DRAW_MARKER, 1500))) {
+        await activateControl(
           page,
           {
             label: 'gis tools',
@@ -470,7 +461,8 @@ const STATES = {
             selectors: ['[aria-label="GIS Tools — Draw and Measure"]', '[title="Open GIS Drawing & Measure Tools"]'],
           },
           notes
-        ));
+        );
+      }
       await wait(700);
       await activateControl(
         page,
@@ -504,7 +496,7 @@ const STATES = {
         notes
       );
       await wait(900);
-      await openDockTool(page, 'AI Command', notes);
+      await openAiCommand(page, notes);
       return 'toggled 3D then opened the spatial query bar';
     },
   },

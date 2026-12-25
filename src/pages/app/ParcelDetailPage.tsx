@@ -40,6 +40,14 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Passed active parcel coordinates, area, zoning, suburb,
+ *     erfNumber, parcelId, and municipalValuationZar into ComparableSalesPanel
+ *     so ParcelDetailPage uses the shared cadastre-backed comparable engine.
+ *   - 2026-12-24: Wired Link to Project, Create Project from ERF, Request Valuation
+ *     Audit, and Download Feasibility Dossier (vector PDF); updated suburb breadcrumb
+ *     to /app/suburbs?search=<suburb>; replaced static priority card with dynamic
+ *     Workspace Status card; replaced hardcoded proximity rows with live
+ *     POST /api/maps/placesNearby distance computation.
  *   - 2026-12-21: Added useAppTitleOverride to refine document.title with the
  *     loaded ERF number or parcel identifier once lookup resolves.
  *   - 2026-11-11 (Priority 1B Truth Hygiene): Delegated sub-score rendering to
@@ -59,18 +67,23 @@
  *     live cct-open-data response shape
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, Link, useNavigate } from 'react-router';
-import { Map as MapIcon, ChevronRight, Layers, Home, Info, Bookmark, FolderPlus, MapPin, Maximize, ShieldCheck, AlertTriangle } from 'lucide-react';
+import { Map as MapIcon, ChevronRight, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Scale, Loader2 } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
+import { useToast } from '@/components/ui/useToast';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
+import { buildDossierPdfDocument } from '@/services/dossierPdfService';
 import { GoogleStreetView } from '@/components/map/GoogleStreetView';
 import { GoogleNearbyPlaces } from '@/components/map/GoogleNearbyPlaces';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
+import { LinkToProjectDialog, type LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
 import { useCompareState } from '@/contexts/CompareContext';
+import { useBookmarks } from '@/hooks/useBookmarks';
+import { extractNearestProximity, isValidCoordinate, type ParcelProximitySummary } from '@/utils/parcelProximity';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import { PriceForecastChart } from '@/components/charts/PriceForecastChart';
 import { PropertyRiskPanel, formatRiskSubScoreDisplay } from '@/components/risk/PropertyRiskPanel';
@@ -83,6 +96,7 @@ import { useReactToPrint } from 'react-to-print';
 import { PropertyPDFReport } from '@/components/report/PropertyPDFReport';
 import { FileStack } from 'lucide-react';
 import { RatesServicesScorecard } from '@/components/property/RatesServicesScorecard';
+import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { ComparableSalesPanel } from '@/components/property/ComparableSalesPanel';
 import { AIZoningPanel } from '@/components/property/AIZoningPanel';
 import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLPanel';
@@ -90,16 +104,34 @@ import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-export const ParcelDetailPage = () => {
+export interface ParcelDetailPageProps {
+  fetchParcelById?: typeof getLiveErfRecordById;
+}
+
+export const ParcelDetailPage = ({
+  fetchParcelById = getLiveErfRecordById,
+}: ParcelDetailPageProps = {}) => {
   const { parcelId } = useParams();
   const navigate = useNavigate();
+  const { toast } = useToast();
   const [activeTab, setActiveTab] = useState('summary');
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false);
+  const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
+  const [linkDialogNavigateOnCreate, setLinkDialogNavigateOnCreate] = useState(false);
+  const [isDownloadingDossier, setIsDownloadingDossier] = useState(false);
+  const [proximity, setProximity] = useState<ParcelProximitySummary>({ transit: null, safety: null });
+  const [isLoadingProximity, setIsLoadingProximity] = useState(false);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
+  const { bookmarks } = useBookmarks();
+
+  const fetchParcelByIdRef = React.useRef(fetchParcelById);
+  fetchParcelByIdRef.current = fetchParcelById;
 
   const [parcelData, setParcelData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
 
   const parcelTitleOverride = parcelData?.erfNumber
     ? `ERF ${parcelData.erfNumber}`
@@ -121,6 +153,7 @@ export const ParcelDetailPage = () => {
   useEffect(() => {
     // Guard: a rapid route change resolves this fetch after unmount (DEFECT-M2-002).
     let cancelled = false;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     // QA-T-009: bound the upstream cadastre lookup to ~10s so an unknown parcel ID
     // does not sit on a loading skeleton for ~60s (the robustFetch retry ladder
     // has no overall deadline). Promise.race guarantees the deadline regardless
@@ -131,9 +164,12 @@ export const ParcelDetailPage = () => {
       setParcelData(null);
 
       const DEADLINE_MS = 10000;
-      const deadline = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`Parcel lookup timed out after ${DEADLINE_MS}ms`)), DEADLINE_MS)
-      );
+      const deadline = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(
+          () => reject(new Error(`Parcel lookup timed out after ${DEADLINE_MS}ms`)),
+          DEADLINE_MS
+        );
+      });
 
       const runLookup = async (lookup: Promise<any | null>) => {
         try {
@@ -153,6 +189,7 @@ export const ParcelDetailPage = () => {
               : "Unable to establish a secure connection to the spatial data source. Please verify your network or try again later."
           );
         } finally {
+          if (timeoutId !== undefined) clearTimeout(timeoutId);
           if (!cancelled) setIsLoading(false);
         }
       };
@@ -161,18 +198,148 @@ export const ParcelDetailPage = () => {
         const objectId = parcelId.replace('cct-', '').replace('wcgp-', '');
         setIsLoading(true);
         setError(null);
-        runLookup(getLiveErfRecordById(objectId, { allowFallback: false }));
+        runLookup(fetchParcelByIdRef.current(objectId, { allowFallback: false }));
       } else {
         // Just try raw ID if no prefix
         setIsLoading(true);
-        runLookup(getLiveErfRecordById(parcelId, { allowFallback: false }));
+        setError(null);
+        runLookup(fetchParcelByIdRef.current(parcelId, { allowFallback: false }));
       }
     } else {
       setIsLoading(false);
       setError("No parcel identifier provided.");
     }
-    return () => { cancelled = true; };
-  }, [parcelId]);
+    return () => {
+      cancelled = true;
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    };
+  }, [parcelId, retryTick]);
+
+  // Fetch live nearby transit & safety proximity from POST /api/maps/placesNearby
+  const parcelCenterLat = parcelData?.center?.lat;
+  const parcelCenterLng = parcelData?.center?.lng;
+  useEffect(() => {
+    let cancelled = false;
+    if (!isValidCoordinate(parcelCenterLat, parcelCenterLng)) {
+      setProximity({ transit: null, safety: null });
+      setIsLoadingProximity(false);
+      return;
+    }
+
+    const fetchProximity = async () => {
+      setIsLoadingProximity(true);
+      try {
+        const response = await fetch('/api/maps/placesNearby', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            locationRestriction: {
+              circle: {
+                center: { latitude: parcelCenterLat, longitude: parcelCenterLng },
+                radius: 2000,
+              },
+            },
+          }),
+        });
+        if (!response.ok) {
+          if (!cancelled) setProximity({ transit: null, safety: null });
+          return;
+        }
+        const data = await response.json();
+        if (cancelled) return;
+        const places = Array.isArray(data?.places) ? data.places : [];
+        setProximity(extractNearestProximity(places, { lat: parcelCenterLat, lng: parcelCenterLng }));
+      } catch {
+        if (!cancelled) setProximity({ transit: null, safety: null });
+      } finally {
+        if (!cancelled) setIsLoadingProximity(false);
+      }
+    };
+
+    void fetchProximity();
+    return () => {
+      cancelled = true;
+    };
+  }, [parcelCenterLat, parcelCenterLng]);
+
+  const linkedProjectCount = useMemo(() => {
+    const ids = new Set<string>();
+    const candidateIds = new Set<string>(
+      [parcelId, parcelData?.id].filter((v): v is string => typeof v === 'string' && v.length > 0)
+    );
+    if (candidateIds.size === 0) return 0;
+    for (const bookmark of bookmarks) {
+      if (!bookmark.projectId) continue;
+      const refId = bookmark.featureRef?.id;
+      if (typeof refId === 'string' && candidateIds.has(refId)) {
+        ids.add(bookmark.projectId);
+      }
+    }
+    return ids.size;
+  }, [bookmarks, parcelId, parcelData?.id]);
+
+  const isParcelActionDisabled = isLoading || !parcelData;
+
+  const openLinkDialog = (mode: LinkProjectMode, navigateOnCreate: boolean) => {
+    if (isParcelActionDisabled) return;
+    setLinkDialogMode(mode);
+    setLinkDialogNavigateOnCreate(navigateOnCreate);
+    setLinkDialogOpen(true);
+  };
+
+  const handleRequestValuationAudit = () => {
+    if (isParcelActionDisabled) return;
+    const erf = String(parcelData?.erfNumber || parcelId || '').trim();
+    if (!erf) return;
+    navigate(`/app/appeals?erf=${encodeURIComponent(erf)}`);
+  };
+
+  const handleDownloadFeasibilityDossier = async () => {
+    if (isParcelActionDisabled || isDownloadingDossier) return;
+    setIsDownloadingDossier(true);
+    try {
+      const erfNumber = String(parcelData?.erfNumber || parcelId || 'Unknown');
+      const suburb = String(parcelData?.allotmentArea || 'Cape Town');
+      const hasValidCenter = isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng);
+      const coordinates: [number, number] = hasValidCenter
+        ? [parcelData.center.lng, parcelData.center.lat]
+        : [18.4241, -33.9249];
+
+      const pdfBytes = await buildDossierPdfDocument({
+        erfNumber,
+        suburb,
+        coordinates,
+        zoningCode: parcelData?.zoning || undefined,
+        extentM2: parcelData?.properties?.SHAPE_Area ?? null,
+        municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
+        marketEstimateZar: valuation?.estimatedValue ?? null,
+      });
+
+      const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `capewise-feasibility-dossier-erf-${erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      toast({
+        title: 'Feasibility Dossier Downloaded',
+        description: `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unable to generate PDF dossier.';
+      toast({
+        title: 'Dossier Download Failed',
+        description: message,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsDownloadingDossier(false);
+    }
+  };
 
   const handleCompareClick = () => {
     if (!parcelId) return;
@@ -265,7 +432,16 @@ export const ParcelDetailPage = () => {
               <div className="flex items-center text-sm text-surface-500 mb-1">
                 <Link to="/app/map" className="hover:text-surface-900 transition-colors">Map</Link>
                 <ChevronRight className="w-4 h-4 mx-1" />
-                <Link to={`/app/areas/${parcelData?.allotmentArea || 'area'}`} className="hover:text-surface-900 transition-colors">{parcelData ? parcelData.allotmentArea : 'Area'}</Link>
+                <Link
+                  to={
+                    parcelData?.allotmentArea
+                      ? `/app/suburbs?search=${encodeURIComponent(parcelData.allotmentArea)}`
+                      : '/app/suburbs'
+                  }
+                  className="hover:text-surface-900 transition-colors"
+                >
+                  {parcelData?.allotmentArea || 'Suburbs'}
+                </Link>
                 <ChevronRight className="w-4 h-4 mx-1" />
                 <span>Parcel {parcelData ? parcelData.erfNumber : (isLoading ? '(Loading)' : parcelId)}</span>
               </div>
@@ -311,11 +487,21 @@ export const ParcelDetailPage = () => {
                 <Layers className="w-4 h-4 mr-2" />
                 {isComparing(parcelId!) ? 'Remove from Compare' : 'Compare'}
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setBookmarkDialogOpen(true)}>
+              <Button 
+                variant="outline" 
+                size="sm" 
+                onClick={() => setBookmarkDialogOpen(true)}
+                disabled={isParcelActionDisabled}
+              >
                 <Bookmark className="w-4 h-4 mr-2" />
                 Bookmark Parcel
               </Button>
-              <Button variant="outline" size="sm">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => openLinkDialog('existing', false)}
+                disabled={isParcelActionDisabled}
+              >
                 <FolderPlus className="w-4 h-4 mr-2" />
                 Link to Project
               </Button>
@@ -378,7 +564,7 @@ export const ParcelDetailPage = () => {
               <ErrorState 
                 title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
                 description={error}
-                onRetry={() => window.location.reload()}
+                onRetry={() => setRetryTick((n) => n + 1)}
               />
             </TabsContent>
           ) : (
@@ -447,25 +633,72 @@ export const ParcelDetailPage = () => {
                     Quick Actions
                   </h3>
                   <div className="space-y-3">
-                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100" onClick={() => navigate('/app/projects/new')}>
+                    <Button
+                      variant="outline"
+                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
+                      onClick={() => openLinkDialog('create', true)}
+                      disabled={isParcelActionDisabled}
+                    >
+                      <FolderPlus className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
                       Create Project from ERF
                     </Button>
-                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100">
+                    <Button
+                      variant="outline"
+                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
+                      onClick={handleRequestValuationAudit}
+                      disabled={isParcelActionDisabled}
+                    >
+                      <Scale className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
                       Request Valuation Audit
                     </Button>
-                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100">
-                      Download OSINT Report
+                    <Button
+                      variant="outline"
+                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
+                      onClick={() => { void handleDownloadFeasibilityDossier(); }}
+                      disabled={isParcelActionDisabled || isDownloadingDossier}
+                    >
+                      {isDownloadingDossier ? (
+                        <Loader2 className="w-3.5 h-3.5 mr-2 shrink-0 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
+                      )}
+                      {isDownloadingDossier ? 'Generating PDF...' : 'Download Feasibility Dossier'}
                     </Button>
                   </div>
                 </div>
 
-                <div className="bg-primary-950 rounded-lg p-5 text-white shadow-lg overflow-hidden relative group">
-                  <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
-                     <ShieldCheck className="w-16 h-16" />
+                <div className="bg-surface-50 rounded-lg border border-surface-200 p-5 shadow-sm space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold text-surface-600 uppercase tracking-wider flex items-center gap-2">
+                      <FolderKanban className="w-3.5 h-3.5 text-primary-600" aria-hidden="true" />
+                      Workspace Status
+                    </h3>
+                    <Badge
+                      variant="secondary"
+                      className={
+                        isVerifiedRecord
+                          ? 'bg-state-success-bg text-state-success border border-state-success-border font-mono text-[11px]'
+                          : 'bg-state-warning-bg text-state-warning border border-state-warning-border font-mono text-[11px]'
+                      }
+                    >
+                      {isVerifiedRecord ? 'Verified Record' : 'Demo — Unverified'}
+                    </Badge>
                   </div>
-                  <h3 className="text-xs font-bold text-primary-300 uppercase tracking-widest mb-3">Enterprise Asset</h3>
-                  <p className="text-sm font-medium leading-relaxed mb-4">This parcel is tagged as a High-Value Strategic Asset in your organization.</p>
-                  <Badge className="bg-white/20 text-white border-none hover:bg-white/30 cursor-default">Priority: High</Badge>
+                  <p className="text-sm text-surface-700 leading-relaxed">
+                    {linkedProjectCount === 0
+                      ? 'This parcel is not linked to any project workspace yet.'
+                      : `Linked to ${linkedProjectCount} workspace ${linkedProjectCount === 1 ? 'project' : 'projects'}.`}
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full min-h-[44px] text-xs"
+                    onClick={() => openLinkDialog('existing', false)}
+                    disabled={isParcelActionDisabled}
+                  >
+                    <FolderPlus className="w-3.5 h-3.5 mr-2" aria-hidden="true" />
+                    {linkedProjectCount === 0 ? 'Link to a Project' : 'Manage Project Links'}
+                  </Button>
                 </div>
               </div>
             </div>
@@ -641,9 +874,34 @@ export const ParcelDetailPage = () => {
 
               {/* Advanced Geospatial Radial Comparable Sales Finder */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis (1KM Buffer)</h4>
-                <div className="p-1 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
-                  <ComparableSalesPanel />
+                <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis</h4>
+                <div className="p-1 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-sm">
+                  <ComparableSalesPanel
+                    parcelId={parcelData?.id ? String(parcelData.id) : parcelId}
+                    erfNumber={parcelData?.erfNumber ? String(parcelData.erfNumber) : undefined}
+                    parcelCoordinates={
+                      parcelData?.center &&
+                      typeof parcelData.center.lng === 'number' &&
+                      typeof parcelData.center.lat === 'number'
+                        ? [parcelData.center.lng, parcelData.center.lat]
+                        : Array.isArray(parcelData?.center) && parcelData.center.length >= 2
+                          ? [parcelData.center[0], parcelData.center[1]]
+                          : typeof parcelData?.centroidLng === 'number' &&
+                              typeof parcelData?.centroidLat === 'number'
+                            ? [parcelData.centroidLng, parcelData.centroidLat]
+                            : undefined
+                    }
+                    parcelAreaSqm={
+                      typeof parcelData?.properties?.SHAPE_Area === 'number'
+                        ? parcelData.properties.SHAPE_Area
+                        : typeof parcelData?.areaSqm === 'number'
+                          ? parcelData.areaSqm
+                          : undefined
+                    }
+                    zoning={parcelData?.zoning}
+                    suburb={parcelData?.allotmentArea || parcelData?.suburb}
+                    municipalValuationZar={officialRollValue ?? null}
+                  />
                 </div>
               </div>
 
@@ -703,7 +961,15 @@ export const ParcelDetailPage = () => {
                     <Button 
                       className="shrink-0 bg-primary-600 hover:bg-primary-500 text-surface-50"
                       disabled={!parcelData?.geometry}
-                      onClick={() => navigate('/app/map', { state: { focusErf: parcelData, showBuffer: true } })}
+                      onClick={() =>
+                        parcelData &&
+                        navigate('/app/map', {
+                          state: buildParcelFocusHandoff({
+                            parcel: parcelData,
+                            showBuffer: true,
+                          }),
+                        })
+                      }
                     >
                       <Maximize className="w-4 h-4 mr-2" />
                       View Buffer on Map
@@ -718,13 +984,25 @@ export const ParcelDetailPage = () => {
                       Authoritative Proximity
                     </h3>
                     <div className="mt-1 text-sm text-surface-900 space-y-3">
-                       <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between">
-                          <span className="text-xs text-surface-600">Transit Access</span>
-                          <span className="text-xs font-bold text-surface-900">MyCiTi Stop (450m)</span>
+                       <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between gap-2">
+                          <span className="text-xs text-surface-600 shrink-0">Transit Access</span>
+                          <span className="text-xs font-bold text-surface-900 text-right">
+                            {isLoadingProximity
+                              ? 'Checking nearby transit...'
+                              : proximity.transit
+                                ? `${proximity.transit.name} (${proximity.transit.distanceLabel})`
+                                : 'Not available from source'}
+                          </span>
                        </div>
-                       <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between">
-                          <span className="text-xs text-surface-600">Safety Services</span>
-                          <span className="text-xs font-bold text-surface-900">SAPS Station (1.2km)</span>
+                       <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between gap-2">
+                          <span className="text-xs text-surface-600 shrink-0">Safety Services</span>
+                          <span className="text-xs font-bold text-surface-900 text-right">
+                            {isLoadingProximity
+                              ? 'Checking nearby services...'
+                              : proximity.safety
+                                ? `${proximity.safety.name} (${proximity.safety.distanceLabel})`
+                                : 'Not available from source'}
+                          </span>
                        </div>
                     </div>
                   </div>
@@ -786,6 +1064,23 @@ export const ParcelDetailPage = () => {
         isOpen={bookmarkDialogOpen} 
         onClose={() => setBookmarkDialogOpen(false)} 
         currentFeatureId={parcelId || ''}
+      />
+
+      <LinkToProjectDialog
+        isOpen={linkDialogOpen}
+        onClose={() => setLinkDialogOpen(false)}
+        entityId={parcelId || parcelData?.id || ''}
+        entityLabel={parcelData?.erfNumber ? `ERF ${parcelData.erfNumber}` : `Parcel ${parcelId || ''}`}
+        entityType="feature"
+        entitySuburb={parcelData?.allotmentArea || undefined}
+        entityAddress={parcelData?.address || undefined}
+        defaultProjectTitle={
+          parcelData?.erfNumber
+            ? `ERF ${parcelData.erfNumber}${parcelData?.allotmentArea ? ` — ${parcelData.allotmentArea}` : ''}`
+            : ''
+        }
+        initialMode={linkDialogMode}
+        navigateOnCreate={linkDialogNavigateOnCreate}
       />
 
       {parcelData && (

@@ -61,6 +61,10 @@ import {
   ALLOWED_RADII,
   DEFAULT_RADIUS,
 } from '../services/neighborhood/categoryMap';
+import {
+  NULL_ISLAND_EPSILON_1E4,
+  assertValidLngLat as assertValidLngLatGuard,
+} from '../utils/coordinateGuards';
 
 export type { AmenityCategory, AllowedRadius };
 export { ALLOWED_RADII, DEFAULT_RADIUS };
@@ -157,14 +161,13 @@ export interface NeighborhoodErrorResponse {
  * Throws structured descriptive errors on violation.
  */
 export function assertValidWgs84Coord(coord: [number, number]): void {
-  const [lon, lat] = coord;
-  if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-    throw new Error('SpatialBoundaryFailure: coordinate elements must be finite numbers');
-  }
-  if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-    throw new Error(`SpatialBoundaryFailure: coordinate [${lon}, ${lat}] out of EPSG:4326 bounds`);
-  }
-  if (Math.abs(lon) < 0.0001 && Math.abs(lat) < 0.0001) {
-    throw new Error('SpatialThresholdFailure: Null-Island [0,0] coordinate rejected');
-  }
+  assertValidLngLatGuard(coord, {
+    tolerance: NULL_ISLAND_EPSILON_1E4,
+    messages: {
+      nonFinite: () => 'SpatialBoundaryFailure: coordinate elements must be finite numbers',
+      outOfBounds: (lon, lat) =>
+        `SpatialBoundaryFailure: coordinate [${lon}, ${lat}] out of EPSG:4326 bounds`,
+      nullIsland: () => 'SpatialThresholdFailure: Null-Island [0,0] coordinate rejected',
+    },
+  });
 }

@@ -60,7 +60,7 @@
  * ============================================================
  */
 
-import { sendSafeError } from '../http/sendSafeError.ts';
+import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
 import {
   GoogleApiValidationError,
   resolveEarthEngineMapId,
@@ -149,7 +149,7 @@ export function createEarthEngineTileHandler(): RequestHandler {
       ({ z, x, y } = validateTileCoords(req.params.z, req.params.x, req.params.y));
     } catch (err: any) {
       if (err instanceof GoogleApiValidationError) {
-        return res.status(400).json({ error: err.message });
+        return res.status(400).json({ error: safeErrorMessage(err, { status: 400 }) });
       }
       return res.status(400).json({ error: 'Invalid Earth Engine tile parameters.' });
     }

@@ -44,12 +44,15 @@
  *     localStorage read/write is try/catch-guarded to match the pre-paint script.
  *   - 2026-09-07: Added live prefers-color-scheme media listener for reactive
  *     OS theme changes when set to 'system'.
+ *   - 2026-12-24: Memoized setTheme, setIsMapFullscreen, and provider value
+ *     (reading authUser via ref) so AuthContext updates do not re-render
+ *     theme consumers when theme and isMapFullscreen are unchanged.
  *
  * AI AGENT NOTES:
  *   - Firestore theme is only pulled when present in user_profiles.
  * ============================================================
  */
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AuthContext } from '@/contexts/AuthContext';
 import { loadFirebaseModule, loadFirestore, loadSafeFirestore } from '@/lib/firebaseLazy';
 import { useAppStore, type Theme } from '@/store/appStore';
@@ -93,12 +96,16 @@ export function ThemeProvider({
       return defaultTheme;
     }
   });
-  const [isMapFullscreen, setIsMapFullscreen] = useState(false);
+  const [isMapFullscreen, setIsMapFullscreenState] = useState(false);
 
   // The auth sync must NOT re-run on every toggle, so the comparison reads
   // the latest theme through a ref instead of capturing it in the effect's dependency array.
   const themeRef = useRef(theme);
   themeRef.current = theme;
+
+  // Keep authUser in a ref so setTheme keeps a stable identity across AuthContext refreshes.
+  const authUserRef = useRef(authUser);
+  authUserRef.current = authUser;
 
   // Sync with Firestore theme storage only after Firebase auth has loaded an authenticated user.
   useEffect(() => {
@@ -164,9 +171,8 @@ export function ThemeProvider({
     };
   }, [theme]);
 
-  const value = {
-    theme,
-    setTheme: async (newTheme: Theme) => {
+  const setTheme = useCallback(
+    async (newTheme: Theme) => {
       try {
         localStorage.setItem(storageKey, newTheme);
       } catch {
@@ -176,14 +182,15 @@ export function ThemeProvider({
       useAppStore.setState({ theme: newTheme });
 
       // If logged in, update user profile doc in Firestore
-      if (authUser) {
+      const currentAuthUser = authUserRef.current;
+      if (currentAuthUser) {
         try {
           const [{ db }, { doc }, { updateDoc }] = await Promise.all([
             loadFirebaseModule(),
             loadFirestore(),
             loadSafeFirestore(),
           ]);
-          const docRef = doc(db, 'user_profiles', authUser.uid);
+          const docRef = doc(db, 'user_profiles', currentAuthUser.uid);
           await updateDoc(docRef, {
             theme: newTheme,
             updatedAt: new Date()
@@ -193,12 +200,23 @@ export function ThemeProvider({
         }
       }
     },
-    isMapFullscreen,
-    setIsMapFullscreen: (val: boolean) => {
-      setIsMapFullscreen(val);
-      useAppStore.setState({ isMapFullscreen: val });
-    },
-  };
+    [storageKey]
+  );
+
+  const setIsMapFullscreen = useCallback((val: boolean) => {
+    setIsMapFullscreenState(val);
+    useAppStore.setState({ isMapFullscreen: val });
+  }, []);
+
+  const value = useMemo<ThemeProviderState>(
+    () => ({
+      theme,
+      setTheme,
+      isMapFullscreen,
+      setIsMapFullscreen,
+    }),
+    [theme, setTheme, isMapFullscreen, setIsMapFullscreen]
+  );
 
   return (
     <ThemeProviderContext.Provider {...props} value={value}>

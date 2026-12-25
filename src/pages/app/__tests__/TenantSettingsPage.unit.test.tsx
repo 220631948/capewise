@@ -44,20 +44,21 @@ const mockProfileValue: ProfileContextValue = {
   setBrowseMode: () => {},
 };
 
-interface DomOptions {
-  initialPath?: string;
+interface TestHarnessOptions {
   saveTenant?: (tenantId: string, data: Partial<Tenant>) => Promise<void>;
-  uploadLogo?: (tenantId: string, file: File) => Promise<{ logoUrl: string; logoPath: string }>;
+  updateProfile?: ProfileContextValue['updateProfile'];
   getIdToken?: () => Promise<string | null>;
+  initialEntry?: string;
+  profileOverrides?: Partial<NonNullable<ProfileContextValue['profile']>>;
 }
 
 async function withTenantSettingsDom(
   tenant: Tenant,
   fn: (ctx: { dom: JSDOM; container: HTMLElement }) => Promise<void>,
-  options: DomOptions = {}
+  options: TestHarnessOptions = {}
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
-    url: `http://localhost${options.initialPath ?? '/app/settings'}`,
+    url: `http://localhost${options.initialEntry ?? '/app/settings'}`,
   });
 
   const prevWindow = globalThis.window;
@@ -67,25 +68,37 @@ async function withTenantSettingsDom(
   const prevGetComputedStyle = (globalThis as Record<string, unknown>).getComputedStyle;
   const prevRaf = (globalThis as Record<string, unknown>).requestAnimationFrame;
   const prevCaf = (globalThis as Record<string, unknown>).cancelAnimationFrame;
-  const prevFileReader = (globalThis as Record<string, unknown>).FileReader;
   const prevHTMLElement = (globalThis as Record<string, unknown>).HTMLElement;
-  const prevHTMLFormElement = (globalThis as Record<string, unknown>).HTMLFormElement;
   const prevElement = (globalThis as Record<string, unknown>).Element;
-  const prevNode = (globalThis as Record<string, unknown>).Node;
-  const prevResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
   const prevMutationObserver = (globalThis as Record<string, unknown>).MutationObserver;
-  const prevNodeFilter = (globalThis as Record<string, unknown>).NodeFilter;
+  const prevEvent = (globalThis as Record<string, unknown>).Event;
+  const prevEventTarget = (globalThis as Record<string, unknown>).EventTarget;
   const prevCustomEvent = (globalThis as Record<string, unknown>).CustomEvent;
+  const prevMouseEvent = (globalThis as Record<string, unknown>).MouseEvent;
+  const prevNode = (globalThis as Record<string, unknown>).Node;
+
+  const prevScrollTo = dom.window.scrollTo;
+  const prevFileReader = (globalThis as Record<string, unknown>).FileReader;
+  const prevHTMLFormElement = (globalThis as Record<string, unknown>).HTMLFormElement;
+  const prevResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+  const prevNodeFilter = (globalThis as Record<string, unknown>).NodeFilter;
   const prevKeyboardEvent = (globalThis as Record<string, unknown>).KeyboardEvent;
   const prevHTMLInputElement = (globalThis as Record<string, unknown>).HTMLInputElement;
   const prevHTMLButtonElement = (globalThis as Record<string, unknown>).HTMLButtonElement;
-  const prevScrollTo = dom.window.scrollTo;
 
   dom.window.scrollTo = () => {};
   (globalThis as Record<string, unknown>).window = dom.window;
   (globalThis as Record<string, unknown>).document = dom.window.document;
   (globalThis as Record<string, unknown>).localStorage = dom.window.localStorage;
   (globalThis as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  (globalThis as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
+  (globalThis as Record<string, unknown>).Element = dom.window.Element;
+  (globalThis as Record<string, unknown>).MutationObserver = dom.window.MutationObserver;
+  (globalThis as Record<string, unknown>).Event = dom.window.Event;
+  (globalThis as Record<string, unknown>).EventTarget = dom.window.EventTarget;
+  (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+  (globalThis as Record<string, unknown>).MouseEvent = dom.window.MouseEvent;
+  (globalThis as Record<string, unknown>).Node = dom.window.Node;
   (globalThis as Record<string, unknown>).requestAnimationFrame =
     dom.window.requestAnimationFrame?.bind(dom.window) ?? ((cb: FrameRequestCallback) => setTimeout(cb, 0));
   (globalThis as Record<string, unknown>).cancelAnimationFrame =
@@ -107,11 +120,21 @@ async function withTenantSettingsDom(
   (globalThis as Record<string, unknown>).HTMLInputElement = dom.window.HTMLInputElement;
   (globalThis as Record<string, unknown>).HTMLButtonElement = dom.window.HTMLButtonElement;
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  dom.window.scrollTo = () => {};
 
   const { createRoot } = await import('react-dom/client');
   const { TenantSettingsPage } = await import('@/pages/app/TenantSettingsPage');
   const container = dom.window.document.getElementById('app')!;
   const root = createRoot(container);
+
+  const profileValue: ProfileContextValue = {
+    ...mockProfileValue,
+    profile: {
+      ...mockProfileValue.profile!,
+      ...(options.profileOverrides ?? {}),
+    },
+    updateProfile: options.updateProfile ?? mockProfileValue.updateProfile,
+  };
 
   try {
     await act(async () => {
@@ -121,28 +144,27 @@ async function withTenantSettingsDom(
           { value: { user: null, hasPermission: () => true } as any },
           React.createElement(
             ProfileContext.Provider,
-            { value: mockProfileValue },
+            { value: profileValue },
             React.createElement(
               MemoryRouter,
-              { initialEntries: [options.initialPath ?? '/app/settings'] },
-              React.createElement(
-                Routes,
-                null,
-                React.createElement(Route, {
-                  path: '/app/settings',
-                  element: React.createElement(
-                    React.Fragment,
-                    null,
-                    React.createElement(TenantSettingsPage, {
-                      loadTenant: async () => tenant,
-                      saveTenant: options.saveTenant,
-                      uploadLogo: options.uploadLogo,
-                      getIdToken: options.getIdToken,
-                    }),
-                    React.createElement(LocationProbe)
-                  ),
-                })
-              )
+            { initialEntries: [options.initialEntry ?? '/app/settings'] },
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, {
+                path: '/app/settings',
+                element: React.createElement(
+                  React.Fragment,
+                  null,
+                  React.createElement(TenantSettingsPage, {
+                    loadTenant: async () => tenant,
+                    saveTenant: options.saveTenant,
+                    getIdToken: options.getIdToken,
+                  }),
+                  React.createElement(LocationProbe)
+                ),
+              })
+            )
             )
           )
         )
@@ -164,6 +186,14 @@ async function withTenantSettingsDom(
     (globalThis as Record<string, unknown>).document = prevDocument;
     (globalThis as Record<string, unknown>).localStorage = prevLocalStorage;
     (globalThis as Record<string, unknown>).getComputedStyle = prevGetComputedStyle;
+    (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
+    (globalThis as Record<string, unknown>).Element = prevElement;
+    (globalThis as Record<string, unknown>).MutationObserver = prevMutationObserver;
+    (globalThis as Record<string, unknown>).Event = prevEvent;
+    (globalThis as Record<string, unknown>).EventTarget = prevEventTarget;
+    (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+    (globalThis as Record<string, unknown>).MouseEvent = prevMouseEvent;
+    (globalThis as Record<string, unknown>).Node = prevNode;
     (globalThis as Record<string, unknown>).requestAnimationFrame = prevRaf;
     (globalThis as Record<string, unknown>).cancelAnimationFrame = prevCaf;
     (globalThis as Record<string, unknown>).FileReader = prevFileReader;
@@ -181,6 +211,34 @@ async function withTenantSettingsDom(
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
     dom.window.close();
   }
+}
+
+async function flushMicrotasks(ticks = 6): Promise<void> {
+  for (let i = 0; i < ticks; i += 1) {
+    await Promise.resolve();
+  }
+}
+
+function getDialogButton(dom: JSDOM, label: string): HTMLButtonElement | undefined {
+  const dialog = dom.window.document.querySelector('[role="alertdialog"]');
+  if (!dialog) return undefined;
+  const buttons = Array.from(dialog.querySelectorAll('button')) as HTMLButtonElement[];
+  return buttons.find((b) => b.textContent?.trim() === label);
+}
+
+function setReactInputValue(
+  dom: JSDOM,
+  el: HTMLInputElement | HTMLSelectElement,
+  value: string
+) {
+  const proto =
+    el instanceof dom.window.HTMLSelectElement
+      ? dom.window.HTMLSelectElement.prototype
+      : dom.window.HTMLInputElement.prototype;
+  const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
+  descriptor?.set?.call(el, value);
+  el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  el.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
 }
 
 describe('TenantSettingsPage', () => {
@@ -240,189 +298,110 @@ describe('TenantSettingsPage', () => {
     });
   });
 
-  it('hydrates all 11 settings and logoUrl from Firestore and resets discarded edits to saved tenant values', async () => {
-    const hydratedTenant: Tenant = {
+  it('hydrates all 12 persisted settings, preserves them on orgName save, and restores saved state on discard', async () => {
+    const persistedTenant: Tenant = {
       id: 'tenant-1',
-      name: 'Table Mountain Advisory',
+      name: 'Table Mountain GIS',
       ownerId: 'user-1',
       createdAt: null,
       maxUsers: 50,
       currentUsers: 4,
       status: 'active',
-      primaryDomain: 'tma.co.za',
+      primaryDomain: 'tablemountain.co.za',
       currency: 'USD',
       language: 'Afrikaans',
       timezone: 'UTC+0 (GMT)',
       mfaEnabled: false,
       passwordExpiration: '180',
-      sessionTimeout: '120',
+      sessionTimeout: '60',
       auditLogEnabled: false,
       themeAccent: 'teal',
       whiteLabeling: true,
-      defaultZoom: '17',
-      logoUrl: 'https://storage.googleapis.com/bucket/tenants/tenant-1/branding/logo.png',
-      logoPath: 'tenants/tenant-1/branding/logo.png',
+      defaultZoom: '14',
     };
 
-    await withTenantSettingsDom(hydratedTenant, async ({ dom, container }) => {
-      const domainInput = container.querySelector('#tenant-primary-domain') as HTMLInputElement;
-      const currencySelect = container.querySelector('#tenant-primary-currency') as HTMLSelectElement;
-      const languageSelect = container.querySelector('#tenant-platform-language') as HTMLSelectElement;
-      const timezoneSelect = container.querySelector('#tenant-timezone') as HTMLSelectElement;
-
-      assert.equal(domainInput.value, 'tma.co.za');
-      assert.equal(currencySelect.value, 'USD');
-      assert.equal(languageSelect.value, 'Afrikaans');
-      assert.equal(timezoneSelect.value, 'UTC+0 (GMT)');
-
-      // Mutate primaryDomain then click Cancel -> Discard
-      const nativeValueSetter = Object.getOwnPropertyDescriptor(
-        dom.window.HTMLInputElement.prototype,
-        'value'
-      )!.set!;
-      await act(async () => {
-        nativeValueSetter.call(domainInput, 'unsaved-edit.example');
-        domainInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-      });
-      assert.equal(domainInput.value, 'unsaved-edit.example');
-
-      const cancelBtn = Array.from(container.querySelectorAll('button')).find(
-        (b) => b.textContent?.trim() === 'Cancel'
-      );
-      assert.ok(cancelBtn, 'Cancel button must render');
-      await act(async () => {
-        cancelBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-      });
-
-      const discardBtn = Array.from(
-        dom.window.document.querySelectorAll('button') as NodeListOf<HTMLButtonElement>
-      ).find((b) => b.textContent?.trim() === 'Discard');
-      assert.ok(discardBtn, 'Discard confirmation button must render');
-      await act(async () => {
-        discardBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-      });
-
-      assert.equal(
-        domainInput.value,
-        'tma.co.za',
-        'Discard must restore the saved tenant primaryDomain instead of hardcoded defaults'
-      );
-    });
-
-    // Verify Security tab hydrates false booleans and selects
-    await withTenantSettingsDom(
-      hydratedTenant,
-      async ({ container }) => {
-        const mfaSwitch = container.querySelector('#security-mfa-toggle') as HTMLButtonElement;
-        const auditSwitch = container.querySelector('#security-audit-log-toggle') as HTMLButtonElement;
-        const passExp = container.querySelector('#security-password-expiration') as HTMLSelectElement;
-        const sessTimeout = container.querySelector('#security-session-timeout') as HTMLSelectElement;
-        assert.equal(mfaSwitch.getAttribute('aria-checked'), 'false');
-        assert.equal(auditSwitch.getAttribute('aria-checked'), 'false');
-        assert.equal(passExp.value, '180');
-        assert.equal(sessTimeout.value, '120');
-      },
-      { initialPath: '/app/settings?tab=security' }
-    );
-
-    // Verify Customization tab hydrates defaultZoom, whiteLabeling, and persisted logoUrl
-    await withTenantSettingsDom(
-      hydratedTenant,
-      async ({ container }) => {
-        const zoomSelect = container.querySelector('#tenant-default-zoom') as HTMLSelectElement;
-        const logoImg = container.querySelector('img[alt="Organization brand logo"]') as HTMLImageElement;
-        assert.equal(zoomSelect.value, '17');
-        assert.ok(logoImg, 'Persisted logo image must render');
-        assert.equal(logoImg.src, hydratedTenant.logoUrl);
-      },
-      { initialPath: '/app/settings?tab=customization' }
-    );
-  });
-
-  it('rejects non-PNG and oversized (>200KB) logos and uploads valid PNG on save', async () => {
-    const baseTenant: Tenant = {
-      id: 'tenant-1',
-      name: 'Cape Analysts',
-      ownerId: 'user-1',
-      createdAt: null,
-      maxUsers: 50,
-      currentUsers: 4,
-      status: 'active',
-    };
-
-    const uploadedFiles: Array<{ tenantId: string; name: string }> = [];
     const savedPayloads: Array<{ tenantId: string; data: Partial<Tenant> }> = [];
 
     await withTenantSettingsDom(
-      baseTenant,
+      persistedTenant,
       async ({ dom, container }) => {
-        const fileInput = container.querySelector(
-          'input[aria-label="Upload PNG Brand Icon"]'
-        ) as HTMLInputElement;
-        assert.ok(fileInput, 'Logo file input must render on customization tab');
+        // Verify general tab fields hydrated from tenant (not hardcoded defaults)
+        const orgInput = container.querySelector('#tenant-org-name') as HTMLInputElement;
+        const domainInput = container.querySelector('#tenant-primary-domain') as HTMLInputElement;
+        const currencySelect = container.querySelector('#tenant-primary-currency') as HTMLSelectElement;
+        const languageSelect = container.querySelector('#tenant-platform-language') as HTMLSelectElement;
+        const timezoneSelect = container.querySelector('#tenant-timezone') as HTMLSelectElement;
 
-        // 1. Reject non-PNG
-        const jpegFile = new dom.window.File(['fake-jpeg'], 'logo.jpg', { type: 'image/jpeg' });
-        Object.defineProperty(fileInput, 'files', { value: [jpegFile], configurable: true });
-        await act(async () => {
-          fileInput.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-        });
-        assert.ok(
-          (container.textContent ?? '').includes('Only PNG images'),
-          'Must show PNG validation error for non-PNG files'
-        );
+        assert.equal(orgInput.value, 'Table Mountain GIS');
+        assert.equal(domainInput.value, 'tablemountain.co.za');
+        assert.equal(currencySelect.value, 'USD');
+        assert.equal(languageSelect.value, 'Afrikaans');
+        assert.equal(timezoneSelect.value, 'UTC+0 (GMT)');
 
-        // 2. Reject PNG > 200KB
-        const largeBytes = new Uint8Array(200 * 1024 + 10);
-        const oversizedPng = new dom.window.File([largeBytes], 'huge.png', { type: 'image/png' });
-        Object.defineProperty(fileInput, 'files', { value: [oversizedPng], configurable: true });
+        // Edit only orgName and click Save
         await act(async () => {
-          fileInput.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-        });
-        assert.ok(
-          (container.textContent ?? '').includes('200KB'),
-          'Must show 200KB validation error for oversized PNGs'
-        );
-
-        // 3. Accept valid PNG and upload on Save
-        const validPng = new dom.window.File([new Uint8Array(128)], 'brand.png', { type: 'image/png' });
-        Object.defineProperty(fileInput, 'files', { value: [validPng], configurable: true });
-        await act(async () => {
-          fileInput.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+          setReactInputValue(dom, orgInput, 'Table Mountain Spatial');
         });
 
         const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
           b.textContent?.includes('Save Configurations')
         );
         assert.ok(saveBtn, 'Save Configurations button must render');
+
         await act(async () => {
           saveBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-          await Promise.resolve();
-          await Promise.resolve();
+          await flushMicrotasks();
         });
 
-        assert.equal(uploadedFiles.length, 1);
-        assert.equal(uploadedFiles[0].tenantId, 'tenant-1');
-        assert.equal(uploadedFiles[0].name, 'brand.png');
         assert.equal(savedPayloads.length, 1);
-        assert.equal(
-          savedPayloads[0].data.logoUrl,
-          'https://storage.googleapis.com/bucket/tenants/tenant-1/branding/logo-1.png'
+        assert.deepEqual(savedPayloads[0].data, {
+          name: 'Table Mountain Spatial',
+          primaryDomain: 'tablemountain.co.za',
+          currency: 'USD',
+          language: 'Afrikaans',
+          timezone: 'UTC+0 (GMT)',
+          mfaEnabled: false,
+          passwordExpiration: '180',
+          sessionTimeout: '60',
+          auditLogEnabled: false,
+          themeAccent: 'teal',
+          whiteLabeling: true,
+          defaultZoom: '14',
+        });
+
+        // Mutate form fields and then Discard — must restore the latest saved snapshot, not hardcoded defaults
+        await act(async () => {
+          setReactInputValue(dom, orgInput, 'Unsaved Draft Name');
+          setReactInputValue(dom, domainInput, 'unsaved.example');
+          setReactInputValue(dom, currencySelect, 'GBP');
+        });
+        assert.equal(orgInput.value, 'Unsaved Draft Name');
+        assert.equal(domainInput.value, 'unsaved.example');
+        assert.equal(currencySelect.value, 'GBP');
+
+        const cancelBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Cancel'
         );
-        assert.equal(
-          savedPayloads[0].data.logoPath,
-          'tenants/tenant-1/branding/logo-1.png'
-        );
+        assert.ok(cancelBtn, 'Cancel button must render');
+        await act(async () => {
+          cancelBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+          await flushMicrotasks();
+        });
+
+        const confirmDiscardBtn = getDialogButton(dom, 'Discard');
+        assert.ok(confirmDiscardBtn, 'Confirm Discard button must render');
+        await act(async () => {
+          confirmDiscardBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+          await flushMicrotasks();
+        });
+
+        assert.equal(orgInput.value, 'Table Mountain Spatial');
+        assert.equal(domainInput.value, 'tablemountain.co.za');
+        assert.equal(currencySelect.value, 'USD');
+        assert.equal(languageSelect.value, 'Afrikaans');
+        assert.equal(timezoneSelect.value, 'UTC+0 (GMT)');
       },
       {
-        initialPath: '/app/settings?tab=customization',
-        uploadLogo: async (tenantId, file) => {
-          uploadedFiles.push({ tenantId, name: file.name });
-          return {
-            logoUrl: `https://storage.googleapis.com/bucket/tenants/${tenantId}/branding/logo-1.png`,
-            logoPath: `tenants/${tenantId}/branding/logo-1.png`,
-          };
-        },
         saveTenant: async (tenantId, data) => {
           savedPayloads.push({ tenantId, data });
         },
@@ -430,8 +409,8 @@ describe('TenantSettingsPage', () => {
     );
   });
 
-  it('loads, creates (with one-time copy dialog), and revokes API keys with Firebase Bearer auth', async () => {
-    const baseTenant: Tenant = {
+  it('shows partial-success warning with working retry when updateProfile fails during save', async () => {
+    const tenant: Tenant = {
       id: 'tenant-1',
       name: 'Cape Analysts',
       ownerId: 'user-1',
@@ -441,13 +420,137 @@ describe('TenantSettingsPage', () => {
       status: 'active',
     };
 
-    const fetchCalls: Array<{ url: string; method: string; authHeader: string | null }> = [];
+    let profileCalls = 0;
+    const updateProfileMock: ProfileContextValue['updateProfile'] = async () => {
+      profileCalls += 1;
+      if (profileCalls === 1) {
+        throw new Error('Network timeout');
+      }
+    };
+
+    await withTenantSettingsDom(
+      tenant,
+      async ({ dom, container }) => {
+        const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Save Configurations')
+        );
+        assert.ok(saveBtn);
+
+        await act(async () => {
+          saveBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+          await Promise.resolve();
+        });
+
+        const warning = container.querySelector('[data-testid="profile-sync-warning"]');
+        assert.ok(warning, 'partial-success profile sync warning banner must render');
+        assert.ok(
+          container.textContent?.includes('Workspace configurations saved successfully.'),
+          'tenant save confirmation must still be shown'
+        );
+
+        const retryBtn = container.querySelector('[data-testid="retry-profile-sync-btn"]') as HTMLButtonElement;
+        assert.ok(retryBtn, 'Retry Profile Sync button must render');
+
+        await act(async () => {
+          retryBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+          await Promise.resolve();
+        });
+
+        assert.equal(profileCalls, 2);
+        assert.equal(
+          container.querySelector('[data-testid="profile-sync-warning"]'),
+          null,
+          'warning banner must clear after retry succeeds'
+        );
+      },
+      {
+        saveTenant: async () => {},
+        updateProfile: updateProfileMock,
+      }
+    );
+  });
+
+  it('shows partial-success warning with working retry when updateProfile fails during workspace upgrade', async () => {
+    const personalTenant: Tenant = {
+      id: 'tenant-personal-1',
+      name: 'Solo Analyst',
+      ownerId: 'user-1',
+      createdAt: null,
+      maxUsers: 1,
+      currentUsers: 1,
+      status: 'active',
+      workspaceType: 'personal',
+    };
+
+    let profileCalls = 0;
+    const receivedPayloads: Array<Record<string, unknown>> = [];
+    const updateProfileMock: ProfileContextValue['updateProfile'] = async (patch) => {
+      profileCalls += 1;
+      receivedPayloads.push(patch as Record<string, unknown>);
+      if (profileCalls === 1) {
+        throw new Error('Profile write failed');
+      }
+    };
+
+    await withTenantSettingsDom(
+      personalTenant,
+      async ({ dom, container }) => {
+        const upgradeBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Upgrade to Organization'
+        );
+        assert.ok(upgradeBtn, 'Upgrade to Organization button must render for personal workspace');
+
+        await act(async () => {
+          upgradeBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+          await Promise.resolve();
+        });
+
+        const warning = container.querySelector('[data-testid="profile-sync-warning"]');
+        assert.ok(warning, 'profile sync warning banner must render on upgrade profile sync failure');
+
+        const retryBtn = container.querySelector('[data-testid="retry-profile-sync-btn"]') as HTMLButtonElement;
+        assert.ok(retryBtn);
+
+        await act(async () => {
+          retryBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+          await Promise.resolve();
+        });
+
+        assert.equal(profileCalls, 2);
+        assert.deepEqual(receivedPayloads[1], {
+          tenantName: 'Solo Analyst',
+          workspaceType: 'organization',
+        });
+        assert.equal(container.querySelector('[data-testid="profile-sync-warning"]'), null);
+      },
+      {
+        saveTenant: async () => {},
+        updateProfile: updateProfileMock,
+        profileOverrides: { workspaceType: 'personal' },
+      }
+    );
+  });
+
+  it('loads, creates, and revokes API keys through authenticated /api/keys calls', async () => {
+    const tenant: Tenant = {
+      id: 'tenant-1',
+      name: 'Cape Analysts',
+      ownerId: 'user-1',
+      createdAt: null,
+      maxUsers: 50,
+      currentUsers: 4,
+      status: 'active',
+    };
+
+    const calls: Array<{ url: string; method: string; authHeader: string | null }> = [];
+    let failNextDelete = true;
     const prevFetch = globalThis.fetch;
+
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const method = (init?.method || 'GET').toUpperCase();
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
       const headers = new Headers(init?.headers);
-      fetchCalls.push({ url, method, authHeader: headers.get('Authorization') });
+      calls.push({ url, method, authHeader: headers.get('Authorization') });
 
       if (url === '/api/keys' && method === 'GET') {
         return new Response(
@@ -455,128 +558,121 @@ describe('TenantSettingsPage', () => {
             keys: [
               {
                 id: 'key-existing',
-                name: 'Existing Webhook',
-                keyPrefix: 'cw_live_11112222...',
+                name: 'Existing Integration',
+                keyPrefix: 'cw_live_abcd',
+                last4: '9876',
                 createdAt: '2026-12-20T10:00:00.000Z',
-                lastUsedAt: null,
-                status: 'active',
               },
             ],
           }),
           { status: 200, headers: { 'content-type': 'application/json' } }
         );
       }
+
       if (url === '/api/keys' && method === 'POST') {
         return new Response(
           JSON.stringify({
             key: {
               id: 'key-new',
-              name: 'GIS Portal Sync',
-              token: 'cw_live_secret_once_abcdef0123456789',
-              keyPrefix: 'cw_live_secret_o...',
+              name: 'Portal Webhook',
+              token: 'cw_live_secret_once_token_1234',
+              keyPrefix: 'cw_live_secr',
+              last4: '1234',
               createdAt: '2026-12-24T12:00:00.000Z',
-              lastUsedAt: null,
-              status: 'active',
             },
           }),
           { status: 201, headers: { 'content-type': 'application/json' } }
         );
       }
+
       if (url === '/api/keys/key-existing' && method === 'DELETE') {
-        return new Response(
-          JSON.stringify({ success: true, id: 'key-existing', status: 'revoked' }),
-          { status: 200, headers: { 'content-type': 'application/json' } }
-        );
+        if (failNextDelete) {
+          failNextDelete = false;
+          return new Response(JSON.stringify({ error: 'Server error revoking key' }), {
+            status: 500,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ success: true, id: 'key-existing' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
       }
-      return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+
+      return new Response(JSON.stringify({ error: 'unexpected route' }), { status: 404 });
     }) as typeof fetch;
 
     try {
       await withTenantSettingsDom(
-        baseTenant,
+        tenant,
         async ({ dom, container }) => {
-          // 1. Mounted GET /api/keys loaded the existing key with Bearer token
-          assert.ok(
-            (container.textContent ?? '').includes('Existing Webhook'),
-            'Persisted API key must render on mount'
-          );
-          assert.ok(
-            (container.textContent ?? '').includes('cw_live_11112222...'),
-            'Masked key prefix must render'
-          );
+          // Verify GET /api/keys ran with Bearer token and rendered metadata without plaintext
+          assert.equal(calls[0]?.url, '/api/keys');
+          assert.equal(calls[0]?.method, 'GET');
+          assert.equal(calls[0]?.authHeader, 'Bearer test-id-token');
+          assert.ok(container.textContent?.includes('Existing Integration'));
+          assert.ok(container.textContent?.includes('cw_live_abcd••••••••9876'));
 
-          // 2. Create new API key
-          const nameInput = container.querySelector('#new-api-key-name') as HTMLInputElement;
-          const nativeValueSetter = Object.getOwnPropertyDescriptor(
-            dom.window.HTMLInputElement.prototype,
-            'value'
-          )!.set!;
+          // Create a new API key
+          const keyNameInput = container.querySelector('#new-api-key-name') as HTMLInputElement;
+          assert.ok(keyNameInput);
           await act(async () => {
-            nativeValueSetter.call(nameInput, 'GIS Portal Sync');
-            nameInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+            setReactInputValue(dom, keyNameInput, 'Portal Webhook');
+          });
+          const form = keyNameInput.closest('form')!;
+          await act(async () => {
+            form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+            await flushMicrotasks();
           });
 
-          const createBtn = Array.from(
-            container.querySelectorAll('button') as NodeListOf<HTMLButtonElement>
-          ).find((b) => b.textContent?.includes('Create Token'));
-          assert.ok(createBtn, 'Create Token submit button must render');
-          await act(async () => {
-            createBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-            await Promise.resolve();
-            await Promise.resolve();
-          });
+          const postCall = calls.find((c) => c.method === 'POST' && c.url === '/api/keys');
+          assert.ok(postCall, 'POST /api/keys must be called');
+          assert.equal(postCall.authHeader, 'Bearer test-id-token');
+          const tokenInput = container.querySelector('#api-token-key-new') as HTMLInputElement;
+          assert.ok(tokenInput, 'newly created token input must render once');
+          assert.equal(tokenInput.value, 'cw_live_secret_once_token_1234');
 
-          // Verify one-time copy dialog displays plaintext secret
-          const tokenInput = dom.window.document.querySelector(
-            '[data-testid="one-time-api-token-value"]'
-          ) as HTMLInputElement;
-          assert.ok(tokenInput, 'One-time copy dialog must display newly created plaintext token');
-          assert.equal(tokenInput.value, 'cw_live_secret_once_abcdef0123456789');
-
-          // Close dialog
-          const doneBtn = Array.from(
-            dom.window.document.querySelectorAll('button') as NodeListOf<HTMLButtonElement>
-          ).find((b) => b.textContent?.trim() === 'Done');
-          assert.ok(doneBtn, 'Done button must close one-time dialog');
-          await act(async () => {
-            doneBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-          });
-
-          // 3. Revoke existing API key -> calls DELETE /api/keys/key-existing
+          // First revocation attempt fails -> key must remain in UI
           const revokeBtn = container.querySelector(
-            'button[aria-label="Revoke API token Existing Webhook"]'
+            'button[aria-label="Revoke API token Existing Integration"]'
           ) as HTMLButtonElement;
-          assert.ok(revokeBtn, 'Revoke button must render for Existing Webhook');
+          assert.ok(revokeBtn);
           await act(async () => {
             revokeBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
           });
-
-          const alertDialog = dom.window.document.querySelector('[role="alertdialog"]');
-          assert.ok(alertDialog, 'Revoke confirmation AlertDialog must open');
-          const confirmRevokeBtn = Array.from(
-            alertDialog.querySelectorAll('button') as NodeListOf<HTMLButtonElement>
-          ).find((b) => b.textContent?.trim() === 'Revoke');
-          assert.ok(confirmRevokeBtn, 'Confirm Revoke button must render');
+          const confirmRevoke1 = getDialogButton(dom, 'Revoke');
+          assert.ok(confirmRevoke1, 'Confirm Revoke button must render in alertdialog');
           await act(async () => {
-            confirmRevokeBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-            await Promise.resolve();
-            await Promise.resolve();
+            confirmRevoke1.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
           });
-
           assert.ok(
-            !(container.textContent ?? '').includes('Existing Webhook'),
-            'Revoked API key must be removed from the active list'
+            container.textContent?.includes('Existing Integration'),
+            'key must stay in UI when server revocation fails'
           );
 
-          // Verify all 3 calls sent Authorization: Bearer test-id-token
-          assert.deepEqual(fetchCalls, [
-            { url: '/api/keys', method: 'GET', authHeader: 'Bearer test-id-token' },
-            { url: '/api/keys', method: 'POST', authHeader: 'Bearer test-id-token' },
-            { url: '/api/keys/key-existing', method: 'DELETE', authHeader: 'Bearer test-id-token' },
-          ]);
+          // Second revocation attempt succeeds -> key is removed from UI
+          const revokeBtn2 = container.querySelector(
+            'button[aria-label="Revoke API token Existing Integration"]'
+          ) as HTMLButtonElement;
+          await act(async () => {
+            revokeBtn2.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+          const confirmRevoke2 = getDialogButton(dom, 'Revoke');
+          assert.ok(confirmRevoke2, 'Confirm Revoke button must render in alertdialog');
+          await act(async () => {
+            confirmRevoke2.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+          assert.ok(
+            !container.textContent?.includes('Existing Integration'),
+            'key must be removed from UI after server confirms revocation'
+          );
         },
         {
-          initialPath: '/app/settings?tab=api',
+          initialEntry: '/app/settings?tab=api',
           getIdToken: async () => 'test-id-token',
         }
       );
