@@ -24,7 +24,7 @@
 #   - artifact: budget-report.md (Markdown table)
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
+#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - lighthouse@13 (devDependency)
 #   - server.ts must respect CORS_ORIGINS env var
 #
@@ -80,9 +80,11 @@
 #   - 2026-12-21: removed unused top-level `checks: write` and
 #     `pull-requests: write` permissions to enforce least-privilege read-only
 #     workflow defaults.
+#   - 2026-12-24: pinned all external actions to 40-char commit SHAs and set
+#     persist-credentials: false on checkout.
 #
 # AI AGENT NOTES:
-#   - Keep Node version in sync with ci.yml (22).
+#   - Keep Node version in sync with ci.yml (24 LTS via .nvmrc).
 #   - Install stays on the shared composite action so the npm pin has one source.
 #   - One server serves the whole loop; "Stop server" is `if: always()` so the
 #     port is released even when a measurement fails.
@@ -120,9 +122,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
@@ -240,7 +243,7 @@ jobs:
           exit "$rc"
 
       - name: Upload all Lighthouse JSON
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           # Matches the aggregate job's `pattern: lighthouse-*` with
           # merge-multiple, which flattens every file into lighthouse-raw/
@@ -264,7 +267,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Download all Lighthouse artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: lighthouse-*
           path: lighthouse-raw
@@ -343,7 +346,7 @@ jobs:
           node compute-report.mjs
 
       - name: Upload budget report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: budget-report
           path: budget-report.md

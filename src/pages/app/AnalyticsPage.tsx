@@ -71,7 +71,6 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Loader2,
-  AlertTriangle,
   Play,
   Terminal,
   Code2,
@@ -79,10 +78,12 @@ import {
   Lock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
 import { geminiService } from '@/services/geminiService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { formatZar } from '@/utils/formatters';
 
 // Custom Type Definitions for Market Analytics
 interface AnalyticsData {
@@ -1185,12 +1186,6 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     }
   }, [selectedRegion, reportGeneratedFor]);
 
-  const formatter = new Intl.NumberFormat('en-ZA', {
-    style: 'currency',
-    currency: 'ZAR',
-    maximumFractionDigits: 0,
-  });
-
   // Reusable Skeletons for simulated fetches
   const KpiSkeleton = () => (
     <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm animate-pulse min-h-[128px] flex flex-col justify-between">
@@ -1263,7 +1258,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
           {/* Market Selector & Actions */}
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            <div className="flex items-center gap-1.5 bg-surface-50 border border-surface-200 rounded-lg px-3 py-2 shadow-sm shrink-0">
+            <div className="flex items-center gap-1.5 bg-surface-50 border border-surface-200 rounded-lg px-3 py-2 shadow-sm shrink-0 focus-within:ring-2 focus-within:ring-focus-ring focus-within:border-primary-500">
               <MapPin className="h-4 w-4 text-surface-500" />
               <label htmlFor="analytics-region-select" className="sr-only">
                 Select Cape Town Metro Region
@@ -1405,7 +1400,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     </div>
                     <div className="mt-4">
                       <h3 className="text-2xl font-black text-surface-900 font-mono tracking-tight">
-                        {formatter.format(currentData.metrics.avgValuation)}
+                        {formatZar(currentData.metrics.avgValuation)}
                       </h3>
                       <p className="text-xs text-surface-600 mt-1 flex items-center gap-1.5">
                         {currentData.metrics.avgValuationTrendYoY > 0 ? (
@@ -1435,7 +1430,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     </div>
                     <div className="mt-4">
                       <h3 className="text-2xl font-black text-surface-900 font-mono tracking-tight">
-                        {formatter.format(currentData.metrics.medianPricePerSqm)}{' '}
+                        {formatZar(currentData.metrics.medianPricePerSqm)}{' '}
                         <span className="text-xs font-normal text-surface-600 font-sans">/sqm</span>
                       </h3>
                       <p className="text-xs text-surface-600 mt-1 flex items-center gap-1.5">
@@ -1543,7 +1538,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                           tick={{ fill: '#64748B', fontSize: 10, fontFamily: 'monospace' }}
                         />
                         <Tooltip
-                          formatter={(val) => [formatter.format(Number(val)), 'Average Valuation']}
+                          formatter={(val) => [formatZar(Number(val)), 'Average Valuation']}
                           labelFormatter={(label) => `Year: ${label}`}
                           contentStyle={{
                             borderRadius: '8px',
@@ -1746,7 +1741,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                           tick={{ fill: '#64748B', fontSize: 9, fontFamily: 'monospace' }}
                         />
                         <Tooltip
-                          formatter={(val) => [formatter.format(Number(val)), 'Average Price']}
+                          formatter={(val) => [formatZar(Number(val)), 'Average Price']}
                           contentStyle={{
                             borderRadius: '8px',
                             border: '1px solid #E2E8F0',
@@ -1973,7 +1968,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     {''} <b>GOOGLE_APPLICATION_CREDENTIALS</b> json path or{' '}
                     <b>BIGQUERY_PROJECT_ID</b> in your environment variables.
                   </p>
-                  <p className="text-[11px] text-state-success bg-state-success/40 p-2 rounded border border-state-success/50 font-sans mt-2 font-sans font-sans">
+                  <p className="text-[11px] text-state-success bg-state-success-bg p-2 rounded border border-state-success-border font-sans mt-2">
                     ✓ High-fidelity simulation mode is currently running to let you explore real
                     Cape Town OSM point models without any key setup.
                   </p>
@@ -2036,10 +2031,9 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   </div>
 
                   {bqError && (
-                    <div className="p-3 bg-state-error/50 border border-state-error text-state-error rounded-lg text-xs leading-relaxed flex items-start gap-2 font-sans">
-                      <AlertTriangle className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
+                    <InlineAlert variant="error" className="leading-relaxed gap-2 font-sans">
                       <span>{bqError}</span>
-                    </div>
+                    </InlineAlert>
                   )}
 
                   {bqFeedback && (
@@ -2279,7 +2273,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                           value={zoningCode}
                           onChange={(e) => setZoningCode(e.target.value)}
                           aria-label="Filter Zoning Class"
-                          className="w-full text-xs p-2.5 rounded-lg border border-surface-200 hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus:outline-none"
+                          className="w-full text-xs p-2.5 rounded-lg border border-surface-200 hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:border-primary-500"
                         >
                           <option value="SR1">Single Residential (SR1) - Suburb Homes</option>
                           <option value="GR">
@@ -2334,7 +2328,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       </button>
                       <button
                         onClick={() => handleDownloadNotebook(pythonTemplate)}
-                        className="border border-state-success-border hover:border-state-success text-state-success hover:text-state-success bg-state-success/40 hover:bg-state-success/15 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
+                        className="border border-state-success-border hover:border-state-success text-state-success hover:text-state-success bg-state-success-bg hover:bg-state-success/20 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
                       >
                         <Download className="w-3.5 h-3.5" /> Notebook (.ipynb)
                       </button>
@@ -2368,7 +2362,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     confidential parcel layouts, and saves major Google Maps Platform or Gemini API
                     key quota charges.
                   </p>
-                  <div className="text-[10px] text-state-success bg-state-success/40 p-2 rounded border border-state-success/50 mt-1 font-sans text-left">
+                  <div className="text-[10px] text-state-success bg-state-success-bg p-2 rounded border border-state-success-border mt-1 font-sans text-left">
                     ✓ Configured options populate code templates in real-time.
                   </div>
                 </div>

@@ -47,13 +47,14 @@
 
 import { sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
+import type { App } from 'firebase-admin/app';
 import type { AuthedRequest } from '../authGuard.ts';
 
 export const MAX_QUOTA_INCREMENT_PER_REQUEST = 100;
 
 export interface QuotaUsageRouteDependencies {
   getDb: () => any;
-  getAdminApp: () => any;
+  getAdminApp: () => App | null;
   increment: (n: number) => unknown;
   now?: () => Date;
 }

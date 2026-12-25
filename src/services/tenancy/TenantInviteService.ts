@@ -30,6 +30,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { isPersonalTenantIdForUser } from './inviteClaimHelpers';
 
 export type CanonicalRole = 'standard_user' | 'tenant_admin' | 'super_admin';
 
@@ -71,7 +72,12 @@ export interface TenantInviteStore {
   revokeInvite(code: string, revokedByUid: string): Promise<TenantInviteRecord>;
   redeemInviteTransaction(
     code: string,
-    user: { uid: string; email?: string; existingTenantId?: string }
+    user: {
+      uid: string;
+      email?: string;
+      existingTenantId?: string;
+      allowPersonalWorkspaceUpgrade?: boolean;
+    }
   ): Promise<{ invite: TenantInviteRecord; alreadyClaimed: boolean }>;
 }
 
@@ -127,7 +133,12 @@ export class InMemoryTenantInviteStore implements TenantInviteStore {
 
   async redeemInviteTransaction(
     code: string,
-    user: { uid: string; email?: string; existingTenantId?: string }
+    user: {
+      uid: string;
+      email?: string;
+      existingTenantId?: string;
+      allowPersonalWorkspaceUpgrade?: boolean;
+    }
   ): Promise<{ invite: TenantInviteRecord; alreadyClaimed: boolean }> {
     const clean = code.trim().toUpperCase();
     const release = await this.acquireLock(clean);
@@ -164,7 +175,15 @@ export class InMemoryTenantInviteStore implements TenantInviteStore {
         }
       }
 
-      if (user.existingTenantId && user.existingTenantId !== inv.tenantId) {
+      const canUpgradePersonalWorkspace =
+        user.allowPersonalWorkspaceUpgrade === true &&
+        isPersonalTenantIdForUser(user.existingTenantId, user.uid);
+
+      if (
+        user.existingTenantId &&
+        user.existingTenantId !== inv.tenantId &&
+        !canUpgradePersonalWorkspace
+      ) {
         throw new TenantInviteError(
           `User belongs to tenant "${user.existingTenantId}". Multi-tenant rebinding is prohibited.`,
           'CROSS_TENANT_REBIND_FORBIDDEN',
@@ -260,7 +279,12 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
 
   async redeemInviteTransaction(
     code: string,
-    user: { uid: string; email?: string; existingTenantId?: string }
+    user: {
+      uid: string;
+      email?: string;
+      existingTenantId?: string;
+      allowPersonalWorkspaceUpgrade?: boolean;
+    }
   ): Promise<{ invite: TenantInviteRecord; alreadyClaimed: boolean }> {
     if (!this.db) throw new TenantInviteError('Firestore down', 'STORE_UNAVAILABLE', 500);
     const clean = code.trim().toUpperCase();
@@ -300,7 +324,15 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
         }
       }
 
-      if (user.existingTenantId && user.existingTenantId !== data.tenantId) {
+      const canUpgradePersonalWorkspace =
+        user.allowPersonalWorkspaceUpgrade === true &&
+        isPersonalTenantIdForUser(user.existingTenantId, user.uid);
+
+      if (
+        user.existingTenantId &&
+        user.existingTenantId !== data.tenantId &&
+        !canUpgradePersonalWorkspace
+      ) {
         throw new TenantInviteError(
           `User belongs to tenant "${user.existingTenantId}". Multi-tenant rebinding is prohibited.`,
           'CROSS_TENANT_REBIND_FORBIDDEN',
@@ -467,7 +499,12 @@ export class TenantInviteService {
 
   async redeemInvite(
     code: string,
-    user: { uid: string; email?: string; existingTenantId?: string }
+    user: {
+      uid: string;
+      email?: string;
+      existingTenantId?: string;
+      allowPersonalWorkspaceUpgrade?: boolean;
+    }
   ): Promise<{ invite: TenantInviteRecord; alreadyClaimed: boolean }> {
     if (!code || typeof code !== 'string' || code.trim() === '') {
       throw new TenantInviteError('Missing invite code', 'INVALID_INVITE', 400);

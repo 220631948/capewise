@@ -45,6 +45,11 @@
  * ============================================================
  */
 
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  isValidLngLat as isValidLngLatGuard,
+} from '../../utils/coordinateGuards';
+
 export interface HeroInspectPoint {
   id: string;
   label: string;
@@ -60,9 +65,7 @@ export interface HeroInspectPoint {
 
 /** EPSG:4326 invariant guards (AGENTS.md §3): reject null-island + range. */
 export function isValidLngLat(lng: number, lat: number): boolean {
-  if (lng === 0 && lat === 0) return false; // null-island guard
-  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) return false;
-  return true;
+  return isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT);
 }
 
 export const HERO_INSPECT_POINTS: HeroInspectPoint[] = [

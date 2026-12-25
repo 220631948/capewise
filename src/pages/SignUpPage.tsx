@@ -60,12 +60,14 @@ import { Input } from '@/components/ui/Input';
 import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
-import { signInWithCustomToken, type User } from 'firebase/auth';
 import { motion } from 'motion/react';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { resolveInternalReturnDestination } from '@/utils/returnPath';
+import {
+  isInviteJoinReturnDestination,
+  resolveInternalReturnDestination,
+} from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -75,8 +77,13 @@ export const SignUpPage = () => {
     description:
       'Create a CapeWise analyst account for evidence-led property valuation, zoning and spatial buffer work in the City of Cape Town.',
   });
-  const { signUpWithEmail, signInWithGoogle, refreshCustomClaims, user, isProvisioningWorkspace } =
-    useAuth();
+  const {
+    signUpWithEmail,
+    signInWithGoogle,
+    provisionPersonalWorkspace,
+    user,
+    isProvisioningWorkspace,
+  } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [error, setError] = useState('');
@@ -108,28 +115,7 @@ export const SignUpPage = () => {
     () => resolveInternalReturnDestination(location.state?.from),
     [location.state]
   );
-
-  const provisionPersonalWorkspace = useCallback(
-    async (firebaseUser: User) => {
-      const idToken = await firebaseUser.getIdToken();
-      const res = await fetch('/api/provision-personal-workspace', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to set up personal workspace.');
-      }
-      if (data.customToken) {
-        await signInWithCustomToken(auth, data.customToken);
-      }
-      await refreshCustomClaims();
-    },
-    [refreshCustomClaims]
-  );
+  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
 
   useEffect(() => {
     if (
@@ -178,6 +164,9 @@ export const SignUpPage = () => {
       setProvisioningFailed(false);
       isProvisioningRef.current = true;
       setIsProvisioning(true);
+      if (!provisionPersonalWorkspace) {
+        throw new Error('Workspace provisioning is unavailable.');
+      }
       await provisionPersonalWorkspace(currentUser);
       isProvisioningRef.current = false;
       setIsProvisioning(false);
@@ -191,7 +180,7 @@ export const SignUpPage = () => {
     }
   };
 
-  const handleEmailSignUp = async (e: React.FormEvent) => {
+  const handleEmailSignUp = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (password !== confirmPassword) {
       setError('Passwords do not match.');
@@ -207,12 +196,16 @@ export const SignUpPage = () => {
       isProvisioningRef.current = true;
       setIsLoading(true);
       setIsProvisioning(true);
-      await signUpWithEmail(email, password);
+      await signUpWithEmail(email, password, {
+        deferPersonalWorkspaceProvisioning: isInviteClaimFlow,
+      });
       const activeUser = auth.currentUser;
       if (!activeUser) {
         throw new Error('Account created, but session could not be verified.');
       }
-      await provisionPersonalWorkspace(activeUser);
+      if (!isInviteClaimFlow) {
+        await provisionPersonalWorkspace(activeUser);
+      }
       isProvisioningRef.current = false;
       setIsProvisioning(false);
       setIsLoading(false);
@@ -240,12 +233,16 @@ export const SignUpPage = () => {
     setIsGoogleLoading(true);
     setIsProvisioning(true);
     try {
-      const signedInUser = await signInWithGoogle();
+      const signedInUser = await signInWithGoogle({
+        deferPersonalWorkspaceProvisioning: isInviteClaimFlow,
+      });
       const activeUser = signedInUser || auth.currentUser;
       if (!activeUser) {
         throw new Error('Google sign-up completed, but session could not be verified.');
       }
-      await provisionPersonalWorkspace(activeUser);
+      if (!isInviteClaimFlow) {
+        await provisionPersonalWorkspace(activeUser);
+      }
       isProvisioningRef.current = false;
       setIsProvisioning(false);
       setIsGoogleLoading(false);

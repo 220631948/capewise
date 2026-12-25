@@ -57,16 +57,18 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { useReactToPrint } from 'react-to-print';
 import type { DealRecord, DealStage } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/useToast';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
+
 import {
   X,
   Building2,
@@ -83,6 +85,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { formatZar } from '@/utils/formatters';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 
 export interface DealDossierDrawerProps {
@@ -104,14 +107,7 @@ export interface DealDossierDrawerProps {
 
 type DossierTab = 'underwriting' | 'zoning' | 'evidence' | 'checklist';
 
-function formatZar(val: number | undefined | null): string {
-  if (val === undefined || val === null || isNaN(val)) return 'R 0';
-  return new Intl.NumberFormat('en-ZA', {
-    style: 'currency',
-    currency: 'ZAR',
-    maximumFractionDigits: 0,
-  }).format(val);
-}
+const DEAL_ZAR_OPTIONS = { fallback: 'R 0' } as const;
 
 export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   deal,
@@ -132,17 +128,6 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       ? `CapeWise_IC_Memo_${deal.parcelId}_${deal.projectName.replace(/\s+/g, '_')}`
       : 'CapeWise_IC_Memo',
   });
-
-  // Handle escape key to close drawer
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   const dossier = deal?.evidenceDossier;
 
@@ -276,31 +261,48 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     if (onLocate) {
       onLocate(deal);
     } else {
+      const rawCoords = dossier?.coordinates as unknown;
+      let targetCoordinates: [number, number] | undefined;
+      if (Array.isArray(rawCoords) && rawCoords.length === 2) {
+        const lng = Number(rawCoords[0]);
+        const lat = Number(rawCoords[1]);
+        if (Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0)) {
+          targetCoordinates = [lng, lat];
+        }
+      } else if (
+        rawCoords &&
+        typeof rawCoords === 'object' &&
+        'lng' in rawCoords &&
+        'lat' in rawCoords
+      ) {
+        const lng = Number((rawCoords as { lng: unknown }).lng);
+        const lat = Number((rawCoords as { lat: unknown }).lat);
+        if (Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0)) {
+          targetCoordinates = [lng, lat];
+        }
+      }
+
       navigate('/app/map', {
         state: {
-          focusErf: deal.parcelId,
-          coordinates: dossier?.coordinates,
+          queryErfNumber: deal.parcelId,
+          ...(targetCoordinates ? { targetCoordinates } : {}),
         },
       });
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 overflow-hidden flex justify-end"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="deal-dossier-title"
+    <Sheet
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
     >
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-surface-900/70 backdrop-blur-sm transition-opacity"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Drawer Container */}
-      <div className="relative w-full max-w-2xl bg-surface-900 border-l border-surface-800 shadow-2xl flex flex-col h-full z-10 animate-in slide-in-from-right duration-200">
+      <SheetContent
+        side="right"
+        hideCloseButton
+        className="w-full max-w-2xl sm:max-w-2xl bg-surface-900 border-l border-surface-800 shadow-2xl flex flex-col h-full p-0 gap-0"
+      >
         {/* Drawer Header */}
         <div className="p-4 sm:p-5 border-b border-surface-800 bg-surface-900/60 flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
@@ -308,12 +310,15 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               <span className="p-1 rounded-md bg-primary-500/10 text-primary-400 border border-primary-500/20">
                 <Building2 className="w-4 h-4" />
               </span>
-              <h2
+              <SheetTitle
                 id="deal-dossier-title"
                 className="text-base sm:text-lg font-bold font-display text-surface-100 truncate"
               >
                 {deal.projectName}
-              </h2>
+              </SheetTitle>
+              <SheetDescription className="sr-only">
+                Deal underwriting dossier, statutory rates breakdown, and IC memo export.
+              </SheetDescription>
               <span
                 className={cn(
                   'text-[9px] font-mono font-bold px-2 py-0.5 rounded uppercase border',
@@ -381,8 +386,8 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           className={cn(
             'px-4 py-2.5 border-b text-xs flex items-center justify-between gap-3',
             isAllVerified
-              ? 'bg-state-success/30 border-state-success/30 text-state-success'
-              : 'bg-state-warning/30 border-state-warning/30 text-state-warning'
+              ? 'bg-state-success-bg border-state-success-border text-state-success'
+              : 'bg-state-warning-bg border-state-warning-border text-state-warning'
           )}
         >
           <div className="flex items-center gap-2 min-w-0">
@@ -457,7 +462,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       Valuation (ZAR)
                     </span>
                     <span className="text-base font-bold text-state-success font-mono">
-                      {formatZar(ratesData.valuationZar)}
+                      {formatZar(ratesData.valuationZar, DEAL_ZAR_OPTIONS)}
                     </span>
                   </div>
                   <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
@@ -481,7 +486,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       Total Overhead
                     </span>
                     <span className="text-base font-bold text-primary-400 font-mono">
-                      {formatZar(ratesData.totalMonthlyOverhead)}/mo
+                      {formatZar(ratesData.totalMonthlyOverhead, DEAL_ZAR_OPTIONS)}/mo
                     </span>
                   </div>
                 </div>
@@ -501,39 +506,39 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                     <div className="flex items-center justify-between">
                       <span>Taxable Valuation Base:</span>
                       <span className="text-surface-100 font-bold">
-                        {formatZar(ratesData.taxableValuationZar)}
+                        {formatZar(ratesData.taxableValuationZar, DEAL_ZAR_OPTIONS)}
                       </span>
                     </div>
                     {ratesData.rebateDeductionZar > 0 && (
                       <div className="flex items-center justify-between text-state-success">
                         <span>Statutory Rebate Exemption:</span>
-                        <span>- {formatZar(ratesData.rebateDeductionZar)}</span>
+                        <span>- {formatZar(ratesData.rebateDeductionZar, DEAL_ZAR_OPTIONS)}</span>
                       </div>
                     )}
                     <div className="flex items-center justify-between">
                       <span>Monthly Property Rates:</span>
                       <span className="text-surface-100 font-semibold">
-                        {formatZar(ratesData.monthlyRatesZar)} / mo
+                        {formatZar(ratesData.monthlyRatesZar, DEAL_ZAR_OPTIONS)} / mo
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-surface-400">
                       <span>Water Base Infrastructure Tariff:</span>
-                      <span>{formatZar(ratesData.waterCharge)} / mo</span>
+                      <span>{formatZar(ratesData.waterCharge, DEAL_ZAR_OPTIONS)} / mo</span>
                     </div>
                     <div className="flex items-center justify-between text-surface-400">
                       <span>Electricity Base Access Tariff:</span>
-                      <span>{formatZar(ratesData.electricityCharge)} / mo</span>
+                      <span>{formatZar(ratesData.electricityCharge, DEAL_ZAR_OPTIONS)} / mo</span>
                     </div>
                     <div className="flex items-center justify-between text-surface-400">
                       <span>Refuse & Waste Removal:</span>
-                      <span>{formatZar(ratesData.refuseCharge)} / mo</span>
+                      <span>{formatZar(ratesData.refuseCharge, DEAL_ZAR_OPTIONS)} / mo</span>
                     </div>
                   </div>
 
                   <div className="pt-2 border-t border-surface-800 flex items-center justify-between font-bold text-sm">
                     <span className="text-surface-200">Total Est. Monthly Municipal Overhead:</span>
                     <span className="text-state-success">
-                      {formatZar(ratesData.totalMonthlyOverhead)} / mo
+                      {formatZar(ratesData.totalMonthlyOverhead, DEAL_ZAR_OPTIONS)} / mo
                     </span>
                   </div>
                 </div>
@@ -787,15 +792,15 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             )}
           </div>
         </div>
-      </div>
 
-      {/* Hidden Printable IC Deal Memo Target for react-to-print */}
-      <div className="hidden">
-        <div ref={reportRef}>
-          <DealMemoPDFReport deal={deal} />
+        {/* Hidden Printable IC Deal Memo Target for react-to-print */}
+        <div className="hidden">
+          <div ref={reportRef}>
+            <DealMemoPDFReport deal={deal} />
+          </div>
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 };
 

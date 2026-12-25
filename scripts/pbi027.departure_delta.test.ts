@@ -28,6 +28,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { once } from 'node:events';
 import { createRequireAuth } from '../src/server/authGuard';
 import {
@@ -145,7 +146,7 @@ test('departure authentication accepts case-insensitive Bearer scheme and Admin 
       body: { zoneCode: 'SR1' },
     },
     res,
-    { adminApp: { auth: () => ({ verifyIdToken: async () => ({ uid: 'admin-verified' }) }) } }
+    { adminAuth: { verifyIdToken: async () => ({ uid: 'admin-verified' }) } as any }
   );
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, true);
@@ -168,10 +169,22 @@ test('mounted departure guard returns structured 401 and passes one verified pri
     },
     { structuredErrors: true }
   );
-  app.post('/api/permitwise/parcels/:sg26/departure-eval', guard, async (req, res) => {
-    handlerCalls++;
-    await handleDepartureEvaluationRequest(req, res);
+  const departureTestLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 100,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
   });
+  app.post(
+    '/api/permitwise/parcels/:sg26/departure-eval',
+    departureTestLimiter,
+    guard,
+    async (req, res) => {
+      handlerCalls++;
+      await handleDepartureEvaluationRequest(req, res);
+    }
+  );
   const server = app.listen(0, '127.0.0.1');
   t.after(
     () =>

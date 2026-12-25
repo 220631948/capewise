@@ -8,7 +8,7 @@
  *   adapter allowlists, rule versioning, evidence lineage, MCDA
  *   normalisation, hotspot privacy, forecasts, climate bands, tenant
  *   isolation, role escalation, job lifecycle, agent tool policy,
- *   prompt-injection resistance, and EvidenceEngine persistence.
+ *   and prompt-injection resistance.
  *
  * RESPONSIBILITIES:
  *   - Run each check against live service implementations via tsx
@@ -34,7 +34,6 @@
  *   - ./InfrastructureDemandService, ./FifteenMinuteCityService
  *   - ./UrbanChangeDetectionService, ./UrbanObservatoryService
  *   - ./CommunityMappingService, ./ParcelPotentialService
- *   - ../EvidenceEngine, ../EvidenceFindingService
  *   - ../../types/spatial, ../../types/evidence
  *
  * DATA FLOW:
@@ -85,8 +84,6 @@ import { UrbanChangeDetectionService } from './UrbanChangeDetectionService';
 import { UrbanObservatoryService } from './UrbanObservatoryService';
 import { CommunityMappingService } from './CommunityMappingService';
 import { ParcelPotentialService } from './ParcelPotentialService';
-import { EvidenceEngine } from '../EvidenceEngine';
-import { EvidenceFindingService } from '../EvidenceFindingService';
 import { validateCoordinate, nullIslandGuard, isValidLongitude, isValidLatitude, isValidWgs84Coord } from '../../types/spatial';
 import type { ErfRecord } from '../../types/spatial';
 import {
@@ -973,40 +970,6 @@ async function main(): Promise<void> {
     assert.ok(seaPointSynth.suburb.includes('Sea Point'), 'Suburb hint must match target municipal area');
     assert.ok(seaPointSynth.center.lng > 18 && seaPointSynth.center.lng < 19, 'Coordinates must be valid EPSG:4326 WGS84');
     assert.ok(seaPointSynth.center.lat < -33 && seaPointSynth.center.lat > -35, 'Latitude must be within Cape Town region');
-  });
-
-  // 34. EvidenceEngine & EvidenceFindingService persistence and validation invariants
-  await check('evidence/engine-and-finding-invariants', () => {
-    // Coordinate validation
-    assert.throws(() => EvidenceEngine.validateCoordinates([0, 0]), /Null Island/);
-    assert.throws(() => EvidenceEngine.validateCoordinates([200, -34]), /violate/);
-
-    const validItem = EvidenceFindingService.createEvidenceItem({
-      projectId: 'proj-001',
-      propertyId: '1029',
-      type: 'statutory_cadastre',
-      title: 'Regression Evidence Item',
-      description: 'Cadastre validation',
-      coordinates: [18.4877, -34.0547],
-      sourceName: 'CoCT Portal',
-      collectorUid: 'usr-agent-01',
-      method: 'Query'
-    });
-
-    assert.ok(validItem.id.startsWith('evid-'));
-    assert.equal(validItem.verified, true);
-
-    const matrix = SpatialComputationService.coctFY2025(1850000, 'SR1');
-    const finding = EvidenceFindingService.compileStatutoryFinding(
-      'proj-001',
-      '1029',
-      matrix,
-      validItem
-    );
-
-    assert.equal(finding.category, 'municipal_rates');
-    assert.ok(finding.linkedEvidenceIds.includes(validItem.id));
-    assert.equal(finding.confidenceScore, 1.0);
   });
 
   // 35. Spatial coordinate validation utilities (isValidLongitude, isValidLatitude, isValidWgs84Coord, validateCoordinate)

@@ -89,22 +89,20 @@ function makeDeps(
           },
         };
 
-  const adminApp =
+  const adminAuth =
     opts.admin !== undefined
       ? opts.admin
       : {
-          auth: () => ({
-            getUser: async (uid: string) => {
-              calls.getUser.push(uid);
-              if (opts.getUser) return opts.getUser(uid);
-              return { email: `${uid}@example.test` };
-            },
-          }),
+          getUser: async (uid: string) => {
+            calls.getUser.push(uid);
+            if (opts.getUser) return opts.getUser(uid);
+            return { email: `${uid}@example.test` };
+          },
         };
 
   const deps: AuthDiagnosticsRouteDependencies = {
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
     parseJsonArrayEnv: (<T>(key: string): T[] => {
       if (opts.parseEnvThrows) throw opts.parseEnvThrows;
       assert.equal(key, 'DIAGNOSTIC_EXPECTED_USERS');
@@ -251,7 +249,10 @@ test('a malformed DIAGNOSTIC_EXPECTED_USERS value is a 500, not a crash', async 
   try {
     const { status, body } = await get('/api/admin/auth-diagnostics');
     assert.equal(status, 500);
-    assert.deepEqual(body, { error: 'DIAGNOSTIC_EXPECTED_USERS is not valid JSON' });
+    assert.deepEqual(body, {
+      error: 'DIAGNOSTIC_EXPECTED_USERS is not valid JSON',
+      code: 'INTERNAL_ERROR',
+    });
     assert.deepEqual(calls.getUser, [], 'the env read happens before any lookup');
   } finally {
     stop();
@@ -344,7 +345,7 @@ test('status surfaces a query failure as 500 with the service message', async ()
   try {
     const { status, body } = await get('/api/auth/status');
     assert.equal(status, 500);
-    assert.deepEqual(body, { error: 'unavailable' });
+    assert.deepEqual(body, { error: 'unavailable', code: 'INTERNAL_ERROR' });
   } finally {
     stop();
   }
@@ -388,13 +389,11 @@ test('POSITIVE CONTROL: the email-match predicate flags a handler that always re
   });
   const mutated: AuthDiagnosticsRouteDependencies = {
     ...deps,
-    getAdminApp: () => ({
-      auth: () => ({ getUser: async () => ({ email: 'ignored@example.test' }) }),
-    }),
+    getAdminAuth: () => ({ getUser: async () => ({ email: 'ignored@example.test' }) }) as any,
   };
   const app = express();
   app.get('/api/admin/auth-diagnostics', async (_req, res) => {
-    const adminApp = mutated.getAdminApp();
+    const adminAuth = mutated.getAdminAuth();
     const users = mutated.parseJsonArrayEnv<{ email: string; uid: string }>(
       'DIAGNOSTIC_EXPECTED_USERS'
     );
@@ -405,7 +404,7 @@ test('POSITIVE CONTROL: the email-match predicate flags a handler that always re
       match: true,
     }));
     res.json({ diagnostics });
-    void adminApp;
+    void adminAuth;
   });
   const srv = http.createServer(app);
   srv.listen(0);

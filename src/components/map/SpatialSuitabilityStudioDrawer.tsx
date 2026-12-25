@@ -281,7 +281,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
   };
 
   // Verify hash
-  const handleVerifyHash = async (e: React.FormEvent) => {
+  const handleVerifyHash = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!verifyInput.trim()) return;
 

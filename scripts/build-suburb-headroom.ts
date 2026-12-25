@@ -20,8 +20,7 @@
  *
  * ARCHITECTURE ROLE:
  *   Build-time computation, run once per refresh. Not a runtime endpoint.
- *   Output is consumed by src/lib/suburb-headroom-store.ts and served via
- *   GET /api/suburbs/:slug/headroom.
+ *   Writes a dated, versioned JSON artefact to scripts/build-output/.
  *
  * DEPENDENCIES:
  *   - src/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE)

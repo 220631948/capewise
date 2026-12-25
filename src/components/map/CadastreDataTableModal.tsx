@@ -95,6 +95,7 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { formatExportToastSummary } from '@/utils/displayCopy';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { SortableTableHead } from '@/components/ui/Table';
+import { ReorderControls } from '@/components/ui/ReorderControls';
 import {
   X,
   Download,
@@ -188,6 +189,7 @@ interface CadastreDataTableModalProps {
   onCaptureMapSnapshot?: () => string | null;
   isLoading?: boolean;
   error?: string | null;
+  initialExportDialogOpen?: boolean;
 }
 
 type SortField =
@@ -252,6 +254,7 @@ const COLUMN_DEFS: Array<{
   { key: 'coords', label: 'Coordinates (WGS84)', width: 'w-[160px]', defaultVisible: true },
   { key: 'actions', label: 'Actions', width: 'w-[150px]', defaultVisible: true },
 ];
+const modalIdPrefix = 'cadastre-data-table-modal';
 
 function getLngLat(center: CadastreParcelRecord['center']): { lng: number; lat: number } {
   const c = center as { lat?: number; lng?: number };
@@ -259,7 +262,23 @@ function getLngLat(center: CadastreParcelRecord['center']): { lng: number; lat: 
   return { lng: 18.4241, lat: -33.9249 };
 }
 
-function SortableHeaderCell({ id, children }: { id: string; children: React.ReactNode }) {
+function SortableHeaderCell({
+  id,
+  label,
+  position,
+  total,
+  onMovePrev,
+  onMoveNext,
+  children,
+}: {
+  id: string;
+  label: string;
+  position: number;
+  total: number;
+  onMovePrev: () => void;
+  onMoveNext: () => void;
+  children: React.ReactNode;
+}) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
   });
@@ -278,18 +297,32 @@ function SortableHeaderCell({ id, children }: { id: string; children: React.Reac
       <button
         type="button"
         {...listeners}
-        aria-label={`Drag to reorder ${id}`}
-        className="shrink-0 rounded p-1 text-surface-500 hover:text-surface-200 hover:bg-surface-700 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        aria-label={`Drag to reorder ${label} column`}
+        className="shrink-0 min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded p-1 text-surface-500 hover:text-surface-200 hover:bg-surface-700 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
       >
-        <GripVertical className="h-3 w-3" aria-hidden />
+        <GripVertical className="h-3 w-3" aria-hidden="true" />
       </button>
       <span className="flex-1 flex items-center gap-1 min-w-0">{children}</span>
+      <ReorderControls
+        itemLabel={`${label} column`}
+        orientation="vertical"
+        density="compact"
+        position={position}
+        total={total}
+        onMovePrev={onMovePrev}
+        onMoveNext={onMoveNext}
+      />
     </div>
   );
 }
 
 function SortableHeadTh({
   id,
+  label,
+  position,
+  total,
+  onMovePrev,
+  onMoveNext,
   widthClass,
   sortable,
   onSort,
@@ -299,6 +332,11 @@ function SortableHeadTh({
   isFrozen,
 }: {
   id: string;
+  label: string;
+  position: number;
+  total: number;
+  onMovePrev: () => void;
+  onMoveNext: () => void;
   widthClass: string;
   sortable?: boolean;
   onSort?: () => void;
@@ -334,12 +372,24 @@ function SortableHeadTh({
         <button
           type="button"
           {...listeners}
-          aria-label={`Drag to reorder ${id}`}
+          aria-label={`Drag to reorder ${label} column`}
           onClick={(e) => e.stopPropagation()}
-          className="shrink-0 rounded p-0.5 text-surface-500 hover:text-surface-200 hover:bg-surface-800 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="shrink-0 min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded p-0.5 text-surface-500 hover:text-surface-200 hover:bg-surface-800 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <GripVertical className="h-3 w-3" aria-hidden="true" />
         </button>
+      }
+      trailingSlot={
+        <ReorderControls
+          itemLabel={`${label} column`}
+          orientation="horizontal"
+          displayMode="menu"
+          density="compact"
+          position={position}
+          total={total}
+          onMovePrev={onMovePrev}
+          onMoveNext={onMoveNext}
+        />
       }
       {...attributes}
     >
@@ -358,6 +408,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   onCaptureMapSnapshot,
   isLoading = false,
   error = null,
+  initialExportDialogOpen = false,
 }) => {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -398,8 +449,14 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   const lastSelectedIdxRef = useRef<number | null>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
+  const [isExportDialogOpen, setIsExportDialogOpen] = useState(initialExportDialogOpen);
   const [isExportBusy, setIsExportBusy] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && initialExportDialogOpen) {
+      setIsExportDialogOpen(true);
+    }
+  }, [isOpen, initialExportDialogOpen]);
   const { user, claims } = useAuth();
   const { toast } = useToast();
   const tenantId =
@@ -863,6 +920,29 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
     setColumnOrder((items) => arrayMove(items, oldIndex, newIndex));
   };
 
+  const handleMoveColumn = useCallback(
+    (colKey: ColumnKey, direction: -1 | 1, visibleOnly = false) => {
+      setColumnOrder((items) => {
+        if (!visibleOnly) {
+          const oldIndex = items.indexOf(colKey);
+          const newIndex = oldIndex + direction;
+          if (oldIndex === -1 || newIndex < 0 || newIndex >= items.length) return items;
+          return arrayMove(items, oldIndex, newIndex);
+        }
+        const visible = items.filter((k) => columnVisibility[k]);
+        const visIdx = visible.indexOf(colKey);
+        const targetVisIdx = visIdx + direction;
+        if (visIdx === -1 || targetVisIdx < 0 || targetVisIdx >= visible.length) return items;
+        const targetKey = visible[targetVisIdx];
+        const oldIndex = items.indexOf(colKey);
+        const newIndex = items.indexOf(targetKey);
+        if (oldIndex === -1 || newIndex === -1) return items;
+        return arrayMove(items, oldIndex, newIndex);
+      });
+    },
+    [columnVisibility]
+  );
+
   const orderedVisibleColumns = columnOrder.filter((k) => columnVisibility[k]);
 
   if (!isOpen) return null;
@@ -918,7 +998,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
             <button
               type="button"
               onClick={() => setIsExportDialogOpen(true)}
-              aria-label={`Open export dialog — ${rawData.length} total, ${sortedData.length} filtered, ${selectedFull.length} selected`}
+              aria-describedby={`${modalIdPrefix}-header-export-desc`}
               className="min-h-[44px] px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs flex items-center gap-1.5 transition-[color,background-color,border-color,opacity,transform] shadow-lg shadow-primary-600/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Download className="h-3.5 w-3.5" aria-hidden /> Export
@@ -927,6 +1007,9 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                 {selectedFull.length > 0 ? `${selectedFull.length} sel` : `${rawData.length}`}
               </span>
             </button>
+            <span id={`${modalIdPrefix}-header-export-desc`} className="sr-only">
+              {`Open export dialog — ${rawData.length} total, ${sortedData.length} filtered, ${selectedFull.length} selected`}
+            </span>
             <button
               type="button"
               onClick={handleExportCsv}
@@ -981,10 +1064,18 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                   >
                     <SortableContext items={columnOrder} strategy={verticalListSortingStrategy}>
                       <div className="space-y-1.5 max-h-[280px] overflow-auto">
-                        {columnOrder.map((colKey) => {
+                        {columnOrder.map((colKey, idx) => {
                           const def = COLUMN_DEFS.find((c) => c.key === colKey)!;
                           return (
-                            <SortableHeaderCell key={colKey} id={colKey}>
+                            <SortableHeaderCell
+                              key={colKey}
+                              id={colKey}
+                              label={def.label}
+                              position={idx + 1}
+                              total={columnOrder.length}
+                              onMovePrev={() => handleMoveColumn(colKey, -1, false)}
+                              onMoveNext={() => handleMoveColumn(colKey, 1, false)}
+                            >
                               <label className="flex items-center justify-between gap-2 w-full cursor-pointer flex-1">
                                 <span className="flex items-center gap-2 text-xs font-medium text-surface-200">
                                   <input
@@ -1337,7 +1428,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                       items={orderedVisibleColumns}
                       strategy={horizontalListSortingStrategy}
                     >
-                      {orderedVisibleColumns.map((colKey) => {
+                      {orderedVisibleColumns.map((colKey, idx) => {
                         const def = COLUMN_DEFS.find((c) => c.key === colKey)!;
                         const sortable = def.sortable;
                         const isSorted = sortable && sortField === sortable;
@@ -1346,6 +1437,11 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                           <SortableHeadTh
                             key={colKey}
                             id={colKey}
+                            label={def.label}
+                            position={idx + 1}
+                            total={orderedVisibleColumns.length}
+                            onMovePrev={() => handleMoveColumn(colKey, -1, true)}
+                            onMoveNext={() => handleMoveColumn(colKey, 1, true)}
                             widthClass={def.width}
                             sortable={!!sortable}
                             onSort={sortable ? () => handleSort(sortable) : undefined}
@@ -1591,7 +1687,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                                       );
                                       onClose();
                                     }}
-                                    aria-label={`View ${parcel.address} on map`}
+                                    aria-label={`Locate ${parcel.address} on map`}
                                     title="Locate on Map — also opens DETAIL drawer"
                                     className="min-h-[44px] px-2 py-1 rounded-lg bg-surface-800 hover:bg-primary-600 text-surface-300 hover:text-white font-medium text-[11px] transition-[color,background-color,border-color,opacity,transform] border border-surface-700 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                                   >
@@ -1604,7 +1700,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                                       setSelectedParcelForDeal(parcel);
                                       setIsDealModalOpen(true);
                                     }}
-                                    aria-label={`Create acquisition deal for ${parcel.erfNumber}`}
+                                    aria-label={`+ Deal — Create acquisition deal for ${parcel.erfNumber}`}
                                     title="Add to CRM Deal Pipeline"
                                     className="min-h-[44px] px-2 py-1 rounded-lg bg-primary-600/20 hover:bg-primary-600 text-primary-300 hover:text-white font-medium text-[11px] transition-[color,background-color,border-color,opacity,transform] border border-primary-500/30 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                                   >
@@ -1651,7 +1747,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
             <button
               type="button"
               onClick={() => setIsExportDialogOpen(true)}
-              aria-label="Open export choice: full, filtered or selected — CSV GeoJSON PDF"
+              aria-describedby={`${modalIdPrefix}-footer-export-desc`}
               className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-primary-600/20 hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring sm:self-auto"
             >
               <Download className="h-4 w-4" aria-hidden /> Export — Choose scope & format
@@ -1662,6 +1758,9 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                   : `${sortedData.length} filtered`}
               </span>
             </button>
+            <span id={`${modalIdPrefix}-footer-export-desc`} className="sr-only">
+              Open export choice: full, filtered or selected — CSV, GeoJSON, DXF, PDF, JSON
+            </span>
           </div>
           <div className="font-mono text-[11px] text-surface-500 leading-snug">
             Showing {sortedData.length} of {rawData.length} · Selected {selectedFull.length} (

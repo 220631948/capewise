@@ -286,7 +286,7 @@ export const SuperAdminAuditDashboard = () => {
                       Target ID: {log.targetId || 'N/A'}
                     </span>
                     {log.justification && (
-                      <span className="text-[10px] font-mono text-state-warning/80 bg-state-warning/30 px-2 py-1 rounded truncate">
+                      <span className="text-[10px] font-mono text-state-warning bg-state-warning-bg border border-state-warning-border px-2 py-1 rounded truncate">
                         Note: {log.justification}
                       </span>
                     )}

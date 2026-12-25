@@ -44,6 +44,7 @@ import type { RequestHandler } from 'express';
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import type { AuthedRequest } from '../authGuard';
+import { buildPropertiesTileCacheKey } from '../http/tileCache';
 import type { PropertyTileService } from '../tiles/propertyTileService';
 import {
   isValidLonLatPosition,
@@ -288,9 +289,7 @@ export function createPropertiesTileFallbackHandler(
         return;
       }
 
-      const cacheKey = isSuper
-        ? 'property_data_tiles_super_admin'
-        : `property_data_tiles_${callerTenant || 'public'}`;
+      const cacheKey = buildPropertiesTileCacheKey(isSuper, callerTenant);
 
       let tileIndex = tileCache.get(cacheKey);
       if (!tileIndex) {

@@ -75,6 +75,7 @@
  */
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { formatZar } from '@/utils/formatters';
 import {
   Compass,
   Layers,
@@ -457,15 +458,6 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       count: active.length,
     };
   }, [isOpen, intersectedParcels, selectedParcelIds]);
-
-  // Format currency
-  const formatZar = (val: number) => {
-    return new Intl.NumberFormat('en-ZA', {
-      style: 'currency',
-      currency: 'ZAR',
-      maximumFractionDigits: 0,
-    }).format(val);
-  };
 
   // Toggle selection for a single parcel
   const toggleParcelSelection = (id: string) => {

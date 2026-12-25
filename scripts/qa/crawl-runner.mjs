@@ -833,7 +833,9 @@ async function runCrawl() {
           a.id.localeCompare(b.id)
         );
       }
-    } catch (e) {}
+    } catch (e) {
+      // Ignore malformed previous routes.json and overwrite with current run.
+    }
   }
 
   // Update appeals status in final results for authenticated roles if they were previously marked FAIL

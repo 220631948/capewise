@@ -34,12 +34,23 @@
  * CHANGE NOTES:
  *   - Read-only mode applies when impersonator role is super_admin.
  *   - 2026-11-07: Added 30-minute inactivity auto-timeout on active impersonation sessions.
+ *   - 2026-12-24: Memoized impersonateUser, stopImpersonation, and provider value
+ *     (reading impersonatingAdminUid via ref) so AuthContext refreshes do not
+ *     re-render consumers when impersonation state is unchanged.
  *
  * AI AGENT NOTES:
  *   - Server must return strict JSON; HTML responses are rejected.
  * ============================================================
  */
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { AuthContext } from '@/contexts/AuthContext';
 import { loadFirebaseModule, loadFirebaseAuth } from '@/lib/firebaseLazy';
@@ -136,7 +147,9 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [authUserUid]);
 
   // 30-minute inactivity auto-timeout for active impersonation sessions
-  const stopImpersonationRef = React.useRef<() => Promise<void>>(async () => {});
+  const stopImpersonationRef = useRef<() => Promise<void>>(async () => {});
+  const impersonatingAdminUidRef = useRef<string | null>(impersonatingAdminUid);
+  impersonatingAdminUidRef.current = impersonatingAdminUid;
 
   useEffect(() => {
     if (!isImpersonating) return;
@@ -178,7 +191,7 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [isImpersonating]);
 
-  const fetchSecureJson = async (url: string, options: RequestInit) => {
+  const fetchSecureJson = useCallback(async (url: string, options: RequestInit) => {
     const res = await fetch(url, options);
     const contentType = res.headers.get('content-type') || '';
     const status = res.status;
@@ -217,77 +230,80 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
     }
 
     return data;
-  };
+  }, []);
 
-  const impersonateUser = async (targetUid: string) => {
-    setError(null);
-    try {
-      const [{ auth }, { signInWithCustomToken }, { auditService }] = await Promise.all([
-        loadFirebaseModule(),
-        loadFirebaseAuth(),
-        import('@/services/AuditService'),
-      ]);
-      if (!auth.currentUser) throw new Error('Must be logged in to impersonate');
-      const idToken = await auth.currentUser.getIdToken();
-
-      const adminUid = auth.currentUser.uid;
-
-      // Pre-flight server-side check using Firebase Admin SDK
-      const checkData = await fetchSecureJson('/api/auth/check-user-exists', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({ targetUid }),
-      });
-
-      if (!checkData || !checkData.exists) {
-        throw new Error(
-          `The target user account '${targetUid}' does not exist in the system. Impersonation aborted.`
-        );
-      }
-
-      const resolvedUid = checkData.uid || targetUid;
-
-      const data = await fetchSecureJson('/api/auth/impersonate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({ targetUid: resolvedUid }),
-      });
-
-      await signInWithCustomToken(auth, data.customToken);
-
-      // Audit Log for impersonation start
+  const impersonateUser = useCallback(
+    async (targetUid: string) => {
+      setError(null);
       try {
-        await auditService.logAction({
-          action: 'impersonation_start',
-          targetId: targetUid,
-          targetTenant: 'system',
-          metadata: { adminUid },
+        const [{ auth }, { signInWithCustomToken }, { auditService }] = await Promise.all([
+          loadFirebaseModule(),
+          loadFirebaseAuth(),
+          import('@/services/AuditService'),
+        ]);
+        if (!auth.currentUser) throw new Error('Must be logged in to impersonate');
+        const idToken = await auth.currentUser.getIdToken();
+
+        const adminUid = auth.currentUser.uid;
+
+        // Pre-flight server-side check using Firebase Admin SDK
+        const checkData = await fetchSecureJson('/api/auth/check-user-exists', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ targetUid }),
         });
-      } catch (logErr) {
-        console.error('Failed to log impersonation_start', logErr);
+
+        if (!checkData || !checkData.exists) {
+          throw new Error(
+            `The target user account '${targetUid}' does not exist in the system. Impersonation aborted.`
+          );
+        }
+
+        const resolvedUid = checkData.uid || targetUid;
+
+        const data = await fetchSecureJson('/api/auth/impersonate', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ targetUid: resolvedUid }),
+        });
+
+        await signInWithCustomToken(auth, data.customToken);
+
+        // Audit Log for impersonation start
+        try {
+          await auditService.logAction({
+            action: 'impersonation_start',
+            targetId: targetUid,
+            targetTenant: 'system',
+            metadata: { adminUid },
+          });
+        } catch (logErr) {
+          console.error('Failed to log impersonation_start', logErr);
+        }
+      } catch (err: any) {
+        console.error('[IMPERSONATION CALLBACK ERROR]', err);
+        setImpersonatingAdminUid(null);
+        setImpersonatorRole(null);
+        setIsImpersonating(false);
+
+        const errorMsg = err.message || 'An unexpected impersonation error occurred.';
+        setError(errorMsg);
+        setToast({ message: errorMsg, type: 'error' });
+        throw err;
       }
-    } catch (err: any) {
-      console.error('[IMPERSONATION CALLBACK ERROR]', err);
-      setImpersonatingAdminUid(null);
-      setImpersonatorRole(null);
-      setIsImpersonating(false);
+    },
+    [fetchSecureJson]
+  );
 
-      const errorMsg = err.message || 'An unexpected impersonation error occurred.';
-      setError(errorMsg);
-      setToast({ message: errorMsg, type: 'error' });
-      throw err;
-    }
-  };
-
-  const stopImpersonation = async () => {
+  const stopImpersonation = useCallback(async () => {
     setError(null);
     try {
       const [{ auth }, { signInWithCustomToken }, { auditService }] = await Promise.all([
@@ -299,7 +315,7 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
       const idToken = await auth.currentUser.getIdToken();
 
       const impersonatedUid = auth.currentUser.uid;
-      const adminUid = impersonatingAdminUid;
+      const adminUid = impersonatingAdminUidRef.current;
 
       const data = await fetchSecureJson('/api/auth/stop-impersonation', {
         method: 'POST',
@@ -331,21 +347,32 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
       setToast({ message: err.message || 'Failed to stop impersonation', type: 'error' });
       throw err;
     }
-  };
+  }, [fetchSecureJson]);
   stopImpersonationRef.current = stopImpersonation;
 
+  const value = useMemo<ImpersonationContextType>(
+    () => ({
+      isImpersonating,
+      impersonatingAdminUid,
+      impersonatorRole,
+      isReadOnly,
+      impersonateUser,
+      stopImpersonation,
+      error,
+    }),
+    [
+      isImpersonating,
+      impersonatingAdminUid,
+      impersonatorRole,
+      isReadOnly,
+      impersonateUser,
+      stopImpersonation,
+      error,
+    ]
+  );
+
   return (
-    <ImpersonationContext.Provider
-      value={{
-        isImpersonating,
-        impersonatingAdminUid,
-        impersonatorRole,
-        isReadOnly,
-        impersonateUser,
-        stopImpersonation,
-        error,
-      }}
-    >
+    <ImpersonationContext.Provider value={value}>
       {children}
       {toast && (
         <div

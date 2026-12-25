@@ -47,11 +47,7 @@ const InsightsTab = lazy(() =>
 export function SolarPage() {
   useRouteMeta({ title: 'Solar Insights — CapeWise GIS' });
   return (
-    <main
-      role="main"
-      className="min-h-screen w-full bg-surface-50 text-surface-900 p-4 sm:p-6 lg:p-8 transition-colors"
-      aria-label="Solar Insights Layer"
-    >
+    <div className="min-h-screen w-full bg-surface-50 text-surface-900 p-4 sm:p-6 lg:p-8 transition-colors">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Page Header */}
         <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 border-b border-surface-200">
@@ -191,6 +187,6 @@ export function SolarPage() {
           </TabsContent>
         </Tabs>
       </div>
-    </main>
+    </div>
   );
 }

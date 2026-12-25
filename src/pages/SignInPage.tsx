@@ -75,7 +75,10 @@ const WebGLBackground = lazy(() =>
 );
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { resolveInternalReturnDestination } from '@/utils/returnPath';
+import {
+  isInviteJoinReturnDestination,
+  resolveInternalReturnDestination,
+} from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -163,7 +166,7 @@ export const SignInPage = () => {
     }
   };
 
-  const handleEmailSignIn = async (e: React.FormEvent) => {
+  const handleEmailSignIn = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     try {
       setError('');
@@ -180,7 +183,7 @@ export const SignInPage = () => {
     }
   };
 
-  const handleForgotPassword = async (e: React.FormEvent) => {
+  const handleForgotPassword = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setForgotStatus('loading');
     try {
@@ -195,10 +198,12 @@ export const SignInPage = () => {
     }
   };
 
+  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
+
   const handleGoogleSignIn = () => {
     setError('');
     setIsGoogleLoading(true);
-    signInWithGoogle()
+    signInWithGoogle({ deferPersonalWorkspaceProvisioning: isInviteClaimFlow })
       .catch((err: unknown) => {
         console.error(err);
         setError(getAuthErrorMessage(err));

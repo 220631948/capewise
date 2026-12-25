@@ -14,6 +14,8 @@
  *     cross-tenant alert leakage, and custom-claim overwrite
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Updated watched-field mutation fixture for municipality,
+ *     propertyType, and parcelType added to WATCHED_PROPERTY_FIELDS.
  *   - 2026-12-21: Added watchlistAlerts tests for watched-field update gating,
  *     filter-first evaluation, batched user/match_logs lookups, chunked batch commits,
  *     and instrumented RPC-count regression checks.
@@ -416,7 +418,10 @@ test('watchlistAlerts onPropertyUpdated skips checkWatchlists when only unwatche
   const baseProperty = {
     erfNumber: '1234',
     allotmentArea: 'Sea Point',
+    municipality: 'City of Cape Town',
     zoning: 'GR4',
+    propertyType: 'residential',
+    parcelType: 'full_title',
     askingPrice: 5_000_000,
     lastValuation: 4_500_000,
     landValue: 3_000_000,
@@ -444,7 +449,10 @@ test('watchlistAlerts onPropertyUpdated skips checkWatchlists when only unwatche
   // Every watched field must trigger checkWatchlists when changed
   const watchedMutations: Record<(typeof WATCHED_PROPERTY_FIELDS)[number], unknown> = {
     allotmentArea: 'Green Point',
+    municipality: 'Stellenbosch',
     zoning: 'GB5',
+    propertyType: 'commercial',
+    parcelType: 'sectional_title',
     askingPrice: 5_250_000,
     lastValuation: 4_750_000,
     landValue: 3_100_000,

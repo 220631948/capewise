@@ -38,7 +38,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync, statSync } from 'node:fs';
-import { dirname, resolve, relative, join } from 'node:path';
+import { dirname, resolve, join } from 'node:path';
 
 const ROOT = process.cwd();
 const STRICT = process.argv.includes('--strict');

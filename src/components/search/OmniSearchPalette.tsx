@@ -47,6 +47,9 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Made the search trigger compact below sm: (44x44px minimum target
+ *     with zero outer wrapper padding and hidden placeholder/kbd chrome) to satisfy
+ *     WCAG 2.2 SC 2.5.8 Target Size (Minimum) on 320px-390px viewports.
  *   - 2026-10-28: Removed breaking dark:bg-surface-900 / dark:text-surface-700 overrides
  *     that caused white-on-white 1.22:1 contrast failures on the global search trigger
  *     and modal. Standardized active filter chips to bg-primary-600 (4.68:1 AA compliant).
@@ -90,9 +93,10 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useId, useCallback } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState, useEffect, useRef, useId, useCallback, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router';
+import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
+import type { ParcelRecord } from '@/types/domain';
 import {
   Search,
   MapPin,
@@ -108,6 +112,7 @@ import {
   Building,
   Compass,
   ArrowRight,
+  Navigation,
 } from 'lucide-react';
 import {
   searchClient,
@@ -123,18 +128,21 @@ import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { useErfSearch } from '@/hooks/useErfSearch';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { isValidLngLat, assertValidLngLat, formatSg26Code } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { DataConfidenceTier } from '@/types/confidence';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
+import { searchManifestRoutes, type AppRouteManifestEntry } from '@/config/routeManifest';
 import { OmniSearchErrorBoundary } from './OmniSearchErrorBoundary';
 
 export { OmniSearchErrorBoundary };
 
-export type FilterMode = 'all' | 'address' | 'places' | 'ai' | 'layers';
+export type FilterMode = 'all' | 'pages' | 'address' | 'places' | 'ai' | 'layers';
 
 const ALGOLIA_INDEX_NAME = PROPERTIES_INDEX;
 
@@ -182,7 +190,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const searchInputId = useId();
   const { toast } = useToast();
   const { user, claims } = useAuth();
-  const { profile } = useProfile();
+  const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
   const tenantId =
     (claims?.tenantId as string) ||
     (profile?.tenantId as string) ||
@@ -320,9 +328,35 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     setSelectedIndex(0);
   }, [query]);
 
+  // Role-filtered workspace page matches from the unified route manifest
+  const matchingPages = useMemo<AppRouteManifestEntry[]>(() => {
+    if (filterMode !== 'pages' && filterMode !== 'all') return [];
+    if (filterMode === 'all' && !query.trim()) return [];
+    const results = searchManifestRoutes(query, {
+      isAuthenticated: Boolean(user),
+      claims,
+      isSuperAdmin,
+      isTenantAdmin,
+    });
+    return filterMode === 'all' ? results.slice(0, 6) : results;
+  }, [query, filterMode, user, claims, isSuperAdmin, isTenantAdmin]);
+
+  const handleSelectPage = useCallback(
+    (entry: AppRouteManifestEntry) => {
+      setIsOpen(false);
+      navigate(entry.canonicalTarget);
+    },
+    [navigate]
+  );
+
   // Instant 0ms Offline Cadastre lookup — queries local IndexedDB/memory immediately
   useEffect(() => {
-    if (filterMode === 'ai' || filterMode === 'layers' || filterMode === 'places') {
+    if (
+      filterMode === 'ai' ||
+      filterMode === 'layers' ||
+      filterMode === 'places' ||
+      filterMode === 'pages'
+    ) {
       setInstantCadastreResults((prev) => (prev.length === 0 ? prev : []));
       return;
     }
@@ -383,7 +417,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
   // Debounced Algolia search 250ms + tenant isolation + EPSG guards, no duplicate per keystroke
   useEffect(() => {
-    if (filterMode === 'ai' || filterMode === 'layers') {
+    if (filterMode === 'ai' || filterMode === 'layers' || filterMode === 'pages') {
       if (filterMode !== 'layers') setResults((prev) => (prev.length === 0 ? prev : []));
       return;
     }
@@ -574,7 +608,13 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
   // useErfSearch as sole ERF/geocoding client — debounce and merge when Algolia+Google have <3 hits
   useEffect(() => {
-    if (filterMode === 'ai' || filterMode === 'layers' || filterMode === 'places') return;
+    if (
+      filterMode === 'ai' ||
+      filterMode === 'layers' ||
+      filterMode === 'places' ||
+      filterMode === 'pages'
+    )
+      return;
     if (!query.trim() || query.trim().length < 2) return;
     const shouldSupplement = results.length < 3 && googleResults.length < 3;
     if (!shouldSupplement) return;
@@ -885,9 +925,10 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       }
     }
 
-    const formattedRecord = {
+    const formattedRecord: ParcelRecord = {
       id: hit.objectID || hit.id || `erf-${Date.now()}`,
       erfNumber: hit.erfNumber || hit.name || `Erf ${hit.objectID || hit.id || ''}`,
+      allotmentArea: hit.allotmentArea || hit.suburb || 'Cape Town',
       address:
         hit.formattedAddress ||
         hit.address?.street ||
@@ -917,7 +958,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       );
     }
     if (!location.pathname.includes('/map')) {
-      navigate('/app/map', { state: { focusErf: formattedRecord } });
+      navigate('/app/map', { state: buildParcelFocusHandoff({ parcel: formattedRecord }) });
     }
   };
 
@@ -1064,22 +1105,22 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       {/* 1. Primary Search Trigger Input (Docked in Header / Toolbar) */}
       <div
         className={cn(
-          'relative flex items-center w-full max-w-md bg-surface-100/90 hover:bg-surface-200/80 border border-surface-200 rounded-xl px-3 py-1.5 transition-all duration-200 shadow-xs group',
+          'relative flex items-center w-auto sm:w-full max-w-md bg-surface-100/90 hover:bg-surface-200/80 border border-surface-200 rounded-xl p-0 sm:px-3 sm:py-1.5 transition-all duration-200 shadow-xs group',
           className
         )}
       >
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          aria-label="Search address, erf, AI spatial query, layers"
-          className="flex items-center flex-1 min-w-0 min-h-[36px] overflow-hidden text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          aria-label="Search pages, address, erf, AI spatial query, layers"
+          className="flex items-center justify-center sm:justify-start sm:flex-1 shrink-0 min-w-[44px] min-h-[44px] sm:min-h-[36px] overflow-hidden text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
-          <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 mr-2" />
-          <span className="text-xs text-surface-700 select-none truncate pr-2 flex-1 font-medium">
-            Search address, erf, AI spatial query, layers
+          <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 sm:mr-2" />
+          <span className="hidden sm:inline text-xs text-surface-700 select-none truncate pr-2 flex-1 font-medium">
+            Search pages, address, erf, AI spatial query, layers
           </span>
         </button>
-        <div className="flex items-center gap-1.5 shrink-0 ml-2 pointer-events-none">
+        <div className="hidden sm:flex items-center gap-1.5 shrink-0 ml-2 pointer-events-none">
           <kbd
             aria-hidden="true"
             className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold text-surface-700 bg-surface-200/60 border border-surface-300/60 rounded shadow-2xs"
@@ -1091,65 +1132,70 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       </div>
 
       {/* 2. Full Omni-Search Command Palette Modal Dialog */}
-      {isOpen &&
-        createPortal(
-          <OmniSearchErrorBoundary onClose={() => setIsOpen(false)}>
-            <div
+      {isOpen && (
+        <OmniSearchErrorBoundary onClose={() => setIsOpen(false)}>
+          <Dialog open={isOpen} onOpenChange={setIsOpen}>
+            <DialogContent
+              ref={paletteRef}
+              size="2xl"
+              align="top"
+              hideCloseButton
+              aria-label="Omni-search command palette"
+              data-overlay-id="omni-search"
               data-overlay-modal-lock="true"
-              className="fixed inset-0 z-modal flex items-start justify-center pt-16 sm:pt-24 px-4 animate-in fade-in duration-150"
+              className="bg-surface-50 border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] p-0 gap-0"
             >
-              <div
-                aria-hidden="true"
-                className="fixed inset-0 bg-surface-900/75 backdrop-blur-sm"
-                onClick={() => setIsOpen(false)}
-              />
-              <div
-                ref={paletteRef}
-                role="dialog"
-                aria-modal="true"
-                aria-label="Omni-search command palette"
-                data-overlay-id="omni-search"
-                className="relative z-10 w-full max-w-2xl bg-surface-50 border border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150"
-              >
-                {/* Header Search Bar */}
-                <div className="p-3 sm:p-4 border-b border-surface-200 flex items-center gap-3 bg-surface-100/50">
-                  <Search className="w-5 h-5 text-primary-500 shrink-0" />
-                  <input
-                    ref={inputRef}
-                    id={searchInputId}
-                    type="text"
-                    value={query}
-                    aria-label="Search address, erf, AI spatial query, or layers"
-                    onChange={(e) => setQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        if (filterMode === 'ai') {
-                          handleExecuteAiQuery();
-                        } else if (combinedAddressResults.length > 0) {
-                          handleSelectHit(
-                            combinedAddressResults[selectedIndex] || combinedAddressResults[0]
-                          );
-                        } else if (results.length > 0) {
-                          handleSelectHit(results[selectedIndex] || results[0]);
-                        }
-                      } else if (e.key === 'ArrowDown') {
-                        e.preventDefault();
-                        setSelectedIndex(
-                          (prev) =>
-                            (prev + 1) %
-                            (combinedAddressResults.length || matchingLayers.length || 1)
+              <DialogTitle className="sr-only">Omni-search command palette</DialogTitle>
+              <DialogDescription className="sr-only">
+                Search addresses, erf parcels, Google Places, AI spatial queries, or map layers.
+              </DialogDescription>
+              {/* Header Search Bar */}
+              <div className="p-3 sm:p-4 border-b border-surface-200 flex items-center gap-3 bg-surface-100/50 focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset">
+                <Search className="w-5 h-5 text-primary-500 shrink-0" />
+                <input
+                  ref={inputRef}
+                  id={searchInputId}
+                  type="text"
+                  value={query}
+                  aria-label="Search address, erf, AI spatial query, or layers"
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    const totalSelectable =
+                      filterMode === 'pages'
+                        ? matchingPages.length
+                        : filterMode === 'layers'
+                          ? matchingLayers.length
+                          : matchingPages.length + combinedAddressResults.length;
+                    if (e.key === 'Enter') {
+                      if (filterMode === 'ai') {
+                        handleExecuteAiQuery();
+                      } else if (filterMode === 'pages' && matchingPages.length > 0) {
+                        handleSelectPage(matchingPages[selectedIndex] || matchingPages[0]);
+                      } else if (matchingPages.length > 0 && selectedIndex < matchingPages.length) {
+                        handleSelectPage(matchingPages[selectedIndex]);
+                      } else if (combinedAddressResults.length > 0) {
+                        const parcelIdx = Math.max(0, selectedIndex - matchingPages.length);
+                        handleSelectHit(
+                          combinedAddressResults[parcelIdx] || combinedAddressResults[0]
                         );
-                      } else if (e.key === 'ArrowUp') {
-                        e.preventDefault();
-                        setSelectedIndex(
-                          (prev) =>
-                            (prev - 1 + (combinedAddressResults.length || matchingLayers.length)) %
-                            (combinedAddressResults.length || matchingLayers.length || 1)
-                        );
+                      } else if (results.length > 0) {
+                        handleSelectHit(results[selectedIndex] || results[0]);
                       }
-                    }}
-                    placeholder={
-                      filterMode === 'address'
+                    } else if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setSelectedIndex(
+                        (prev) => (prev + 1) % (totalSelectable || matchingLayers.length || 1)
+                      );
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      const count = totalSelectable || matchingLayers.length || 1;
+                      setSelectedIndex((prev) => (prev - 1 + count) % count);
+                    }
+                  }}
+                  placeholder={
+                    filterMode === 'pages'
+                      ? 'Jump to a workspace page (e.g. Heritage, Workspaces, Solar, Tasks)'
+                      : filterMode === 'address'
                         ? 'Type street address, Erf number, or suburb'
                         : filterMode === 'places'
                           ? 'Search Google Places (Cape Town biased)'
@@ -1157,494 +1203,558 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                             ? "Ask AI: 'Show GB1 commercial plots in Claremont under R8M'"
                             : filterMode === 'layers'
                               ? 'Filter map layers & stylers by name'
-                              : 'Search addresses, erf plots, places, or layers'
-                    }
-                    className="flex-1 bg-transparent border-none outline-none text-sm sm:text-base text-surface-900 placeholder-surface-400 focus:ring-0 font-medium"
-                  />
-                  {totalSearching || isAiProcessing ? (
-                    <Loader2 className="w-4 h-4 text-primary-500 animate-spin shrink-0" />
-                  ) : query ? (
-                    <button
-                      onClick={() => setQuery('')}
-                      className="p-1 text-surface-400 hover:text-surface-600 rounded-md transition-colors"
-                      aria-label="Clear query"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  ) : null}
-                  {SpeechRecognition && (
-                    <button
-                      onClick={toggleVoiceListening}
-                      className={cn(
-                        'p-1.5 rounded-lg border transition-all cursor-pointer',
-                        isListening
-                          ? 'bg-state-error-bg border-state-error-border text-state-error animate-pulse'
-                          : 'border-surface-200 text-surface-400 hover:text-surface-600 hover:bg-surface-100'
-                      )}
-                      title={isListening ? 'Stop voice search' : 'Voice search (en-ZA)'}
-                      aria-label="Voice search"
-                    >
-                      {isListening ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
-                    </button>
+                              : 'Search pages, addresses, erf plots, places, or layers'
+                  }
+                  className="flex-1 bg-transparent border-none outline-none text-sm sm:text-base text-surface-900 placeholder-surface-400 font-medium"
+                />
+                {totalSearching || isAiProcessing ? (
+                  <Loader2 className="w-4 h-4 text-primary-500 animate-spin shrink-0" />
+                ) : query ? (
+                  <button
+                    onClick={() => setQuery('')}
+                    className="p-1 text-surface-400 hover:text-surface-600 rounded-md transition-colors"
+                    aria-label="Clear query"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                ) : null}
+                {SpeechRecognition && (
+                  <button
+                    onClick={toggleVoiceListening}
+                    className={cn(
+                      'p-1.5 rounded-lg border transition-all cursor-pointer',
+                      isListening
+                        ? 'bg-state-error-bg border-state-error-border text-state-error animate-pulse'
+                        : 'border-surface-200 text-surface-400 hover:text-surface-600 hover:bg-surface-100'
+                    )}
+                    title={isListening ? 'Stop voice search' : 'Voice search (en-ZA)'}
+                    aria-label="Voice search"
+                  >
+                    {isListening ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
+                  </button>
+                )}
+                <button
+                  onClick={() => setIsOpen(false)}
+                  className="px-2 py-1 text-xs font-semibold text-surface-400 hover:text-surface-700 rounded-lg hover:bg-surface-100 transition-colors"
+                >
+                  Esc
+                </button>
+              </div>
+
+              {/* Quick Filter Chips — single Cmd+K listener, places mode integrated */}
+              <div className="px-3 sm:px-4 py-2 border-b border-surface-200 bg-surface-100/40 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
+                <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest mr-1 shrink-0">
+                  Mode:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterMode('all');
+                    setSelectedIndex(0);
+                  }}
+                  className={cn(
+                    'px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                    filterMode === 'all'
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60'
                   )}
-                  <button
-                    onClick={() => setIsOpen(false)}
-                    className="px-2 py-1 text-xs font-semibold text-surface-400 hover:text-surface-700 rounded-lg hover:bg-surface-100 transition-colors"
-                  >
-                    Esc
-                  </button>
-                </div>
-
-                {/* Quick Filter Chips — single Cmd+K listener, places mode integrated */}
-                <div className="px-3 sm:px-4 py-2 border-b border-surface-200 bg-surface-100/40 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
-                  <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest mr-1 shrink-0">
-                    Mode:
-                  </span>
-                  <button
-                    onClick={() => setFilterMode('all')}
-                    className={cn(
-                      'px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer',
-                      filterMode === 'all'
-                        ? 'bg-primary-600 text-white shadow-xs'
-                        : 'bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60'
-                    )}
-                  >
-                    <Compass className="w-3 h-3" />
-                    <span>All</span>
-                  </button>
-                  <button
-                    onClick={() => setFilterMode('address')}
-                    className={cn(
-                      'px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer',
-                      filterMode === 'address'
-                        ? 'bg-primary-600 text-white shadow-xs'
-                        : 'bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60'
-                    )}
-                  >
-                    <MapPin className="w-3 h-3 text-state-error" />
-                    <span>Address / Erf Number</span>
-                  </button>
-                  <button
-                    onClick={() => setFilterMode('places')}
-                    className={cn(
-                      'px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer',
-                      filterMode === 'places'
-                        ? 'bg-primary-600 text-white shadow-xs'
-                        : 'bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60'
-                    )}
-                  >
-                    <Search className="w-3 h-3 text-primary-400" />
-                    <span>Places (Google)</span>
-                  </button>
-                  <button
-                    onClick={() => setFilterMode('ai')}
-                    className={cn(
-                      'px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer',
-                      filterMode === 'ai'
-                        ? 'bg-primary-600 text-white shadow-xs'
-                        : 'bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60'
-                    )}
-                  >
-                    <span>AI spatial query</span>
-                  </button>
-                  <button
-                    onClick={() => setFilterMode('layers')}
-                    className={cn(
-                      'px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer',
-                      filterMode === 'layers'
-                        ? 'bg-primary-600 text-white shadow-xs'
-                        : 'bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60'
-                    )}
-                  >
-                    <Layers className="w-3 h-3 text-state-success" />
-                    <span>Layer & Styler Filter</span>
-                  </button>
-                </div>
-
-                {/* Results Body */}
-                <div className="flex-1 overflow-y-auto p-2 sm:p-3 divide-y divide-surface-100 dark:divide-surface-800/40">
-                  {/* AI Query Mode View */}
-                  {filterMode === 'ai' && (
-                    <div className="space-y-3 p-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
-                          Natural Language Spatial Synthesis
-                        </span>
-                        {query && (
-                          <button
-                            onClick={() => handleExecuteAiQuery()}
-                            disabled={isAiProcessing}
-                            className="px-3 py-1 bg-primary-500 hover:bg-primary-600 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                            title="Execute Query: Natural Language Spatial Synthesis"
-                            aria-label="Execute Query: Natural Language Spatial Synthesis"
-                          >
-                            {isAiProcessing ? (
-                              <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-                            ) : (
-                              <CornerDownLeft className="w-3 h-3" aria-hidden="true" />
-                            )}
-                            <span>Execute Query</span>
-                          </button>
-                        )}
-                      </div>
-                      {aiError && (
-                        <div className="p-3 bg-state-error/10 border border-state-error/20 rounded-xl text-xs text-state-error">
-                          {aiError}
-                        </div>
-                      )}
-                      <div className="space-y-1.5">
-                        <span className="text-[10px] font-semibold text-surface-500 uppercase tracking-widest block pl-1">
-                          Recommended Query Prompts:
-                        </span>
-                        {AI_PRESET_PROMPTS.map((prompt, idx) => (
-                          <button
-                            key={idx}
-                            onClick={() => {
-                              setQuery(prompt);
-                              handleExecuteAiQuery(prompt);
-                            }}
-                            className="w-full text-left px-3 py-2.5 rounded-xl bg-surface-100/60 hover:bg-primary-50 hover:border-primary-300 border border-surface-200/50 transition-all flex items-center justify-between group cursor-pointer"
-                          >
-                            <span className="text-xs font-medium text-surface-800 group-hover:text-primary-700">
-                              "{prompt}"
-                            </span>
-                            <ArrowRight className="w-3.5 h-3.5 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5" />
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                >
+                  <Compass className="w-3 h-3" />
+                  <span>All</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterMode('pages');
+                    setSelectedIndex(0);
+                  }}
+                  className={cn(
+                    'px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                    filterMode === 'pages'
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60'
                   )}
-
-                  {/* Layer & Styler Mode View */}
-                  {(filterMode === 'layers' ||
-                    (filterMode === 'all' && matchingLayers.length > 0)) && (
-                    <div className="space-y-1.5 p-2">
-                      <div className="flex items-center justify-between pb-1">
-                        <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
-                          <Layers className="w-3.5 h-3.5 text-state-success" />
-                          Map Layers & Stylers ({matchingLayers.length})
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        {matchingLayers.map((layer) => {
-                          const isActive = activeLayers.includes(layer.id);
-                          return (
-                            <button
-                              key={layer.id}
-                              type="button"
-                              aria-pressed={isActive}
-                              onClick={() => handleToggleLayerItem(layer.id)}
-                              className={cn(
-                                'flex w-full items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                                isActive
-                                  ? 'bg-state-success/15 border-state-success/30'
-                                  : 'bg-surface-100/50 border-surface-200 hover:bg-surface-200/60'
-                              )}
-                              title={
-                                isActive
-                                  ? `Disable ${layer.name} layer`
-                                  : `Enable ${layer.name} layer`
-                              }
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                                  style={{
-                                    backgroundColor:
-                                      layer.color && layer.color !== 'transparent'
-                                        ? layer.color
-                                        : '#0ea5e9',
-                                  }}
-                                  aria-hidden="true"
-                                />
-                                <div className="flex flex-col min-w-0">
-                                  <span
-                                    className="text-xs font-semibold text-surface-900 truncate"
-                                    title={layer.name}
-                                  >
-                                    {layer.name}
-                                  </span>
-                                  <span className="text-[9px] font-mono text-surface-400 truncate">
-                                    {layer.id}
-                                  </span>
-                                </div>
-                              </div>
-                              <span
-                                aria-hidden="true"
-                                className={cn(
-                                  'p-1 rounded-md shrink-0 ml-2',
-                                  isActive
-                                    ? 'text-state-success bg-state-success-bg'
-                                    : 'text-surface-400'
-                                )}
-                              >
-                                {isActive ? (
-                                  <Eye className="w-3.5 h-3.5" />
-                                ) : (
-                                  <EyeOff className="w-3.5 h-3.5" />
-                                )}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                >
+                  <Navigation className="w-3 h-3" />
+                  <span>Pages</span>
+                </button>
+                <button
+                  onClick={() => setFilterMode('address')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer',
+                    filterMode === 'address'
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60'
                   )}
+                >
+                  <MapPin className="w-3 h-3 text-state-error" />
+                  <span>Address / Erf Number</span>
+                </button>
+                <button
+                  onClick={() => setFilterMode('places')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer',
+                    filterMode === 'places'
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60'
+                  )}
+                >
+                  <Search className="w-3 h-3 text-primary-400" />
+                  <span>Places (Google)</span>
+                </button>
+                <button
+                  onClick={() => setFilterMode('ai')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer',
+                    filterMode === 'ai'
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60'
+                  )}
+                >
+                  <span>AI spatial query</span>
+                </button>
+                <button
+                  onClick={() => setFilterMode('layers')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer',
+                    filterMode === 'layers'
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60'
+                  )}
+                >
+                  <Layers className="w-3 h-3 text-state-success" />
+                  <span>Layer & Styler Filter</span>
+                </button>
+              </div>
 
-                  {/* Address / Erf + Places Parcel Hits — unified Algolia → Google → Erf */}
-                  {(filterMode === 'address' || filterMode === 'places' || filterMode === 'all') &&
-                    combinedAddressResults.length > 0 && (
-                      <div className="space-y-1 p-2">
-                        <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5 pb-1">
-                          <MapPin className="w-3.5 h-3.5 text-primary-500" />
-                          {filterMode === 'places'
-                            ? `Google Places (${googleResults.length})`
-                            : `Parcels & Places (${combinedAddressResults.length})`}
-                        </span>
-                        {combinedAddressResults.map((hit, idx) => {
-                          const sg26 = extractSg26(hit);
-                          const zoningBadge = extractZoningBadge(hit);
-                          const isLowLying = isStormwaterRisk(hit);
-                          const suburbName =
-                            hit.suburb || hit.allotmentArea || hit.properties?.Town_name;
-                          const areaFormatted = extractAreaSqm(hit);
-                          const confidenceTier = extractConfidenceTier(hit);
-
-                          return (
-                            <button
-                              key={hit.objectID || hit.id || idx}
-                              type="button"
-                              onClick={() => handleSelectHit(hit)}
-                              onMouseEnter={() => setSelectedIndex(idx)}
-                              className={cn(
-                                'flex w-full items-center justify-between p-3 rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/40 border border-transparent hover:border-primary-200 dark:hover:border-primary-800 transition-all cursor-pointer group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                                selectedIndex === idx &&
-                                  'bg-primary-50/70 dark:bg-primary-950/30 border-primary-300 dark:border-primary-800'
-                              )}
-                            >
-                              <div className="flex items-center gap-3 min-w-0 flex-1">
-                                <div className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800 text-primary-500 group-hover:bg-primary-100 dark:group-hover:bg-primary-900 transition-colors shrink-0">
-                                  <Building className="w-4 h-4" />
-                                </div>
-                                <div className="flex flex-col min-w-0 space-y-1 flex-1">
-                                  {/* Top row: Erf/Name, Instant badge, Zoning badge, Confidence badge, Suburb pill, Low-lying indicator */}
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span
-                                      className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate"
-                                      title={sg26 ? `Surveyor-General Key: ${sg26}` : undefined}
-                                    >
-                                      {hit.erfNumber
-                                        ? `Erf ${hit.erfNumber}`
-                                        : hit.name || `Parcel ${hit.objectID || hit.id}`}
-                                    </span>
-                                    {sg26 && (
-                                      <span
-                                        aria-label={`Surveyor-General Key: ${sg26}`}
-                                        className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-surface-200/80 text-surface-700 border border-surface-300 shrink-0 truncate max-w-[180px]"
-                                        title={`Surveyor-General Key: ${sg26}`}
-                                      >
-                                        SG: {sg26}
-                                      </span>
-                                    )}
-                                    {(hit._isInstantCadastre ||
-                                      hit.isOffline ||
-                                      hit.provenance === 'offline_cadastre' ||
-                                      hit.properties?.isOfflineCadastre) && (
-                                      <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/20 font-semibold flex items-center gap-0.5 shrink-0">
-                                        ⚡ Instant
-                                      </span>
-                                    )}
-                                    {hit._isGooglePlace && (
-                                      <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-info/10 text-state-info border border-state-info/20 shrink-0">
-                                        Google
-                                      </span>
-                                    )}
-                                    {zoningBadge && (
-                                      <span
-                                        aria-label={`Zoning: ${zoningBadge.code}`}
-                                        className={cn(
-                                          'text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0',
-                                          zoningBadge.style
-                                        )}
-                                      >
-                                        {zoningBadge.code}
-                                      </span>
-                                    )}
-                                    <ConfidenceBadge
-                                      tier={confidenceTier}
-                                      size="sm"
-                                      source={
-                                        hit._isGooglePlace ? 'Google Places' : 'CoCT Cadastre'
-                                      }
-                                      className="shrink-0"
-                                    />
-                                    {suburbName && (
-                                      <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border border-surface-300/40 dark:border-surface-700/50 shrink-0 truncate max-w-[120px]">
-                                        {suburbName}
-                                      </span>
-                                    )}
-                                    {isLowLying && (
-                                      <span
-                                        className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-primary-500/10 text-primary-700 dark:text-state-info border border-primary-500/20 shrink-0"
-                                        title="Low-lying stormwater retention basin"
-                                      >
-                                        🌊 Low-Lying
-                                      </span>
-                                    )}
-                                  </div>
-                                  {/* Bottom row: Formatted address + Area (m²) pill */}
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <span className="text-[11px] text-surface-500 dark:text-surface-400 truncate">
-                                      {hit.formattedAddress ||
-                                        hit.address?.street ||
-                                        hit.address ||
-                                        hit.suburb ||
-                                        'City of Cape Town'}
-                                    </span>
-                                    {areaFormatted && (
-                                      <span
-                                        className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-surface-100 dark:bg-surface-800/80 text-surface-600 dark:text-surface-300 border border-surface-200 dark:border-surface-700 shrink-0"
-                                        title={`Cadastral Extent: ${areaFormatted}`}
-                                        aria-label={`Area: ${areaFormatted}`}
-                                      >
-                                        {areaFormatted}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-                              {/* Right column: Last valuation (if available) + Arrow icon */}
-                              <div className="flex items-center gap-2 shrink-0 ml-3">
-                                {hit.lastValuation && (
-                                  <span className="text-xs font-mono font-bold text-state-success">
-                                    R {(Number(hit.lastValuation) / 1000000).toFixed(1)}M
-                                  </span>
-                                )}
-                                <ArrowRight
-                                  className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5"
-                                  aria-hidden="true"
-                                />
-                              </div>
-                            </button>
-                          );
-                        })}
-                        {totalSearching && (
-                          <div className="flex items-center justify-center gap-2 py-2 text-[11px] text-surface-400">
-                            <Loader2 className="w-3 h-3 animate-spin" /> Searching Algolia + Places…
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                  {/* Recent Searches (When query is empty) */}
-                  {!query && recentSearches.length > 0 && filterMode !== 'ai' && (
-                    <div className="p-2 space-y-1.5">
-                      <div className="flex items-center justify-between pb-1">
-                        <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
-                          <Clock className="w-3.5 h-3.5 text-surface-400" />
-                          Recent Searches
-                        </span>
+              {/* Results Body */}
+              <div className="flex-1 overflow-y-auto p-2 sm:p-3 divide-y divide-surface-100 dark:divide-surface-800/40">
+                {/* AI Query Mode View */}
+                {filterMode === 'ai' && (
+                  <div className="space-y-3 p-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
+                        Natural Language Spatial Synthesis
+                      </span>
+                      {query && (
                         <button
-                          onClick={clearAllRecentSearches}
-                          className="text-[10px] font-bold text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 transition-colors"
+                          onClick={() => handleExecuteAiQuery()}
+                          disabled={isAiProcessing}
+                          className="px-3 py-1 bg-primary-500 hover:bg-primary-600 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                          title="Execute Query: Natural Language Spatial Synthesis"
+                          aria-label="Execute Query: Natural Language Spatial Synthesis"
                         >
-                          Clear All
+                          {isAiProcessing ? (
+                            <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <CornerDownLeft className="w-3 h-3" aria-hidden="true" />
+                          )}
+                          <span>Execute Query</span>
                         </button>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {recentSearches.map((item, idx) => (
-                          <span
-                            key={idx}
-                            className="inline-flex items-center rounded-lg bg-surface-100 dark:bg-surface-800 text-xs font-medium text-surface-700 dark:text-surface-200 overflow-hidden"
+                      )}
+                    </div>
+                    {aiError && (
+                      <InlineAlert variant="error" className="rounded-xl">
+                        {aiError}
+                      </InlineAlert>
+                    )}
+                    <div className="space-y-1.5">
+                      <span className="text-[10px] font-semibold text-surface-500 uppercase tracking-widest block pl-1">
+                        Recommended Query Prompts:
+                      </span>
+                      {AI_PRESET_PROMPTS.map((prompt, idx) => (
+                        <button
+                          key={idx}
+                          onClick={() => {
+                            setQuery(prompt);
+                            handleExecuteAiQuery(prompt);
+                          }}
+                          className="w-full text-left px-3 py-2.5 rounded-xl bg-surface-100/60 hover:bg-primary-50 hover:border-primary-300 border border-surface-200/50 transition-all flex items-center justify-between group cursor-pointer"
+                        >
+                          <span className="text-xs font-medium text-surface-800 group-hover:text-primary-700">
+                            "{prompt}"
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Workspace Pages Mode / All Mode Page Results */}
+                {(filterMode === 'pages' || (filterMode === 'all' && matchingPages.length > 0)) &&
+                  matchingPages.length > 0 && (
+                    <div className="space-y-1 p-2">
+                      <span className="text-[11px] font-bold text-surface-500 uppercase tracking-wider flex items-center gap-1.5 pb-1">
+                        <Navigation className="w-3.5 h-3.5 text-primary-500" />
+                        Workspace Pages ({matchingPages.length})
+                      </span>
+                      {matchingPages.map((page, idx) => {
+                        const PageIcon = page.icon;
+                        const isSelected = selectedIndex === idx;
+                        return (
+                          <button
+                            key={page.fullPath}
+                            type="button"
+                            onClick={() => handleSelectPage(page)}
+                            onMouseEnter={() => setSelectedIndex(idx)}
+                            className={cn(
+                              'w-full text-left flex items-center justify-between p-2.5 min-h-[44px] rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/40 border border-transparent hover:border-primary-200 dark:hover:border-primary-800 transition-all cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                              isSelected &&
+                                'bg-primary-50/70 dark:bg-primary-950/30 border-primary-300 dark:border-primary-800'
+                            )}
                           >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setQuery(item);
-                              }}
-                              className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1.5 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
-                            >
-                              <Clock
-                                className="w-3 h-3 text-surface-400 shrink-0"
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <div className="p-2 rounded-lg bg-surface-100 dark:bg-surface-200 text-primary-600 dark:text-primary-400 group-hover:bg-primary-100 dark:group-hover:bg-primary-900/40 transition-colors shrink-0">
+                                <PageIcon className="w-4 h-4" />
+                              </div>
+                              <div className="flex flex-col min-w-0 flex-1">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="text-xs font-bold text-surface-900 truncate">
+                                    {page.label}
+                                  </span>
+                                  <span className="text-[10px] font-mono text-surface-500 truncate">
+                                    {page.fullPath}
+                                  </span>
+                                </div>
+                                <span className="text-[11px] text-surface-600 truncate">
+                                  {page.description}
+                                </span>
+                              </div>
+                            </div>
+                            <ArrowRight className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5 shrink-0 ml-2" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                {/* Layer & Styler Mode View */}
+                {(filterMode === 'layers' ||
+                  (filterMode === 'all' && matchingLayers.length > 0)) && (
+                  <div className="space-y-1.5 p-2">
+                    <div className="flex items-center justify-between pb-1">
+                      <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <Layers className="w-3.5 h-3.5 text-state-success" />
+                        Map Layers & Stylers ({matchingLayers.length})
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {matchingLayers.map((layer) => {
+                        const isActive = activeLayers.includes(layer.id);
+                        return (
+                          <button
+                            key={layer.id}
+                            type="button"
+                            aria-pressed={isActive}
+                            onClick={() => handleToggleLayerItem(layer.id)}
+                            className={cn(
+                              'flex w-full items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                              isActive
+                                ? 'bg-state-success/15 border-state-success/30'
+                                : 'bg-surface-100/50 border-surface-200 hover:bg-surface-200/60'
+                            )}
+                            title={
+                              isActive
+                                ? `Disable ${layer.name} layer`
+                                : `Enable ${layer.name} layer`
+                            }
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{
+                                  backgroundColor:
+                                    layer.color && layer.color !== 'transparent'
+                                      ? layer.color
+                                      : '#0ea5e9',
+                                }}
                                 aria-hidden="true"
                               />
-                              <span className="truncate max-w-[200px]">{item}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                removeRecentSearch(item);
-                              }}
-                              className="px-1.5 py-1.5 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
-                              aria-label={`Remove ${item} from recent searches`}
+                              <div className="flex flex-col min-w-0">
+                                <span
+                                  className="text-xs font-semibold text-surface-900 truncate"
+                                  title={layer.name}
+                                >
+                                  {layer.name}
+                                </span>
+                                <span className="text-[9px] font-mono text-surface-400 truncate">
+                                  {layer.id}
+                                </span>
+                              </div>
+                            </div>
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                'p-1 rounded-md shrink-0 ml-2',
+                                isActive
+                                  ? 'text-state-success bg-state-success-bg'
+                                  : 'text-surface-400'
+                              )}
                             >
-                              <X className="w-3 h-3" aria-hidden="true" />
-                            </button>
-                          </span>
-                        ))}
-                      </div>
+                              {isActive ? (
+                                <Eye className="w-3.5 h-3.5" />
+                              ) : (
+                                <EyeOff className="w-3.5 h-3.5" />
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Address / Erf + Places Parcel Hits — unified Algolia → Google → Erf */}
+                {(filterMode === 'address' || filterMode === 'places' || filterMode === 'all') &&
+                  combinedAddressResults.length > 0 && (
+                    <div className="space-y-1 p-2">
+                      <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5 pb-1">
+                        <MapPin className="w-3.5 h-3.5 text-primary-500" />
+                        {filterMode === 'places'
+                          ? `Google Places (${googleResults.length})`
+                          : `Parcels & Places (${combinedAddressResults.length})`}
+                      </span>
+                      {combinedAddressResults.map((hit, idx) => {
+                        const sg26 = extractSg26(hit);
+                        const zoningBadge = extractZoningBadge(hit);
+                        const isLowLying = isStormwaterRisk(hit);
+                        const suburbName =
+                          hit.suburb || hit.allotmentArea || hit.properties?.Town_name;
+                        const areaFormatted = extractAreaSqm(hit);
+                        const confidenceTier = extractConfidenceTier(hit);
+
+                        return (
+                          <button
+                            key={hit.objectID || hit.id || idx}
+                            type="button"
+                            onClick={() => handleSelectHit(hit)}
+                            onMouseEnter={() => setSelectedIndex(idx)}
+                            className={cn(
+                              'flex w-full items-center justify-between p-3 rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/40 border border-transparent hover:border-primary-200 dark:hover:border-primary-800 transition-all cursor-pointer group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                              selectedIndex === idx &&
+                                'bg-primary-50/70 dark:bg-primary-950/30 border-primary-300 dark:border-primary-800'
+                            )}
+                          >
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <div className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800 text-primary-500 group-hover:bg-primary-100 dark:group-hover:bg-primary-900 transition-colors shrink-0">
+                                <Building className="w-4 h-4" />
+                              </div>
+                              <div className="flex flex-col min-w-0 space-y-1 flex-1">
+                                {/* Top row: Erf/Name, Instant badge, Zoning badge, Confidence badge, Suburb pill, Low-lying indicator */}
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span
+                                    className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate"
+                                    title={sg26 ? `Surveyor-General Key: ${sg26}` : undefined}
+                                  >
+                                    {hit.erfNumber
+                                      ? `Erf ${hit.erfNumber}`
+                                      : hit.name || `Parcel ${hit.objectID || hit.id}`}
+                                  </span>
+                                  {sg26 && (
+                                    <span
+                                      aria-label={`Surveyor-General Key: ${sg26}`}
+                                      className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-surface-200/80 text-surface-700 border border-surface-300 shrink-0 truncate max-w-[180px]"
+                                      title={`Surveyor-General Key: ${sg26}`}
+                                    >
+                                      SG: {sg26}
+                                    </span>
+                                  )}
+                                  {(hit._isInstantCadastre ||
+                                    hit.isOffline ||
+                                    hit.provenance === 'offline_cadastre' ||
+                                    hit.properties?.isOfflineCadastre) && (
+                                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/20 font-semibold flex items-center gap-0.5 shrink-0">
+                                      ⚡ Instant
+                                    </span>
+                                  )}
+                                  {hit._isGooglePlace && (
+                                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-info/10 text-state-info border border-state-info/20 shrink-0">
+                                      Google
+                                    </span>
+                                  )}
+                                  {zoningBadge && (
+                                    <span
+                                      aria-label={`Zoning: ${zoningBadge.code}`}
+                                      className={cn(
+                                        'text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0',
+                                        zoningBadge.style
+                                      )}
+                                    >
+                                      {zoningBadge.code}
+                                    </span>
+                                  )}
+                                  <ConfidenceBadge
+                                    tier={confidenceTier}
+                                    size="sm"
+                                    source={hit._isGooglePlace ? 'Google Places' : 'CoCT Cadastre'}
+                                    className="shrink-0"
+                                  />
+                                  {suburbName && (
+                                    <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border border-surface-300/40 dark:border-surface-700/50 shrink-0 truncate max-w-[120px]">
+                                      {suburbName}
+                                    </span>
+                                  )}
+                                  {isLowLying && (
+                                    <span
+                                      className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-primary-500/10 text-primary-700 dark:text-state-info border border-primary-500/20 shrink-0"
+                                      title="Low-lying stormwater retention basin"
+                                    >
+                                      🌊 Low-Lying
+                                    </span>
+                                  )}
+                                </div>
+                                {/* Bottom row: Formatted address + Area (m²) pill */}
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="text-[11px] text-surface-500 dark:text-surface-400 truncate">
+                                    {hit.formattedAddress ||
+                                      hit.address?.street ||
+                                      hit.address ||
+                                      hit.suburb ||
+                                      'City of Cape Town'}
+                                  </span>
+                                  {areaFormatted && (
+                                    <span
+                                      className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-surface-100 dark:bg-surface-800/80 text-surface-600 dark:text-surface-300 border border-surface-200 dark:border-surface-700 shrink-0"
+                                      title={`Cadastral Extent: ${areaFormatted}`}
+                                      aria-label={`Area: ${areaFormatted}`}
+                                    >
+                                      {areaFormatted}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            {/* Right column: Last valuation (if available) + Arrow icon */}
+                            <div className="flex items-center gap-2 shrink-0 ml-3">
+                              {hit.lastValuation && (
+                                <span className="text-xs font-mono font-bold text-state-success">
+                                  R {(Number(hit.lastValuation) / 1000000).toFixed(1)}M
+                                </span>
+                              )}
+                              <ArrowRight
+                                className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5"
+                                aria-hidden="true"
+                              />
+                            </div>
+                          </button>
+                        );
+                      })}
+                      {totalSearching && (
+                        <div className="flex items-center justify-center gap-2 py-2 text-[11px] text-surface-400">
+                          <Loader2 className="w-3 h-3 animate-spin" /> Searching Algolia + Places…
+                        </div>
+                      )}
                     </div>
                   )}
 
-                  {/* Empty search state */}
-                  {query &&
-                    !totalSearching &&
-                    !isAiProcessing &&
-                    combinedAddressResults.length === 0 &&
-                    matchingLayers.length === 0 && (
-                      <div className="py-8 text-center flex flex-col items-center justify-center gap-2">
-                        <Search className="w-8 h-8 text-surface-300 dark:text-surface-600" />
-                        <p className="text-xs font-semibold text-surface-700 dark:text-surface-300">
-                          No results found for "{query}"
-                        </p>
-                        <p className="text-[11px] text-surface-400 max-w-xs">
-                          Try switching filter modes or asking an AI spatial query like "Find SR1
-                          properties in Rondebosch".
-                        </p>
-                        {erfAuthNotice && (
+                {/* Recent Searches (When query is empty) */}
+                {!query && recentSearches.length > 0 && filterMode !== 'ai' && (
+                  <div className="p-2 space-y-1.5">
+                    <div className="flex items-center justify-between pb-1">
+                      <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-surface-400" />
+                        Recent Searches
+                      </span>
+                      <button
+                        onClick={clearAllRecentSearches}
+                        className="text-[10px] font-bold text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 transition-colors"
+                      >
+                        Clear All
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {recentSearches.map((item, idx) => (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center rounded-lg bg-surface-100 dark:bg-surface-800 text-xs font-medium text-surface-700 dark:text-surface-200 overflow-hidden"
+                        >
                           <button
                             type="button"
-                            onClick={() => navigate('/sign-in')}
-                            className="mt-1 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
+                            onClick={() => {
+                              setQuery(item);
+                            }}
+                            className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1.5 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
                           >
-                            {erfAuthNotice}
+                            <Clock
+                              className="w-3 h-3 text-surface-400 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate max-w-[200px]">{item}</span>
                           </button>
-                        )}
-                      </div>
-                    )}
-                </div>
-
-                {/* Footer Status & Navigation Help */}
-                <div className="px-4 py-2.5 bg-surface-100/60 border-t border-surface-200 text-[10px] text-surface-600 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="flex items-center gap-1">
-                      <kbd className="px-1 py-0.5 bg-surface-200 rounded text-[9px] font-mono">
-                        ↑↓
-                      </kbd>{' '}
-                      Navigate
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <kbd className="px-1 py-0.5 bg-surface-200 rounded text-[9px] font-mono">
-                        ↵
-                      </kbd>{' '}
-                      Select
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <kbd className="px-1 py-0.5 bg-surface-200 rounded text-[9px] font-mono">
-                        Esc
-                      </kbd>{' '}
-                      Close
-                    </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              removeRecentSearch(item);
+                            }}
+                            className="px-1.5 py-1.5 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+                            aria-label={`Remove ${item} from recent searches`}
+                          >
+                            <X className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                  <span className="font-mono font-medium text-state-success">
-                    EPSG:4326 Coordinate Sync
+                )}
+
+                {/* Empty search state */}
+                {query &&
+                  !totalSearching &&
+                  !isAiProcessing &&
+                  matchingPages.length === 0 &&
+                  combinedAddressResults.length === 0 &&
+                  matchingLayers.length === 0 && (
+                    <div className="py-8 text-center flex flex-col items-center justify-center gap-2">
+                      <Search className="w-8 h-8 text-surface-300 dark:text-surface-600" />
+                      <p className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+                        No results found for "{query}"
+                      </p>
+                      <p className="text-[11px] text-surface-400 max-w-xs">
+                        Try switching filter modes or asking an AI spatial query like "Find SR1
+                        properties in Rondebosch".
+                      </p>
+                      {erfAuthNotice && (
+                        <button
+                          type="button"
+                          onClick={() => navigate('/sign-in')}
+                          className="mt-1 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
+                        >
+                          {erfAuthNotice}
+                        </button>
+                      )}
+                    </div>
+                  )}
+              </div>
+
+              {/* Footer Status & Navigation Help */}
+              <div className="px-4 py-2.5 bg-surface-100/60 border-t border-surface-200 text-[10px] text-surface-600 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <span className="flex items-center gap-1">
+                    <kbd className="px-1 py-0.5 bg-surface-200 rounded text-[9px] font-mono">
+                      ↑↓
+                    </kbd>{' '}
+                    Navigate
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <kbd className="px-1 py-0.5 bg-surface-200 rounded text-[9px] font-mono">↵</kbd>{' '}
+                    Select
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <kbd className="px-1 py-0.5 bg-surface-200 rounded text-[9px] font-mono">
+                      Esc
+                    </kbd>{' '}
+                    Close
                   </span>
                 </div>
+                <span className="font-mono font-medium text-state-success">
+                  EPSG:4326 Coordinate Sync
+                </span>
               </div>
-            </div>
-          </OmniSearchErrorBoundary>,
-          document.body
-        )}
+            </DialogContent>
+          </Dialog>
+        </OmniSearchErrorBoundary>
+      )}
     </>
   );
 };

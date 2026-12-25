@@ -43,8 +43,6 @@ function MapShell(): React.ReactNode {
   return (
     <div
       id="app-root-container"
-      role="region"
-      aria-label="Interactive Spatial Intelligence Map"
       className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden"
     >
       {/* Page title (sr-only) */}

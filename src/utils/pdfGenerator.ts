@@ -48,6 +48,7 @@
  * ============================================================
  */
 import { getZoningDetails } from '@/utils/zoningLookup';
+import { formatZar } from './formatters';
 
 export interface PropertyPDFData {
   erfNumber: string;
@@ -334,12 +335,6 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
   cursorY -= 15;
 
   const valuation = resolvePdfValuation(data.officialValue);
-  const formatZar = (val: number) =>
-    new Intl.NumberFormat('en-ZA', {
-      style: 'currency',
-      currency: 'ZAR',
-      maximumFractionDigits: 0,
-    }).format(val);
   const formattedVal =
     valuation.kind === 'official' ? formatZar(valuation.value) : 'Unknown — insufficient data';
 

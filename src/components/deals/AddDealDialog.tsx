@@ -178,7 +178,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
 
   const [isEvidenceExpanded, setIsEvidenceExpanded] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent, navigateToDeals: boolean = false) => {
+  const handleSubmit = async (e: React.SyntheticEvent, navigateToDeals: boolean = false) => {
     e.preventDefault();
     if (!projectName.trim() || !parcelId.trim()) {
       toast({

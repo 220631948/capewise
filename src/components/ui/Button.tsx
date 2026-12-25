@@ -103,6 +103,8 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   size?: 'default' | 'sm' | 'lg' | 'icon';
   asChild?: boolean;
   loading?: boolean;
+  /** Optional supplemental screen-reader context wired via aria-describedby (WCAG ARIA1) without overriding the visible label. */
+  accessibleDescription?: string;
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
@@ -113,12 +115,18 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       size = 'default',
       asChild = false,
       loading = false,
+      accessibleDescription,
+      'aria-describedby': ariaDescribedBy,
       children,
       disabled,
       ...props
     },
     ref
   ) => {
+    const generatedDescriptionId = React.useId();
+    const descriptionId = accessibleDescription ? `${generatedDescriptionId}-desc` : undefined;
+    const describedBy = [ariaDescribedBy, descriptionId].filter(Boolean).join(' ') || undefined;
+
     const baseStyles =
       'inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98]';
 
@@ -144,7 +152,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 
     const Comp = asChild ? Slot : 'button';
 
-    return (
+    const buttonEl = (
       <Comp
         className={cn(
           baseStyles,
@@ -156,6 +164,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         disabled={disabled || loading}
         aria-busy={loading || undefined}
+        aria-describedby={describedBy}
         {...props}
       >
         {asChild ? (
@@ -167,6 +176,19 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
           </>
         )}
       </Comp>
+    );
+
+    if (!accessibleDescription || !descriptionId) {
+      return buttonEl;
+    }
+
+    return (
+      <>
+        {buttonEl}
+        <span id={descriptionId} className="sr-only">
+          {accessibleDescription}
+        </span>
+      </>
     );
   }
 );

@@ -45,6 +45,9 @@
  *   - 2026-12-21: Created to eliminate 60fps React reconciliation in MapPage and
  *     ParcelHoverTooltip during pointer movement and fix stale viewState drift
  *     comparisons.
+ *   - 2026-12-24: Added imperative dismissTooltip() with dismissedId tracking for
+ *     WCAG 2.2 SC 1.4.13 Escape dismissal and setCardHovered() to pause cursor
+ *     repositioning while inspecting the floating card.
  *
  * AI AGENT NOTES:
  *   - Keep this file free of maplibre-gl and React runtime imports so MapPage
@@ -235,6 +238,9 @@ export interface ParcelHoverController {
     point: HoverPoint | null | undefined
   ) => void;
   clearTooltip: () => void;
+  dismissTooltip: () => boolean;
+  setCardHovered: (hovered: boolean) => void;
+  isCardHovered: () => boolean;
   updateHighlight: (
     map: MapLikeForHover | null | undefined,
     feature: HoverFeatureLike | null | undefined
@@ -251,6 +257,8 @@ export interface ParcelHoverController {
 export function createParcelHoverController(): ParcelHoverController {
   let contentSnapshot: HoveredParcelSnapshot | null = null;
   let positionSnapshot: HoverPoint | null = null;
+  let dismissedId: string | null = null;
+  let cardHovered = false;
 
   let activeHighlightId: string | null = null;
   let activeHighlightFeature: HoverFeatureLike | null = null;
@@ -271,20 +279,31 @@ export function createParcelHoverController(): ParcelHoverController {
     feature: HoverFeatureLike | null | undefined,
     point: HoverPoint | null | undefined
   ) => {
-    if (!feature) {
-      clearTooltip();
+    if (cardHovered) {
       return;
     }
 
-    if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
-      positionSnapshot = { x: point.x, y: point.y };
-      emitPosition(positionSnapshot);
+    if (!feature) {
+      dismissedId = null;
+      clearTooltip();
+      return;
     }
 
     const nextId = getHoverFeatureId(feature);
     if (!nextId) {
+      dismissedId = null;
       clearTooltip();
       return;
+    }
+
+    if (dismissedId === nextId) {
+      return;
+    }
+    dismissedId = null;
+
+    if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+      positionSnapshot = { x: point.x, y: point.y };
+      emitPosition(positionSnapshot);
     }
 
     if (contentSnapshot?.id !== nextId) {
@@ -297,11 +316,29 @@ export function createParcelHoverController(): ParcelHoverController {
   };
 
   const clearTooltip = () => {
+    cardHovered = false;
     if (contentSnapshot !== null) {
       contentSnapshot = null;
       emitContent();
     }
   };
+
+  const dismissTooltip = (): boolean => {
+    if (contentSnapshot === null) {
+      return false;
+    }
+    dismissedId = contentSnapshot.id;
+    cardHovered = false;
+    contentSnapshot = null;
+    emitContent();
+    return true;
+  };
+
+  const setCardHovered = (hovered: boolean) => {
+    cardHovered = hovered;
+  };
+
+  const isCardHovered = () => cardHovered;
 
   const updateHighlight = (
     map: MapLikeForHover | null | undefined,
@@ -345,6 +382,7 @@ export function createParcelHoverController(): ParcelHoverController {
   };
 
   const clearAll = (map: MapLikeForHover | null | undefined) => {
+    dismissedId = null;
     clearTooltip();
     clearHighlight(map);
   };
@@ -364,6 +402,9 @@ export function createParcelHoverController(): ParcelHoverController {
   return {
     updateTooltip,
     clearTooltip,
+    dismissTooltip,
+    setCardHovered,
+    isCardHovered,
     updateHighlight,
     clearHighlight,
     clearAll,

@@ -119,13 +119,19 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 
 describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () => {
   it('switches from SuperAdmin barrier mode to General Browse Mode without throwing a hooks error', async () => {
-    const [{ Map3DPage }, { ProfileContext }, { WorkspaceContext }, { AuthContext }] =
-      await Promise.all([
-        import('../Map3DPage'),
-        import('@/contexts/useProfile'),
-        import('@/contexts/WorkspaceContext'),
-        import('@/contexts/AuthContext'),
-      ]);
+    const [
+      { Map3DPage },
+      { ProfileContext },
+      { WorkspaceContext },
+      { AuthContext },
+      { MemoryRouter },
+    ] = await Promise.all([
+      import('../Map3DPage'),
+      import('@/contexts/useProfile'),
+      import('@/contexts/WorkspaceContext'),
+      import('@/contexts/AuthContext'),
+      import('react-router'),
+    ]);
 
     const Harness: React.FC = () => {
       const [browseMode, setBrowseMode] = useState<'admin' | 'general'>('admin');
@@ -179,15 +185,19 @@ describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () 
       };
 
       return React.createElement(
-        AuthContext.Provider,
-        { value: authValue },
+        MemoryRouter,
+        { initialEntries: ['/app/map3d'] },
         React.createElement(
-          WorkspaceContext.Provider,
-          { value: workspaceValue },
+          AuthContext.Provider,
+          { value: authValue },
           React.createElement(
-            ProfileContext.Provider,
-            { value: profileValue },
-            React.createElement(Map3DPage)
+            WorkspaceContext.Provider,
+            { value: workspaceValue },
+            React.createElement(
+              ProfileContext.Provider,
+              { value: profileValue },
+              React.createElement(Map3DPage)
+            )
           )
         )
       );

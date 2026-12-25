@@ -76,14 +76,17 @@ function makeDeps(
 
   const deps: PropertyLeadsRouteDependencies = {
     getDb: () => db,
-    getAdminApp: () => (opts.admin === undefined ? { auth: {} } : opts.admin),
-    getPropertyLeads: (async (id: any, d: any, scope: any) => {
+    getAdminApp: () =>
+      opts.admin === undefined ? ({ name: 'test', options: {} } as any) : (opts.admin as any),
+    getPropertyLeads: (async (id: unknown, d: unknown, scope: any) => {
       calls.getPropertyLeads.push([id, scope]);
       return opts.getPropertyLeads ? opts.getPropertyLeads(id, d, scope) : [{ id: 'l1' }];
     }) as PropertyLeadsRouteDependencies['getPropertyLeads'],
-    savePropertyLead: (async (id: any, item: any, d: any) => {
+    savePropertyLead: (async (id: unknown, item: unknown, d: any) => {
       calls.savePropertyLead.push([id, item]);
-      return opts.savePropertyLead ? opts.savePropertyLead(id, item, d) : { id: 'saved', ...item };
+      return opts.savePropertyLead
+        ? opts.savePropertyLead(id, item, d)
+        : { id: 'saved', ...(item as any) };
     }) as PropertyLeadsRouteDependencies['savePropertyLead'],
   };
 
@@ -234,7 +237,7 @@ test('GET surfaces a service failure as 500 with the service message', async () 
   try {
     const res = await get('/api/db/property-leads/PROP-1');
     assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: 'boom from db' });
+    assert.deepEqual(await res.json(), { error: 'boom from db', code: 'INTERNAL_ERROR' });
   } finally {
     stop();
   }
@@ -250,7 +253,10 @@ test('GET falls back to the documented safe message when the error has none', as
   try {
     const res = await get('/api/db/property-leads/PROP-1');
     assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: 'Failed to fetch property leads.' });
+    assert.deepEqual(await res.json(), {
+      error: 'Failed to fetch property leads.',
+      code: 'INTERNAL_ERROR',
+    });
   } finally {
     stop();
   }
@@ -410,7 +416,7 @@ test('POST forwards a non-numeric budgetZar as NaN (pre-existing, not validated)
 
 test('POST returns the success envelope with the saved lead', async () => {
   const { deps } = makeDeps({
-    savePropertyLead: async (_id: any, item: any) => ({ id: 'lead-9', ...item }),
+    savePropertyLead: async (_id: unknown, item: any) => ({ id: 'lead-9', ...item }),
   });
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
@@ -435,7 +441,7 @@ test('POST surfaces a service failure as 500 with the service message', async ()
   try {
     const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme' });
     assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: 'write rejected' });
+    assert.deepEqual(await res.json(), { error: 'write rejected', code: 'INTERNAL_ERROR' });
   } finally {
     stop();
   }
@@ -451,7 +457,7 @@ test('POST falls back to the documented safe message when the error has none', a
   try {
     const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme' });
     assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: 'Failed to record lead.' });
+    assert.deepEqual(await res.json(), { error: 'Failed to record lead.', code: 'INTERNAL_ERROR' });
   } finally {
     stop();
   }
@@ -496,7 +502,7 @@ test('POST with an explicit empty JSON body succeeds and applies defaults', asyn
  * to a deliberately broken handler and asserts it reports a regression — otherwise
  * the passing real tests could be passing because the assertion is unreachable.
  */
-function scopeRegression(scope: any, callerUid: string, callerIsSuper: boolean): boolean {
+function scopeRegression(scope: unknown, callerUid: string, callerIsSuper: boolean): boolean {
   try {
     assert.deepEqual(scope, { uid: callerUid, isSuperAdmin: callerIsSuper });
     return false;
@@ -509,7 +515,7 @@ test('POSITIVE CONTROL: the scope predicate flags a handler that omits the scope
   const { deps, calls } = makeDeps();
   const mutated: PropertyLeadsRouteDependencies = {
     ...deps,
-    getPropertyLeads: (async (id: any, _d: any) => {
+    getPropertyLeads: (async (id: unknown, _d: any) => {
       // Mutant: calls the service with no third argument at all.
       calls.getPropertyLeads.push([id, undefined]);
       return [];
@@ -532,7 +538,7 @@ test('POSITIVE CONTROL: the scope predicate flags a handler that fabricates supe
   const { deps, calls } = makeDeps();
   const mutated: PropertyLeadsRouteDependencies = {
     ...deps,
-    getPropertyLeads: (async (id: any, _d: any, _scope: any) => {
+    getPropertyLeads: (async (id: unknown, _d: unknown, _scope: any) => {
       // Mutant: ignores the resolved identity and grants elevation.
       calls.getPropertyLeads.push([id, { uid: 'u-100', isSuperAdmin: true }]);
       return [];

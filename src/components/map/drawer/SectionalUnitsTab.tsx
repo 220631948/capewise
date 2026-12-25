@@ -63,6 +63,7 @@ import type { DrawerTabComponentProps } from './types';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import { formatZar } from '@/utils/formatters';
 
 export interface SectionalScheme {
   id: string;
@@ -128,15 +129,6 @@ function parentValuationZar(feature: ParcelRecord): number | null {
     null;
   const val = Number(raw);
   return Number.isFinite(val) && val > 0 ? val : null;
-}
-
-function formatCurrencyZar(value: number | null): string {
-  if (value == null || !Number.isFinite(value) || value <= 0) return '—';
-  return new Intl.NumberFormat('en-ZA', {
-    style: 'currency',
-    currency: 'ZAR',
-    maximumFractionDigits: 0,
-  }).format(value);
 }
 
 function formatAreaM2(value: number): string {
@@ -412,7 +404,11 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({ feature, c
                       {formatPqPercent(unit.participationQuota)}
                     </td>
                     <td className="p-3 align-middle tabular-nums font-mono text-surface-900 dark:text-surface-100 border-b border-surface-100/60 dark:border-surface-800/60">
-                      {formatCurrencyZar(unit.valuationZar)}
+                      {unit.valuationZar != null &&
+                      Number.isFinite(unit.valuationZar) &&
+                      unit.valuationZar > 0
+                        ? formatZar(unit.valuationZar, { fallback: '—' })
+                        : '—'}
                     </td>
                     <td className="p-3 align-middle text-surface-700 dark:text-surface-300 border-b border-surface-100/60 dark:border-surface-800/60">
                       {unit.exclusiveUseAreas.length > 0 ? (
@@ -472,7 +468,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({ feature, c
             type="button"
             onClick={() => setSelectedUnitId(null)}
             className="-mr-2 inline-flex items-center justify-center p-1.5 text-xs font-bold uppercase tracking-wider text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            aria-label="Back to unit roster"
+            aria-label="Back to roster — sectional units"
           >
             <span className="flex items-center gap-1">
               <ChevronRight className="h-3 w-3 rotate-180" /> Back to roster
@@ -516,7 +512,11 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({ feature, c
           <div className="flex justify-between text-xs border-b border-surface-100/60 dark:border-surface-700 pb-1">
             <dt className="text-surface-500">Est. value</dt>
             <dd className="tabular-nums font-mono text-surface-900 dark:text-surface-100">
-              {formatCurrencyZar(unit.valuationZar)}
+              {unit.valuationZar != null &&
+              Number.isFinite(unit.valuationZar) &&
+              unit.valuationZar > 0
+                ? formatZar(unit.valuationZar, { fallback: '—' })
+                : '—'}
             </dd>
           </div>
           <div className="flex justify-between text-xs border-b border-surface-100/60 dark:border-surface-700 pb-1">
@@ -524,7 +524,10 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({ feature, c
             <dd className="tabular-nums font-mono text-surface-900 dark:text-surface-100">
               {ratesUnavailable
                 ? 'Rates unavailable (no municipal roll value)'
-                : formatCurrencyZar(rates.monthlyPropertyRatesZar)}
+                : Number.isFinite(rates.monthlyPropertyRatesZar) &&
+                    rates.monthlyPropertyRatesZar > 0
+                  ? formatZar(rates.monthlyPropertyRatesZar, { fallback: '—' })
+                  : '—'}
             </dd>
           </div>
           <div className="flex justify-between text-xs pb-1">

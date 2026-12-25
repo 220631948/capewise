@@ -73,9 +73,17 @@ import {
   BadgeCheck,
 } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useProfile } from '@/contexts/useProfile';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
+import { formatZarCompact } from '@/utils/formatters';
+
+const FEATURE_POPUP_COMPACT_OPTIONS = {
+  millionDecimals: 2,
+  trimTrailingZeros: false,
+  smallValueFormat: 'plain',
+} as const;
 
 const ValuationTrendMiniChart = lazy(() => import('./ValuationTrendMiniChart'));
 
@@ -290,12 +298,6 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
       ? Math.floor(Math.random() * 4000000) + 1200000
       : null);
 
-  const formatCurrency = (val: number) => {
-    if (val >= 1000000) return `R ${(val / 1000000).toFixed(2)}M`;
-    if (val >= 1000) return `R ${(val / 1000).toFixed(0)}k`;
-    return `R ${val}`;
-  };
-
   const trendData = useMemo(() => {
     if (!officialValue) return null;
     return [2020, 2021, 2022, 2023, 2024, 2025].map((year, index) => {
@@ -463,7 +465,9 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     Official Valuation
                   </span>
                   <span className="block text-xs tabular-nums font-mono font-bold text-state-success">
-                    {officialValue ? formatCurrency(officialValue) : 'N/A'}
+                    {officialValue
+                      ? formatZarCompact(officialValue, FEATURE_POPUP_COMPACT_OPTIONS)
+                      : 'N/A'}
                   </span>
                 </div>
               </div>
@@ -760,7 +764,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     trendData={trendData}
                     domainMin={domainMin}
                     domainMax={domainMax}
-                    formatCurrency={formatCurrency}
+                    formatCurrency={(val) => formatZarCompact(val, FEATURE_POPUP_COMPACT_OPTIONS)}
                   />
                 </Suspense>
               </div>
@@ -851,144 +855,132 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
       </div>
 
       {/* Full Interactive Google Street View Window Modal */}
-      {showStreetViewModal && (
-        <div
-          className="fixed inset-0 z-modal flex items-center justify-center p-4 sm:p-6 pointer-events-auto"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') setShowStreetViewModal(false);
-          }}
+      <Dialog open={showStreetViewModal} onOpenChange={setShowStreetViewModal}>
+        <DialogContent
+          size="4xl"
+          hideCloseButton
+          aria-label={`Google Street View for ERF ${erfNo}`}
+          className="bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 rounded-2xl overflow-hidden shadow-2xl flex flex-col p-0 gap-0 text-surface-900 dark:text-surface-100"
         >
-          <div
-            aria-hidden="true"
-            className="fixed inset-0 bg-surface-900/80 backdrop-blur-md"
-            onClick={() => setShowStreetViewModal(false)}
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Google Street View for ERF ${erfNo}`}
-            className="relative z-10 max-w-4xl w-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-2xl overflow-hidden shadow-2xl flex flex-col text-surface-900 dark:text-surface-100"
-          >
-            {/* Modal Header */}
-            <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-700 p-3.5 sm:p-4 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-primary-500/10 border border-primary-500/30 rounded-xl">
-                  <Camera className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-surface-900 dark:text-surface-100 text-sm sm:text-base flex items-center gap-2">
-                    Google Street View — ERF {erfNo}
-                    <span className="text-xs font-normal text-surface-500">({suburb})</span>
-                  </h3>
-                  <p className="text-xs text-surface-500 tabular-nums font-mono mt-0.5">
-                    Parcel Position: Lat {popupInfo.lngLat[1].toFixed(6)}, Lng{' '}
-                    {popupInfo.lngLat[0].toFixed(6)}
-                  </p>
-                </div>
+          {/* Modal Header */}
+          <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-700 p-3.5 sm:p-4 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-primary-500/10 border border-primary-500/30 rounded-xl">
+                <Camera className="w-5 h-5 text-primary-600 dark:text-primary-400" />
               </div>
-              <IconButton
-                type="button"
-                size="md"
-                variant="surface"
-                icon={X}
-                label="Close Street View Window"
-                title="Close Street View Window"
-                onClick={() => setShowStreetViewModal(false)}
-                className="rounded-xl"
-              />
-            </div>
-
-            {/* Street View Image Display */}
-            <div className="relative aspect-video w-full bg-surface-900 overflow-hidden flex items-center justify-center">
-              <img
-                src={`/api/streetview/static?lat=${popupInfo.lngLat[1]}&lng=${popupInfo.lngLat[0]}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`}
-                alt={`Street View for ERF ${erfNo}`}
-                className="w-full h-full object-cover"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src =
-                    'https://placehold.co/1024x768/090d16/10b981?text=Street+View+Panorama+Unavailable+At+Coordinates';
-                }}
-              />
-
-              {/* Orientation HUD Badge */}
-              <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg tabular-nums">
-                <Compass className="w-3.5 h-3.5 text-primary-400" />
-                POV: {svHeading}°{' '}
-                {svHeading === 0 ? 'N' : svHeading === 90 ? 'E' : svHeading === 180 ? 'S' : 'W'} |
-                Pitch: {svPitch}°
+              <div>
+                <DialogTitle className="font-bold text-surface-900 dark:text-surface-100 text-sm sm:text-base flex items-center gap-2">
+                  Google Street View — ERF {erfNo}
+                  <span className="text-xs font-normal text-surface-500">({suburb})</span>
+                </DialogTitle>
+                <DialogDescription className="text-xs text-surface-500 tabular-nums font-mono mt-0.5">
+                  Parcel Position: Lat {popupInfo.lngLat[1].toFixed(6)}, Lng{' '}
+                  {popupInfo.lngLat[0].toFixed(6)}
+                </DialogDescription>
               </div>
             </div>
+            <IconButton
+              type="button"
+              size="md"
+              variant="surface"
+              icon={X}
+              label="Close Street View Window"
+              title="Close Street View Window"
+              onClick={() => setShowStreetViewModal(false)}
+              className="rounded-xl"
+            />
+          </div>
 
-            {/* Controls & Action Bar */}
-            <div className="bg-surface-50 dark:bg-surface-900 border-t border-surface-200 dark:border-surface-700 p-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
-              {/* Heading Direction Selectors */}
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">
-                  Compass POV:
-                </span>
-                <div className="flex gap-1 bg-surface-100 dark:bg-surface-800 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
-                  {[
-                    { label: 'North (0°)', heading: 0 },
-                    { label: 'East (90°)', heading: 90 },
-                    { label: 'South (180°)', heading: 180 },
-                    { label: 'West (270°)', heading: 270 },
-                  ].map((dir) => (
-                    <button
-                      key={dir.heading}
-                      onClick={() => setSvHeading(dir.heading)}
-                      className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                        svHeading === dir.heading
-                          ? 'bg-primary-600 text-white shadow-md'
-                          : 'text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/60 dark:hover:bg-surface-700/60'
-                      }`}
-                    >
-                      {dir.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+          {/* Street View Image Display */}
+          <div className="relative aspect-video w-full bg-surface-900 overflow-hidden flex items-center justify-center">
+            <img
+              src={`/api/streetview/static?lat=${popupInfo.lngLat[1]}&lng=${popupInfo.lngLat[0]}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`}
+              alt={`Street View for ERF ${erfNo}`}
+              className="w-full h-full object-cover"
+              onError={(e) => {
+                (e.target as HTMLImageElement).src =
+                  'https://placehold.co/1024x768/090d16/10b981?text=Street+View+Panorama+Unavailable+At+Coordinates';
+              }}
+            />
 
-              {/* Pitch Angle Controls */}
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">
-                  Pitch:
-                </span>
-                <div className="flex gap-1 bg-surface-100 dark:bg-surface-800 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
-                  {[
-                    { label: 'Ground (-10°)', pitch: -10 },
-                    { label: 'Horizon (0°)', pitch: 0 },
-                    { label: 'Upper (+20°)', pitch: 20 },
-                  ].map((p) => (
-                    <button
-                      key={p.pitch}
-                      onClick={() => setSvPitch(p.pitch)}
-                      className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                        svPitch === p.pitch
-                          ? 'bg-primary-600 text-white shadow-md'
-                          : 'text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/60 dark:hover:bg-surface-700/60'
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* External Google Maps Link */}
-              <div className="flex items-center gap-2">
-                <a
-                  href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${popupInfo.lngLat[1]},${popupInfo.lngLat[0]}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-h-[44px] px-4 bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-white font-bold text-xs rounded-xl transition-[color,background-color,border-color,opacity,transform] shadow-md flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  Google Maps <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              </div>
+            {/* Orientation HUD Badge */}
+            <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg tabular-nums">
+              <Compass className="w-3.5 h-3.5 text-primary-400" />
+              POV: {svHeading}°{' '}
+              {svHeading === 0 ? 'N' : svHeading === 90 ? 'E' : svHeading === 180 ? 'S' : 'W'} |
+              Pitch: {svPitch}°
             </div>
           </div>
-        </div>
-      )}
+
+          {/* Controls & Action Bar */}
+          <div className="bg-surface-50 dark:bg-surface-900 border-t border-surface-200 dark:border-surface-700 p-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            {/* Heading Direction Selectors */}
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">
+                Compass POV:
+              </span>
+              <div className="flex gap-1 bg-surface-100 dark:bg-surface-800 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
+                {[
+                  { label: 'North (0°)', heading: 0 },
+                  { label: 'East (90°)', heading: 90 },
+                  { label: 'South (180°)', heading: 180 },
+                  { label: 'West (270°)', heading: 270 },
+                ].map((dir) => (
+                  <button
+                    key={dir.heading}
+                    onClick={() => setSvHeading(dir.heading)}
+                    className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                      svHeading === dir.heading
+                        ? 'bg-primary-600 text-white shadow-md'
+                        : 'text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/60 dark:hover:bg-surface-700/60'
+                    }`}
+                  >
+                    {dir.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Pitch Angle Controls */}
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">
+                Pitch:
+              </span>
+              <div className="flex gap-1 bg-surface-100 dark:bg-surface-800 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
+                {[
+                  { label: 'Ground (-10°)', pitch: -10 },
+                  { label: 'Horizon (0°)', pitch: 0 },
+                  { label: 'Upper (+20°)', pitch: 20 },
+                ].map((p) => (
+                  <button
+                    key={p.pitch}
+                    onClick={() => setSvPitch(p.pitch)}
+                    className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                      svPitch === p.pitch
+                        ? 'bg-primary-600 text-white shadow-md'
+                        : 'text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/60 dark:hover:bg-surface-700/60'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* External Google Maps Link */}
+            <div className="flex items-center gap-2">
+              <a
+                href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${popupInfo.lngLat[1]},${popupInfo.lngLat[0]}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] px-4 bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-white font-bold text-xs rounded-xl transition-[color,background-color,border-color,opacity,transform] shadow-md flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Google Maps <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Popup>
   );
 };

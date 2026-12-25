@@ -86,6 +86,9 @@ export interface SubscriptionRecord {
   cancelAtPeriodEnd?: boolean;
   canceledAt?: string | null;
   gatewaySubscriptionToken?: string | null;
+  pendingPlanId?: PlanTier | null;
+  previousGatewaySubscriptionToken?: string | null;
+  requiresManualReconciliation?: boolean;
 }
 
 export interface PaymentTransactionRecord {

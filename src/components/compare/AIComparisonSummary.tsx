@@ -42,6 +42,7 @@ import { Sparkles, Loader2 } from 'lucide-react';
 import { CompareItem } from '@/contexts/CompareContext';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import { Button } from '../ui/Button';
+import { InlineAlert } from '../ui/InlineAlert';
 import { geminiService } from '@/services/geminiService';
 
 export const AIComparisonSummary = ({ items }: { items: CompareItem[] }) => {
@@ -107,7 +108,11 @@ export const AIComparisonSummary = ({ items }: { items: CompareItem[] }) => {
         </div>
       )}
 
-      {error && <p className="text-state-error text-sm py-2">Error: {error}</p>}
+      {error && (
+        <InlineAlert variant="error" className="my-2 text-sm">
+          Error: {error}
+        </InlineAlert>
+      )}
 
       {insight && !loading && (
         <div className="prose prose-sm prose-indigo max-w-none text-primary-800 bg-surface-50 p-4 rounded border border-primary-100 shadow-sm mt-3">

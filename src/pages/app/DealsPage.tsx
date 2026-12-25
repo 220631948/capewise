@@ -93,7 +93,7 @@
  *     row actions meet 44px with focus rings.
  *   - 2026-09-04 UI/UX: qualified-stage tokens use primary-* alias (was indigo-*,
  *     visually identical scale).
- *   - handleLocateOnMap resolves full CADASTRE_PARCELS_STORE coordinates, geometry, and zoning for robust MapPage transition.
+ *   - handleLocateOnMap dispatches typed lookup_erf handoff via buildErfLookupHandoff with optional fallback coordinates.
  *
  * AI AGENT NOTES:
  *   - Keep DEAL_STAGES_ORDERED order — do not reorder; lost/closed are terminal
@@ -103,7 +103,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useId } from 'react';
 import { useDeals } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
@@ -122,14 +122,16 @@ import type {
   ExportConfirmOptions,
 } from '@/components/export/ExportChoiceDialog';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
+import { formatZar } from '@/utils/formatters';
 import {
   exportDealsCsv,
   exportDealsGeoJson,
   exportDealsJson,
   DEAL_CSV_HEADERS,
 } from '@/services/cadastreExportService';
-import { useAuth } from '@/contexts/AuthContext';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { useAuth } from '@/contexts/AuthContext';
+
 import {
   FolderKanban,
   TrendingUp,
@@ -356,14 +358,6 @@ const FALLBACK_FIXTURE_DEALS: DealRecord[] = [
   },
 ];
 
-function formatZar(val: number) {
-  return new Intl.NumberFormat('en-ZA', {
-    style: 'currency',
-    currency: 'ZAR',
-    maximumFractionDigits: 0,
-  }).format(val);
-}
-
 function nextActionForStage(stage: DealStage): string {
   const map: Record<DealStage, string> = {
     lead: 'Qualify & assign — confirm owner & mandate',
@@ -505,6 +499,7 @@ export default function DealsPage() {
   const [selectedDealIds, setSelectedDealIds] = useState<Set<string>>(new Set());
   const [density, setDensity] = useState<'standard' | 'compact'>('standard');
   const colMenuRef = useRef<HTMLDivElement>(null);
+  const dealsIdPrefix = useId();
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -738,86 +733,64 @@ export default function DealsPage() {
   };
 
   const handleLocateOnMap = (deal: DealRecord) => {
-    const rawId = String(deal.parcelId || '')
-      .toLowerCase()
-      .trim();
+    const rawId = String(deal.parcelId || '').trim();
+    const lowerId = rawId.toLowerCase();
     const cleanId = rawId
-      .replace(/^erf\s*/, '')
-      .replace(/^mock-/, '')
-      .replace(/^wcgp-/, '');
-    const matched = CADASTRE_PARCELS_STORE.find(
-      (p) =>
-        p.id === deal.parcelId ||
-        p.erfNumber === deal.parcelId ||
-        p.erfNumber === cleanId ||
-        p.id.endsWith(cleanId) ||
-        (p.address &&
-          deal.address &&
-          p.address.toLowerCase().includes(deal.address.toLowerCase().slice(0, 10)))
-    );
+      .replace(/^erf\s*/i, '')
+      .replace(/^mock-/i, '')
+      .replace(/^wcgp-/i, '');
+    const matched = lowerId.startsWith('wcgp-')
+      ? CADASTRE_PARCELS_STORE.find((p) => p.id.toLowerCase() === lowerId)
+      : undefined;
 
-    const focusErf: any = matched
-      ? {
-          id: matched.id,
-          erfNumber: matched.erfNumber,
-          allotmentArea: matched.allotmentArea,
-          suburb: matched.suburb,
-          municipality: matched.municipality,
-          address: deal.address || matched.address,
-          zoning: matched.zoningCode,
-          zoningCategory: matched.zoningCode,
-          lastValuation: deal.value || matched.valuationZar,
-          center: matched.center,
-          geometry: {
-            type: 'Polygon',
-            coordinates: matched.coordinates,
-          },
-          areaSqm: matched.extentM2,
-          properties: {
-            'SHAPE.STArea()': matched.extentM2,
-            SHAPE_Area: matched.extentM2,
-            extentM2: matched.extentM2,
-            OBJECTID: matched.objectId,
-            ERF_NO: matched.erfNumber,
-            SUBURB: matched.suburb,
-            ZONING: matched.zoningDescription,
-          },
-        }
-      : {
-          id: deal.parcelId,
-          erfNumber: cleanId || deal.parcelId,
-          address: deal.address,
-          lastValuation: deal.value,
-          allotmentArea: 'Cafda Village, Retreat',
-          suburb: 'Cafda Village',
-          municipality: 'City of Cape Town',
-          zoning: 'SR1',
-          zoningCategory: 'SR1',
-          center: { lng: 18.472, lat: -34.058 },
-          geometry: {
-            type: 'Polygon',
-            coordinates: [
-              [
-                [18.47175, -34.05785],
-                [18.47225, -34.05785],
-                [18.47225, -34.05815],
-                [18.47175, -34.05815],
-                [18.47175, -34.05785],
-              ],
-            ],
-          },
-          areaSqm: 495,
-          properties: {
-            'SHAPE.STArea()': 495,
-            SHAPE_Area: 495,
-            extentM2: 495,
-            ERF_NO: cleanId || deal.parcelId,
-            SUBURB: 'Cafda Village',
-            ZONING: 'Single Residential 1 (SR1)',
-          },
-        };
+    if (matched) {
+      const focusErf: any = {
+        id: matched.id,
+        erfNumber: matched.erfNumber,
+        allotmentArea: matched.allotmentArea,
+        suburb: matched.suburb,
+        municipality: matched.municipality,
+        address: deal.address || matched.address,
+        zoning: matched.zoningCode,
+        zoningCategory: matched.zoningCode,
+        lastValuation: deal.value || matched.valuationZar,
+        center: matched.center,
+        geometry: {
+          type: 'Polygon',
+          coordinates: matched.coordinates,
+        },
+        areaSqm: matched.extentM2,
+        properties: {
+          'SHAPE.STArea()': matched.extentM2,
+          SHAPE_Area: matched.extentM2,
+          extentM2: matched.extentM2,
+          OBJECTID: matched.objectId,
+          ERF_NO: matched.erfNumber,
+          SUBURB: matched.suburb,
+          ZONING: matched.zoningDescription,
+        },
+      };
 
-    navigate('/app/map', { state: { focusErf } });
+      navigate('/app/map', { state: { focusErf } });
+      return;
+    }
+
+    const rawCoords = deal.coordinates ?? deal.evidenceDossier?.coordinates;
+    const targetCoordinates =
+      Array.isArray(rawCoords) &&
+      rawCoords.length === 2 &&
+      Number.isFinite(Number(rawCoords[0])) &&
+      Number.isFinite(Number(rawCoords[1])) &&
+      !(Number(rawCoords[0]) === 0 && Number(rawCoords[1]) === 0)
+        ? ([Number(rawCoords[0]), Number(rawCoords[1])] as [number, number])
+        : undefined;
+
+    navigate('/app/map', {
+      state: {
+        queryErfNumber: cleanId || deal.parcelId,
+        ...(targetCoordinates ? { targetCoordinates } : {}),
+      },
+    });
   };
 
   // Legacy shims — now single-source via cadastreExportService (dialog is the P0 path)
@@ -1217,7 +1190,7 @@ export default function DealsPage() {
             <button
               type="button"
               onClick={() => setIsExportOpen(true)}
-              aria-label={`Open deal export — ${enrichedDeals.length} total, ${filteredDeals.length} filtered`}
+              aria-describedby={`${dealsIdPrefix}-export-desc`}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs px-3.5 py-2 shadow-md shadow-primary-600/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Download className="h-3.5 w-3.5" aria-hidden /> Export
@@ -1225,6 +1198,9 @@ export default function DealsPage() {
                 · {filteredDeals.length}/{enrichedDeals.length}
               </span>
             </button>
+            <span id={`${dealsIdPrefix}-export-desc`} className="sr-only">
+              {`Open deal export — ${enrichedDeals.length} total, ${filteredDeals.length} filtered`}
+            </span>
             <button
               type="button"
               onClick={handleExportDealsCsv}
@@ -1388,7 +1364,7 @@ export default function DealsPage() {
                     <button
                       type="button"
                       onClick={() => setIsColMenuOpen((v) => !v)}
-                      aria-label="Toggle column visibility"
+                      aria-describedby={`${dealsIdPrefix}-cols-desc`}
                       aria-expanded={isColMenuOpen}
                       className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 border border-surface-200 hover:border-surface-400 px-3 py-1.5 text-xs font-mono text-surface-700 hover:text-surface-900 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
@@ -1398,6 +1374,9 @@ export default function DealsPage() {
                         {Object.values(visibleColumns).filter(Boolean).length}/8
                       </span>
                     </button>
+                    <span id={`${dealsIdPrefix}-cols-desc`} className="sr-only">
+                      Toggle column visibility
+                    </span>
 
                     {isColMenuOpen && (
                       <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-surface-100 border border-surface-300/80 p-3 shadow-2xl z-30 space-y-2 backdrop-blur-xl">

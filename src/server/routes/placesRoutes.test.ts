@@ -58,7 +58,7 @@ import {
 
 const stubDeps = {
   getDb: () => null,
-  adminApp: { auth: () => ({ verifyIdToken: async () => ({}) }) },
+  adminAuth: { verifyIdToken: async () => ({}) } as any,
 };
 
 let limiterCalls = 0;
@@ -368,22 +368,19 @@ test('t12. POST /api/places/nearbySearch ignores spoofed x-tenant-id and never r
     }),
   };
 
-  const mockAdminApp = {
-    auth: () => ({
-      verifyIdToken: async (token: string) => {
-        if (token === 'token-tenant-a') return { tenantId: 'tenant-a', uid: 'uid-a' };
-        if (token === 'token-dirty-tenant')
-          return { tenantId: '../tenant-b/evil', uid: 'uid-dirty' };
-        throw new Error('invalid token');
-      },
-    }),
-  };
+  const mockAdminAuth = {
+    verifyIdToken: async (token: string) => {
+      if (token === 'token-tenant-a') return { tenantId: 'tenant-a', uid: 'uid-a' };
+      if (token === 'token-dirty-tenant') return { tenantId: '../tenant-b/evil', uid: 'uid-dirty' };
+      throw new Error('invalid token');
+    },
+  } as any;
 
   const app = express();
   app.use(express.json());
   registerPlacesRoutes(app, {
     getDb: () => mockDb,
-    adminApp: mockAdminApp,
+    adminAuth: mockAdminAuth,
     mapsLimiter: (_req, _res, next) => next(),
   });
 
@@ -482,20 +479,18 @@ test('t13. GET /api/places/details/:placeId ignores spoofed x-tenant-id and scop
     }),
   };
 
-  const mockAdminApp = {
-    auth: () => ({
-      verifyIdToken: async (token: string) => {
-        if (token === 'token-tenant-a') return { tenantId: 'tenant-a', uid: 'uid-a' };
-        throw new Error('invalid token');
-      },
-    }),
-  };
+  const mockAdminAuth = {
+    verifyIdToken: async (token: string) => {
+      if (token === 'token-tenant-a') return { tenantId: 'tenant-a', uid: 'uid-a' };
+      throw new Error('invalid token');
+    },
+  } as any;
 
   const app = express();
   app.use(express.json());
   registerPlacesRoutes(app, {
     getDb: () => mockDb,
-    adminApp: mockAdminApp,
+    adminAuth: mockAdminAuth,
     mapsLimiter: (_req, _res, next) => next(),
   });
 

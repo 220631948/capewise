@@ -105,7 +105,7 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({
     ]);
   };
 
-  const handleSend = async (e: React.FormEvent) => {
+  const handleSend = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!input.trim() || isTyping) return;
 

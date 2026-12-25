@@ -26,15 +26,16 @@
  *
  * CHANGE NOTES:
  *   - Keep sorted/grouped by source module for readability
- *   - 2026-09-07 perf: Removed heavy 3D landing modules (ScrollScene, MapFlythrough,
- *     WebGLBackground) from the barrel to prevent transitive evaluation in /app/map.
+ *   - 2026-09-07 perf: Removed heavy 3D landing module (WebGLBackground) from the barrel
+ *     to prevent transitive evaluation in /app/map.
  *   - 2026-09-08 perf: Removed DataStatusBanner and ConnectionDashboard from the barrel
  *     to prevent transitive import of ALL_SOURCES and connection contexts into UI primitives.
  *   - 2026-10-13 (S3): added IconButton. Also recorded the previously undocumented
  *     direct-import-only modules so the barrel matches disk by intent, not by accident:
- *     select.tsx, progress.tsx, ConfidenceBadge.tsx, ObservedChartContainer.tsx,
- *     ScrollScene.tsx, MapFlythrough.tsx, WebGLBackground.tsx, DataStatusBanner.tsx,
+ *     select.tsx, ConfidenceBadge.tsx, WebGLBackground.tsx, DataStatusBanner.tsx,
  *     ConnectionDashboard.tsx.
+ *   - 2026-12-24: Deleted zero-caller primitives (MapFlythrough, ObservedChartContainer,
+ *     ScrollScene, progress) from disk and removed their notes from this barrel.
  *
  * AI AGENT NOTES:
  *   - Add standard UI components here; heavy 3D modules and source-connected widgets (DataStatusBanner, ConnectionDashboard) must be imported directly
@@ -59,6 +60,7 @@ export {
   DialogDescription,
 } from './Dialog';
 export { ErrorState } from './ErrorState';
+export { InlineAlert, type InlineAlertProps, type InlineAlertVariant } from './InlineAlert';
 export { CollectionStateView } from './CollectionStateView';
 export { Badge } from './Badge';
 export { Skeleton } from './Skeleton';
@@ -133,6 +135,19 @@ export {
 } from './DropdownMenu';
 export { Spinner } from './Spinner';
 export { IconButton } from './IconButton';
+export { ReorderControls } from './ReorderControls';
+export type {
+  ReorderControlsProps,
+  ReorderOrientation,
+  ReorderDensity,
+  ReorderDisplayMode,
+} from './ReorderControls';
+export { AccessibleResizeHandle, ResizePresetMenu } from './AccessibleResizeHandle';
+export type {
+  AccessibleResizeHandleProps,
+  ResizePresetMenuProps,
+  ResizePresetOption,
+} from './AccessibleResizeHandle';
 export { AccessibleChartContainer } from './AccessibleChartContainer';
 export type {
   AccessibleChartContainerProps,

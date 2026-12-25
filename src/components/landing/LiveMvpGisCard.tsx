@@ -108,6 +108,7 @@ import { Button } from '@/components/ui/Button';
 import { ServiceHotspotService } from '@/services/planning/ServiceHotspotService';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { LandingMiniMap } from './LandingMiniMap';
+import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 
 interface FixtureData {
   id: string;
@@ -774,10 +775,11 @@ export const LiveMvpGisCard: React.FC = () => {
                   >
                     <Link
                       to="/app/map"
-                      state={{
-                        focusErf: {
+                      state={buildParcelFocusHandoff({
+                        parcel: {
                           id: current.id,
                           erfNumber: current.erfNumber,
+                          allotmentArea: current.suburb,
                           address: current.address,
                           suburb: current.suburb,
                           center: { lng: current.coordinates[0], lat: current.coordinates[1] },
@@ -785,7 +787,7 @@ export const LiveMvpGisCard: React.FC = () => {
                         activateLayers: ['planning_hotspots', 'planning_floodlines'],
                         targetCoordinates: current.coordinates,
                         targetZoom: 15,
-                      }}
+                      })}
                     >
                       Inspect on Map
                     </Link>

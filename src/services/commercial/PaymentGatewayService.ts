@@ -261,12 +261,31 @@ export function doesEntitlementTokenMatchRequest(
   return true;
 }
 
+export interface PayFastSubscriptionActionResult {
+  success: boolean;
+  statusCode: number;
+  message?: string;
+  rawResponse?: unknown;
+}
+
 export interface IPaymentProvider {
   name: string;
   createSession(
     params: CreateProviderSessionParams
   ): Promise<{ sessionId: string; checkoutUrl: string }>;
   verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean>;
+  updateSubscriptionAmount?(params: {
+    token: string;
+    amountZar: number;
+    frequency?: number;
+    cycles?: number;
+  }): Promise<PayFastSubscriptionActionResult>;
+  cancelSubscription?(params: { token: string }): Promise<PayFastSubscriptionActionResult>;
+  pauseSubscription?(params: {
+    token: string;
+    cycles?: number;
+  }): Promise<PayFastSubscriptionActionResult>;
+  unpauseSubscription?(params: { token: string }): Promise<PayFastSubscriptionActionResult>;
 }
 
 export class MockPaymentProvider implements IPaymentProvider {
@@ -284,6 +303,46 @@ export class MockPaymentProvider implements IPaymentProvider {
   async verifyWebhook(_headers: Record<string, any>, _rawBody: any): Promise<boolean> {
     return true;
   }
+
+  async updateSubscriptionAmount(params: {
+    token: string;
+    amountZar: number;
+    frequency?: number;
+    cycles?: number;
+  }): Promise<PayFastSubscriptionActionResult> {
+    return {
+      success: true,
+      statusCode: 200,
+      message: `Mock subscription ${params.token} updated to R${params.amountZar.toFixed(2)}`,
+    };
+  }
+
+  async cancelSubscription(params: { token: string }): Promise<PayFastSubscriptionActionResult> {
+    return {
+      success: true,
+      statusCode: 200,
+      message: `Mock subscription ${params.token} canceled`,
+    };
+  }
+
+  async pauseSubscription(params: {
+    token: string;
+    cycles?: number;
+  }): Promise<PayFastSubscriptionActionResult> {
+    return {
+      success: true,
+      statusCode: 200,
+      message: `Mock subscription ${params.token} paused`,
+    };
+  }
+
+  async unpauseSubscription(params: { token: string }): Promise<PayFastSubscriptionActionResult> {
+    return {
+      success: true,
+      statusCode: 200,
+      message: `Mock subscription ${params.token} resumed`,
+    };
+  }
 }
 
 export class PayFastPaymentProvider implements IPaymentProvider {
@@ -295,8 +354,183 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       merchantKey: string;
       passphrase?: string;
       isSandbox?: boolean;
+      fetchFn?: typeof fetch;
     }
   ) {}
+
+  /**
+   * Build MD5 signature for PayFast Subscriptions API v1 requests.
+   * Combines API headers (`merchant-id`, `timestamp`, `version`), optional body fields,
+   * and `passphrase`, sorted alphabetically by key with URL encoding (%20 -> +).
+   */
+  public buildSubscriptionApiSignature(
+    params: Record<string, string | number | undefined>
+  ): string {
+    const passphrase = this.config.passphrase?.trim();
+    if (!passphrase) {
+      throw new Error('PSP_NOT_CONFIGURED');
+    }
+
+    const signedEntries: Record<string, string> = {};
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== null && String(value).trim() !== '') {
+        signedEntries[key] = String(value).trim();
+      }
+    }
+    signedEntries.passphrase = passphrase;
+
+    const paramString = Object.keys(signedEntries)
+      .sort()
+      .map((key) => `${key}=${encodeURIComponent(signedEntries[key]).replace(/%20/g, '+')}`)
+      .join('&');
+
+    return crypto.createHash('md5').update(paramString).digest('hex');
+  }
+
+  private assertSubscriptionApiCredentials(): {
+    merchantId: string;
+    merchantKey: string;
+    passphrase: string;
+  } {
+    const merchantId = this.config.merchantId?.trim();
+    const merchantKey = this.config.merchantKey?.trim();
+    const passphrase = this.config.passphrase?.trim();
+    if (!merchantId || !merchantKey || !passphrase) {
+      throw new Error('PSP_NOT_CONFIGURED');
+    }
+    return { merchantId, merchantKey, passphrase };
+  }
+
+  private async requestSubscriptionApi(params: {
+    token: string;
+    action: 'update' | 'cancel' | 'pause' | 'unpause';
+    method: 'PATCH' | 'PUT';
+    body?: Record<string, string | number | undefined>;
+    timestamp?: string;
+  }): Promise<PayFastSubscriptionActionResult> {
+    const { merchantId } = this.assertSubscriptionApiCredentials();
+    const cleanToken = params.token.trim();
+    if (!cleanToken) {
+      return { success: false, statusCode: 400, message: 'MISSING_SUBSCRIPTION_TOKEN' };
+    }
+
+    const version = 'v1';
+    const timestamp = params.timestamp || new Date().toISOString().replace(/\.\d{3}Z$/, '+00:00');
+    const cleanBody: Record<string, string | number> = {};
+    if (params.body) {
+      for (const [key, value] of Object.entries(params.body)) {
+        if (value !== undefined && value !== null && String(value).trim() !== '') {
+          cleanBody[key] = value;
+        }
+      }
+    }
+
+    const signature = this.buildSubscriptionApiSignature({
+      'merchant-id': merchantId,
+      version,
+      timestamp,
+      ...cleanBody,
+    });
+
+    const testingQuery = this.config.isSandbox ? '?testing=true' : '';
+    const url = `https://api.payfast.co.za/subscriptions/${encodeURIComponent(cleanToken)}/${params.action}${testingQuery}`;
+    const fetchImpl = this.config.fetchFn ?? fetch;
+
+    const headers: Record<string, string> = {
+      'merchant-id': merchantId,
+      version,
+      timestamp,
+      signature,
+    };
+
+    let requestBody: string | undefined;
+    if (Object.keys(cleanBody).length > 0) {
+      headers['Content-Type'] = 'application/json';
+      requestBody = JSON.stringify(cleanBody);
+    }
+
+    const response = await fetchImpl(url, {
+      method: params.method,
+      headers,
+      body: requestBody,
+      signal: AbortSignal.timeout(10000),
+    });
+
+    let parsedBody: any = null;
+    try {
+      parsedBody = await response.json();
+    } catch {
+      parsedBody = await response.text().catch(() => null);
+    }
+
+    const apiSuccess =
+      response.ok &&
+      (parsedBody === null ||
+        typeof parsedBody !== 'object' ||
+        parsedBody.status === undefined ||
+        String(parsedBody.status).toLowerCase() === 'success');
+
+    return {
+      success: apiSuccess,
+      statusCode: response.status,
+      message:
+        typeof parsedBody === 'object' && parsedBody !== null
+          ? String(
+              parsedBody?.data?.response || parsedBody?.data?.message || parsedBody?.status || ''
+            )
+          : typeof parsedBody === 'string'
+            ? parsedBody
+            : undefined,
+      rawResponse: parsedBody,
+    };
+  }
+
+  async updateSubscriptionAmount(params: {
+    token: string;
+    amountZar: number;
+    frequency?: number;
+    cycles?: number;
+  }): Promise<PayFastSubscriptionActionResult> {
+    const amountCents = Math.round(params.amountZar * 100);
+    return this.requestSubscriptionApi({
+      token: params.token,
+      action: 'update',
+      method: 'PATCH',
+      body: {
+        amount: amountCents,
+        ...(params.frequency !== undefined ? { frequency: params.frequency } : {}),
+        ...(params.cycles !== undefined ? { cycles: params.cycles } : {}),
+      },
+    });
+  }
+
+  async cancelSubscription(params: { token: string }): Promise<PayFastSubscriptionActionResult> {
+    return this.requestSubscriptionApi({
+      token: params.token,
+      action: 'cancel',
+      method: 'PUT',
+    });
+  }
+
+  async pauseSubscription(params: {
+    token: string;
+    cycles?: number;
+  }): Promise<PayFastSubscriptionActionResult> {
+    return this.requestSubscriptionApi({
+      token: params.token,
+      action: 'pause',
+      method: 'PUT',
+      body: params.cycles !== undefined ? { cycles: params.cycles } : undefined,
+    });
+  }
+
+  async unpauseSubscription(params: { token: string }): Promise<PayFastSubscriptionActionResult> {
+    return this.requestSubscriptionApi({
+      token: params.token,
+      action: 'unpause',
+      method: 'PUT',
+    });
+  }
 
   async createSession(
     params: CreateProviderSessionParams

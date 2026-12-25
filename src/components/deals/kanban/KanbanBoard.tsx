@@ -72,6 +72,7 @@ import { KanbanColumn } from './KanbanColumn';
 import { KanbanCard } from './KanbanCard';
 import type { PipelineStageConfig } from '@/pages/app/DealsPage';
 import type { DealPriority, DealRecord, DealStage } from '@/types/domain';
+import { formatZar } from '@/utils/formatters';
 
 type EnrichedDeal = DealRecord & {
   zoning: string;
@@ -93,14 +94,6 @@ interface KanbanBoardProps {
   onSelect?: (deal: DealRecord) => void;
   onBulkMove?: (fromStage: DealStage, toStage: DealStage, dealIds: string[]) => void;
   className?: string;
-}
-
-function formatZar(val: number) {
-  return new Intl.NumberFormat('en-ZA', {
-    style: 'currency',
-    currency: 'ZAR',
-    maximumFractionDigits: 0,
-  }).format(val);
 }
 
 export const KanbanBoard: React.FC<KanbanBoardProps> = ({
