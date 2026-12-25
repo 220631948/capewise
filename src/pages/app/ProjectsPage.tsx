@@ -45,8 +45,9 @@
  */
 import React, { useState, useEffect, useRef } from 'react';
 import { Plus, FolderKanban, Search, Bookmark, MapPin, ShieldCheck } from 'lucide-react';
-import { Button, CollectionStateView } from '@/components/ui';
+import { Button, CollectionStateView, ErrorState } from '@/components/ui';
 import { useProjects } from '@/hooks/useProjects';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -82,6 +83,9 @@ export const ProjectsPage = ({
    const newTitleInputRef = useRef<HTMLInputElement | null>(null);
    const navigate = useNavigate();
    const [searchParams] = useSearchParams();
+
+   const loadingFallback = <div className="p-8 text-surface-600 text-sm">Loading projects…</div>;
+   const emptyFallback = <div className="p-8 text-surface-600 text-sm">No projects found.</div>;
 
    useEffect(() => {
       if (searchParams.get('create') === '1') {

@@ -136,6 +136,7 @@ interface ProfileSyncWarningState {
   };
 }
 
+const MAX_LOGO_SIZE_BYTES = 200 * 1024;
 export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   loadTenant = getTenant,
   saveTenant = updateTenant,
@@ -222,8 +223,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const [profileSyncWarning, setProfileSyncWarning] = useState<ProfileSyncWarningState | null>(null);
   const [retryingProfileSync, setRetryingProfileSync] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [createdTokenDialog, setCreatedTokenDialog] = useState<{ name: string; token: string } | null>(null);
+  const [copiedCreatedToken, setCopiedCreatedToken] = useState(false);
   const { toast } = useToast();
-  const [keyToRevoke, setKeyToRevoke] = useState<ApiKeyRecord | null>(null);
+  const [keyToRevoke, setKeyToRevoke] = useState<ApiKey | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const isMountedRef = useRef(true);
 
@@ -552,6 +555,19 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       setCopiedKeyId(key.id);
       setTimeout(() => {
         if (isMountedRef.current) setCopiedKeyId((prev) => (prev === key.id ? null : prev));
+      }, 2500);
+    } catch {
+      setErrorMsg('Unable to copy token to clipboard. Select and copy it manually.');
+    }
+  };
+
+  const handleCopyCreatedToken = async () => {
+    if (!createdTokenDialog?.token) return;
+    try {
+      await navigator.clipboard?.writeText(createdTokenDialog.token);
+      setCopiedCreatedToken(true);
+      setTimeout(() => {
+        if (isMountedRef.current) setCopiedCreatedToken(false);
       }, 2500);
     } catch {
       setErrorMsg('Unable to copy token to clipboard. Select and copy it manually.');

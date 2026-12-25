@@ -55,6 +55,8 @@ import { useSyncExternalStore } from 'react';
 export interface UnifiedMapFilters {
   locations: string[];
   zoning: string[];
+  zonings: string[];
+  allotmentAreas: string[];
   propertyTypes: string[];
   areaMin: number | null;
   areaMax: number | null;
@@ -169,6 +171,8 @@ export const WESTERN_CAPE_PROVINCE_BOUNDS: [[number, number], [number, number]] 
 export const EMPTY_MAP_FILTERS: UnifiedMapFilters = {
   locations: [],
   zoning: [],
+  zonings: [],
+  allotmentAreas: [],
   propertyTypes: [],
   areaMin: null,
   areaMax: null,
@@ -204,6 +208,8 @@ export function normalizeMapFilters(input?: Partial<UnifiedMapFilters> | null): 
   return {
     locations: sanitizeStringArray(input.locations),
     zoning: sanitizeStringArray(input.zoning),
+    zonings: sanitizeStringArray(input.zonings),
+    allotmentAreas: sanitizeStringArray(input.allotmentAreas),
     propertyTypes: sanitizeStringArray(input.propertyTypes),
     areaMin: sanitizeOptionalNumber(input.areaMin),
     areaMax: sanitizeOptionalNumber(input.areaMax),
@@ -222,6 +228,8 @@ export function countActiveMapFilters(filters: UnifiedMapFilters): number {
   let count = 0;
   count += filters.locations.length;
   count += filters.zoning.length;
+  count += filters.zonings.length;
+  count += filters.allotmentAreas.length;
   count += filters.propertyTypes.length;
   if (filters.areaMin !== null) count += 1;
   if (filters.areaMax !== null) count += 1;
@@ -239,6 +247,8 @@ export function areMapFiltersEqual(a: UnifiedMapFilters, b: UnifiedMapFilters): 
   return (
     arrEq(a.locations, b.locations) &&
     arrEq(a.zoning, b.zoning) &&
+    arrEq(a.zonings, b.zonings) &&
+    arrEq(a.allotmentAreas, b.allotmentAreas) &&
     arrEq(a.propertyTypes, b.propertyTypes) &&
     a.areaMin === b.areaMin &&
     a.areaMax === b.areaMax &&

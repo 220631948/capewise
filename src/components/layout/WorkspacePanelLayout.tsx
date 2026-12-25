@@ -116,6 +116,7 @@ import {
 } from 'react-resizable-panels';
 import { cn } from '@/lib/utils';
 import { ChevronRight, Layers, X } from 'lucide-react';
+import { ResizePresetMenu } from '@/components/ui';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 

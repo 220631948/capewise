@@ -48,7 +48,7 @@ import { useNavigate } from 'react-router';
 import { useProjects } from '@/hooks/useProjects';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { TriPanelDashboard } from '@/components/dashboard/TriPanelDashboard';
-import { Skeleton, CollectionStateView, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
+import { Skeleton, CollectionStateView, ErrorState, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface DashboardPageProps {

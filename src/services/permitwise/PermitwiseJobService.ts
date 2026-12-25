@@ -22,6 +22,7 @@
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { isValidSg26, normalizeSg26 } from './sg26';
+import type { AuthedRequest } from '../../server/authGuard';
 
 export { isValidSg26 };
 

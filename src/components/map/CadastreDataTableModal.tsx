@@ -91,7 +91,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useEffect, useRef, useCallback, useId } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { formatExportToastSummary } from '@/utils/displayCopy';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { SortableTableHead } from '@/components/ui/Table';
@@ -203,7 +203,9 @@ const COLUMN_DEFS: Array<{ key: ColumnKey; label: string; width: string; sortabl
   { key: 'rates', label: 'Est. Rates / mo', width: 'w-[130px]', sortable: 'monthlyRatesZar', defaultVisible: true },
   { key: 'coords', label: 'Coordinates (WGS84)', width: 'w-[160px]', defaultVisible: true },
   { key: 'actions', label: 'Actions', width: 'w-[150px]', defaultVisible: true },
+
 ];
+const modalIdPrefix = "cadastre-data-table-modal";
 
 function getLngLat(center: CadastreParcelRecord['center']): { lng: number; lat: number } {
   const c = center as { lat?: number; lng?: number };

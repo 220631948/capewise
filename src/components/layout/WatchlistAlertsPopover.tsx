@@ -59,7 +59,6 @@ import {
 } from '@/components/ui/DropdownMenu';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
-import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 
 export interface WatchlistAlertsPopoverProps {
   /** Unread count from useNotifications, reconciled with live matchLogs */

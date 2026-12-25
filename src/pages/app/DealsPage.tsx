@@ -125,12 +125,10 @@ import {
   exportDealsJson,
   DEAL_CSV_HEADERS,
 } from '@/services/cadastreExportService';
+import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { useAuth } from '@/contexts/AuthContext';
-import {
-  buildErfLookupHandoff,
-  extractValidLngLat,
-  normalizeErfLookupNumber,
-} from '@/lib/mapNavigationState';
+
+
 import {
   FolderKanban,
   TrendingUp,

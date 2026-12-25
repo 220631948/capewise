@@ -84,7 +84,7 @@
  *     surface DEMO badge in UI (DealsPage, ComparableSalesPanel, ValuationExplainPanel).
  * ============================================================
  */
-/* eslint-disable @typescript-eslint/no-explicit-any, no-useless-assignment */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
 import { point } from '@turf/helpers';

@@ -116,6 +116,7 @@ interface ImportJob {
 export interface ImportRouteDependencies {
   getDb: () => import('firebase-admin/firestore').Firestore | null;
   getAdminApp: () => App | null;
+  adminApp?: App | null;
   enrichmentDeps?: CsvEnrichmentDeps;
 }
 

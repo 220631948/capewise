@@ -563,7 +563,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
     assert.ok(asyncBody.jobId);
 
     // Poll until completed
-    let finalStatus: unknown = null;
+    let finalStatus: any = null;
     for (let attempt = 0; attempt < 40; attempt++) {
       const pollRes = await fetch(`${url}/api/import/${asyncBody.jobId}/status`);
       finalStatus = await pollRes.json();
@@ -599,7 +599,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
     app.use(
       createImportRouter({
         getDb: () => fakeFs.db as any,
-        adminApp: stubDeps.adminApp,
+        getAdminApp: stubDeps.getAdminApp,
       }),
     );
     const http = await import('node:http');

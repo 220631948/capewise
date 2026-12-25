@@ -162,8 +162,6 @@ import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { useApiErrorStore } from '@/lib/apiError';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
 import { useCommercialCheckoutRouting } from '@/layouts/useCommercialCheckoutRouting';
-import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
-import type { ParcelRecord } from '@/types/domain';
 
 export type OperationalBannerKind = 'offline' | 'profileError' | 'apiError' | null;
 

@@ -94,7 +94,6 @@
  */
 
 import React, { useState, useEffect, useRef, useId, useCallback, useMemo } from 'react';
-import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router';
 import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import type { ParcelRecord } from '@/types/domain';

@@ -62,6 +62,12 @@ import {
 } from 'lucide-react';
 import { buildSupportUrl } from '@/lib/supportTickets';
 import { Button } from '@/components/ui/Button';
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
 import { DrawerErrorBoundary } from './DrawerErrorBoundary';
 import type { ParcelRecord } from '@/types/domain';

@@ -50,15 +50,15 @@
  * ============================================================
  */
 
-import React, { Suspense, lazy } from "react";
+import React, { Suspense, lazy, Dispatch, SetStateAction } from "react";
 import {
-  Building2,
   ChevronDown,
   Globe,
   Layers,
-  Map as MapIcon,
   ShieldAlert,
 } from "lucide-react";
+import type { DrawMode } from "@/components/map/DrawToolbar";
+import type { Annotation } from "@/hooks/useAnnotations";
 import { cn } from "@/lib/utils";
 
 const LayerPanel = lazy(() =>
@@ -124,6 +124,18 @@ export interface MapWorkspacePanelsProps {
   setShowAnnotationEditor: (open: boolean) => void;
   onSaveAnnotation: (data: any) => void;
   onOpenRatesCalculator?: () => void;
+  onToggleSpatialBuilder?: () => void;
+  showSpatialBuilder?: boolean;
+  onToggleGisAgent?: () => void;
+  showGisAgent?: boolean;
+  onCaptureView?: () => void;
+  onToggleExportDialog?: () => void;
+  onToggleCollaborationPanel?: () => void;
+  showCollaborationPanel?: boolean;
+  showMarketChat?: boolean;
+  onToggleMarketChat?: () => void;
+  setIsSpreadsheetOpen?: (open: boolean) => void;
+  setBookmarkDialogOpen?: (open: boolean) => void;
 }
 
 export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({

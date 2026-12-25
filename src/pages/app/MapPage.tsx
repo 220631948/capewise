@@ -476,12 +476,12 @@ import { getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, co
 import { assertValidLngLat, type ParcelRecord } from "@/types/domain";
 import {
   extractValidLngLat,
-  hasMapHandoffIntent,
-  resolveMapHandoff,
 } from "@/lib/mapNavigationState";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
+import type { QueryableMapLike } from "@/utils/liveLayerExport";
+import { extractRenderedLayerSnapshots } from "@/utils/liveLayerExport";
 import { useSpatialSelection } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
 import {
@@ -509,7 +509,6 @@ import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 
 
 import { CAPE_TOWN_MUNICIPAL_AREAS, searchMunicipalAreas } from "@/utils/capeTownMunicipalSearch";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useDeals } from "@/hooks/useDeals";
 import { resolveApiUrl } from "@/utils/apiConfig";
 
@@ -541,7 +540,8 @@ import { usePlanningOverlays } from './map/usePlanningOverlays';
 import { useDrawingAuthoring } from './map/useDrawingAuthoring';
 import { useMapChromeState } from './map/useMapChromeState';
 import { useParcelSelection } from './map/useParcelSelection';
-import { ParcelLookupErrorAlert } from './map/ParcelLookupErrorAlert';
+import { ParcelLookupErrorAlert, type ParcelLookupError } from './map/ParcelLookupErrorAlert';
+import type { ParcelHoverController } from '@/components/map/parcelHoverController';
 import { useMapRuntime } from './map/useMapRuntime';
 import { useSuburbIntelligence } from './map/useSuburbIntelligence';
 import { useOpenDataRuntime } from './map/useOpenDataRuntime';
@@ -686,6 +686,7 @@ export const MapPage = () => {
   // Task-2 perf: draw mode requested while DrawControl is still loading its
   // deferred chunk — flushed to the control in handleDrawReady (see below).
   const pendingDrawModeRef = useRef<DrawMode | null>(null);
+  const hoverControllerRef = useRef<ParcelHoverController | null>(null);
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -1299,10 +1300,10 @@ export const MapPage = () => {
     rightDrawerTab, setRightDrawerTab,
     drawerMounted, setDrawerMounted,
     isFetchingFeature, setIsFetchingFeature,
-    parcelLookupError, setParcelLookupError,
   } = useParcelSelection();
   const isFetchingFeatureRef = useRef(false);
 
+  const [parcelLookupError, setParcelLookupError] = useState<ParcelLookupError | null>(null);
   useEffect(() => {
     setParcelLookupError(null);
   }, [drawMode, setParcelLookupError]);
@@ -2655,7 +2656,7 @@ export const MapPage = () => {
       }
       initialLockRef.current = true;
     }
-  }, [profile, layerPrefs, location.state, setActiveLayers, setLayerOpacities, setMapTheme, setViewState, urlOverrides]);
+  }, [profile, layerPrefs, location.state, setActiveLayers, setLayerOpacities, setMapTheme, setViewState, urlOverrides, importLayerParam]);
 
   const handleToggleLayer = useCallback((layerId: string) => {
     setActiveLayers((prev) => {
@@ -3279,6 +3280,8 @@ export const MapPage = () => {
 
     // Mount guard: ignore async setState results if the component unmounts while a query is in flight.
     let cancelled = false;
+    const resolved = stateA;
+
 
     if (resolved.showBuffer) {
       setShowBuffer(true);
@@ -3309,6 +3312,12 @@ export const MapPage = () => {
     const focusResolution =
       !stateA?.queryErfNumber && stateA?.focusErf !== undefined
         ? resolveFocusErfHandoff(stateA.focusErf)
+        : null;
+
+    const intent = focusResolution?.kind === 'focusErf'
+      ? { mode: 'focus_parcel' as const, parcel: focusResolution.parcel, targetCoordinates: stateA?.targetCoordinates, targetZoom: stateA?.targetZoom }
+      : focusResolution?.kind === 'queryErfNumber'
+        ? { mode: 'query_erf' as const, erfNumber: focusResolution.erfNumber, fallbackCenter: stateA?.targetCoordinates, fallbackZoom: stateA?.targetZoom }
         : null;
 
     const effectiveQueryErfNumber =
@@ -4680,6 +4689,27 @@ export const MapPage = () => {
   const handleOpenAnnotationEditor = useCallback(() => {
     setShowAnnotationEditor(true);
   }, [setShowAnnotationEditor]);
+
+  const handleToggleFilterAccordion = useCallback((open: boolean) => {
+    setLeftDiscoveryTool('filters');
+    setIsPanelExpanded(open);
+  }, [setLeftDiscoveryTool, setIsPanelExpanded]);
+
+  const handleSelectDistance = useCallback(() => {
+    
+  }, []);
+
+  const handleSelectArea = useCallback(() => {
+    
+  }, []);
+
+  const handleSelectRadius = useCallback(() => {
+    
+  }, []);
+
+  const handleSelectPoint = useCallback(() => {
+    
+  }, []);
 
   const handleRightRailTabChange = useCallback((tab: RightRailTab) => {
     setRightRailTab(tab);

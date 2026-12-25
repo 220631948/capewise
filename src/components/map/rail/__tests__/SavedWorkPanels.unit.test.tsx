@@ -53,10 +53,8 @@ import {
   buildErfLookupHandoff,
   buildParcelFocusHandoff,
   hasMapHandoffIntent,
-  hydrateVerifiedDemoFixture,
   resolveMapHandoff,
 } from '@/lib/mapNavigationState';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -66,13 +64,6 @@ import {
 } from '@/components/map/rail/savedWorkGeometry';
 import { RailBookmarksPanel } from '@/components/map/rail/RailBookmarksPanel';
 import { RailProjectsPanel } from '@/components/map/rail/RailProjectsPanel';
-import {
-  buildCameraHandoff,
-  buildErfLookupHandoff,
-  buildParcelFocusHandoff,
-  hasMapHandoffIntent,
-  resolveMapHandoff,
-} from '@/lib/mapNavigationState';
 import type { Bookmark } from '@/hooks/useBookmarks';
 import type { SavedMap } from '@/hooks/useSavedMaps';
 import type { Drawing } from '@/hooks/useDrawings';

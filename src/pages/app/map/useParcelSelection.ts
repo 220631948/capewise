@@ -64,7 +64,6 @@ import { useState } from 'react';
 import type { ParcelRecord } from '@/types/domain';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 import type { RightDetailDrawerTab } from '@/components/map/RightDetailDrawer';
-import type { ParcelLookupError } from './ParcelLookupErrorAlert';
 
 export function useParcelSelection() {
   const [drawerOpen, setDrawerOpen] = useState(false);

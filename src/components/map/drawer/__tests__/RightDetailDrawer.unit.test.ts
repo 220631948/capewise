@@ -25,6 +25,7 @@ import {
   type LegacyDrawerTab,
 } from '../types';
 import { RightDetailDrawer } from '@/components/map/RightDetailDrawer';
+import { DRAWER_TAB_REGISTRY, LAZY_DRAWER_TAB_CHUNKS } from '@/components/map/drawer/tabRegistry';
 
 describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
   // -------------------------------------------------------------

@@ -131,7 +131,7 @@ test('gemini areaSummary uses the deterministic template without a key', async (
     payload: { evidencePacket: { parcel: { erfNumber: '1042', suburb: 'Retreat' }, zoning: { code: 'SR1' }, evidenceHash: 'abc123' } },
   });
   assert.equal(res.status, 200);
-  const json: unknown = await res.json();
+  const json = await res.json();
   assert.equal(json.fallback, true);
   assert.equal(json.evidenceHash, 'abc123');
   assert.match(json.facts, /Parcel 1042 in Retreat/);
@@ -177,7 +177,7 @@ test('spatial-analyze validates userPrompt before any model call', async () => {
 });
 
 test('VQ-001: gemini handler scrubs PII fields from payload before processing', async () => {
-  let capturedBody: unknown = null;
+  let capturedBody: any = null;
   const app = express();
   app.use(express.json());
   app.post(
@@ -418,7 +418,7 @@ test('VQ-004: areaSummary fails closed with 503 when quota increment write fails
         body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
       });
       assert.equal(res.status, 503);
-      const body: unknown = await res.json();
+      const body = await res.json();
       assert.equal(body.code, 'TENANT_QUOTA_RECORD_FAILED');
       assert.match(body.error, /tenant quota could not be recorded/i);
     },
@@ -568,14 +568,14 @@ async function withCustomAreaSummaryServer(
     }),
   };
 
-  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+  globalThis.fetch = (async (input: any, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input?.url ?? '';
     return opts.fetchImpl(url, init);
   }) as typeof fetch;
 
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ getAdminApp: () => stubAdminApp, getDb: opts.getDb }));
+  app.post('/api/gemini', createGeminiHandler({ getAdminApp: () => stubAdminApp as any, getDb: opts.getDb }));
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -673,7 +673,7 @@ test('areaSummary cache hit returns cache: true with 0 upstream and 0 Gemini cal
         body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
       });
       assert.equal(firstRes.status, 200);
-      const firstJson: unknown = await firstRes.json();
+      const firstJson = await firstRes.json();
       assert.equal(firstJson.cache, undefined);
       assert.equal(upstreamCalls, 5);
       assert.equal(geminiCalls, 1);
@@ -695,7 +695,7 @@ test('areaSummary cache hit returns cache: true with 0 upstream and 0 Gemini cal
         body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
       });
       assert.equal(secondRes.status, 200);
-      const secondJson: unknown = await secondRes.json();
+      const secondJson = await secondRes.json();
       assert.equal(secondJson.cache, true);
       assert.equal(secondJson.evidenceHash, firstJson.evidenceHash);
       assert.equal(secondJson.facts, firstJson.facts);
@@ -712,7 +712,7 @@ test('areaSummary cache hit returns cache: true with 0 upstream and 0 Gemini cal
         body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
       });
       assert.equal(tenant2Res.status, 200);
-      const tenant2Json: unknown = await tenant2Res.json();
+      const tenant2Json = await tenant2Res.json();
       assert.equal(tenant2Json.cache, undefined);
       assert.equal(upstreamCalls, 10);
       assert.equal(geminiCalls, 2);
@@ -770,7 +770,7 @@ test('areaSummary stale cache entry triggers fresh fetch and overwrites same ${t
         body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
       });
       assert.equal(res.status, 200);
-      const json: unknown = await res.json();
+      const json = await res.json();
       assert.equal(json.cache, undefined);
       assert.equal(json.facts, 'Fresh parcel 1042 summary.');
       assert.equal(upstreamCalls, 5);

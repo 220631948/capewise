@@ -102,7 +102,6 @@ import {
   POLL_INTERVAL_MS,
   STALL_TIMEOUT_MS,
   createStallTracker,
-  type StallTracker,
 } from '@/utils/importPolling';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { buildImportLayerMapHref } from '@/pages/app/map/importLayerDeepLink';
@@ -471,7 +470,7 @@ export const ImportPage = ({
       };
       void poll();
     },
-    [fetchImportHistory, rows.length, stopPolling, toast],
+    [fetchImportHistory, rows.length, stopPolling, toast, pollIntervalMs],
   );
 
   const loadJobById = useCallback(

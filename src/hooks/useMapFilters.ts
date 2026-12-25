@@ -57,6 +57,9 @@ export interface MapFilters {
   locations: string[];
   allotmentAreas: string[];
   zonings: string[];
+  zoning: string[];
+  areaMin: number | null;
+  areaMax: number | null;
   priceMin: number | null;
   priceMax: number | null;
   propertyTypes: string[];
@@ -65,11 +68,14 @@ export interface MapFilters {
   listingStatus: string;
 }
 
-function parseFiltersFromSearchParams(searchParams: URLSearchParams): MapFilters {
+export function parseFiltersFromSearchParams(searchParams: URLSearchParams): MapFilters {
   return {
     locations: searchParams.getAll('location'),
     allotmentAreas: searchParams.getAll('allotmentArea'),
     zonings: searchParams.getAll('zoning'),
+    zoning: searchParams.getAll("zoning"),
+    areaMin: null,
+    areaMax: null,
     priceMin: searchParams.has('priceMin') ? Number(searchParams.get('priceMin')) : null,
     priceMax: searchParams.has('priceMax') ? Number(searchParams.get('priceMax')) : null,
     propertyTypes: searchParams.getAll('type'),
@@ -79,7 +85,7 @@ function parseFiltersFromSearchParams(searchParams: URLSearchParams): MapFilters
   };
 }
 
-function applyFiltersToSearchParams(
+export function applyFiltersToSearchParams(
   prev: URLSearchParams,
   filters: Partial<MapFilters>,
 ): URLSearchParams {
@@ -127,7 +133,7 @@ function applyFiltersToSearchParams(
   return next;
 }
 
-function clearFilterSearchParams(prev: URLSearchParams): URLSearchParams {
+export function clearFilterSearchParams(prev: URLSearchParams): URLSearchParams {
   const next = new URLSearchParams(prev);
   next.delete('location');
   next.delete('allotmentArea');

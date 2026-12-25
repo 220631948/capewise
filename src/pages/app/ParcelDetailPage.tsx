@@ -100,7 +100,6 @@ import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLP
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 
 export const ParcelDetailPage = () => {
   const { parcelId } = useParams();

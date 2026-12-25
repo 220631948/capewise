@@ -335,7 +335,7 @@ export const AccessibleResizeHandle = React.forwardRef<
 
     const handlePointerDown: React.PointerEventHandler<HTMLButtonElement> = (event) => {
       if (externalPointerDown) {
-        externalPointerDown(event);
+        externalPointerDown(event as unknown as React.PointerEvent<HTMLDivElement>);
         return;
       }
       if (event.button !== 0) return;

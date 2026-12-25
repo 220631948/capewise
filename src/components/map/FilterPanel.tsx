@@ -153,10 +153,14 @@ function formatZarCompact(value: number): string {
   return `R ${value.toLocaleString()}`;
 }
 
+const MAX_AREA_SLIDER_M2 = 1_000_000;
+const MAX_VALUATION_SLIDER_ZAR = 100_000_000;
+
 export const FilterPanel: React.FC<FilterPanelProps> = ({
   onClose,
   className,
   onZoomToFit,
+  watchlistsHook,
 }) => {
   const { filters, setFilters, clearFilters, activeCount } = useMapFilters();
 
@@ -233,7 +237,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
   const toggleArrayItem = (
     arr: string[],
     item: string,
-    key: 'locations' | 'propertyTypes' | 'features' | 'allotmentAreas' | 'zonings'
+    key: 'locations' | 'propertyTypes' | 'features' | 'allotmentAreas' | 'zonings' | 'zoning'
   ) => {
     const newArr = arr.includes(item) ? arr.filter(i => i !== item) : arr.concat([item]);
     if (key === 'locations') setFilters({ locations: newArr });

@@ -40,7 +40,7 @@
  *   - Storage reads/writes are guarded for SSR, private mode, and quota errors.
  * ============================================================
  */
-import React, { createContext, useContext, useEffect, useRef, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState, useCallback, useMemo, ReactNode } from 'react';
 
 export type CompareItemType = 'parcel' | 'area' | 'saved-map' | 'bookmark';
 

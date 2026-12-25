@@ -81,7 +81,7 @@ function makeDeps(opts: {
     }) as PropertyLeadsRouteDependencies['getPropertyLeads'],
     savePropertyLead: (async (id: unknown, item: unknown, d: any) => {
       calls.savePropertyLead.push([id, item]);
-      return opts.savePropertyLead ? opts.savePropertyLead(id, item, d) : { id: 'saved', ...item };
+      return opts.savePropertyLead ? opts.savePropertyLead(id, item, d) : { id: 'saved', ...(item as any) };
     }) as PropertyLeadsRouteDependencies['savePropertyLead'],
   };
 
@@ -99,7 +99,7 @@ let baseUrl = '';
 async function start(deps: PropertyLeadsRouteDependencies, caller: { uid: string; isSuperAdmin: boolean }) {
   const app = express();
   app.use(express.json());
-  app.use((req: unknown, _res, next) => {
+  app.use((req: any, _res, next) => {
     // One uid resolution, used for BOTH fields: the real requireAuth populates
     // decodedToken from a single verified token, so a stub that mixed a header uid
     // with a default-derived email would be testing the fixture, not the handler.
@@ -354,7 +354,7 @@ test('POST returns the success envelope with the saved lead', async () => {
   try {
     const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme' });
     assert.equal(res.status, 200);
-    const body: unknown = await res.json();
+    const body: any = await res.json();
     assert.equal(body.success, true);
     assert.equal(body.lead.id, 'lead-9');
     assert.equal(body.lead.clientName, 'Acme');
@@ -485,7 +485,7 @@ test('POSITIVE CONTROL: a handler that skips the admin/db guard is detected', as
   const app = express();
   app.use(express.json());
   // Mutant: same route, no guard, so a null db reaches the query.
-  app.get('/api/db/property-leads/:propertyId', async (req: unknown, res) => {
+  app.get('/api/db/property-leads/:propertyId', async (req: any, res) => {
     reached.push(req.params.propertyId);
     res.json([{ id: 'leaked' }]);
   });

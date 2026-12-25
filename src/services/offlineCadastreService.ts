@@ -908,7 +908,7 @@ export async function searchOfflineCadastre(
 
   // 2. Token and token-prefix candidates with exact Pigeonhole threshold pruning
   const effectiveTokens = meaningfulTokens.length > 0 ? meaningfulTokens : queryTokens;
-  const tokenExtraPrefixMatches: (Set<string> | undefined)[] = new Array(effectiveTokens.length);
+  const tokenPrefixMatches: (Set<string> | undefined)[] = new Array(effectiveTokens.length);
 
   if (effectiveTokens.length > 0) {
     const tokenPostingInfo: { matchingTokens: Set<string> | undefined; estimatedSize: number }[] = [];
@@ -916,7 +916,7 @@ export async function searchOfflineCadastre(
     for (let i = 0; i < effectiveTokens.length; i++) {
       const qToken = effectiveTokens[i];
       const matchingTokens = tokenPrefixIndex.get(qToken);
-      tokenExtraPrefixMatches[i] =
+      tokenPrefixMatches[i] =
         matchingTokens && (matchingTokens.size > 1 || !matchingTokens.has(qToken))
           ? matchingTokens
           : undefined;

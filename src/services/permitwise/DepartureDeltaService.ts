@@ -63,8 +63,6 @@ import { getDmsZoningRules, DmsZoneRules } from './dms2015RulesMatrix';
 import { isValidSg26, normalizeSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
 import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
-import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
-import { normalizeSg26 } from './sg26';
 export { isValidSg26 };
 
 export interface ProposedBuildingEnvelope {

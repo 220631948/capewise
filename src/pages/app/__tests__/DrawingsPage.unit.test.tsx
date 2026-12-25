@@ -128,7 +128,6 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     Node: g.Node,
     EventTarget: g.EventTarget,
     Event: g.Event,
-    EventTarget: g.EventTarget,
     CustomEvent: g.CustomEvent,
     MouseEvent: g.MouseEvent,
     KeyboardEvent: g.KeyboardEvent,

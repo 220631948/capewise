@@ -62,7 +62,9 @@
 
 import type { RequestHandler } from 'express';
 import crypto from 'crypto';
-import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import type { Auth } from 'firebase-admin/auth';
+import { App } from 'firebase-admin/app';
+import { FieldValue, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
 import { resolveSolarProviderKey, buildSolarInsightsUrl } from '../../services/solar/solarProviderKey.ts';
 import { resolveWardDemographics } from '../../data/wardDemographics.ts';
@@ -77,6 +79,7 @@ export interface GeminiRouteDependencies {
   adminAuth?: Auth | null;
   getAdminAuth?: () => Auth | null;
   getAdminApp?: () => App | null;
+  adminApp?: App | null;
   getDb?: () => Firestore | null;
 }
 
@@ -266,7 +269,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const now = new Date();
         const cacheKey = `${tenantId}_${evidenceHash}`;
         const quotaDb = resolveDb();
-        const cacheDb = quotaDb ?? (typeof adminApp?.firestore === 'function' ? adminApp.firestore() : null);
+        const cacheDb = quotaDb ?? (deps.adminApp ? getFirestore(deps.adminApp) : null);
         let cacheHit = false;
         let cachedSummary: any = null;
         if (cacheDb) {

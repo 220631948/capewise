@@ -57,7 +57,7 @@ export type FirebaseAdminConfig = Partial<{
   firestoreDatabaseId: string | null;
 }>;
 
-let adminApp: App | null = null;
+export let adminApp: App | null = null;
 let _db: Firestore | null = null;
 let configuredFirestoreDatabaseId: string | undefined;
 

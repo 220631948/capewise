@@ -67,13 +67,15 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
-import { DEFAULT_UNDO_DELAY_MS, useDestructiveAction } from '@/contexts/DestructiveActionContext';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
+import { CAPE_TOWN_MUNICIPAL_AREAS } from '@/utils/capeTownMunicipalSearch';
+import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
 
 const UNDO_DELETE_DELAY_MS = 5000;
 const SUBURB_FETCH_TIMEOUT_MS = 4000;

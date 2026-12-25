@@ -785,6 +785,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     return controller.start();
   }, [user, isAuthReady]);
+  const shouldAutoProvision = true;
   const signInWithGoogle = useCallback(async () => {
     setIsProvisioningWorkspace(true);
     try {
@@ -799,7 +800,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     } finally {
       endWorkspaceProvisioning();
     }
-  }, [initializeAuthListener, provisionPersonalWorkspace, endWorkspaceProvisioning]);
+  }, [initializeAuthListener, provisionPersonalWorkspace, endWorkspaceProvisioning, shouldAutoProvision]);
 
   const signUpWithEmail = useCallback(async (email: string, pass: string, options?: AuthSignInOptions) => {
     const shouldAutoProvision = !options?.deferPersonalWorkspaceProvisioning;

@@ -68,11 +68,8 @@ import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/
 import { useToast } from '@/components/ui/useToast';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
-import {
-  buildErfLookupHandoff,
-  extractValidLngLat,
-  normalizeErfLookupNumber,
-} from '@/lib/mapNavigationState';
+
+
 import {
   X,
   Building2,
@@ -91,7 +88,6 @@ import {
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
-import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 
 export interface DealDossierDrawerProps {
   deal: (DealRecord & {

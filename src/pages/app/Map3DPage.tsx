@@ -46,9 +46,9 @@
  *   - Uses MapLibre GL map instance; no Google Maps dependency.
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { Link } from 'react-router';
-import Map from 'react-map-gl/maplibre';
+import Map, { type MapRef, AttributionControl } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/utils/maplibreConfig';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
@@ -63,6 +63,7 @@ import {
   Minimize2,
   ShieldAlert,
   ArrowLeft,
+  ChevronDown,
   LayoutDashboard,
   Menu,
 } from 'lucide-react';

@@ -59,7 +59,7 @@ export interface SavedMapsPageProps {
 
 export const SavedMapsPage = ({ useSavedMapsHook = useSavedMaps }: SavedMapsPageProps = {}) => {
   useRouteMeta({ title: 'Saved Maps — CapeWise GIS' });
-  const { savedMaps, isLoading, error, deleteSavedMap } = useSavedMaps();
+  const { savedMaps, isLoading, error, deleteSavedMap, fetchSavedMaps } = useSavedMaps();
   const { deferDelete, isPendingDelete } = useDestructiveAction();
   const [searchQuery, setSearchQuery] = useState('');
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();

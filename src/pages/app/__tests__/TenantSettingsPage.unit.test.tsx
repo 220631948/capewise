@@ -77,6 +77,15 @@ async function withTenantSettingsDom(
   const prevMouseEvent = (globalThis as Record<string, unknown>).MouseEvent;
   const prevNode = (globalThis as Record<string, unknown>).Node;
 
+  const prevScrollTo = dom.window.scrollTo;
+  const prevFileReader = (globalThis as Record<string, unknown>).FileReader;
+  const prevHTMLFormElement = (globalThis as Record<string, unknown>).HTMLFormElement;
+  const prevResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+  const prevNodeFilter = (globalThis as Record<string, unknown>).NodeFilter;
+  const prevKeyboardEvent = (globalThis as Record<string, unknown>).KeyboardEvent;
+  const prevHTMLInputElement = (globalThis as Record<string, unknown>).HTMLInputElement;
+  const prevHTMLButtonElement = (globalThis as Record<string, unknown>).HTMLButtonElement;
+
   dom.window.scrollTo = () => {};
   (globalThis as Record<string, unknown>).window = dom.window;
   (globalThis as Record<string, unknown>).document = dom.window.document;

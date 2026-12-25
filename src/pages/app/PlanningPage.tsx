@@ -136,14 +136,12 @@ import {
 import {
   buildCameraHandoff,
   buildParcelFocusHandoff,
-  normalizeLngLatInput,
+  extractValidLngLat,
 } from '@/lib/mapNavigationState';
-import { toGeoPoint, type ParcelRecord } from '@/types/domain';
+import { type ParcelRecord } from '@/types/domain';
 import { cn } from '@/lib/utils';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { buildParcelFocusHandoff, extractValidLngLat } from '@/lib/mapNavigationState';
-import type { ParcelRecord } from '@/types/domain';
 
 type StudioTab = 
   | 'observatory' 
