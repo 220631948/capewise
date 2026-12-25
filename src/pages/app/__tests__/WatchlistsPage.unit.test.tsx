@@ -146,8 +146,8 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   const { act } = ReactMod;
   const { createRoot } = await import('react-dom/client');
   const { MemoryRouter, Route, Routes, useLocation } = await import('react-router');
-  const { WatchlistsPage } = await import('@/pages/app/WatchlistsPage');
   const { DestructiveActionProvider } = await import('@/contexts/DestructiveActionContext');
+  const { WatchlistsPage } = await import('@/pages/app/WatchlistsPage');
   const { Toaster } = await import('@/components/ui/Toaster');
   const { useToast } = await import('@/components/ui/useToast');
 
@@ -163,7 +163,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 
   const h: DomHarness = {
     doc: dom.window.document,
-    mountPage: async (hook, deleteDelayMs = 80, options) => {
+    mountPage: async (hook, deleteDelayMs, options) => {
       function MapProbe() {
         const loc = useLocation();
         const fullUrl = `${loc.pathname}${loc.search}`;
@@ -178,7 +178,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
             { initialEntries: ['/app/watchlists'] },
             ReactMod.createElement(
               DestructiveActionProvider,
-              null,
+              { defaultDelayMs: deleteDelayMs },
               ReactMod.createElement(ToastCleaner),
               ReactMod.createElement(
                 Routes,
@@ -424,6 +424,35 @@ describe('WatchlistsPage shared deferred undo delete', () => {
       await h.unmount();
 
       assert.deepEqual(deletedIds, ['wl-1'], 'Uncancelled pending delete must flush immediately on unmount');
+    });
+  });
+
+  it('keeps default Undo toast persistent (no 5s forced expiry) and commits on manual Close dismissal', async () => {
+    const deletedIds: string[] = [];
+    const hook = makeWatchlistsHook({
+      deleteWatchlist: async (id) => {
+        deletedIds.push(id);
+      },
+    });
+
+    await withDom(async (h) => {
+      // Pass undefined to exercise the production default (duration: Infinity)
+      await h.mountPage(hook, undefined);
+
+      await h.click(h.doc.querySelector('button[aria-label="Delete watchlist Camps Bay Luxury"]'));
+
+      const undoBtn = h.findButtonByText('Undo');
+      assert.ok(undoBtn, 'Undo button should render');
+
+      undoBtn.focus();
+      await h.wait(250);
+      assert.equal(deletedIds.length, 0, 'Persistent Undo toast must not auto-commit while open or focused');
+
+      const closeBtn = h.doc.querySelector('button[aria-label="Close notification"]');
+      await h.click(closeBtn);
+      await h.wait(20);
+
+      assert.deepEqual(deletedIds, ['wl-1'], 'Dismissing Undo toast must commit permanent deletion');
     });
   });
 });
