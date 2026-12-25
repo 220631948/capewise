@@ -51,6 +51,11 @@
  * ============================================================
  */
 import type { Wgs84Coord } from './spatial';
+import {
+  NULL_ISLAND_EPSILON_1E3,
+  isNullIsland as isNullIslandGuard,
+  assertValidLngLat as assertValidLngLatGuard,
+} from '../utils/coordinateGuards';
 
 export type EvidenceTier = 0 | 1 | 2;
 
@@ -188,10 +193,16 @@ export interface TenantQuotaDoc {
 }
 
 export const isNullIsland = (c: Wgs84Coord): boolean =>
-  Math.abs(c[0]) < 0.001 && Math.abs(c[1]) < 0.001;
+  isNullIslandGuard(c[0], c[1], NULL_ISLAND_EPSILON_1E3);
 
 export const assertWgs84 = (c: Wgs84Coord): void => {
-  if (isNullIsland(c)) throw new Error('SpatialThresholdFailure: Null-Island [0,0] rejected.');
-  if (c[0] < -180 || c[0] > 180 || c[1] < -90 || c[1] > 90)
-    throw new Error(`SpatialBoundaryFailure: [${c[0]},${c[1]}] out of range.`);
+  assertValidLngLatGuard(c, {
+    tolerance: NULL_ISLAND_EPSILON_1E3,
+    order: 'null-first',
+    messages: {
+      nullIsland: () => 'SpatialThresholdFailure: Null-Island [0,0] rejected.',
+      nonFinite: (lng, lat) => `SpatialBoundaryFailure: [${lng},${lat}] out of range.`,
+      outOfBounds: (lng, lat) => `SpatialBoundaryFailure: [${lng},${lat}] out of range.`,
+    },
+  });
 };

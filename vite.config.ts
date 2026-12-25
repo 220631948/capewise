@@ -9,7 +9,6 @@
  *   containerized development.
  *
  * RESPONSIBILITIES:
- *   - Loads env vars per mode via loadEnv(mode, '.', '').
  *   - Registers @vitejs/plugin-react and @tailwindcss/vite.
  *   - Builds to dist/ with esbuild minification (sourcemaps off).
  *   - Splits vendor dependencies into named chunks via rollupOptions.manualChunks:
@@ -17,7 +16,9 @@
  *       vendor-gis   : maplibre-gl, mapbox-gl-draw*, @mapbox/*, @turf/*, geojson-vt, vt-pbf
  *       vendor-charts: recharts, d3
  *       vendor-firebase: firebase, @firebase/*
- *       vendor-ui    : @radix-ui, motion, lucide-react, styling utils
+ *       vendor-radix : @radix-ui/*
+ *       vendor-motion: motion
+ *       vendor-icons : lucide-react
  *       vendor-algolia: algoliasearch
  *   - Injects GOOGLE_MAPS_PLATFORM_KEY at build time via define.
  *   - Alias `@` -> ./src and pins react / react-dom to node_modules copies.
@@ -32,7 +33,7 @@
  *   AGENTS.md section 2.
  *
  * KEY ELEMENTS:
- *   - default export: defineConfig(({mode}) => ({...}))
+ *   - default export: defineConfig(() => ({...}))
  *   - plugins: [react(), tailwindcss()]
  *   - build.rollupOptions.output.codeSplitting.groups: priority-pinned
  *     vendor-turf group + function-form manualChunks router (see below)
@@ -40,7 +41,7 @@
  *
  * DEPENDENCIES:
  *   - @tailwindcss/vite, @vitejs/plugin-react
- *   - vite (defineConfig, loadEnv)
+ *   - vite (defineConfig)
  *   - node built-in: path
  *   - env: GOOGLE_MAPS_PLATFORM_KEY, DISABLE_HMR, CLIENT_PORT
  *
@@ -82,6 +83,9 @@
  *   - 2026-12-21: Removed legacy react-router-dom and framer-motion chunk
  *     predicates after consolidating animation imports on motion/react and
  *     dropping unused legacy packages from package.json.
+ *   - 2026-12-23: Removed static vendor-icons manualChunk so lucide-react icons
+ *     code-split per route (keeping 40+ authenticated workspace/routeManifest
+ *     icons out of the eager `/` landing preload graph).
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -104,7 +108,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig, loadEnv} from 'vite';
+import {defineConfig} from 'vite';
 
 /** Route a node_modules id to a named chunk, or return undefined to use default. */
 function manualChunks(id: string): string | undefined {
@@ -208,10 +212,10 @@ function manualChunks(id: string): string | undefined {
   ) {
     return 'vendor-motion';
   }
-  // ── Lucide icon library (vendor-icons) ─────────────────────────────────────
-  if (id.includes('/lucide-react/')) {
-    return 'vendor-icons';
-  }
+  // ── Lucide icons: code-split per route (no monolithic vendor-icons chunk) ──
+  // Keeping lucide-react on default Rolldown code-splitting ensures `/` only
+  // loads landing icons instead of eagerly preloading 40+ authenticated
+  // workspace icons from routeManifest.ts and /app/* routes.
   // ── PDF generation (vendor-pdf) ────────────────────────────────────────────
   if (
     id.includes('/pdf-lib/') ||
@@ -222,13 +226,7 @@ function manualChunks(id: string): string | undefined {
   return undefined;
 }
 
-export default defineConfig(({mode}) => {
-  // Landing page specific MapLibre optimizations
-  const isLandingBuild = mode === 'development' || !process.env.VITE_BUILDING_APP;
-  
-  // Load environment variables
-  const env = loadEnv(mode, '.', '');
-  
+export default defineConfig(() => {
   // Base configuration
   return {
     base: '/',

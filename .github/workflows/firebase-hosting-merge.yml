@@ -15,7 +15,7 @@
 #   - jobs.build_and_deploy
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4 (Node 22 + npm@11.14.1, npm 11 for EUSAGE)
+#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc, bundled npm 11 for EUSAGE)
 #
 # DATA FLOW:
 #   Input:
@@ -26,6 +26,8 @@
 # CHANGE NOTES:
 #   - Concurrency cancels superseded runs per workflow+ref
 #   - Fails fast without credentials; nothing ships unsecreted
+#   - 2026-12-24: pinned all external actions to 40-char commit SHAs and set
+#     persist-credentials: false on checkout.
 #
 # AI AGENT NOTES:
 #   - Do not revive as the primary path; unified flow owns releases
@@ -38,10 +40,11 @@
 # Until then the deploy step fails fast on missing credentials and nothing
 # ships. Manual releases remain: npm run build && firebase deploy --only hosting.
 #
-# Build env mirrors ci.yml: Node 22 + npm@11.14.1. The lockfile (registry
-# lockfileVersion 3, only esbuild@0.28.2 resolved) has no 0.18.x platform bins
-# required by drizzle-kit's @esbuild-kit chain, so npm 10 `npm ci` fails with
-# EUSAGE; npm 11 tolerates it.
+# Build env mirrors ci.yml: Node 24 LTS (via .nvmrc) + bundled npm 11 through
+# ./.github/actions/setup-node-npm. The lockfile (registry lockfileVersion 3,
+# only esbuild@0.28.2 resolved) has no 0.18.x platform bins required by
+# drizzle-kit's @esbuild-kit chain, so npm 10 `npm ci` fails with EUSAGE;
+# npm 11 tolerates it.
 #
 # Backend gap: this ships the static SPA only (dist/); /api/* has no prod
 # host (no apphosting.yaml yet) — see README "Deployment" and AGENTS.md §8.
@@ -60,17 +63,16 @@ concurrency:
 jobs:
   build_and_deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: 22
-          cache: npm
-      - run: npm install -g npm@11.14.1 && npm ci
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node-npm
       - run: npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
       - run: npx tsc --noEmit
       - run: npm run build
-      - uses: FirebaseExtended/action-hosting-deploy@v0
+      - uses: FirebaseExtended/action-hosting-deploy@29553fc0f0df023a63adbadd02d89f8e4011932a # v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

@@ -132,7 +132,7 @@ export const TenantInviteManager: React.FC = () => {
     fetchInvites();
   }, [fetchInvites]);
 
-  const handleCreateInvite = async (e: React.FormEvent) => {
+  const handleCreateInvite = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSubmitting(true);
     setErrorMessage(null);
