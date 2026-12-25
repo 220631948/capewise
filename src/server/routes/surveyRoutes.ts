@@ -53,6 +53,7 @@ import {
   InspectionPhotoInput,
 } from '../../db/surveyOperations.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import { resolveTenantAccess } from '../tenantAuthorization.ts';
 
 const execFileAsync = promisify(execFile);
 const EXTRACTOR_TIMEOUT_MS = 30_000;
@@ -99,48 +100,34 @@ function readZipEntryAsync(entry: AdmZip.IZipEntry): Promise<Buffer> {
   });
 }
 
-function sanitizeIdentifier(id: string): string {
-  if (!id || typeof id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(id)) {
-    throw new Error('Invalid identifier format');
-  }
-  return id;
-}
+const SURVEY_TENANT_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 
 function resolveAuthorizedTenant(req: Request): { tenantId: string } | { error: string; status: number } {
   const authedReq = req as unknown as AuthedRequest;
   const identity = authedReq.auth?.identity;
   const requestedTenant = (req.headers['x-tenant-id'] as string) || req.body?.tenantId;
 
-  if (!identity) {
-    return { error: 'Authentication required', status: 401 };
-  }
+  const resolution = resolveTenantAccess(identity, requestedTenant, {
+    validator: (id) => SURVEY_TENANT_ID_PATTERN.test(id),
+    superAdminFallbackTenantId: 'tenant_capewise_demo',
+    trimClaimTenant: false,
+    trimRequestedTenant: false,
+  });
 
-  // Super-admins can target any tenant, defaulting to their own or demo tenant
-  if (identity.isSuperAdmin) {
-    const targetTenant = requestedTenant || identity.tenantId || 'tenant_capewise_demo';
-    try {
-      return { tenantId: sanitizeIdentifier(targetTenant) };
-    } catch {
-      return { error: 'Invalid tenantId format', status: 400 };
+  if (resolution.ok === false) {
+    if (resolution.reason === 'missing_identity') {
+      return { error: 'Authentication required', status: 401 };
     }
-  }
-
-  // Standard / Tenant-Admin users MUST have an identity tenant
-  const userTenant = identity.tenantId;
-  if (!userTenant) {
-    return { error: 'Requester has no tenant affiliation', status: 403 };
-  }
-
-  // If a specific tenant header was sent, it MUST match the user's verified identity tenant
-  if (requestedTenant && requestedTenant !== userTenant) {
-    return { error: 'Requester identity does not match requested tenant', status: 403 };
-  }
-
-  try {
-    return { tenantId: sanitizeIdentifier(userTenant) };
-  } catch {
+    if (resolution.reason === 'missing_tenant') {
+      return { error: 'Requester has no tenant affiliation', status: 403 };
+    }
+    if (resolution.reason === 'cross_tenant') {
+      return { error: 'Requester identity does not match requested tenant', status: 403 };
+    }
     return { error: 'Invalid tenantId format', status: 400 };
   }
+
+  return { tenantId: resolution.tenantId };
 }
 
 export interface SurveyRouterOptions {
