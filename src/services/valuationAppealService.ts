@@ -49,6 +49,7 @@
  * ============================================================
  */
 
+import { downloadBlob } from '@/utils/blobDownload';
 import {
   COCT_FY2025_STANDARD_FACTORS,
   SpatialComputationService,
@@ -541,13 +542,6 @@ export class ValuationAppealService {
       bytes[i] = binary.charCodeAt(i);
     }
     const blob = new Blob([bytes], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename || 'coct_mpra_section49_objection.pdf';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    downloadBlob(blob, filename || 'coct_mpra_section49_objection.pdf', { revokeDelayMs: 10000 });
   }
 }

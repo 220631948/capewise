@@ -81,6 +81,7 @@ import { Annotation } from '@/hooks/useAnnotations';
 import type { SelectedFeature } from '@/hooks/useSpatialSelection';
 import { convertGeoJsonToCsv, convertGeoJsonToKml, convertGeoJsonToDxf } from '@/utils/geoExport';
 import type { DxfCoordinateMode } from '@/utils/geoExport';
+import { downloadBlob } from '@/utils/blobDownload';
 import {
   buildActiveLayersExportCollection,
   buildDrawingsExportCollection,
@@ -298,14 +299,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
         }
 
         const blob = new Blob([outputString], { type: `${mimeType};charset=utf-8` });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${filename}_${Date.now()}.${extension}`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        downloadBlob(blob, `${filename}_${Date.now()}.${extension}`);
 
         const exportedCount = exportData.features.length;
         setSuccessMsg(

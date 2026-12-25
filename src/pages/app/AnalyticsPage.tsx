@@ -84,6 +84,7 @@ import { useToast } from '@/components/ui/useToast';
 import { geminiService } from '@/services/geminiService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatZar } from '@/utils/formatters';
+import { downloadBlob } from '@/utils/blobDownload';
 
 // Custom Type Definitions for Market Analytics
 interface AnalyticsData {
@@ -758,27 +759,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     };
 
     const blob = new Blob([JSON.stringify(jupyterJson, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `parcel_spatial_analysis_${tmpl}.ipynb`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `parcel_spatial_analysis_${tmpl}.ipynb`);
   };
 
   const handleDownloadPyScript = (tmpl: string) => {
     const pythonCode = getGeneratedPythonCode(tmpl, bufferRadius, zoningCode, priceLimit);
     const blob = new Blob([pythonCode], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `parcel_spatial_analysis_${tmpl}.py`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `parcel_spatial_analysis_${tmpl}.py`);
   };
 
   const runTerminalSimulation = (tmpl: string) => {

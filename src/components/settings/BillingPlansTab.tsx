@@ -72,6 +72,7 @@ import {
 } from '@/services/billing/planCatalog';
 import type { PlanTier } from '@/services/billing/types';
 import { formatZar } from '@/utils/formatters';
+import { downloadBlob } from '@/utils/blobDownload';
 
 const BILLING_ZAR_OPTIONS = {
   spaceAfterSymbol: false,
@@ -151,14 +152,7 @@ function downloadVatReceipt(invoice: InvoiceRecord, tenantName: string): void {
   ].join('\n');
 
   const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${invoice.invoiceNumber}.txt`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  downloadBlob(blob, `${invoice.invoiceNumber}.txt`);
 }
 
 export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({

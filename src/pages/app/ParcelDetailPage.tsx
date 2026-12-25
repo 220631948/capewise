@@ -103,6 +103,7 @@ import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLP
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { downloadBlob } from '@/utils/blobDownload';
 
 export interface ParcelDetailPageProps {
   fetchParcelById?: typeof getLiveErfRecordById;
@@ -316,14 +317,7 @@ export const ParcelDetailPage = ({
       });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `capewise-feasibility-dossier-erf-${erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, `capewise-feasibility-dossier-erf-${erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
 
       toast({
         title: 'Feasibility Dossier Downloaded',

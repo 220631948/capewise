@@ -86,6 +86,7 @@ import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
+import { downloadBlob } from '@/utils/blobDownload';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/components/ui/useToast';
 
@@ -325,15 +326,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
       const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
       const filename = `erf_${safeErf}_lo19.dxf`;
       const blob = new Blob([dxfContent], { type: 'application/dxf;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadBlob(blob, filename, { revokeDelayMs: 1000 });
       toast({
         title: 'DXF boundary exported',
         description: `${filename} downloaded in Hartebeesthoek94 Lo19 metres.`,

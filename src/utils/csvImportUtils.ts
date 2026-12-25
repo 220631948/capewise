@@ -23,7 +23,7 @@
  *   - buildMappedPreviewRows, SAMPLE_CSV_TEMPLATE, downloadSampleCsvTemplate
  *
  * DEPENDENCIES:
- *   - None (zero external dependencies)
+ *   - ./blobDownload (downloadBlob)
  *
  * DATA FLOW:
  *   Input: raw CSV text or parsed rows + column mapping
@@ -37,6 +37,8 @@
  *     can exercise all parsing and mapping logic without jsdom.
  * ============================================================
  */
+
+import { downloadBlob } from './blobDownload';
 
 export interface CsvRow {
   [key: string]: string | number | boolean | null;
@@ -284,13 +286,5 @@ export const SAMPLE_CSV_TEMPLATE = [
 
 export function downloadSampleCsvTemplate(filename = 'capewise_bulk_import_template.csv'): void {
   const blob = new Blob(['\uFEFF' + SAMPLE_CSV_TEMPLATE], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.setAttribute('download', filename);
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(blob, filename, { revokeDelayMs: 1000 });
 }

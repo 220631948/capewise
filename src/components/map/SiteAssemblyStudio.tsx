@@ -83,6 +83,7 @@ import type {
   BulkScenario, 
   StatutoryFeasibilityReport 
 } from '@/types/siteAssembly';
+import { downloadBlob } from '@/utils/blobDownload';
 import { useToast } from '@/components/ui/useToast';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
@@ -191,12 +192,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     };
 
     const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `capewise-assembly-${Date.now()}.geojson`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `capewise-assembly-${Date.now()}.geojson`);
   };
 
   if (parcels.length === 0) {
