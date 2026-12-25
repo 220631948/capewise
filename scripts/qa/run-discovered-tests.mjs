@@ -15,19 +15,24 @@
  *   - Execute all discovered CI-safe tests with `tsx --test` and fail closed
  *     on any non-zero exit code, signal, or spawn error
  *   - Support `--list` to inspect discovered and excluded files without running
+ *   - Support `--shard=<index>/<total>` for deterministic CI matrix sharding
  *
  * ARCHITECTURE ROLE:
  *   Invoked by `npm run test:discover` locally and by `jobs.tests` in
- *   `.github/workflows/ci.yml`. Replaces hand-maintained test lists in CI
- *   so newly added test files cannot silently bypass merge gates.
+ *   `.github/workflows/ci.yml` (4-leg parallel shard matrix). Replaces
+ *   hand-maintained test lists in CI so newly added test files cannot
+ *   silently bypass merge gates.
  *
  * KEY ELEMENTS:
  *   - DISCOVERY_PATTERNS: tracked `src/**\/*.test.{ts,tsx}` and `scripts/**\/*.test.{ts,mjs}`
  *   - LEGACY_INCLUDED_TESTS: 4 CI-safe `scripts/test-*.ts` suites from `test:quality`
  *   - EXCLUDED_TESTS: Map<path, reason> for suites that cannot run in stateless CI
  *   - ISOLATED_TIMING_TESTS: Set<path> of microbenchmark suites executed in a
- *     dedicated sequential phase after the parallel batch to prevent CPU contention flakes
+ *     dedicated sequential phase after the parallel batch (shard 1 only when sharded)
+ *     to prevent CPU contention flakes
  *   - discoverTestFiles(): exported helper for unit verification
+ *   - parseShardArg(): exported `--shard=<index>/<total>` parser (fails closed)
+ *   - selectShardFiles(): exported deterministic shard partitioner
  *
  * DEPENDENCIES:
  *   - node:child_process, node:fs, node:path, node:url (no third-party deps)
@@ -35,18 +40,18 @@
  *   - local tsx binary (`node_modules/.bin/tsx`)
  *
  * DATA FLOW:
- *   Input:  git index (`git ls-files`) + EXCLUDED_TESTS + CLI flags (`--list`)
- *   Output: TAP test output from `tsx --test`; exit 0 iff all suites pass
+ *   Input:  git index (`git ls-files`) + EXCLUDED_TESTS + CLI flags (`--list`, `--shard=<index>/<total>`)
+ *   Output: TAP test output from `tsx --test`; exit 0 iff all selected suites pass
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Created to eliminate manual test registration drift in CI.
  *   - 2026-12-24: Run ISOLATED_TIMING_TESTS (`offlineCadastreService.test.ts`) in
  *     an isolated sequential phase after the parallel batch so strict <5ms latency
  *     assertions do not flake under concurrent Vite build / worker CPU contention.
- *   - 2026-12-25: Recorded 12 pre-existing failing unwired suites on master in
- *     EXCLUDED_TESTS when restoring single-job CI test discovery so 288 passing
- *     suites (including 94 newly wired files) gate every PR while each failure
- *     is tracked for dedicated remediation rather than weakening assertions.
+ *   - 2026-12-25: Added deterministic `--shard=<index>/<total>` support (`parseShardArg`,
+ *     `selectShardFiles`) for 4-leg parallel CI execution, keeping `ISOLATED_TIMING_TESTS`
+ *     isolated on shard 1 only, and documented 12 pre-existing failing unwired suites on
+ *     master in `EXCLUDED_TESTS` for dedicated follow-up remediation.
  *
  * AI AGENT NOTES:
  *   - Never add a test to EXCLUDED_TESTS without a concrete, verifiable reason
@@ -109,51 +114,51 @@ export const EXCLUDED_TESTS = new Map([
   ],
   [
     'scripts/qa/verify-focus-reveal-and-tooltips.test.mjs',
-    'Pre-existing failure on master (App.tsx TooltipProvider/reveal regex assertion drifted while unwired from CI); tracked for dedicated remediation.',
+    'Pre-existing failure on master (src/layouts/AppRouteShell.tsx no longer renders <TooltipProvider>); tracked for dedicated tooltip-provider remediation rather than weakening assertions.',
   ],
   [
     'src/components/map/__tests__/FilterPanel.unit.test.tsx',
-    'Pre-existing failure on master (activeCount badge and filter click assertions drifted while unwired from CI); tracked for dedicated remediation.',
+    'Pre-existing failure on master (activeCount badge and parcel-type click assertions drifted from FilterPanel.tsx while unwired from CI); tracked for dedicated remediation.',
   ],
   [
     'src/components/map/drawer/__tests__/drawerLazyImportDiscipline.test.ts',
-    'Pre-existing failure on master (src/pages/app/ParcelDetailPage.tsx statically imports @/services/dossierPdfService); tracked for dedicated lazy-import remediation.',
+    'Pre-existing failure on master (src/pages/app/ParcelDetailPage.tsx statically imports @/services/dossierPdfService); tracked for dedicated lazy-import remediation rather than weakening perf assertions.',
   ],
   [
     'src/components/ui/__tests__/AccessibleReorderResizeIntegrations.unit.test.tsx',
-    'Pre-existing failure on master (TasksPage ReorderControls contract drifted while unwired from CI); tracked for dedicated remediation.',
+    'Pre-existing failure on master (ui barrel export type mismatch and TasksPage no longer renders ReorderControls); tracked for dedicated accessibility remediation.',
   ],
   [
     'src/components/ui/__tests__/TooltipAccessibility.unit.test.tsx',
-    'Pre-existing failure on master (Radix @radix-ui/utils aria-hidden dispatchEvent throws ERR_INVALID_THIS under current jsdom); tracked for dedicated remediation.',
+    'Pre-existing failure on master (Radix aria-hidden.ts throws ERR_INVALID_THIS EventTarget in Node 24 JSDOM when opening StreetViewCard dialog); tracked for dedicated JSDOM harness remediation.',
   ],
   [
     'src/contexts/__tests__/DestructiveActionContext.unit.test.tsx',
-    'Pre-existing failure on master (Radix @radix-ui/react-toast aria-hidden dispatchEvent throws ERR_INVALID_THIS under current jsdom); tracked for dedicated remediation.',
+    'Pre-existing failure on master (Radix toast aria-hidden.ts throws ERR_INVALID_THIS EventTarget in Node 24 JSDOM); tracked for dedicated JSDOM harness remediation.',
   ],
   [
     'src/hooks/__tests__/mapFilterEngine.unit.test.ts',
-    'Pre-existing failure on master (URL search parameter filter round-trip assertion drifted while unwired from CI); tracked for dedicated remediation.',
+    'Pre-existing failure on master (URL search-param round-trip returns [] instead of [Commercial, Industrial]); tracked for dedicated filter-engine remediation.',
   ],
   [
     'src/pages/app/__tests__/ErrorRecoveryContracts.unit.test.tsx',
-    'Pre-existing failure on master (BillingPlansTab invoice error state and ImportPage missing AuthProvider in harness drifted while unwired from CI); tracked for dedicated remediation.',
+    'Pre-existing failure on master (BillingPlansTab renders empty state on invoice error and ImportPage requires AuthProvider via useProjects); tracked for dedicated error-recovery remediation.',
   ],
   [
     'src/pages/app/__tests__/Map3DPage.camera.unit.test.tsx',
-    'Pre-existing failure on master (Map3DPage requires Router context in test harness after router hook addition); tracked for dedicated remediation.',
+    'Pre-existing failure on master (Map3DPage renders react-router Link without Router context in unit harness); tracked for dedicated test-harness remediation.',
   ],
   [
     'src/pages/app/__tests__/MapPageFocusErfGuard.unit.test.ts',
-    'Pre-existing failure on master (MapPage.tsx source guard string drifted while unwired from CI); tracked for dedicated remediation.',
+    'Pre-existing failure on master (MapPage.tsx refactored !state?.targetCoordinates && !state?.queryErfNumber guard); tracked for dedicated MapPage guard remediation.',
   ],
   [
     'src/pages/app/__tests__/ParcelDetailActionsAndSuburbs.unit.test.ts',
-    'Pre-existing failure on master (expects projects/new route in App.tsx which drifted while unwired from CI); tracked for dedicated remediation.',
+    'Pre-existing failure on master (src/App.tsx no longer defines projects/new route); tracked for dedicated route-contract remediation.',
   ],
   [
     'src/pages/app/map/__tests__/mapChromeConsolidation.unit.test.tsx',
-    'Pre-existing failure on master (MapSearchZone now renders AI Command button in idle mode instead of empty markup); tracked for dedicated remediation.',
+    'Pre-existing failure on master (MapSearchZone now renders AI Command button in idle mode instead of empty markup); tracked for dedicated map-chrome remediation.',
   ],
 ]);
 
@@ -210,6 +215,95 @@ export function discoverTestFiles(repoRoot = REPO_ROOT) {
   return { included, excluded };
 }
 
+const SHARD_SPEC_RE = /^([1-9]\d*)\/([1-9]\d*)$/;
+
+/**
+ * Parse an optional `--shard=<index>/<total>` (or `--shard <index>/<total>`)
+ * CLI argument. Returns `null` when omitted, `{ index, total }` when valid,
+ * and throws an Error on malformed, out-of-range, or duplicate shard flags.
+ */
+export function parseShardArg(args = []) {
+  let rawSpec = null;
+
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--shard') {
+      if (rawSpec !== null) {
+        throw new Error('Duplicate --shard flag provided.');
+      }
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith('-')) {
+        throw new Error('Missing value for --shard (expected --shard=<index>/<total>).');
+      }
+      rawSpec = next;
+      i += 1;
+    } else if (arg.startsWith('--shard=')) {
+      if (rawSpec !== null) {
+        throw new Error('Duplicate --shard flag provided.');
+      }
+      rawSpec = arg.slice('--shard='.length);
+    }
+  }
+
+  if (rawSpec === null) {
+    return null;
+  }
+
+  const match = SHARD_SPEC_RE.exec(rawSpec);
+  if (!match) {
+    throw new Error(
+      `Invalid --shard value "${rawSpec}" (expected "<index>/<total>" with positive integers, e.g. "1/4").`,
+    );
+  }
+
+  const index = Number(match[1]);
+  const total = Number(match[2]);
+  if (!Number.isSafeInteger(index) || !Number.isSafeInteger(total) || index < 1 || index > total) {
+    throw new Error(
+      `Invalid --shard range "${rawSpec}" (index must satisfy 1 <= index <= total).`,
+    );
+  }
+
+  return { index, total };
+}
+
+/**
+ * Deterministically partition discovered test files into parallel and isolated
+ * batches for an optional `{ index, total }` shard.
+ *
+ * - Parallel-safe files are assigned round-robin by index modulo `total` so
+ *   every shard receives a balanced slice and the union equals all parallel files.
+ * - `isolatedTimingTests` are assigned exclusively to shard 1 (or the single
+ *   unsharded run when `shard` is `null`) so timing-sensitive microbenchmarks
+ *   never duplicate across shards and always run in isolation.
+ */
+export function selectShardFiles(included, shard = null, isolatedTimingTests = ISOLATED_TIMING_TESTS) {
+  const parallelAll = included.filter((file) => !isolatedTimingTests.has(file));
+  const isolatedAll = included.filter((file) => isolatedTimingTests.has(file));
+
+  if (!shard) {
+    return { parallelBatch: parallelAll, isolatedBatch: isolatedAll };
+  }
+
+  const { index, total } = shard;
+  if (
+    !Number.isSafeInteger(index) ||
+    !Number.isSafeInteger(total) ||
+    total < 1 ||
+    index < 1 ||
+    index > total
+  ) {
+    throw new Error(
+      `Invalid shard specification (${index}/${total}): index and total must satisfy 1 <= index <= total.`,
+    );
+  }
+
+  const parallelBatch = parallelAll.filter((_, i) => i % total === index - 1);
+  const isolatedBatch = index === 1 ? isolatedAll : [];
+
+  return { parallelBatch, isolatedBatch };
+}
+
 function resolveTsxBin(repoRoot = REPO_ROOT) {
   const localBin = resolve(
     repoRoot,
@@ -251,6 +345,14 @@ function main() {
   const args = process.argv.slice(2);
   const listOnly = args.includes('--list');
 
+  let shard;
+  try {
+    shard = parseShardArg(args);
+  } catch (err) {
+    console.error(`[test:discover] FAIL: ${err.message}`);
+    process.exit(1);
+  }
+
   const { included, excluded } = discoverTestFiles(REPO_ROOT);
 
   console.log(
@@ -264,22 +366,33 @@ function main() {
     }
   }
 
-  if (listOnly) {
-    console.log('[test:discover] Included files:');
-    for (const file of included) {
-      console.log(`  + ${file}`);
-    }
-    process.exit(0);
-  }
-
   if (included.length === 0) {
     console.error('[test:discover] FAIL: discovered 0 test files.');
     process.exit(1);
   }
 
+  const { parallelBatch, isolatedBatch } = selectShardFiles(included, shard);
+  const selectedFiles = [...parallelBatch, ...isolatedBatch];
+
+  if (shard) {
+    console.log(
+      `[test:discover] Shard ${shard.index}/${shard.total}: selected ${selectedFiles.length} test file(s) (${parallelBatch.length} parallel, ${isolatedBatch.length} isolated).`,
+    );
+  }
+
+  if (listOnly) {
+    console.log(
+      shard
+        ? `[test:discover] Included files for shard ${shard.index}/${shard.total}:`
+        : '[test:discover] Included files:',
+    );
+    for (const file of selectedFiles) {
+      console.log(`  + ${file}`);
+    }
+    process.exit(0);
+  }
+
   const tsxBin = resolveTsxBin(REPO_ROOT);
-  const parallelBatch = included.filter((file) => !ISOLATED_TIMING_TESTS.has(file));
-  const isolatedBatch = included.filter((file) => ISOLATED_TIMING_TESTS.has(file));
 
   if (parallelBatch.length > 0) {
     const status = runTsxTestBatch(tsxBin, parallelBatch);
