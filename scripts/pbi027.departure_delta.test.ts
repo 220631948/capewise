@@ -28,6 +28,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { once } from 'node:events';
 import { createRequireAuth } from '../src/server/authGuard';
 import {
@@ -105,6 +106,7 @@ test('mounted departure guard returns structured 401 and passes one verified pri
   let verifierCalls = 0;
   const app = express();
   app.use(express.json());
+  app.use(rateLimit({ windowMs: 60_000, limit: 1000, validate: { trustProxy: false, forwardedHeader: false } }));
   const guard = createRequireAuth({
     verifyToken: async (token) => {
       verifierCalls++;

@@ -179,15 +179,14 @@ export async function resolvePermitwiseRouteAuth(
   } as Request);
 
   if (!bearerToken) {
-    if (options.mode === 'optional') {
-      return { ok: true, authenticated: false };
-    }
-    return sendAuthError(
-      res,
-      options.responses?.missingToken ?? DEFAULT_MISSING_TOKEN,
-      DEFAULT_MISSING_TOKEN,
-      includeSuccessField
-    );
+    return options.mode === 'optional'
+      ? { ok: true, authenticated: false }
+      : sendAuthError(
+          res,
+          options.responses?.missingToken ?? DEFAULT_MISSING_TOKEN,
+          DEFAULT_MISSING_TOKEN,
+          includeSuccessField
+        );
   }
 
   const invalidTokenSpec = options.responses?.invalidToken ?? DEFAULT_INVALID_TOKEN;
