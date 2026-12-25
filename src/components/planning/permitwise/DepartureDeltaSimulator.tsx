@@ -202,7 +202,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
       {evaluation.fatalBlockerDetected && (
         <div className="rounded-xl border border-state-error/40 bg-state-error/10 p-4 text-state-error">
           <div className="flex items-start gap-3">
-            <ShieldAlert className="w-6 h-6 flex-shrink-0 text-state-error mt-0.5" />
+            <ShieldAlert className="w-6 h-6 shrink-0 text-state-error mt-0.5" />
             <div className="space-y-2">
               <div>
                 <h5 className="text-sm font-bold tracking-tight">
@@ -302,7 +302,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
             </div>
           </div>
           <div className="mt-3 flex items-center gap-1 text-[11px] text-surface-500 dark:text-surface-400">
-            <Scale className="w-3.5 h-3.5 flex-shrink-0" />
+            <Scale className="w-3.5 h-3.5 shrink-0" />
             <span>CoCT Municipal Planning By-Law (2015)</span>
           </div>
         </div>
@@ -626,7 +626,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
 
       {/* 6. Statutory Disclaimer Box */}
       <div className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100/50 dark:bg-surface-800/50 p-3.5 flex items-start gap-2.5 text-xs text-surface-600 dark:text-surface-400 leading-relaxed">
-        <Info className="w-4 h-4 flex-shrink-0 text-surface-500 mt-0.5" />
+        <Info className="w-4 h-4 shrink-0 text-surface-500 mt-0.5" />
         <p>
           <span className="font-bold text-surface-800 dark:text-surface-200">
             Statutory Notice:{' '}
