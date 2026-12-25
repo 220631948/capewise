@@ -243,16 +243,19 @@ print("Simulation inserted successfully")
     });
 
     it('PF-04: Persists inspection photos with relative path and SHA-256', async () => {
-      const photoCount = await insertInspectionPhotos([
-        {
-          id: 'photo_test_001',
-          inspectionId: 'insp_test_002',
-          blobPath: '/uploads/survey/tenant_capewise_demo/photo_gate.jpg',
-          caption: 'Locked gate warning sign',
-          compassHeadingDeg: '185.0',
-          sha256Hash: 'hash_test_photo',
-        },
-      ]);
+      const photoCount = await insertInspectionPhotos(
+        [
+          {
+            id: 'photo_test_001',
+            inspectionId: 'insp_test_002',
+            blobPath: '/uploads/survey/tenant_capewise_demo/photo_gate.jpg',
+            caption: 'Locked gate warning sign',
+            compassHeadingDeg: '185.0',
+            sha256Hash: 'hash_test_photo',
+          },
+        ],
+        'tenant_capewise_demo'
+      );
 
       assert.equal(photoCount, 1, 'Should insert 1 photo record');
     });

@@ -36,9 +36,10 @@
  */
 
 import type { Express, RequestHandler } from 'express';
+import type { App } from 'firebase-admin/app';
 
 export interface HealthRouteDependencies {
-  getAdminApp: () => unknown;
+  getAdminApp: () => App | null;
 }
 
 export function createHealthHandler(deps: HealthRouteDependencies): RequestHandler {

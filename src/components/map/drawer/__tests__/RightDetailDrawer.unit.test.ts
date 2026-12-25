@@ -25,6 +25,7 @@ import {
   type LegacyDrawerTab,
 } from '../types';
 import { RightDetailDrawer } from '@/components/map/RightDetailDrawer';
+import { DRAWER_TAB_REGISTRY, LAZY_DRAWER_TAB_CHUNKS } from '@/components/map/drawer/tabRegistry';
 
 describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
   // -------------------------------------------------------------
@@ -353,5 +354,33 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
 
     element.props.onRemoveParcel('100');
     assert.strictEqual(removedId, '100');
+  });
+
+  // -------------------------------------------------------------
+  // 6. Declarative Lazy Tab Registry Contract
+  // -------------------------------------------------------------
+  test('13. DRAWER_TAB_REGISTRY maps all 6 canonical tabs with lazy boundaries for heavy tabs and eager ZoningSection', () => {
+    for (const tab of CANONICAL_DRAWER_TABS) {
+      const entry = DRAWER_TAB_REGISTRY[tab.id];
+      assert.ok(entry, `Missing registry entry for canonical tab "${tab.id}"`);
+      assert.strictEqual(entry.tab, tab.id);
+      if (tab.id === 'zoning') {
+        assert.strictEqual(entry.mode, 'eager');
+        assert.strictEqual(typeof entry.Component, 'function');
+      } else {
+        assert.strictEqual(entry.mode, 'lazy');
+        assert.strictEqual(
+          (entry.Component as any)?.$$typeof,
+          Symbol.for('react.lazy'),
+          `Tab "${tab.id}" must use React.lazy()`,
+        );
+        assert.ok(entry.skeletonBars.length > 0, `Tab "${tab.id}" must declare Suspense skeleton bars`);
+      }
+    }
+
+    assert.deepStrictEqual(
+      [...LAZY_DRAWER_TAB_CHUNKS].sort(),
+      ['DealsTab', 'EnvironmentTab', 'PlanningTab', 'PropertyTab', 'ValuationTab'],
+    );
   });
 });

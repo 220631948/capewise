@@ -20,6 +20,7 @@
  *   - convertGeoJsonToCsv()
  *   - convertGeoJsonToKml()
  *   - convertGeoJsonToDxf()
+ *   - mapRegistryCategoryToDxfLayer()
  *   - DxfCoordinateMode, DxfLayerName, DxfExportOptions
  *
  * DEPENDENCIES:
@@ -54,7 +55,12 @@ export type DxfLayerName =
   | 'DRAWINGS'
   | 'ANNOTATIONS'
   | 'LABELS'
-  | 'ZONING_OVERLAY';
+  | 'ZONING_OVERLAY'
+  | 'INFRASTRUCTURE'
+  | 'ENVIRONMENT'
+  | 'RISK_HAZARD'
+  | 'LAND_USE'
+  | 'TRANSPORT';
 
 export interface DxfExportOptions {
   /** Coordinate projection mode: Hartebeesthoek94 Lo19 metres (default), local metric [0,0], or WGS84 degrees. */
@@ -68,12 +74,43 @@ export interface DxfExportOptions {
 }
 
 export const DXF_LAYERS: ReadonlyArray<{ name: DxfLayerName; color: number }> = [
-  { name: 'ERF_BOUNDARY', color: 1 },   // Red
-  { name: 'DRAWINGS', color: 5 },       // Blue
-  { name: 'ANNOTATIONS', color: 6 },    // Magenta
-  { name: 'LABELS', color: 7 },         // White / Black
-  { name: 'ZONING_OVERLAY', color: 3 }, // Green
+  { name: 'ERF_BOUNDARY', color: 1 },    // Red
+  { name: 'DRAWINGS', color: 5 },        // Blue
+  { name: 'ANNOTATIONS', color: 6 },     // Magenta
+  { name: 'LABELS', color: 7 },          // White / Black
+  { name: 'ZONING_OVERLAY', color: 3 },  // Green
+  { name: 'INFRASTRUCTURE', color: 4 },  // Cyan
+  { name: 'ENVIRONMENT', color: 82 },    // Forest Green
+  { name: 'RISK_HAZARD', color: 30 },    // Orange
+  { name: 'LAND_USE', color: 2 },        // Yellow
+  { name: 'TRANSPORT', color: 140 },     // Steel Blue
 ];
+
+/**
+ * Maps a canonical mapLayerRegistry category to its dedicated AutoCAD DXF layer.
+ */
+export function mapRegistryCategoryToDxfLayer(category: string | undefined | null): DxfLayerName {
+  switch (String(category ?? '').trim().toLowerCase()) {
+    case 'cadastre':
+      return 'ERF_BOUNDARY';
+    case 'zoning':
+      return 'ZONING_OVERLAY';
+    case 'infrastructure':
+      return 'INFRASTRUCTURE';
+    case 'environment':
+      return 'ENVIRONMENT';
+    case 'risk':
+      return 'RISK_HAZARD';
+    case 'landuse':
+    case 'land_use':
+    case 'land use':
+      return 'LAND_USE';
+    case 'transport':
+      return 'TRANSPORT';
+    default:
+      return 'ZONING_OVERLAY';
+  }
+}
 export function convertGeoJsonToCsv(geojson: any): string {
   if (!geojson || !geojson.features || geojson.features.length === 0) {
     return 'id,latitude,longitude,properties\n';
@@ -114,9 +151,19 @@ export function convertGeoJsonToCsv(geojson: any): string {
         } catch (e) {
           // ignore centroid fallback
         }
-      } else if (f.geometry.type === 'LineString') {
+      } else if (f.geometry.type === 'LineString' || f.geometry.type === 'MultiPoint') {
         try {
           const coords = f.geometry.coordinates[0];
+          if (coords) {
+            lng = String(coords[0]);
+            lat = String(coords[1]);
+          }
+        } catch (e) {
+          // ignore
+        }
+      } else if (f.geometry.type === 'MultiLineString') {
+        try {
+          const coords = f.geometry.coordinates[0]?.[0];
           if (coords) {
             lng = String(coords[0]);
             lat = String(coords[1]);
@@ -193,6 +240,27 @@ export function convertGeoJsonToKml(geojson: any): string {
         kml += `          </LinearRing>\n`;
         kml += `        </outerBoundaryIs>\n`;
         kml += `      </Polygon>\n`;
+      } else if (type === 'MultiPoint') {
+        kml += `      <MultiGeometry>\n`;
+        coords.forEach((coord: number[]) => {
+          kml += `        <Point>\n`;
+          kml += `          <coordinates>${coord[0]},${coord[1]},0</coordinates>\n`;
+          kml += `        </Point>\n`;
+        });
+        kml += `      </MultiGeometry>\n`;
+      } else if (type === 'MultiLineString') {
+        kml += `      <MultiGeometry>\n`;
+        coords.forEach((lineCoords: number[][]) => {
+          kml += `        <LineString>\n`;
+          kml += `          <tessellate>1</tessellate>\n`;
+          kml += `          <coordinates>\n`;
+          lineCoords.forEach((coord: number[]) => {
+            kml += `            ${coord[0]},${coord[1]},0\n`;
+          });
+          kml += `          </coordinates>\n`;
+          kml += `        </LineString>\n`;
+        });
+        kml += `      </MultiGeometry>\n`;
       } else if (type === 'MultiPolygon') {
         kml += `      <MultiGeometry>\n`;
         coords.forEach((polygonCoords: any) => {
@@ -230,7 +298,9 @@ interface CadPoint2D {
 
 type RawGeometry =
   | { type: 'Point'; coordinates: [number, number] }
+  | { type: 'MultiPoint'; coordinates: [number, number][] }
   | { type: 'LineString'; coordinates: [number, number][] }
+  | { type: 'MultiLineString'; coordinates: [number, number][][] }
   | { type: 'Polygon'; coordinates: [number, number][][] }
   | { type: 'MultiPolygon'; coordinates: [number, number][][][] };
 
@@ -238,7 +308,9 @@ interface ProjectedEntity {
   layer: DxfLayerName;
   geometry:
     | { type: 'Point'; point: CadPoint2D }
+    | { type: 'MultiPoint'; points: CadPoint2D[] }
     | { type: 'LineString'; points: CadPoint2D[] }
+    | { type: 'MultiLineString'; lines: CadPoint2D[][] }
     | { type: 'Polygon'; rings: CadPoint2D[][] }
     | { type: 'MultiPolygon'; polygons: CadPoint2D[][][] };
   properties: Record<string, unknown>;
@@ -250,7 +322,7 @@ function sanitizeDxfText(value: string): string {
   return value.replace(/[\r\n\t]+/g, ' ').trim();
 }
 
-function resolveDxfLayer(
+export function resolveDxfLayer(
   properties: Record<string, unknown> | null | undefined,
   defaultLayer: DxfLayerName,
 ): DxfLayerName {
@@ -259,28 +331,45 @@ function resolveDxfLayer(
   if (typeof explicit === 'string' && VALID_DXF_LAYERS.has(explicit)) {
     return explicit as DxfLayerName;
   }
-  const layerStr = String(properties.layer ?? '').toLowerCase();
-  const category = String(properties.dxfCategory ?? '').toLowerCase();
-  if (
-    category === 'zoning' ||
-    layerStr.includes('land use') ||
-    layerStr.includes('zoning') ||
-    layerStr.includes('infrastructure') ||
-    Boolean(properties.zoningOverlay)
-  ) {
+  const category = String(properties.layerCategory ?? properties.dxfCategory ?? '').trim().toLowerCase();
+  if (category === 'cadastre') return 'ERF_BOUNDARY';
+  if (category === 'zoning') return 'ZONING_OVERLAY';
+  if (category === 'infrastructure') return 'INFRASTRUCTURE';
+  if (category === 'environment') return 'ENVIRONMENT';
+  if (category === 'risk') return 'RISK_HAZARD';
+  if (category === 'landuse' || category === 'land_use' || category === 'land use') return 'LAND_USE';
+  if (category === 'transport') return 'TRANSPORT';
+  if (category === 'annotation') return 'ANNOTATIONS';
+  if (category === 'drawing') return 'DRAWINGS';
+
+  const layerStr = String(properties.layer ?? properties.layerName ?? '').toLowerCase();
+  if (layerStr.includes('infrastructure') || layerStr.includes('substation') || layerStr.includes('utility')) {
+    return 'INFRASTRUCTURE';
+  }
+  if (layerStr.includes('environment') || layerStr.includes('heritage') || layerStr.includes('park') || layerStr.includes('biodiversity')) {
+    return 'ENVIRONMENT';
+  }
+  if (layerStr.includes('flood') || layerStr.includes('risk') || layerStr.includes('hazard') || layerStr.includes('wildfire')) {
+    return 'RISK_HAZARD';
+  }
+  if (layerStr.includes('transport') || layerStr.includes('transit') || layerStr.includes('rail') || layerStr.includes('myciti') || layerStr.includes('taxi')) {
+    return 'TRANSPORT';
+  }
+  if (layerStr.includes('land use') || layerStr.includes('landuse')) {
+    return 'LAND_USE';
+  }
+  if (layerStr.includes('zoning') || Boolean(properties.zoningOverlay)) {
     return 'ZONING_OVERLAY';
   }
   if (
-    category === 'annotation' ||
     properties.type === 'annotation' ||
     (properties.text !== undefined && !properties.erfNumber && !properties.ERF_NO)
   ) {
     return 'ANNOTATIONS';
   }
   if (
-    category === 'drawing' ||
     Boolean(properties.geometryType) ||
-    (Boolean(properties.title) && !properties.erfNumber && !properties.ERF_NO && !properties.layer)
+    (Boolean(properties.title) && !properties.erfNumber && !properties.ERF_NO && !properties.layer && !properties.layerName)
   ) {
     return 'DRAWINGS';
   }
@@ -428,6 +517,14 @@ export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions 
       const point = validateAndProjectCoord(geom.coordinates, crs);
       trackBounds(point);
       projected.push({ layer, geometry: { type: 'Point', point }, properties: props });
+    } else if (geom.type === 'MultiPoint') {
+      if (!Array.isArray(geom.coordinates) || geom.coordinates.length === 0) continue;
+      const points = geom.coordinates.map((c) => {
+        const pt = validateAndProjectCoord(c, crs);
+        trackBounds(pt);
+        return pt;
+      });
+      projected.push({ layer, geometry: { type: 'MultiPoint', points }, properties: props });
     } else if (geom.type === 'LineString') {
       if (!Array.isArray(geom.coordinates) || geom.coordinates.length < 2) continue;
       const points = geom.coordinates.map((c) => {
@@ -436,6 +533,21 @@ export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions 
         return pt;
       });
       projected.push({ layer, geometry: { type: 'LineString', points }, properties: props });
+    } else if (geom.type === 'MultiLineString') {
+      if (!Array.isArray(geom.coordinates) || geom.coordinates.length === 0) continue;
+      const lines: CadPoint2D[][] = [];
+      for (const line of geom.coordinates) {
+        if (!Array.isArray(line) || line.length < 2) continue;
+        const projLine = line.map((c) => {
+          const pt = validateAndProjectCoord(c, crs);
+          trackBounds(pt);
+          return pt;
+        });
+        lines.push(projLine);
+      }
+      if (lines.length > 0) {
+        projected.push({ layer, geometry: { type: 'MultiLineString', lines }, properties: props });
+      }
     } else if (geom.type === 'Polygon') {
       if (!Array.isArray(geom.coordinates) || geom.coordinates.length === 0) continue;
       const rings: CadPoint2D[][] = [];
@@ -670,10 +782,26 @@ export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions 
     if (g.type === 'Point') {
       emitPoint(entity.layer, g.point);
       emitTextLines(g.point, labelLines, 0);
+    } else if (g.type === 'MultiPoint') {
+      for (const pt of g.points) {
+        emitPoint(entity.layer, pt);
+      }
+      if (g.points.length > 0) {
+        emitTextLines(g.points[0], labelLines, 0);
+      }
     } else if (g.type === 'LineString') {
       emitLwPolyline(entity.layer, g.points, false);
       const mid = g.points[Math.floor(g.points.length / 2)];
       emitTextLines(mid, labelLines, 0);
+    } else if (g.type === 'MultiLineString') {
+      for (const line of g.lines) {
+        emitLwPolyline(entity.layer, line, false);
+      }
+      const firstLine = g.lines[0];
+      if (firstLine && firstLine.length > 0) {
+        const mid = firstLine[Math.floor(firstLine.length / 2)];
+        emitTextLines(mid, labelLines, 0);
+      }
     } else if (g.type === 'Polygon') {
       for (const ring of g.rings) {
         emitLwPolyline(entity.layer, ring, true);

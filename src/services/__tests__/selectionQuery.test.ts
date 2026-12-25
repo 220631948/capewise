@@ -18,7 +18,9 @@ import {
   and,
   andAll,
   describeFields,
+  evaluateFilter,
   evaluateFilterAgainstFeatures,
+  not,
   orAll,
   predicate,
   validateFilter,
@@ -128,6 +130,85 @@ describe('attributeQueryService', () => {
     assert.equal(value?.type, 'number');
     assert.equal(value?.nonNullCount, 3);
     assert.equal(fields.find((field) => field.name === 'SUBURB')?.type, 'string');
+  });
+
+  it('describes fields in a single pass over features and caps samples at 25', () => {
+    const rows = Array.from({ length: 40 }, (_, i) =>
+      pointFeature(18.42, -33.92, {
+        CODE: `C-${i}`,
+        SPARSE_NUM: i === 10 ? 99 : null,
+        FLAG: i % 2 === 0,
+      })
+    );
+    let accessCount = 0;
+    const tracked = rows.map((item) =>
+      new Proxy(item, {
+        get(target, prop, receiver) {
+          if (prop === 'properties') accessCount += 1;
+          return Reflect.get(target, prop, receiver);
+        },
+      })
+    );
+
+    const fields = describeFields(tracked);
+    assert.deepEqual(
+      fields.map((field) => field.name),
+      ['CODE', 'FLAG', 'SPARSE_NUM']
+    );
+    const code = fields.find((field) => field.name === 'CODE');
+    assert.equal(code?.nonNullCount, 40);
+    assert.equal(code?.distinctSampledCount, 25);
+    assert.equal(code?.sampleValues.length, 25);
+    assert.equal(fields.find((field) => field.name === 'SPARSE_NUM')?.type, 'number');
+    assert.equal(fields.find((field) => field.name === 'SPARSE_NUM')?.nonNullCount, 1);
+    assert.equal(fields.find((field) => field.name === 'FLAG')?.type, 'boolean');
+    assert.equal(accessCount, rows.length);
+  });
+
+  it('evaluates inList with typed Set semantics for strings, numbers, booleans, and mixed case', () => {
+    const rows: GeoJSON.Feature[] = [
+      pointFeature(18.42, -33.92, { ID: '1', ZONE: 'GR2', SCORE: 100, ACTIVE: true }),
+      pointFeature(18.42, -33.92, { ID: '2', ZONE: 'sr1', SCORE: 200, ACTIVE: false }),
+      pointFeature(18.42, -33.92, { ID: '3', ZONE: 'MU1', SCORE: 300, ACTIVE: true }),
+      pointFeature(18.42, -33.92, { ID: '4', ZONE: null, SCORE: null, ACTIVE: null }),
+    ];
+
+    const strFilter = predicate('ZONE', 'inList', undefined, { list: ['gr2', 'MU1'] });
+    const strRes = evaluateFilterAgainstFeatures(strFilter, rows);
+    assert.deepEqual(
+      strRes.features.map((f) => (f.properties as Props).ID),
+      ['1', '3']
+    );
+
+    const numRes = evaluateFilterAgainstFeatures(
+      predicate('SCORE', 'inList', undefined, { list: ['100', 300] }),
+      rows
+    );
+    assert.deepEqual(
+      numRes.features.map((f) => (f.properties as Props).ID),
+      ['1', '3']
+    );
+
+    const boolRes = evaluateFilterAgainstFeatures(
+      predicate('ACTIVE', 'inList', undefined, { list: ['true', 1] }),
+      rows
+    );
+    assert.deepEqual(
+      boolRes.features.map((f) => (f.properties as Props).ID),
+      ['1', '3']
+    );
+
+    const notEq = evaluateFilterAgainstFeatures(predicate('ZONE', 'notEquals', 'gr2'), rows);
+    assert.deepEqual(
+      notEq.features.map((f) => (f.properties as Props).ID),
+      ['2', '3']
+    );
+
+    assert.equal(evaluateFilter(not(predicate('ZONE', 'startsWith', 'gr')), rows[1]), true);
+    assert.equal(evaluateFilter(predicate('ZONE', 'endsWith', '1'), rows[2]), true);
+    assert.equal(evaluateFilter(predicate('ZONE', 'doesNotContain', 'mu'), rows[0]), true);
+    assert.equal(evaluateFilter(predicate('ZONE', 'isNotNull'), rows[3]), false);
+    assert.deepEqual(strFilter.list, ['gr2', 'MU1']);
   });
 });
 

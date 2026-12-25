@@ -40,6 +40,11 @@
  * ============================================================
  */
 
+import {
+  NULL_ISLAND_EPSILON_1E4,
+  isValidLngLat as isValidLngLatGuard,
+} from '../utils/coordinateGuards';
+
 export interface CadastreCandidate {
   id?: string;
   erfNumber?: string;
@@ -78,8 +83,7 @@ export const CAPE_TOWN_BBOX = {
 };
 
 export function isValidLngLat(lng: number, lat: number): boolean {
-  if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat)) return false;
-  if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) return false;
+  if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_1E4)) return false;
   return lng >= CAPE_TOWN_BBOX.minLng && lng <= CAPE_TOWN_BBOX.maxLng && lat >= CAPE_TOWN_BBOX.minLat && lat <= CAPE_TOWN_BBOX.maxLat;
 }
 

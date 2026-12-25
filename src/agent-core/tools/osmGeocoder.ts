@@ -61,6 +61,10 @@ import type {
   EvidenceItem,
   ToolResult,
 } from '../types';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  assertValidLngLat as assertValidLngLatGuard,
+} from '../../utils/coordinateGuards';
 
 export interface OsmGeocoderInput {
   query?: string;
@@ -94,19 +98,16 @@ interface LngLatInput {
 
 function assertValidLngLat(input: LngLatInput): void {
   const { lat, lon } = input;
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-    throw new Error('osm_geocoder requires finite numeric lat and lon');
-  }
-  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) {
-    throw new Error(
-      `osm_geocoder lat/lon out of EPSG:4326 range: provided [${lon}, ${lat}]`
-    );
-  }
-  if (lat === 0 && lon === 0) {
-    throw new Error(
-      'osm_geocoder refuses to reverse-geocode the Null-Island [0, 0] coordinate'
-    );
-  }
+  assertValidLngLatGuard([lon, lat], {
+    tolerance: NULL_ISLAND_EPSILON_EXACT,
+    messages: {
+      nonFinite: () => 'osm_geocoder requires finite numeric lat and lon',
+      outOfBounds: (lng, latitude) =>
+        `osm_geocoder lat/lon out of EPSG:4326 range: provided [${lng}, ${latitude}]`,
+      nullIsland: () =>
+        'osm_geocoder refuses to reverse-geocode the Null-Island [0, 0] coordinate',
+    },
+  });
 }
 
 function compactResult(r: NominatimResult) {
@@ -159,30 +160,22 @@ export function createOsmGeocoderTool(
       mode = 'reverse';
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    let raw: NominatimResult | NominatimResult[] | { error: string };
-    try {
-      const res = await deps.fetch(endpoint, {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
-          Referer: 'https://capewise-fd-dev.web.app',
-        },
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        throw new Error(`Nominatim HTTP ${res.status} (${mode} geocode)`);
-      }
-      if (mode === 'forward') {
-        raw = (await res.json()) as NominatimResult[];
-      } else {
-        raw = (await res.json()) as NominatimResult | { error: string };
-      }
-    } finally {
-      clearTimeout(timer);
+    const res = await deps.fetch(endpoint, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
+        Referer: 'https://capewise-fd-dev.web.app',
+      },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      throw new Error(`Nominatim HTTP ${res.status} (${mode} geocode)`);
     }
+    const raw: NominatimResult | NominatimResult[] | { error: string } =
+      mode === 'forward'
+        ? ((await res.json()) as NominatimResult[])
+        : ((await res.json()) as NominatimResult | { error: string });
 
     const results =
       mode === 'forward'

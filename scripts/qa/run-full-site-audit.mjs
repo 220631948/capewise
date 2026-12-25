@@ -141,7 +141,6 @@ async function runAuditForRoute({ routeObj, profileName, isMobile }) {
       await browser.close().catch(() => {});
     }
   }
-  return record;
 }
 
 async function main() {

@@ -26,7 +26,6 @@ const EXPECTED_INITIAL = {
   drawerOpen: false,
   selectedErf: null,
   popupInfo: null,
-  hoveredFeature: null,
   assembledParcels: [] as unknown[],
   is3dEnvelopeActive: false,
   is3dSetbacksActive: false,
@@ -34,7 +33,6 @@ const EXPECTED_INITIAL = {
   rightDrawerTab: 'overview',
   drawerMounted: false,
   isFetchingFeature: false,
-  hoveredParcel: null,
 };
 
 function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useParcelSelection>) => void }) {
@@ -47,7 +45,6 @@ function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useParcelSele
       drawerOpen: hook.drawerOpen,
       selectedErf: hook.selectedErf,
       popupInfo: hook.popupInfo,
-      hoveredFeature: hook.hoveredFeature,
       assembledParcels: hook.assembledParcels,
       is3dEnvelopeActive: hook.is3dEnvelopeActive,
       is3dSetbacksActive: hook.is3dSetbacksActive,
@@ -55,7 +52,6 @@ function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useParcelSele
       rightDrawerTab: hook.rightDrawerTab,
       drawerMounted: hook.drawerMounted,
       isFetchingFeature: hook.isFetchingFeature,
-      hoveredParcel: hook.hoveredParcel,
     })
   );
 }
@@ -108,10 +104,12 @@ describe('useParcelSelection (Slice 1, Stage 1 commit 2)', () => {
     });
   });
 
-  it('exposes all 24 members: 12 state slots + 12 setter functions', () => {
+  it('exposes all 20 members: 10 state slots + 10 setter functions (hover state moved to mapHoverStore)', () => {
     let captured: ReturnType<typeof useParcelSelection> | null = null;
     renderToStaticMarkup(React.createElement(Probe, { onRender: (h) => { captured = h; } }));
     assert.ok(captured, 'probe must render');
+    assert.strictEqual('hoveredFeature' in captured, false, 'hoveredFeature must live in mapHoverStore');
+    assert.strictEqual('hoveredParcel' in captured, false, 'hoveredParcel must live in mapHoverStore');
     for (const key of Object.keys(EXPECTED_INITIAL)) {
       assert.ok(key in captured, `missing state slot: ${key}`);
       const setter = `set${key[0].toUpperCase()}${key.slice(1)}`;

@@ -69,6 +69,9 @@
  *   - 2026-11-11: Signal-aborted early return, AbortError catch, and layer deactivation now
  *     dispatch terminal vector-layer-status events, so the status overlay can never stick
  *     on a stale loading layer.
+ *   - 2026-12-24: Indexed verified overrides in a Map with hoisted ISO timestamp via
+ *     src/lib/verifiedOverrides.ts, merged streamed ArcGIS batches incrementally in onBatch,
+ *     and skipped redundant completion re-merge when verifiedLocations is unchanged.
  *
  * AI AGENT NOTES:
  *   - Loading also reflects verified-locations loading state.
@@ -79,6 +82,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useMap, MapRef } from 'react-map-gl/maplibre';
 import { fetchArcGISLayerAsGeoJSON } from '../lib/arcgis';
+import {
+  applyVerifiedOverridesWithIndex,
+  indexVerifiedOverrides,
+  mergeVerifiedOverridesBatch,
+} from '../lib/verifiedOverrides';
 import { useVerifiedLocations } from './useVerifiedLocations';
 import { getViewportBBox } from '../utils/getViewportBBox';
 
@@ -269,92 +277,18 @@ export function getVectorLayerById(id: string): VectorLayerConfig | undefined {
   );
 }
 
-function applyVerifiedOverrides(
+function appendInPlace(target: any[], items: readonly any[]) {
+  for (let i = 0; i < items.length; i++) {
+    target.push(items[i]);
+  }
+}
+
+export function applyVerifiedOverrides(
   featureCollection: any,
   overrides: any[],
   layerConfig: VectorLayerConfig
 ) {
-  if (!featureCollection || !featureCollection.features) return featureCollection;
-  const layerOverrides = overrides.filter((v: any) => v.layerId === layerConfig.id);
-  const extraFeatures: any[] = [];
-  const mergedFeatures = featureCollection.features.map((f: any) => {
-    const fId = f.properties.OBJECTID?.toString() || f.properties.id?.toString();
-    const expectedDocId = `${layerConfig.id}_${fId}`;
-    const override = layerOverrides.find((o: any) => o.id === expectedDocId);
-
-    const osint = {
-      sourceId: layerConfig.id,
-      sourceName: layerConfig.name,
-      sourceType: 'authoritative public',
-      sourceUrl: layerConfig.url,
-      fetchedAt: new Date().toISOString(),
-      verifiedAt: override ? new Date().toISOString() : null,
-      recordId: fId,
-      geometryType: f.geometry?.type || 'Unknown',
-      displayMode: f.geometry?.type === 'Polygon' || f.geometry?.type === 'MultiPolygon' ? 'derived-display-point' : 'source-geometry',
-      verificationStatus: override ? 'verified-source-record' : 'live-open-context-layer',
-      verificationNotes: "Fetched directly from a verified City of Cape Town / WCGP source."
-    };
-    
-    if (osint.displayMode === 'derived-display-point') {
-        osint.verificationStatus = 'derived-from-verified-geometry';
-        osint.verificationNotes = 'Display point derived from verified parcel geometry for public map performance.';
-    } else {
-        osint.verificationStatus = override ? 'verified-source-record' : 'verified-source-record';
-    }
-
-    if (override && f.geometry?.type === 'Point') {
-      extraFeatures.push({
-          type: 'Feature',
-          id: `line-${fId}`,
-          geometry: {
-            type: 'LineString',
-            coordinates: [override.originalCoords, override.newCoords]
-          },
-          properties: { isOverrideLine: true }
-      });
-      extraFeatures.push({
-          type: 'Feature',
-          id: `ghost-${fId}`,
-          geometry: {
-            type: 'Point',
-            coordinates: override.originalCoords
-          },
-          properties: { isGhostPoint: true }
-      });
-
-      return {
-        ...f,
-        geometry: {
-          ...f.geometry,
-          coordinates: override.newCoords
-        },
-        properties: {
-          ...f.properties,
-          isVerified: true,
-          verifiedReason: override.reason,
-          verifiedBy: override.verifiedBy,
-          _osint: JSON.stringify({
-              ...osint,
-              verificationNotes: `Coordinate override by analyst: ${override.reason}`
-          })
-        }
-      };
-    }
-    
-    return {
-       ...f,
-       properties: {
-          ...f.properties,
-          _osint: JSON.stringify(osint)
-       }
-    };
-  });
-
-  return {
-    ...featureCollection,
-    features: [...mergedFeatures, ...extraFeatures]
-  };
+  return applyVerifiedOverridesWithIndex(featureCollection, overrides, layerConfig);
 }
 
 function dispatchLayerStatus(detail: any) {
@@ -447,6 +381,14 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     try {
       let featureCollection: any;
       let serverTotalCount: number | null = null;
+      const accumulatedRawFeatures: any[] = [];
+      const accumulatedMergedFeatures: any[] = [];
+      const accumulatedExtraFeatures: any[] = [];
+      let batchOverrideSource = verifiedLocationsRef.current;
+      let batchOverrideMap = indexVerifiedOverrides(batchOverrideSource, layerConfig.id);
+      let receivedBatches = false;
+      let lastMergedCollection: any = null;
+
       if (layerConfig.url.startsWith('/') || layerConfig.url.endsWith('.geojson') || layerConfig.url.endsWith('.json')) {
         const response = await fetch(layerConfig.url, { signal: abortController.signal });
         if (!response.ok) {
@@ -465,11 +407,39 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
           bbox,
           abortController.signal,
           (batchFeatures) => {
-            if (abortController.signal.aborted) return;
-            const partialCollection = { type: 'FeatureCollection', features: batchFeatures };
-            rawFeaturesRef.current = partialCollection;
-            const merged = applyVerifiedOverrides(partialCollection, verifiedLocationsRef.current, layerConfig);
-            safeSetState(() => setData(merged));
+            if (abortController.signal.aborted || !Array.isArray(batchFeatures) || batchFeatures.length === 0) return;
+
+            appendInPlace(accumulatedRawFeatures, batchFeatures);
+
+            if (verifiedLocationsRef.current !== batchOverrideSource) {
+              batchOverrideSource = verifiedLocationsRef.current;
+              batchOverrideMap = indexVerifiedOverrides(batchOverrideSource, layerConfig.id);
+              const remerged = mergeVerifiedOverridesBatch(
+                accumulatedRawFeatures,
+                batchOverrideMap,
+                layerConfig
+              );
+              accumulatedMergedFeatures.length = 0;
+              accumulatedExtraFeatures.length = 0;
+              appendInPlace(accumulatedMergedFeatures, remerged.mergedFeatures);
+              appendInPlace(accumulatedExtraFeatures, remerged.extraFeatures);
+            } else {
+              const mergedBatch = mergeVerifiedOverridesBatch(
+                batchFeatures,
+                batchOverrideMap,
+                layerConfig
+              );
+              appendInPlace(accumulatedMergedFeatures, mergedBatch.mergedFeatures);
+              appendInPlace(accumulatedExtraFeatures, mergedBatch.extraFeatures);
+            }
+
+            receivedBatches = true;
+            rawFeaturesRef.current = { type: 'FeatureCollection', features: accumulatedRawFeatures };
+            lastMergedCollection = {
+              type: 'FeatureCollection',
+              features: [...accumulatedMergedFeatures, ...accumulatedExtraFeatures],
+            };
+            safeSetState(() => setData(lastMergedCollection));
           }
         );
         featureCollection = Array.isArray(result)
@@ -485,7 +455,15 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
 
       retryAttemptsRef.current = 0;
       rawFeaturesRef.current = featureCollection;
-      const merged = applyVerifiedOverrides(featureCollection, verifiedLocationsRef.current, layerConfig);
+      const canReuseIncrementalMerge =
+        receivedBatches &&
+        lastMergedCollection !== null &&
+        verifiedLocationsRef.current === batchOverrideSource &&
+        Array.isArray(featureCollection?.features) &&
+        accumulatedRawFeatures.length === featureCollection.features.length;
+      const merged = canReuseIncrementalMerge
+        ? lastMergedCollection
+        : applyVerifiedOverrides(featureCollection, verifiedLocationsRef.current, layerConfig);
       safeSetState(() => {
         setData(merged);
         setError(null);

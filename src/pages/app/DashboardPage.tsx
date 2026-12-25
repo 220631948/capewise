@@ -19,8 +19,9 @@
  *
  * DEPENDENCIES:
  *   - @/hooks/useProjects
+ *   - @/hooks/useAsyncAction
  *   - @/components/dashboard/TriPanelDashboard
- *   - @/components/ui (Skeleton, ErrorState, Dialog)
+ *   - @/components/ui (Skeleton, CollectionStateView, Dialog)
  *   - react-router useNavigate
  *
  * DATA FLOW:
@@ -30,6 +31,8 @@
  *     Rendered TriPanelDashboard UI; project creation write; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Migrated loading/error handling to CollectionStateView with fetchProjects retry
+ *     and migrated project creation to useAsyncAction with destructive toast and inline role="alert".
  *   - Created for Antigravity 3.0 Dashboard Architecture (ADR-0006)
  *   - 2026-10-28: Replaced non-compliant dark:bg-surface-950 with dark:bg-surface-900 per AGENTS.md §7 to guarantee dark mode contrast.
  *   - 2026-10-28: Quick-create modal moved from a hand-rolled fixed div overlay to the
@@ -43,107 +46,155 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useProjects } from '@/hooks/useProjects';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { TriPanelDashboard } from '@/components/dashboard/TriPanelDashboard';
-import { Skeleton, ErrorState, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
+import { Skeleton, CollectionStateView, ErrorState, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-export const DashboardPage: React.FC = () => {
+export interface DashboardPageProps {
+  projectsHook?: typeof useProjects;
+  useProjectsHook?: typeof useProjects;
+}
+
+export const DashboardPage: React.FC<DashboardPageProps> = ({
+  projectsHook,
+  useProjectsHook,
+} = {}) => {
   useRouteMeta({ title: 'Dashboard — CapeWise GIS' });
-  const { projects, isLoading, error, createProject } = useProjects();
+  const resolvedUseProjects = projectsHook ?? useProjectsHook ?? useProjects;
+  const { projects, isLoading, error, fetchProjects, createProject } = resolvedUseProjects();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
-  const [isCreating, setIsCreating] = useState(false);
   const navigate = useNavigate();
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const {
+    execute: executeCreateProject,
+    isPending: isCreating,
+    error: createError,
+    reset: resetCreateError,
+  } = useAsyncAction(
+    async (title: string) => createProject(title),
+    {
+      errorTitle: 'Failed to create project',
+      onSuccess: (id) => {
+        setNewTitle('');
+        setIsModalOpen(false);
+        navigate(`/app/projects/${id}`);
+      },
+    },
+  );
+
+  const handleCreate = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!newTitle.trim()) return;
-    setIsCreating(true);
-    try {
-      const id = await createProject(newTitle.trim());
-      setNewTitle('');
-      setIsModalOpen(false);
-      navigate(`/app/projects/${id}`);
-    } catch (err: any) {
-      console.error(err);
-    } finally {
-      setIsCreating(false);
+    const trimmed = newTitle.trim();
+    if (!trimmed) return;
+    await executeCreateProject(trimmed);
+  };
+
+  const handleModalOpenChange = (open: boolean) => {
+    setIsModalOpen(open);
+    if (!open) {
+      resetCreateError();
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="p-8 max-w-6xl mx-auto space-y-6">
-        <Skeleton className="h-10 w-64 mb-4" />
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
-        </div>
-        <Skeleton className="h-48 w-full rounded-xl" />
-        <Skeleton className="h-64 w-full rounded-xl" />
+  const loadingFallback = (
+    <div className="p-8 max-w-6xl mx-auto space-y-6">
+      <Skeleton className="h-10 w-64 mb-4" />
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
       </div>
-    );
-  }
+    </div>
+  );
 
   if (error) {
     return (
       <div className="p-8 max-w-4xl mx-auto flex justify-center">
-        <ErrorState title="Failed to load dashboard" description={error} />
+        <ErrorState
+          title="Failed to load dashboard"
+          description={error}
+          onRetry={() => void fetchProjects()}
+        />
       </div>
     );
   }
 
   return (
-    <div className="h-full bg-surface-50 overflow-y-auto">
-      <TriPanelDashboard 
-        projects={projects}
-        onCreateProject={() => setIsModalOpen(true)}
-      />
+    <CollectionStateView
+      isLoading={isLoading}
+      error={error}
+      onRetry={() => void fetchProjects()}
+      errorTitle="Failed to load dashboard"
+      loadingFallback={loadingFallback}
+      className="my-8 mx-auto max-w-4xl"
+    >
+      <div className="h-full bg-surface-50 overflow-y-auto">
+        <TriPanelDashboard 
+          projects={projects}
+          onCreateProject={() => {
+            resetCreateError();
+            setIsModalOpen(true);
+          }}
+        />
 
-      {/* Quick Create Project Modal */}
-      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="max-w-md text-xs">
-          <DialogHeader>
-            <DialogTitle className="text-base">Create New Project</DialogTitle>
-            <DialogDescription className="sr-only">
-              Enter a title to create and open a new project.
-            </DialogDescription>
-          </DialogHeader>
+        {/* Quick Create Project Modal */}
+        <Dialog open={isModalOpen} onOpenChange={handleModalOpenChange}>
+          <DialogContent className="max-w-md text-xs">
+            <DialogHeader>
+              <DialogTitle className="text-base">Create New Project</DialogTitle>
+              <DialogDescription className="sr-only">
+                Enter a title to create and open a new project.
+              </DialogDescription>
+            </DialogHeader>
 
-          <form onSubmit={handleCreate} className="space-y-4 text-xs">
-            <div>
-              <label className="block text-surface-700 font-medium mb-1">
-                Project Title
-              </label>
-              <input 
-                type="text" 
-                required
-                autoFocus
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="e.g. Erf 1029 Cafda Village Due Diligence"
-                className="w-full px-3 py-2 bg-surface-100 border border-surface-300 rounded-lg text-surface-900 focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
-              />
-            </div>
+            <form onSubmit={handleCreate} className="space-y-4 text-xs">
+              <div>
+                <label className="block text-surface-700 font-medium mb-1">
+                  Project Title
+                </label>
+                <input 
+                  type="text" 
+                  required
+                  autoFocus
+                  value={newTitle}
+                  onChange={(e) => {
+                    setNewTitle(e.target.value);
+                    if (createError) resetCreateError();
+                  }}
+                  placeholder="e.g. Erf 1029 Cafda Village Due Diligence"
+                  className="w-full px-3 py-2 bg-surface-100 border border-surface-300 rounded-lg text-surface-900 focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
+                />
+              </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="px-3 py-1.5 min-h-[44px] rounded-lg border border-surface-300 text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!newTitle.trim() || isCreating}
-                className="px-4 py-1.5 min-h-[44px] rounded-lg bg-primary-500 hover:bg-primary-600 text-white font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                {isCreating ? 'Creating...' : 'Create & Open'}
-              </button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </div>
+              {createError && (
+                <div
+                  role="alert"
+                  className="p-2.5 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-xs"
+                >
+                  {createError.message}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => handleModalOpenChange(false)}
+                  className="px-3 py-1.5 min-h-[44px] rounded-lg border border-surface-300 text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!newTitle.trim() || isCreating}
+                  className="px-4 py-1.5 min-h-[44px] rounded-lg bg-primary-500 hover:bg-primary-600 text-white font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  {isCreating ? 'Creating...' : 'Create & Open'}
+                </button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </div>
+    </CollectionStateView>
   );
 };

@@ -67,6 +67,7 @@
 
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
 import type { Express, Request, RequestHandler, Response } from 'express';
+import type { Auth } from 'firebase-admin/auth';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import {
   CATEGORY_PLACE_TYPES,
@@ -269,11 +270,8 @@ async function persistSucceededCategories(
 
 export interface PlacesRouteDependencies {
   getDb: () => Firestore | null;
-  adminApp: {
-    auth: () => {
-      verifyIdToken: (token: string) => Promise<{ tenantId?: string; uid?: string }>;
-    };
-  };
+  getAdminAuth?: () => Auth | null;
+  adminAuth?: Auth | null;
   /** Applied per route to preserve the original one-route middleware scope. */
   mapsLimiter: RequestHandler;
   /** Optional concurrency cap for category lookups in POST /api/places/nearbySearch (defaults to 3). */
@@ -297,14 +295,14 @@ function sanitizePlacesTenantId(raw: unknown): string {
 
 async function resolvePlacesTenantId(
   req: Request,
-  adminApp: PlacesRouteDependencies['adminApp'] | null | undefined
+  adminAuth: Auth | null | undefined
 ): Promise<string> {
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.split('Bearer ')[1];
     try {
-      if (adminApp) {
-        const decoded = await adminApp.auth().verifyIdToken(token);
+      if (adminAuth) {
+        const decoded = await adminAuth.verifyIdToken(token);
         const claimTenant =
           typeof decoded.tenantId === 'string' && decoded.tenantId.trim()
             ? decoded.tenantId
@@ -319,6 +317,7 @@ async function resolvePlacesTenantId(
 }
 
 export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies): void {
+  const resolveAdminAuth = () => (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
   const inFlightCategoryFetches = new Map<string, Promise<CategoryFetchOutcome>>();
 
   // ---------------------------------------------------------------------------
@@ -486,7 +485,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         return res.status(400).json(errPayload);
       }
 
-      const tenantId = await resolvePlacesTenantId(req, deps.adminApp);
+      const tenantId = await resolvePlacesTenantId(req, resolveAdminAuth());
 
       const isFixtureMode =
         req.headers['x-places-fixture'] === 'true' ||
@@ -898,7 +897,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         return res.status(503).json(errPayload);
       }
 
-      const tenantId = await resolvePlacesTenantId(req, deps.adminApp);
+      const tenantId = await resolvePlacesTenantId(req, resolveAdminAuth());
 
       const safePlaceKey = rawPlaceId.replace(/[^a-zA-Z0-9_-]/g, '_');
       const cacheKey = `tenant_${tenantId}_place_details_${safePlaceKey}`;

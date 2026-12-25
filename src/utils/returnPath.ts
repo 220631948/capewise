@@ -81,3 +81,23 @@ export function resolveInternalReturnDestination(
 
   return fallback;
 }
+
+export function isInviteJoinReturnDestination(from: unknown): boolean {
+  const resolved = resolveInternalReturnDestination(from, '');
+  if (!resolved) return false;
+
+  let pathname = '';
+  let search = '';
+  if (typeof resolved === 'string') {
+    const qIndex = resolved.indexOf('?');
+    pathname = qIndex >= 0 ? resolved.slice(0, qIndex) : resolved;
+    search = qIndex >= 0 ? resolved.slice(qIndex) : '';
+  } else {
+    pathname = resolved.pathname;
+    search = resolved.search;
+  }
+
+  if (pathname !== '/join') return false;
+  const inviteCode = new URLSearchParams(search).get('invite');
+  return typeof inviteCode === 'string' && inviteCode.trim().length > 0;
+}

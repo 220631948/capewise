@@ -67,7 +67,9 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import { downloadBlob } from '@/utils/blobDownload';
 import {
   DOSSIER_TIERS,
   DossierTierComparisonTable,
@@ -353,14 +355,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       }
 
       const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `capewise-dossier-${entitlement.shortCode}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
+      downloadBlob(blob, `capewise-dossier-${entitlement.shortCode}.pdf`);
 
       setState('success');
       setIsLoading(false);
@@ -392,28 +387,21 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   if (!isOpen) return null;
 
   const modalContent = (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Commercial Checkout"
-      className="fixed inset-0 z-[var(--z-modal,100)] flex items-center justify-center"
-    >
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-surface-900/80 backdrop-blur-sm"
-        onClick={handleClose}
-        aria-hidden="true"
-      />
-
-      {/* Modal panel */}
-      <div
-        className="relative w-full max-w-2xl max-h-[90vh] mx-4 flex flex-col overflow-hidden bg-surface-100 border border-surface-300 rounded-xl shadow-2xl"
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) handleClose(); }}>
+      <DialogContent
+        size="2xl"
+        hideCloseButton
+        aria-label="Commercial Checkout"
+        className="max-h-[90vh] flex flex-col overflow-hidden bg-surface-100 border-surface-300 rounded-xl shadow-2xl p-0 gap-0"
       >
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-surface-200">
-          <h2 className="text-lg font-semibold text-surface-900">
+          <DialogTitle className="text-lg font-semibold text-surface-900">
             Commercial Checkout
-          </h2>
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            Select a feasibility dossier tier and complete secure checkout.
+          </DialogDescription>
           <Button
             variant="outline"
             size="sm"
@@ -705,8 +693,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             Payments processed through secure gateway. Entitlement tokens expire after 24 hours.
           </p>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 
   return modalContent;

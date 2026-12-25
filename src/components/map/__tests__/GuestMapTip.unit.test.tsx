@@ -44,6 +44,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import type { User } from 'firebase/auth';
 import { GuestMapTip, GUEST_MAP_TIP_STORAGE_KEY } from '../GuestMapTip';
 import { AuthContext } from '@/contexts/AuthContext';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 
 interface DomEnv {
   dom: JSDOM;
@@ -125,6 +126,12 @@ describe('GuestMapTip', () => {
       env.cleanup();
       env = null;
     }
+    useOverlayRegistry.setState({
+      isMobileSheetOpen: false,
+      activeMajorOverlay: 'none',
+      isModalLocked: false,
+      isGuestMapTipVisible: false,
+    });
   });
 
   async function mountTip(options: {
@@ -229,5 +236,35 @@ describe('GuestMapTip', () => {
     assert.equal((signUpTarget as { pathname: string }).pathname, '/sign-up');
     const from = ((signUpTarget as { state: { from?: { pathname: string } } }).state)?.from;
     assert.equal(from?.pathname, '/app/map');
+  });
+
+  it('syncs visibility with useOverlayRegistry and yields when sheets or major overlays open', async () => {
+    const container = await mountTip({ user: null, isAuthReady: true });
+    assert.equal(useOverlayRegistry.getState().isGuestMapTipVisible, true);
+    assert.ok(container.querySelector('[data-overlay-id="guest-map-tip"]'));
+
+    await act(async () => {
+      useOverlayRegistry.getState().setMobileSheetOpen(true);
+    });
+    assert.equal(container.querySelector('[data-overlay-id="guest-map-tip"]'), null);
+    assert.equal(useOverlayRegistry.getState().isGuestMapTipVisible, false);
+
+    await act(async () => {
+      useOverlayRegistry.getState().setMobileSheetOpen(false);
+    });
+    assert.ok(container.querySelector('[data-overlay-id="guest-map-tip"]'));
+    assert.equal(useOverlayRegistry.getState().isGuestMapTipVisible, true);
+
+    await act(async () => {
+      useOverlayRegistry.getState().setActiveMajorOverlay('gis-agent');
+    });
+    assert.equal(container.querySelector('[data-overlay-id="guest-map-tip"]'), null);
+    assert.equal(useOverlayRegistry.getState().isGuestMapTipVisible, false);
+
+    await act(async () => {
+      useOverlayRegistry.getState().setActiveMajorOverlay('none');
+    });
+    assert.ok(container.querySelector('[data-overlay-id="guest-map-tip"]'));
+    assert.equal(useOverlayRegistry.getState().isGuestMapTipVisible, true);
   });
 });

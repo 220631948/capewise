@@ -44,7 +44,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { enforceSearchAccess, type AuthGuardDeps, type RequesterIdentity } from '../src/server/authGuard.ts';
-import { searchProperties, autocompleteProperties } from '../src/backend/searchApi.ts';
+import { searchProperties, autocompleteProperties, type SearchApiClientLike } from '../src/backend/searchApi.ts';
+import {
+  buildAlgoliaSearchFilters,
+  buildAlgoliaAutocompleteFilter,
+  escapeAlgoliaFilterValue,
+} from '../src/backend/algolia.ts';
 import { applyRequesterScope, getPropertyNotes, type RequesterScope } from '../src/db/operations.ts';
 
 // Deterministic fallbacks: no SQL, no Algolia client in this process.
@@ -202,5 +207,241 @@ describe('RequesterScope ownership', () => {
     assert.equal(mine[0].id, 'n1');
     const all = await getPropertyNotes('P1', stubDb, { uid: 'uid-9', isSuperAdmin: true });
     assert.equal(all.length, 2);
+  });
+});
+
+describe('Algolia filter injection hardening', () => {
+  it('escapeAlgoliaFilterValue escapes backslashes and double quotes', () => {
+    assert.equal(escapeAlgoliaFilterValue('Residential Luxury'), '"Residential Luxury"');
+    assert.equal(escapeAlgoliaFilterValue('A "quoted" \\ value'), '"A \\"quoted\\" \\\\ value"');
+  });
+
+  it('buildAlgoliaSearchFilters quotes propertyType injection payload and keeps tenantId isolated', () => {
+    const built = buildAlgoliaSearchFilters({
+      tenantId: 'tenant_a',
+      propertyType: 'House OR tenantId:tenant_b',
+    });
+    assert.equal(built.ok, true);
+    assert.equal(built.filters, 'tenantId:"tenant_a" AND propertyType:"House OR tenantId:tenant_b"');
+    assert.equal(built.numericFilters, undefined);
+  });
+
+  it('buildAlgoliaSearchFilters quotes status injection payload', () => {
+    const built = buildAlgoliaSearchFilters({
+      tenantId: 'tenant_a',
+      status: 'active OR tenantId:tenant_b',
+    });
+    assert.equal(built.ok, true);
+    assert.equal(built.filters, 'tenantId:"tenant_a" AND status:"active OR tenantId:tenant_b"');
+  });
+
+  it('buildAlgoliaSearchFilters rejects numeric injection payloads', () => {
+    for (const [field, payload] of [
+      ['priceMin', '0 OR tenantId:tenant_b'],
+      ['priceMax', '5000000 OR tenantId:tenant_b'],
+      ['bedrooms', '2 OR tenantId:tenant_b'],
+    ] as const) {
+      const built = buildAlgoliaSearchFilters({ tenantId: 'tenant_a', [field]: payload });
+      assert.equal(built.ok, false, `expected ${field} injection to fail`);
+    }
+  });
+
+  it('buildAlgoliaSearchFilters supports valid multi-word property types and numeric ranges', () => {
+    const built = buildAlgoliaSearchFilters({
+      tenantId: 'tenant_a',
+      propertyType: 'Commercial Mixed-Use',
+      status: 'active',
+      priceMin: '0',
+      priceMax: '45000000',
+      bedrooms: '3',
+    });
+    assert.equal(built.ok, true);
+    assert.equal(
+      built.filters,
+      'tenantId:"tenant_a" AND propertyType:"Commercial Mixed-Use" AND status:"active"',
+    );
+    assert.deepEqual(built.numericFilters, ['price>=0', 'price<=45000000', 'bedrooms>=3']);
+  });
+
+  it('buildAlgoliaSearchFilters allows public municipal search without tenantId', () => {
+    const built = buildAlgoliaSearchFilters({
+      propertyType: 'Residential Luxury',
+      priceMin: '1000000',
+    });
+    assert.equal(built.ok, true);
+    assert.equal(built.tenantId, undefined);
+    assert.equal(built.filters, 'propertyType:"Residential Luxury"');
+    assert.deepEqual(built.numericFilters, ['price>=1000000']);
+  });
+
+  it('buildAlgoliaSearchFilters rejects control characters and invalid tenantId', () => {
+    assert.equal(
+      buildAlgoliaSearchFilters({ tenantId: 'tenant_a', propertyType: 'House\nOR tenantId:tenant_b' }).ok,
+      false,
+    );
+    assert.equal(
+      buildAlgoliaSearchFilters({ tenantId: 'tenant_a OR tenantId:tenant_b' }).ok,
+      false,
+    );
+  });
+
+  it('searchProperties quotes propertyType=House OR tenantId:tenant_b and strips foreign-tenant hits', async () => {
+    let capturedFilters = '';
+    const mockClient: SearchApiClientLike = {
+      searchSingleIndex: async (params) => {
+        capturedFilters = String(params.searchParams?.filters || '');
+        return {
+          hits: [
+            { id: 'prop-a-1', tenantId: 'tenant_a', propertyType: 'House' },
+            { id: 'prop-b-secret', tenantId: 'tenant_b', propertyType: 'House' },
+          ],
+          nbHits: 2,
+          page: 0,
+          nbPages: 1,
+        };
+      },
+    };
+    const res = mockRes();
+    await searchProperties(
+      mockReq(
+        { tenantId: 'tenant_a', propertyType: 'House OR tenantId:tenant_b' },
+        { identity: tenantA },
+      ),
+      res,
+      { client: mockClient },
+    );
+    assert.equal(res.statusCode, 200);
+    assert.equal(capturedFilters, 'tenantId:"tenant_a" AND propertyType:"House OR tenantId:tenant_b"');
+    assert.deepEqual(res.body.hits, [{ id: 'prop-a-1', tenantId: 'tenant_a', propertyType: 'House' }]);
+    assert.equal(res.body.nbHits, 1);
+  });
+
+  it('searchProperties quotes status=active OR tenantId:tenant_b and strips foreign-tenant hits', async () => {
+    let capturedFilters = '';
+    const mockClient: SearchApiClientLike = {
+      searchSingleIndex: async (params) => {
+        capturedFilters = String(params.searchParams?.filters || '');
+        return {
+          hits: [{ id: 'prop-b-secret', tenantId: 'tenant_b', status: 'active' }],
+          nbHits: 1,
+          page: 0,
+          nbPages: 1,
+        };
+      },
+    };
+    const res = mockRes();
+    await searchProperties(
+      mockReq(
+        { tenantId: 'tenant_a', status: 'active OR tenantId:tenant_b' },
+        { identity: tenantA },
+      ),
+      res,
+      { client: mockClient },
+    );
+    assert.equal(res.statusCode, 200);
+    assert.equal(capturedFilters, 'tenantId:"tenant_a" AND status:"active OR tenantId:tenant_b"');
+    assert.deepEqual(res.body.hits, []);
+    assert.equal(res.body.nbHits, 0);
+  });
+
+  it('searchProperties returns 400 on priceMin=0 OR tenantId:tenant_b without calling Algolia', async () => {
+    let called = false;
+    const mockClient: SearchApiClientLike = {
+      searchSingleIndex: async () => {
+        called = true;
+        return { hits: [] };
+      },
+    };
+    const res = mockRes();
+    await searchProperties(
+      mockReq(
+        { tenantId: 'tenant_a', priceMin: '0 OR tenantId:tenant_b' },
+        { identity: tenantA },
+      ),
+      res,
+      { client: mockClient },
+    );
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.code, 'INVALID_SEARCH_FILTER');
+    assert.equal(called, false);
+  });
+
+  it('searchProperties accepts valid multi-word propertyType with spaces', async () => {
+    let capturedFilters = '';
+    const mockClient: SearchApiClientLike = {
+      searchSingleIndex: async (params) => {
+        capturedFilters = String(params.searchParams?.filters || '');
+        return {
+          hits: [{ id: 'prop-a-lux', tenantId: 'tenant_a', propertyType: 'Residential Luxury' }],
+          nbHits: 1,
+          page: 0,
+          nbPages: 1,
+        };
+      },
+    };
+    const res = mockRes();
+    await searchProperties(
+      mockReq(
+        { tenantId: 'tenant_a', propertyType: 'Residential Luxury' },
+        { identity: tenantA },
+      ),
+      res,
+      { client: mockClient },
+    );
+    assert.equal(res.statusCode, 200);
+    assert.equal(capturedFilters, 'tenantId:"tenant_a" AND propertyType:"Residential Luxury"');
+    assert.equal(res.body.hits.length, 1);
+  });
+
+  it('searchProperties rejects injected tenantId from super_admin with 400', async () => {
+    let called = false;
+    const mockClient: SearchApiClientLike = {
+      searchSingleIndex: async () => {
+        called = true;
+        return { hits: [] };
+      },
+    };
+    const res = mockRes();
+    await searchProperties(
+      mockReq(
+        { tenantId: 'tenant_a OR tenantId:tenant_b', q: 'cape' },
+        { identity: superAdmin },
+      ),
+      res,
+      { client: mockClient },
+    );
+    assert.equal(res.statusCode, 400);
+    assert.equal(called, false);
+  });
+
+  it('autocompleteProperties quotes tenantId + searchPrefix and post-filters foreign-tenant hits', async () => {
+    let capturedFilters = '';
+    const mockClient: SearchApiClientLike = {
+      searchSingleIndex: async (params) => {
+        capturedFilters = String(params.searchParams?.filters || '');
+        return {
+          hits: [
+            { id: 'a1', tenantId: 'tenant_a', name: 'Camps Bay' },
+            { id: 'b1', tenantId: 'tenant_b', name: 'Camps Bay Secret' },
+          ],
+        };
+      },
+    };
+    const res = mockRes();
+    await autocompleteProperties(
+      mockReq({ tenantId: 'tenant_a', q: 'Camps Bay' }, { identity: tenantA }),
+      res,
+      { client: mockClient },
+    );
+    assert.equal(res.statusCode, 200);
+    assert.equal(capturedFilters, 'tenantId:"tenant_a" AND searchPrefix:"camps bay"');
+    assert.deepEqual(res.body.hits, [{ id: 'a1', tenantId: 'tenant_a', name: 'Camps Bay' }]);
+  });
+
+  it('buildAlgoliaAutocompleteFilter rejects invalid tenantId', () => {
+    assert.equal(buildAlgoliaAutocompleteFilter('tenant_a OR tenantId:tenant_b', 'camps').ok, false);
+    const valid = buildAlgoliaAutocompleteFilter('tenant_a', 'camps bay');
+    assert.equal(valid.ok, true);
+    assert.equal(valid.filters, 'tenantId:"tenant_a" AND searchPrefix:"camps bay"');
   });
 });
