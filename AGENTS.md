@@ -115,8 +115,11 @@ npm run test:quality
 npm run qa:test-scripts
 npm run security:scan
 npm run security:gate
+npm run security:env-names
 npm run compliance:check
 npm run docs:links
+npm run docs:specs
+npm run docs:mermaid
 npm run governance:gate -- --dir .
 ```
 

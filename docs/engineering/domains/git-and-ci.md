@@ -55,7 +55,7 @@ check as passing). All jobs run on `ubuntu-latest` with Node 22 + `npm@11.14.1` 
 | `actions/setup-node` | `@v4` (Node 24 LTS via `.nvmrc`, through `./.github/actions/setup-node-npm`) |
 | `gitleaks/gitleaks-action` | `@v2` |
 
-Steps that must be green across the three parallel jobs:
+Steps that must be green across the four parallel jobs:
 
 | Job | Step | Command | Purpose |
 | --- | ---- | ------- | ------- |
@@ -103,13 +103,15 @@ defect class AGENTS.md §11 records as the standing cautionary case, and it surv
 the phantom-script guard scanned only six files.
 
 CI reality (re-verified 2026-12-21): `.github/workflows/ci.yml` executes on trunk pushes and
-pull requests. Three parallel jobs run `lint-typecheck-build` (ESLint, `tsc --noEmit`, `ui:tokens`,
-build), `tests` (`test:quality`, `test:authz`, `test:domain`, `test:unit`), and
-`security-compliance` (Gitleaks, `compliance:check`, conflict-marker, doc-link, governance and
-security gates), aggregated by `jobs.gate` (`CI & Security Checks`). Integration suites requiring
-external host infrastructure (`test:rules` with Firebase CLI + JDK emulator, and the GDAL field
-survey pipeline test) are excluded from the GitHub runner merge gate and run separately.
-`npm run gates` remains the local check set, but it is no longer the only enforcement.
+pull requests. Four parallel jobs run `lint-typecheck-build` (ESLint, `tsc --noEmit`, `ui:tokens`,
+build), `tests` (`npm run test:discover`), `security-compliance` (Gitleaks, `compliance:check`,
+conflict-marker, doc-link, `docs:specs`, `docs:mermaid`, `security:env-names`, governance,
+security, and `actionlint` + `zizmor` gates), and `functions-build` (`npm --prefix functions ci`
+and `npm --prefix functions run build`), aggregated by `jobs.gate` (`CI & Security Checks`).
+Integration suites requiring external host infrastructure (`test:rules` with Firebase CLI + JDK
+emulator, and the GDAL field survey pipeline test) are excluded from the GitHub runner merge gate
+and run separately. `npm run gates` remains the local check set, but it is no longer the only
+enforcement.
 
 ## Local gate
 

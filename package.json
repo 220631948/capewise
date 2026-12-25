@@ -43,7 +43,6 @@
     "docs:specs": "node scripts/qa/verify-specification-suite.mjs",
     "docs:mermaid": "node scripts/qa/verify-mermaid-blocks.mjs",
     "governance:gate": "node scripts/qa/verify-user-facing-governance-leaks.mjs",
-    "jargon:gate": "node scripts/qa/verify-user-facing-jargon-leaks.mjs",
     "prepare": "[ ! -e .git ] || git config core.hooksPath .githooks",
     "deploy:hosting": "./scripts/deploy-firebase.sh",
     "deploy:azure": "./scripts/deploy-azure.sh",
@@ -51,7 +50,8 @@
     "smoke": "tsx scripts/smoke-test-deployment.ts",
     "smoke:pmtiles": "tsx scripts/pmtiles-smoke-test.ts",
     "test:hooks": "tsx src/hooks/__tests__/useProjectEvidence.test.ts",
-    "data:suburbs": "node scripts/data/generate-suburb-choropleth.mjs"
+    "data:suburbs": "node scripts/data/generate-suburb-choropleth.mjs",
+    "jargon:gate": "node scripts/qa/verify-user-facing-jargon-leaks.mjs"
   },
   "dependencies": {
     "@azure/storage-blob": "^12.34.0",

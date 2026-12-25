@@ -3845,7 +3845,7 @@ async function startServer() {
       ({ z, x, y } = validateTileCoords(req.params.z, req.params.x, req.params.y));
     } catch (err) {
       if (err instanceof GoogleApiValidationError) {
-        return res.status(400).json({ error: err.message });
+        return res.status(400).json({ error: safeErrorMessage(err, { status: 400 }) });
       }
       return res.status(400).json({ error: 'Invalid map tile parameters.' });
     }
@@ -4007,7 +4007,7 @@ async function startServer() {
         ({ lat, lng } = validateCoordinates(rawLat, rawLng));
       } catch (err) {
         if (err instanceof GoogleApiValidationError) {
-          return res.status(400).json({ error: err.message });
+          return res.status(400).json({ error: safeErrorMessage(err, { status: 400 }) });
         }
         return res.status(400).json({ error: "Invalid coordinates" });
       }
@@ -4263,7 +4263,7 @@ async function startServer() {
         placeUrl = buildPlaceDetailUrl({ placeId });
       } catch (err) {
         if (err instanceof GoogleApiValidationError) {
-          return res.status(400).json({ error: err.message });
+          return res.status(400).json({ error: safeErrorMessage(err, { status: 400 }) });
         }
         return res.status(400).json({ error: "Invalid placeId parameter." });
       }
@@ -4324,7 +4324,7 @@ async function startServer() {
         maxwidth = validatePhotoMaxWidth(req.query.maxwidth);
       } catch (err) {
         if (err instanceof GoogleApiValidationError) {
-          return res.status(400).json({ error: err.message });
+          return res.status(400).json({ error: safeErrorMessage(err, { status: 400 }) });
         }
         return res.status(400).json({ error: "Invalid place photo parameters." });
       }
