@@ -44,6 +44,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import type { Server } from 'node:http';
 import { Timestamp } from 'firebase-admin/firestore';
 import { createGeminiHandler, createSpatialAnalyzeHandler } from './geminiRoutes.ts';
@@ -575,7 +576,8 @@ async function withCustomAreaSummaryServer(
 
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ getAdminApp: () => stubAdminApp as any, getDb: opts.getDb }));
+  const testLimiter = rateLimit({ windowMs: 60_000, limit: 1000 });
+  app.post('/api/gemini', testLimiter, createGeminiHandler({ getAdminAuth: () => stubAdminApp.auth() as any, getDb: opts.getDb }));
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });

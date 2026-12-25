@@ -434,6 +434,7 @@ export const Map3DPage: React.FC = () => {
             defaultMobileOpen={false}
             mobileOpen={isMobileSheetOpen}
             onMobileOpenChange={setIsMobileSheetOpen}
+            className="right-[calc(var(--hud-side-inset)+56px)]"
           >
             {/* Persistent Compact Exit Navigation Bar */}
             <nav
@@ -452,7 +453,7 @@ export const Map3DPage: React.FC = () => {
               </button>
               <Link
                 to="/app/map"
-                aria-label="Return to 2D Interactive Map"
+                aria-label="2D Map — Return to 2D Interactive Map"
                 title="Return to 2D Interactive Map"
                 className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-3 rounded-xl bg-primary-600 hover:bg-primary-700 text-surface-50 dark:text-surface-900 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >

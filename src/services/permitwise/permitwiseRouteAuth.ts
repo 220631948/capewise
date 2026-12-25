@@ -70,6 +70,9 @@ export interface PermitwiseVerifiedPrincipal {
 
 export interface PermitwiseRouteAuthDeps {
   verifyToken?: (token: string) => Promise<PermitwiseVerifiedPrincipal | null | undefined>;
+  adminAuth?: {
+    verifyIdToken: (token: string) => Promise<PermitwiseVerifiedPrincipal | null | undefined>;
+  };
   adminApp?: {
     auth: () => {
       verifyIdToken: (token: string) => Promise<PermitwiseVerifiedPrincipal | null | undefined>;
@@ -175,74 +178,82 @@ export async function resolvePermitwiseRouteAuth(
     },
   } as Request);
 
-  if (!bearerToken) {
-    if (options.mode === 'optional') {
-      return { ok: true, authenticated: false };
-    }
-    return sendAuthError(
-      res,
-      options.responses?.missingToken ?? DEFAULT_MISSING_TOKEN,
-      DEFAULT_MISSING_TOKEN,
-      includeSuccessField
-    );
-  }
-
   const invalidTokenSpec = options.responses?.invalidToken ?? DEFAULT_INVALID_TOKEN;
   const verifyTokenFailedSpec = options.responses?.verifyTokenFailed ?? invalidTokenSpec;
   const invalidAdminTokenSpec = options.responses?.invalidAdminToken ?? invalidTokenSpec;
   const verifyAdminTokenFailedSpec =
     options.responses?.verifyAdminTokenFailed ?? verifyTokenFailedSpec;
 
-  // 3. Verify via injected verifyToken callback
-  if (deps?.verifyToken) {
-    try {
-      const user = await deps.verifyToken(bearerToken);
-      const uid = extractNonEmptyUid(user?.uid);
-      if (!uid) {
-        return sendAuthError(res, invalidTokenSpec, DEFAULT_INVALID_TOKEN, includeSuccessField);
+  const verifyBearer = async (token: string): Promise<PermitwiseRouteAuthResult> => {
+    // 3. Verify via injected verifyToken callback
+    if (deps?.verifyToken) {
+      try {
+        const user = await deps.verifyToken(token);
+        const uid = extractNonEmptyUid(user?.uid);
+        if (!uid) {
+          return sendAuthError(res, invalidTokenSpec, DEFAULT_INVALID_TOKEN, includeSuccessField);
+        }
+        return { ok: true, authenticated: true, uid };
+      } catch {
+        return sendAuthError(res, verifyTokenFailedSpec, DEFAULT_INVALID_TOKEN, includeSuccessField);
       }
-      return { ok: true, authenticated: true, uid };
-    } catch {
-      return sendAuthError(res, verifyTokenFailedSpec, DEFAULT_INVALID_TOKEN, includeSuccessField);
     }
-  }
 
-  // 4. Verify via injected Firebase Admin SDK instance
-  if (deps?.adminApp) {
-    try {
-      const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
-      const uid = extractNonEmptyUid(decoded?.uid);
-      if (!uid) {
+    // 4. Verify via injected Firebase Admin Auth or Admin SDK App instance
+    const adminAuth = deps?.adminAuth ?? deps?.adminApp?.auth();
+    if (adminAuth) {
+      try {
+        const decoded = await adminAuth.verifyIdToken(token);
+        const uid = extractNonEmptyUid(decoded?.uid);
+        if (!uid) {
+          return sendAuthError(
+            res,
+            invalidAdminTokenSpec,
+            DEFAULT_INVALID_TOKEN,
+            includeSuccessField
+          );
+        }
+        return { ok: true, authenticated: true, uid };
+      } catch {
         return sendAuthError(
           res,
-          invalidAdminTokenSpec,
+          verifyAdminTokenFailedSpec,
           DEFAULT_INVALID_TOKEN,
           includeSuccessField
         );
       }
-      return { ok: true, authenticated: true, uid };
-    } catch {
+    }
+
+    // 5. Auth provider unconfigured
+    if (options.mode === 'optional') {
+      if (options.unconfiguredGuestWarning) {
+        console.warn(options.unconfiguredGuestWarning);
+      }
+      return { ok: true, authenticated: false };
+    }
+
+    return sendAuthError(
+      res,
+      options.responses?.unconfiguredProvider ?? DEFAULT_UNCONFIGURED_PROVIDER,
+      DEFAULT_UNCONFIGURED_PROVIDER,
+      includeSuccessField
+    );
+  };
+
+  if (options.mode === 'required') {
+    if (!bearerToken) {
       return sendAuthError(
         res,
-        verifyAdminTokenFailedSpec,
-        DEFAULT_INVALID_TOKEN,
+        options.responses?.missingToken ?? DEFAULT_MISSING_TOKEN,
+        DEFAULT_MISSING_TOKEN,
         includeSuccessField
       );
     }
+    return verifyBearer(bearerToken);
   }
 
-  // 5. Auth provider unconfigured
-  if (options.mode === 'optional') {
-    if (options.unconfiguredGuestWarning) {
-      console.warn(options.unconfiguredGuestWarning);
-    }
+  if (!bearerToken) {
     return { ok: true, authenticated: false };
   }
-
-  return sendAuthError(
-    res,
-    options.responses?.unconfiguredProvider ?? DEFAULT_UNCONFIGURED_PROVIDER,
-    DEFAULT_UNCONFIGURED_PROVIDER,
-    includeSuccessField
-  );
+  return verifyBearer(bearerToken);
 }
