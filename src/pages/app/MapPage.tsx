@@ -320,6 +320,7 @@ import {
    NeighborhoodMapLayers,
    RightDetailDrawer,
    AddBookmarkDialog,
+   AddDealDialog,
    SaveMapDialog,
    OsintDrawer,
    OsintVerificationModal,
@@ -355,6 +356,7 @@ import { createMapRefBridge } from "@/components/map/mapRefBridge";
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { executeMapParcelLookup } from "./map/MapParcelLookupErrorBanner";
+import { executeIntersectCreateDeal, type IntersectDealPayload } from "./map/intersectDealHandler";
 import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
@@ -805,6 +807,23 @@ export const MapPage = () => {
   // setActiveLayers, declared below) — see there.
 
   const { createDeal } = useDeals();
+  const [intersectDealDraft, setIntersectDealDraft] = useState<IntersectDealPayload | null>(null);
+  const { execute: executeIntersectDeal } = useAsyncAction(
+    async (dealData: IntersectDealPayload) => {
+      await executeIntersectCreateDeal({
+        dealData,
+        createDeal: (payload) => createDeal(payload as any),
+        toast,
+        onOpenRecoveryDialog: (failedDraft) => setIntersectDealDraft(failedDraft),
+        toastConfig: {
+          persisted: { title: 'Persisted' },
+          stagedLocally: { title: 'Saved Locally (Pending Sync)' },
+          failed: { title: 'Save Failed' },
+        },
+      });
+    },
+    { showErrorToast: false },
+  );
   const throttledCoords = useCoordinateThrottling(viewState.latitude, viewState.longitude, 0.00001);
   const [baseMap, setBaseMap] = useState<import('@/types/spatial').UnifiedBaseStyle>(
     () => (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle) || "hybrid"
@@ -5092,26 +5111,7 @@ export const MapPage = () => {
                   setIsSpreadsheetOpen(true);
                 }}
                 onCreateDeal={async (dealData) => {
-                  const result = await createDeal(dealData as any);
-                  if (result.status === 'persisted') {
-                    toast({
-                      title: 'Persisted',
-                      description: `Successfully saved "${dealData.projectName}" to your acquisition pipeline.`,
-                      variant: 'success',
-                    });
-                  } else if (result.status === 'staged_locally') {
-                    toast({
-                      title: 'Saved Locally (Pending Sync)',
-                      description: `"${dealData.projectName}" was queued locally because cloud sync could not be reached. Open Deals to retry sync.`,
-                      variant: 'warning',
-                    });
-                  } else {
-                    toast({
-                      title: 'Save Failed',
-                      description: result.error || `Unable to save "${dealData.projectName}".`,
-                      variant: 'destructive',
-                    });
-                  }
+                  await executeIntersectDeal(dealData as IntersectDealPayload);
                 }}
                 getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
                 onShareLinkClick={handleShareMapLink}
@@ -7199,6 +7199,16 @@ export const MapPage = () => {
               lat: viewState.latitude,
               lng: viewState.longitude,
             }}
+          />
+        </Suspense>
+      )}
+
+      {intersectDealDraft && (
+        <Suspense fallback={null}>
+          <AddDealDialog
+            isOpen={Boolean(intersectDealDraft)}
+            onClose={() => setIntersectDealDraft(null)}
+            initialData={intersectDealDraft}
           />
         </Suspense>
       )}

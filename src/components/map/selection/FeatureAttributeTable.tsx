@@ -47,11 +47,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown, ArrowUp, Download, RefreshCw, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { downloadBlob } from '@/utils/blobDownload';
 import { AccessibleResizeHandle, ResizePresetMenu } from '@/components/ui/AccessibleResizeHandle';
 import type { SelectionAction } from '@/hooks/useSpatialSelection';
 import { useGeographicScope } from '@/hooks/useGeographicScope';
 import { deriveFeatureId } from '@/utils/featureId';
-import { downloadBlob } from '@/utils/blobDownload';
 import {
   buildAttributeColumns,
   featuresToCsv,
