@@ -95,19 +95,12 @@ const cacheSet = (key: string, results: GeocodeResult[]): void => {
 };
 
 const upstreamFetchJson = async (url: string, headers: Record<string, string>): Promise<any> => {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-  try {
-    const response = await fetch(url, { headers, signal: controller.signal });
-    const text = await response.text();
-    clearTimeout(timeoutId);
-    if (!response.ok) {
-      throw new Error(`Upstream status ${response.status}`);
-    }
-    return JSON.parse(text);
-  } finally {
-    clearTimeout(timeoutId);
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`Upstream status ${response.status}`);
   }
+  return JSON.parse(text);
 };
 
 const normalizeOpenCage = (data: any): GeocodeResult[] => {

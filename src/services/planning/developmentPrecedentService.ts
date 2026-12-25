@@ -365,17 +365,10 @@ export async function queryDevelopmentPrecedent(
 
   let payload: { features?: ArcGisFeature[] };
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    let response: Response;
-    try {
-      response = await fetchImpl(`${endpoint}?${params.toString()}`, {
-        signal: controller.signal,
-        headers: { Accept: 'application/json' },
-      });
-    } finally {
-      clearTimeout(timer);
-    }
+    const response = await fetchImpl(`${endpoint}?${params.toString()}`, {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { Accept: 'application/json' },
+    });
 
     if (!response.ok) {
       throw new DevelopmentPrecedentUpstreamError(
@@ -399,7 +392,9 @@ export async function queryDevelopmentPrecedent(
       });
     }
     const reason =
-      error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'upstream_error';
+      error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
+        ? 'timeout'
+        : 'upstream_error';
     return buildResult({
       query,
       erfNumber,
