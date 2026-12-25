@@ -18,8 +18,9 @@
  *   provenance) with full terms-of-use coverage.
  *
  * KEY ELEMENTS:
- *   - SuburbTermsOfUseModal component
- *   - Props: isOpen, onAcknowledge, onClose
+ *   - SUBURB_TERMS_ACKNOWLEDGED_KEY shared localStorage key constant
+ *   - SuburbTermsOfUseBanner component
+ *   - Props: isOpen, onAcknowledge, onCancel
  *
  * DEPENDENCIES:
  *   - react
@@ -27,6 +28,9 @@
  *   - lucide-react (Info, ExternalLink)
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Exported shared SUBURB_TERMS_ACKNOWLEDGED_KEY constant, wrapped
+ *     localStorage writes in try/catch, and wired onCancel through AlertDialog
+ *     onOpenChange and AlertDialogCancel onClick.
  *   - 2026-11-11: Initial creation per design doc docs/designs/suburb-comparison-dashboard.md
  *
  * AI AGENT NOTES:
@@ -51,30 +55,61 @@ import {
   AlertDialogFooter,
 } from "@/components/ui/AlertDialog";
 
+export const SUBURB_TERMS_ACKNOWLEDGED_KEY = "suburb-terms-acknowledged";
+
 export interface SuburbTermsOfUseBannerProps {
   isOpen: boolean;
   onAcknowledge: () => void;
+  onCancel?: () => void;
 }
 
 export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
   isOpen,
   onAcknowledge,
+  onCancel,
 }) => {
+  const handledActionRef = React.useRef<"accept" | "cancel" | null>(null);
+
+  React.useEffect(() => {
+    if (isOpen) {
+      handledActionRef.current = null;
+    }
+  }, [isOpen]);
+
   const handleAccept = () => {
-    localStorage.setItem(
-      "suburb-terms-acknowledged",
-      JSON.stringify({ acknowledged: true, acknowledgedAt: new Date().toISOString() }),
-    );
+    handledActionRef.current = "accept";
+    try {
+      localStorage.setItem(
+        SUBURB_TERMS_ACKNOWLEDGED_KEY,
+        JSON.stringify({ acknowledged: true, acknowledgedAt: new Date().toISOString() }),
+      );
+    } catch {
+      // Ignore storage errors (e.g. private browsing) and still unlock this session.
+    }
     onAcknowledge();
   };
 
+  const handleCancel = () => {
+    if (handledActionRef.current !== null) return;
+    handledActionRef.current = "cancel";
+    onCancel?.();
+  };
+
+  const handleOpenChange = (open: boolean) => {
+    if (!open) {
+      handleCancel();
+    } else {
+      handledActionRef.current = null;
+    }
+  };
+
   return (
-    <AlertDialog open={isOpen}>
+    <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Data Provenance &amp; Terms of Use</AlertDialogTitle>
         </AlertDialogHeader>
-        <AlertDialogDescription>
+        <AlertDialogDescription asChild>
           <div className="flex flex-col gap-4 text-sm text-surface-700 dark:text-surface-300">
             <p>
               CapeWise displays property valuation data sourced from the{" "}
@@ -130,7 +165,7 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
           </div>
         </AlertDialogDescription>
         <AlertDialogFooter>
-          <AlertDialogCancel>
+          <AlertDialogCancel onClick={handleCancel}>
             Not now
           </AlertDialogCancel>
           <AlertDialogAction onClick={handleAccept}>

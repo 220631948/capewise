@@ -27,5 +27,8 @@ export { SuburbRow } from './SuburbRow';
 export { SuburbChoroplethLayer } from './SuburbChoroplethLayer';
 export type { SuburbChoroplethLayerProps } from './SuburbChoroplethLayer';
 
-export { SuburbTermsOfUseBanner } from './SuburbTermsOfUseModal';
+export {
+  SuburbTermsOfUseBanner,
+  SUBURB_TERMS_ACKNOWLEDGED_KEY,
+} from './SuburbTermsOfUseModal';
 export type { SuburbTermsOfUseBannerProps } from './SuburbTermsOfUseModal';
