@@ -66,35 +66,26 @@
  *   - Lab group is adminOnly; standard users reach diagnostics via direct URL (preserved routes).
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { NavLink, Link, useLocation, useNavigate } from 'react-router';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  type LucideIcon,
-  Map, 
-  MapPin,
-  Globe, 
-  LineChart, 
-  FolderKanban, 
-  CheckSquare, 
-  ChevronLeft, 
-  ChevronRight,
-  User,
-  Database,
-  Building2,
-  Lock,
-  Layers,
-  Users,
-  Shield,
-  LayoutGrid,
-  LayoutDashboard,
-  Library,
   ChevronDown,
-  HelpCircle
+  ChevronLeft,
+  ChevronRight,
+  Globe,
+  Lock,
+  MapPin,
+  User,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
+import {
+  BOTTOM_UTILITY_NAV_ITEMS,
+  NAV_GROUP_DEFINITIONS,
+  getSidebarGroups,
+} from '@/config/routeManifest';
 import { TenantSwitcher } from './TenantSwitcher';
 import { SignOutButton } from '../auth/SignOutButton';
 import { Button } from '@/components/ui/Button';
@@ -114,19 +105,18 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
   className,
   fluid = false,
 }) => {
-  const { user } = useAuth();
+  const { user, claims } = useAuth();
   const navigate = useNavigate();
-  const { profile, isAdmin, isSuperAdmin, isTenantAdmin, browseMode, toggleBrowseMode } = useProfile();
+  const { isAdmin, isSuperAdmin, isTenantAdmin, browseMode, toggleBrowseMode } = useProfile();
   const location = useLocation();
 
   // Collapsible navigational grouping state (Miller's Law)
-  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
-    spatial: true,
-    pipelines: false,
-    studio: false,
-    lab: false,
-    superadmin: true,
-    tenantadmin: true
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    for (const group of NAV_GROUP_DEFINITIONS) {
+      initial[group.key] = group.defaultExpanded;
+    }
+    return initial;
   });
 
   const toggleGroup = (groupKey: string) => {
@@ -136,97 +126,24 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
     }));
   };
 
-  // Nav Groups structured cleanly (Chunking) - altered dynamically depending on Role and BrowseMode
-  let navGroups: Array<{
-    key: string; 
-    label: string; 
-    adminOnly?: boolean; 
-    items: Array<{
-      to: string; 
-      icon: LucideIcon;
-      label: string; 
-      public: boolean;
-      roles?: string[]; // RBAC restriction array
-    }> 
-  }>;
+  // Unified role-aware nav groups from APP_ROUTE_MANIFEST.
+  // Permitted admin sections are displayed inline alongside workspace groups
+  // instead of swapping out the workspace tree when browseMode === 'admin'.
+  const navGroups = useMemo(
+    () =>
+      getSidebarGroups(
+        {
+          isAuthenticated: Boolean(user),
+          claims,
+          isSuperAdmin,
+          isTenantAdmin,
+        },
+        browseMode,
+      ),
+    [user, claims, isSuperAdmin, isTenantAdmin, browseMode],
+  );
 
-  if (isSuperAdmin && browseMode === 'admin') {
-    navGroups = [
-      {
-        key: 'superadmin',
-        label: 'Super Admin Suite',
-        items: [
-          { to: '/app/admin-dashboard', icon: LayoutGrid, label: 'SuperAdmin Dashboard', public: false },
-          { to: '/app/admin-tenants', icon: Building2, label: 'Tenants Directory', public: false },
-          { to: '/app/admin-users', icon: Users, label: 'All Platform Users', public: false },
-          { to: '/app/admin-roles', icon: Shield, label: 'Security & Roles', public: false },
-          { to: '/app/admin-impersonation-logs', icon: Database, label: 'Impersonation Logs', public: false },
-        ]
-      }
-    ];
-  } else if (isTenantAdmin && browseMode === 'admin') {
-    navGroups = [
-      {
-        key: 'tenantadmin',
-        label: 'Tenant Admin Suite',
-        items: [
-          { to: '/app/tenant-dashboard', icon: LayoutGrid, label: 'Tenant Dashboard', public: false },
-          { to: '/app/team', icon: Users, label: 'Organization Team', public: false },
-          { to: '/app/roles', icon: Shield, label: 'Roles & Security', public: false },
-          { to: '/app/permissions', icon: Lock, label: 'Permissions Catalog', public: false },
-          { to: '/app/settings', icon: LayoutGrid, label: 'Org Settings', public: false },
-        ]
-      }
-    ];
-  } else {
-    navGroups = [
-      {
-        key: 'spatial',
-        label: 'Spatial & Planning',
-        items: [
-          { to: '/app/map', icon: Map, label: 'Interactive Map', public: true },
-          { to: '/app/planning', icon: Building2, label: 'Planning Observatory', public: false },
-          { to: '/app/map3d', icon: Globe, label: '3D Explorer', public: true },
-          { to: '/app/areas', icon: Layers, label: 'Areas & Precincts', public: false },
-          { to: '/app/appeals', icon: CheckSquare, label: 'Valuation Appeals', public: false },
-        ]
-      },
-      {
-        key: 'pipelines',
-        label: 'Pipelines & Work',
-        items: [
-          { to: '/app/dashboard', icon: LayoutDashboard, label: 'Command Center', public: false },
-          { to: '/app/deals', icon: FolderKanban, label: 'Deal Board', public: false },
-          { to: '/app/projects', icon: FolderKanban, label: 'Projects & Tasks', public: false },
-          { to: '/app/analytics', icon: LineChart, label: 'Market Analytics', public: false },
-        ]
-      },
-      {
-        key: 'studio',
-        label: 'Workspace Library',
-        items: [
-          { to: '/app/library', icon: Library, label: 'Library — All Saved', public: false },
-        ]
-      },
-      {
-        key: 'lab',
-        label: 'Diagnostics Lab',
-        adminOnly: true,
-        items: [
-          // TRACK R2 (hide-not-delete lab-gate): data-status + verification moved out of Studio group.
-          // Routes preserved; sidebar gated to admins (standard users reach via direct URL only).
-          { to: '/app/data-status', icon: Database, label: 'Source Health', public: false },
-          { to: '/app/verification', icon: CheckSquare, label: 'Diagnostics Lab', public: false },
-        ]
-      }
-    ];
-  }
-
-  const bottomNavItems = [
-    { to: '/sources', icon: Database, label: 'Source Catalog', public: true },
-    { to: '/support', icon: HelpCircle, label: 'Help & Support', public: true },
-    { to: '/app/profile', icon: User, label: 'Profile Settings', public: false },
-  ];
+  const bottomNavItems = BOTTOM_UTILITY_NAV_ITEMS;
 
   const handleLockedItemClick = (targetPath: string) => {
     navigate('/sign-in', {
@@ -252,7 +169,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
       <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0 bg-surface-50/50 dark:bg-surface-100/50">
         <Link
           to="/app/map"
-          aria-label="CapeWise GIS — go to map"
+          aria-label={isCollapsed ? "CapeWise GIS — go to map" : undefined}
           className="flex min-h-[44px] items-center gap-3 overflow-hidden rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <div className="w-8 h-8 rounded-lg bg-primary-600 flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -332,8 +249,6 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
       {/* Main Navigation - Miller's Law enforced (grouped cleanly) */}
       <nav aria-label="Sidebar Navigation" className="flex-1 py-4 px-3 flex flex-col gap-2.5 overflow-y-auto overflow-x-hidden Scrollbar-thin">
         {navGroups.map((group) => {
-          if (group.adminOnly && !isAdmin) return null;
-          
           const isOpen = expandedGroups[group.key] || isCollapsed; // Auto open when collapsed for simplified hovers
           
           return (
@@ -367,23 +282,18 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                     className="overflow-hidden flex flex-col gap-0.5 mt-1"
                   >
                     {group.items.map((item) => {
-                      const userRole = profile?.role || 'user';
-                      const hasAccess = item.public || isSuperAdmin || isTenantAdmin || (!item.roles) || item.roles.includes(userRole);
-
-                      if (!hasAccess) return null;
-
-                      const isLocked = !user && !item.public;
-                      const isActive = location.pathname === item.to;
+                      const isLocked = !user && item.guard !== 'public';
+                      const isActive = location.pathname === item.fullPath;
 
                       return (
-                        <React.Fragment key={item.to}>
+                        <React.Fragment key={item.fullPath}>
                           {isLocked ? (
                             // Locked (sign-in-required) item: route guests to /sign-in
                             // with return-path state so they land on the requested view after auth.
                             <button
-                              key={item.to}
+                              key={item.fullPath}
                               type="button"
-                              onClick={() => handleLockedItemClick(item.to)}
+                              onClick={() => handleLockedItemClick(item.canonicalTarget)}
                               title={`Sign in to access ${item.label}`}
                               aria-label={`${item.label} — sign in required`}
                               className={cn(
@@ -410,8 +320,8 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                             </button>
                           ) : (
                             <NavLink
-                              key={item.to}
-                              to={item.to}
+                              key={item.fullPath}
+                              to={item.canonicalTarget}
                               onClick={() => onNavigate?.()}
                               className={cn(
                                 "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
@@ -445,11 +355,6 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                                   </motion.span>
                                 )}
                               </AnimatePresence>
-
-                              {/* Lock Indicator */}
-                              {isLocked && !isCollapsed && (
-                                <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-[var(--z-status,10)]" />
-                              )}
                             </NavLink>
                           )}
                         </React.Fragment>

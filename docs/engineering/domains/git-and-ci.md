@@ -3,14 +3,17 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-24 (CI runs four parallel jobs: lint-typecheck-build, tests via npm run test:discover, security-compliance including docs:specs/docs:mermaid/security:env-names, and functions-build, gated by fail-closed jobs.gate with if: always() and env-bound result checks; shared setup-node-npm & run-gates actions with actions/setup-node@v4; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps)
-CHANGE NOTES: - 2026-12-24: documented fail-closed `if: always()` + `env:`-bound upstream result check contract on `jobs.gate` across all four parallel jobs (GitHub treats a `skipped` required check as passing).
+LAST-VERIFIED: 2026-12-24 (CI runs five parallel jobs: lint-typecheck-build, tests, security-compliance including docs:specs/docs:mermaid/security:env-names and actionlint/zizmor workflow lint, a11y-audit, and functions-build, gated by fail-closed jobs.gate with if: always() and env-bound result checks; shared setup-node-npm reads .nvmrc for Node 24 LTS with bundled npm 11+ & run-gates actions with actions/setup-node@v4; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps)
+CHANGE NOTES: - 2026-12-24: documented Node 24 LTS standardization via .nvmrc and shared setup-node-npm composite action.
+  - 2026-12-24: documented fail-closed `if: always()` + `env:`-bound upstream result check contract on `jobs.gate` across all five parallel jobs (GitHub treats a `skipped` required check as passing).
   - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
   - 2026-11-29: Tracked-file caveat corrected — the negation ladder does NOT re-include
     `.claude/settings.json` (it is ignored at `.gitignore:146-149` and untracked); the
     previous text listed `!.claude/settings.json` as a ladder member and called settings.json
     tracked. Re-verified with `git ls-files .claude/` and `git check-ignore`; the `.claude/skills/`
     and `.claude/launch.json` re-includes were missing from the old text.
+  - 2026-12-24: documented that codeql.yml uploads SARIF to GitHub Code Scanning and that
+    AGENTS.md lists actionlint and zizmor for local workflow verification.
 -->
 
 # Branching and Merge Gate
@@ -39,39 +42,46 @@ use the resolved ref.
 ## Required gates before merge
 
 GitHub Actions workflow **`CI & Security Checks`** (`.github/workflows/ci.yml`) owns the
-authoritative gate. It defines four parallel jobs (`lint-typecheck-build`, `tests`,
-`security-compliance`, `functions-build`) and `gate` (a fail-closed confirmation job with
-`needs: [lint-typecheck-build, tests, security-compliance, functions-build]` and `if: always()`
-that binds each upstream `needs.<job>.result` via step `env:` variables and exits non-zero
-whenever any upstream job is not `success`, preventing GitHub from treating a `skipped`
-required check as passing). All root jobs run on `ubuntu-latest` with Node 22 + `npm@11.14.1`
-via `./.github/actions/setup-node-npm`, and `functions-build` runs on `ubuntu-latest` with
-Node 22 cached on `functions/package-lock.json`:
+authoritative gate. It defines five parallel validation jobs (`lint-typecheck-build`, `tests`,
+`security-compliance`, `a11y-audit`, and `functions-build`) and `gate` (the fail-closed
+`CI & Security Checks` aggregator with `needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build]`
+and `if: always()` that binds each upstream `needs.<job>.result` via step `env:` variables and
+exits non-zero whenever any upstream job is not `success`, preventing GitHub from treating a
+`skipped` required check as passing). All root jobs run on `ubuntu-latest` with Node 24 LTS
+(`>=24.15.0`, pinned in `.nvmrc`) and bundled npm 11+ via `./.github/actions/setup-node-npm`, and
+`functions-build` runs on `ubuntu-latest` with Node 24 LTS (via `.nvmrc`) cached on
+`functions/package-lock.json`:
 
 | Action | Version (verified 2026-12-24) |
 | ------ | ----------------------------- |
 | `actions/checkout` | `@v4` |
-| `actions/setup-node` | `@v4` (Node 22, via `./.github/actions/setup-node-npm` and `functions-build`) |
+| `actions/setup-node` | `@v4` (Node 24 LTS via `.nvmrc`, via `./.github/actions/setup-node-npm` and `functions-build`) |
 | `gitleaks/gitleaks-action` | `@v2` |
 
-Steps that must be green across the four parallel jobs:
+Steps that must be green across the five parallel jobs:
 
 | Job | Step | Command | Purpose |
 | --- | ---- | ------- | ------- |
-| `lint-typecheck-build` | ESLint | `npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend targets, and Firestore rules in one lint gate |
+| `lint-typecheck-build` | ESLint | `npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend/QA script targets, warning ceiling, and Firestore rules in one lint gate |
 | `lint-typecheck-build` | TypeScript | `npx tsc --noEmit` (via `./.github/actions/run-gates`) | Must emit zero errors |
 | `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
 | `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
-| `tests` | Automated test discovery | `npm run test:discover` | Deterministically discovers and runs all CI-safe tracked `src/**/*.test.{ts,tsx}`, `scripts/**/*.test.{ts,mjs}`, and legacy `test:quality` suites (strict superset of `test:quality`, `test:authz`, `test:domain`, `test:unit`, `test:health`, and `test:spatial`) |
-| `security-compliance` | Compliance, QA & Security | `gitleaks/gitleaks-action@v2`, `npm run compliance:check`, conflict markers, `npm run docs:links`, `npm run docs:specs`, `npm run docs:mermaid`, `npm run security:env-names`, `npm run governance:gate -- --dir .`, `security-gate.sh`, `actionlint` + `zizmor` | Secret scanning, mechanical compliance preconditions, link/spec/Mermaid/env-name/marker/governance hygiene, and workflow linting |
-| `functions-build` | Cloud Functions build | `npm --prefix functions ci && npm --prefix functions run build` | Deterministic install + TypeScript compilation for the separate `functions/` package |
+| `tests` | Quality regression | `npm run test:quality` | Runs `src/services/planning/capewise-quality.regression.test.ts`, pinning FY band outputs and planning quality baselines |
+| `tests` | Authorization | `npm run test:authz` | Claims-first role/tenancy matrix |
+| `tests` | Domain | `npm run test:domain` | Domain suites (field survey pipeline integration test excluded from CI runner) |
+| `tests` | Unit | `npm run test:unit` | Component/service unit suites |
+| `security-compliance` | Compliance & Security | `gitleaks/gitleaks-action@v2`, `npm run compliance:check`, conflict markers, doc links, `governance:gate`, `security-gate.sh`, `actionlint`, `zizmor` | Secret scanning, mechanical compliance preconditions, link/marker/governance hygiene, and workflow lint/security auditing |
 
 **Composite action note:** `.github/actions/setup-node-npm/action.yml` and
 `.github/actions/run-gates/action.yml` are consumed by `.github/workflows/ci.yml` so
 Node/npm setup and lint/typecheck gate definitions cannot drift between workflows.
 
 A second workflow, **`CodeQL Security Analysis`** (`.github/workflows/codeql.yml`), runs
-SAST. Verify it too before merge.
+SAST and uploads SARIF results to GitHub Code Scanning (with job-scoped `security-events: write`
+and a fail-closed check confirming non-empty `.sarif` output in `sarif-results/`). Verify it too
+before merge. For local workflow verification (mirroring `jobs.security-compliance` in
+`.github/workflows/ci.yml`), `AGENTS.md` → "Quality gates" lists `actionlint` and
+`zizmor --no-online-audits .github/workflows/`.
 
 A third workflow, **`Security Scan`** (`.github/workflows/security-scan.yml`), runs a weekly
 `npm audit --audit-level=high` (schedule `0 6 * * 1`, plus `workflow_dispatch`). It complements
@@ -96,33 +106,36 @@ defect class AGENTS.md §11 records as the standing cautionary case, and it surv
 the phantom-script guard scanned only six files.
 
 CI reality (re-verified 2026-12-24): `.github/workflows/ci.yml` executes on trunk pushes and
-pull requests. Four parallel jobs run `lint-typecheck-build` (ESLint, `tsc --noEmit`, `ui:tokens`,
-build), `tests` (`npm run test:discover`), `security-compliance` (Gitleaks, `compliance:check`,
-conflict-marker, `docs:links`, `docs:specs`, `docs:mermaid`, `security:env-names`, `governance:gate`,
-`security-gate.sh`, `actionlint` + `zizmor`), and `functions-build` (`npm --prefix functions ci` +
-`npm --prefix functions run build`), aggregated by `jobs.gate` (`CI & Security Checks`). Integration
-suites requiring external host infrastructure (`test:rules` with Firebase CLI + JDK emulator, live
-Stripe E2E, and the GDAL field survey pipeline test) are excluded from the GitHub runner merge gate
-with documented reasons in `scripts/qa/run-discovered-tests.mjs`.
-`npm run gates` remains the local check set, but it is no longer the only enforcement.
+pull requests. Parallel jobs run `lint-typecheck-build` (ESLint, `tsc --noEmit`, `ui:tokens`,
+build, `qa:lazy-chunks`), `tests` (4-leg matrix: `test:quality`, `test:authz`, `test:domain`,
+`test:unit`), `security-compliance` (Gitleaks, `compliance:check`, conflict-marker,
+`qa:test-scripts`, doc-link, `docs:specs`, `docs:mermaid`, `security:env-names`, governance,
+security, and `actionlint` + `zizmor` gates), `a11y-audit` (Playwright + axe), and
+`functions-build` (`npm --prefix functions ci` and `npm --prefix functions run build`),
+aggregated by `jobs.gate` (`CI & Security Checks`).
+Integration suites requiring external host infrastructure (`test:rules` with Firebase CLI + JDK
+emulator, and the GDAL field survey pipeline test) are excluded from the GitHub runner merge gate
+and run separately. `npm run gates` remains the local check set, but it is no longer the only
+enforcement.
 
 ## Local gate
 
-Run from the repo root before opening a PR:
+Run from the repo root on Node 24 LTS (`>=24.15.0`; run `nvm use` to read `.nvmrc`) before opening a PR:
 
 ```bash
-npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
-npx tsc --noEmit
+npm run gates
+npm run ui:tokens
 npm run build
-npm run test:discover
-npm --prefix functions ci
-npm --prefix functions run build
-npm run docs:specs
-npm run docs:mermaid
-npm run security:env-names
 ```
 
-`npm run lint` is `eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
+`npm run lint` is `eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
+
+When editing files under `.github/workflows/` or `.github/actions/`, also run the workflow linters locally (mirroring `jobs.security-compliance` in `.github/workflows/ci.yml`):
+
+```bash
+actionlint
+zizmor --no-online-audits .github/workflows/
+```
 
 ## Tracked-file caveat
 
