@@ -78,7 +78,7 @@
       {"path": "/app/planning/wizard", "element": "RezoningWizard", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
       {"path": "/app/heritage", "element": "HeritagePage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
       {"path": "/app/solar", "element": "SolarPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/areas", "element": "AreaIndexPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
+      {"path": "/app/areas", "element": "Navigate(/app/suburbs, replace)", "protection": "redirect", "disposition": "redirect", "redirectTo": "/app/suburbs"},
       {"path": "/app/suburbs", "element": "SuburbIndexPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
       {"path": "/app/appeals", "element": "ValuationAppealsPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
       {"path": "/app/dashboard", "element": "DashboardPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},

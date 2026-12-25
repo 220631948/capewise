@@ -320,6 +320,7 @@ import {
    NeighborhoodMapLayers,
    RightDetailDrawer,
    AddBookmarkDialog,
+   AddDealDialog,
    SaveMapDialog,
    OsintDrawer,
    OsintVerificationModal,
@@ -355,6 +356,7 @@ import { createMapRefBridge } from "@/components/map/mapRefBridge";
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { executeMapParcelLookup } from "./map/MapParcelLookupErrorBanner";
+import { executeIntersectCreateDeal, type IntersectDealPayload } from "./map/intersectDealHandler";
 import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
@@ -543,7 +545,6 @@ import { useDrawingAuthoring } from './map/useDrawingAuthoring';
 import { useMapChromeState } from './map/useMapChromeState';
 import { useParcelSelection } from './map/useParcelSelection';
 import { ParcelLookupErrorAlert, type ParcelLookupError } from './map/ParcelLookupErrorAlert';
-import type { ParcelHoverController } from '@/components/map/parcelHoverController';
 import { useMapRuntime } from './map/useMapRuntime';
 import { useSuburbIntelligence } from './map/useSuburbIntelligence';
 import { useOpenDataRuntime } from './map/useOpenDataRuntime';
@@ -688,7 +689,6 @@ export const MapPage = () => {
   // Task-2 perf: draw mode requested while DrawControl is still loading its
   // deferred chunk — flushed to the control in handleDrawReady (see below).
   const pendingDrawModeRef = useRef<DrawMode | null>(null);
-  const hoverControllerRef = useRef<ParcelHoverController | null>(null);
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -807,6 +807,23 @@ export const MapPage = () => {
   // setActiveLayers, declared below) — see there.
 
   const { createDeal } = useDeals();
+  const [intersectDealDraft, setIntersectDealDraft] = useState<IntersectDealPayload | null>(null);
+  const { execute: executeIntersectDeal } = useAsyncAction(
+    async (dealData: IntersectDealPayload) => {
+      await executeIntersectCreateDeal({
+        dealData,
+        createDeal: (payload) => createDeal(payload as any),
+        toast,
+        onOpenRecoveryDialog: (failedDraft) => setIntersectDealDraft(failedDraft),
+        toastConfig: {
+          persisted: { title: 'Persisted' },
+          stagedLocally: { title: 'Saved Locally (Pending Sync)' },
+          failed: { title: 'Save Failed' },
+        },
+      });
+    },
+    { showErrorToast: false },
+  );
   const throttledCoords = useCoordinateThrottling(viewState.latitude, viewState.longitude, 0.00001);
   const [baseMap, setBaseMap] = useState<import('@/types/spatial').UnifiedBaseStyle>(
     () => (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle) || "hybrid"
@@ -4038,9 +4055,6 @@ export const MapPage = () => {
       if (e.key === '3') handleSelectionModeChangeRef.current('lasso');
       if (e.key === '4') handleSelectionModeChangeRef.current('box');
       if (e.key === 'Escape') {
-        if (hoverControllerRef.current?.dismissTooltip()) {
-          return;
-        }
         if (contextMenu) {
           setContextMenu(null);
           return;
@@ -5097,19 +5111,7 @@ export const MapPage = () => {
                   setIsSpreadsheetOpen(true);
                 }}
                 onCreateDeal={async (dealData) => {
-                  try {
-                    await createDeal(dealData as any);
-                    toast({
-                      title: "Deal Saved to Pipeline",
-                      description: `Successfully registered "${dealData.projectName}" in acquisition CRM.`
-                    });
-                  } catch {
-                    window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealData }));
-                    toast({
-                      title: "Deal Created From Intersect",
-                      description: `Dispatched "${dealData.projectName}" to CRM pipeline.`
-                    });
-                  }
+                  await executeIntersectDeal(dealData as IntersectDealPayload);
                 }}
                 getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
                 onShareLinkClick={handleShareMapLink}
@@ -7197,6 +7199,16 @@ export const MapPage = () => {
               lat: viewState.latitude,
               lng: viewState.longitude,
             }}
+          />
+        </Suspense>
+      )}
+
+      {intersectDealDraft && (
+        <Suspense fallback={null}>
+          <AddDealDialog
+            isOpen={Boolean(intersectDealDraft)}
+            onClose={() => setIntersectDealDraft(null)}
+            initialData={intersectDealDraft}
           />
         </Suspense>
       )}
