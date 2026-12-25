@@ -148,7 +148,7 @@ test('P0-R3: resolvePlanningParcel returns undefined (no silent fallback to stor
   assertContains(
     'P0-R3 return type includes undefined',
     serverContent,
-    ': { id: string; erfNumber: string; center: { lng: number; lat: number }; [key: string]: any } | undefined => {'
+    ': CadastreParcelRecord | undefined => {'
   );
 });
 

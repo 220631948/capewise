@@ -381,6 +381,11 @@ service cloud.firestore {
         allow read, write: if false; // Server-only via Admin SDK (hashed tokens)
       }
 
+      match /apiKeys/{keyId} {
+        allow read: if false; // Server-only via Admin SDK
+        allow write: if false; // Server-only via Admin SDK
+      }
+
       match /users/{userId}/mapPresets/{presetId} {
         allow read, write: if isOwner(userId) && isTenantMember(tenantId);
       }

@@ -9258,8 +9258,12 @@ async function startServer() {
 // Guard against detached async rejections (e.g. google-gax GrpcClient.createStub
 // emitting NO_ADC_FOUND when running without GCP Application Default Credentials)
 // crashing the Express process in Node 22.
-process.on('unhandledRejection', (reason) => {
+process.on('unhandledRejection', (reason: unknown) => {
   const message = reason instanceof Error ? reason.message : String(reason);
+  if (message.includes('Could not load the default credentials')) {
+    console.warn('[INIT] Suppressed background GoogleAuth ADC rejection (no GCP credentials configured):', message);
+    return;
+  }
   console.error('[UNHANDLED REJECTION]', message);
 });
 

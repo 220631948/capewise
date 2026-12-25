@@ -43,6 +43,7 @@ import { Link, useNavigate } from 'react-router';
 import { ArrowLeft, Mail, Info, CreditCard, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useProfile } from '@/contexts/useProfile';
 import { canManageTeamMembers } from '@/lib/roles';
 import {
@@ -174,9 +175,9 @@ export const TenantAddUserPage: React.FC = () => {
           )}
 
           {error && (
-            <div className="bg-state-error-bg text-state-error p-4 rounded-lg text-sm border border-state-error-border">
+            <InlineAlert variant="error" className="p-4 text-sm">
               {error}
-            </div>
+            </InlineAlert>
           )}
           
           <div className="space-y-4">
