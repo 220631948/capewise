@@ -79,7 +79,7 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
     onFiltersApplied({ withinProject: nextVal });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!query.trim() || isProcessing) return;
 
@@ -165,7 +165,7 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
             type="button"
             onClick={handleToggleMask}
             className={cn(
-              "flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border shadow-sm transition-all focus:outline-none",
+              "flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50",
               maskToProject 
                 ? "bg-primary-50 border-primary-200 text-primary-700 font-bold hover:bg-primary-100" 
                 : "bg-surface-50 border-surface-200 text-surface-600 hover:bg-surface-50"

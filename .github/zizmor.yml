@@ -8,8 +8,8 @@
 #   - Keep all injection (template-injection, github-env) and
 #     permission (excessive-permissions) audits strictly enabled.
 #   - Document narrow baselines for pre-existing repo-wide patterns
-#     (version-tag action refs, npm@11.14.1 lockfile workaround,
-#     shared composite action path) so CI fails closed on regressions.
+#     (npm@11.14.1 lockfile workaround, shared composite action path)
+#     so CI fails closed on regressions.
 #
 # CHANGE NOTES:
 #   - 2026-12-21: initial zizmor configuration for fail-closed CI
@@ -17,19 +17,17 @@
 #   - 2026-12-22: updated dependabot-automerge.yml bot-conditions line
 #     number (53 -> 59) and removed stale auto-merge-rebase.yml ignore
 #     after upstream master consolidated automerge workflows.
+#   - 2026-12-24: tightened unpinned-uses from ref-pin to hash-pin and
+#     re-enabled artipacked after pinning all external actions to 40-char
+#     commit SHAs and setting persist-credentials: false on all checkouts.
 # ============================================================
 
 rules:
-  # Repo convention pins actions by major/minor tag (@v4, @v6) rather than commit SHA.
-  # ref-pin still fails on unpinned branch refs such as @main or @master.
+  # Enforce full 40-character commit SHA pinning for all external actions.
   unpinned-uses:
     config:
       policies:
-        "*": ref-pin
-
-  # Pre-existing repo-wide checkout steps do not set persist-credentials: false.
-  artipacked:
-    disable: true
+        "*": hash-pin
 
   # CI/deploy workflows intentionally install npm@11.14.1 (lockfile compatibility)
   # and firebase-tools (emulator CLI) via npm install -g.

@@ -149,7 +149,9 @@ async function auditProfile({ profileName, isMobile }) {
   try {
     await new Promise(r => setTimeout(r, 1500));
     await browser.close();
-  } catch (_) {}
+  } catch (_) {
+    // Ignore browser teardown errors after audit completion.
+  }
   return { profile: profileName, scores, metrics, rawPath };
 }
 

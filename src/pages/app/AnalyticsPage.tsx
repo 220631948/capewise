@@ -38,6 +38,7 @@
  *   - Accessibility: added aria-labels, id, and name attributes to all select/input elements.
  *   - TRACK R7: header badge relabeled SEED DATA — DEMO; seed banner + live parcel-comps CTA added (copy-only)
  *   - 2026-09-04 UI/UX: BigQuery results table gains caption/scope/tabular-nums.
+ *   - 2026-12-25: Migrated deprecated Recharts Cell usages to Sector/Rectangle shape props.
  *
  * AI AGENT NOTES:
  *   - When wiring live data, preserve the AnalyticsData shape used by chart components
@@ -45,19 +46,23 @@
  */
 import React, { useState, useEffect } from 'react';
 import { useProfile } from '@/contexts/useProfile';
-import { 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  Tooltip, 
-  Cell, 
+import { downloadBlob } from '@/utils/blobDownload';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
   CartesianGrid,
   PieChart,
   Pie,
+  Sector,
+  Rectangle,
   AreaChart,
   Area,
-  ResponsiveContainer
+  ResponsiveContainer,
+  type PieSectorShapeProps,
+  type BarShapeProps,
 } from 'recharts';
 import { 
   TrendingUp, 
@@ -71,7 +76,6 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Loader2,
-  AlertTriangle,
   Play,
   Terminal,
   Code2,
@@ -79,6 +83,7 @@ import {
   Lock
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
 import { geminiService } from '@/services/geminiService';
@@ -86,6 +91,18 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatZar } from '@/utils/formatters';
 
 // Custom Type Definitions for Market Analytics
+export const renderZoningPieShape = (props: PieSectorShapeProps) => (
+  <Sector {...props} fill={props.payload?.color ?? props.fill} />
+);
+
+export const renderPropertyTypeBarShape = (props: BarShapeProps) => (
+  <Rectangle {...props} fill={props.payload?.color ?? props.fill} />
+);
+
+export const renderSubAreaPriceBarShape = (props: BarShapeProps) => (
+  <Rectangle {...props} fill={props.index === 0 ? '#10B981' : '#0e98d9'} />
+);
+
 interface AnalyticsData {
   regionName: string;
   metrics: {
@@ -758,27 +775,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     };
 
     const blob = new Blob([JSON.stringify(jupyterJson, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `parcel_spatial_analysis_${tmpl}.ipynb`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `parcel_spatial_analysis_${tmpl}.ipynb`);
   };
 
   const handleDownloadPyScript = (tmpl: string) => {
     const pythonCode = getGeneratedPythonCode(tmpl, bufferRadius, zoningCode, priceLimit);
     const blob = new Blob([pythonCode], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `parcel_spatial_analysis_${tmpl}.py`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `parcel_spatial_analysis_${tmpl}.py`);
   };
 
   const runTerminalSimulation = (tmpl: string) => {
@@ -1110,7 +1113,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           
           {/* Market Selector & Actions */}
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            <div className="flex items-center gap-1.5 bg-surface-50 border border-surface-200 rounded-lg px-3 py-2 shadow-sm shrink-0">
+            <div className="flex items-center gap-1.5 bg-surface-50 border border-surface-200 rounded-lg px-3 py-2 shadow-sm shrink-0 focus-within:ring-2 focus-within:ring-focus-ring focus-within:border-primary-500">
               <MapPin className="h-4 w-4 text-surface-500" />
               <label htmlFor="analytics-region-select" className="sr-only">Select Cape Town Metro Region</label>
               <select 
@@ -1196,7 +1199,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                  turns near-white in dark mode and this panel's text-white /
                  text-primary-300 text becomes invisible (measured 1.59). primary-900/950
                  are @theme literals and identical in both themes. */}
-        <div className="bg-gradient-to-r from-primary-900 to-primary-950 text-white rounded-xl p-5 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div className="bg-linear-to-r from-primary-900 to-primary-950 text-white rounded-xl p-5 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div className="space-y-1">
             <span className="text-primary-300 font-semibold font-mono text-[10px] tracking-widest uppercase">Currently Analyzing</span>
             <h2 className="text-xl md:text-2xl font-bold font-display">{currentData.regionName}</h2>
@@ -1359,11 +1362,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         outerRadius={80}
                         paddingAngle={4}
                         dataKey="percentage"
-                      >
-                        {currentData.zoningDistribution.map((entry, index) => (
-                          <Cell key={`zoning-cell-${index}`} fill={entry.color} />
-                        ))}
-                      </Pie>
+                        shape={renderZoningPieShape}
+                      />
                       <Tooltip 
                         formatter={(val) => [`${val}%`, 'Of Total Area']}
                         contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontFamily: 'sans-serif' }}
@@ -1424,11 +1424,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       formatter={(val) => [`${val}%`, 'Segment Size']}
                       contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontFamily: 'sans-serif' }}
                     />
-                    <Bar dataKey="value" radius={[0, 6, 6, 0]}>
-                      {currentData.propertyTypeDistribution.map((entry, index) => (
-                        <Cell key={`prop-type-cell-${index}`} fill={entry.color} />
-                      ))}
-                    </Bar>
+                    <Bar dataKey="value" radius={[0, 6, 6, 0]} shape={renderPropertyTypeBarShape} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -1463,11 +1459,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       formatter={(val) => [formatZar(Number(val)), 'Average Price']}
                       contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontFamily: 'sans-serif' }}
                     />
-                    <Bar dataKey="value" fill="#0e98d9" radius={[6, 6, 0, 0]} barSize={28}>
-                      {currentData.averagePriceBySubArea.map((entry, index) => (
-                        <Cell key={`avg-price-cell-${index}`} fill={index === 0 ? '#10B981' : '#0e98d9'} />
-                      ))}
-                    </Bar>
+                    <Bar dataKey="value" fill="#0e98d9" radius={[6, 6, 0, 0]} barSize={28} shape={renderSubAreaPriceBarShape} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -1518,7 +1510,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
         <div className="bg-surface-50 border border-primary-100 rounded-xl shadow-md p-6 relative overflow-hidden ring-1 ring-primary-50/50">
           
           {/* Decorative background grid */}
-          <div className="absolute inset-0 bg-gradient-to-br from-primary-500/[0.015] via-transparent to-transparent pointer-events-none" />
+          <div className="absolute inset-0 bg-linear-to-br from-primary-500/[0.015] via-transparent to-transparent pointer-events-none" />
           
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-surface-100 pb-4 mb-4 relative z-10">
             <div className="flex items-center gap-3">
@@ -1610,7 +1602,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </div>
 
               {/* API Access Indicator */}
-              <div className="bg-gradient-to-br from-primary-900 to-surface-900 text-white rounded-xl p-5 shadow-lg border border-primary-800 space-y-3">
+              <div className="bg-linear-to-br from-primary-900 to-surface-900 text-white rounded-xl p-5 shadow-lg border border-primary-800 space-y-3">
                 <div className="flex items-center gap-2 text-primary-300">
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M12 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM8 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM4 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></svg>
                   <span className="text-[10px] font-bold tracking-wider uppercase font-mono">Integration Guide</span>
@@ -1619,7 +1611,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 <p className="text-[11px] text-primary-200 leading-relaxed font-sans font-sans">
                   To connect your real enterprise Google Cloud BigQuery datasets, configure the {''} <b>GOOGLE_APPLICATION_CREDENTIALS</b> json path or <b>BIGQUERY_PROJECT_ID</b> in your environment variables. 
                 </p>
-                <p className="text-[11px] text-state-success bg-state-success/40 p-2 rounded border border-state-success/50 font-sans mt-2 font-sans font-sans">
+                <p className="text-[11px] text-state-success bg-state-success-bg p-2 rounded border border-state-success-border font-sans mt-2">
                   ✓ High-fidelity simulation mode is currently running to let you explore real Cape Town OSM point models without any key setup.
                 </p>
               </div>
@@ -1676,10 +1668,9 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
 
                 {bqError && (
-                  <div className="p-3 bg-state-error/50 border border-state-error text-state-error rounded-lg text-xs leading-relaxed flex items-start gap-2 font-sans">
-                    <AlertTriangle className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
+                  <InlineAlert variant="error" className="leading-relaxed gap-2 font-sans">
                     <span>{bqError}</span>
-                  </div>
+                  </InlineAlert>
                 )}
 
                 {bqFeedback && (
@@ -1854,7 +1845,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         value={zoningCode}
                         onChange={(e) => setZoningCode(e.target.value)}
                         aria-label="Filter Zoning Class"
-                        className="w-full text-xs p-2.5 rounded-lg border border-surface-200 hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus:outline-none"
+                        className="w-full text-xs p-2.5 rounded-lg border border-surface-200 hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:border-primary-500"
                       >
                         <option value="SR1">Single Residential (SR1) - Suburb Homes</option>
                         <option value="GR">General Residential (GR) - Townhouses & Apartments</option>
@@ -1900,7 +1891,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     </button>
                     <button
                       onClick={() => handleDownloadNotebook(pythonTemplate)}
-                      className="border border-state-success-border hover:border-state-success text-state-success hover:text-state-success bg-state-success/40 hover:bg-state-success/15 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
+                      className="border border-state-success-border hover:border-state-success text-state-success hover:text-state-success bg-state-success-bg hover:bg-state-success/20 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
                     >
                       <Download className="w-3.5 h-3.5" /> Notebook (.ipynb)
                     </button>
@@ -1917,7 +1908,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </div>
 
               {/* API Access Indicator */}
-              <div className="bg-gradient-to-br from-surface-900 to-primary-950 text-white rounded-xl p-5 shadow-lg border border-primary-950 space-y-3">
+              <div className="bg-linear-to-br from-surface-900 to-primary-950 text-white rounded-xl p-5 shadow-lg border border-primary-950 space-y-3">
                 <div className="flex items-center gap-2 text-primary-300">
                   <Activity className="h-4 w-4" />
                   <span className="text-[10px] font-bold tracking-wider uppercase font-mono">Local Architecture Notice</span>
@@ -1926,7 +1917,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 <p className="text-[11px] text-primary-200/90 leading-relaxed font-sans text-left">
                   Raw topological analytics are best computed using open-source packages in Jupyter Notebooks. Doing so secures intellectual mapping assets, protects confidential parcel layouts, and saves major Google Maps Platform or Gemini API key quota charges.
                 </p>
-                <div className="text-[10px] text-state-success bg-state-success/40 p-2 rounded border border-state-success/50 mt-1 font-sans text-left">
+                <div className="text-[10px] text-state-success bg-state-success-bg p-2 rounded border border-state-success-border mt-1 font-sans text-left">
                   ✓ Configured options populate code templates in real-time.
                 </div>
               </div>

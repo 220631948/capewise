@@ -41,6 +41,7 @@ import {
   useBillingEntitlementCore,
   type BillingCheckoutUrls,
   type BillingMockCompleteSession,
+  type EntitlementSource,
 } from '@/hooks/useBillingEntitlementCore';
 import { DossierProfile } from '@/services/permitwise/FeasibilityDossierService';
 
@@ -53,8 +54,13 @@ export interface UseDossierEntitlementProps {
 
 export interface DossierEntitlementState {
   isEntitled: boolean;
+  entitlementSource: EntitlementSource | null;
   entitlementToken: string | null;
   expiresAt: string | null;
+  planId: string | null;
+  exportsUsed: number | null;
+  exportQuota: number | null;
+  quotaExhausted: boolean;
   isLoading: boolean;
   isCheckingOut: boolean;
   checkoutError: string | null;

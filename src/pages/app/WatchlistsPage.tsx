@@ -39,14 +39,21 @@
  *     Watchlist CRUD and read-marking writes; map navigation; toasts
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Delegated deferred Undo deletes to DestructiveActionContext
+ *     (DEFAULT_UNDO_DELAY_MS = Infinity; commits on toast close lifecycle or
+ *     unmount flush, WCAG 2.2 SC 2.2.1 G198).
+ *   - 2026-12-24: Added in-place watchlist editing (calling updateWatchlist),
+ *     structured CoCT DMS zoning selector, /api/suburbs + static Cape Town suburb
+ *     suggestions for allotment area, and View on Map card navigation with URL
+ *     filter query params.
  *   - 2026-12-21: Guarded watchlist deletion with destructive ConfirmDialog and
- *     5-second deferred soft-delete backed by an Undo ToastAction; flushes
- *     uncancelled pending deletes on unmount.
+ *     deferred soft-delete backed by an Undo ToastAction; flushes uncancelled
+ *     pending deletes on unmount.
  *   - 2026-12-21: Added one-click Cape Town starter watchlist templates to the
  *     zero-watchlists empty state that prefill the create form.
  *   - 2026-11-06: Added alertsEnabled toggle per watchlist; optimistic create
  *     / toggle / delete with rollback and destructive toasts on failure.
- *   - Map navigation passes queryErfNumber in router state
+ *   - Map navigation passes typed lookup_erf handoff in router state via buildErfLookupHandoff
  *   - 2026-09-04 UI/UX: loading state exposes role=status for assistive tech.
  *
  * AI AGENT NOTES:
@@ -55,33 +62,102 @@
  *     destructive (variant: 'destructive') so a failed mutation is obvious.
  */
 
-import React, { useState, useRef, useEffect } from 'react';
-import { useWatchlists } from '@/hooks/useWatchlists';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useWatchlists, type Watchlist, type WatchlistFilters } from '@/hooks/useWatchlists';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
-import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2 } from 'lucide-react';
+import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { ToastAction } from '@/components/ui/Toast';
+import { DEFAULT_UNDO_DELAY_MS, useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
+import { CAPE_TOWN_MUNICIPAL_AREAS } from '@/utils/capeTownMunicipalSearch';
+import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
 
-const UNDO_DELETE_DELAY_MS = 5000;
+const SUBURB_FETCH_TIMEOUT_MS = 4000;
 
-interface PendingDeleteEntry {
-  timer: ReturnType<typeof setTimeout>;
-  item: { id: string; name: string };
-  dismissToast: () => void;
+const STATIC_CAPE_TOWN_SUBURBS: readonly string[] = Array.from(
+  new Set(
+    CAPE_TOWN_MUNICIPAL_AREAS.flatMap((area) =>
+      area.suburb
+        .split('&')
+        .map((part) => part.trim().toUpperCase())
+        .filter(Boolean)
+    )
+  )
+).sort();
+
+const STANDARD_ZONING_CODES = new Set(COCT_DMS_ZONING_OPTIONS.map((opt) => opt.code));
+
+interface WatchlistFormState {
+  name: string;
+  minPrice: string;
+  maxPrice: string;
+  allotmentArea: string;
+  zoning: string;
+  alertsEnabled: boolean;
+}
+
+const EMPTY_WATCHLIST_FORM: WatchlistFormState = {
+  name: '',
+  minPrice: '',
+  maxPrice: '',
+  allotmentArea: '',
+  zoning: '',
+  alertsEnabled: true,
+};
+
+export function buildWatchlistMapUrl(filters: WatchlistFilters): string {
+  const params = new URLSearchParams();
+  if (filters.allotmentAreas && filters.allotmentAreas.length > 0) {
+    filters.allotmentAreas.forEach((area) => {
+      if (area.trim()) params.append('allotmentArea', area.trim());
+    });
+  } else if (filters.allotmentArea?.trim()) {
+    params.set('allotmentArea', filters.allotmentArea.trim());
+  }
+
+  if (filters.zonings && filters.zonings.length > 0) {
+    filters.zonings.forEach((z) => {
+      if (z.trim()) params.append('zoning', z.trim());
+    });
+  } else if (filters.zoning?.trim()) {
+    params.set('zoning', filters.zoning.trim());
+  }
+
+  if (filters.municipalities && filters.municipalities.length > 0) {
+    filters.municipalities.forEach((m) => {
+      if (m.trim()) params.append('location', m.trim());
+    });
+  }
+
+  if (filters.propertyTypes && filters.propertyTypes.length > 0) {
+    filters.propertyTypes.forEach((t) => {
+      if (t.trim()) params.append('type', t.trim());
+    });
+  }
+
+  if (filters.minPrice != null && !Number.isNaN(filters.minPrice)) {
+    params.set('priceMin', String(filters.minPrice));
+  }
+  if (filters.maxPrice != null && !Number.isNaN(filters.maxPrice)) {
+    params.set('priceMax', String(filters.maxPrice));
+  }
+
+  const qs = params.toString();
+  return qs ? `/app/map?${qs}` : '/app/map';
 }
 
 export interface WatchlistsPageProps {
   watchlistsHook?: typeof useWatchlists;
   deleteDelayMs?: number;
+  suburbFetcher?: () => Promise<string[]>;
 }
 
 export const STARTER_WATCHLIST_TEMPLATES = [
@@ -125,79 +201,158 @@ export const STARTER_WATCHLIST_TEMPLATES = [
 
 export const WatchlistsPage = ({
   watchlistsHook = useWatchlists,
-  deleteDelayMs = UNDO_DELETE_DELAY_MS,
+  deleteDelayMs = DEFAULT_UNDO_DELAY_MS,
+  suburbFetcher,
 }: WatchlistsPageProps = {}) => {
   useRouteMeta({ title: 'Watchlists & Alerts — CapeWise GIS' });
   const { watchlists, matchLogs, isLoading, error, retry, createWatchlist, deleteWatchlist, updateWatchlist, markMatchLogRead } = watchlistsHook();
   const { toast } = useToast();
+  const { deferDelete, isPendingDelete } = useDestructiveAction();
   const [isCreating, setIsCreating] = useState(false);
-  const [newWatchlist, setNewWatchlist] = useState({ name: '', minPrice: '', maxPrice: '', allotmentArea: '', zoning: '', alertsEnabled: true });
-  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
-  const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(() => new Set());
-  const pendingTimersRef = useRef<Map<string, PendingDeleteEntry>>(new Map());
-  const deleteWatchlistRef = useRef(deleteWatchlist);
-  const isMountedRef = useRef(true);
+  const [editingWatchlist, setEditingWatchlist] = useState<Watchlist | null>(null);
+  const [newWatchlist, setNewWatchlist] = useState<WatchlistFormState>(EMPTY_WATCHLIST_FORM);
+  const [liveSuburbs, setLiveSuburbs] = useState<string[]>([]);
   const navigate = useNavigate();
 
-  deleteWatchlistRef.current = deleteWatchlist;
+  useEffect(() => {
+    if (!isCreating) return;
+    let cancelled = false;
+    const controller = new AbortController();
 
-  const commitDelete = async (wl: { id: string; name: string }) => {
-    try {
-      await deleteWatchlistRef.current(wl.id);
-      if (isMountedRef.current) {
-        setPendingDeleteIds((prev) => {
-          if (!prev.has(wl.id)) return prev;
-          const next = new Set(prev);
-          next.delete(wl.id);
-          return next;
+    const loadSuburbs = async () => {
+      try {
+        if (suburbFetcher) {
+          const names = await suburbFetcher();
+          if (!cancelled && Array.isArray(names) && names.length > 0) {
+            setLiveSuburbs(
+              names
+                .map((s) => (typeof s === 'string' ? s.trim().toUpperCase() : ''))
+                .filter(Boolean)
+            );
+          }
+          return;
+        }
+        if (typeof fetch !== 'function') return;
+        let combinedSignal: AbortSignal = controller.signal;
+        try {
+          if (
+            typeof AbortSignal !== 'undefined' &&
+            typeof AbortSignal.any === 'function' &&
+            typeof AbortSignal.timeout === 'function'
+          ) {
+            combinedSignal = AbortSignal.any([
+              controller.signal,
+              AbortSignal.timeout(SUBURB_FETCH_TIMEOUT_MS),
+            ]);
+          }
+        } catch {
+          combinedSignal = controller.signal;
+        }
+        const response = await fetch('/api/suburbs?pageSize=500', {
+          signal: combinedSignal,
         });
+        if (!response.ok) return;
+        const data = (await response.json()) as { suburbs?: Array<{ suburb?: string }> };
+        if (!cancelled && Array.isArray(data.suburbs)) {
+          const names = data.suburbs
+            .map((item) => (typeof item?.suburb === 'string' ? item.suburb.trim().toUpperCase() : ''))
+            .filter(Boolean);
+          if (names.length > 0) {
+            setLiveSuburbs(names);
+          }
+        }
+      } catch {
+        // Silently fall back to static Cape Town suburb names
       }
-    } catch (err: unknown) {
-      if (isMountedRef.current) {
-        setPendingDeleteIds((prev) => {
-          if (!prev.has(wl.id)) return prev;
-          const next = new Set(prev);
-          next.delete(wl.id);
-          return next;
-        });
-      }
-      const msg = err instanceof Error ? err.message : 'Failed to delete watchlist.';
-      toast({ title: 'Failed to delete watchlist', description: msg, variant: 'destructive' });
+    };
+
+    void loadSuburbs();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [isCreating, suburbFetcher]);
+
+  const suburbSuggestions = useMemo(() => {
+    const merged = new Set<string>(STATIC_CAPE_TOWN_SUBURBS);
+    for (const name of liveSuburbs) {
+      merged.add(name);
     }
+    return Array.from(merged).sort();
+  }, [liveSuburbs]);
+
+  const customZoningValue = useMemo(() => {
+    const trimmed = newWatchlist.zoning.trim();
+    if (!trimmed) return null;
+    return STANDARD_ZONING_CODES.has(trimmed) ? null : trimmed;
+  }, [newWatchlist.zoning]);
+
+  const buildFiltersFromForm = (form: WatchlistFormState, existing?: WatchlistFilters): WatchlistFilters => {
+    const next: WatchlistFilters = {};
+    const minPriceParsed = form.minPrice.trim() ? Number.parseInt(form.minPrice, 10) : NaN;
+    const maxPriceParsed = form.maxPrice.trim() ? Number.parseInt(form.maxPrice, 10) : NaN;
+    if (!Number.isNaN(minPriceParsed)) next.minPrice = minPriceParsed;
+    if (!Number.isNaN(maxPriceParsed)) next.maxPrice = maxPriceParsed;
+    if (form.allotmentArea.trim()) {
+      next.allotmentArea = form.allotmentArea.trim();
+    }
+    if (form.zoning.trim()) {
+      next.zoning = form.zoning.trim();
+    }
+    if (existing?.municipalities && existing.municipalities.length > 0) {
+      next.municipalities = existing.municipalities;
+    }
+    if (existing?.propertyTypes && existing.propertyTypes.length > 0) {
+      next.propertyTypes = existing.propertyTypes;
+    }
+    return next;
   };
 
-  useEffect(() => {
-    isMountedRef.current = true;
-    const timers = pendingTimersRef.current;
-    return () => {
-      isMountedRef.current = false;
-      timers.forEach((entry, id) => {
-        clearTimeout(entry.timer);
-        timers.delete(id);
-        entry.dismissToast();
-        void deleteWatchlistRef.current(id).catch((err: unknown) => {
-          const msg = err instanceof Error ? err.message : 'Failed to delete watchlist.';
-          toast({ title: 'Failed to delete watchlist', description: msg, variant: 'destructive' });
-        });
-      });
-    };
-  }, [toast]);
+  const resetForm = () => {
+    setIsCreating(false);
+    setEditingWatchlist(null);
+    setNewWatchlist(EMPTY_WATCHLIST_FORM);
+  };
 
-  const { execute: handleCreate, isPending: isSavingWatchlist } = useAsyncAction(
+  const handleStartEdit = (wl: Watchlist) => {
+    setEditingWatchlist(wl);
+    setNewWatchlist({
+      name: wl.name,
+      minPrice: wl.filters.minPrice != null ? String(wl.filters.minPrice) : '',
+      maxPrice: wl.filters.maxPrice != null ? String(wl.filters.maxPrice) : '',
+      allotmentArea: wl.filters.allotmentArea || wl.filters.allotmentAreas?.[0] || '',
+      zoning: wl.filters.zoning || wl.filters.zonings?.[0] || '',
+      alertsEnabled: wl.alertsEnabled,
+    });
+    setIsCreating(true);
+  };
+
+  const handleViewOnMap = (wl: Watchlist) => {
+    navigate(buildWatchlistMapUrl(wl.filters));
+  };
+
+  const { execute: handleSaveForm, isPending: isSavingWatchlist } = useAsyncAction(
     async () => {
-      if (!newWatchlist.name) return;
-      await createWatchlist(newWatchlist.name, {
-        minPrice: newWatchlist.minPrice ? parseInt(newWatchlist.minPrice) : undefined,
-        maxPrice: newWatchlist.maxPrice ? parseInt(newWatchlist.maxPrice) : undefined,
-        allotmentArea: newWatchlist.allotmentArea || undefined,
-        zoning: newWatchlist.zoning || undefined,
-      }, newWatchlist.alertsEnabled);
-      toast({ title: 'Watchlist created', description: 'We will notify you when properties match your criteria.' });
-      setIsCreating(false);
-      setNewWatchlist({ name: '', minPrice: '', maxPrice: '', allotmentArea: '', zoning: '', alertsEnabled: true });
+      const trimmedName = newWatchlist.name.trim();
+      if (!trimmedName) return;
+
+      if (editingWatchlist) {
+        const updatedFilters = buildFiltersFromForm(newWatchlist, editingWatchlist.filters);
+        await updateWatchlist(editingWatchlist.id, {
+          name: trimmedName,
+          filters: updatedFilters,
+          alertsEnabled: newWatchlist.alertsEnabled,
+        });
+        toast({ title: 'Watchlist updated', description: `"${trimmedName}" criteria have been saved.` });
+      } else {
+        const filters = buildFiltersFromForm(newWatchlist);
+        await createWatchlist(trimmedName, filters, newWatchlist.alertsEnabled);
+        toast({ title: 'Watchlist created', description: 'We will notify you when properties match your criteria.' });
+      }
+      resetForm();
     },
     {
-      errorTitle: 'Failed to create watchlist',
+      errorTitle: editingWatchlist ? 'Failed to update watchlist' : 'Failed to create watchlist',
     },
   );
 
@@ -211,62 +366,25 @@ export const WatchlistsPage = ({
     }
   };
 
-  const handleReadAndGo = async (logId: string, erfNumber: string) => {
+  const handleReadAndGo = async (logId: string, erfNumber: string, allotmentArea?: string) => {
     await markMatchLogRead(logId);
-    navigate('/app/map', { state: { queryErfNumber: erfNumber } });
+    navigate('/app/map', { state: buildErfLookupHandoff({ erfNumber }) });
   };
 
-  const handleUndoDelete = (id: string) => {
-    const entry = pendingTimersRef.current.get(id);
-    if (!entry) return;
-    clearTimeout(entry.timer);
-    pendingTimersRef.current.delete(id);
-    setPendingDeleteIds((prev) => {
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
-    entry.dismissToast();
-  };
-
-  const handleConfirmDelete = (wl: { id: string; name: string }) => {
-    const existing = pendingTimersRef.current.get(wl.id);
-    if (existing) {
-      clearTimeout(existing.timer);
-      existing.dismissToast();
-      pendingTimersRef.current.delete(wl.id);
-    }
-
-    setPendingDeleteIds((prev) => {
-      const next = new Set(prev);
-      next.add(wl.id);
-      return next;
-    });
-
-    const toastHandle = toast({
+  const handleDeleteWatchlist = (wl: { id: string; name: string }) => {
+    deferDelete({
+      key: `watchlist:${wl.id}`,
       title: 'Watchlist deleted',
       description: `"${wl.name}" has been removed.`,
-      duration: deleteDelayMs,
-      action: (
-        <ToastAction altText="Undo watchlist deletion" onClick={() => handleUndoDelete(wl.id)}>
-          Undo
-        </ToastAction>
-      ),
-    });
-
-    const timer = setTimeout(() => {
-      pendingTimersRef.current.delete(wl.id);
-      void commitDelete(wl);
-    }, deleteDelayMs);
-
-    pendingTimersRef.current.set(wl.id, {
-      timer,
-      item: wl,
-      dismissToast: toastHandle.dismiss,
+      undoAltText: 'Undo watchlist deletion',
+      errorTitle: 'Failed to delete watchlist',
+      errorDescriptionFallback: 'Failed to delete watchlist.',
+      delayMs: deleteDelayMs,
+      onCommit: () => deleteWatchlist(wl.id),
     });
   };
 
-  const visibleWatchlists = watchlists.filter((wl) => !pendingDeleteIds.has(wl.id));
+  const visibleWatchlists = watchlists.filter((wl) => !isPendingDelete(`watchlist:${wl.id}`));
 
   const loadingFallback = (
     <div className="flex items-center justify-center py-16" role="status" aria-label="Loading watchlists">
@@ -287,14 +405,23 @@ export const WatchlistsPage = ({
             </h1>
             <p className="text-sm text-surface-600 mt-1">Receive notifications when properties matching your criteria hit the market or update.</p>
           </div>
-          <Button onClick={() => setIsCreating(true)} className="gap-2">
+          <Button
+            onClick={() => {
+              setEditingWatchlist(null);
+              setNewWatchlist(EMPTY_WATCHLIST_FORM);
+              setIsCreating(true);
+            }}
+            className="gap-2"
+          >
              <Plus className="h-4 w-4" /> New Watchlist
           </Button>
         </div>
 
         {isCreating && (
           <Card className="p-6 border-state-error-border shadow-sm animate-in fade-in zoom-in-95">
-            <h2 className="text-sm font-semibold text-surface-900 mb-4">Create New Watchlist</h2>
+            <h2 className="text-sm font-semibold text-surface-900 mb-4">
+              {editingWatchlist ? 'Edit Watchlist' : 'Create New Watchlist'}
+            </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="watchlist-name" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Watchlist Name</label>
@@ -312,11 +439,17 @@ export const WatchlistsPage = ({
                   <Input 
                     id="watchlist-area"
                     name="watchlistArea"
+                    list="watchlist-area-suggestions"
                     placeholder="e.g. CAMPS BAY" 
                     value={newWatchlist.allotmentArea}
                     aria-label="Allotment Area"
                     onChange={(e) => setNewWatchlist({...newWatchlist, allotmentArea: e.target.value})}
                   />
+                  <datalist id="watchlist-area-suggestions">
+                    {suburbSuggestions.map((suburb) => (
+                      <option key={suburb} value={suburb} />
+                    ))}
+                  </datalist>
                </div>
                <div>
                   <label htmlFor="watchlist-min-price" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Min Price (R)</label>
@@ -344,14 +477,24 @@ export const WatchlistsPage = ({
                </div>
                <div>
                   <label htmlFor="watchlist-zoning" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Zoning</label>
-                  <Input 
+                  <select
                     id="watchlist-zoning"
                     name="watchlistZoning"
-                    placeholder="e.g. SR1" 
                     value={newWatchlist.zoning}
                     aria-label="Zoning"
                     onChange={(e) => setNewWatchlist({...newWatchlist, zoning: e.target.value})}
-                  />
+                    className="flex h-10 w-full rounded-md border border-surface-200 bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <option value="">Any zoning</option>
+                    {customZoningValue && (
+                      <option value={customZoningValue}>{customZoningValue} (Custom)</option>
+                    )}
+                    {COCT_DMS_ZONING_OPTIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code}>
+                        {opt.code} — {opt.name}
+                      </option>
+                    ))}
+                  </select>
                </div>
                <div className="flex items-center pt-8">
                  <Switch checked={newWatchlist.alertsEnabled} onCheckedChange={checked => setNewWatchlist({...newWatchlist, alertsEnabled: checked})} />
@@ -359,10 +502,12 @@ export const WatchlistsPage = ({
                </div>
             </div>
             <div className="mt-6 flex gap-3">
-               <Button onClick={() => handleCreate()} disabled={!newWatchlist.name || isSavingWatchlist} className="bg-state-error-solid hover:bg-state-error-solid/90">
-                 {isSavingWatchlist ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Saving...</> : 'Save Watchlist'}
+               <Button onClick={() => handleSaveForm()} disabled={!newWatchlist.name.trim() || isSavingWatchlist} className="bg-state-error-solid hover:bg-state-error-solid/90">
+                 {isSavingWatchlist
+                   ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Saving...</>
+                   : editingWatchlist ? 'Update Watchlist' : 'Save Watchlist'}
                </Button>
-               <Button variant="outline" onClick={() => setIsCreating(false)} disabled={isSavingWatchlist}>Cancel</Button>
+               <Button variant="outline" onClick={resetForm} disabled={isSavingWatchlist}>Cancel</Button>
             </div>
           </Card>
         )}
@@ -392,6 +537,7 @@ export const WatchlistsPage = ({
                         key={template.label}
                         type="button"
                         onClick={() => {
+                          setEditingWatchlist(null);
                           setNewWatchlist({ ...template.values });
                           setIsCreating(true);
                         }}
@@ -420,32 +566,63 @@ export const WatchlistsPage = ({
                          )}
                        </div>
                        <div className="flex items-center gap-1">
+                         <button
+                           type="button"
+                           onClick={() => handleStartEdit(wl)}
+                           aria-label={`Edit watchlist ${wl.name}`}
+                           className="p-1 text-surface-400 hover:text-primary-600 transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                         >
+                           <Pencil className="h-4 w-4" aria-hidden="true" />
+                         </button>
                          <button 
+                           type="button"
                            onClick={() => handleToggleAlerts(wl)}
                            aria-label={wl.alertsEnabled ? `Disable alerts for ${wl.name}` : `Enable alerts for ${wl.name}`}
-                           className="p-1 text-surface-400 hover:text-state-error transition-colors cursor-pointer rounded"
+                           className="p-1 text-surface-400 hover:text-state-error transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                          >
                            {wl.alertsEnabled ? <Bell className="h-4 w-4 text-state-error" /> : <Bell className="h-4 w-4" />}
                          </button>
                          <button 
                            type="button"
-                           onClick={() => setPendingDelete({ id: wl.id, name: wl.name })} 
+                           onClick={() => handleDeleteWatchlist({ id: wl.id, name: wl.name })} 
                            aria-label={`Delete watchlist ${wl.name}`}
-                           className="text-surface-400 hover:text-state-error transition-colors cursor-pointer"
+                           className="p-1 text-surface-400 hover:text-state-error transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                          >
                            <Trash2 className="h-4 w-4" />
                          </button>
                        </div>
                      </div>
                      <div className="space-y-1 text-xs text-surface-500">
-                        {wl.filters.allotmentArea && <div><span className="font-medium">Area:</span> {wl.filters.allotmentArea}</div>}
-                        {wl.filters.zoning && <div><span className="font-medium">Zoning:</span> {wl.filters.zoning}</div>}
+                        {(wl.filters.allotmentAreas?.length ? wl.filters.allotmentAreas.join(', ') : wl.filters.allotmentArea) && (
+                          <div><span className="font-medium">Area:</span> {wl.filters.allotmentAreas?.length ? wl.filters.allotmentAreas.join(', ') : wl.filters.allotmentArea}</div>
+                        )}
+                        {wl.filters.municipalities && wl.filters.municipalities.length > 0 && (
+                          <div><span className="font-medium">Municipality:</span> {wl.filters.municipalities.join(', ')}</div>
+                        )}
+                        {(wl.filters.zonings?.length ? wl.filters.zonings.join(', ') : wl.filters.zoning) && (
+                          <div><span className="font-medium">Zoning:</span> {wl.filters.zonings?.length ? wl.filters.zonings.join(', ') : wl.filters.zoning}</div>
+                        )}
+                        {wl.filters.propertyTypes && wl.filters.propertyTypes.length > 0 && (
+                          <div><span className="font-medium">Parcel Type:</span> {wl.filters.propertyTypes.join(', ')}</div>
+                        )}
                         {(wl.filters.minPrice || wl.filters.maxPrice) && (
                           <div>
                             <span className="font-medium">Price:</span> R {wl.filters.minPrice?.toLocaleString() || '0'} - {wl.filters.maxPrice ? `R ${wl.filters.maxPrice.toLocaleString()}` : 'Any'}
                           </div>
                         )}
                         <div><span className="font-medium">Alerts:</span> {wl.alertsEnabled ? 'Enabled' : 'Disabled'}</div>
+                     </div>
+                     <div className="pt-2 border-t border-surface-200/70">
+                       <Button
+                         type="button"
+                         variant="outline"
+                         size="sm"
+                         onClick={() => handleViewOnMap(wl)}
+                         aria-label={`View ${wl.name} on map`}
+                         className="w-full gap-1.5 text-xs"
+                       >
+                         <MapPin className="h-3.5 w-3.5" aria-hidden="true" /> View on Map
+                       </Button>
                      </div>
                    </div>
                  ))}
@@ -477,7 +654,7 @@ export const WatchlistsPage = ({
                           <h3 className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
                            <p className="text-xs text-surface-500 mt-1">Matched on {new Date(log.matchedAt).toLocaleDateString()}</p>
                         </div>
-                        <Button variant="outline" size="sm" onClick={() => handleReadAndGo(log.id, log.erfNumber)} className="gap-2">
+                        <Button variant="outline" size="sm" onClick={() => handleReadAndGo(log.id, log.erfNumber, log.allotmentArea)} className="gap-2">
                           <MapPin className="h-4 w-4" /> View Map
                         </Button>
                        </div>
@@ -489,27 +666,6 @@ export const WatchlistsPage = ({
         </div>
         </CollectionStateView>
       </div>
-
-      <ConfirmDialog
-        open={pendingDelete !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingDelete(null);
-        }}
-        title="Delete Watchlist"
-        description={
-          pendingDelete
-            ? `Are you sure you want to delete "${pendingDelete.name}"? You will have 5 seconds to undo.`
-            : 'Are you sure you want to delete this watchlist?'
-        }
-        confirmText="Delete"
-        cancelText="Cancel"
-        variant="destructive"
-        onConfirm={() => {
-          if (pendingDelete) {
-            handleConfirmDelete(pendingDelete);
-          }
-        }}
-      />
     </div>
   );
 };

@@ -47,6 +47,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown, ArrowUp, Download, RefreshCw, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { downloadBlob } from '@/utils/blobDownload';
+import { AccessibleResizeHandle, ResizePresetMenu } from '@/components/ui/AccessibleResizeHandle';
 import type { SelectionAction } from '@/hooks/useSpatialSelection';
 import { useGeographicScope } from '@/hooks/useGeographicScope';
 import { deriveFeatureId } from '@/utils/featureId';
@@ -90,53 +92,53 @@ const HeaderCell: React.FC<{
   onSort: (field: string) => void;
   onResize: (field: string, width: number) => void;
 }> = ({ column, width, sortField, sortDirection, onSort, onResize }) => {
-  const dragState = useRef<{ startX: number; startWidth: number } | null>(null);
-
-  const handlePointerDown = (event: React.PointerEvent<HTMLSpanElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    dragState.current = { startX: event.clientX, startWidth: width };
-    const handleMove = (moveEvent: PointerEvent) => {
-      if (!dragState.current) return;
-      const next = Math.min(
-        MAX_COLUMN_WIDTH,
-        Math.max(MIN_COLUMN_WIDTH, dragState.current.startWidth + (moveEvent.clientX - dragState.current.startX))
-      );
-      onResize(column.name, next);
-    };
-    const handleUp = () => {
-      dragState.current = null;
-      window.removeEventListener('pointermove', handleMove);
-      window.removeEventListener('pointerup', handleUp);
-    };
-    window.addEventListener('pointermove', handleMove);
-    window.addEventListener('pointerup', handleUp);
-  };
-
   const isSorted = sortField === column.name;
 
   return (
     <div
       role="columnheader"
       aria-sort={isSorted ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className="relative flex shrink-0 items-center border-b border-r border-surface-200 bg-surface-100 dark:border-surface-700 dark:bg-surface-800"
+      className="relative flex shrink-0 items-center border-b border-r border-surface-200 bg-surface-100 dark:border-surface-700 dark:bg-surface-800 pr-2"
       style={{ width }}
     >
       <button
         type="button"
         onClick={() => onSort(column.name)}
-        className="flex min-h-[36px] w-full items-center gap-1 px-2 text-left text-[11px] font-semibold uppercase tracking-wide text-surface-600 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-300 dark:hover:text-surface-100"
+        className="flex min-h-[36px] min-w-0 flex-1 items-center gap-1 px-2 text-left text-[11px] font-semibold uppercase tracking-wide text-surface-600 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-300 dark:hover:text-surface-100"
         title={`Sort by ${column.name}`}
       >
         <span className="truncate">{column.name}</span>
-        {isSorted && (sortDirection === 'asc' ? <ArrowUp className="h-3 w-3 shrink-0" /> : <ArrowDown className="h-3 w-3 shrink-0" />)}
+        {isSorted && (sortDirection === 'asc' ? <ArrowUp className="h-3 w-3 shrink-0" aria-hidden="true" /> : <ArrowDown className="h-3 w-3 shrink-0" aria-hidden="true" />)}
       </button>
-      <span
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={`Resize ${column.name} column`}
-        onPointerDown={handlePointerDown}
-        className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize hover:bg-primary-400/60"
+      <ResizePresetMenu
+        label={`Resize ${column.name} column options`}
+        menuHeading={`${column.name} width`}
+        density="compact"
+        value={width}
+        min={MIN_COLUMN_WIDTH}
+        max={MAX_COLUMN_WIDTH}
+        step={24}
+        defaultValue={DEFAULT_COLUMN_WIDTH}
+        showStepItems={true}
+        presets={[
+          { label: 'Narrow (110px)', value: 110 },
+          { label: 'Default (150px)', value: DEFAULT_COLUMN_WIDTH },
+          { label: 'Wide (260px)', value: 260 },
+        ]}
+        onResize={(nextWidth) => onResize(column.name, nextWidth)}
+        className="mr-1 text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100"
+      />
+      <AccessibleResizeHandle
+        label={`Resize ${column.name} column`}
+        orientation="vertical"
+        value={width}
+        min={MIN_COLUMN_WIDTH}
+        max={MAX_COLUMN_WIDTH}
+        valueText={`${Math.round(width)} pixels`}
+        step={16}
+        largeStep={48}
+        onResize={(nextWidth) => onResize(column.name, nextWidth)}
+        className="absolute right-0 top-0 h-full w-2 min-h-[24px] hover:bg-primary-400/60 focus-visible:bg-primary-500/50"
       />
     </div>
   );
@@ -233,14 +235,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
   const handleExport = () => {
     const csv = featuresToCsv(sorted, columns);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `capewise-features-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `capewise-features-${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
   return (

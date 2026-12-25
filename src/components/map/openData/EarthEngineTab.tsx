@@ -61,8 +61,8 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
   <div className={cn(
     'p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4',
     eeHealth?.status === 'ready'
-      ? 'bg-state-success/30 border-state-success/40 text-state-success'
-      : 'bg-state-warning/30 border-state-warning/40 text-state-warning'
+      ? 'bg-state-success-bg border-state-success-border text-state-success'
+      : 'bg-state-warning-bg border-state-warning-border text-state-warning'
   )}>
     <div className="flex items-start gap-3">
       <div className={cn(

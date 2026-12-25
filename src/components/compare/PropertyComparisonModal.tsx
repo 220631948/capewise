@@ -49,6 +49,7 @@
 import React, { useState } from 'react';
 import { X, Scale, MapPin, Building2, Tag, Minimize2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useCompareState } from '@/contexts/CompareContext';
 import { ValuationTrendChart } from '@/components/charts/ValuationTrendChart';
 import { formatZar } from '@/utils/formatters';
@@ -92,8 +93,12 @@ export const PropertyComparisonModal: React.FC = () => {
 
   // Render a dual pane for exactly 2 or more items (up to 4, but we focus on dual for this UX pattern)
   return (
-    <div className="fixed inset-0 bg-surface-900/80 backdrop-blur-md flex items-center justify-center z-modal animate-in fade-in duration-300 p-6">
-      <div className="bg-surface-50 border border-surface-200 rounded-3xl shadow-2xl flex flex-col w-full max-w-6xl max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-300">
+    <Dialog open={true} onOpenChange={(open) => { if (!open) setIsMinimized(true); }}>
+      <DialogContent
+        size="6xl"
+        hideCloseButton
+        className="bg-surface-50 border-surface-200 rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0"
+      >
         
         {/* Header */}
         <div className="p-5 border-b border-surface-200 flex items-center justify-between bg-surface-50 shrink-0">
@@ -102,8 +107,8 @@ export const PropertyComparisonModal: React.FC = () => {
               <Scale className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-bold text-surface-900 text-lg tracking-tight">Property Parity Comparison</h2>
-              <p className="text-xs text-surface-500">Side-by-side analysis of spatial attributes and municipal evaluations</p>
+              <DialogTitle className="font-bold text-surface-900 text-lg tracking-tight">Property Parity Comparison</DialogTitle>
+              <DialogDescription className="text-xs text-surface-500">Side-by-side analysis of spatial attributes and municipal evaluations</DialogDescription>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -143,7 +148,7 @@ export const PropertyComparisonModal: React.FC = () => {
                   </div>
                   
                   {/* Item Header */}
-                  <div className="p-6 border-b border-surface-100 bg-gradient-to-br from-surface-50 to-white">
+                  <div className="p-6 border-b border-surface-100 bg-linear-to-br from-surface-50 to-white">
                     <div className="flex items-center gap-2 mb-2">
                        <span className="px-2.5 py-1 bg-primary-50 text-primary-700 font-bold text-[10px] tracking-widest uppercase rounded-full border border-primary-100">
                          Option {index + 1}
@@ -237,7 +242,7 @@ export const PropertyComparisonModal: React.FC = () => {
             )}
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

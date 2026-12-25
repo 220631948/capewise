@@ -6,13 +6,13 @@
  *   visitors to /sign-up, auth pages do not loop to /register-tenant while
  *   logged out, redirect state is preserved across RegisterTenantPage and
  *   TenantAuthGuard, and server.ts mounts personal workspace provisioning
- *   with requireAuth() and registerTenantLimiter.
+ *   with requireAuth() and autoProvisionLimiter.
  *
  * RESPONSIBILITIES:
  *   - Verify zero public CTAs link to /register-tenant
- *   - Verify SignUpPage invokes /api/provision-personal-workspace + signInWithCustomToken
+ *   - Verify AuthContext invokes /api/workspace/auto-provision + signInWithCustomToken
  *   - Verify RegisterTenantPage and TenantAuthGuard preserve state={{ from: location }}
- *   - Verify server.ts guards POST /api/provision-personal-workspace
+ *   - Verify server.ts guards POST /api/workspace/auto-provision with requireAuth() and autoProvisionLimiter
  *
  * ARCHITECTURE ROLE:
  *   Static contract guard runnable via tsx --test without Firebase/network.
@@ -87,11 +87,14 @@ test('Requirement 3 & 6: RegisterTenantPage preserves state={{ from: location }}
   assert.match(code, /location\.state/);
 });
 
-test('Requirement 5: SignUpPage provisions personal workspace and exchanges customToken', () => {
-  const code = readCode('src/pages/SignUpPage.tsx');
-  assert.ok(code.includes('/api/provision-personal-workspace'));
-  assert.ok(code.includes('signInWithCustomToken'));
-  assert.ok(code.includes('refreshCustomClaims'));
+test('Requirement 5: AuthContext provisions personal workspace via /api/workspace/auto-provision and exchanges customToken', () => {
+  const authContextCode = readCode('src/contexts/AuthContext.tsx');
+  assert.ok(authContextCode.includes('/api/workspace/auto-provision'));
+  assert.ok(authContextCode.includes('signInWithCustomToken'));
+
+  const signUpCode = readCode('src/pages/SignUpPage.tsx');
+  assert.ok(!signUpCode.includes('signInWithCustomToken'));
+  assert.ok(signUpCode.includes('provisionPersonalWorkspace'));
 });
 
 test('Requirement 6: TenantAuthGuard renders WorkspaceOnboardingModal inline while preserving sign-in redirect state', () => {
@@ -101,10 +104,10 @@ test('Requirement 6: TenantAuthGuard renders WorkspaceOnboardingModal inline whi
   assert.match(code, /<Navigate\s+to="\/sign-in"\s+state=\{\{\s*from:\s*location\s*\}\}\s+replace/);
 });
 
-test('Requirement 4: server.ts mounts POST /api/provision-personal-workspace with requireAuth() and registerTenantLimiter', () => {
+test('Requirement 4: server.ts mounts POST /api/workspace/auto-provision with requireAuth() and autoProvisionLimiter', () => {
   const rawServer = readFileSync(join(root, 'server.ts'), 'utf8');
   assert.match(
     rawServer,
-    /app\.post\(\s*['"]\/api\/provision-personal-workspace['"]\s*,\s*requireAuth\(\)\s*,\s*registerTenantLimiter/,
+    /app\.post\(\s*['"]\/api\/workspace\/auto-provision['"]\s*,\s*requireAuth\(\)\s*,\s*autoProvisionLimiter/,
   );
 });

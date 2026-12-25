@@ -9,10 +9,9 @@
  *   contract.
  *
  * RESPONSIBILITIES:
- *   - Hold drawerOpen / selectedErf / popupInfo / hoveredFeature /
- *     hoveredParcel, the site-assembly + 3D-envelope cluster,
- *     rightDrawerTab + drawerMounted, and the isFetchingFeature flag,
- *     each with its setter
+ *   - Hold drawerOpen / selectedErf / popupInfo, the site-assembly +
+ *     3D-envelope cluster, rightDrawerTab + drawerMounted, and the
+ *     isFetchingFeature flag, each with its setter
  *   - Keep all handlers, effects and URL-synchronisation in MapPage
  *     (the host): this hook returns state + setters only, matching the
  *     pattern proven by useMapChromeState, useRadiusAnalysis and
@@ -20,7 +19,9 @@
  *
  * ARCHITECTURE ROLE:
  *   React hook consumed by MapPage (src/pages/app/MapPage.tsx). No inputs;
- *   returns exactly the twelve state slots MapPage declared inline.
+ *   returns the ten parcel-selection state slots owned by MapPage. High-
+ *   frequency hover state (hoveredFeature / hoveredParcel) lives in
+ *   src/store/mapHoverStore.ts to avoid 60fps root re-renders.
  *
  * KEY ELEMENTS:
  *   - useParcelSelection()
@@ -34,23 +35,25 @@
  * DATA FLOW:
  *   Input: none.
  *   Output: { drawerOpen, setDrawerOpen, selectedErf, setSelectedErf,
- *   popupInfo, setPopupInfo, hoveredFeature, setHoveredFeature,
- *   assembledParcels, setAssembledParcels, is3dEnvelopeActive,
- *   setIs3dEnvelopeActive, is3dSetbacksActive, setIs3dSetbacksActive,
- *   envelopeScenario, setEnvelopeScenario, rightDrawerTab,
- *   setRightDrawerTab, drawerMounted, setDrawerMounted, isFetchingFeature,
- *   setIsFetchingFeature, hoveredParcel, setHoveredParcel }.
+ *   popupInfo, setPopupInfo, assembledParcels, setAssembledParcels,
+ *   is3dEnvelopeActive, setIs3dEnvelopeActive, is3dSetbacksActive,
+ *   setIs3dSetbacksActive, envelopeScenario, setEnvelopeScenario,
+ *   rightDrawerTab, setRightDrawerTab, drawerMounted, setDrawerMounted,
+ *   isFetchingFeature, setIsFetchingFeature }.
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Moved hoveredFeature and hoveredParcel out into
+ *     src/store/mapHoverStore.ts so 60fps pointer tracking no longer
+ *     re-renders MapPage.
  *   - 2026-11-30: Extracted from MapPage.tsx (Slice 1, Stage 1 commit 2).
- *     Defaults preserved: drawer closed, no selection, no popup/hover,
+ *     Defaults preserved: drawer closed, no selection, no popup,
  *     empty assembly, 3D envelope + setbacks inactive, no scenario,
  *     drawer tab 'overview', drawer unmounted, fetch flag clear.
  *
  * AI AGENT NOTES:
- *   - popupInfo / hoveredFeature / hoveredParcel carry untyped feature
- *     payloads (`any`) exactly as MapPage declared them; typing them is a
- *     follow-up, not a behaviour change this extraction may make.
+ *   - popupInfo carries untyped feature payloads (`any`) exactly as
+ *     MapPage declared them; typing them is a follow-up, not a behaviour
+ *     change this extraction may make.
  *   - drawerMounted is a chunk-loading latch read by effects in MapPage —
  *     keep the setter identity stable across renders (useState does).
  * ============================================================
@@ -66,7 +69,6 @@ export function useParcelSelection() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedErf, setSelectedErf] = useState<ParcelRecord | null>(null);
   const [popupInfo, setPopupInfo] = useState<{ lngLat: [number, number]; feature: any; layerId: string } | null>(null);
-  const [hoveredFeature, setHoveredFeature] = useState<any>(null);
   // Site Assembly State & 3D Envelope Modeling
   const [assembledParcels, setAssembledParcels] = useState<AssembledParcel[]>([]);
   const [is3dEnvelopeActive, setIs3dEnvelopeActive] = useState<boolean>(false);
@@ -75,13 +77,11 @@ export function useParcelSelection() {
   const [rightDrawerTab, setRightDrawerTab] = useState<RightDetailDrawerTab>('overview');
   const [drawerMounted, setDrawerMounted] = useState(false);
   const [isFetchingFeature, setIsFetchingFeature] = useState(false);
-  const [hoveredParcel, setHoveredParcel] = useState<{ lngLat: { x: number; y: number }; properties: any } | null>(null);
 
   return {
     drawerOpen, setDrawerOpen,
     selectedErf, setSelectedErf,
     popupInfo, setPopupInfo,
-    hoveredFeature, setHoveredFeature,
     assembledParcels, setAssembledParcels,
     is3dEnvelopeActive, setIs3dEnvelopeActive,
     is3dSetbacksActive, setIs3dSetbacksActive,
@@ -89,6 +89,5 @@ export function useParcelSelection() {
     rightDrawerTab, setRightDrawerTab,
     drawerMounted, setDrawerMounted,
     isFetchingFeature, setIsFetchingFeature,
-    hoveredParcel, setHoveredParcel,
   };
 }

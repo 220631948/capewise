@@ -1,0 +1,456 @@
+# ============================================================
+# FILE: .github/workflows/auto-rebase-and-merge.yml
+# PURPOSE:
+#   Automatically keep clean open PR branches targeting `master`
+#   up to date when `master` advances (via GitHub's update-branch
+#   API) and enable native GitHub squash auto-merge on qualifying
+#   PRs.
+#
+# RESPONSIBILITIES:
+#   - On `push` to `master`, `schedule`, or `workflow_dispatch`:
+#     iterate over open PRs targeting `master` and update clean,
+#     non-conflicting PR branches via `gh pr update-branch`
+#   - On `pull_request` targeting `master` (and during sweeps):
+#     enable native GitHub squash auto-merge (`gh pr merge --auto
+#     --squash`) on qualifying PRs when not already enabled
+#   - Skip draft PRs, conflicting/dirty PRs, cross-repository
+#     fork PRs, and PRs carrying opt-out labels (`do-not-merge`,
+#     `manual-review`, `no-automerge`)
+#   - Isolate per-PR update/merge errors so one failing PR never
+#     aborts processing the remaining PRs
+#
+# WHAT IT DOES NOT DO:
+#   - Does NOT check out or execute untrusted PR code
+#   - Does NOT force-push or rewrite PR branch history
+#   - Does NOT bypass required status checks or branch protection
+#   - Does NOT use `--admin` bypass
+#   - Does NOT conflict with `auto-merge-jules.yml` (which handles
+#     explicit `auto-merge` label promotion and sensitive-path
+#     `manual-review` tagging)
+#
+# TRIGGER:
+#   - `push` to `master`
+#   - `pull_request` targeting `master` (opened, reopened,
+#     synchronize, ready_for_review, labeled, unlabeled)
+#   - `schedule`: every 6 hours to catch drift
+#   - `workflow_dispatch`: on demand (all open PRs or single PR)
+#
+# DEPENDENCIES:
+#   - `gh` CLI and `jq` (preinstalled on `ubuntu-latest` runners)
+#   - Repository setting `allow_auto_merge = true` and
+#     `allow_squash_merge = true`
+#
+# SAFETY:
+#   - Uses `pull_request` (never `pull_request_target`) and never
+#     checks out PR code
+#   - Passes all GitHub context values via step `env:` (no
+#     template interpolation in `run:` scripts)
+#   - Minimal top-level read permissions; write permissions
+#     scoped strictly to the jobs that mutate PRs
+#   - Exact JSON array membership checks for opt-out labels
+#
+# CHANGE NOTES:
+#   - 2026-12-25: replaced broken checkout-less `git rebase`
+#     logic with GitHub's update-branch API (`gh pr update-branch`),
+#     added `push` on `master` trigger, fixed fail-closed
+#     eligibility gating (drafts, forks, conflicts/dirty state,
+#     opt-out labels `do-not-merge`/`manual-review`/`no-automerge`),
+#     added idempotent `autoMergeRequest` check, added per-PR
+#     error isolation, removed broken `RISK-019` runners API check,
+#     and tightened permissions, timeouts, and `SC2129` redirects.
+#   - 2026-12-25: minted short-lived GitHub App installation token
+#     (contents:write, pull-requests:write, current repo only) for
+#     `gh pr update-branch` and `gh pr merge --auto --squash` so
+#     automated branch updates and merges trigger downstream
+#     `pull_request: synchronize` and `push` workflows, with graceful
+#     fallback to `secrets.GITHUB_TOKEN`.
+#
+# AI AGENT NOTES:
+#   - Never add `--admin` to `gh pr merge`
+#   - Never remove the opt-out label, draft, fork, or conflict
+#     checks
+#   - Never interpolate untrusted PR metadata into `run:` blocks
+# ============================================================
+
+name: Auto-Update PR Branches and Auto-Merge
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+      - labeled
+      - unlabeled
+  schedule:
+    # Every 6 hours to catch drift and ensure qualifying PRs have auto-merge enabled
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Optional PR number to process (leave empty to sweep all open PRs targeting master)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{
+      github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '' && format('pr-{0}', github.event.inputs.pr_number) || 'sweep')
+    }}
+  cancel-in-progress: true
+
+jobs:
+  update-pr-branches:
+    name: Update clean PR branches with master
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Check GitHub App token configuration
+        id: check_app_token
+        shell: bash
+        env:
+          AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
+          AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+        run: |
+          if [[ -n "$AUTOMATION_APP_ID" && -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; falling back to GITHUB_TOKEN (downstream push/pull_request workflows may not trigger)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint GitHub App installation token
+        if: steps.check_app_token.outputs.configured == 'true'
+        id: app_token
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Warn on GitHub App token minting failure
+        if: >
+          steps.check_app_token.outputs.configured == 'true' &&
+          steps.app_token.outputs.token == ''
+        shell: bash
+        run: |
+          echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (downstream push/pull_request workflows may not trigger)."
+
+      - name: Update clean open PR branches and ensure auto-merge
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TARGET_PR_NUMBER: ${{ github.event.inputs.pr_number }}
+        run: |
+          set -euo pipefail
+
+          {
+            echo "## PR Branch Update & Auto-Merge Sweep — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+            echo "| PR | Branch | Branch Update | Auto-Merge |"
+            echo "|----|--------|---------------|------------|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ -n "$TARGET_PR_NUMBER" ]]; then
+            if [[ ! "$TARGET_PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::Invalid pr_number input: must be a positive integer."
+              exit 1
+            fi
+            SINGLE_PR=$(gh pr view "$TARGET_PR_NUMBER" \
+              --repo "$REPO" \
+              --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest)
+            PRS_JSON=$(printf '%s\n' "$SINGLE_PR" | jq -c '[.]')
+          else
+            PRS_JSON=$(gh pr list \
+              --repo "$REPO" \
+              --state open \
+              --base master \
+              --limit 100 \
+              --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest)
+          fi
+
+          UPDATED_COUNT=0
+          UP_TO_DATE_COUNT=0
+          AUTOMERGE_ENABLED_COUNT=0
+          SKIPPED_COUNT=0
+          ERROR_COUNT=0
+
+          while IFS= read -r pr; do
+            [[ -z "$pr" ]] && continue
+
+            PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
+            PR_STATE=$(printf '%s\n' "$pr" | jq -r '.state')
+            BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
+            HEAD_REF=$(printf '%s\n' "$pr" | jq -r '.headRefName')
+            HEAD_SHA=$(printf '%s\n' "$pr" | jq -r '.headRefOid')
+            IS_DRAFT=$(printf '%s\n' "$pr" | jq -r '.isDraft')
+            IS_CROSS_REPO=$(printf '%s\n' "$pr" | jq -r '.isCrossRepository')
+            MERGEABLE=$(printf '%s\n' "$pr" | jq -r '.mergeable // "UNKNOWN"')
+            MERGE_STATE=$(printf '%s\n' "$pr" | jq -r '.mergeStateStatus // "UNKNOWN"')
+            HAS_AUTOMERGE=$(printf '%s\n' "$pr" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+
+            # Sanitize branch name before embedding in Markdown table
+            SAFE_HEAD_REF=$(printf '%s' "$HEAD_REF" | tr -d '`\r\n|' | cut -c1-80)
+
+            if [[ "$PR_STATE" != "OPEN" || "$BASE_REF" != "master" ]]; then
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (state=$PR_STATE, base=$BASE_REF) | Skipped |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            if [[ "$IS_DRAFT" != "false" ]]; then
+              echo "PR #$PR_NUM: skipping draft PR."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (draft) | Skipped (draft) |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "no-automerge")' > /dev/null; then
+              echo "PR #$PR_NUM: skipping due to opt-out label."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (opt-out label) | Skipped (opt-out label) |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            if [[ "$IS_CROSS_REPO" != "false" ]]; then
+              echo "PR #$PR_NUM: skipping cross-repository fork PR (GITHUB_TOKEN cannot update fork branches)."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (fork PR) | Skipped (fork PR) |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            if [[ "$MERGEABLE" == "CONFLICTING" || "$MERGE_STATE" == "DIRTY" ]]; then
+              echo "::warning::PR #$PR_NUM has merge conflicts (mergeable=$MERGEABLE, mergeStateStatus=$MERGE_STATE). Skipping."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (merge conflict / dirty) | Skipped (conflict) |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            # Determine whether master has commits not yet in the PR branch.
+            # compare/{HEAD_SHA}...master reports ahead_by = commits in master missing from PR head.
+            COMPARE_EXIT=0
+            BEHIND_BY=$(gh api "repos/$REPO/compare/${HEAD_SHA}...master" --jq '.ahead_by' 2>/dev/null) || COMPARE_EXIT=$?
+
+            UPDATE_STATUS="Already up-to-date"
+            CURRENT_HEAD_SHA="$HEAD_SHA"
+            BRANCH_UPDATED="false"
+            UPDATE_FAILED="false"
+
+            if [[ $COMPARE_EXIT -eq 0 && "$BEHIND_BY" == "0" ]]; then
+              echo "PR #$PR_NUM: already up-to-date with master."
+              UP_TO_DATE_COUNT=$((UP_TO_DATE_COUNT + 1))
+            else
+              echo "PR #$PR_NUM: updating branch with master (behind_by=${BEHIND_BY:-unknown})..."
+              UPDATE_EXIT=0
+              UPDATE_OUTPUT=$(gh pr update-branch "$PR_NUM" --repo "$REPO" 2>&1) || UPDATE_EXIT=$?
+
+              if [[ $UPDATE_EXIT -eq 0 ]]; then
+                if printf '%s\n' "$UPDATE_OUTPUT" | grep -qiE "already up-to-date|nothing to update"; then
+                  UPDATE_STATUS="Already up-to-date"
+                  UP_TO_DATE_COUNT=$((UP_TO_DATE_COUNT + 1))
+                else
+                  UPDATE_STATUS="Updated with master"
+                  UPDATED_COUNT=$((UPDATED_COUNT + 1))
+                  BRANCH_UPDATED="true"
+                  # Refresh head SHA after update so auto-merge matches the new head commit
+                  REFRESHED_SHA=$(gh pr view "$PR_NUM" --repo "$REPO" --json headRefOid --jq '.headRefOid' 2>/dev/null || true)
+                  if [[ -n "$REFRESHED_SHA" ]]; then
+                    CURRENT_HEAD_SHA="$REFRESHED_SHA"
+                  fi
+                  sleep 2
+                fi
+              else
+                echo "::warning::PR #$PR_NUM: failed to update branch: $UPDATE_OUTPUT"
+                UPDATE_STATUS="Update failed (see logs)"
+                UPDATE_FAILED="true"
+                ERROR_COUNT=$((ERROR_COUNT + 1))
+              fi
+            fi
+
+            AUTOMERGE_STATUS="Already enabled"
+            if [[ "$UPDATE_FAILED" == "true" ]]; then
+              AUTOMERGE_STATUS="Skipped (branch update failed)"
+            elif [[ "$HAS_AUTOMERGE" != "true" ]]; then
+              MERGE_EXIT=0
+              MERGE_OUTPUT=$(gh pr merge "$PR_NUM" \
+                --repo "$REPO" \
+                --auto \
+                --squash \
+                --match-head-commit "$CURRENT_HEAD_SHA" \
+                2>&1) || MERGE_EXIT=$?
+
+              if [[ $MERGE_EXIT -eq 0 ]]; then
+                echo "PR #$PR_NUM: enabled squash auto-merge (head=$CURRENT_HEAD_SHA)."
+                AUTOMERGE_STATUS="Enabled (squash)"
+                AUTOMERGE_ENABLED_COUNT=$((AUTOMERGE_ENABLED_COUNT + 1))
+              elif printf '%s\n' "$MERGE_OUTPUT" | grep -qiE "already enabled|auto-merge is already"; then
+                AUTOMERGE_STATUS="Already enabled"
+              elif [[ "$BRANCH_UPDATED" == "true" ]]; then
+                echo "::warning::PR #$PR_NUM: auto-merge not enabled immediately after branch update: $MERGE_OUTPUT"
+                AUTOMERGE_STATUS="Deferred (see logs)"
+              else
+                echo "::warning::PR #$PR_NUM: could not enable auto-merge: $MERGE_OUTPUT"
+                AUTOMERGE_STATUS="Not enabled (see logs)"
+              fi
+            fi
+
+            echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | $UPDATE_STATUS | $AUTOMERGE_STATUS |" >> "$GITHUB_STEP_SUMMARY"
+          done < <(printf '%s\n' "$PRS_JSON" | jq -c '.[]')
+
+          {
+            echo ""
+            echo "### Summary"
+            echo "- Branches updated: $UPDATED_COUNT"
+            echo "- Already up-to-date: $UP_TO_DATE_COUNT"
+            echo "- Auto-merge newly enabled: $AUTOMERGE_ENABLED_COUNT"
+            echo "- Skipped (draft / fork / opt-out / conflict): $SKIPPED_COUNT"
+            echo "- Per-PR update errors: $ERROR_COUNT"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  enable-auto-merge:
+    name: Enable auto-merge on qualifying PR
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref == 'master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Check GitHub App token configuration
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        id: check_app_token
+        shell: bash
+        env:
+          AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
+          AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+        run: |
+          if [[ -n "$AUTOMATION_APP_ID" && -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; falling back to GITHUB_TOKEN (downstream push/pull_request workflows may not trigger)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint GitHub App installation token
+        if: >
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          steps.check_app_token.outputs.configured == 'true'
+        id: app_token
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Warn on GitHub App token minting failure
+        if: >
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          steps.check_app_token.outputs.configured == 'true' &&
+          steps.app_token.outputs.token == ''
+        shell: bash
+        run: |
+          echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (downstream push/pull_request workflows may not trigger)."
+
+      - name: Evaluate PR eligibility and enable squash auto-merge
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid PR number."
+            exit 1
+          fi
+
+          PR_JSON=$(gh pr view "$PR_NUMBER" \
+            --repo "$REPO" \
+            --json number,state,isDraft,isCrossRepository,mergeable,mergeStateStatus,labels,baseRefName,headRefOid,autoMergeRequest)
+
+          PR_STATE=$(printf '%s\n' "$PR_JSON" | jq -r '.state')
+          BASE_REF=$(printf '%s\n' "$PR_JSON" | jq -r '.baseRefName')
+          IS_DRAFT=$(printf '%s\n' "$PR_JSON" | jq -r '.isDraft')
+          IS_CROSS_REPO=$(printf '%s\n' "$PR_JSON" | jq -r '.isCrossRepository')
+          MERGEABLE=$(printf '%s\n' "$PR_JSON" | jq -r '.mergeable // "UNKNOWN"')
+          MERGE_STATE=$(printf '%s\n' "$PR_JSON" | jq -r '.mergeStateStatus // "UNKNOWN"')
+          HEAD_SHA=$(printf '%s\n' "$PR_JSON" | jq -r '.headRefOid')
+          HAS_AUTOMERGE=$(printf '%s\n' "$PR_JSON" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+
+          if [[ "$PR_STATE" != "OPEN" ]]; then
+            echo "PR #$PR_NUMBER is not open (state: $PR_STATE). Skipping."
+            exit 0
+          fi
+
+          if [[ "$BASE_REF" != "master" ]]; then
+            echo "PR #$PR_NUMBER targets '$BASE_REF', not 'master'. Skipping."
+            exit 0
+          fi
+
+          if [[ "$IS_DRAFT" != "false" ]]; then
+            echo "PR #$PR_NUMBER is a draft. Skipping auto-merge."
+            exit 0
+          fi
+
+          if [[ "$IS_CROSS_REPO" != "false" ]]; then
+            echo "PR #$PR_NUMBER is from a fork. Skipping auto-merge."
+            exit 0
+          fi
+
+          if printf '%s\n' "$PR_JSON" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "no-automerge")' > /dev/null; then
+            echo "PR #$PR_NUMBER carries an opt-out label (do-not-merge / manual-review / no-automerge). Skipping auto-merge."
+            exit 0
+          fi
+
+          if [[ "$MERGEABLE" == "CONFLICTING" || "$MERGE_STATE" == "DIRTY" ]]; then
+            echo "::warning::PR #$PR_NUMBER has merge conflicts (mergeable=$MERGEABLE, mergeStateStatus=$MERGE_STATE). Skipping auto-merge."
+            exit 0
+          fi
+
+          if [[ "$HAS_AUTOMERGE" == "true" ]]; then
+            echo "Auto-merge is already enabled on PR #$PR_NUMBER."
+            exit 0
+          fi
+
+          echo "Enabling squash auto-merge for PR #$PR_NUMBER (head commit: $HEAD_SHA)..."
+          MERGE_EXIT=0
+          MERGE_OUTPUT=$(gh pr merge "$PR_NUMBER" \
+            --repo "$REPO" \
+            --auto \
+            --squash \
+            --match-head-commit "$HEAD_SHA" \
+            2>&1) || MERGE_EXIT=$?
+
+          if [[ $MERGE_EXIT -eq 0 ]]; then
+            echo "Auto-merge (squash) enabled on PR #$PR_NUMBER. GitHub will merge once required checks pass."
+          else
+            echo "::warning::Could not enable auto-merge on PR #$PR_NUMBER: $MERGE_OUTPUT"
+          fi

@@ -26,52 +26,49 @@
  *     Rendered toast stack in a ToastViewport
  *
  * CHANGE NOTES:
- *   - Maximum queue size and dismiss timing are managed by useToast
+ *   - 2026-12-24: Pre-mounted ToastProvider and ToastViewport unconditionally
+ *     at app root (removed React.lazy and toasts.length === 0 early return) so
+ *     assistive technologies observe an already-mounted live region on first
+ *     toast trigger (WCAG 2.2 SC 4.1.3).
+ *   - Maximum queue size is managed by useToast; dismissal timing and pause
+ *     controls are delegated to Radix ToastProvider / Toast.
  *
  * AI AGENT NOTES:
  *   - Keep Toaster mounted once at root to avoid duplicate providers
  * ============================================================
  */
 
-import React, { lazy, Suspense } from "react";
+import React from "react";
+import {
+  Toast,
+  ToastClose,
+  ToastDescription,
+  ToastProvider,
+  ToastTitle,
+  ToastViewport,
+  toastIconMap,
+} from "@/components/ui/Toast";
 import { useToast } from "@/components/ui/useToast";
-
-const LazyToastStack = lazy(() =>
-  import("@/components/ui/Toast").then((mod) => ({
-    default: function ToastStack({ toasts }: { toasts: ReturnType<typeof useToast>["toasts"] }) {
-      const { Toast, ToastClose, ToastDescription, ToastProvider, ToastTitle, ToastViewport, toastIconMap } = mod;
-      return (
-        <ToastProvider>
-          {toasts.map(({ id, title, description, action, variant, ...props }) => (
-            <Toast key={id} variant={variant} {...props}>
-              <div className="flex items-start gap-3">
-                {variant && toastIconMap[variant]}
-                <div className="grid gap-1">
-                  {title && <ToastTitle>{title}</ToastTitle>}
-                  {description && <ToastDescription>{description}</ToastDescription>}
-                </div>
-              </div>
-              {action}
-              <ToastClose />
-            </Toast>
-          ))}
-          <ToastViewport />
-        </ToastProvider>
-      );
-    },
-  }))
-);
 
 export function Toaster() {
   const { toasts } = useToast();
 
-  if (toasts.length === 0) {
-    return null;
-  }
-
   return (
-    <Suspense fallback={null}>
-      <LazyToastStack toasts={toasts} />
-    </Suspense>
+    <ToastProvider>
+      {toasts.map(({ id, title, description, action, variant, ...props }) => (
+        <Toast key={id} variant={variant} {...props}>
+          <div className="flex items-start gap-3">
+            {variant && toastIconMap[variant]}
+            <div className="grid gap-1">
+              {title && <ToastTitle>{title}</ToastTitle>}
+              {description && <ToastDescription>{description}</ToastDescription>}
+            </div>
+          </div>
+          {action}
+          <ToastClose />
+        </Toast>
+      ))}
+      <ToastViewport />
+    </ToastProvider>
   );
 }

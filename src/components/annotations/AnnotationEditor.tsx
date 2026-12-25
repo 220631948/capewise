@@ -241,12 +241,13 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             {imageUrl && (
                <div className="w-full h-24 rounded-md border border-surface-200 overflow-hidden mt-2 relative group bg-surface-50">
                  <img src={imageUrl} alt="preview" className="w-full h-full object-cover" onError={() => setImageUrl('')}/>
-                 <button 
+                 <button
+                   type="button"
                    onClick={() => setImageUrl('')}
-                   className="absolute top-1 right-1 p-1 bg-black/50 text-white rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                   className="absolute top-1 right-1 p-1 bg-black/50 text-white rounded reveal-on-hover-or-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                    aria-label="Remove image"
                  >
-                   <X className="w-3 h-3" />
+                   <X className="w-3 h-3" aria-hidden="true" />
                  </button>
                </div>
             )}

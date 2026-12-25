@@ -17,13 +17,15 @@
  *
  * KEY ELEMENTS:
  *   - getSuburbList(): Promise<SuburbListItem[]>
+ *   - resetSuburbListCache(): void (test-only cache isolation helper)
+ *   - VALUATION_OUT_FIELDS: explicit 5-field ArcGIS projection
  *
  * DEPENDENCIES:
  *   - ../types/suburb (SuburbListItem)
  *   - ./suburbValuationService (enrichSuburbStats)
  *
  * DATA FLOW:
- *   Input: none (fetches from the CoCT valuation FeatureServer)
+ *   Input: none (fetches from the CoCT valuation FeatureServer, cached in memory with TTL)
  *   Output: Array of SuburbListItem with pre-computed stats
  *
  * CHANGE NOTES:
@@ -34,21 +36,48 @@
  *     COCT_BASE_URL is unused, and `cachedSuburbs` was a const always null so no caching
  *     ever happened. fetchJson now has a 8s AbortController timeout and non-OK responses
  *     throw a typed error so the route can map it to a 5xx.
+ *   - 2026-12-24: Added explicit 5-field projection (`VALUATION_OUT_FIELDS`) and
+ *     `returnGeometry=false` on VALUATION_QUERY_URL, plus a bounded singleton in-memory
+ *     TTL cache with in-flight request deduplication and `resetSuburbListCache()` for tests.
  *
  * AI AGENT NOTES:
  *   - Uses the CoCT Open Data Portal FeatureServers directly.
- *   - No caching at this layer; if a cache is needed it must be a real one with a TTL.
+ *   - Bounded singleton TTL cache deduplicates concurrent in-flight requests; failures
+ *     are never cached so callers retry cleanly and routes preserve 502/504 mapping.
  * ============================================================
  */
 
 import type { SuburbListItem } from '../types/suburb';
 import { enrichSuburbStats } from './suburbValuationService';
 
+export const VALUATION_OUT_FIELDS =
+  'OFFICIAL_SUBURB,GV2025_VAL,GV2022_VAL,MED_LAND_EXTENT_m2,NUM_RES_PROP';
+
 const VALUATION_QUERY_URL =
   'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services' +
-  '/Valuations_Suburbs_for_2022_and_2025/FeatureServer/0/query?where=1%3D1&outFields=*&f=json';
+  `/Valuations_Suburbs_for_2022_and_2025/FeatureServer/0/query?where=1%3D1&outFields=${VALUATION_OUT_FIELDS}&returnGeometry=false&f=json`;
 
 const UPSTREAM_TIMEOUT_MS = 8000;
+const SUBURB_CACHE_TTL_MS = 15 * 60 * 1000;
+
+interface SuburbCacheEntry {
+  data: SuburbListItem[];
+  expiresAt: number;
+}
+
+let cachedSuburbs: SuburbCacheEntry | null = null;
+let inFlightSuburbRequest: Promise<SuburbListItem[]> | null = null;
+let cacheGeneration = 0;
+
+/**
+ * Test-only helper to clear the in-memory valuation roll cache and in-flight state
+ * so hermetic unit tests remain isolated across cases.
+ */
+export function resetSuburbListCache(): void {
+  cacheGeneration += 1;
+  cachedSuburbs = null;
+  inFlightSuburbRequest = null;
+}
 
 async function fetchValuationSuburbs(): Promise<any[]> {
   const response = await fetch(VALUATION_QUERY_URL, {
@@ -62,12 +91,40 @@ async function fetchValuationSuburbs(): Promise<any[]> {
 }
 
 /**
- * Returns the enriched suburb valuation list, live from the CoCT Open Data Portal roll.
+ * Returns the enriched suburb valuation list, live from the CoCT Open Data Portal roll
+ * with a bounded in-memory TTL cache and in-flight request deduplication.
  * Blank/whitespace suburb names are dropped — they would render as empty table rows and
  * as an empty choropleth legend entry.
  */
 export async function getSuburbList(): Promise<SuburbListItem[]> {
-  const valuationRows = await fetchValuationSuburbs();
-  const enriched = enrichSuburbStats(valuationRows);
-  return enriched.filter((s) => typeof s.suburb === 'string' && s.suburb.trim() !== '');
+  if (cachedSuburbs && Date.now() < cachedSuburbs.expiresAt) {
+    return cachedSuburbs.data;
+  }
+
+  if (inFlightSuburbRequest) {
+    return inFlightSuburbRequest;
+  }
+
+  const requestGeneration = cacheGeneration;
+  const request = (async () => {
+    const valuationRows = await fetchValuationSuburbs();
+    const enriched = enrichSuburbStats(valuationRows);
+    const filtered = enriched.filter((s) => typeof s.suburb === 'string' && s.suburb.trim() !== '');
+    if (requestGeneration === cacheGeneration) {
+      cachedSuburbs = {
+        data: filtered,
+        expiresAt: Date.now() + SUBURB_CACHE_TTL_MS,
+      };
+    }
+    return filtered;
+  })();
+
+  inFlightSuburbRequest = request;
+  try {
+    return await request;
+  } finally {
+    if (inFlightSuburbRequest === request) {
+      inFlightSuburbRequest = null;
+    }
+  }
 }

@@ -182,56 +182,83 @@ test('7. Stalled job recovery timeout marks hanging jobs as FAILED', async () =>
   assert.strictEqual(updatedJob.error?.code, 'JOB_TIMEOUT');
 });
 
+function createMockAuth(opts: {
+  uid?: string | null;
+  tokenUid?: string;
+  tenantId?: string | null;
+  role?: string | null;
+  isSuperAdmin?: boolean;
+}) {
+  const tokenUid = opts.tokenUid ?? opts.uid ?? 'user-test';
+  return {
+    decodedToken: { uid: tokenUid },
+    identity: {
+      role: opts.role ?? 'standard_user',
+      uid: opts.uid === undefined ? tokenUid : opts.uid,
+      email: 'tester@example.com',
+      isSuperAdmin: opts.isSuperAdmin ?? false,
+      tenantId: opts.tenantId,
+    },
+  };
+}
+
+function createMockRes() {
+  const state: { status: number; headers: Record<string, string>; body: any } = {
+    status: 0,
+    headers: {},
+    body: null,
+  };
+  const res: any = {
+    setHeader(name: string, value: string) {
+      state.headers[name] = value;
+    },
+    status(code: number) {
+      state.status = code;
+      return this;
+    },
+    json(body: any) {
+      state.body = body;
+      return this;
+    },
+  };
+  return { res, state };
+}
+
 test('8. Express Route Handler: POST /api/permitwise/feasibility/assess', async () => {
   const store = new MemoryPermitwiseJobStore();
   const deps = { store, autoProcessAsync: false };
 
   // Invalid SG26
-  let resStatus = 0;
-  let resBody: any = null;
-  const mockResInvalid: any = {
-    status(code: number) {
-      resStatus = code;
-      return this;
-    },
-    json(body: any) {
-      resBody = body;
-      return this;
-    },
-  };
+  const invalidRes = createMockRes();
   const mockReqInvalid: any = {
-    user: { tenantId: 'tenant-test', uid: 'user-test' },
+    auth: createMockAuth({ tenantId: 'tenant-test', uid: 'user-test' }),
     body: { sg26: 'BAD' },
     headers: {},
     query: {},
   };
 
-  await PermitwiseJobService.handleEnqueueAssessmentJob(mockReqInvalid, mockResInvalid, deps);
-  assert.strictEqual(resStatus, 400);
-  assert.strictEqual(resBody.code, 'INVALID_SG26');
+  await PermitwiseJobService.handleEnqueueAssessmentJob(mockReqInvalid, invalidRes.res, deps);
+  assert.strictEqual(invalidRes.state.status, 400);
+  assert.strictEqual(invalidRes.state.body.code, 'INVALID_SG26');
 
-  // Valid SG26
-  const mockResValid: any = {
-    status(code: number) {
-      resStatus = code;
-      return this;
-    },
-    json(body: any) {
-      resBody = body;
-      return this;
-    },
-  };
+  // Valid SG26 with fallback from identity.uid === null to decodedToken.uid
+  const validRes = createMockRes();
   const mockReqValid: any = {
-    user: { tenantId: 'tenant-test', uid: 'user-test' },
+    auth: createMockAuth({ tenantId: 'tenant-test', uid: null, tokenUid: 'token-user-test' }),
     body: { sg26: 'C01600070000102900000' },
     headers: {},
     query: {},
   };
 
-  await PermitwiseJobService.handleEnqueueAssessmentJob(mockReqValid, mockResValid, deps);
-  assert.strictEqual(resStatus, 202);
-  assert.strictEqual(resBody.status, 'ACCEPTED');
-  assert.ok(resBody.pollUrl);
+  await PermitwiseJobService.handleEnqueueAssessmentJob(mockReqValid, validRes.res, deps);
+  assert.strictEqual(validRes.state.status, 202);
+  assert.strictEqual(validRes.state.body.status, 'ACCEPTED');
+  assert.ok(validRes.state.body.pollUrl);
+
+  const savedJob = await store.getJob(validRes.state.body.jobId);
+  assert.ok(savedJob);
+  assert.strictEqual(savedJob.tenantId, 'tenant-test');
+  assert.strictEqual(savedJob.userId, 'token-user-test');
 });
 
 test('9. Express Route Handler: GET /api/permitwise/jobs/:jobId with Retry-After header', async () => {
@@ -247,41 +274,138 @@ test('9. Express Route Handler: GET /api/permitwise/jobs/:jobId with Retry-After
     deps
   );
 
-  let resStatus = 0;
-  let resHeaders: Record<string, string> = {};
-  let resBody: any = null;
-  const mockRes: any = {
-    setHeader(name: string, value: string) {
-      resHeaders[name] = value;
-    },
-    status(code: number) {
-      resStatus = code;
-      return this;
-    },
-    json(body: any) {
-      resBody = body;
-      return this;
-    },
-  };
-
   // 1. Polling a running/queued job
+  const runningRes = createMockRes();
   const mockReqRunning: any = {
-    user: { tenantId: 'tenant-abc' },
+    auth: createMockAuth({ tenantId: 'tenant-abc', uid: 'user-1' }),
     params: { jobId },
     headers: {},
   };
-  await PermitwiseJobService.handleGetJobStatus(mockReqRunning, mockRes, deps);
-  assert.strictEqual(resStatus, 200);
-  assert.strictEqual(resHeaders['Retry-After'], '2');
-  assert.strictEqual(resBody.retryAfterSeconds, 2);
+  await PermitwiseJobService.handleGetJobStatus(mockReqRunning, runningRes.res, deps);
+  assert.strictEqual(runningRes.state.status, 200);
+  assert.strictEqual(runningRes.state.headers['Retry-After'], '2');
+  assert.strictEqual(runningRes.state.body.retryAfterSeconds, 2);
 
   // 2. Polling from wrong tenant returns 404
+  const wrongTenantRes = createMockRes();
   const mockReqWrongTenant: any = {
-    user: { tenantId: 'tenant-other' },
+    auth: createMockAuth({ tenantId: 'tenant-other', uid: 'user-2' }),
     params: { jobId },
     headers: {},
   };
-  await PermitwiseJobService.handleGetJobStatus(mockReqWrongTenant, mockRes, deps);
-  assert.strictEqual(resStatus, 404);
-  assert.strictEqual(resBody.code, 'JOB_NOT_FOUND');
+  await PermitwiseJobService.handleGetJobStatus(mockReqWrongTenant, wrongTenantRes.res, deps);
+  assert.strictEqual(wrongTenantRes.state.status, 404);
+  assert.strictEqual(wrongTenantRes.state.body.code, 'JOB_NOT_FOUND');
+});
+
+test('10. Spoofed X-Tenant-Id header cannot read or deduplicate another tenant job', async () => {
+  const store = new MemoryPermitwiseJobStore();
+  const deps = { store, autoProcessAsync: false };
+
+  // Victim enqueues a job under verified tenant-victim
+  const victimEnqueueRes = createMockRes();
+  const victimEnqueueReq: any = {
+    auth: createMockAuth({ tenantId: 'tenant-victim', uid: 'victim-user' }),
+    body: { sg26: 'C01600070000102900000', proposal: { scenario: 'victim-marker' } },
+    headers: { 'x-tenant-id': 'tenant-victim' },
+    query: {},
+  };
+  await PermitwiseJobService.handleEnqueueAssessmentJob(victimEnqueueReq, victimEnqueueRes.res, deps);
+  assert.strictEqual(victimEnqueueRes.state.status, 202);
+  const victimJobId = victimEnqueueRes.state.body.jobId;
+
+  // Attacker attempts to poll victim's job with spoofed X-Tenant-Id header and fake req.user
+  const spoofPollRes = createMockRes();
+  const spoofPollReq: any = {
+    auth: createMockAuth({ tenantId: 'tenant-attacker', uid: 'attacker-user' }),
+    user: { tenantId: 'tenant-victim', uid: 'victim-user' },
+    params: { jobId: victimJobId },
+    headers: { 'x-tenant-id': 'tenant-victim' },
+  };
+  await PermitwiseJobService.handleGetJobStatus(spoofPollReq, spoofPollRes.res, deps);
+  assert.strictEqual(spoofPollRes.state.status, 404);
+  assert.strictEqual(spoofPollRes.state.body.code, 'JOB_NOT_FOUND');
+
+  // Attacker attempts to deduplicate against victim's in-flight job using spoofed X-Tenant-Id header
+  const spoofEnqueueRes = createMockRes();
+  const spoofEnqueueReq: any = {
+    auth: createMockAuth({ tenantId: 'tenant-attacker', uid: 'attacker-user' }),
+    user: { tenantId: 'tenant-victim', uid: 'victim-user' },
+    body: { sg26: 'C01600070000102900000', proposal: { scenario: 'victim-marker' } },
+    headers: { 'x-tenant-id': 'tenant-victim' },
+    query: {},
+  };
+  await PermitwiseJobService.handleEnqueueAssessmentJob(spoofEnqueueReq, spoofEnqueueRes.res, deps);
+  assert.strictEqual(spoofEnqueueRes.state.status, 202);
+  assert.strictEqual(spoofEnqueueRes.state.body.deDuplicated, false);
+  assert.notStrictEqual(spoofEnqueueRes.state.body.jobId, victimJobId);
+
+  const attackerJob = await store.getJob(spoofEnqueueRes.state.body.jobId);
+  assert.ok(attackerJob);
+  assert.strictEqual(attackerJob.tenantId, 'tenant-attacker');
+  assert.strictEqual(attackerJob.userId, 'attacker-user');
+});
+
+test('11. Missing or blank verified tenantId returns HTTP 403 TENANT_REQUIRED', async () => {
+  const store = new MemoryPermitwiseJobStore();
+  const deps = { store, autoProcessAsync: false };
+
+  for (const tenantId of [undefined, null, '', '   ']) {
+    const enqueueRes = createMockRes();
+    const enqueueReq: any = {
+      auth: createMockAuth({ tenantId, uid: 'user-no-tenant' }),
+      body: { sg26: 'C01600070000102900000' },
+      headers: { 'x-tenant-id': 'tenant-spoofed' },
+      query: {},
+    };
+    await PermitwiseJobService.handleEnqueueAssessmentJob(enqueueReq, enqueueRes.res, deps);
+    assert.strictEqual(enqueueRes.state.status, 403);
+    assert.deepStrictEqual(enqueueRes.state.body, {
+      error: 'Tenant context required',
+      code: 'TENANT_REQUIRED',
+    });
+
+    const pollRes = createMockRes();
+    const pollReq: any = {
+      auth: createMockAuth({ tenantId, uid: 'user-no-tenant' }),
+      params: { jobId: 'job-pw-123' },
+      headers: { 'x-tenant-id': 'tenant-spoofed' },
+    };
+    await PermitwiseJobService.handleGetJobStatus(pollReq, pollRes.res, deps);
+    assert.strictEqual(pollRes.state.status, 403);
+    assert.deepStrictEqual(pollRes.state.body, {
+      error: 'Tenant context required',
+      code: 'TENANT_REQUIRED',
+    });
+  }
+});
+
+test('12. Missing req.auth returns HTTP 401 UNAUTHENTICATED', async () => {
+  const store = new MemoryPermitwiseJobStore();
+  const deps = { store, autoProcessAsync: false };
+
+  const enqueueRes = createMockRes();
+  const enqueueReq: any = {
+    body: { sg26: 'C01600070000102900000' },
+    headers: { 'x-tenant-id': 'tenant-spoofed' },
+    query: {},
+  };
+  await PermitwiseJobService.handleEnqueueAssessmentJob(enqueueReq, enqueueRes.res, deps);
+  assert.strictEqual(enqueueRes.state.status, 401);
+  assert.deepStrictEqual(enqueueRes.state.body, {
+    error: 'Authentication required',
+    code: 'UNAUTHENTICATED',
+  });
+
+  const pollRes = createMockRes();
+  const pollReq: any = {
+    params: { jobId: 'job-pw-123' },
+    headers: { 'x-tenant-id': 'tenant-spoofed' },
+  };
+  await PermitwiseJobService.handleGetJobStatus(pollReq, pollRes.res, deps);
+  assert.strictEqual(pollRes.state.status, 401);
+  assert.deepStrictEqual(pollRes.state.body, {
+    error: 'Authentication required',
+    code: 'UNAUTHENTICATED',
+  });
 });

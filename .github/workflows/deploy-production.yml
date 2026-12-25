@@ -19,7 +19,7 @@
 #   - jobs.validate_and_test/deploy_azure/deploy_firebase/smoke_test
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
+#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
 #
 # DATA FLOW:
@@ -32,6 +32,10 @@
 #   - Concurrency group has no cancel: queued deploys serialize
 #     instead of aborting a live production rollout
 #   - Emergency skip_tests exists for hotfixes; default runs all gates
+#   - 2026-12-24: pinned all external actions to 40-char commit SHAs and set
+#     persist-credentials: false on all checkout steps.
+#   - 2026-12-25: validate_and_test runs all discovered CI-safe tests via
+#     `npm run test:all` (which delegates to `npm run test:discover`).
 #
 # AI AGENT NOTES:
 #   - Never add push triggers on feature branches here
@@ -68,26 +72,23 @@ jobs:
   validate_and_test:
     name: Lint, Compile & Test Gate
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: 22
-          cache: npm
+          persist-credentials: false
 
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
       - name: Static lint analysis
-        run: npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
+        run: npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
 
       - name: TypeScript typecheck
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
-      - name: Run automated test suites
+      - name: Run discovered test suites (test:all)
         if: ${{ !inputs.skip_tests }}
         run: npm run test:all
 
@@ -96,19 +97,16 @@ jobs:
     needs: validate_and_test
     if: ${{ inputs.target == 'all' || inputs.target == 'azure-only' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: production
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: 22
-          cache: npm
+          persist-credentials: false
 
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
       - name: Build production bundles
         run: npm run build
@@ -117,7 +115,7 @@ jobs:
         run: bash scripts/package-azure-artifact.sh azure-app.zip
 
       - name: Deploy to Azure WebApp
-        uses: azure/webapps-deploy@v3
+        uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
         with:
           app-name: capewise-fd-dev-api
           publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
@@ -128,25 +126,22 @@ jobs:
     needs: [validate_and_test, deploy_azure]
     if: always() && needs.validate_and_test.result == 'success' && (needs.deploy_azure.result == 'success' || needs.deploy_azure.result == 'skipped') && (inputs.target == 'all' || inputs.target == 'firebase-only')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: production
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: 22
-          cache: npm
+          persist-credentials: false
 
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
       - name: Build production SPA
         run: npm run build
 
       - name: Deploy to Firebase Hosting
-        uses: FirebaseExtended/action-hosting-deploy@v0
+        uses: FirebaseExtended/action-hosting-deploy@29553fc0f0df023a63adbadd02d89f8e4011932a # v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
@@ -158,18 +153,15 @@ jobs:
     needs: [deploy_azure, deploy_firebase]
     if: always() && (needs.deploy_azure.result == 'success' || needs.deploy_firebase.result == 'success')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: 22
-          cache: npm
+          persist-credentials: false
 
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
       - name: Run Smoke Tests with Retries & Diagnostics
         run: npx tsx scripts/smoke-test-deployment.ts

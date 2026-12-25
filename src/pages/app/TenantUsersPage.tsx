@@ -291,7 +291,7 @@ export const TenantUsersPage: React.FC = () => {
             </div>
           </div>
           
-          <div className="bg-gradient-to-br from-primary-900 to-surface-900 text-white p-5 rounded-2xl shadow-md space-y-3">
+          <div className="bg-linear-to-br from-primary-900 to-surface-900 text-white p-5 rounded-2xl shadow-md space-y-3">
             <Compass className="w-6 h-6 text-primary-300" />
             <h3 className="text-xs font-bold uppercase tracking-wider text-primary-200">Regulatory Security</h3>
             <p className="text-[11px] text-primary-100 leading-relaxed">
@@ -330,7 +330,7 @@ export const TenantUsersPage: React.FC = () => {
               {(canManageRoles(profile?.role)) && (
                 <button 
                   onClick={() => navigate('/app/roles')}
-                  className="text-xs font-bold tracking-tight text-primary-600 hover:text-primary-700 cursor-pointer flex items-center gap-1 bg-transparent border-0 outline-0"
+                  className="text-xs font-bold tracking-tight text-primary-600 hover:text-primary-700 cursor-pointer flex items-center gap-1 bg-transparent border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 rounded"
                 >
                   <Shield className="w-3.5 h-3.5" /> Define Roles & Access Models
                 </button>

@@ -44,9 +44,10 @@
  *   - Keep field validation consistent with the bookmark schema.
  * ============================================================
  */
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Bookmark, X, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { useProjects } from '@/hooks/useProjects';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
@@ -75,27 +76,12 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
   const { activeLayers } = useEnvironmentalContext();
   const { toast } = useToast();
 
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
   // Prefill project if available
   useEffect(() => {
     if (activeProject && !projectId) {
       setProjectId(activeProject.id);
     }
   }, [activeProject, projectId]);
-
-  // Keyboard accessibility: Escape key dismisses open dialog
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
 
   // Derive source info if feature is selected
   const targetSource = currentFeatureId ? ALL_SOURCES.find(s => 
@@ -104,7 +90,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
 
   if (!isOpen) return null;
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!label.trim()) return;
 
@@ -132,24 +118,20 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
   };
 
   return (
-    <div className="fixed inset-0 z-[var(--z-dialog,100)] flex items-center justify-center p-4">
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 bg-surface-900/40 backdrop-blur-sm"
-        onClick={onClose}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="save-bookmark-dialog-title"
-        className="bg-surface-50 rounded-xl shadow-xl w-full max-w-md overflow-hidden relative z-[var(--z-status,10)] animate-in fade-in zoom-in-95 duration-200"
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        size="md"
+        hideCloseButton
+        className="bg-surface-50 rounded-xl shadow-xl p-0 gap-0 overflow-hidden border-surface-200"
       >
-        
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200 shrink-0">
-          <h2 id="save-bookmark-dialog-title" className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+          <DialogTitle id="save-bookmark-dialog-title" className="text-lg font-semibold text-surface-900 flex items-center gap-2">
              <Bookmark className="h-5 w-5 text-state-error" />
              Save Bookmark
-          </h2>
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            Save the current map view or selected feature as a named bookmark.
+          </DialogDescription>
           <Button
             variant="ghost"
             size="icon"
@@ -234,7 +216,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

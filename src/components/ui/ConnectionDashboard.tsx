@@ -45,26 +45,26 @@
 import React from 'react';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { Activity, CheckCircle2, XCircle, Clock, RefreshCw } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { Badge } from './Badge';
 import { Button } from './Button';
 
 export const ConnectionDashboard: React.FC = () => {
    const { services, checkAllServices } = useConnectionHealth();
 
    return (
-      <div className="bg-surface-50 border border-surface-200 rounded-lg shadow-sm overflow-hidden mb-8">
-         <div className="bg-surface-50 border-b border-surface-200 p-4 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-surface-900 flex items-center gap-2">
-               <Activity className="h-4 w-4 text-surface-500" />
+      <div className="bg-elevated border border-border-default rounded-lg shadow-sm overflow-hidden mb-8">
+         <div className="bg-elevated border-b border-border-default p-4 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-fg-primary flex items-center gap-2">
+               <Activity className="h-4 w-4 text-fg-secondary" />
                Live System Diagnostics
             </h2>
-            <Button variant="outline" size="sm" onClick={checkAllServices} className="h-8 text-xs dark:text-surface-700">
+            <Button variant="outline" size="sm" onClick={checkAllServices} className="h-8 text-xs">
                <RefreshCw className="h-3 w-3 mr-1.5" /> Retry Connections
             </Button>
          </div>
-         <div className="divide-y divide-surface-100">
+         <div className="divide-y divide-border-default">
             {services.map(service => (
-               <div key={service.id} className="p-4 flex items-center justify-between hover:bg-surface-50 transition-colors">
+               <div key={service.id} className="p-4 flex items-center justify-between hover:bg-muted/50 transition-colors">
                   <div className="flex items-center gap-4">
                      {service.status === 'operational' ? (
                         <CheckCircle2 className="h-5 w-5 text-state-success" />
@@ -74,25 +74,29 @@ export const ConnectionDashboard: React.FC = () => {
                         <RefreshCw className="h-5 w-5 text-state-warning animate-spin" />
                      )}
                      <div>
-                        <p className="text-sm font-medium text-surface-900">
+                        <p className="text-sm font-medium text-fg-primary">
                            {service.name}
                         </p>
-                        <p className="text-xs text-surface-500 font-mono mt-0.5 truncate max-w-[280px] sm:max-w-md">
+                        <p className="text-xs text-fg-secondary font-mono mt-0.5 truncate max-w-[280px] sm:max-w-md">
                            {service.endpoint}
                         </p>
                      </div>
                   </div>
                   <div className="text-right flex flex-col items-end gap-1">
-                     <span className={cn(
-                        "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full inline-flex",
-                        service.status === 'operational' ? "bg-state-success-bg text-state-success" :
-                        service.status === 'offline' ? "bg-state-error-bg text-state-error" :
-                        "bg-state-warning-bg text-state-warning"
-                     )}>
+                     <Badge
+                        variant={
+                           service.status === 'operational'
+                              ? 'success'
+                              : service.status === 'offline'
+                              ? 'destructive'
+                              : 'warning'
+                        }
+                        className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5"
+                     >
                         {service.status === 'offline' && service.errorMessage ? `OFFLINE (${service.errorMessage})` : service.status}
-                     </span>
+                     </Badge>
                      {service.lastChecked && (
-                        <span className="text-[10px] text-surface-600 flex items-center gap-1">
+                        <span className="text-[10px] text-fg-secondary flex items-center gap-1">
                            <Clock className="h-3 w-3" />
                            {service.lastChecked.toLocaleTimeString()}
                         </span>

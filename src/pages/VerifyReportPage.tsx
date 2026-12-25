@@ -40,7 +40,9 @@ import {
   Scale,
   RefreshCw,
 } from 'lucide-react';
+import { Badge } from '@/components/ui/Badge';
 import type { SanitizedPublicVerification } from '@/services/reports/ReportVerificationService';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 
 export function formatVerificationTimestamp(verifiedAt?: string | null): string | null {
   if (!verifiedAt || !Number.isFinite(Date.parse(verifiedAt))) {
@@ -143,7 +145,7 @@ export const VerifyReportPage: React.FC = () => {
     }
   }, [routeSealId, fetchVerification]);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
+  const handleSearchSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const clean = searchQuery.trim();
     if (!clean) return;
@@ -219,10 +221,10 @@ export const VerifyReportPage: React.FC = () => {
         
         {/* Header */}
         <div className="text-center space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-state-success/60 border border-state-success/80 text-state-success text-xs font-semibold tracking-wide uppercase">
+          <Badge variant="success" className="gap-2 px-3 py-1.5 text-xs font-semibold tracking-wide uppercase">
             <ShieldCheck className="w-4 h-4" />
             Official Trust Verification Portal
-          </div>
+          </Badge>
           <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
             Cryptographic Dossier Verification
           </h1>
@@ -262,16 +264,17 @@ export const VerifyReportPage: React.FC = () => {
 
         {/* Error Alert */}
         {error && (
-          <div className="bg-state-error/40 border border-state-error/80 rounded-xl p-5 flex items-start gap-4 text-state-error">
-            <ShieldAlert className="w-6 h-6 text-state-error shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <h3 className="font-semibold text-state-error">Seal Not Registered</h3>
-              <p className="text-sm">{error}</p>
-              <p className="text-xs text-state-error pt-1">
-                Please double-check the 8-character code printed in your PDF footer or scan the QR code again.
-              </p>
-            </div>
-          </div>
+          <InlineAlert
+            variant="error"
+            title={<h3 className="font-semibold text-state-error">Seal Not Registered</h3>}
+            icon={<ShieldAlert className="w-6 h-6 text-state-error shrink-0 mt-0.5" aria-hidden="true" />}
+            className="rounded-xl p-5 gap-4"
+          >
+            <p className="text-sm">{error}</p>
+            <p className="text-xs text-state-error pt-1">
+              Please double-check the 8-character code printed in your PDF footer or scan the QR code again.
+            </p>
+          </InlineAlert>
         )}
 
         {/* Verification Result Card */}
@@ -282,22 +285,22 @@ export const VerifyReportPage: React.FC = () => {
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-surface-800">
               <div className="flex items-center gap-3">
                 {verification.status === 'verified' && verification.artifactVerified === true && (
-                  <div className="w-12 h-12 rounded-xl bg-state-success/80 border border-state-success flex items-center justify-center text-state-success">
+                  <div className="w-12 h-12 rounded-xl bg-state-success-bg border border-state-success-border flex items-center justify-center text-state-success">
                     <ShieldCheck className="w-7 h-7" />
                   </div>
                 )}
                 {verification.status === 'verified' && verification.artifactVerified !== true && (
-                  <div className="w-12 h-12 rounded-xl bg-state-warning/80 border border-state-warning flex items-center justify-center text-state-warning">
+                  <div className="w-12 h-12 rounded-xl bg-state-warning-bg border border-state-warning-border flex items-center justify-center text-state-warning">
                     <AlertTriangle className="w-7 h-7" />
                   </div>
                 )}
                 {verification.status === 'tampered' && (
-                  <div className="w-12 h-12 rounded-xl bg-state-error/80 border border-state-error flex items-center justify-center text-state-error">
+                  <div className="w-12 h-12 rounded-xl bg-state-error-bg border border-state-error-border flex items-center justify-center text-state-error">
                     <ShieldX className="w-7 h-7" />
                   </div>
                 )}
                 {verification.status === 'unregistered' && (
-                  <div className="w-12 h-12 rounded-xl bg-state-warning/80 border border-state-warning flex items-center justify-center text-state-warning">
+                  <div className="w-12 h-12 rounded-xl bg-state-warning-bg border border-state-warning-border flex items-center justify-center text-state-warning">
                     <AlertTriangle className="w-7 h-7" />
                   </div>
                 )}
@@ -309,17 +312,18 @@ export const VerifyReportPage: React.FC = () => {
                       {verification.status === 'tampered' && 'Integrity Mismatch Detected'}
                       {verification.status === 'unregistered' && 'Unregistered Digest'}
                     </h2>
-                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider ${
-                      verification.status === 'verified' && verification.artifactVerified === true
-                        ? 'bg-state-success-solid text-state-success border border-state-success'
-                        : verification.status === 'verified' && verification.artifactVerified !== true
-                        ? 'bg-state-warning-solid text-state-warning border border-state-warning'
-                        : verification.status === 'tampered'
-                        ? 'bg-state-error-solid text-state-error border border-state-error'
-                        : 'bg-state-warning-solid text-state-warning border border-state-warning'
-                    }`}>
+                    <Badge
+                      variant={
+                        verification.status === 'verified' && verification.artifactVerified === true
+                          ? 'success'
+                          : verification.status === 'tampered'
+                          ? 'destructive'
+                          : 'warning'
+                      }
+                      className="font-semibold uppercase tracking-wider"
+                    >
                       {verification.status === 'verified' && verification.artifactVerified === true ? 'byte-verified' : verification.status === 'verified' ? 'registered-not-checked' : verification.status}
-                    </span>
+                    </Badge>
                   </div>
                   <p className="text-xs text-surface-400 pt-0.5">
                     {verification.status === 'verified' && verification.artifactVerified === true
@@ -346,7 +350,7 @@ export const VerifyReportPage: React.FC = () => {
 
             {/* Regulatory Scheme Currency Warning */}
             {verification.statutoryCurrency && !verification.statutoryCurrency.schemeCurrent && (
-              <div className="bg-state-warning/40 border border-state-warning/80 rounded-xl p-4 flex items-start gap-3 text-state-warning">
+              <div className="bg-state-warning-bg border border-state-warning-border rounded-xl p-4 flex items-start gap-3 text-state-warning">
                 <AlertTriangle className="w-5 h-5 text-state-warning shrink-0 mt-0.5" />
                 <div className="text-xs space-y-1">
                   <span className="font-semibold text-state-warning">Statutory Scheme Amendment Notice</span>

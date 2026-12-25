@@ -45,6 +45,8 @@
  *   Output: roster view / unit detail view; upgrade CTA click
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Reset selectedUnitId and searchQuery whenever feature.id changes
+ *     and documented the per-parcel reset convention for drawer tabs.
  *   - 2026-11-30: Created SectionalUnitsTab as the 'Scheme Units' tab.
  *     Free/Pro roster split, blurred teaser, PQ% derived valuation,
  *     coctFY2025() rates, rates-unavailable advisory badge, unit detail
@@ -147,6 +149,14 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
 }) => {
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Per-parcel reset convention: drawer tabs remain mounted across parcel
+  // switches (RightDetailDrawerContent has no feature.id key), so any local
+  // tab state must reset explicitly in a useEffect keyed on feature.id.
+  useEffect(() => {
+    setSelectedUnitId(null);
+    setSearchQuery('');
+  }, [feature.id]);
 
   // Map integration: SectionalUnitsLayer dispatches 'capewise:unit-selected'
   // on marker click. Mirror the selected unit so the map click opens this
@@ -448,7 +458,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             type="button"
             onClick={() => setSelectedUnitId(null)}
             className="-mr-2 inline-flex items-center justify-center p-1.5 text-xs font-bold uppercase tracking-wider text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            aria-label="Back to unit roster"
+            aria-label="Back to roster — sectional units"
           >
             <span className="flex items-center gap-1">
               <ChevronRight className="h-3 w-3 rotate-180" /> Back to roster
