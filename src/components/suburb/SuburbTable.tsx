@@ -106,6 +106,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
                 <th className="py-3 px-4 font-medium text-surface-500">Median Value (ZAR)</th>
                 <th className="py-3 px-4 font-medium text-surface-500">ZAR/m²</th>
                 <th className="py-3 px-4 font-medium text-surface-500">Properties on Record</th>
+                <th className="py-3 px-4 font-medium text-surface-500">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -115,6 +116,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
                   <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/2" /></td>
                   <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/3" /></td>
                   <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/4" /></td>
+                  <td className="py-3 px-4"><div className="h-8 bg-surface-200 dark:bg-surface-700 rounded w-24" /></td>
                 </tr>
               ))}
             </tbody>
@@ -193,6 +195,12 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
                   )}
                 </SortableTableHead>
               ))}
+              <th
+                className="py-3 px-4 font-medium text-surface-700 dark:text-surface-300 whitespace-nowrap"
+                scope="col"
+              >
+                Actions
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-surface-200/60 dark:divide-surface-700/60">
