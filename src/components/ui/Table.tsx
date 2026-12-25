@@ -93,6 +93,7 @@ export interface SortableTableHeadProps extends React.ComponentPropsWithoutRef<"
   buttonClassName?: string;
   sortLabel?: string;
   leadingSlot?: React.ReactNode;
+  trailingSlot?: React.ReactNode;
 }
 
 const SortableTableHead = React.forwardRef<HTMLTableCellElement, SortableTableHeadProps>(
@@ -106,6 +107,7 @@ const SortableTableHead = React.forwardRef<HTMLTableCellElement, SortableTableHe
       sortable = true,
       sortLabel,
       leadingSlot,
+      trailingSlot,
       scope = "col",
       ...props
     },
@@ -122,7 +124,7 @@ const SortableTableHead = React.forwardRef<HTMLTableCellElement, SortableTableHe
       {...props}
     >
       {sortable && onSort ? (
-        leadingSlot ? (
+        leadingSlot || trailingSlot ? (
           <div className="flex items-center gap-1">
             {leadingSlot}
             <button
@@ -136,6 +138,7 @@ const SortableTableHead = React.forwardRef<HTMLTableCellElement, SortableTableHe
             >
               {children}
             </button>
+            {trailingSlot}
           </div>
         ) : (
           <button
@@ -150,10 +153,11 @@ const SortableTableHead = React.forwardRef<HTMLTableCellElement, SortableTableHe
             {children}
           </button>
         )
-      ) : leadingSlot ? (
+      ) : leadingSlot || trailingSlot ? (
         <div className="flex items-center gap-1">
           {leadingSlot}
           <span className="flex items-center gap-1 flex-1">{children}</span>
+          {trailingSlot}
         </div>
       ) : (
         children

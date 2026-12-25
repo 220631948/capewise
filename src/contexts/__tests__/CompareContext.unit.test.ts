@@ -1,0 +1,227 @@
+/**
+ * ============================================================
+ * FILE: src/contexts/__tests__/CompareContext.unit.test.ts
+ * PURPOSE:
+ *   Unit tests for CompareContext localStorage persistence, schema
+ *   validation, deduplication, MAX_COMPARE_ITEMS cap, quota resilience,
+ *   and logout cleanup via clearPersistedCompareItems.
+ *
+ * HARNESS: jsdom + React createRoot + act (node:test).
+ * ============================================================
+ */
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import React, { act } from 'react';
+import { JSDOM } from 'jsdom';
+import {
+  CompareProvider,
+  useCompareState,
+  COMPARE_STORAGE_KEY,
+  MAX_COMPARE_ITEMS,
+  loadPersistedCompareItems,
+  persistCompareItems,
+  clearPersistedCompareItems,
+  type CompareItem,
+} from '../CompareContext';
+
+async function withDom(
+  fn: (ctx: {
+    dom: JSDOM;
+    mount: (element: React.ReactElement) => Promise<void>;
+    unmount: () => Promise<void>;
+  }) => Promise<void>
+): Promise<void> {
+  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+    url: 'http://localhost/app/compare',
+  });
+
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+  const prevEvent = (globalThis as Record<string, unknown>).Event;
+  const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+  (globalThis as Record<string, unknown>).window = dom.window;
+  (globalThis as Record<string, unknown>).document = dom.window.document;
+  (globalThis as Record<string, unknown>).localStorage = dom.window.localStorage;
+  (globalThis as Record<string, unknown>).Event = dom.window.Event;
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = dom.window.document.getElementById('app')!;
+  let root = createRoot(container);
+
+  const mount = async (element: React.ReactElement) => {
+    await act(async () => {
+      root.render(element);
+    });
+  };
+
+  const unmount = async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+  };
+
+  try {
+    await fn({ dom, mount, unmount });
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    (globalThis as Record<string, unknown>).window = prevWindow;
+    (globalThis as Record<string, unknown>).document = prevDocument;
+    (globalThis as Record<string, unknown>).localStorage = prevLocalStorage;
+    (globalThis as Record<string, unknown>).Event = prevEvent;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+    dom.window.close();
+  }
+}
+
+function makeParcel(id: string, extra?: Partial<CompareItem>): CompareItem {
+  return {
+    id,
+    type: 'parcel',
+    title: `Erf ${id}`,
+    projectId: null,
+    ...extra,
+  };
+}
+
+describe('CompareContext persistence & logout cleanup', () => {
+  it('persists added items across provider remount (simulated reload)', async () => {
+    await withDom(async ({ dom, mount, unmount }) => {
+      let api: ReturnType<typeof useCompareState> | null = null;
+      const Consumer = () => {
+        api = useCompareState();
+        return React.createElement('div', null, api.compareItems.map((i) => i.id).join(','));
+      };
+
+      await mount(React.createElement(CompareProvider, null, React.createElement(Consumer)));
+      assert.strictEqual(api!.compareItems.length, 0);
+
+      await act(async () => {
+        api!.addToCompare(makeParcel('1001'));
+        api!.addToCompare(makeParcel('1002'));
+      });
+
+      const raw = dom.window.localStorage.getItem(COMPARE_STORAGE_KEY);
+      assert.ok(raw, 'must write to versioned localStorage key');
+      assert.strictEqual(api!.compareItems.length, 2);
+
+      // Simulate reload by unmounting and mounting a fresh CompareProvider
+      await unmount();
+      api = null;
+      await mount(React.createElement(CompareProvider, null, React.createElement(Consumer)));
+
+      assert.deepStrictEqual(
+        api!.compareItems.map((i) => i.id),
+        ['1001', '1002']
+      );
+    });
+  });
+
+  it('validates schema, deduplicates IDs, and enforces MAX_COMPARE_ITEMS on load', async () => {
+    await withDom(async ({ dom }) => {
+      // Corrupt JSON
+      dom.window.localStorage.setItem(COMPARE_STORAGE_KEY, '{not-json');
+      assert.deepStrictEqual(loadPersistedCompareItems(), []);
+
+      // Wrong schema version
+      dom.window.localStorage.setItem(
+        COMPARE_STORAGE_KEY,
+        JSON.stringify({ schemaVersion: 99, items: [makeParcel('1')] })
+      );
+      assert.deepStrictEqual(loadPersistedCompareItems(), []);
+
+      // Mixed invalid, duplicate, and > MAX_COMPARE_ITEMS entries
+      dom.window.localStorage.setItem(
+        COMPARE_STORAGE_KEY,
+        JSON.stringify({
+          schemaVersion: 1,
+          items: [
+            null,
+            { id: '', type: 'parcel', title: 'Blank ID', projectId: null },
+            { id: 'bad-type', type: 'unknown', title: 'Bad', projectId: null },
+            makeParcel('101'),
+            makeParcel('101'), // duplicate
+            makeParcel('102'),
+            makeParcel('103'),
+            makeParcel('104'),
+            makeParcel('105'), // exceeds MAX_COMPARE_ITEMS
+          ],
+        })
+      );
+
+      const loaded = loadPersistedCompareItems();
+      assert.strictEqual(loaded.length, MAX_COMPARE_ITEMS);
+      assert.deepStrictEqual(
+        loaded.map((i) => i.id),
+        ['101', '102', '103', '104']
+      );
+    });
+  });
+
+  it('falls back to slim metadata when localStorage throws a quota error', async () => {
+    await withDom(async ({ dom }) => {
+      const store = new Map<string, string>();
+      let calls = 0;
+      const stubStorage = {
+        get length() {
+          return store.size;
+        },
+        clear: () => store.clear(),
+        getItem: (key: string) => store.get(key) ?? null,
+        key: (index: number) => Array.from(store.keys())[index] ?? null,
+        removeItem: (key: string) => {
+          store.delete(key);
+        },
+        setItem: (key: string, value: string) => {
+          calls += 1;
+          if (calls === 1) {
+            throw new Error('QuotaExceededError');
+          }
+          store.set(key, value);
+        },
+      } as Storage;
+
+      Object.defineProperty(dom.window, 'localStorage', {
+        value: stubStorage,
+        configurable: true,
+      });
+
+      assert.doesNotThrow(() => {
+        persistCompareItems([makeParcel('501', { data: { huge: 'x'.repeat(1000) } })]);
+      });
+
+      assert.strictEqual(calls, 2, 'must retry with slim metadata after initial quota error');
+      const loaded = loadPersistedCompareItems();
+      assert.strictEqual(loaded.length, 1);
+      assert.strictEqual(loaded[0].id, '501');
+      assert.strictEqual(loaded[0].data, undefined, 'slim fallback strips bulky data payload');
+    });
+  });
+
+  it('clears both localStorage and mounted CompareProvider state on logout cleanup', async () => {
+    await withDom(async ({ dom, mount }) => {
+      let api: ReturnType<typeof useCompareState> | null = null;
+      const Consumer = () => {
+        api = useCompareState();
+        return React.createElement('div', null, String(api.compareItems.length));
+      };
+
+      persistCompareItems([makeParcel('701'), makeParcel('702')]);
+      await mount(React.createElement(CompareProvider, null, React.createElement(Consumer)));
+      assert.strictEqual(api!.compareItems.length, 2);
+
+      await act(async () => {
+        clearPersistedCompareItems();
+      });
+
+      assert.strictEqual(dom.window.localStorage.getItem(COMPARE_STORAGE_KEY), null);
+      assert.strictEqual(api!.compareItems.length, 0);
+    });
+  });
+});

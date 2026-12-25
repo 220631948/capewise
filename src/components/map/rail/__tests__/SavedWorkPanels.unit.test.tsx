@@ -48,6 +48,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {
+  buildCameraHandoff,
+  buildErfLookupHandoff,
+  buildParcelFocusHandoff,
+  hasMapHandoffIntent,
+  resolveMapHandoff,
+} from '@/lib/mapNavigationState';
 import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -294,7 +301,8 @@ test('AppLayout and App.tsx contracts: alerts popover wired and legacy routes pr
   );
   assert.ok(popoverSrc.includes('useWatchlists'));
   assert.ok(popoverSrc.includes('markMatchLogRead'));
-  assert.ok(popoverSrc.includes('focusErf'));
+  assert.ok(popoverSrc.includes('queryErfNumber'));
+  assert.equal(popoverSrc.includes('focusErf'), false);
   assert.ok(popoverSrc.includes("navigate('/app/watchlists')"));
   assert.equal(/\b(bg|text|border)-(slate|zinc|indigo|white|black)\b/.test(popoverSrc), false);
 
@@ -304,5 +312,50 @@ test('AppLayout and App.tsx contracts: alerts popover wired and legacy routes pr
   );
   for (const route of ['library', 'drawings', 'annotations', 'bookmarks', 'watchlists', 'saved-maps']) {
     assert.ok(appRoutesSrc.includes(route), `Expected legacy route "${route}" to remain mounted in App.tsx`);
+  }
+});
+
+test('Map handoff contract: watchlist alerts, non-enriched bookmarks, and deals resolve without demo parcel substitution', () => {
+  // Watchlist alert handoff -> live lookup_erf with erfNumber + allotmentArea
+  const alertState = buildErfLookupHandoff({
+    erfNumber: '8821',
+    allotmentArea: 'Sea Point',
+  });
+  const alertResolved = resolveMapHandoff(alertState);
+  assert.equal(hasMapHandoffIntent(alertState), true);
+  assert.deepEqual(alertResolved.intent, {
+    mode: 'lookup_erf',
+    erfNumber: '8821',
+    allotmentArea: 'Sea Point',
+  });
+
+  // Non-enriched bookmark handoff -> camera-only pan, never wcgp-1029
+  const bookmarkState = buildCameraHandoff({
+    center: [18.4241, -33.9249],
+    zoom: 16,
+  });
+  const bookmarkResolved = resolveMapHandoff(bookmarkState);
+  assert.equal(hasMapHandoffIntent(bookmarkState), true);
+  assert.deepEqual(bookmarkResolved.intent, {
+    mode: 'camera',
+    center: [18.4241, -33.9249],
+    zoom: 16,
+  });
+
+  // Verified short numeric ERF focus -> preserves caller parcel without matching wcgp-1029
+  const parcelState = buildParcelFocusHandoff({
+    parcel: {
+      id: '29',
+      erfNumber: '29',
+      allotmentArea: 'Gardens',
+      suburb: 'Gardens',
+      center: { lng: 18.4112, lat: -33.931 },
+    },
+  });
+  const parcelResolved = resolveMapHandoff(parcelState);
+  assert.equal(parcelResolved.intent?.mode, 'focus_parcel');
+  if (parcelResolved.intent?.mode === 'focus_parcel') {
+    assert.equal(parcelResolved.intent.parcel.id, '29');
+    assert.equal(parcelResolved.intent.parcel.suburb, 'Gardens');
   }
 });

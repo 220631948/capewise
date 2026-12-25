@@ -320,7 +320,7 @@ async function run() {
     // PHASE D: AXE-CORE ACCESSIBILITY AUDIT
     // -------------------------------------------------------------
     console.log('\n[Phase D] Running Axe Accessibility Analysis...');
-    let a11ySummary = {
+    const a11ySummary = {
       violationsCount: 0,
       byImpact: { critical: 0, serious: 0, moderate: 0, minor: 0 },
       violations: [] as any[],

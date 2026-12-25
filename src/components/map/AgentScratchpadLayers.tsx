@@ -32,6 +32,8 @@
  * CHANGE NOTES:
  *   - 2026-09-07: Initial implementation conforming to architectural
  *     interview decision A3 (isolated ephemeral scratchpad overlay).
+ *   - 2026-12-24: Scoped useAgentScratchpadStore subscriptions to atomic
+ *     selectors so unrelated querySummary updates do not re-render map layers.
  *
  * AI AGENT NOTES:
  *   - Render fills underneath draw tools to prevent event-blocking.
@@ -44,7 +46,9 @@ import { Source, Layer } from 'react-map-gl/maplibre';
 import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 
 export const AgentScratchpadLayers: React.FC = () => {
-  const { features, isVisible, activeEvidenceId } = useAgentScratchpadStore();
+  const features = useAgentScratchpadStore((s) => s.features);
+  const isVisible = useAgentScratchpadStore((s) => s.isVisible);
+  const activeEvidenceId = useAgentScratchpadStore((s) => s.activeEvidenceId);
 
   if (!isVisible || !features || features.features.length === 0) {
     return null;
