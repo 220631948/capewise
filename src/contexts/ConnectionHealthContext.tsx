@@ -59,7 +59,6 @@
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { loadFirebaseModule, loadFirestore } from '@/lib/firebaseLazy';
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
-import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 
 export type ServiceStatus = 'operational' | 'degraded' | 'offline' | 'checking';
 
@@ -78,6 +77,18 @@ interface ConnectionHealthContextType {
   checkAllServices: () => Promise<void>;
   getServiceStatus: (id: string) => ServiceStatus;
   registerConsumer: () => () => void;
+}
+
+export function resolveProbeErrorMessage(error: unknown): string {
+  const errName = error instanceof Error ? error.name : (error as { name?: unknown } | null)?.name;
+  if (errName === 'AbortError' || errName === 'TimeoutError') {
+    return 'Probe timed out';
+  }
+  const errMessage =
+    error instanceof Error ? error.message : (error as { message?: unknown } | null)?.message;
+  return typeof errMessage === 'string' && errMessage.length > 0
+    ? errMessage
+    : 'Network probe failed';
 }
 
 const ConnectionHealthContext = createContext<ConnectionHealthContextType | undefined>(undefined);
@@ -181,10 +192,10 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
 
       // Use GET with 3s timeout to prevent hanging connections
       try {
-        const response = await fetchWithTimeout(service.endpoint, { 
+        const response = await fetch(service.endpoint, { 
           method: 'GET', 
           cache: 'no-store',
-          timeoutMs: 3000,
+          signal: AbortSignal.timeout(3000)
         });
         
         if (response.ok) {
@@ -227,12 +238,12 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
             errorMessage: `HTTP ${response.status}`,
           };
         }
-      } catch (e: any) {
+      } catch (e: unknown) {
         return {
           ...service,
           status: 'degraded',
           lastChecked: new Date(),
-          errorMessage: e.name === 'AbortError' ? 'Probe timed out' : (e.message || 'Network probe failed')
+          errorMessage: resolveProbeErrorMessage(e)
         };
       }
     } catch (error) {

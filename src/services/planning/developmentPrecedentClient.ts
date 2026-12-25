@@ -39,7 +39,6 @@
  */
 import type { ErfRecord } from '@/types/spatial';
 import type { DevelopmentPrecedentResult } from '@/types/developmentPrecedent';
-import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 
 export interface ParcelPrecedentIdentity {
   sg26: string | null;
@@ -124,11 +123,10 @@ export async function fetchDevelopmentPrecedent(
 
   let response: Response;
   try {
-    response = await fetchWithTimeout(url, {
+    response = await fetchImpl(url, {
       method: 'GET',
       headers,
-      timeoutMs,
-      fetchImpl,
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     return { kind: 'offline' };

@@ -39,7 +39,6 @@
  * ============================================================
  */
 
-import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 import type {
   DevelopmentPrecedentEvidenceTier,
   DevelopmentPrecedentRecord,
@@ -366,10 +365,9 @@ export async function queryDevelopmentPrecedent(
 
   let payload: { features?: ArcGisFeature[] };
   try {
-    const response = await fetchWithTimeout(`${endpoint}?${params.toString()}`, {
+    const response = await fetchImpl(`${endpoint}?${params.toString()}`, {
+      signal: AbortSignal.timeout(timeoutMs),
       headers: { Accept: 'application/json' },
-      timeoutMs,
-      fetchImpl,
     });
 
     if (!response.ok) {
@@ -394,7 +392,9 @@ export async function queryDevelopmentPrecedent(
       });
     }
     const reason =
-      error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'upstream_error';
+      error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
+        ? 'timeout'
+        : 'upstream_error';
     return buildResult({
       query,
       erfNumber,

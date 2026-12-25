@@ -65,7 +65,6 @@ import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
 } from '../../utils/coordinateGuards';
-import { withTimeoutSignal } from '../../lib/fetchWithTimeout';
 
 export interface OsmGeocoderInput {
   query?: string;
@@ -161,24 +160,22 @@ export function createOsmGeocoderTool(
       mode = 'reverse';
     }
 
-    const raw = await withTimeoutSignal(TIMEOUT_MS, async (signal) => {
-      const res = await deps.fetch(endpoint, {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
-          Referer: 'https://capewise-fd-dev.web.app',
-        },
-        signal,
-      });
-      if (!res.ok) {
-        throw new Error(`Nominatim HTTP ${res.status} (${mode} geocode)`);
-      }
-      if (mode === 'forward') {
-        return (await res.json()) as NominatimResult[];
-      }
-      return (await res.json()) as NominatimResult | { error: string };
+    const res = await deps.fetch(endpoint, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
+        Referer: 'https://capewise-fd-dev.web.app',
+      },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    if (!res.ok) {
+      throw new Error(`Nominatim HTTP ${res.status} (${mode} geocode)`);
+    }
+    const raw: NominatimResult | NominatimResult[] | { error: string } =
+      mode === 'forward'
+        ? ((await res.json()) as NominatimResult[])
+        : ((await res.json()) as NominatimResult | { error: string });
 
     const results =
       mode === 'forward'

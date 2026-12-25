@@ -38,7 +38,6 @@
 
 import type { ErfRecord } from '@/types/spatial';
 import { resolveApiUrl } from '@/utils/apiConfig';
-import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 import {
   isValidSg26,
   type ProposalContext,
@@ -209,7 +208,7 @@ export async function fetchStatutoryBlockers(
 
   let response: Response;
   try {
-    response = await fetchWithTimeout(url, {
+    response = await fetchImpl(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -220,14 +219,14 @@ export async function fetchStatutoryBlockers(
         spatialContext: options.spatialContext ?? {},
         proposal: options.proposal ?? {},
       }),
-      timeoutMs,
-      fetchImpl,
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
     if (!isOnline()) {
       return { kind: 'offline' };
     }
-    const isAbort = err instanceof Error && err.name === 'AbortError';
+    const isAbort =
+      err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
     return {
       kind: 'error',
       status: null,

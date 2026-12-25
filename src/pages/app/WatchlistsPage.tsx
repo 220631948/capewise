@@ -72,7 +72,6 @@ import { Input } from '@/components/ui/Input';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { DEFAULT_UNDO_DELAY_MS, useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
-import { withTimeoutSignal } from '@/lib/fetchWithTimeout';
 import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
@@ -218,7 +217,7 @@ export const WatchlistsPage = ({
   useEffect(() => {
     if (!isCreating) return;
     let cancelled = false;
-    const unmountController = new AbortController();
+    const controller = new AbortController();
 
     const loadSuburbs = async () => {
       try {
@@ -234,23 +233,34 @@ export const WatchlistsPage = ({
           return;
         }
         if (typeof fetch !== 'function') return;
-        await withTimeoutSignal(
-          SUBURB_FETCH_TIMEOUT_MS,
-          async (signal) => {
-            const response = await fetch('/api/suburbs?pageSize=500', { signal });
-            if (!response.ok) return;
-            const data = (await response.json()) as { suburbs?: Array<{ suburb?: string }> };
-            if (!cancelled && Array.isArray(data.suburbs)) {
-              const names = data.suburbs
-                .map((item) => (typeof item?.suburb === 'string' ? item.suburb.trim().toUpperCase() : ''))
-                .filter(Boolean);
-              if (names.length > 0) {
-                setLiveSuburbs(names);
-              }
-            }
-          },
-          { signal: unmountController.signal },
-        );
+        let combinedSignal: AbortSignal = controller.signal;
+        try {
+          if (
+            typeof AbortSignal !== 'undefined' &&
+            typeof AbortSignal.any === 'function' &&
+            typeof AbortSignal.timeout === 'function'
+          ) {
+            combinedSignal = AbortSignal.any([
+              controller.signal,
+              AbortSignal.timeout(SUBURB_FETCH_TIMEOUT_MS),
+            ]);
+          }
+        } catch {
+          combinedSignal = controller.signal;
+        }
+        const response = await fetch('/api/suburbs?pageSize=500', {
+          signal: combinedSignal,
+        });
+        if (!response.ok) return;
+        const data = (await response.json()) as { suburbs?: Array<{ suburb?: string }> };
+        if (!cancelled && Array.isArray(data.suburbs)) {
+          const names = data.suburbs
+            .map((item) => (typeof item?.suburb === 'string' ? item.suburb.trim().toUpperCase() : ''))
+            .filter(Boolean);
+          if (names.length > 0) {
+            setLiveSuburbs(names);
+          }
+        }
       } catch {
         // Silently fall back to static Cape Town suburb names
       }
@@ -259,7 +269,7 @@ export const WatchlistsPage = ({
     void loadSuburbs();
     return () => {
       cancelled = true;
-      unmountController.abort();
+      controller.abort();
     };
   }, [isCreating, suburbFetcher]);
 

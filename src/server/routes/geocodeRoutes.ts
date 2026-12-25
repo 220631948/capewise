@@ -55,7 +55,6 @@ import {
   isValidLngLat as isValidLngLatGuard,
 } from '../../utils/coordinateGuards';
 import { getOpenCageKey, isOpenCageKeyValid } from '../services/openCageConfig';
-import { withTimeoutSignal } from '../../lib/fetchWithTimeout';
 
 const MAX_RESULTS = 5;
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -95,15 +94,14 @@ const cacheSet = (key: string, results: GeocodeResult[]): void => {
   }
 };
 
-const upstreamFetchJson = async (url: string, headers: Record<string, string>): Promise<any> =>
-  withTimeoutSignal(UPSTREAM_TIMEOUT_MS, async (signal) => {
-    const response = await fetch(url, { headers, signal });
-    const text = await response.text();
-    if (!response.ok) {
-      throw new Error(`Upstream status ${response.status}`);
-    }
-    return JSON.parse(text);
-  });
+const upstreamFetchJson = async (url: string, headers: Record<string, string>): Promise<any> => {
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`Upstream status ${response.status}`);
+  }
+  return JSON.parse(text);
+};
 
 const normalizeOpenCage = (data: any): GeocodeResult[] => {
   const results: GeocodeResult[] = [];
