@@ -90,20 +90,13 @@ function getCachedApiConfig() {
 
 // Lazy ID-token resolver for authenticated /api/* calls to the Azure backend.
 // Dynamic import avoids any module-load ordering issues with firebase.ts.
-async function resolveApiIdToken(forceRefresh = false): Promise<string | null> {
+export async function resolveApiIdToken(forceRefresh = false): Promise<string | null> {
   try {
     const { auth } = await import('@/lib/firebase');
     return (await auth.currentUser?.getIdToken(forceRefresh)) ?? null;
   } catch {
     return null;
   }
-}
-
-// Add the Firebase ID token as a Bearer token on authenticated /api/* calls.
-function withAuthHeader(init?: RequestInit): RequestInit {
-  const headers = new Headers(init?.headers);
-  if (idTokenCache) headers.set('Authorization', `Bearer ${idTokenCache}`);
-  return { ...init, headers };
 }
 
 // Cache the ID token briefly to avoid repeated getIdToken() calls within a session.
@@ -116,7 +109,7 @@ function setCachedIdToken(token: string): void {
   idTokenCacheTs = Date.now();
 }
 
-async function getCachedIdToken(): Promise<string | null> {
+export async function getCachedIdToken(): Promise<string | null> {
   const now = Date.now();
   if (idTokenCache && now - idTokenCacheTs < ID_TOKEN_CACHE_TTL_MS) {
     return idTokenCache;
@@ -125,6 +118,61 @@ async function getCachedIdToken(): Promise<string | null> {
   idTokenCache = token;
   idTokenCacheTs = now;
   return token;
+}
+
+export interface ApiAuthHeadersOptions {
+  forceRefresh?: boolean;
+  token?: string | null;
+}
+
+/**
+ * Build request headers with an optional Firebase Bearer token while preserving
+ * all caller-provided headers and avoiding automatic Content-Type injection.
+ *
+ * - Pass `options.token` (string or null) to supply an explicit/injected token
+ *   without touching Firebase auth or the shared cache.
+ * - Pass `options.forceRefresh: true` to force-refresh the Firebase ID token
+ *   and update the shared cache.
+ * - Otherwise reuses `getCachedIdToken()`. Omits `Authorization` when no token
+ *   is available.
+ */
+export async function getApiAuthHeaders(
+  extraHeaders?: HeadersInit,
+  options?: ApiAuthHeadersOptions,
+): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {};
+  if (extraHeaders instanceof Headers) {
+    extraHeaders.forEach((value, key) => {
+      headers[key] = value;
+    });
+  } else if (Array.isArray(extraHeaders)) {
+    for (const [key, value] of extraHeaders) {
+      headers[key] = value;
+    }
+  } else if (extraHeaders) {
+    Object.assign(headers, extraHeaders);
+  }
+
+  let token: string | null;
+  if (options && 'token' in options && options.token !== undefined) {
+    token = options.token;
+  } else if (options?.forceRefresh) {
+    token = await resolveApiIdToken(true);
+    if (token) setCachedIdToken(token);
+  } else {
+    token = await getCachedIdToken();
+  }
+
+  if (token) {
+    for (const key of Object.keys(headers)) {
+      if (key.toLowerCase() === 'authorization' && key !== 'Authorization') {
+        delete headers[key];
+      }
+    }
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  return headers;
 }
 
 /**

@@ -109,7 +109,8 @@ import {
   Compass,
   ArrowRight
 } from 'lucide-react';
-import { searchClient, PROPERTIES_INDEX, buildAlgoliaFilters, buildAuthHeaders } from '@/lib/algolia';
+import { searchClient, PROPERTIES_INDEX, buildAlgoliaFilters } from '@/lib/algolia';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 import { searchOfflineCadastre, getOfflineGeometry } from '@/services/offlineCadastreService';
 import { useRecentSearches } from '@/hooks/useRecentSearches';
 import { VECTOR_LAYERS, VectorLayerConfig } from '@/hooks/useVectorLayer';
@@ -392,7 +393,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
             const url = new URL('/api/search', window.location.origin);
             url.searchParams.set('q', query);
             if (tenantId) url.searchParams.set('tenantId', tenantId);
-            const res = await fetch(url.toString(), { headers: await buildAuthHeaders() });
+            const res = await fetch(url.toString(), { headers: await getApiAuthHeaders() });
             if (res.ok) {
               const data = await res.json();
               hits = (data.hits || []).map(normalizeAndGuard).filter(Boolean);

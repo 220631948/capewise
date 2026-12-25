@@ -49,7 +49,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { auth } from '@/lib/firebase';
-import { resolveApiUrl } from '@/utils/apiConfig';
+import { getApiAuthHeaders, getCachedIdToken, resolveApiUrl } from '@/utils/apiConfig';
 
 export interface BillingCheckoutUrls {
   returnUrl: string;
@@ -149,7 +149,7 @@ export function useBillingEntitlementCore({
     // previous grant rather than leaving it visible.
     if (!hasRequiredKeys) return applyDenied();
 
-    const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    const idToken = await getCachedIdToken();
     if (!idToken) return applyDenied();
 
     try {
@@ -157,9 +157,7 @@ export function useBillingEntitlementCore({
       const url = resolveApiUrl(`/api/billing/entitlements/status?${statusQuery}`);
 
       const resp = await fetch(url, {
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-        },
+        headers: await getApiAuthHeaders(undefined, { token: idToken }),
       });
 
       if (!resp.ok) {
@@ -207,7 +205,7 @@ export function useBillingEntitlementCore({
     setCheckoutError(null);
     setIsCheckingOut(true);
 
-    const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    const idToken = await getCachedIdToken();
     if (!idToken) {
       setCheckoutError(unauthenticatedError);
       setIsCheckingOut(false);
@@ -217,12 +215,13 @@ export function useBillingEntitlementCore({
     try {
       const currentHref = typeof window !== 'undefined' ? window.location.href : DEFAULT_RETURN_URL;
       const url = resolveApiUrl('/api/billing/create-checkout-session');
+      const authJsonHeaders = await getApiAuthHeaders(
+        { 'Content-Type': 'application/json' },
+        { token: idToken }
+      );
       const resp = await fetch(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
+        headers: authJsonHeaders,
         body: JSON.stringify(
           buildCheckoutPayload({
             returnUrl: currentHref,
@@ -243,10 +242,7 @@ export function useBillingEntitlementCore({
         const completeUrl = resolveApiUrl('/api/billing/mock-complete');
         const completeResp = await fetch(completeUrl, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
+          headers: authJsonHeaders,
           body: JSON.stringify(
             buildMockCompletePayload({
               sessionId: session.sessionId,

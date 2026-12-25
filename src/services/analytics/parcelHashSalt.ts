@@ -54,7 +54,7 @@ import {
   PARCEL_SALT_CACHE_KEY,
   PARCEL_SALT_ENDPOINT,
 } from '../../types/analytics';
-import { resolveApiUrl } from '../../utils/apiConfig';
+import { getApiAuthHeaders, resolveApiUrl } from '../../utils/apiConfig';
 
 const QUARTER_PATTERN = /^\d{4}-Q[1-4]$/;
 
@@ -128,11 +128,8 @@ export async function fetchParcelSalt(
   const cached = readCachedSalt();
   if (cached && isSaltUsable(cached)) return cached;
   try {
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (getIdToken) {
-      const token = await getIdToken();
-      if (token) headers.Authorization = `Bearer ${token}`;
-    }
+    const token = getIdToken ? await getIdToken() : null;
+    const headers = await getApiAuthHeaders({ Accept: 'application/json' }, { token });
     const response = await fetch(resolveApiUrl(PARCEL_SALT_ENDPOINT), {
       method: 'GET',
       headers,

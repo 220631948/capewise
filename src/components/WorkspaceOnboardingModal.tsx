@@ -64,6 +64,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   Dialog,
@@ -135,13 +136,9 @@ export const WorkspaceOnboardingModal: React.FC = () => {
         throw new Error('Please sign in first to activate your workspace.');
       }
 
-      const idToken = await user.getIdToken();
       const res = await fetch('/api/register-tenant', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
+        headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ tenantName: targetName }),
       });
 

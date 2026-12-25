@@ -40,7 +40,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { resolveApiUrl } from '../utils/apiConfig';
+import { getApiAuthHeaders, resolveApiUrl } from '../utils/apiConfig';
 import {
   parseTenantOverlayDescriptor,
   type TenantOverlayDescriptor,
@@ -108,10 +108,7 @@ async function fetchTenantOverlayDescriptor(
       if (!idToken) return null;
 
       const response = await fetch(resolveApiUrl('/api/tiles/tenant-overlay/descriptor'), {
-        headers: {
-          Accept: 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
+        headers: await getApiAuthHeaders({ Accept: 'application/json' }, { token: idToken }),
       });
       if (!response.ok) return null;
 

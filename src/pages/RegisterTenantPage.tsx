@@ -53,6 +53,7 @@ import React, { useState } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 import { signInWithCustomToken } from 'firebase/auth';
 import { Building2, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -86,16 +87,10 @@ export const RegisterTenantPage: React.FC = () => {
         throw new Error('Please sign in first to register an organization.');
       }
 
-      // Get ID Token
-      const idToken = await user.getIdToken();
-
       // Call backend to create tenant and assign claims
       const res = await fetch('/api/register-tenant', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${idToken}`
-        },
+        headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ tenantName })
       });
 

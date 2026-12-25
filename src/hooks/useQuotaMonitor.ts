@@ -53,6 +53,7 @@ import { doc } from 'firebase/firestore';
 import { getDoc } from '@/lib/safeFirestore';
 import { useProfile } from '@/contexts/useProfile';
 import { auditService } from '@/services/AuditService';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 
 const DEFAULT_QUOTA_LIMIT = 5000; // Daily Google Maps Platform calls
 const WARNING_PERCENTAGE = 0.80; // 80% warning threshold
@@ -125,13 +126,9 @@ export function useQuotaMonitor() {
     // Non-blocking so map interactions continue if the backend is temporarily unreachable.
     if (auth.currentUser && tenantId) {
       try {
-        const idToken = await auth.currentUser.getIdToken();
         const response = await fetch('/api/quota/maps/increment', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
+          headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ amount }),
         });
         if (!response.ok) {

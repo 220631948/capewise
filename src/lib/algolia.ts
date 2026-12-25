@@ -51,6 +51,7 @@
  * ============================================================
  */
 import { liteClient as algoliasearch } from 'algoliasearch/lite';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 
 const env = typeof import.meta !== 'undefined' ? import.meta.env : undefined;
 const appId = env?.VITE_ALGOLIA_APP_ID || '';
@@ -64,21 +65,6 @@ export function buildAlgoliaFilters(tenantId?: string | null, extra?: string): s
   if (tenantId) parts.push(`tenantId:${tenantId}`);
   if (extra) parts.push(extra);
   return parts.join(' AND ');
-}
-
-/**
- * Phase C (Task 1): attach the signed-in user's Firebase ID token as a
- * Bearer header so /api/search can verify identity for tenant-scoped search.
- * Fail-soft to {} (anonymous public municipal path keeps working).
- */
-export async function buildAuthHeaders(): Promise<Record<string, string>> {
-  try {
-    const { getAuth } = await import('firebase/auth');
-    const token = await getAuth().currentUser?.getIdToken();
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  } catch {
-    return {};
-  }
 }
 
 // Mock client that gracefully falls back to empty search results 
@@ -100,7 +86,7 @@ const mockClient = {
       const url = new URL('/api/search', window.location.origin);
       url.searchParams.set('q', query);
       if (tenantId) url.searchParams.set('tenantId', tenantId);
-      const res = await fetch(url.toString(), { headers: await buildAuthHeaders() });
+      const res = await fetch(url.toString(), { headers: await getApiAuthHeaders() });
       if (res.ok) {
         const data = await res.json();
         return {

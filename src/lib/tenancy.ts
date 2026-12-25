@@ -44,7 +44,8 @@ import {
   auth 
 } from './firebase';
 import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, increment, deleteDoc } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';;
+import { setDoc, updateDoc } from '@/lib/safeFirestore';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 
 export interface Tenant {
   id: string;
@@ -253,13 +254,9 @@ export const addMemberToTenant = async (
     throw new Error('You must be signed in to invite team members.');
   }
 
-  const idToken = await currentUser.getIdToken();
   const response = await fetch('/api/tenants/invites', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
+    headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       tenantId,
       email: email.trim().toLowerCase(),

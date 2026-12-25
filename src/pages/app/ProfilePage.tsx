@@ -59,6 +59,7 @@ import { useLayerPreferences } from '@/contexts/useLayerPreferences';
 import { doc, serverTimestamp } from 'firebase/firestore';
 import { updateDoc } from '@/lib/safeFirestore';
 import { storage, db } from '@/lib/firebase';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 import {
   Edit2,
   Map,
@@ -120,19 +121,7 @@ export const ProfilePage = () => {
     setDeletionError('');
 
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (user && typeof user.getIdToken === 'function') {
-        try {
-          const token = await user.getIdToken();
-          if (token) {
-            headers.Authorization = `Bearer ${token}`;
-          }
-        } catch {
-          // Continue with email-identified ticket if token refresh fails.
-        }
-      }
+      const headers = await getApiAuthHeaders({ 'Content-Type': 'application/json' });
 
       const response = await fetch('/api/support/tickets', {
         method: 'POST',

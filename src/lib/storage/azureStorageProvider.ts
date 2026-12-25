@@ -52,6 +52,7 @@
 
 import { buildUserBlobPath } from '@/types/storage';
 import type { IdTokenSupplier, StorageProvider, StorageSasResponse, StorageUploadResult } from '@/types/storage';
+import { getApiAuthHeaders, getCachedIdToken } from '@/utils/apiConfig';
 
 function clientEnv(): Record<string, string | undefined> {
   return (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
@@ -71,8 +72,7 @@ function apiBase(): string {
 }
 
 async function defaultGetIdToken(): Promise<string> {
-  const { auth } = await import('@/lib/firebase');
-  const token = await auth.currentUser?.getIdToken();
+  const token = await getCachedIdToken();
   if (!token) throw new Error('Must be logged in to upload assets.');
   return token;
 }
@@ -87,12 +87,10 @@ async function requestSas(
   getIdToken: () => Promise<string>,
   contentType?: string,
 ): Promise<StorageSasResponse> {
+  const token = await getIdToken();
   const res = await fetch(`${apiBase()}/api/storage/azure/sas`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${await getIdToken()}`,
-    },
+    headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }, { token }),
     body: JSON.stringify({ blobPath, operation, contentType }),
   });
   if (!res.ok) {
@@ -147,12 +145,10 @@ export const azureStorageProvider: StorageProvider = {
   async delete(pathOrUrl: string, opts?: IdTokenSupplier): Promise<void> {
     const getIdToken = supplierOf(opts);
     const blobPath = toBlobPath(pathOrUrl);
+    const token = await getIdToken();
     const res = await fetch(`${apiBase()}/api/storage/azure/blob`, {
       method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${await getIdToken()}`,
-      },
+      headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }, { token }),
       body: JSON.stringify({ blobPath }),
     });
     if (!res.ok) {

@@ -373,15 +373,17 @@ test('server.ts - GET /api/admin/invites admits tenant_admin for tenant-scoped i
   );
 });
 
-test('TenantInviteManager.tsx - attaches the Firebase ID token as a Bearer header on /api/admin/invites calls', () => {
+test('TenantInviteManager.tsx - attaches the Firebase ID token via fetchWithAuthRetry on /api/admin/invites calls', () => {
   const compPath = path.resolve(process.cwd(), 'src/components/admin/TenantInviteManager.tsx');
   const content = fs.readFileSync(compPath, 'utf8');
 
-  assert.ok(/await auth\.currentUser\?\.getIdToken\(\)/.test(content),
-    'Must obtain the Firebase ID token before calling the admin invites API');
   assert.ok(
-    /Authorization:\s*[`'"\]]?\s*Bearer\s*\$\{token\}/.test(content),
-    'Each /api/admin/invites call must forward Authorization: Bearer <idToken>'
+    content.includes("from '@/utils/apiConfig'") && /await getCachedIdToken\(\)/.test(content),
+    'Must verify Firebase ID token availability via shared getCachedIdToken helper'
+  );
+  assert.ok(
+    /fetchWithAuthRetry\([^)]*\/api\/admin\/invites/.test(content),
+    'Each /api/admin/invites call must route through fetchWithAuthRetry for Bearer auth and stale-claim retry'
   );
   assert.ok(content.includes("'/api/admin/invites'"), 'Must call /api/admin/invites endpoint');
 });

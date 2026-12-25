@@ -43,6 +43,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { AuthContext } from '@/contexts/AuthContext';
 import { loadFirebaseModule, loadFirebaseAuth } from '@/lib/firebaseLazy';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 
 interface ImpersonationContextType {
   isImpersonating: boolean;
@@ -218,18 +219,16 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
         import('@/services/AuditService'),
       ]);
       if (!auth.currentUser) throw new Error("Must be logged in to impersonate");
-      const idToken = await auth.currentUser.getIdToken();
-      
       const adminUid = auth.currentUser.uid;
+      const authHeaders = await getApiAuthHeaders({
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      });
 
       // Pre-flight server-side check using Firebase Admin SDK
       const checkData = await fetchSecureJson('/api/auth/check-user-exists', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${idToken}`
-        },
+        headers: authHeaders,
         body: JSON.stringify({ targetUid })
       });
 
@@ -241,11 +240,7 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
 
       const data = await fetchSecureJson('/api/auth/impersonate', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${idToken}`
-        },
+        headers: authHeaders,
         body: JSON.stringify({ targetUid: resolvedUid })
       });
       
@@ -285,18 +280,16 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
         import('@/services/AuditService'),
       ]);
       if (!auth.currentUser) throw new Error("Not logged in");
-      const idToken = await auth.currentUser.getIdToken();
-      
+
       const impersonatedUid = auth.currentUser.uid;
       const adminUid = impersonatingAdminUid;
 
       const data = await fetchSecureJson('/api/auth/stop-impersonation', {
         method: 'POST',
-        headers: {
+        headers: await getApiAuthHeaders({
           'Content-Type': 'application/json',
           'Accept': 'application/json',
-          'Authorization': `Bearer ${idToken}`
-        }
+        }),
       });
       
       await signInWithCustomToken(auth, data.customToken);

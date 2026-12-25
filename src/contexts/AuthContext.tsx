@@ -84,6 +84,7 @@
  */
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import type { User } from 'firebase/auth';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 import {
   loadFirebaseModule,
   loadFirebaseAuth,
@@ -660,10 +661,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       const idToken = await firebaseUser.getIdToken();
       const response = await fetch('/api/workspace/auto-provision', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
+        headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }, { token: idToken }),
       });
 
       if (!response.ok) {

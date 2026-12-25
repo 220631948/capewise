@@ -111,6 +111,7 @@ import { AlertTriangle, Building2, ChevronDown, Check, Loader2, RefreshCw, Shiel
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
 import { auditService } from '@/services/AuditService';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 import { useAppStore } from '@/store/appStore';
 import { useToast } from '@/components/ui/useToast';
 
@@ -250,10 +251,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       const idToken = await user.getIdToken(true);
       const response = await fetch('/api/onboard', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${idToken}`
-        },
+        headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }, { token: idToken }),
         body: JSON.stringify({
           tenantId,
           tenantName,

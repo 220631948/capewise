@@ -49,7 +49,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { ShieldAlert, Activity, Users, FileWarning, Clock, StopCircle } from 'lucide-react';
-import { db, auth } from '@/lib/firebase';
+import { db } from '@/lib/firebase';
+import { fetchWithAuthRetry, getCachedIdToken } from '@/utils/apiConfig';
 import { collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { useProfile } from '@/contexts/useProfile';
@@ -88,17 +89,13 @@ export const RBACDiagnosticView: React.FC = () => {
     setLoadingSessions(true);
     setSessionError(null);
     try {
-      const token = await auth.currentUser?.getIdToken();
+      const token = await getCachedIdToken();
       if (!token) {
         setSessionError('Authentication required to view audit logs');
         setActiveSessions([]);
         return;
       }
-      const res = await fetch('/api/admin/audit-logs?limit=50', {
-        headers: {
-          Authorization: `Bearer ${token}`
-        }
-      });
+      const res = await fetchWithAuthRetry('/api/admin/audit-logs?limit=50');
       if (!res.ok) {
         setSessionError(`Audit log service returned HTTP ${res.status}`);
         setActiveSessions([]);

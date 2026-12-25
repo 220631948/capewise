@@ -46,6 +46,7 @@ import React, { useState, useEffect } from 'react';
 import { Shield, Clock, AlertTriangle } from 'lucide-react';
 import { useProfile } from '@/contexts/useProfile';
 import { auth } from '@/lib/firebase';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
 export const FirebaseAuthUsersTable: React.FC = () => {
   const [authUsers, setAuthUsers] = useState<any[]>([]);
@@ -60,13 +61,8 @@ export const FirebaseAuthUsersTable: React.FC = () => {
     try {
       const user = auth.currentUser;
       if (!user) throw new Error("Not authenticated");
-      const token = await user.getIdToken();
       
-      const res = await fetch('/api/admin/firebase-auth-users', {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
+      const res = await fetchWithAuthRetry('/api/admin/firebase-auth-users');
       
       const data = await res.json();
       if (!res.ok) {

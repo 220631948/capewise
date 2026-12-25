@@ -37,7 +37,7 @@
  */
 
 import type { ErfRecord } from '@/types/spatial';
-import { resolveApiUrl } from '@/utils/apiConfig';
+import { getApiAuthHeaders, getCachedIdToken, resolveApiUrl } from '@/utils/apiConfig';
 import {
   isValidSg26,
   type ProposalContext,
@@ -159,15 +159,6 @@ export function buildBlockerSpatialContext(
   return ctx;
 }
 
-async function defaultGetToken(): Promise<string | null> {
-  try {
-    const { auth } = await import('@/lib/firebase');
-    return (await auth.currentUser?.getIdToken()) ?? null;
-  } catch {
-    return null;
-  }
-}
-
 function defaultIsOnline(): boolean {
   if (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean') {
     return navigator.onLine;
@@ -193,7 +184,7 @@ export async function fetchStatutoryBlockers(
     return { kind: 'offline' };
   }
 
-  const getToken = deps.getToken ?? defaultGetToken;
+  const getToken = deps.getToken ?? getCachedIdToken;
   const token = await getToken();
   if (!token || !token.trim()) {
     return {
@@ -211,13 +202,16 @@ export async function fetchStatutoryBlockers(
 
   let response: Response;
   try {
-    response = await fetchImpl(url, {
-      method: 'POST',
-      headers: {
+    const headers = await getApiAuthHeaders(
+      {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        Authorization: `Bearer ${token}`,
       },
+      { token }
+    );
+    response = await fetchImpl(url, {
+      method: 'POST',
+      headers,
       body: JSON.stringify({
         spatialContext: options.spatialContext ?? {},
         proposal: options.proposal ?? {},

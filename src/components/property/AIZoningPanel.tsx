@@ -43,7 +43,7 @@
 import React, { useState, useEffect } from 'react';
 import { Sparkles, MessageSquare, AlertCircle, Copy, Check } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
-import { auth } from '@/lib/firebase';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 
@@ -70,9 +70,7 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
     setError(null);
     try {
       // TD-1: forward Firebase ID token; 401 routes to the error UI below.
-      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
+      const headers = await getApiAuthHeaders({ 'Content-Type': 'application/json' });
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers,

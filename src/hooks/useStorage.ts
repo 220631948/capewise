@@ -56,6 +56,7 @@ import type { StorageProviderId } from '@/types/storage';
 import { firebaseStorageProvider } from '@/lib/storage/firebaseStorageProvider';
 import { azureStorageProvider } from '@/lib/storage/azureStorageProvider';
 import { useAuth } from '@/contexts/AuthContext';
+import { getCachedIdToken } from '@/utils/apiConfig';
 
 const providerFor = (id: StorageProviderId) =>
   id === 'azure' ? azureStorageProvider : firebaseStorageProvider;
@@ -69,7 +70,9 @@ export const useStorage = () => {
 
   const getIdToken = async (): Promise<string> => {
     if (!user) throw new Error('Must be logged in to upload assets.');
-    return user.getIdToken();
+    const token = await getCachedIdToken();
+    if (!token) throw new Error('Must be logged in to upload assets.');
+    return token;
   };
 
   const uploadImage = async (file: File, path: string): Promise<string | null> => {

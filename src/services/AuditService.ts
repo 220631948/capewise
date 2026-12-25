@@ -50,6 +50,7 @@
  * ============================================================
  */
 import { auth } from '@/lib/firebase';
+import { getApiAuthHeaders, getCachedIdToken } from '@/utils/apiConfig';
 
 export interface AuditLogPayload {
   actorId: string;
@@ -77,17 +78,14 @@ async function postAuditLog(entry: {
   metadata?: Record<string, any>;
   ipAddress?: string;
 }): Promise<{ success: boolean; id: string }> {
-  const idToken = await auth.currentUser?.getIdToken();
+  const idToken = await getCachedIdToken();
   if (!idToken) {
     throw new Error('[AuditService] audit log skipped: no authenticated session');
   }
 
   const response = await fetch('/api/admin/audit-log', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
+    headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }, { token: idToken }),
     body: JSON.stringify(entry),
   });
 

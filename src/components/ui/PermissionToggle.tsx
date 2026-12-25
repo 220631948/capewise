@@ -40,6 +40,7 @@
  */
 import React, { useState } from 'react';
 import { auth } from '@/lib/firebase';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 import { Loader2, CheckCircle2, XCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -79,16 +80,13 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
       if (!user) {
         throw new Error("You must be logged in to modify permissions.");
       }
-      
-      const token = await user.getIdToken();
-      
+
       const response = await fetch('/api/user/permissions', {
         method: 'POST',
-        headers: {
+        headers: await getApiAuthHeaders({
           'Content-Type': 'application/json',
           'Accept': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
+        }),
         body: JSON.stringify({
           userId,
           datasetId,

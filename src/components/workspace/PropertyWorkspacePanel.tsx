@@ -84,6 +84,7 @@ import { Button, Badge } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { IconButton } from '@/components/ui/IconButton';
 import { useToast } from '@/components/ui/useToast';
+import { getApiAuthHeaders, getCachedIdToken } from '@/utils/apiConfig';
 
 interface PropertyWorkspacePanelProps {
   parcel: any;
@@ -141,13 +142,9 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     const syncUserDb = async () => {
       if (user) {
         try {
-          const token = await user.getIdToken();
           await fetch('/api/db/sync-user', {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${token}`
-            }
+            headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }),
           });
           console.log('[DB-SYNC] Active session user successfully synced with database schema records.');
         } catch (e) {
@@ -166,8 +163,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
       // Phase C (Task 1): GET /api/db/* requires a verified identity
       // (requireAuth + RequesterScope), so attach the Bearer token like the
       // POST handlers below. Without it the reads 401 and render empty.
-      const idToken = await user?.getIdToken();
-      const authHeaders = idToken ? { Authorization: `Bearer ${idToken}` } : {};
+      const authHeaders = await getApiAuthHeaders();
       // 1. Property notes
       const notesRes = await fetch(`/api/db/property-notes/${propId}`, { headers: authHeaders });
       if (notesRes.ok) {
@@ -205,7 +201,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     if (!newNoteContent.trim() && !newNoteTitle.trim()) return;
 
     const propId = parcel?.erfNumber || parcel?.id || 'unknown';
-    const idToken = await user?.getIdToken();
+    const idToken = user ? await getCachedIdToken() : null;
     if (!idToken) {
       toast({ title: 'Authentication Required', description: 'You must be signed in to add intelligence notes.', variant: 'destructive' });
       return;
@@ -214,10 +210,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     try {
       const res = await fetch(`/api/db/property-notes/${propId}`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${idToken}`
-        },
+        headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }, { token: idToken }),
         body: JSON.stringify({
           title: newNoteTitle.trim() || 'Untitled Note',
           content: newNoteContent.trim(),
@@ -320,16 +313,13 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     if (!newObservationText.trim()) return;
 
     const propId = parcel?.erfNumber || parcel?.id || 'unknown';
-    const idToken = await user?.getIdToken();
+    const idToken = user ? await getCachedIdToken() : null;
     if (!idToken) return;
 
     try {
       const res = await fetch(`/api/db/field-observations/${propId}`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${idToken}`
-        },
+        headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }, { token: idToken }),
         body: JSON.stringify({
           observationText: newObservationText.trim(),
           riskRating: newObservationRisk,
@@ -354,16 +344,13 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     if (!newLeadName.trim() || !newLeadContact.trim()) return;
 
     const propId = parcel?.erfNumber || parcel?.id || 'unknown';
-    const idToken = await user?.getIdToken();
+    const idToken = user ? await getCachedIdToken() : null;
     if (!idToken) return;
 
     try {
       const res = await fetch(`/api/db/property-leads/${propId}`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${idToken}`
-        },
+        headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }, { token: idToken }),
         body: JSON.stringify({
           clientName: newLeadName.trim(),
           clientContact: newLeadContact.trim(),
@@ -1133,15 +1120,12 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
       setCreatedMeet({ url, code });
       
-      const idToken = await user?.getIdToken();
+      const idToken = user ? await getCachedIdToken() : null;
       if (idToken) {
         // Log this virtual inspection meeting room to the field observations list
         await fetch(`/api/db/field-observations/${parcel.erfNumber || parcel?.id || 'unknown'}`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${idToken}`
-          },
+          headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }, { token: idToken }),
           body: JSON.stringify({
             observationText: `🎥 [Virtual Inspection Center] Secure Google Meet Room created. Meeting Code: ${code}. Link: ${url}`,
             riskRating: 'low',

@@ -64,11 +64,11 @@ import assert from 'node:assert/strict';
 // dynamically inside its functions, so a static import order cannot break it.
 type TokenCall = { forceRefresh: boolean };
 let tokenCalls: TokenCall[] = [];
-let cachedToken = 'token-cached';
-let forcedToken = 'token-forced';
+let cachedToken: string | null = 'token-cached';
+let forcedToken: string | null = 'token-forced';
 
 mock.module('@/lib/firebase', {
-  exports: {
+  namedExports: {
     db: {},
     auth: {
       currentUser: {
@@ -252,4 +252,103 @@ test('ADM-002: a successful retry refreshes the shared ID-token cache', async ()
   assert.equal(fetchCalls[0].authorization, `Bearer ${forcedToken}`);
   assert.equal(cachedReadCount(), 0, 'the warm cache already holds the refreshed token');
   assert.equal(forcedRefreshCount(), 0);
+});
+
+test('getApiAuthHeaders: merges caller-provided headers without injecting Content-Type', async () => {
+  resetFakes();
+  const { getApiAuthHeaders } = await loadFreshRetry();
+
+  const fromRecord = await getApiAuthHeaders({ Accept: 'application/json', 'X-Custom': '1' });
+  assert.deepEqual(fromRecord, {
+    Accept: 'application/json',
+    'X-Custom': '1',
+    Authorization: `Bearer ${cachedToken}`,
+  });
+  assert.equal('Content-Type' in fromRecord, false, 'must not inject Content-Type automatically');
+
+  const fromHeaders = await getApiAuthHeaders(new Headers({ Accept: 'text/plain' }));
+  assert.equal(fromHeaders['accept'], 'text/plain');
+  assert.equal(fromHeaders['Authorization'], `Bearer ${cachedToken}`);
+  assert.equal('content-type' in fromHeaders, false);
+
+  const fromTuples = await getApiAuthHeaders([['X-Trace-Id', 'abc-123']]);
+  assert.deepEqual(fromTuples, {
+    'X-Trace-Id': 'abc-123',
+    Authorization: `Bearer ${cachedToken}`,
+  });
+});
+
+test('getApiAuthHeaders: omits Authorization when no token is available', async () => {
+  resetFakes();
+  cachedToken = null;
+  try {
+    const { getApiAuthHeaders } = await loadFreshRetry();
+
+    const headers = await getApiAuthHeaders({ 'Content-Type': 'application/json' });
+    assert.deepEqual(headers, { 'Content-Type': 'application/json' });
+    assert.equal('Authorization' in headers, false);
+
+    const emptyHeaders = await getApiAuthHeaders();
+    assert.deepEqual(emptyHeaders, {});
+  } finally {
+    cachedToken = 'token-cached';
+  }
+});
+
+test('getApiAuthHeaders: forceRefresh calls getIdToken(true) and updates the shared cache', async () => {
+  resetFakes();
+  const { getApiAuthHeaders, getCachedIdToken } = await loadFreshRetry();
+
+  const headers = await getApiAuthHeaders(
+    { 'Content-Type': 'application/json' },
+    { forceRefresh: true },
+  );
+  assert.deepEqual(headers, {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${forcedToken}`,
+  });
+  assert.equal(forcedRefreshCount(), 1);
+  assert.equal(cachedReadCount(), 0);
+
+  // Subsequent getCachedIdToken() reuses the refreshed token without hitting Firebase again
+  const nextToken = await getCachedIdToken();
+  assert.equal(nextToken, forcedToken);
+  assert.equal(tokenCalls.length, 1);
+});
+
+test('getApiAuthHeaders: explicit token option overrides Firebase lookup (string or null)', async () => {
+  resetFakes();
+  const { getApiAuthHeaders } = await loadFreshRetry();
+
+  const withExplicit = await getApiAuthHeaders(
+    { Accept: 'application/json' },
+    { token: 'injected-token-xyz' },
+  );
+  assert.deepEqual(withExplicit, {
+    Accept: 'application/json',
+    Authorization: 'Bearer injected-token-xyz',
+  });
+  assert.equal(tokenCalls.length, 0, 'explicit token must not call Firebase getIdToken');
+
+  const withExplicitNull = await getApiAuthHeaders(
+    { Accept: 'application/json' },
+    { token: null },
+  );
+  assert.deepEqual(withExplicitNull, { Accept: 'application/json' });
+  assert.equal(tokenCalls.length, 0, 'explicit null token must not call Firebase getIdToken');
+});
+
+test('resolveApiIdToken and getCachedIdToken are exported and respect forceRefresh/cache', async () => {
+  resetFakes();
+  const { resolveApiIdToken, getCachedIdToken } = await loadFreshRetry();
+
+  const first = await getCachedIdToken();
+  const second = await getCachedIdToken();
+  assert.equal(first, cachedToken);
+  assert.equal(second, cachedToken);
+  assert.equal(cachedReadCount(), 1, 'second call should hit 5-minute cache');
+
+  const refreshed = await resolveApiIdToken(true);
+  assert.equal(refreshed, forcedToken);
+  assert.equal(forcedRefreshCount(), 1);
 });

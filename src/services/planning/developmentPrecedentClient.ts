@@ -39,6 +39,7 @@
  */
 import type { ErfRecord } from '@/types/spatial';
 import type { DevelopmentPrecedentResult } from '@/types/developmentPrecedent';
+import { getApiAuthHeaders, getCachedIdToken } from '@/utils/apiConfig';
 
 export interface ParcelPrecedentIdentity {
   sg26: string | null;
@@ -95,15 +96,6 @@ export function buildDevelopmentPrecedentUrl(identity: ParcelPrecedentIdentity):
   return `/api/planning/parcels/${encodeURIComponent(sg)}/development-precedent?${params.toString()}`;
 }
 
-async function defaultGetToken(): Promise<string | null> {
-  try {
-    const { auth } = await import('@/lib/firebase');
-    return (await auth.currentUser?.getIdToken()) ?? null;
-  } catch {
-    return null;
-  }
-}
-
 export async function fetchDevelopmentPrecedent(
   identity: ParcelPrecedentIdentity,
   deps: DevelopmentPrecedentClientDeps = {},
@@ -114,12 +106,11 @@ export async function fetchDevelopmentPrecedent(
   }
 
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const getToken = deps.getToken ?? defaultGetToken;
+  const getToken = deps.getToken ?? getCachedIdToken;
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   const token = await getToken();
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const headers = await getApiAuthHeaders({ Accept: 'application/json' }, { token });
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

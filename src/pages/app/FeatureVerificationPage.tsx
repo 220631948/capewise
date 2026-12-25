@@ -81,7 +81,8 @@ import {
 } from 'recharts';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
-import { auth, db } from '@/lib/firebase';
+import { db } from '@/lib/firebase';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -243,9 +244,7 @@ export const FeatureVerificationPage: React.FC = () => {
         // QA-008: Fetch real impersonation audit ledger from the server rather than
         // fabricating client-side mock entries. This ensures audit evidence is backed
         // by server-side records rather than client-generated data.
-        const idToken = await auth.currentUser?.getIdToken().catch(() => null);
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
+        const headers = await getApiAuthHeaders({ 'Content-Type': 'application/json' });
         const res = await fetch('/api/audit/impersonation-logs', { headers });
         if (res.ok) {
           const data = await res.json();
@@ -292,9 +291,7 @@ export const FeatureVerificationPage: React.FC = () => {
     try {
       // TD-1: forward Firebase ID token; 401 throws into the existing
       // failover/error UI in the catch block below.
-      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
+      const headers = await getApiAuthHeaders({ 'Content-Type': 'application/json' });
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers,

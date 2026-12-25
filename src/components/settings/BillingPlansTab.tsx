@@ -56,6 +56,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
@@ -190,10 +191,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       if (!currentUser) {
         throw new Error('Authentication required to view billing details.');
       }
-      const idToken = await currentUser.getIdToken();
-      const headers = {
-        Authorization: `Bearer ${idToken}`,
-      };
+      const headers = await getApiAuthHeaders();
 
       const [subRes, invRes] = await Promise.all([
         fetch('/api/billing/subscription', { headers }),
@@ -241,15 +239,11 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       if (!currentUser) {
         throw new Error('Authentication required to start checkout.');
       }
-      const idToken = await currentUser.getIdToken();
       const origin = window.location.origin;
 
       const res = await fetch('/api/billing/create-checkout-session', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
+        headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           planId,
           returnUrl: `${origin}/app/settings?tab=billing&billing=success`,
@@ -288,13 +282,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       if (!currentUser) {
         throw new Error('Authentication required to cancel subscription.');
       }
-      const idToken = await currentUser.getIdToken();
       const res = await fetch('/api/billing/subscription/cancel', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
+        headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }),
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {

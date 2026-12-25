@@ -76,33 +76,11 @@
  */
 
 import type { ParcelRecord } from '@/types/domain';
-import { auth } from '@/lib/firebase';
 import { firebaseAi } from '@/lib/firebaseAi';
 import type { AiProvider } from '@/lib/firebaseAi';
+import { getApiAuthHeaders, getCachedIdToken } from '@/utils/apiConfig';
 
 const SYSTEM_INSTRUCTION = "You are a factual property analyst. Base all answers strictly on the provided JSON context. If the data is missing, state 'Insufficient data'. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.'";
-
-/**
- * Resolve the current Firebase ID token for authenticated /api/gemini
- * chat/insights calls. Returns null for guests (no signed-in user).
- */
-async function resolveIdToken(): Promise<string | null> {
-  try {
-    return (await auth.currentUser?.getIdToken()) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Build fetch headers for an authenticated proxy path. Guests get no
- * Bearer token; callers degrade to local fallbacks on missing token/401.
- */
-function authHeaders(idToken: string | null): Record<string, string> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
-  return headers;
-}
 
 export interface SpatialQueryFilters {
   priceMin?: number;
@@ -231,7 +209,7 @@ export const geminiService = {
    */
   async *streamMarketChat(query: string, viewportStats: Record<string, unknown>) {
     // Guests (no ID token) degrade to the local deterministic engine.
-    const idToken = await resolveIdToken();
+    const idToken = await getCachedIdToken();
     if (!idToken) {
       yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>);
       return;
@@ -239,7 +217,7 @@ export const geminiService = {
     try {
       const response = await fetch('/api/gemini', {
         method: 'POST',
-        headers: authHeaders(idToken),
+        headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }, { token: idToken }),
         body: JSON.stringify({
           action: 'chat',
           payload: {
@@ -273,12 +251,12 @@ export const geminiService = {
    */
   async generateText(prompt: string, systemInstruction: string = SYSTEM_INSTRUCTION): Promise<string | null> {
     // Guests (no ID token) see unavailable (null); callers already null-handle.
-    const idToken = await resolveIdToken();
+    const idToken = await getCachedIdToken();
     if (!idToken) return null;
     try {
       const response = await fetch('/api/gemini', {
         method: 'POST',
-        headers: authHeaders(idToken),
+        headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }, { token: idToken }),
         body: JSON.stringify({
           action: 'insights',
           payload: { prompt, systemInstruction }
@@ -299,12 +277,12 @@ export const geminiService = {
 
   async generateAdvancedReport(prompt: string, enableThinking: boolean = true, enableSearch: boolean = true): Promise<string | null> {
     // Guests (no ID token) see unavailable (null); callers already null-handle.
-    const idToken = await resolveIdToken();
+    const idToken = await getCachedIdToken();
     if (!idToken) return null;
     try {
       const response = await fetch('/api/gemini', {
         method: 'POST',
-        headers: authHeaders(idToken),
+        headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }, { token: idToken }),
         body: JSON.stringify({
           action: 'insights',
           payload: { 
@@ -427,10 +405,9 @@ Elevation: ${context.elevation ? `${context.elevation} meters` : 'Unknown'}
 
     // PATH B — /api/gemini server proxy (with graceful local heuristic fallback)
     try {
-      const idToken = await resolveIdToken();
       const response = await fetch('/api/gemini', {
         method: 'POST',
-        headers: authHeaders(idToken),
+        headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           action: 'insights',
           payload: { prompt, systemInstruction: SYSTEM_INSTRUCTION },

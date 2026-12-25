@@ -58,7 +58,7 @@ import {
 import { buildDossierPdfFromPayload } from '@/services/dossierPdfService';
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
-import { resolveApiUrl } from '@/utils/apiConfig';
+import { getApiAuthHeaders, getCachedIdToken, resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
@@ -189,7 +189,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       return null;
     }
 
-    const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    const idToken = await getCachedIdToken();
     if (!idToken) {
       setSealError('Sign in required to register official cryptographic seal on server ledger.');
       setSealState('error');
@@ -203,10 +203,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(dossier.property.sg26Code)}/dossier`),
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
+          headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }, { token: idToken }),
           body: JSON.stringify({
             dossierPayload: dossier,
             coordinates: [feature.center.lng, feature.center.lat],

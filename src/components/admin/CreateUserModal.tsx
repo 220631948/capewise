@@ -56,6 +56,7 @@
 import React, { useState } from 'react';
 import { UserPlus, X, Loader2, Key } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
 interface CreateUserModalProps {
   onClose: () => void;
@@ -83,11 +84,10 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch('/api/admin/create-user', {
+      const response = await fetchWithAuthRetry('/api/admin/create-user', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${await (window as any).firebaseAuthToken}` // Ideally we pass the token from auth context, but since this is an example, assuming we fetch server safely in real setup.
         },
         body: JSON.stringify({
           email,

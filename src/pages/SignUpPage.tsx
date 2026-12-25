@@ -60,6 +60,7 @@ import { Input } from '@/components/ui/Input';
 import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 import { signInWithCustomToken, type User } from 'firebase/auth';
 import { motion } from 'motion/react';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
@@ -112,10 +113,7 @@ export const SignUpPage = () => {
     const idToken = await firebaseUser.getIdToken();
     const res = await fetch('/api/provision-personal-workspace', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
-      },
+      headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }, { token: idToken }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {

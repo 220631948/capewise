@@ -58,6 +58,7 @@ import {
   extractScaleFromQuery,
 } from '@/services/permitwise/ConsentPrerequisiteService';
 import { Button } from '@/components/ui/Button';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 import {
   Search,
   CheckCircle2,
@@ -156,17 +157,13 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
           return;
         }
 
-        const token = user?.getIdToken ? await user.getIdToken() : '';
         const parsedScale = extractScaleFromQuery(searchQuery);
 
         const res = await fetch(
           `/api/permitwise/parcels/${encodeURIComponent(sg26)}/prerequisite-eval`,
           {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            },
+            headers: await getApiAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({
               intentQuery: searchQuery.trim(),
               zoning: zoneRules.code,

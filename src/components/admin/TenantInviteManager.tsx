@@ -50,7 +50,7 @@ import {
   AlertTriangle,
   Key
 } from 'lucide-react';
-import { auth } from '@/lib/firebase';
+import { fetchWithAuthRetry, getCachedIdToken } from '@/utils/apiConfig';
 import { useProfile } from '@/contexts/useProfile';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
@@ -96,18 +96,14 @@ export const TenantInviteManager: React.FC = () => {
     setLoading(true);
     setErrorMessage(null);
     try {
-      const token = await auth.currentUser?.getIdToken();
+      const token = await getCachedIdToken();
       if (!token) {
         setErrorMessage('Authentication token unavailable');
         setInvites([]);
         return;
       }
 
-      const res = await fetch('/api/admin/invites', {
-        headers: {
-          Authorization: `Bearer ${token}`
-        }
-      });
+      const res = await fetchWithAuthRetry('/api/admin/invites');
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -138,7 +134,7 @@ export const TenantInviteManager: React.FC = () => {
     setErrorMessage(null);
 
     try {
-      const token = await auth.currentUser?.getIdToken();
+      const token = await getCachedIdToken();
       if (!token) throw new Error('Authentication required');
 
       const payload: Record<string, any> = {
@@ -155,11 +151,10 @@ export const TenantInviteManager: React.FC = () => {
         payload.tenantName = tenantName.trim();
       }
 
-      const res = await fetch('/api/admin/invites', {
+      const res = await fetchWithAuthRetry('/api/admin/invites', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
         },
         body: JSON.stringify(payload)
       });
@@ -195,14 +190,11 @@ export const TenantInviteManager: React.FC = () => {
   const handleRevoke = async (code: string) => {
     setRevokingCode(code);
     try {
-      const token = await auth.currentUser?.getIdToken();
+      const token = await getCachedIdToken();
       if (!token) throw new Error('Authentication required');
 
-      const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}`, {
+      const res = await fetchWithAuthRetry(`/api/admin/invites/${encodeURIComponent(code)}`, {
         method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${token}`
-        }
       });
 
       const data = await res.json();

@@ -53,6 +53,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { auth } from '@/lib/firebase';
+import { getApiAuthHeaders } from '@/utils/apiConfig';
 import {
   SUPPORT_CATEGORY_OPTIONS,
   isValidSupportEmail,
@@ -281,19 +282,7 @@ export const SupportPage: React.FC = () => {
     setStatus('submitting');
 
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (auth?.currentUser && typeof auth.currentUser.getIdToken === 'function') {
-        try {
-          const token = await auth.currentUser.getIdToken();
-          if (token) {
-            headers.Authorization = `Bearer ${token}`;
-          }
-        } catch {
-          // Guest-reachable endpoint: continue without auth header if token lookup fails.
-        }
-      }
+      const headers = await getApiAuthHeaders({ 'Content-Type': 'application/json' });
 
       const response = await fetch('/api/support/tickets', {
         method: 'POST',
