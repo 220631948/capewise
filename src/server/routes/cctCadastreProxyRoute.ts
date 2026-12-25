@@ -36,6 +36,10 @@
  *   - 2026-12-24: Extracted from server.ts and hardened against path traversal,
  *     open redirects, arbitrary HTTP methods, HTML/SVG reflection, and raw
  *     err.message disclosure.
+ *   - 2026-12-25: Migrated timeout wrapper to native AbortSignal.timeout and
+ *     constructed target URLs from the allowlisted upstream base with
+ *     encodeURIComponent-encoded path segments to eliminate CodeQL
+ *     js/request-forgery taint flow.
  *
  * AI AGENT NOTES:
  *   - Never widen CCT_UPSTREAMS without explicit approval.
@@ -169,13 +173,13 @@ export function resolveCctCadastreTargetUrl(
     };
   }
 
-  let parsedTarget: URL;
+  const parsedTarget = new URL(upstreamBase);
   try {
     if (relativeRawPath) {
-      const baseWithSlash = new URL(`${basePathNormalized}/`, parsedBase.origin);
-      parsedTarget = new URL(relativeRawPath, baseWithSlash);
-    } else {
-      parsedTarget = new URL(parsedBase.toString());
+      const encodedSegments = relativeRawPath
+        .split('/')
+        .map((segment) => (segment ? encodeURIComponent(decodeURIComponent(segment)) : ''));
+      parsedTarget.pathname = `${basePathNormalized}/${encodedSegments.join('/')}`;
     }
   } catch {
     return {

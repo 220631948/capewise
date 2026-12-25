@@ -543,7 +543,6 @@ import { useDrawingAuthoring } from './map/useDrawingAuthoring';
 import { useMapChromeState } from './map/useMapChromeState';
 import { useParcelSelection } from './map/useParcelSelection';
 import { ParcelLookupErrorAlert, type ParcelLookupError } from './map/ParcelLookupErrorAlert';
-import type { ParcelHoverController } from '@/components/map/parcelHoverController';
 import { useMapRuntime } from './map/useMapRuntime';
 import { useSuburbIntelligence } from './map/useSuburbIntelligence';
 import { useOpenDataRuntime } from './map/useOpenDataRuntime';
@@ -688,7 +687,6 @@ export const MapPage = () => {
   // Task-2 perf: draw mode requested while DrawControl is still loading its
   // deferred chunk — flushed to the control in handleDrawReady (see below).
   const pendingDrawModeRef = useRef<DrawMode | null>(null);
-  const hoverControllerRef = useRef<ParcelHoverController | null>(null);
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -4038,9 +4036,6 @@ export const MapPage = () => {
       if (e.key === '3') handleSelectionModeChangeRef.current('lasso');
       if (e.key === '4') handleSelectionModeChangeRef.current('box');
       if (e.key === 'Escape') {
-        if (hoverControllerRef.current?.dismissTooltip()) {
-          return;
-        }
         if (contextMenu) {
           setContextMenu(null);
           return;
@@ -5097,17 +5092,24 @@ export const MapPage = () => {
                   setIsSpreadsheetOpen(true);
                 }}
                 onCreateDeal={async (dealData) => {
-                  try {
-                    await createDeal(dealData as any);
+                  const result = await createDeal(dealData as any);
+                  if (result.status === 'persisted') {
                     toast({
-                      title: "Deal Saved to Pipeline",
-                      description: `Successfully registered "${dealData.projectName}" in acquisition CRM.`
+                      title: 'Persisted',
+                      description: `Successfully saved "${dealData.projectName}" to your acquisition pipeline.`,
+                      variant: 'success',
                     });
-                  } catch {
-                    window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealData }));
+                  } else if (result.status === 'staged_locally') {
                     toast({
-                      title: "Deal Created From Intersect",
-                      description: `Dispatched "${dealData.projectName}" to CRM pipeline.`
+                      title: 'Saved Locally (Pending Sync)',
+                      description: `"${dealData.projectName}" was queued locally because cloud sync could not be reached. Open Deals to retry sync.`,
+                      variant: 'warning',
+                    });
+                  } else {
+                    toast({
+                      title: 'Save Failed',
+                      description: result.error || `Unable to save "${dealData.projectName}".`,
+                      variant: 'destructive',
                     });
                   }
                 }}
