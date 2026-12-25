@@ -15,7 +15,7 @@
 #   - jobs.build_and_deploy
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 22 + npm@11.14.1, npm 11 for EUSAGE)
+#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc, bundled npm 11 for EUSAGE)
 #
 # DATA FLOW:
 #   Input:
@@ -68,11 +68,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm install -g npm@11.14.1 && npm ci
+      - uses: ./.github/actions/setup-node-npm
       - run: npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
       - run: npx tsc --noEmit
       - run: npm run build
