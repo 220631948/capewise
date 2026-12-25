@@ -52,6 +52,7 @@
 #   - Ruleset: "Protect Default Branch (master & main)"
 #   - Required check: "CI & Security Checks"
 #   - Labels: auto-merge, do-not-merge, manual-review
+#   - ./.github/actions/check-sensitive-paths (canonical sensitive path patterns)
 #
 # CHANGE NOTES:
 #   - Uses pull_request (not pull_request_target): private repo,
@@ -68,6 +69,10 @@
 #   - Eligibility checks consolidated into a single fail-closed
 #     step (`eligibility`) using exact JSON label membership and
 #     step env variables; concurrency keyed by PR number.
+#   - 2026-12-25: delegated sensitive-path matching to the shared
+#     ./.github/actions/check-sensitive-paths composite action
+#     checked out sparsely from the trusted base branch so
+#     pr-labeler.yml and auto-merge-jules.yml never drift.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -221,6 +226,25 @@ jobs:
 
           echo "eligible=true" >> "$GITHUB_OUTPUT"
 
+      - name: Checkout sensitive-path matcher from base branch
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.eligibility.outputs.eligible == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.pr_meta.outputs.base_ref }}
+          sparse-checkout: .github/actions/check-sensitive-paths
+          persist-credentials: false
+
+      - name: Evaluate changed files against sensitive path patterns
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.eligibility.outputs.eligible == 'true'
+        id: sensitive_check
+        uses: ./.github/actions/check-sensitive-paths
+        with:
+          changed-files: ${{ steps.pr_meta.outputs.changed_files }}
+
       - name: Security classification — detect sensitive path changes
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
@@ -230,50 +254,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
-          CHANGED_FILES: ${{ steps.pr_meta.outputs.changed_files }}
+          HIGH_RISK: ${{ steps.sensitive_check.outputs.high_risk }}
+          RISK_REASON: ${{ steps.sensitive_check.outputs.risk_reason }}
         run: |
-          HIGH_RISK=false
-          RISK_REASON=""
-
-          # Security-sensitive path patterns
-          SENSITIVE_PATTERNS=(
-            ".github/workflows/"
-            ".github/actions/"
-            ".github/zizmor.yml"
-            ".githooks/"
-            "firebase.json"
-            "firestore.rules"
-            "firestore.indexes.json"
-            "server.ts"
-            "src/server"
-            "functions/"
-            ".env"
-            "secrets"
-            "credentials"
-            "/auth/"
-            "/middleware/"
-            "/rbac/"
-            "scripts/seed"
-            "scripts/deploy"
-            "scripts/quality/"
-            "scripts/package-azure-artifact.sh"
-            "vite.config"
-            "eslint.config.js"
-            "package.json"
-            "package-lock.json"
-          )
-
-          while IFS= read -r file; do
-            [[ -z "$file" ]] && continue
-            for pattern in "${SENSITIVE_PATTERNS[@]}"; do
-              if printf '%s\n' "$file" | grep -qiF -- "$pattern"; then
-                HIGH_RISK=true
-                RISK_REASON="File matches sensitive pattern '$pattern': $file"
-                break 2
-              fi
-            done
-          done <<< "$CHANGED_FILES"
-
           if [[ "$HIGH_RISK" == "true" ]]; then
             echo "::warning::HIGH RISK change detected: $RISK_REASON"
             echo "Adding manual-review label and removing auto-merge label."

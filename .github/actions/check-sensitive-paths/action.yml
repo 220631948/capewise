@@ -1,0 +1,66 @@
+# ============================================================
+# FILE: .github/actions/check-sensitive-paths/action.yml
+# PURPOSE:
+#   Reusable composite action evaluating changed PR file paths against
+#   the canonical security-sensitive path patterns in sensitive-paths.txt.
+#   Shared by .github/workflows/pr-labeler.yml and
+#   .github/workflows/auto-merge-jules.yml to prevent pattern drift.
+#
+# RESPONSIBILITIES:
+#   - Pass changed file paths safely via step environment variables
+#   - Delegate matching to check-sensitive-paths.sh
+#   - Expose high_risk and risk_reason outputs to calling workflows
+#
+# ARCHITECTURE ROLE:
+#   Consumed via `uses: ./.github/actions/check-sensitive-paths` by
+#   PR labeling and auto-merge security-gate workflows.
+#
+# KEY ELEMENTS:
+#   - inputs.changed-files (newline-separated PR file paths)
+#   - outputs.high_risk ('true' or 'false')
+#   - outputs.risk_reason (matched pattern and file, or empty)
+#
+# DEPENDENCIES:
+#   - .github/actions/check-sensitive-paths/check-sensitive-paths.sh
+#   - .github/actions/check-sensitive-paths/sensitive-paths.txt
+#
+# DATA FLOW:
+#   Input:
+#     inputs.changed-files
+#   Output:
+#     outputs.high_risk, outputs.risk_reason
+#
+# CHANGE NOTES:
+#   - 2026-12-25: created to unify sensitive-path classification across
+#     pr-labeler.yml and auto-merge-jules.yml; binds inputs.changed-files
+#     via env to prevent template injection.
+#
+# AI AGENT NOTES:
+#   - Every run step in a composite action must specify shell: bash
+#   - Never interpolate inputs.changed-files directly inside run:
+# ============================================================
+name: Check sensitive paths
+description: Evaluate changed PR file paths against the canonical security-sensitive path patterns.
+
+inputs:
+  changed-files:
+    description: Newline-separated list of changed file paths in the pull request.
+    required: true
+
+outputs:
+  high_risk:
+    description: "'true' if any changed file matches a sensitive path pattern, otherwise 'false'."
+    value: ${{ steps.match.outputs.high_risk }}
+  risk_reason:
+    description: Human-readable reason describing the first matched sensitive pattern and file path.
+    value: ${{ steps.match.outputs.risk_reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: Evaluate changed files against sensitive path patterns
+      id: match
+      shell: bash
+      env:
+        CHANGED_FILES: ${{ inputs.changed-files }}
+      run: bash "${GITHUB_ACTION_PATH}/check-sensitive-paths.sh" --github-output

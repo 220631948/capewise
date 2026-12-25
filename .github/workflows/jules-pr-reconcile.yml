@@ -49,6 +49,9 @@
 #     read is now best-effort and degrades to "unknown".
 #   - 2026-12-21: replaced static EOF heredoc delimiter on $GITHUB_OUTPUT
 #     with a randomized per-step delimiter to prevent output injection.
+#   - 2026-12-25: scoped concurrency group by event and PR number with
+#     cancel-in-progress limited to pull_request events so burst PR events
+#     never cancel scheduled/manual sweeps or unrelated PR runs.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata, does not
@@ -79,8 +82,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   reconcile:

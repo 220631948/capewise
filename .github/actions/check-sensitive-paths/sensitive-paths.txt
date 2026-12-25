@@ -1,0 +1,61 @@
+# ============================================================
+# FILE: .github/actions/check-sensitive-paths/sensitive-paths.txt
+# PURPOSE:
+#   Canonical list of security-sensitive path patterns shared by
+#   .github/workflows/pr-labeler.yml and .github/workflows/auto-merge-jules.yml.
+#   Any pull request touching a file matching one of these patterns
+#   requires `manual-review` and is excluded from `auto-merge`.
+#
+# RESPONSIBILITIES:
+#   - Serve as the single source of truth for sensitive path matching
+#     so PR labeling and auto-merge enforcement never drift
+#
+# ARCHITECTURE ROLE:
+#   Consumed by .github/actions/check-sensitive-paths/check-sensitive-paths.sh.
+#   Lives under .github/actions/ so edits to this file are themselves
+#   matched by the `.github/actions/` pattern.
+#
+# KEY ELEMENTS:
+#   - 24 case-insensitive fixed-string path patterns (one per line)
+#
+# DEPENDENCIES:
+#   - None (static pattern list)
+#
+# DATA FLOW:
+#   Input:
+#     Read line-by-line (blank lines and `#` comments ignored)
+#   Output:
+#     Pattern set evaluated against changed PR file paths
+#
+# CHANGE NOTES:
+#   - 2026-12-25: extracted verbatim from auto-merge-jules.yml:L239-L264
+#     to eliminate pattern drift between pr-labeler.yml and auto-merge-jules.yml
+#
+# AI AGENT NOTES:
+#   - Never widen or narrow these patterns without explicit PR review
+#   - Keep one literal substring pattern per line (matched via grep -qiF)
+# ============================================================
+.github/workflows/
+.github/actions/
+.github/zizmor.yml
+.githooks/
+firebase.json
+firestore.rules
+firestore.indexes.json
+server.ts
+src/server
+functions/
+.env
+secrets
+credentials
+/auth/
+/middleware/
+/rbac/
+scripts/seed
+scripts/deploy
+scripts/quality/
+scripts/package-azure-artifact.sh
+vite.config
+eslint.config.js
+package.json
+package-lock.json
