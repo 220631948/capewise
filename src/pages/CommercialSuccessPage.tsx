@@ -56,6 +56,7 @@ import {
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import { downloadBlob } from '@/utils/blobDownload';
 
 interface OrderEntitlement {
   sealId: string;
@@ -180,14 +181,7 @@ export const CommercialSuccessPage: React.FC = () => {
       }
 
       const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `capewise-dossier-${entitlement.shortCode}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
+      downloadBlob(blob, `capewise-dossier-${entitlement.shortCode}.pdf`);
       setStatus('downloaded');
     } catch (err: any) {
       setStatus('error');
