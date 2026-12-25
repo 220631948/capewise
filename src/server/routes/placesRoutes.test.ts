@@ -36,6 +36,9 @@
  *     t11 asserts the limiter is scoped to the three places routes only.
  *   - 2026-12-21: Added t12-t15 concurrency timing, 429/network abort, and
  *     non-429 partial-resilience regression tests using a scoped fetch mock.
+ *   - 2026-12-25: Added t16-t17 regression tests for GET /api/places/nearby
+ *     query validation (slash injection, array params, radius bounds, category
+ *     allowlist) and SHA-256 hashed placeCache document IDs.
  *
  * AI AGENT NOTES:
  *   - Do not add requireAuth to these routes — they are intentionally public.
@@ -48,7 +51,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import type { RequestHandler } from 'express';
-import { registerPlacesRoutes, DEFAULT_NEARBY_SEARCH_CONCURRENCY } from './placesRoutes.ts';
+import {
+  registerPlacesRoutes,
+  DEFAULT_NEARBY_SEARCH_CONCURRENCY,
+  buildNearbyCacheKey,
+} from './placesRoutes.ts';
 import {
   ALL_CATEGORIES,
   CATEGORY_PLACE_TYPES,
@@ -731,6 +738,189 @@ test('t15. POST /api/places/nearbySearch warns on non-429 HTTP error and returns
     );
   } finally {
     console.warn = origConsoleWarn;
+  }
+});
+
+test('t16. GET /api/places/nearby rejects slash-injected, array, unbounded radius, and invalid category params without touching Firestore or fetch', async () => {
+  const firestoreReads: string[] = [];
+  const firestoreWrites: string[] = [];
+  let fetchCalls = 0;
+
+  const mockDb: any = {
+    collection: (_col: string) => ({
+      doc: (docId: string) => ({
+        get: async () => {
+          firestoreReads.push(docId);
+          return { exists: false, data: () => undefined };
+        },
+        set: async () => {
+          firestoreWrites.push(docId);
+        },
+      }),
+    }),
+  };
+
+  const app = express();
+  app.use(express.json());
+  registerPlacesRoutes(app, {
+    getDb: () => mockDb,
+    adminAuth: null,
+    mapsLimiter: (_req, _res, next) => next(),
+  });
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const port = (srv.address() as { port: number }).port;
+  const localBase = `http://127.0.0.1:${port}`;
+
+  const overLimitCategories = Array.from({ length: 21 }, () => 'cafe').join(',');
+  const invalidPaths = [
+    '/api/places/nearby?lat=-33.92&lng=18.42&radius=999999&categories=cafe/subcol/marker_doc',
+    '/api/places/nearby?lat=-33.92&lng=18.42&radius=1000&categories=cafe/subcol/marker_doc',
+    '/api/places/nearby?lat=-33.92/subcol/doc&lng=18.42',
+    '/api/places/nearby?lat=-33.92&lng=18.42/subcol/doc',
+    '/api/places/nearby?lat=-33.92&lat=-33.93&lng=18.42',
+    '/api/places/nearby?lat=-33.92&lng=18.42&radius=1000&radius=1500',
+    '/api/places/nearby?lat=-33.92&lng=18.42&categories=cafe&categories=park',
+    '/api/places/nearby?lat=-33.92&lng=18.42&radius=NaN',
+    '/api/places/nearby?lat=-33.92&lng=18.42&radius=0',
+    '/api/places/nearby?lat=-33.92&lng=18.42&radius=-10',
+    '/api/places/nearby?lat=-33.92&lng=18.42&radius=5001',
+    '/api/places/nearby?lat=-33.92&lng=18.42&radius=1000/evil',
+    '/api/places/nearby?lat=-33.92&lng=18.42&radius=',
+    '/api/places/nearby?lat=-33.92&lng=18.42&categories=not_a_table_a_type',
+    '/api/places/nearby?lat=-33.92&lng=18.42&categories=',
+    '/api/places/nearby?lat=-33.92&lng=18.42&categories=cafe,',
+    `/api/places/nearby?lat=-33.92&lng=18.42&categories=${overLimitCategories}`,
+  ];
+
+  try {
+    await withMockedPlacesFetch(
+      async () => {
+        fetchCalls += 1;
+        return new Response(JSON.stringify({ places: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+      async () => {
+        for (const path of invalidPaths) {
+          const res = await fetch(`${localBase}${path}`);
+          assert.equal(res.status, 400, `expected 400 for ${path}, got ${res.status}`);
+        }
+      }
+    );
+    assert.deepEqual(firestoreReads, [], 'invalid requests must never read Firestore');
+    assert.deepEqual(firestoreWrites, [], 'invalid requests must never write Firestore');
+    assert.equal(fetchCalls, 0, 'invalid requests must never invoke upstream Google Places fetch');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('t17. GET /api/places/nearby writes flat SHA-256 cache keys and forwards validated parameters', async () => {
+  const cacheDocs: Record<string, any> = {};
+  const readDocIds: string[] = [];
+  const writtenDocIds: string[] = [];
+  const outboundBodies: any[] = [];
+
+  const mockDb: any = {
+    collection: (_col: string) => ({
+      doc: (docId: string) => ({
+        get: async () => {
+          readDocIds.push(docId);
+          return {
+            exists: Boolean(cacheDocs[docId]),
+            data: () => cacheDocs[docId],
+          };
+        },
+        set: async (data: any) => {
+          writtenDocIds.push(docId);
+          cacheDocs[docId] = data;
+        },
+      }),
+    }),
+  };
+
+  const app = express();
+  app.use(express.json());
+  registerPlacesRoutes(app, {
+    getDb: () => mockDb,
+    adminAuth: null,
+    mapsLimiter: (_req, _res, next) => next(),
+  });
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const port = (srv.address() as { port: number }).port;
+  const localBase = `http://127.0.0.1:${port}`;
+
+  try {
+    await withMockedPlacesFetch(
+      async (init) => {
+        outboundBodies.push(JSON.parse(String(init?.body ?? '{}')));
+        return new Response(
+          JSON.stringify({
+            places: [{ id: 'place-1', displayName: { text: 'Cape Town Cafe' } }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      },
+      async () => {
+        // 1. Default radius (1000) without categories
+        const defaultRes = await fetch(`${localBase}/api/places/nearby?lat=-33.9249&lng=18.4241`);
+        assert.equal(defaultRes.status, 200);
+        const defaultJson: any = await defaultRes.json();
+        assert.equal(defaultJson.length, 1);
+        assert.deepEqual(outboundBodies[0], {
+          locationRestriction: {
+            circle: {
+              center: { latitude: -33.9249, longitude: 18.4241 },
+              radius: 1000,
+            },
+          },
+          maxResultCount: 20,
+        });
+
+        // 2. Valid categories with duplicates/unsorted order
+        const catRes = await fetch(
+          `${localBase}/api/places/nearby?lat=-33.9249&lng=18.4241&radius=1500&categories=restaurant,cafe,cafe`
+        );
+        assert.equal(catRes.status, 200);
+        assert.deepEqual(outboundBodies[1], {
+          locationRestriction: {
+            circle: {
+              center: { latitude: -33.9249, longitude: 18.4241 },
+              radius: 1500,
+            },
+          },
+          maxResultCount: 20,
+          includedTypes: ['cafe', 'restaurant'],
+        });
+
+        // 3. Reordered categories hit the same hashed cache key without another upstream fetch
+        const cachedRes = await fetch(
+          `${localBase}/api/places/nearby?lat=-33.9249&lng=18.4241&radius=1500&categories=cafe,restaurant`
+        );
+        assert.equal(cachedRes.status, 200);
+        assert.equal(outboundBodies.length, 2, 'equivalent reordered categories should serve from cache');
+
+        const expectedDefaultKey = buildNearbyCacheKey(-33.9249, 18.4241, 1000, []);
+        const expectedCatKey = buildNearbyCacheKey(-33.9249, 18.4241, 1500, ['cafe', 'restaurant']);
+        assert.deepEqual(writtenDocIds, [expectedDefaultKey, expectedCatKey]);
+        assert.deepEqual(readDocIds, [expectedDefaultKey, expectedCatKey, expectedCatKey]);
+        for (const docId of [...readDocIds, ...writtenDocIds]) {
+          assert.match(docId, /^nearby_[0-9a-f]{64}$/, `cache key must be flat SHA-256 hex, got ${docId}`);
+          assert.ok(!docId.includes('/'), `cache key must not contain slash: ${docId}`);
+        }
+      }
+    );
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
 

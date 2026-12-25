@@ -56,6 +56,9 @@
  *     in-flight coalescing map, and bounded parallel worker pool (default
  *     concurrency 3, configurable via PLACES_NEARBY_CONCURRENCY or deps) with
  *     AbortController cancellation and partial-success persistence.
+ *   - 2026-12-25: Hardened GET /api/places/nearby with strict single-string
+ *     query validation (finite coords, bounded radius 1..5000m, allowlisted
+ *     Table A place types) and SHA-256 hashed placeCache document IDs.
  *
  * AI AGENT NOTES:
  *   - Invariant: Never add requireAuth to these routes — they are intentionally
@@ -65,6 +68,7 @@
  * ============================================================
  */
 
+import crypto from 'node:crypto';
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import type { Auth } from 'firebase-admin/auth';
@@ -88,6 +92,11 @@ import type { PlaceRecord, NeighborhoodErrorResponse } from '../../types/neighbo
 export const DEFAULT_NEARBY_SEARCH_CONCURRENCY = 3;
 const PLACE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_IN_FLIGHT_CATEGORY_FETCHES = 1000;
+const MAX_NEARBY_RADIUS_METERS = 5000;
+const MAX_NEARBY_CATEGORIES = 20;
+const ALLOWED_NEARBY_PLACE_TYPES: ReadonlySet<string> = new Set(
+  Object.values(CATEGORY_PLACE_TYPES).flat()
+);
 
 type CategoryFetchOutcome =
   | { status: 'ok'; category: AmenityCategory; places: PlaceRecord[]; fetchedAt: string }
@@ -117,6 +126,18 @@ export function buildCategoryCacheKey(
 ): string {
   const safeTenantId = tenantId.replace(/[^a-zA-Z0-9_-]/g, '_');
   return `tenant_${safeTenantId}_parcel_${safeParcelId}_r${radiusMeters}_category_${category}`;
+}
+
+export function buildNearbyCacheKey(
+  lat: number,
+  lng: number,
+  radiusMeters: number,
+  categories: readonly string[]
+): string {
+  const normalizedCategories = Array.from(new Set(categories)).sort();
+  const canonical = `${lat.toFixed(5)}|${lng.toFixed(5)}|${radiusMeters}|${normalizedCategories.join(',')}`;
+  const hash = crypto.createHash('sha256').update(canonical).digest('hex');
+  return `nearby_${hash}`;
 }
 
 function computeStraightLineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -330,10 +351,20 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       return res.json([]);
     }
 
-    const parsedLat = parseFloat(lat as string);
-    const parsedLng = parseFloat(lng as string);
+    if (typeof lat !== 'string' || typeof lng !== 'string') {
+      return res.status(400).json({ error: "Valid coordinate lat and lng query parameters are required" });
+    }
 
-    if (isNaN(parsedLat) || isNaN(parsedLng)) {
+    const trimmedLat = lat.trim();
+    const trimmedLng = lng.trim();
+    if (trimmedLat === '' || trimmedLng === '') {
+      return res.status(400).json({ error: "Valid coordinate lat and lng query parameters are required" });
+    }
+
+    const parsedLat = Number(trimmedLat);
+    const parsedLng = Number(trimmedLng);
+
+    if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng)) {
       return res.status(400).json({ error: "Valid coordinate lat and lng query parameters are required" });
     }
 
@@ -341,9 +372,35 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       return res.status(400).json({ error: "EPSG:4326 geographic threshold failure: Null-Island [0,0] or out-of-range coordinates rejected" });
     }
 
+    if (typeof radius !== 'string' || radius.trim() === '') {
+      return res.status(400).json({ error: `Invalid radius query parameter: must be a positive number up to ${MAX_NEARBY_RADIUS_METERS} meters` });
+    }
+
+    const parsedRadius = Number(radius.trim());
+    if (!Number.isFinite(parsedRadius) || parsedRadius <= 0 || parsedRadius > MAX_NEARBY_RADIUS_METERS) {
+      return res.status(400).json({ error: `Invalid radius query parameter: must be a positive number up to ${MAX_NEARBY_RADIUS_METERS} meters` });
+    }
+
+    let validatedCategories: string[] = [];
+    if (categories !== undefined) {
+      if (typeof categories !== 'string') {
+        return res.status(400).json({ error: "Invalid categories query parameter: must be a comma-separated string of supported place types" });
+      }
+      const rawItems = categories.split(',').map((item) => item.trim());
+      if (rawItems.length === 0 || rawItems.length > MAX_NEARBY_CATEGORIES) {
+        return res.status(400).json({ error: `Invalid categories query parameter: at most ${MAX_NEARBY_CATEGORIES} place types are allowed` });
+      }
+      for (const item of rawItems) {
+        if (!item || !ALLOWED_NEARBY_PLACE_TYPES.has(item)) {
+          return res.status(400).json({ error: "Invalid categories query parameter: contains unsupported or malformed place type" });
+        }
+      }
+      validatedCategories = Array.from(new Set(rawItems)).sort();
+    }
+
     try {
       const db = deps.getDb();
-      const cacheKey = `nearby_${lat}_${lng}_${radius}_${categories}`;
+      const cacheKey = buildNearbyCacheKey(parsedLat, parsedLng, parsedRadius, validatedCategories);
 
       if (db) {
         try {
@@ -361,14 +418,18 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
 
       const locationRestriction = {
         circle: {
-          center: { latitude: parseFloat(lat as string), longitude: parseFloat(lng as string) },
-          radius: parseFloat(radius as string),
+          center: { latitude: parsedLat, longitude: parsedLng },
+          radius: parsedRadius,
         },
       };
 
-      const body: any = { locationRestriction, maxResultCount: 20 };
-      if (categories) {
-        body.includedTypes = (categories as string).split(',');
+      const body: {
+        locationRestriction: typeof locationRestriction;
+        maxResultCount: number;
+        includedTypes?: string[];
+      } = { locationRestriction, maxResultCount: 20 };
+      if (validatedCategories.length > 0) {
+        body.includedTypes = validatedCategories;
       }
 
       const response = await fetch(`https://places.googleapis.com/v1/places:searchNearby`, {
@@ -385,7 +446,6 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       const results = data.places || [];
 
       try {
-        const db = deps.getDb();
         if (db) {
           await db.collection('placeCache').doc(cacheKey).set({
             results,
