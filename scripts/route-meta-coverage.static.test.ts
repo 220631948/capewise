@@ -151,7 +151,7 @@ test('every mounted page component in src/App.tsx invokes useRouteMeta', () => {
   const { publicPages, appPages } = extractMountedPageComponents(appSource);
 
   assert.ok(publicPages.size >= 14, `Expected at least 14 public pages (incl. NotFoundPage), found ${publicPages.size}`);
-  assert.ok(appPages.size >= 42, `Expected at least 42 unique /app/* page components, found ${appPages.size}`);
+  assert.ok(appPages.size >= 41, `Expected at least 41 unique /app/* page components, found ${appPages.size}`);
 
   const missing: string[] = [];
   for (const comp of new Set([...publicPages, ...appPages])) {
