@@ -18,8 +18,9 @@
 # KEY ELEMENTS:
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
 #   - jobs.tests (4-leg parallel matrix: quality, authz, domain, unit)
-#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, governance, security gate, workflow lint)
+#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
+#   - jobs.functions-build (Cloud Functions npm ci + TypeScript build for functions/)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
@@ -54,6 +55,8 @@
 #   - 2026-12-21: added blocking `a11y-audit` job running Playwright + @axe-core/playwright
 #     across all 14 public/guest routes at desktop and mobile viewports and wired it into
 #     `jobs.gate.needs`.
+#   - 2026-12-24: wired fail-closed module reachability gate (npm run qa:reachability)
+#     into security-compliance to block newly orphaned non-UI and UI modules.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -181,6 +184,12 @@ jobs:
 
       - name: Verify Mermaid diagrams
         run: npm run docs:mermaid
+
+      # Module reachability gate (non-UI + UI). Fails closed when any new unreachable
+      # TypeScript module appears outside the canonical production entry points and
+      # documented bounded allowlists.
+      - name: Verify module reachability
+        run: npm run qa:reachability
 
       - name: Verify VITE_ secret names
         run: npm run security:env-names
