@@ -47,6 +47,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown, ArrowUp, Download, RefreshCw, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { downloadBlob } from '@/utils/blobDownload';
 import { AccessibleResizeHandle, ResizePresetMenu } from '@/components/ui/AccessibleResizeHandle';
 import type { SelectionAction } from '@/hooks/useSpatialSelection';
 import { useGeographicScope } from '@/hooks/useGeographicScope';
@@ -234,14 +235,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
   const handleExport = () => {
     const csv = featuresToCsv(sorted, columns);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `capewise-features-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `capewise-features-${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
   return (

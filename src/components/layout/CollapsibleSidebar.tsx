@@ -35,6 +35,7 @@
  *     Navigation links; browseMode toggle; context-based rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Rendered optional route manifest badge chips (e.g. 'Preview' for Lab pre-screeners) on expanded sidebar items.
  *   - 2026-12-21: Aligned sidebar brand header on primary-600 MapPin icon and CapeWise GIS label to match AppLayout; removed animate-spin-slow from Admin Suite Globe icon.
  *   - 2026-12-21: Locked sidebar items (and /app/profile in bottomNavItems) now
  *     route guests to /sign-in with state={{ from: { pathname: item.to, search: '', hash: '' } }}
@@ -334,7 +335,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                             >
                               {/* Inner soft glow */}
                               {isActive && (
-                                <div className="absolute inset-0 bg-gradient-to-r from-primary-500/10 to-primary-400/5 pointer-events-none" />
+                                <div className="absolute inset-0 bg-linear-to-r from-primary-500/10 to-primary-400/5 pointer-events-none" />
                               )}
 
                               <item.icon className={cn(
@@ -355,6 +356,11 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                                   </motion.span>
                                 )}
                               </AnimatePresence>
+                              {!isCollapsed && item.badge && (
+                                <span className="z-[var(--z-status,10)] ml-auto shrink-0 rounded-full border border-state-warning/30 bg-state-warning/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-state-warning">
+                                  {item.badge}
+                                </span>
+                              )}
                             </NavLink>
                           )}
                         </React.Fragment>
