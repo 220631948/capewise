@@ -105,24 +105,22 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   loading?: boolean;
   /** Optional supplemental screen-reader context wired via aria-describedby (WCAG ARIA1) without overriding the visible label. */
   accessibleDescription?: string;
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
-const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  (
-    {
-      className = "",
-      variant = "primary",
-      size = "default",
-      asChild = false,
-      loading = false,
-      accessibleDescription,
-      "aria-describedby": ariaDescribedBy,
-      children,
-      disabled,
-      ...props
-    },
-    ref
-  ) => {
+const Button = ({
+  className = "",
+  variant = "primary",
+  size = "default",
+  asChild = false,
+  loading = false,
+  accessibleDescription,
+  "aria-describedby": ariaDescribedBy,
+  children,
+  disabled,
+  ref,
+  ...props
+}: ButtonProps) => {
     const generatedDescriptionId = React.useId();
     const descriptionId = accessibleDescription ? `${generatedDescriptionId}-desc` : undefined;
     const describedBy = [ariaDescribedBy, descriptionId].filter(Boolean).join(" ") || undefined;
@@ -178,8 +176,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         </span>
       </>
     );
-  }
-);
+  };
 Button.displayName = "Button";
 
 export { Button };
