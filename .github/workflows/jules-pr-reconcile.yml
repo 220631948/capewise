@@ -57,6 +57,9 @@
 #     to classify conflicting files, hot-file collisions, and wave order;
 #     updated `reconcile` to sync conflict labels and post idempotent
 #     conflict triage comments.
+#   - 2026-12-25: scoped concurrency by event_name and PR number so
+#     burst pull_request events never cancel unrelated PR runs or
+#     active schedule/workflow_dispatch sweeps.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata and bare Git objects,
@@ -87,8 +90,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   conflict-triage:
