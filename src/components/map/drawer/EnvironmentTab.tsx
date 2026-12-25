@@ -32,8 +32,9 @@
  *   - ./types (DrawerTabComponentProps)
  *
  * CHANGE NOTES:
- *   - 2026-12-25: Clear wildfireAssessment on early return and before each fetch,
- *     and abort in-flight /api/environmental/risk requests on parcel switch/unmount.
+ *   - 2026-12-25: Migrated wildfire risk fetch to shared useParcelAsyncFetch hook
+ *     so wildfireAssessment clears immediately on missing coordinates, parcel
+ *     switches, and failed/empty responses with AbortController cancellation.
  *   - 2026-11-07: Wired PBI-016 EnvironmentalHazardCard with quad-state
  *     statutory screening (NWA §144, NEM:ICMA §15, CoCT Coastal By-Law 2020)
  *     and safe-harbor disclosures.
@@ -43,9 +44,10 @@
  * ============================================================
  */
 
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo } from 'react';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
 import { PropertySpatialContextCard } from '@/components/map/PropertySpatialContextCard';
 import { EnvironmentalHazardCard } from '@/components/planning/EnvironmentalHazardCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
@@ -95,71 +97,53 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
 
   const sg26Code = feature.sg26 || (feature.properties as any)?.sg26 || feature.id;
 
-  const [wildfireAssessment, setWildfireAssessment] = useState<EnvironmentalRiskResult | null>(null);
-  const [isWildfireLoading, setIsWildfireLoading] = useState(false);
-
   const featureCenter = feature?.center;
   const centroidLng = (feature as any)?.centroidLng as number | undefined;
   const centroidLat = (feature as any)?.centroidLat as number | undefined;
 
-  // Per-parcel reset convention: drawer tabs stay mounted across parcel switches
-  // (RightDetailDrawerContent has no feature.id key), so local state must be
-  // explicitly reset when parcel identifiers or coordinates change.
-  useEffect(() => {
-    const coords: [number, number] | null = featureCenter
+  const wildfireCoords = useMemo<[number, number] | null>(() => {
+    const raw: [number, number] | null = featureCenter
       ? (Array.isArray(featureCenter)
           ? [featureCenter[0], featureCenter[1]]
           : [featureCenter.lng, featureCenter.lat])
-      : centroidLng && centroidLat
+      : typeof centroidLng === 'number' && typeof centroidLat === 'number'
       ? [centroidLng, centroidLat]
       : null;
 
-    if (!coords || !sg26Code) {
-      setWildfireAssessment(null);
-      setIsWildfireLoading(false);
-      return;
+    if (
+      !raw ||
+      typeof raw[0] !== 'number' ||
+      typeof raw[1] !== 'number' ||
+      !Number.isFinite(raw[0]) ||
+      !Number.isFinite(raw[1]) ||
+      (raw[0] === 0 && raw[1] === 0)
+    ) {
+      return null;
     }
+    return raw;
+  }, [featureCenter, centroidLng, centroidLat]);
 
-    const controller = new AbortController();
-    let isMounted = true;
-    setWildfireAssessment(null);
-    setIsWildfireLoading(true);
+  const wildfireLng = wildfireCoords?.[0];
+  const wildfireLat = wildfireCoords?.[1];
 
-    const fetchWildfire = async () => {
-      try {
+  const { data: wildfireAssessment, isLoading: isWildfireLoading } =
+    useParcelAsyncFetch<EnvironmentalRiskResult>({
+      parcelKey: String(feature?.id ?? sg26Code ?? ''),
+      enabled: Boolean(wildfireCoords && sg26Code),
+      deps: [sg26Code, wildfireLng, wildfireLat],
+      fetcher: async (signal) => {
+        if (!wildfireCoords || !sg26Code) return null;
         const res = await fetch('/api/environmental/risk', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ parcelSg26: String(sg26Code), coordinates: coords }),
-          signal: controller.signal,
+          body: JSON.stringify({ parcelSg26: String(sg26Code), coordinates: wildfireCoords }),
+          signal,
         });
-        if (!isMounted || controller.signal.aborted) return;
-        if (res.ok) {
-          const data = await res.json();
-          if (isMounted && !controller.signal.aborted) {
-            setWildfireAssessment(data ?? null);
-          }
-        } else {
-          setWildfireAssessment(null);
-        }
-      } catch (err) {
-        if ((err as { name?: string })?.name === 'AbortError' || !isMounted || controller.signal.aborted) {
-          return;
-        }
-        setWildfireAssessment(null);
-      } finally {
-        if (isMounted && !controller.signal.aborted) {
-          setIsWildfireLoading(false);
-        }
-      }
-    };
-
-    fetchWildfire();
-    return () => {
-      isMounted = false;
-      controller.abort();
-    };
-  }, [sg26Code, featureCenter, centroidLng, centroidLat]);
+        if (!res.ok) return null;
+        const data = (await res.json()) as EnvironmentalRiskResult | null;
+        return data && typeof data === 'object' ? data : null;
+      },
+    });
 
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
