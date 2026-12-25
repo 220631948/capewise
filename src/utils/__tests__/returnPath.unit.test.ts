@@ -36,7 +36,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isSafeInternalPath, resolveInternalReturnDestination } from '../returnPath.ts';
+import {
+  isInviteJoinReturnDestination,
+  isSafeInternalPath,
+  resolveInternalReturnDestination,
+} from '../returnPath.ts';
 
 test('isSafeInternalPath accepts single-slash internal paths and rejects open redirects', () => {
   assert.equal(isSafeInternalPath('/app/parcel/12345'), true);
@@ -95,4 +99,36 @@ test('resolveInternalReturnDestination rejects open-redirect objects and falls b
 
 test('resolveInternalReturnDestination accepts safe string return paths', () => {
   assert.equal(resolveInternalReturnDestination('/app/projects'), '/app/projects');
+});
+
+test('isInviteJoinReturnDestination detects safe /join?invite= targets and rejects open redirects', () => {
+  assert.equal(
+    isInviteJoinReturnDestination({ pathname: '/join', search: '?invite=INV-1234567890AB', hash: '' }),
+    true,
+  );
+  assert.equal(
+    isInviteJoinReturnDestination('/join?invite=INV-1234567890AB'),
+    true,
+  );
+  assert.equal(
+    isInviteJoinReturnDestination({ pathname: '/join', search: '' }),
+    false,
+  );
+  assert.equal(
+    isInviteJoinReturnDestination({ pathname: '/join', search: '?invite=   ' }),
+    false,
+  );
+  assert.equal(
+    isInviteJoinReturnDestination({ pathname: '/app/map', search: '?invite=INV-1234567890AB' }),
+    false,
+  );
+  assert.equal(
+    isInviteJoinReturnDestination('//evil.com/join?invite=INV-1234567890AB'),
+    false,
+  );
+  assert.equal(
+    isInviteJoinReturnDestination({ pathname: '/\\evil.com/join', search: '?invite=INV-1234567890AB' }),
+    false,
+  );
+  assert.equal(isInviteJoinReturnDestination(null), false);
 });

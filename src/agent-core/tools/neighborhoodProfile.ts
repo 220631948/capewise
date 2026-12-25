@@ -66,6 +66,10 @@ import {
   calculateStraightLineDistanceMeters,
 } from '../../services/neighborhoodProfile';
 import { PlaceRecord } from '../../types/neighborhood';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  assertValidLngLat as assertValidLngLatGuard,
+} from '../../utils/coordinateGuards';
 
 export interface NeighborhoodProfileToolInput {
   center: LngLat;
@@ -75,18 +79,16 @@ export interface NeighborhoodProfileToolInput {
 }
 
 function assertValidCenter(lngLat: LngLat): void {
-  const [lng, lat] = lngLat;
-  if (lng === 0 && lat === 0) {
-    throw new Error('SpatialThresholdFailure: Null-Island [0,0] rejected.');
-  }
-  if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
-    throw new Error('center coordinates must be finite numbers.');
-  }
-  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-    throw new Error(
-      `SpatialBoundaryFailure: center out of range: lng ${lng} ([-180,180]), lat ${lat} ([-90,90])`
-    );
-  }
+  assertValidLngLatGuard(lngLat, {
+    tolerance: NULL_ISLAND_EPSILON_EXACT,
+    order: 'null-first',
+    messages: {
+      nullIsland: () => 'SpatialThresholdFailure: Null-Island [0,0] rejected.',
+      nonFinite: () => 'center coordinates must be finite numbers.',
+      outOfBounds: (lng, lat) =>
+        `SpatialBoundaryFailure: center out of range: lng ${lng} ([-180,180]), lat ${lat} ([-90,90])`,
+    },
+  });
 }
 
 function getFixturePlaces(center: [number, number]): PlaceRecord[] {

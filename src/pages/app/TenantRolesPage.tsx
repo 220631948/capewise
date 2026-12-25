@@ -202,19 +202,21 @@ export const TenantRolesPage: React.FC = () => {
 
                   {/* Desktop view actions block (Fitts's Law: Accessible targets) */}
                   {canManage && !role.isSystem && (
-                    <div className="flex gap-1.5 shrink-0 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button 
-                        onClick={() => navigate(`/app/roles/${role.id}/edit`)} 
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 font-bold text-xs cursor-pointer border border-primary-100"
+                    <div className="flex gap-1.5 shrink-0 opacity-100 sm:reveal-on-hover-or-focus">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/app/roles/${role.id}/edit`)}
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 font-bold text-xs cursor-pointer border border-primary-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
-                        <Edit2 className="w-3.5 h-3.5" /> 
+                        <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Edit</span>
                       </button>
-                      <button 
-                        onClick={() => handleDeleteRole(role)} 
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error font-bold text-xs cursor-pointer border border-state-error-border"
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRole(role)}
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error font-bold text-xs cursor-pointer border border-state-error-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
-                        <Trash2 className="w-3.5 h-3.5" /> 
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Delete</span>
                       </button>
                     </div>

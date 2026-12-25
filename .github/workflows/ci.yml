@@ -1,7 +1,7 @@
 # ============================================================
 # FILE: .github/workflows/ci.yml
 # PURPOSE:
-#   Trunk gate for main/master: Gitleaks secret scan, ESLint,
+#   Trunk gate for master: Gitleaks secret scan, ESLint,
 #   TypeScript typecheck, and production build. The gate job posts
 #   the exact "CI & Security Checks" context required by the
 #   "Protect Default Branch" ruleset - GitHub matches required
@@ -12,22 +12,24 @@
 #   - Post required merge-gate contexts for branch protection
 #
 # ARCHITECTURE ROLE:
-#   Runs on push and pull_request to master/main; consumed by the
+#   Runs on push and pull_request to master; consumed by the
 #   repo ruleset, not by deploy-production.yml (separate release flow).
 #
 # KEY ELEMENTS:
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
-#   - jobs.tests (automated test discovery runner via npm run test:discover)
-#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, env-names, governance, security gate, workflow lint)
+#   - jobs.tests (4-leg parallel matrix: quality, authz, domain, unit)
+#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
+#   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions npm ci + TypeScript build for functions/)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 22 + npm@11.14.1)
-#   - actions/setup-node@v4 (Node 22 + npm cache for functions/package-lock.json)
+#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
+#   - actions/setup-node@v4 (Node 24 LTS via .nvmrc + npm cache for functions/package-lock.json)
 #   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
 #   - gitleaks/gitleaks-action@v2
 #   - actionlint@1.7.12, zizmor@1.33.1 (GitHub Actions workflow linting)
+#   - actions/upload-artifact@v4 (per-route axe JSON diagnostics)
 #
 # DATA FLOW:
 #   Input:
@@ -38,9 +40,11 @@
 # CHANGE NOTES:
 #   - Do not rename jobs.gate: the ruleset requires the literal
 #     "CI & Security Checks" context string
-#   - Gate has no if:always on purpose: skipped is not success,
-#     so any failed upstream job keeps the merge blocked
+#   - Gate runs with if: always() and fails closed unless every upstream job
+#     concludes with success; without if: always(), GitHub marks the required
+#     check as skipped on upstream failure and treats skipped as passing
 #   - Concurrency cancels superseded runs per workflow+ref
+#   - Test execution delegates to npm run test:discover (scripts/qa/run-discovered-tests.mjs)
 #   - 2026-11-04: conflict-marker step added. Markers compile, so no
 #     existing step could see the debris merge 0a781224 left on a default branch.
 #   - 2026-12-21: split serial validate job into parallel jobs, unified Node/gate
@@ -49,12 +53,16 @@
 #   - 2026-12-21: added fail-closed GitHub Actions workflow lint step
 #     (actionlint + zizmor) to security-compliance so unsafe interpolations, syntax
 #     errors, and overly broad permissions are blocked by CI & Security Checks.
-#   - 2026-12-24: replaced manual test lanes in jobs.tests with automated discovery
-#     (npm run test:discover), wired docs:specs, docs:mermaid, and security:env-names
-#     into security-compliance, and added parallel functions-build job to gate.needs.
+#   - 2026-12-21: added blocking `a11y-audit` job running Playwright + @axe-core/playwright
+#     across all 14 public/guest routes at desktop and mobile viewports and wired it into
+#     `jobs.gate.needs`.
+#   - 2026-12-24: wired fail-closed module reachability gate (npm run qa:reachability)
+#     into security-compliance to block newly orphaned non-UI and UI modules.
+#   - 2026-12-25: retired legacy main branch from push/pull_request triggers; master is
+#     the sole trunk branch.
 #
 # AI AGENT NOTES:
-#   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
+#   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
 #   - Ruleset edits are settings changes: propose, never assume
 # ============================================================
 
@@ -62,9 +70,9 @@ name: CI & Security Checks
 
 on:
   push:
-    branches: [ master, main ]
+    branches: [ master ]
   pull_request:
-    branches: [ master, main ]
+    branches: [ master ]
   merge_group:
     types: [ checks_requested ]
   workflow_dispatch:
@@ -74,8 +82,8 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint-typecheck-build:
@@ -85,7 +93,9 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
@@ -99,20 +109,31 @@ jobs:
       - name: Run Production Build
         run: npm run build
 
+      - name: Verify lazy chunk boundaries
+        run: npm run qa:lazy-chunks
+
   tests:
-    name: Automated Test Discovery Suite
+    name: Tests (${{ matrix.suite }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [quality, authz, domain, unit]
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
-      - name: Run Discovered Test Suite
-        run: npm run test:discover
+      - name: Run ${{ matrix.suite }} test suite
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: npm run "test:${SUITE}"
 
       # Firestore Rules Tests (test:rules) requires the Firebase CLI +
       # emulator (JDK + firebase-tools), which are not available on the
@@ -126,12 +147,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Run Gitleaks Secret Scanner
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -148,20 +170,36 @@ jobs:
       - name: Verify no committed conflict markers
         run: node scripts/qa/verify-no-conflict-markers.mjs
 
+      # Test-script manifest integrity. Node v22 `node --test` exits 0 without warning on
+      # nonexistent test paths when at least one valid test file also runs, so stray runner
+      # tokens or deleted test paths in package.json otherwise slip through CI silently.
+      - name: Verify test script manifest integrity
+        run: npm run qa:test-scripts
+
       # Documentation link integrity. Nothing else in the pipeline covers this; the gate
       # scans tracked AND unstaged Markdown and fails on unresolvable relative links and on
       # non-portable file:/// or root-absolute targets.
       - name: Verify documentation links
         run: node scripts/qa/verify-doc-links.mjs
 
-      # Specification suite integrity, Mermaid diagram validation, and VITE_ secret-name guard.
+      # Citation-drift integrity. Fails on dead numbered adapter citations and
+      # unresolved heading-name citations.
+      - name: Verify citation integrity
+        run: npm run citations:gate
+
       - name: Verify specification suite
         run: npm run docs:specs
 
-      - name: Verify Mermaid diagram blocks
+      - name: Verify Mermaid diagrams
         run: npm run docs:mermaid
 
-      - name: Verify no secret-shaped VITE_ env names
+      # Module reachability gate (non-UI + UI). Fails closed when any new unreachable
+      # TypeScript module appears outside the canonical production entry points and
+      # documented bounded allowlists.
+      - name: Verify module reachability
+        run: npm run qa:reachability
+
+      - name: Verify VITE_ secret names
         run: npm run security:env-names
 
       # Governance-leak containment: internal markers such as `AGENTS.md §5` must not
@@ -170,6 +208,12 @@ jobs:
       # inspects user-reachable text.
       - name: Governance-leak gate
         run: npm run governance:gate -- --dir .
+
+      # User-facing jargon-leak containment: backend vendor names, raw role enums,
+      # internal database keys (e.g. `tenantId`), and wire specs must not reach
+      # user-facing JSX text, attributes, toasts, or copy literals.
+      - name: Jargon-leak gate
+        run: npm run jargon:gate -- --dir .
 
       # Second, independent secret scan. Deliberate duplication of the gitleaks action above
       # (decision QDR-007): this step exercises the repository's own .gitleaks.toml and exit
@@ -187,47 +231,119 @@ jobs:
         run: |
           set -euo pipefail
           ACTIONLINT_VERSION="1.7.12"
-          curl -sSfL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
-            | tar -xz -C /tmp actionlint
+          ACTIONLINT_SHA256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+          ACTIONLINT_ARCHIVE="$(mktemp /tmp/actionlint.XXXXXX.tar.gz)"
+          trap 'rm -f "$ACTIONLINT_ARCHIVE"' EXIT
+          curl -sSfL -o "$ACTIONLINT_ARCHIVE" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          printf '%s  %s\n' "$ACTIONLINT_SHA256" "$ACTIONLINT_ARCHIVE" | sha256sum -c -
+          tar -xzf "$ACTIONLINT_ARCHIVE" -C /tmp actionlint
           /tmp/actionlint
           if command -v uvx >/dev/null 2>&1; then
-            uvx --from zizmor==1.33.1 zizmor --no-online-audits .github/workflows/
+            uvx --from zizmor==1.33.1 zizmor --no-online-audits .github/workflows/ .github/actions/
           else
-            pipx run --spec zizmor==1.33.1 zizmor --no-online-audits .github/workflows/
+            pipx run --spec zizmor==1.33.1 zizmor --no-online-audits .github/workflows/ .github/actions/
+          fi
+
+  a11y-audit:
+    name: Accessibility Audit (Playwright + axe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Ensure Chromium browser is available
+        run: |
+          if [ ! -x /usr/bin/google-chrome ] && [ ! -x /usr/bin/chromium ]; then
+            npx playwright install chromium
+          fi
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Start local server on :3001
+        env:
+          PORT: 3001
+          CORS_ORIGINS: http://127.0.0.1:3001
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+        run: |
+          nohup node dist/server.cjs > a11y-server.log 2>&1 &
+          SERVER_PID=$!
+          echo "SERVER_PID=$SERVER_PID" >> "$GITHUB_ENV"
+          for _ in {1..30}; do
+            if curl -sf http://127.0.0.1:3001/ >/dev/null; then
+              echo "Server ready"
+              break
+            fi
+            sleep 1
+          done
+          if ! curl -sf http://127.0.0.1:3001/ >/dev/null; then
+            echo "Server failed to start"
+            cat a11y-server.log
+            kill "$SERVER_PID" 2>/dev/null || true
+            exit 1
+          fi
+
+      - name: Run Playwright + axe WCAG 2.2 AA audit across 14 public and guest routes
+        run: node scripts/qa/a11y-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out
+
+      - name: Upload per-route axe diagnostic JSON artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: a11y-audit-diagnostics
+          path: a11y-audit-out/
+          retention-days: 14
+
+      - name: Stop local server
+        if: always()
+        run: |
+          if [ -n "${SERVER_PID:-}" ]; then
+            kill "$SERVER_PID" 2>/dev/null || true
           fi
 
   functions-build:
-    name: Build Cloud Functions
+    name: Functions Build
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js (functions)
-        uses: actions/setup-node@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: '22'
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: '.nvmrc'
           cache: npm
           cache-dependency-path: functions/package-lock.json
 
-      - name: Install Cloud Functions dependencies
+      - name: Install functions dependencies
         run: npm --prefix functions ci
 
-      - name: Build Cloud Functions
+      - name: Build functions
         run: npm --prefix functions run build
 
   gate:
     name: CI & Security Checks
-    needs: [lint-typecheck-build, tests, security-compliance, functions-build]
+    needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:
-      - name: Confirm validation passed
+      - name: Confirm validation and accessibility checks passed
         run: |
           echo "lint-typecheck-build: ${{ needs.lint-typecheck-build.result }}"
           echo "tests: ${{ needs.tests.result }}"
           echo "security-compliance: ${{ needs.security-compliance.result }}"
+          echo "a11y-audit: ${{ needs.a11y-audit.result }}"
           echo "functions-build: ${{ needs.functions-build.result }}"

@@ -35,6 +35,8 @@
  *     watchlists and matchLogs lists; writes to `watchlists` / `match_logs`
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Extended WatchlistFilters with optional allotmentAreas, zonings,
+ *     municipalities, and propertyTypes arrays while preserving legacy fields.
  *   - 2026-11-06: Added `alertsEnabled` to Watchlist schema; all mutations are
  *     now optimistic with rollback on failure so a failed write never leaves a
  *     ghost entry in the local list. Errors are re-thrown so the page layer
@@ -60,7 +62,11 @@ export interface WatchlistFilters {
   minPrice?: number;
   maxPrice?: number;
   zoning?: string;
+  zonings?: string[];
   allotmentArea?: string;
+  allotmentAreas?: string[];
+  municipalities?: string[];
+  propertyTypes?: string[];
 }
 
 export interface Watchlist {

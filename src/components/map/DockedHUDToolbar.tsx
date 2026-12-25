@@ -43,6 +43,8 @@
  *     content scrolls within its available height without toolbar overflow clipping.
  *   - Surface tokens flip with the theme; inactive controls retain readable hover states.
  *   - Accessible names retain the visible AI Query and changing Select mode labels.
+ *   - 2026-12-24: Scoped useOverlayRegistry subscriptions to atomic selectors
+ *     so unrelated overlay state changes do not re-render the toolbar.
  *
  * AI AGENT NOTES:
  *   - Preserve parent callback order and Buffer/Measure/AI/Legend/3D state semantics.
@@ -107,17 +109,15 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
   isMeasuring = false,
   onToggleMeasure,
 }) => {
-  const {
-    activePrimaryTool,
-    setActivePrimaryTool,
-    showBuffer,
-    setShowBuffer,
-    setBufferPanelOpen,
-    isLegendExpanded,
-    setLegendExpanded,
-    showSpatialBuilder,
-    setSpatialBuilderOpen,
-  } = useOverlayRegistry();
+  const activePrimaryTool = useOverlayRegistry((s) => s.activePrimaryTool);
+  const setActivePrimaryTool = useOverlayRegistry((s) => s.setActivePrimaryTool);
+  const showBuffer = useOverlayRegistry((s) => s.showBuffer);
+  const setShowBuffer = useOverlayRegistry((s) => s.setShowBuffer);
+  const setBufferPanelOpen = useOverlayRegistry((s) => s.setBufferPanelOpen);
+  const isLegendExpanded = useOverlayRegistry((s) => s.isLegendExpanded);
+  const setLegendExpanded = useOverlayRegistry((s) => s.setLegendExpanded);
+  const showSpatialBuilder = useOverlayRegistry((s) => s.showSpatialBuilder);
+  const setSpatialBuilderOpen = useOverlayRegistry((s) => s.setSpatialBuilderOpen);
 
   const [selectMenuOpen, setSelectMenuOpen] = useState(false);
   const [drawMenuOpen, setDrawMenuOpen] = useState(false);

@@ -228,4 +228,50 @@ describe('convertGeoJsonToDxf Unit Tests', () => {
       /No valid spatial geometry/i,
     );
   });
+
+  test('7. Routes registry categories to distinct named CAD layers declared in the LAYER table', () => {
+    const categorized = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { layerCategory: 'infrastructure', name: 'Substation A' },
+          geometry: { type: 'Point', coordinates: [18.4237, -33.9247] },
+        },
+        {
+          type: 'Feature',
+          properties: { layerCategory: 'environment', name: 'Heritage Zone' },
+          geometry: { type: 'Polygon', coordinates: [CAPE_TOWN_ERF_RING] },
+        },
+        {
+          type: 'Feature',
+          properties: { layerCategory: 'risk', name: 'Floodplain' },
+          geometry: { type: 'Polygon', coordinates: [CAPE_TOWN_ERF_RING] },
+        },
+        {
+          type: 'Feature',
+          properties: { layerCategory: 'landuse', name: 'Mixed Land Use' },
+          geometry: { type: 'Polygon', coordinates: [CAPE_TOWN_ERF_RING] },
+        },
+        {
+          type: 'Feature',
+          properties: { layerCategory: 'transport', name: 'MyCiTi Route' },
+          geometry: {
+            type: 'LineString',
+            coordinates: [
+              [18.4235, -33.9245],
+              [18.4240, -33.9250],
+            ],
+          },
+        },
+      ],
+    };
+
+    const dxf = convertGeoJsonToDxf(categorized, { crs: 'lo19' });
+    assert.ok(dxf.includes('8\nINFRASTRUCTURE\n'), 'infrastructure category must route to INFRASTRUCTURE');
+    assert.ok(dxf.includes('8\nENVIRONMENT\n'), 'environment category must route to ENVIRONMENT');
+    assert.ok(dxf.includes('8\nRISK_HAZARD\n'), 'risk category must route to RISK_HAZARD');
+    assert.ok(dxf.includes('8\nLAND_USE\n'), 'landuse category must route to LAND_USE');
+    assert.ok(dxf.includes('8\nTRANSPORT\n'), 'transport category must route to TRANSPORT');
+  });
 });

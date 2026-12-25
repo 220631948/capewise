@@ -32,6 +32,7 @@
  *     Deterministic state view following loading -> error -> empty -> ready
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Made onRetry required on CollectionStateViewProps to enforce retry contracts.
  *   - 2026-12-21: Created shared wrapper over ErrorState with strict state order.
  *
  * AI AGENT NOTES:
@@ -47,7 +48,7 @@ export interface CollectionStateViewProps {
   isLoading: boolean;
   error?: string | Error | null;
   isEmpty?: boolean;
-  onRetry?: () => void;
+  onRetry: () => void;
   errorTitle?: string;
   errorDescription?: string;
   loadingFallback?: React.ReactNode;

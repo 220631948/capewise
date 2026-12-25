@@ -34,6 +34,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-21: Initial test suite for ConfirmDialog and deferred Undo toast deletion.
+ *   - 2026-12-24: Expose dom.window.EventTarget on globalThis in withDom so
+ *     @radix-ui/utils aria-hidden prototype lookups bind to JSDOM EventTarget.
  * ============================================================
  */
 
@@ -145,6 +147,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   g.Node = dom.window.Node;
   g.EventTarget = dom.window.EventTarget;
   g.Event = dom.window.Event;
+  g.EventTarget = dom.window.EventTarget;
   g.CustomEvent = dom.window.CustomEvent;
   g.MouseEvent = dom.window.MouseEvent;
   g.KeyboardEvent = dom.window.KeyboardEvent;
@@ -169,6 +172,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   const { createRoot } = await import('react-dom/client');
   const { MemoryRouter } = await import('react-router');
   const { AuthContext: AuthCtx } = await import('@/contexts/AuthContext');
+  const { DestructiveActionProvider } = await import('@/contexts/DestructiveActionContext');
   const { DrawingsPage } = await import('@/pages/app/DrawingsPage');
   const { Toaster } = await import('@/components/ui/Toaster');
   const { useToast } = await import('@/components/ui/useToast');
@@ -185,7 +189,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 
   const h: DomHarness = {
     doc: dom.window.document,
-    mountPage: async (hook, deleteDelayMs = 80) => {
+    mountPage: async (hook, deleteDelayMs) => {
       await act(async () => {
         root.render(
           ReactMod.createElement(
@@ -194,13 +198,17 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
             ReactMod.createElement(
               AuthCtx.Provider,
               { value: makeAuthValue() },
-              ReactMod.createElement(ToastCleaner),
-              ReactMod.createElement(DrawingsPage, {
-                drawingsHook: hook,
-                projectsHook: mockProjectsHook,
-                deleteDelayMs,
-              }),
-              ReactMod.createElement(Toaster)
+              ReactMod.createElement(
+                DestructiveActionProvider,
+                { defaultDelayMs: deleteDelayMs },
+                ReactMod.createElement(ToastCleaner),
+                ReactMod.createElement(DrawingsPage, {
+                  drawingsHook: hook,
+                  projectsHook: mockProjectsHook,
+                  deleteDelayMs,
+                }),
+                ReactMod.createElement(Toaster)
+              )
             )
           )
         );
@@ -244,6 +252,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     g.Node = prev.Node;
     g.EventTarget = prev.EventTarget;
     g.Event = prev.Event;
+    g.EventTarget = prev.EventTarget;
     g.CustomEvent = prev.CustomEvent;
     g.MouseEvent = prev.MouseEvent;
     g.KeyboardEvent = prev.KeyboardEvent;
@@ -286,37 +295,8 @@ const mockProjectsHook = (() => ({
   fetchProjects: async () => {},
 })) as unknown as typeof useProjects;
 
-describe('DrawingsPage confirmation dialog and deferred undo delete', () => {
-  it('opens ConfirmDialog on delete click and preserves drawing on Cancel', async () => {
-    const deletedIds: string[] = [];
-    const hook = makeDrawingsHook({
-      deleteDrawing: async (id) => {
-        deletedIds.push(id);
-      },
-    });
-
-    await withDom(async (h) => {
-      await h.mountPage(hook, 80);
-
-      assert.ok(h.doc.body.textContent?.includes('Sea Point Setback Polygon'));
-
-      const deleteBtn = h.doc.querySelector('button[aria-label="Delete Sea Point Setback Polygon"]');
-      await h.click(deleteBtn);
-
-      assert.equal(deletedIds.length, 0, 'deleteDrawing must not run on initial click');
-      assert.ok(h.doc.body.textContent?.includes('Delete Drawing'), 'ConfirmDialog title should render');
-      assert.ok(h.doc.body.textContent?.includes('Sea Point Setback Polygon'), 'ConfirmDialog should mention drawing title');
-
-      const cancelBtn = h.findButtonByText('Cancel');
-      await h.click(cancelBtn);
-
-      assert.equal(deletedIds.length, 0, 'deleteDrawing must not run after Cancel');
-      assert.ok(!h.doc.body.textContent?.includes('Delete Drawing'), 'ConfirmDialog should close on Cancel');
-      assert.ok(h.doc.querySelector('button[aria-label="Delete Sea Point Setback Polygon"]'), 'Drawing card should remain visible');
-    });
-  });
-
-  it('defers deletion on Confirm and restores drawing + dismisses toast promptly on Undo', async () => {
+describe('DrawingsPage shared deferred undo delete', () => {
+  it('hides drawing immediately without a blocking dialog and restores + dismisses toast promptly on Undo', async () => {
     const deletedIds: string[] = [];
     const hook = makeDrawingsHook({
       deleteDrawing: async (id) => {
@@ -327,10 +307,12 @@ describe('DrawingsPage confirmation dialog and deferred undo delete', () => {
     await withDom(async (h) => {
       await h.mountPage(hook, 250);
 
+      assert.ok(h.doc.body.textContent?.includes('Sea Point Setback Polygon'));
+
       await h.click(h.doc.querySelector('button[aria-label="Delete Sea Point Setback Polygon"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       assert.equal(deletedIds.length, 0, 'deleteDrawing must be deferred during undo window');
+      assert.ok(!h.doc.body.textContent?.includes('Delete Drawing'), 'Should not render a blocking ConfirmDialog');
       assert.ok(!h.doc.querySelector('button[aria-label="Delete Sea Point Setback Polygon"]'), 'Drawing should be hidden immediately');
       const undoBtn = h.findButtonByText('Undo');
       assert.ok(undoBtn, 'Undo ToastAction button should be rendered');
@@ -357,7 +339,6 @@ describe('DrawingsPage confirmation dialog and deferred undo delete', () => {
       await h.mountPage(hook, 250);
 
       await h.click(h.doc.querySelector('button[aria-label="Delete Sea Point Setback Polygon"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       assert.equal(deletedIds.length, 0, 'Should not commit before timer expires');
 
@@ -378,7 +359,6 @@ describe('DrawingsPage confirmation dialog and deferred undo delete', () => {
       await h.mountPage(hook, 150);
 
       await h.click(h.doc.querySelector('button[aria-label="Delete Sea Point Setback Polygon"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       assert.ok(!h.doc.querySelector('button[aria-label="Delete Sea Point Setback Polygon"]'), 'Drawing hidden during pending window');
 
@@ -402,10 +382,7 @@ describe('DrawingsPage confirmation dialog and deferred undo delete', () => {
       await h.mountPage(hook, 350);
 
       await h.click(h.doc.querySelector('button[aria-label="Delete Sea Point Setback Polygon"]'));
-      await h.click(h.findButtonByText('Delete'));
-
       await h.click(h.doc.querySelector('button[aria-label="Delete Green Point Access Line"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       const undoButtons = (Array.from(h.doc.querySelectorAll('button')) as HTMLButtonElement[]).filter(
         (b) => b.textContent?.trim() === 'Undo'
@@ -435,13 +412,43 @@ describe('DrawingsPage confirmation dialog and deferred undo delete', () => {
       await h.mountPage(hook, 5000);
 
       await h.click(h.doc.querySelector('button[aria-label="Delete Sea Point Setback Polygon"]'));
-      await h.click(h.findButtonByText('Delete'));
 
       assert.equal(deletedIds.length, 0, 'Should still be pending before unmount');
 
       await h.unmount();
 
       assert.deepEqual(deletedIds, ['draw-1'], 'Uncancelled pending delete must flush immediately on unmount');
+    });
+  });
+
+  it('keeps default Undo toast persistent (no 5s forced expiry) and commits on manual Close dismissal', async () => {
+    const deletedIds: string[] = [];
+    const hook = makeDrawingsHook({
+      deleteDrawing: async (id) => {
+        deletedIds.push(id);
+      },
+    });
+
+    await withDom(async (h) => {
+      // Pass undefined to exercise the production default (duration: Infinity)
+      await h.mountPage(hook, undefined);
+
+      await h.click(h.doc.querySelector('button[aria-label="Delete Sea Point Setback Polygon"]'));
+
+      const undoBtn = h.findButtonByText('Undo');
+      assert.ok(undoBtn, 'Undo button should render');
+
+      // Focus the Undo button and wait; deletion must never fire prematurely
+      undoBtn.focus();
+      await h.wait(250);
+      assert.equal(deletedIds.length, 0, 'Persistent Undo toast must not auto-commit while open or focused');
+
+      // Dismissing the toast via its Close button commits permanent deletion
+      const closeBtn = h.doc.querySelector('button[aria-label="Close notification"]');
+      await h.click(closeBtn);
+      await h.wait(20);
+
+      assert.deepEqual(deletedIds, ['draw-1'], 'Dismissing Undo toast must commit permanent deletion');
     });
   });
 });

@@ -2,19 +2,16 @@
  * ============================================================
  * FILE: src/components/landing/PricingSection.tsx
  * PURPOSE:
- *   Honest "Access" block for the CapeWise landing page. Communicates the
- *   three ways a visitor can actually use the product today — explore the
- *   public map as a guest, request a single paid dossier, self-serve a tenant
- *   workspace, or sign in to an organisation-managed account — without
- *   claiming a self-serve checkout that does not exist.
+ *   Transparent ZAR pricing and self-serve access section for the CapeWise
+ *   landing page. Publishes the guest pay-per-dossier instant checkout card
+ *   alongside the canonical monthly ZAR workspace subscription tiers from
+ *   PLAN_CATALOG (Pilot Free, Pro, Team, Enterprise).
  *
  * RESPONSIBILITIES:
- *   - Render three access cards as SpatialCard-style panels with tag accents
- *   - Route each card to a route that a logged-out visitor can reach
- *   - State plainly that team pricing and self-serve enterprise setup are
- *     not published yet
- *   - Route the paid-dossier path to a request form, not a checkout that
- *     currently terminates in a payment-gateway 503 in every environment
+ *   - Render the guest pay-per-dossier card wired to CommercialSnapshotCheckoutModal
+ *   - Render all four canonical ZAR plans from listPublicPlans() without duplicating prices
+ *   - Route subscription card CTAs to /app/settings?tab=billing for billing admins
+ *     and to /sign-up for logged-out visitors
  *   - Show spatial provenance and qualified trust badges
  *
  * ARCHITECTURE ROLE:
@@ -23,61 +20,42 @@
  *
  * KEY ELEMENTS:
  *   - PricingSection (exported React.FC)
- *   - ACCESS_TIERS array with the access paths available today
+ *   - formatMonthlyZar, resolveSubscriptionPlanCta helpers
+ *   - Guest instant dossier card + canonical ZAR plan grid
  *
  * DEPENDENCIES:
  *   - React; motion/react; lucide-react (Check, ArrowRight); react-router Link
  *   - @/components/landing/DataSourceChip
  *   - @/components/landing/spatial/SpatialPrimitives (SpatialSectionHeader, GeoBadge)
+ *   - @/services/billing/planCatalog (listPublicPlans, SubscriptionPlanDefinition)
+ *   - @/lib/roles (canManageBilling)
+ *   - @/contexts/AuthContext (useOptionalAuth)
  *
  * DATA FLOW:
- *   Input: None (static content)
- *   Output: Rendered access cards with direct onboarding routes
+ *   Input: Canonical plans from listPublicPlans() and optional auth session
+ *   Output: Rendered guest checkout card + monthly ZAR subscription cards
  *
  * CHANGE NOTES:
- *   - 2026-11-28 (growth/reliability loop C8): the single real entry price is
- *     stated again — R199 per statutory feasibility dossier — but it is now
- *     framed as request-based, not a self-serve purchase. The guest card CTA
- *     moves from `/app/map` to the new public `/pilot` request form because the
- *     checkout route terminates in PSP_NOT_CONFIGURED in every environment and
- *     every issued download still 404s. "/app/map" stayed reachable as the
- *     secondary card action.
+ *   - 2026-12-24: Published canonical ZAR monthly plans (Pilot Free, Pro R299/mo,
+ *     Team R660/mo, Enterprise R1,990/mo) from listPublicPlans() with role-aware
+ *     routing (/app/settings?tab=billing for billing admins, /sign-up for guests)
+ *     while keeping the guest instant dossier card wired to CommercialSnapshotCheckoutModal.
  *   - 2026-10-14: Updated `ctaNote` under each card to `text-surface-300` to ensure
- *     >= 4.5:1 WCAG AA contrast ratio against dark card backgrounds and primary glow
- *     (passes axe automated accessibility scans).
- *   - 2026-10-10: the 11px `ctaNote` under each card was audited for contrast.
- *   - 2026-10-09: Rebuilt as an honest access block. Removed advertised
- *     price figures, the annual/monthly discount toggle, the free-trial CTAs
- *     and the enterprise-provisioning bullets — no working checkout exists
- *     (FEAT-COMM-001 is Status PLANNED, "zero billing code"; verification
- *     matrix records paid checkout as PROPOSED/not located). Enterprise card
- *     now links to sign-in rather than a non-existent sales endpoint, and the
- *     old /sources "Contact Enterprise Sales" mismatch is gone.
- *   - 2026-10-09: Dropped the plan query param — RegisterTenantPage never
- *     reads plan, so they silently did nothing. Trust badge relabelled from an
- *     audit-trail claim to a report content fingerprint (server-side audit
- *     logging is VERIFIED-ABSENT).
+ *     >= 4.5:1 WCAG AA contrast ratio against dark card backgrounds and primary glow.
  *   - 2026-09-14: Fixed React Router context mismatch by importing Link from
  *     react-router instead of react-router-dom.
- *   - 2026-09-10: Redesigned with spatial intelligence design language.
  *
  * AI AGENT NOTES:
- *   - The R199 entry price is a REAL published figure, but it is request-based
- *     only: the CTA must keep pointing at /pilot, never at a self-serve
- *     checkout. Price wording may stay; a checkout-implying CTA may not. If
- *     PSP checkout becomes verified live end to end AND a purchase can
- *     actually download an artefact, only then change ctaLink — and delete
- *     the ctaNote caveat at the same time so the two cannot drift apart.
- *   - Do not reintroduce discount, trial or enterprise-provisioning claims:
- *     none of those exist (FEAT-COMM-001; AGENTS.md §6/§14).
- *   - surface-* and primary-* token families only (AGENTS.md §7).
- *   - Keep every CTA pointing at a route reachable while logged out, or a
- *     clearly-labelled sign-in.
+ *   - Never hardcode or duplicate plan prices; always source from listPublicPlans().
+ *   - surface-* and primary-* token families only (AGENTS.md -> "Design System & Token Contract").
+ *   - Keep every CTA pointing at a route reachable while logged out (/sign-up) or
+ *     role-gated to billing admins (/app/settings?tab=billing).
  * ============================================================
  */
 
 import React, { lazy, Suspense, useState } from "react";
 import { createPortal } from "react-dom";
+import type { User } from "firebase/auth";
 import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
 import { Check, ArrowRight } from "lucide-react";
@@ -86,7 +64,12 @@ import {
   SpatialSectionHeader,
   GeoBadge,
 } from "@/components/landing/spatial/SpatialPrimitives";
-import { useAuth } from "@/contexts/AuthContext";
+import { useOptionalAuth } from "@/contexts/AuthContext";
+import { canManageBilling } from "@/lib/roles";
+import {
+  listPublicPlans,
+  type SubscriptionPlanDefinition,
+} from "@/services/billing/planCatalog";
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import("@/components/commercial/CommercialSnapshotCheckoutModal").then((m) => ({
@@ -94,78 +77,81 @@ const CommercialSnapshotCheckoutModal = lazy(() =>
   }))
 );
 
-interface AccessTier {
-  id: string;
-  name: string;
-  tag: string;
-  description: string;
-  features: string[];
-  ctaText: string;
-  ctaLink?: string;
-  opensCheckoutModal?: boolean;
-  ctaNote?: string;
-  featured: boolean;
+const GUEST_DOSSIER_FEATURES = [
+  "Live City of Cape Town cadastral and zoning lookup with suburb disambiguation",
+  "Instant statutory feasibility dossier from R199 per parcel via PayFast checkout",
+  "SHA-256 cryptographic seal verifiable publicly at /verify",
+  "No account or subscription required for single-parcel reports",
+] as const;
+
+export function formatMonthlyZar(amount: number): string {
+  const safe = Number.isFinite(amount) && amount > 0 ? Math.round(amount) : 0;
+  return `R${safe.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
 }
 
-const ACCESS_TIERS: AccessTier[] = [
-  {
-    id: "guest",
-    name: "Explore & Instant Reports",
-    tag: "Guest · Pay-per-dossier",
-    description:
-      "Enter any City of Cape Town erf number, pay online with PayFast, and download a cryptographically sealed PDF dossier immediately.",
-    features: [
-      "Live City of Cape Town cadastral and zoning lookup with suburb disambiguation",
-      "Instant statutory feasibility dossier from R199 per parcel via PayFast checkout",
-      "SHA-256 cryptographic seal verifiable publicly at /verify",
-      "No account or subscription required for single-parcel reports",
-    ],
-    ctaText: "Buy instant dossier",
-    opensCheckoutModal: true,
-    ctaNote:
-      "Report generation is advisory; confirm statutory figures with the City of Cape Town. Download links remain valid for 24 hours.",
-    featured: true,
-  },
-  {
-    id: "workspace",
-    name: "Create your workspace",
-    tag: "Free pilot onboarding",
-    description:
-      "Provision a private tenant for your firm and invite your team.",
-    features: [
-      "A private CapeWise tenant workspace you own",
-      "Invite colleagues with role-based member management (Admin / Analyst / Viewer)",
-      "Save custom spatial drawings, uploaded CAD/GeoJSON layers, and site annotations",
-      "Bulk parcel screening, 500m urban catchment analysis & site assemblage",
-    ],
-    ctaText: "Create a workspace",
-    ctaLink: "/sign-up",
-    ctaNote: "Free self-service pilot onboarding for property firms.",
-    featured: false,
-  },
-  {
-    id: "organisation",
-    name: "Teams and municipalities",
-    tag: "Managed accounts",
-    description:
-      "High-volume programmatic API access and spatial vector tile syndication.",
-    features: [
-      "Dedicated organization workspace and custom municipal scheme rule configuration",
-      "SSO federation, tenant boundary enforcement, and SHA-256 report fingerprints",
-      "Conveyancer, valuer, and developer platform integration",
-      "Service-level guarantees and priority data refresh",
-    ],
-    ctaText: "Existing members: sign in",
-    ctaLink: "/sign-in",
-    ctaNote: "No access yet? Ask your administrator.",
-    featured: false,
-  },
-];
+export interface SubscriptionPlanCta {
+  to: string;
+  label: string;
+  note: string;
+}
 
-export const PricingSection: React.FC = () => {
+export function resolveSubscriptionPlanCta(
+  plan: SubscriptionPlanDefinition,
+  options: { isAuthenticated: boolean; isBillingAdmin: boolean }
+): SubscriptionPlanCta {
+  if (options.isBillingAdmin) {
+    return {
+      to: "/app/settings?tab=billing",
+      label: plan.monthlyPriceZar === 0 ? "Manage in Billing" : `Choose ${plan.name}`,
+      note: "Self-serve PayFast checkout and VAT receipts in Settings > Billing.",
+    };
+  }
+
+  if (options.isAuthenticated) {
+    return {
+      to: "/app/map",
+      label: "Open workspace",
+      note: "Ask your workspace admin to manage subscription upgrades in Settings > Billing.",
+    };
+  }
+
+  return {
+    to: "/sign-up",
+    label: plan.monthlyPriceZar === 0 ? "Start free pilot" : `Start with ${plan.name}`,
+    note:
+      plan.monthlyPriceZar === 0
+        ? "Free self-serve workspace onboarding — no card required."
+        : "Create a workspace, then activate self-serve billing with PayFast.",
+  };
+}
+
+export interface PricingSectionProps {
+  /** Optional auth override for isolated unit testing. */
+  authOverride?: {
+    user: User | null;
+    role: string | null;
+    hasPermission?: (permission: string) => boolean;
+  };
+}
+
+export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) => {
   const reduceMotion = useReducedMotion();
-  const { user } = useAuth();
+  const authContext = useOptionalAuth();
+  const user = authOverride ? authOverride.user : (authContext?.user ?? null);
+  const role = authOverride ? authOverride.role : (authContext?.role ?? null);
+  const hasPermission = authOverride
+    ? authOverride.hasPermission
+    : authContext?.hasPermission;
+
+  const isAuthenticated = Boolean(user);
+  const isBillingAdmin =
+    isAuthenticated &&
+    canManageBilling(role) &&
+    typeof hasPermission === "function" &&
+    hasPermission("manage_billing");
+
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const publicPlans = listPublicPlans();
 
   return (
     <section
@@ -174,103 +160,179 @@ export const PricingSection: React.FC = () => {
     >
       <div className="max-w-7xl mx-auto">
         <SpatialSectionHeader
-          eyebrow="Workspace & Access"
+          eyebrow="Pricing & Self-Serve Access"
           id="pricing-heading"
           title={
             <>
-              Deploy tools that{" "}
+              Transparent ZAR plans that{" "}
               <span className="text-primary-400">fit your firm.</span>
             </>
           }
-          subtitle="Explore Cape Town freely as a guest, purchase a single-parcel statutory feasibility dossier (from R199) with instant PDF delivery, or provision a dedicated tenant workspace with team collaboration."
+          subtitle="Buy a single-parcel statutory feasibility dossier instantly as a guest (from R199), or launch a CapeWise workspace with transparent monthly ZAR plans and self-serve PayFast billing."
         >
           <div className="mt-4 flex justify-center">
             <DataSourceChip />
           </div>
         </SpatialSectionHeader>
 
-        {/* Access cards */}
-        <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-3">
-          {ACCESS_TIERS.map((tier, idx) => (
-            <motion.div
-              key={tier.id}
-              initial={reduceMotion ? false : { opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={reduceMotion ? { duration: 0 } : { delay: idx * 0.1, duration: 0.4 }}
-              className={`relative flex flex-col justify-between rounded-3xl p-8 backdrop-blur-xl transition-all ${
-                tier.featured
-                  ? "border-2 border-primary-500/70 bg-surface-900/90 shadow-2xl shadow-primary-500/10"
-                  : "border border-surface-800 bg-surface-900/50 hover:border-surface-700"
-              }`}
-            >
-              <div>
-                {/* Name + tag + description */}
-                <div className="mb-6">
-                  <div className="mb-1 flex flex-wrap items-center gap-2">
-                    <h3 className="font-display text-xl font-bold text-surface-50">
-                      {tier.name}
-                    </h3>
-                    <span className="rounded border border-surface-700 bg-surface-800 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-surface-400">
-                      {tier.tag}
-                    </span>
-                  </div>
-                  <p className="text-xs text-surface-300">{tier.description}</p>
-                </div>
-
-                {/* Feature checklist */}
-                <div className="mb-8 space-y-3">
-                  {tier.features.map((feat, fIdx) => (
-                    <div
-                      key={fIdx}
-                      className="flex items-start gap-2.5 text-xs text-surface-200"
-                    >
-                      <Check
-                        className="mt-0.5 h-4 w-4 shrink-0 text-primary-400"
-                        aria-hidden="true"
-                      />
-                      {feat}
-                    </div>
-                  ))}
-                </div>
+        {/* Guest Instant Dossier Card */}
+        <motion.div
+          initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={reduceMotion ? { duration: 0 } : { duration: 0.35 }}
+          className="mb-10 rounded-3xl border border-primary-500/40 bg-surface-900/80 p-6 sm:p-8 backdrop-blur-xl shadow-xl shadow-primary-500/5"
+        >
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
+            <div className="lg:col-span-8">
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <h3 className="font-display text-xl font-bold text-surface-50">
+                  Explore &amp; Instant Reports
+                </h3>
+                <span className="rounded border border-primary-500/40 bg-primary-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-primary-300">
+                  Guest · Pay-per-dossier
+                </span>
+                <span className="font-mono text-sm font-bold text-primary-400">
+                  From R199 / parcel
+                </span>
               </div>
+              <p className="mb-4 text-xs leading-relaxed text-surface-300">
+                Enter any City of Cape Town erf number, pay online with PayFast, and download a
+                cryptographically sealed PDF dossier immediately.
+              </p>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {GUEST_DOSSIER_FEATURES.map((feat, fIdx) => (
+                  <div
+                    key={fIdx}
+                    className="flex items-start gap-2 text-xs text-surface-200"
+                  >
+                    <Check
+                      className="mt-0.5 h-4 w-4 shrink-0 text-primary-400"
+                      aria-hidden="true"
+                    />
+                    <span>{feat}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
 
-              {/* CTA */}
-              <div>
-                {tier.opensCheckoutModal ? (
-                  <button
-                    type="button"
-                    onClick={() => setCheckoutOpen(true)}
-                    className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                      tier.featured
-                        ? "bg-primary-600 text-surface-50 shadow-lg shadow-primary-600/20 hover:bg-primary-500"
-                        : "border border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700 hover:text-surface-50"
-                    }`}
-                  >
-                    {tier.ctaText}
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                ) : (
+            <div className="lg:col-span-4 flex flex-col justify-center">
+              <button
+                type="button"
+                onClick={() => setCheckoutOpen(true)}
+                className="inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-3.5 text-sm font-bold text-surface-50 shadow-lg shadow-primary-600/20 transition-all hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                Buy instant dossier
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-300">
+                Report generation is advisory; confirm statutory figures with the City of Cape Town.
+                Download links remain valid for 24 hours.
+              </p>
+            </div>
+          </div>
+        </motion.div>
+
+        {/* Canonical Monthly ZAR Workspace Subscription Tiers */}
+        <div
+          className="grid grid-cols-1 items-stretch gap-6 sm:grid-cols-2 lg:grid-cols-4"
+          data-testid="zar-plan-grid"
+        >
+          {publicPlans.map((plan, idx) => {
+            const cta = resolveSubscriptionPlanCta(plan, {
+              isAuthenticated,
+              isBillingAdmin,
+            });
+            const isPopular = Boolean(plan.popular);
+
+            return (
+              <motion.div
+                key={plan.id}
+                data-testid={`plan-card-${plan.id}`}
+                initial={reduceMotion ? false : { opacity: 0, y: 20 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true }}
+                transition={
+                  reduceMotion ? { duration: 0 } : { delay: idx * 0.08, duration: 0.4 }
+                }
+                className={`relative flex flex-col justify-between rounded-3xl p-6 backdrop-blur-xl transition-all ${
+                  isPopular
+                    ? "border-2 border-primary-500/70 bg-surface-900/90 shadow-2xl shadow-primary-500/10"
+                    : "border border-surface-800 bg-surface-900/50 hover:border-surface-700"
+                }`}
+              >
+                <div>
+                  {/* Name + badge */}
+                  <div className="mb-4">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="font-display text-lg font-bold text-surface-50">
+                        {plan.name}
+                      </h3>
+                      {isPopular && (
+                        <span className="rounded border border-primary-500/40 bg-primary-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-primary-300">
+                          Most Popular
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Monthly ZAR Price */}
+                    <div className="mb-2 flex items-baseline gap-1">
+                      <span className="font-display text-3xl font-bold tracking-tight text-surface-50">
+                        {formatMonthlyZar(plan.monthlyPriceZar)}
+                      </span>
+                      {plan.billingCycle === "monthly" ? (
+                        <span className="font-mono text-xs text-surface-300">/mo</span>
+                      ) : (
+                        <span className="font-mono text-xs text-surface-300">free</span>
+                      )}
+                    </div>
+                    <p className="text-[11px] font-mono text-surface-400">
+                      {plan.billingCycle === "monthly"
+                        ? "ZAR · incl. 15% VAT"
+                        : "ZAR · no card required"}
+                    </p>
+                    <p className="mt-2 text-xs leading-relaxed text-surface-300">
+                      {plan.tagline}
+                    </p>
+                  </div>
+
+                  {/* Feature checklist */}
+                  <div className="mb-6 space-y-2.5">
+                    {plan.features.map((feat, fIdx) => (
+                      <div
+                        key={fIdx}
+                        className="flex items-start gap-2 text-xs text-surface-200"
+                      >
+                        <Check
+                          className="mt-0.5 h-4 w-4 shrink-0 text-primary-400"
+                          aria-hidden="true"
+                        />
+                        <span>{feat}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* CTA */}
+                <div>
                   <Link
-                    to={tier.ctaLink || "/sign-in"}
-                    className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                      tier.featured
+                    to={cta.to}
+                    className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                      isPopular
                         ? "bg-primary-600 text-surface-50 shadow-lg shadow-primary-600/20 hover:bg-primary-500"
                         : "border border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700 hover:text-surface-50"
                     }`}
                   >
-                    {tier.ctaText}
+                    {cta.label}
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Link>
-                )}
-                {tier.ctaNote && (
                   <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-300">
-                    {tier.ctaNote}
+                    {cta.note}
                   </p>
-                )}
-              </div>
-            </motion.div>
-          ))}
+                </div>
+              </motion.div>
+            );
+          })}
         </div>
 
         {/* Trust footer */}

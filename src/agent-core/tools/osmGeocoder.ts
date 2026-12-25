@@ -61,6 +61,10 @@ import type {
   EvidenceItem,
   ToolResult,
 } from '../types';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  assertValidLngLat as assertValidLngLatGuard,
+} from '../../utils/coordinateGuards';
 
 export interface OsmGeocoderInput {
   query?: string;
@@ -94,19 +98,16 @@ interface LngLatInput {
 
 function assertValidLngLat(input: LngLatInput): void {
   const { lat, lon } = input;
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-    throw new Error('osm_geocoder requires finite numeric lat and lon');
-  }
-  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) {
-    throw new Error(
-      `osm_geocoder lat/lon out of EPSG:4326 range: provided [${lon}, ${lat}]`
-    );
-  }
-  if (lat === 0 && lon === 0) {
-    throw new Error(
-      'osm_geocoder refuses to reverse-geocode the Null-Island [0, 0] coordinate'
-    );
-  }
+  assertValidLngLatGuard([lon, lat], {
+    tolerance: NULL_ISLAND_EPSILON_EXACT,
+    messages: {
+      nonFinite: () => 'osm_geocoder requires finite numeric lat and lon',
+      outOfBounds: (lng, latitude) =>
+        `osm_geocoder lat/lon out of EPSG:4326 range: provided [${lng}, ${latitude}]`,
+      nullIsland: () =>
+        'osm_geocoder refuses to reverse-geocode the Null-Island [0, 0] coordinate',
+    },
+  });
 }
 
 function compactResult(r: NominatimResult) {

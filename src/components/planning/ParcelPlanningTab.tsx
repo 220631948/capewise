@@ -58,6 +58,9 @@
  *     under departure_deltas sub-view replacing legacy mock pre-screening form.
  *   - 2026-10-15 (PBI-028 / FEAT-PERM-003): Mounted OpportunityScoreCard
  *     under opportunity_matrix sub-view for statutory envelope and ADR-0025 MCDA scoring.
+ *   - 2026-12-24: Lazy-loaded FeasibilityDossierExportModal via React.lazy + Suspense
+ *     and gated rendering behind isExportModalOpen so PlanningTab does not eagerly pull
+ *     dossier export or PDF chunks.
  *   - 2026-12-11: Mounted StatutoryBlockerSection (StatutoryBlockerAlertCard) wired to
  *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
  *
@@ -66,7 +69,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
 import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
@@ -81,7 +84,6 @@ import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
 import { DepartureDeltaSimulator } from './permitwise/DepartureDeltaSimulator';
 import { OpportunityScoreCard } from './permitwise/OpportunityScoreCard';
 import { Planning3DMassingView } from './permitwise/Planning3DMassingView';
-import { FeasibilityDossierExportModal } from './permitwise/FeasibilityDossierExportModal';
 import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import {
@@ -93,6 +95,12 @@ import {
   ShieldCheck,
   FileText
 } from 'lucide-react';
+
+const FeasibilityDossierExportModal = lazy(() =>
+  import('./permitwise/FeasibilityDossierExportModal').then((m) => ({
+    default: m.FeasibilityDossierExportModal,
+  }))
+);
 
 export interface ParcelPlanningTabProps {
   feature: ErfRecord;
@@ -522,15 +530,16 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       </Tabs>
 
       {/* Feasibility Dossier Export Modal (PBI-029 / FEAT-PERM-004) */}
-      <FeasibilityDossierExportModal
-        isOpen={isExportModalOpen}
-        onClose={() => setIsExportModalOpen(false)}
-        feature={feature}
-        opportunityScore={potentialProfile?.developmentPotentialScore}
-      />
+      {isExportModalOpen && (
+        <Suspense fallback={null}>
+          <FeasibilityDossierExportModal
+            isOpen={isExportModalOpen}
+            onClose={() => setIsExportModalOpen(false)}
+            feature={feature}
+            opportunityScore={potentialProfile?.developmentPotentialScore}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };
-
-export const PropertyPlanningTab = ParcelPlanningTab;
-export type PropertyPlanningTabProps = ParcelPlanningTabProps;

@@ -43,9 +43,11 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { createImportRouter } from './importRoutes.ts';
 
+
+
 const stubDeps = {
   getDb: () => null,
-  adminApp: { auth: () => ({ verifyIdToken: async () => ({ tenantId: 'tenant-1', uid: 'user-1' }) }) },
+  getAdminApp: () => ({ name: 'test', options: {} } as any),
 };
 
 function mountApp() {
@@ -188,11 +190,14 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
     collection: (name: string) => ({
       doc: (docId: string) => ({
         set: async (data: Record<string, any>) => {
-          opLog.push(`parent:set:${name}/${docId}`);
-          parentPayload = data;
+          if (name === 'imported_geojson') {
+            opLog.push(`parent:set:${name}/${docId}`);
+            parentPayload = data;
+          }
         },
         collection: (subName: string) => ({
           doc: (subDocId: string) => ({
+            __colName: name,
             __path: `${name}/${docId}/${subName}/${subDocId}`,
             __subDocId: subDocId,
           }),
@@ -200,14 +205,17 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
       }),
     }),
     batch: () => {
-      const ops: Array<{ docId: string; data: Record<string, any> }> = [];
+      const ops: Array<{ colName: string; docId: string; data: Record<string, any> }> = [];
       return {
-        set: (ref: { __subDocId: string }, data: Record<string, any>) => {
-          ops.push({ docId: ref.__subDocId, data });
+        set: (ref: { __colName: string; __subDocId: string }, data: Record<string, any>) => {
+          ops.push({ colName: ref.__colName, docId: ref.__subDocId, data });
         },
         commit: async () => {
-          opLog.push(`features:batch-commit:${ops.length}`);
-          writtenFeatures.push(...ops);
+          const geoOps = ops.filter((o) => o.colName === 'imported_geojson');
+          if (geoOps.length > 0) {
+            opLog.push(`features:batch-commit:${geoOps.length}`);
+            writtenFeatures.push(...geoOps.map(({ docId, data }) => ({ docId, data })));
+          }
         },
       };
     },
@@ -222,7 +230,7 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
   persistApp.use(
     createImportRouter({
       getDb: () => mockDb as any,
-      adminApp: stubDeps.adminApp,
+      getAdminApp: stubDeps.getAdminApp,
     }),
   );
 
@@ -292,34 +300,95 @@ const SAMPLE_POLYGON: GeoJSON.Polygon = {
 function makeFakeFirestore() {
   const writtenLayers: Record<string, unknown> = {};
   const writtenFeatures: Array<{ layerId: string; id: string; data: unknown }> = [];
+  const writtenJobs: Record<string, Record<string, unknown>> = {};
+  const writtenJobChunks: Record<string, Array<{ id: string; data: Record<string, unknown> }>> = {};
+
+  function buildQuery(
+    colName: string,
+    filters: Array<{ field: string; value: unknown }> = [],
+    orderField?: string,
+    orderDir: 'asc' | 'desc' = 'asc',
+    limitVal?: number,
+  ) {
+    return {
+      where: (field: string, _op: string, value: unknown) =>
+        buildQuery(colName, [...filters, { field, value }], orderField, orderDir, limitVal),
+      orderBy: (field: string, dir: 'asc' | 'desc' = 'asc') =>
+        buildQuery(colName, filters, field, dir, limitVal),
+      limit: (n: number) => buildQuery(colName, filters, orderField, orderDir, n),
+      get: async () => {
+        const store = colName === 'import_jobs' ? writtenJobs : {};
+        let entries = Object.entries(store).filter(([, data]) =>
+          filters.every((f) => data[f.field] === f.value),
+        );
+        if (orderField) {
+          entries.sort(([, a], [, b]) => {
+            const av = Number(a[orderField] ?? 0);
+            const bv = Number(b[orderField] ?? 0);
+            return orderDir === 'desc' ? bv - av : av - bv;
+          });
+        }
+        if (typeof limitVal === 'number') {
+          entries = entries.slice(0, limitVal);
+        }
+        return {
+          docs: entries.map(([id, data]) => ({
+            id,
+            exists: true,
+            data: () => data,
+          })),
+        };
+      },
+    };
+  }
 
   const db = {
     collection: (colName: string) => ({
+      where: (field: string, op: string, value: unknown) => buildQuery(colName).where(field, op, value),
       doc: (docId: string) => ({
-        set: async (data: unknown) => {
+        set: async (data: Record<string, unknown>) => {
           if (colName === 'imported_geojson') writtenLayers[docId] = data;
+          if (colName === 'import_jobs') writtenJobs[docId] = data;
+        },
+        get: async () => {
+          if (colName === 'import_jobs' && writtenJobs[docId]) {
+            return { id: docId, exists: true, data: () => writtenJobs[docId] };
+          }
+          return { id: docId, exists: false, data: () => undefined };
         },
         collection: (subName: string) => ({
-          doc: (subId: string) => ({ __layerId: docId, __subName: subName, __subId: subId }),
+          doc: (subId: string) => ({ __colName: colName, __layerId: docId, __subName: subName, __subId: subId }),
+          get: async () => {
+            const chunks = colName === 'import_jobs' && subName === 'rows' ? (writtenJobChunks[docId] ?? []) : [];
+            return {
+              docs: chunks.map((c) => ({ id: c.id, exists: true, data: () => c.data })),
+            };
+          },
         }),
       }),
     }),
     batch: () => {
-      const ops: Array<{ ref: { __layerId: string; __subId: string }; data: unknown }> = [];
+      const ops: Array<{ ref: { __colName: string; __layerId: string; __subName: string; __subId: string }; data: Record<string, unknown> }> = [];
       return {
-        set: (ref: { __layerId: string; __subId: string }, data: unknown) => {
+        set: (ref: { __colName: string; __layerId: string; __subName: string; __subId: string }, data: Record<string, unknown>) => {
           ops.push({ ref, data });
         },
         commit: async () => {
           for (const op of ops) {
-            writtenFeatures.push({ layerId: op.ref.__layerId, id: op.ref.__subId, data: op.data });
+            if (op.ref.__colName === 'imported_geojson') {
+              writtenFeatures.push({ layerId: op.ref.__layerId, id: op.ref.__subId, data: op.data });
+            } else if (op.ref.__colName === 'import_jobs' && op.ref.__subName === 'rows') {
+              const list = writtenJobChunks[op.ref.__layerId] ?? [];
+              list.push({ id: op.ref.__subId, data: op.data });
+              writtenJobChunks[op.ref.__layerId] = list;
+            }
           }
         },
       };
     },
   };
 
-  return { db, writtenLayers, writtenFeatures };
+  return { db, writtenLayers, writtenFeatures, writtenJobs, writtenJobChunks };
 }
 
 test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng with live CoCT stub and persists to tenant layer', async () => {
@@ -341,7 +410,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
   app.use(
     createImportRouter({
       getDb: () => fakeFs.db as any,
-      adminApp: stubDeps.adminApp,
+      getAdminApp: stubDeps.getAdminApp,
       enrichmentDeps: {
         maxConcurrency: 3,
         geocodeAddress: async (query) => {
@@ -508,5 +577,136 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
     assert.ok(peakConcurrency <= 3, `concurrency (${peakConcurrency}) must stay bounded to <= 3`);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('Firestore import_jobs persistence: chunked rows, GET /api/import/history tenant isolation, and restart fallback on GET /:jobId/status', async () => {
+  const fakeFs = makeFakeFirestore();
+
+  const buildServer = async () => {
+    const app = express();
+    app.use(express.json());
+    app.use((r, _res, next) => {
+      const tenantHeader = r.headers['x-test-tenant'] as string | undefined;
+      const uidHeader = r.headers['x-test-uid'] as string | undefined;
+      if (uidHeader !== 'UNAUTHENTICATED') {
+        (r as any).auth = {
+          identity: { uid: uidHeader || 'user-alpha', tenantId: tenantHeader || 'tenant-alpha' },
+        };
+      }
+      next();
+    });
+    app.use(
+      createImportRouter({
+        getDb: () => fakeFs.db as any,
+        getAdminApp: stubDeps.getAdminApp,
+      }),
+    );
+    const http = await import('node:http');
+    const srv = http.createServer(app);
+    srv.listen(0);
+    await new Promise<void>((resolve) => srv.once('listening', resolve));
+    const { port } = srv.address() as { port: number };
+    return { srv, url: `http://127.0.0.1:${port}` };
+  };
+
+  // Instance 1: create 2 jobs for tenant-alpha (one with 65 rows to verify chunking > 50) and 1 job for tenant-beta
+  const first = await buildServer();
+  let alphaJob1Id = '';
+  let alphaJob2Id = '';
+  let betaJobId = '';
+
+  try {
+    const sixtyFiveRows = Array.from({ length: 65 }, (_, i) => ({
+      erfNumber: String(1000 + i),
+      wkt: `POINT (${(18.41 + i * 0.0001).toFixed(5)} -33.91)`,
+    }));
+
+    const res1 = await fetch(`${first.url}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'alpha-batch-1.csv',
+        columnMapping: { erfNumber: 'erfNumber', wkt: 'wkt' },
+        rows: sixtyFiveRows,
+      }),
+    });
+    assert.strictEqual(res1.status, 200);
+    const body1 = (await res1.json()) as any;
+    alphaJob1Id = body1.jobId;
+
+    // Verify chunked rows subcollection (65 rows with 50/chunk => 2 chunks)
+    const chunks = fakeFs.writtenJobChunks[alphaJob1Id] ?? [];
+    assert.strictEqual(chunks.length, 2, '65 rows should be split into 2 chunk documents');
+    assert.strictEqual(chunks[0].data.tenantId, 'tenant-alpha');
+    assert.strictEqual(chunks[0].data.ownerId, 'user-alpha');
+    assert.strictEqual(fakeFs.writtenJobs[alphaJob1Id].rowChunkCount, 2);
+    assert.strictEqual(fakeFs.writtenJobs[alphaJob1Id].fileName, 'alpha-batch-1.csv');
+
+    await new Promise((r) => setTimeout(r, 10));
+
+    const res2 = await fetch(`${first.url}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'alpha-batch-2.csv',
+        rows: [{ erfNumber: '2001', wkt: 'POINT (18.42 -33.92)' }],
+      }),
+    });
+    assert.strictEqual(res2.status, 200);
+    alphaJob2Id = ((await res2.json()) as any).jobId;
+
+    const resBeta = await fetch(`${first.url}/api/import/csv`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-test-tenant': 'tenant-beta',
+        'x-test-uid': 'user-beta',
+      },
+      body: JSON.stringify({
+        fileName: 'beta-secret.csv',
+        rows: [{ erfNumber: '3001', wkt: 'POINT (18.43 -33.93)' }],
+      }),
+    });
+    assert.strictEqual(resBeta.status, 200);
+    betaJobId = ((await resBeta.json()) as any).jobId;
+  } finally {
+    await new Promise<void>((resolve) => first.srv.close(() => resolve()));
+  }
+
+  // Instance 2: brand-new router instance with EMPTY in-memory Map (simulates server restart)
+  const restarted = await buildServer();
+  try {
+    // Unauthenticated history request returns 401
+    const unauthHistory = await fetch(`${restarted.url}/api/import/history`, {
+      headers: { 'x-test-uid': 'UNAUTHENTICATED' },
+    });
+    assert.strictEqual(unauthHistory.status, 401);
+
+    // Tenant-alpha history returns only tenant-alpha jobs ordered by createdAt desc
+    const alphaHistoryRes = await fetch(`${restarted.url}/api/import/history`);
+    assert.strictEqual(alphaHistoryRes.status, 200);
+    const alphaHistory = (await alphaHistoryRes.json()) as { jobs: Array<{ jobId: string; fileName: string }> };
+    assert.strictEqual(alphaHistory.jobs.length, 2);
+    assert.strictEqual(alphaHistory.jobs[0].jobId, alphaJob2Id, 'newest job must appear first');
+    assert.strictEqual(alphaHistory.jobs[1].jobId, alphaJob1Id);
+    assert.ok(alphaHistory.jobs.every((j) => j.jobId !== betaJobId), 'must never leak other tenant jobs');
+
+    // Status fallback after restart reconstructs all 65 chunked enrichedRows + columnMapping
+    const statusRes = await fetch(`${restarted.url}/api/import/${alphaJob1Id}/status`);
+    assert.strictEqual(statusRes.status, 200);
+    const hydrated = (await statusRes.json()) as any;
+    assert.strictEqual(hydrated.jobId, alphaJob1Id);
+    assert.strictEqual(hydrated.enrichedRows.length, 65);
+    assert.strictEqual(hydrated.enrichedRows[0].erfNumber, '1000');
+    assert.strictEqual(hydrated.enrichedRows[64].erfNumber, '1064');
+    assert.deepEqual(hydrated.columnMapping, { erfNumber: 'erfNumber', wkt: 'wkt' });
+    assert.ok(hydrated.resultLayerId);
+
+    // Cross-tenant status fallback returns 404
+    const crossTenantRes = await fetch(`${restarted.url}/api/import/${betaJobId}/status`);
+    assert.strictEqual(crossTenantRes.status, 404, 'cross-tenant Firestore fallback must return 404');
+  } finally {
+    await new Promise<void>((resolve) => restarted.srv.close(() => resolve()));
   }
 });

@@ -7,7 +7,7 @@
 #   safe branch updates, and surface actionable blockers.
 #
 # RESPONSIBILITIES:
-#   1. Enumerate all open PRs against master/main
+#   1. Enumerate all open PRs against master
 #   2. Identify `auto-merge` labeled PRs and their CI status
 #   3. Detect PRs with resolved CI that have not yet had
 #      auto-merge enabled — trigger auto-merge-jules.yml
@@ -49,6 +49,9 @@
 #     read is now best-effort and degrades to "unknown".
 #   - 2026-12-21: replaced static EOF heredoc delimiter on $GITHUB_OUTPUT
 #     with a randomized per-step delimiter to prevent output injection.
+#   - 2026-12-25: added master HEAD CI coverage health check that
+#     dispatches ci.yml via workflow_dispatch (at most once per SHA)
+#     when master HEAD has zero CI & Security Checks runs.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata, does not
@@ -86,6 +89,7 @@ jobs:
   reconcile:
     name: Reconcile open PRs
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: write
@@ -139,7 +143,6 @@ jobs:
           CONFLICT_COUNT=0
 
           # Process each PR with auto-merge label
-          echo "$OPEN_PRS" | jq -c '.[] | select(.labels[].name == "auto-merge" // false)' 2>/dev/null | \
           while IFS= read -r pr; do
             PR_NUM=$(echo "$pr" | jq -r '.number')
             PR_TITLE=$(echo "$pr" | jq -r '.title' | cut -c1-60)
@@ -148,14 +151,13 @@ jobs:
             HEAD_SHA=$(echo "$pr" | jq -r '.headRefOid')
             BASE_REF=$(echo "$pr" | jq -r '.baseRefName')
 
-            # Skip non-master/main targeting PRs
-            if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
+            # Skip non-master targeting PRs
+            if [[ "$BASE_REF" != "master" ]]; then
               continue
             fi
 
             # Check if do-not-merge or manual-review label is also present
-            LABELS=$(echo "$pr" | jq -r '[.labels[].name] | join(",")')
-            if echo "$LABELS" | grep -q "do-not-merge\|manual-review"; then
+            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review")' > /dev/null; then
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | - | 🚫 Blocked by label |" >> "$GITHUB_STEP_SUMMARY"
               BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
               continue
@@ -209,7 +211,7 @@ jobs:
             else
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ⏳ $CI_RUN_STATUS | Waiting for CI |" >> "$GITHUB_STEP_SUMMARY"
             fi
-          done
+          done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[] | select(any(.labels[]?; .name == "auto-merge"))' 2>/dev/null)
 
           {
             echo ""
@@ -295,4 +297,64 @@ jobs:
             echo "- ✅ Branch protection ruleset found (ID: $RULESET)" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "- ⚠️ Branch protection ruleset not found — required checks may not be enforced" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Verify master HEAD CI coverage
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Master branch CI health check" >> "$GITHUB_STEP_SUMMARY"
+
+          MASTER_SHA=$(gh api "repos/${{ github.repository }}/commits/master" \
+            --jq '.sha' 2>/dev/null || echo "")
+
+          if [[ -z "$MASTER_SHA" || "$MASTER_SHA" == "null" ]]; then
+            echo "::warning::Unable to resolve master HEAD SHA; skipping fallback CI dispatch."
+            echo "- ⚠️ Unable to resolve \`master\` HEAD SHA" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          SHORT_SHA="${MASTER_SHA:0:8}"
+
+          CI_CHECK_COUNT=$(gh api \
+            "repos/${{ github.repository }}/commits/$MASTER_SHA/check-runs" \
+            --jq '[.check_runs[] | select(.name == "CI & Security Checks")] | length' \
+            2>/dev/null || echo "")
+
+          if ! [[ "$CI_CHECK_COUNT" =~ ^[0-9]+$ ]]; then
+            echo "::warning::Unable to query check runs for master HEAD $SHORT_SHA; skipping fallback CI dispatch."
+            echo "- ⚠️ Unable to query check runs for \`master\` HEAD \`$SHORT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [[ "$CI_CHECK_COUNT" -gt 0 ]]; then
+            echo "- ✅ \`master\` HEAD \`$SHORT_SHA\` has $CI_CHECK_COUNT \`CI & Security Checks\` run(s)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          EXISTING_RUNS=$(gh api \
+            "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?branch=master&head_sha=$MASTER_SHA&per_page=5" \
+            --jq '.total_count' 2>/dev/null || echo "")
+
+          if ! [[ "$EXISTING_RUNS" =~ ^[0-9]+$ ]]; then
+            echo "::warning::Unable to query ci.yml workflow runs for master HEAD $SHORT_SHA; skipping fallback CI dispatch to avoid duplicates."
+            echo "- ⚠️ Unable to query existing \`ci.yml\` runs for \`$SHORT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [[ "$EXISTING_RUNS" -gt 0 ]]; then
+            echo "- ⏳ \`master\` HEAD \`$SHORT_SHA\` already has $EXISTING_RUNS \`ci.yml\` workflow run(s) queued or in progress; skipping duplicate dispatch" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "::warning::master HEAD $SHORT_SHA has 0 'CI & Security Checks' runs; dispatching ci.yml via workflow_dispatch."
+          if gh workflow run ci.yml \
+            --repo "${{ github.repository }}" \
+            --ref master 2>&1; then
+            echo "- 🚀 Dispatched fallback \`ci.yml\` run for untested \`master\` HEAD \`$SHORT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Failed to dispatch fallback ci.yml run for master HEAD $SHORT_SHA."
+            echo "- ❌ Failed to dispatch fallback \`ci.yml\` run for \`$SHORT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
           fi

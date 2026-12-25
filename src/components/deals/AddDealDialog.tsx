@@ -46,8 +46,9 @@
  *   - Canonical 10-stage pipeline support matching domain.ts
  *   - Form fields include priority, target close date, and investment notes
  *   - Direct integration into RightDetailDrawer and CadastreDataTableModal
- *   - Deterministic CoCT statutory rates underwriting (AGENTS.md §5) with live commercial/residential tariff calculation via canonical coctFY2025()
+ *   - Deterministic CoCT statutory rates underwriting with live commercial/residential tariff calculation via canonical coctFY2025()
  *   - 2026-09-25: Added DealEvidenceDossier comprehensive capture, automated due-diligence gap checklist compilation, expandable evidence preview, and WCAG AA surface token contrast fixes.
+ *   - 2026-12-25: Updated createDeal handling to distinguish 'persisted', 'staged_locally', and 'failed' outcomes; permanent or quota errors keep the dialog open with fields intact and show an inline error alert.
  *
  * AI AGENT NOTES:
  *   - Currency values formatted in ZAR (South African Rand)
@@ -57,7 +58,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
-import { useDeals } from '@/hooks/useDeals';
+import { useDeals, type DealMutationResult } from '@/hooks/useDeals';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import type { 
   DealRecord, 
@@ -111,16 +112,38 @@ export interface AddDealDialogProps {
     spatialFindings?: SpatialFindingSnapshot[];
   };
   onSuccess?: (dealId: string) => void;
+  /** Optional override for dependency injection in tests; defaults to useDeals().createDeal */
+  createDealOverride?: (
+    deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>,
+  ) => Promise<DealMutationResult>;
 }
 
-export const AddDealDialog: React.FC<AddDealDialogProps> = ({
+export const AddDealDialog: React.FC<AddDealDialogProps> = (props) => {
+  if (props.createDealOverride) {
+    return <AddDealDialogInner {...props} createDeal={props.createDealOverride} />;
+  }
+  return <AddDealDialogWithDeals {...props} />;
+};
+
+const AddDealDialogWithDeals: React.FC<AddDealDialogProps> = (props) => {
+  const { createDeal } = useDeals();
+  return <AddDealDialogInner {...props} createDeal={createDeal} />;
+};
+
+const AddDealDialogInner: React.FC<
+  AddDealDialogProps & {
+    createDeal: (
+      deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>,
+    ) => Promise<DealMutationResult>;
+  }
+> = ({
   isOpen,
   onClose,
   initialData,
   onSuccess,
+  createDeal,
 }) => {
   const navigate = useNavigate();
-  const { createDeal } = useDeals();
   const { toast } = useToast();
 
   const [projectName, setProjectName] = useState('');
@@ -132,6 +155,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
   const [targetDate, setTargetDate] = useState('');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialData && isOpen) {
@@ -143,6 +167,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
       setValue(initialData.value ? String(initialData.value) : '');
       setNotes(initialData.notes || '');
       setTargetDate((initialData.targetDate as string) || '');
+      setSubmitError(null);
     } else if (!isOpen) {
       setProjectName('');
       setParcelId('');
@@ -152,6 +177,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
       setValue('');
       setNotes('');
       setTargetDate('');
+      setSubmitError(null);
     }
   }, [initialData, isOpen]);
 
@@ -180,7 +206,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
 
   const [isEvidenceExpanded, setIsEvidenceExpanded] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent, navigateToDeals: boolean = false) => {
+  const handleSubmit = async (e: React.SyntheticEvent, navigateToDeals: boolean = false) => {
     e.preventDefault();
     if (!projectName.trim() || !parcelId.trim()) {
       toast({
@@ -191,6 +217,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
       return;
     }
 
+    setSubmitError(null);
     setIsSubmitting(true);
     try {
       const numVal = parseFloat(value) || 0;
@@ -299,31 +326,54 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
         evidenceDossier,
       };
 
-      const newId = await createDeal(dealPayload);
+      const result = await createDeal(dealPayload);
 
-      toast({
-        title: 'Deal Registered with Evidence Dossier',
-        description: `"${projectName}" successfully registered in ${DEAL_STAGE_LABELS[stage]} stage with frozen spatial underwriting.`,
-      });
+      if (result.status === 'persisted') {
+        toast({
+          title: 'Deal Registered with Evidence Dossier',
+          description: `"${projectName.trim()}" successfully saved to ${DEAL_STAGE_LABELS[stage]} stage with frozen spatial underwriting.`,
+          variant: 'success',
+        });
 
-      onClose();
-      if (onSuccess) {
-        onSuccess(newId);
+        onClose();
+        if (onSuccess && result.dealId) {
+          onSuccess(result.dealId);
+        }
+
+        if (navigateToDeals) {
+          navigate('/app/deals');
+        }
+        return;
       }
 
-      if (navigateToDeals) {
-        navigate('/app/deals');
+      if (result.status === 'staged_locally') {
+        toast({
+          title: 'Saved Locally (Pending Sync)',
+          description: `"${projectName.trim()}" was saved to your local retry queue because cloud sync could not be reached. It will show as Unsynced until synced.`,
+          variant: 'warning',
+        });
+
+        onClose();
+        if (onSuccess && result.dealId) {
+          onSuccess(result.dealId);
+        }
+
+        if (navigateToDeals) {
+          navigate('/app/deals');
+        }
+        return;
       }
-    } catch (err: any) {
+
+      const failureMessage =
+        result.error || 'Unable to save deal. Review your permissions or inputs and try again.';
+      setSubmitError(failureMessage);
+    } catch (err: unknown) {
+      const failureMessage =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to save deal. Please try again.';
       console.warn('Deal creation encountered an issue:', err);
-      toast({
-        title: 'Pipeline Update',
-        description: `Deal staged locally for "${projectName}".`,
-      });
-      onClose();
-      if (navigateToDeals) {
-        navigate('/app/deals');
-      }
+      setSubmitError(failureMessage);
     } finally {
       setIsSubmitting(false);
     }
@@ -347,6 +397,19 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
         </DialogHeader>
 
         <form onSubmit={(e) => handleSubmit(e, false)} className="space-y-3.5 mt-2">
+          {submitError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-state-error/40 bg-state-error/10 p-3 text-xs text-state-error"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">Unable to save deal</p>
+                <p className="text-[11px] mt-0.5 break-words">{submitError}</p>
+              </div>
+            </div>
+          )}
+
           {/* Project Name */}
           <div>
             <label htmlFor="modal-deal-projectName" className="text-[11px] font-semibold text-surface-300 block mb-1">

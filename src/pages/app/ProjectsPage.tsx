@@ -21,7 +21,8 @@
  *
  * DEPENDENCIES:
  *   - @/hooks/useProjects
- *   - @/components/ui (Button, ErrorState)
+ *   - @/hooks/useAsyncAction
+ *   - @/components/ui (Button, CollectionStateView, Skeleton)
  *   - lucide-react icons; react-router Link/useNavigate
  *
  * DATA FLOW:
@@ -44,8 +45,9 @@
  */
 import React, { useState, useEffect, useRef } from 'react';
 import { Plus, FolderKanban, Search, Bookmark, MapPin, ShieldCheck } from 'lucide-react';
-import { Button, ErrorState } from '@/components/ui';
+import { Button, CollectionStateView, ErrorState } from '@/components/ui';
 import { useProjects } from '@/hooks/useProjects';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -66,18 +68,26 @@ export const STARTER_PROJECT_TEMPLATES = [
 
 export interface ProjectsPageProps {
    createProjectOverride?: (title: string) => Promise<string>;
+   projectsHook?: typeof useProjects;
+   useProjectsHook?: typeof useProjects;
 }
 
-export const ProjectsPage = ({ createProjectOverride }: ProjectsPageProps = {}) => {
+export const ProjectsPage = ({
+   createProjectOverride,
+   projectsHook,
+   useProjectsHook,
+}: ProjectsPageProps = {}) => {
    useRouteMeta({ title: 'Projects — CapeWise GIS' });
-   const { projects, isLoading, error, createProject: hookCreateProject } = useProjects();
+   const resolvedUseProjects = projectsHook ?? useProjectsHook ?? useProjects;
+   const { projects, isLoading, error, fetchProjects, createProject: hookCreateProject } = resolvedUseProjects();
    const createProject = createProjectOverride ?? hookCreateProject;
    const [searchQuery, setSearchQuery] = useState('');
-   const [isCreating, setIsCreating] = useState(false);
    const [newTitle, setNewTitle] = useState('');
    const newTitleInputRef = useRef<HTMLInputElement | null>(null);
    const navigate = useNavigate();
    const [searchParams] = useSearchParams();
+
+   const loadingFallback = <div className="p-8 text-surface-600 text-sm">Loading projects…</div>;
 
    useEffect(() => {
       if (searchParams.get('create') === '1') {
@@ -85,29 +95,77 @@ export const ProjectsPage = ({ createProjectOverride }: ProjectsPageProps = {}) 
       }
    }, [searchParams]);
 
+   const {
+      execute: executeCreateProject,
+      isPending: isCreating,
+      error: createError,
+      reset: resetCreateError,
+   } = useAsyncAction(
+      async (title: string, _isTemplate: boolean) => createProject(title),
+      {
+         errorTitle: 'Failed to create project',
+         onSuccess: (id, _title, isTemplate) => {
+            if (!isTemplate) {
+               setNewTitle('');
+            }
+            navigate(`/app/projects/${id}`);
+         },
+      },
+   );
+
    const filteredProjects = projects.filter(p => p.title.toLowerCase().includes(searchQuery.toLowerCase()));
 
    const handleCreate = async (titleOverride?: string) => {
       const targetTitle = (titleOverride ?? newTitle).trim();
-      if (!targetTitle || isCreating) return;
-      setIsCreating(true);
-      try {
-         const id = await createProject(targetTitle);
-         if (!titleOverride) {
-            setNewTitle('');
-         }
-         navigate(`/app/projects/${id}`);
-      } catch (err: any) {
-         console.error(err);
-      } finally {
-         setIsCreating(false);
-      }
+      if (!targetTitle) return;
+      await executeCreateProject(targetTitle, Boolean(titleOverride));
    };
+
+   const emptyFallback = (
+      <div className="p-8 max-w-4xl mx-auto flex flex-col justify-center items-center gap-4 text-center">
+         <h2 className="text-lg font-semibold text-surface-900 mb-2">
+            {searchQuery ? 'No projects match your filter' : 'No projects yet'}
+         </h2>
+         <p className="text-surface-600 text-balance max-w-sm">
+            {searchQuery ? '' : 'Create a project to organize saved maps and bookmarks, or start from a Cape Town template.'}
+         </p>
+         {!searchQuery && (
+            <div className="mt-6 w-full max-w-2xl">
+               <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 mb-3">
+                  Starter templates
+               </p>
+               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
+                  {STARTER_PROJECT_TEMPLATES.map((template) => (
+                     <button
+                        key={template.title}
+                        type="button"
+                        disabled={isCreating}
+                        onClick={() => handleCreate(template.title)}
+                        className="flex flex-col items-start gap-1 rounded-xl border border-surface-200 bg-surface-50 hover:bg-surface-100 p-3.5 text-left transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
+                     >
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-surface-900">
+                           <Plus className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-500" aria-hidden="true" />
+                           {template.title}
+                        </span>
+                        <span className="text-xs text-surface-600 leading-snug">
+                           {template.subtitle}
+                        </span>
+                     </button>
+                  ))}
+               </div>
+            </div>
+         )}
+      </div>
+   );
 
    if (error) {
       return (
          <div className="p-8 max-w-4xl mx-auto flex justify-center">
-            <ErrorState title="Failed to load projects" description={error} />
+            <ErrorState
+               title="Failed to load projects"
+               description={error}
+               onRetry={() => void fetchProjects()}
+            />
          </div>
       );
    }
@@ -156,52 +214,27 @@ export const ProjectsPage = ({ createProjectOverride }: ProjectsPageProps = {}) 
                   {isCreating ? 'Creating...' : 'Create'}
                </Button>
             </div>
+            {createError && (
+               <div
+                  role="alert"
+                  className="p-2.5 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-xs"
+               >
+                  {createError.message}
+               </div>
+            )}
          </div>
 
-         {filteredProjects.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center p-12 bg-surface-50 rounded-xl border border-dashed border-surface-300 relative overflow-hidden">
-               {isLoading && (
-                 <div className="absolute top-0 inset-x-0 h-0.5 bg-primary-500/20">
-                    <div className="h-full bg-primary-500 w-1/3 animate-pulse" />
-                 </div>
-               )}
-               <div className="h-16 w-16 bg-surface-100 rounded-full flex items-center justify-center mb-4">
-                  <FolderKanban className="h-8 w-8 text-surface-400" />
-               </div>
-               <h2 className="text-lg font-semibold text-surface-900 mb-2">
-                  {searchQuery ? 'No projects match your filter' : 'No projects yet'}
-               </h2>
-               <p className="text-surface-600 text-balance max-w-sm">
-                  {searchQuery ? '' : 'Create a project to organize saved maps and bookmarks, or start from a Cape Town template.'}
-               </p>
-               {!searchQuery && !isLoading && (
-                  <div className="mt-6 w-full max-w-2xl">
-                     <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 mb-3">
-                        Starter templates
-                     </p>
-                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
-                        {STARTER_PROJECT_TEMPLATES.map((template) => (
-                           <button
-                              key={template.title}
-                              type="button"
-                              disabled={isCreating}
-                              onClick={() => handleCreate(template.title)}
-                              className="flex flex-col items-start gap-1 rounded-xl border border-surface-200 bg-surface-50 hover:bg-surface-100 p-3.5 text-left transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
-                           >
-                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-surface-900">
-                                 <Plus className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-500" aria-hidden="true" />
-                                 {template.title}
-                              </span>
-                              <span className="text-xs text-surface-600 leading-snug">
-                                 {template.subtitle}
-                              </span>
-                           </button>
-                        ))}
-                     </div>
-                  </div>
-               )}
-            </div>
-         ) : (
+         <CollectionStateView
+            isLoading={isLoading}
+            error={error}
+            isEmpty={filteredProjects.length === 0}
+            onRetry={() => {
+               void fetchProjects();
+            }}
+            errorTitle="Failed to load projects"
+            loadingFallback={loadingFallback}
+            emptyFallback={emptyFallback}
+         >
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                {filteredProjects.map((project) => (
                   <Link key={project.id} to={`/app/projects/${project.id}`} className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-6 hover:shadow-md transition-shadow relative flex flex-col h-full">
@@ -247,7 +280,7 @@ export const ProjectsPage = ({ createProjectOverride }: ProjectsPageProps = {}) 
                   </Link>
                ))}
             </div>
-         )}
+         </CollectionStateView>
       </div>
    );
 };

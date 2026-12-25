@@ -49,6 +49,9 @@
  *   - 2026-09-25: Created for Task 02 of evidence-to-decision-pipeline campaign.
  *     Implements slide-over DealDossierDrawer with advisory DD banner,
  *     coctFY2025 rates breakdown, and 1-click IC memo print.
+ *   - 2026-12-25: Removed unconditional stage success toasts; guarded stage
+ *     mutations with useAsyncAction + parent isStageUpdating prop and disabled
+ *     both footer stage buttons while updates are in flight.
  *
  * AI AGENT NOTES:
  *   - Design tokens: surface-*, primary-*, valid shades 50-950 only
@@ -57,16 +60,20 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { useReactToPrint } from 'react-to-print';
 import type { DealRecord, DealStage } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/useToast';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
+
+
 import {
   X,
   Building2,
@@ -98,6 +105,7 @@ export interface DealDossierDrawerProps {
   onClose: () => void;
   onUpdateDeal?: (id: string, updates: Partial<DealRecord>) => Promise<void> | void;
   onStageChange?: (id: string, newStage: DealStage) => Promise<void> | void;
+  isStageUpdating?: boolean;
   onLocate?: (deal: DealRecord) => void;
 }
 
@@ -111,6 +119,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   onClose,
   onUpdateDeal,
   onStageChange,
+  isStageUpdating = false,
   onLocate,
 }) => {
   const navigate = useNavigate();
@@ -118,21 +127,20 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
   const reportRef = useRef<HTMLDivElement>(null);
 
+  const { execute: executeStageChange, isPending: isStageActionPending } = useAsyncAction(
+    async (dealId: string, targetStage: DealStage) => {
+      if (!onStageChange) return;
+      await onStageChange(dealId, targetStage);
+    },
+    { showErrorToast: false },
+  );
+
+  const isStageBusy = isStageUpdating || isStageActionPending;
+
   const handlePrint = useReactToPrint({
     contentRef: reportRef,
     documentTitle: deal ? `CapeWise_IC_Memo_${deal.parcelId}_${deal.projectName.replace(/\s+/g, '_')}` : 'CapeWise_IC_Memo',
   });
-
-  // Handle escape key to close drawer
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   const dossier = deal?.evidenceDossier;
 
@@ -237,53 +245,52 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
   const handleAdvance = async () => {
     const next = nextDealStage(deal.stage);
-    if (!next || !onStageChange) return;
-    await onStageChange(deal.id, next);
-    toast({
-      title: 'Deal Advanced',
-      description: `Moved ${deal.projectName} to ${DEAL_STAGE_LABELS[next]}.`,
-    });
+    if (!next || !onStageChange || isStageBusy) return;
+    await executeStageChange(deal.id, next);
   };
 
   const handlePrev = async () => {
     const prev = prevDealStage(deal.stage);
-    if (!prev || !onStageChange) return;
-    await onStageChange(deal.id, prev);
-    toast({
-      title: 'Deal Regressed',
-      description: `Moved ${deal.projectName} to ${DEAL_STAGE_LABELS[prev]}.`,
-    });
+    if (!prev || !onStageChange || isStageBusy) return;
+    await executeStageChange(deal.id, prev);
   };
 
   const handleInspectMap = () => {
     if (onLocate) {
       onLocate(deal);
     } else {
+      const rawCoords = dossier?.coordinates as unknown;
+      let targetCoordinates: [number, number] | undefined;
+      if (Array.isArray(rawCoords) && rawCoords.length === 2) {
+        const lng = Number(rawCoords[0]);
+        const lat = Number(rawCoords[1]);
+        if (Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0)) {
+          targetCoordinates = [lng, lat];
+        }
+      } else if (rawCoords && typeof rawCoords === 'object' && 'lng' in rawCoords && 'lat' in rawCoords) {
+        const lng = Number((rawCoords as { lng: unknown }).lng);
+        const lat = Number((rawCoords as { lat: unknown }).lat);
+        if (Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0)) {
+          targetCoordinates = [lng, lat];
+        }
+      }
+
       navigate('/app/map', {
         state: {
-          focusErf: deal.parcelId,
-          coordinates: dossier?.coordinates,
+          queryErfNumber: deal.parcelId,
+          ...(targetCoordinates ? { targetCoordinates } : {}),
         },
       });
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 overflow-hidden flex justify-end"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="deal-dossier-title"
-    >
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-surface-900/70 backdrop-blur-sm transition-opacity"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Drawer Container */}
-      <div className="relative w-full max-w-2xl bg-surface-900 border-l border-surface-800 shadow-2xl flex flex-col h-full z-10 animate-in slide-in-from-right duration-200">
+    <Sheet open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <SheetContent
+        side="right"
+        hideCloseButton
+        className="w-full max-w-2xl sm:max-w-2xl bg-surface-900 border-l border-surface-800 shadow-2xl flex flex-col h-full p-0 gap-0"
+      >
         {/* Drawer Header */}
         <div className="p-4 sm:p-5 border-b border-surface-800 bg-surface-900/60 flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
@@ -291,9 +298,12 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               <span className="p-1 rounded-md bg-primary-500/10 text-primary-400 border border-primary-500/20">
                 <Building2 className="w-4 h-4" />
               </span>
-              <h2 id="deal-dossier-title" className="text-base sm:text-lg font-bold font-display text-surface-100 truncate">
+              <SheetTitle id="deal-dossier-title" className="text-base sm:text-lg font-bold font-display text-surface-100 truncate">
                 {deal.projectName}
-              </h2>
+              </SheetTitle>
+              <SheetDescription className="sr-only">
+                Deal underwriting dossier, statutory rates breakdown, and IC memo export.
+              </SheetDescription>
               <span className={cn(
                 'text-[9px] font-mono font-bold px-2 py-0.5 rounded uppercase border',
                 deal.priority === 'High'
@@ -358,8 +368,8 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
         <div className={cn(
           'px-4 py-2.5 border-b text-xs flex items-center justify-between gap-3',
           isAllVerified
-            ? 'bg-state-success/30 border-state-success/30 text-state-success'
-            : 'bg-state-warning/30 border-state-warning/30 text-state-warning'
+            ? 'bg-state-success-bg border-state-success-border text-state-success'
+            : 'bg-state-warning-bg border-state-warning-border text-state-warning'
         )}>
           <div className="flex items-center gap-2 min-w-0">
             {isAllVerified ? (
@@ -663,12 +673,13 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           <Button
             type="button"
             variant="outline"
-            disabled={deal.stage === 'lead'}
+            disabled={deal.stage === 'lead' || isStageBusy}
+            aria-busy={isStageBusy}
             onClick={handlePrev}
             className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs gap-1.5 min-h-[44px]"
           >
             <ChevronLeft className="w-4 h-4" />
-            <span>Previous Stage</span>
+            <span>{isStageBusy ? 'Updating…' : 'Previous Stage'}</span>
           </Button>
 
           <div className="flex items-center gap-2">
@@ -685,16 +696,17 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             {deal.stage !== 'closed' && deal.stage !== 'lost' && (
               <Button
                 type="button"
+                disabled={isStageBusy}
+                aria-busy={isStageBusy}
                 onClick={handleAdvance}
                 className="bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs gap-1.5 min-h-[44px] shadow-md shadow-primary-600/20"
               >
-                <span>Advance to {DEAL_STAGE_LABELS[nextDealStage(deal.stage) || deal.stage]}</span>
+                <span>{isStageBusy ? 'Updating…' : `Advance to ${DEAL_STAGE_LABELS[nextDealStage(deal.stage) || deal.stage]}`}</span>
                 <ChevronRight className="w-4 h-4" />
               </Button>
             )}
           </div>
         </div>
-      </div>
 
       {/* Hidden Printable IC Deal Memo Target for react-to-print */}
       <div className="hidden">
@@ -702,7 +714,8 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           <DealMemoPDFReport deal={deal} />
         </div>
       </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 };
 

@@ -313,4 +313,59 @@ describe('AppLayout guest and authenticated header CTAs', () => {
     assert.equal(container.querySelector('header'), null, 'header should not render before isAuthReady');
     assert.ok(container.textContent?.includes('CAPEWISE'));
   });
+
+  it('enforces 44px mobile search trigger and width-budgeted header classes in guest and authenticated modes', async () => {
+    const mockUser = {
+      uid: 'u-mobile-1',
+      displayName: 'Naledi Khumalo',
+      email: 'naledi@capewise.test',
+      photoURL: null,
+    } as unknown as User;
+
+    for (const user of [null, mockUser]) {
+      const container = await renderLayout({ user, isAuthReady: true });
+      const header = container.querySelector('header');
+      assert.ok(header, 'expected header element');
+      assert.ok(header.className.includes('px-2'), 'header should tighten mobile horizontal padding to px-2');
+      assert.ok(header.className.includes('gap-1.5'), 'header should tighten mobile gap to gap-1.5');
+
+      const brandLink = container.querySelector('header a[aria-label="CapeWise GIS — go to map"]');
+      assert.ok(brandLink, 'expected brand link');
+      assert.ok(brandLink.className.includes('min-w-[44px]'), 'brand link must enforce min-w-[44px]');
+      assert.ok(brandLink.className.includes('min-h-[44px]'), 'brand link must enforce min-h-[44px]');
+      const brandLabel = brandLink.querySelector('span');
+      assert.ok(brandLabel?.className.includes('hidden sm:inline'), 'brand text should hide below sm:');
+
+      const menuBtn = container.querySelector('header button[aria-label="Open workspace navigation"]');
+      assert.ok(menuBtn, 'expected mobile menu button');
+      assert.ok(menuBtn.className.includes('shrink-0'), 'mobile menu button must be shrink-0');
+
+      const searchBtn = container.querySelector(
+        'header button[aria-label="Search pages, address, erf, AI spatial query, layers"]'
+      );
+      assert.ok(searchBtn, 'expected OmniSearchPalette trigger button');
+      assert.ok(searchBtn.className.includes('min-w-[44px]'), 'search trigger must enforce min-w-[44px]');
+      assert.ok(searchBtn.className.includes('min-h-[44px]'), 'search trigger must enforce min-h-[44px]');
+      assert.ok(searchBtn.className.includes('shrink-0'), 'search trigger must be shrink-0');
+
+      const searchWrapper = searchBtn.parentElement;
+      assert.ok(searchWrapper?.className.includes('w-auto sm:w-full'), 'search wrapper should use w-auto sm:w-full');
+      assert.ok(searchWrapper?.className.includes('p-0 sm:px-3'), 'search wrapper should remove mobile padding');
+
+      const placeholder = searchBtn.querySelector('span');
+      assert.ok(placeholder?.className.includes('hidden sm:inline'), 'search placeholder should hide below sm:');
+
+      const kbdWrapper = searchWrapper?.querySelector('kbd')?.parentElement;
+      assert.ok(kbdWrapper?.className.includes('hidden sm:flex'), 'kbd wrapper should hide below sm:');
+
+      if (unmountRoot) {
+        await unmountRoot();
+        unmountRoot = null;
+      }
+      if (env) {
+        env.cleanup();
+        env = null;
+      }
+    }
+  });
 });

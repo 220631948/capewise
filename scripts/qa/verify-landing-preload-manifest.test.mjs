@@ -4,8 +4,9 @@
  * PURPOSE:
  *   Build-manifest and static import regression guard for the public
  *   landing page eager preload graph in dist/index.html. Fails if
- *   Firebase SDKs, GIS layer registries, heritage boundary data, or
- *   unused Radix UI overlay chunks re-enter eager `<script>` /
+ *   Firebase SDKs, GIS layer registries, heritage boundary data,
+ *   unused Radix UI overlay chunks, monolithic vendor-ui chunks, or
+ *   `/app`-only mapsDiagnostics re-enter eager `<script>` /
  *   `<link rel="modulepreload">` tags, or if global providers
  *   reintroduce static Firebase runtime imports.
  *
@@ -72,6 +73,8 @@ const FORBIDDEN_EAGER_CHUNKS = [
   { label: 'mapLayerRegistry', pattern: /\/mapLayerRegistry-[^/]+\.js$/ },
   { label: 'coctHeritageBoundaries', pattern: /\/coctHeritageBoundaries-[^/]+\.js$/ },
   { label: 'vendor-radix', pattern: /\/vendor-radix-[^/]+\.js$/ },
+  { label: 'vendor-ui-', pattern: /\/vendor-ui-[^/]+\.js$/ },
+  { label: 'mapsDiagnostics', pattern: /\/mapsDiagnostics-[^/]+\.js$/ },
 ];
 
 let buildDir = DIST_DIR;
@@ -135,12 +138,14 @@ test('detector catches forbidden eager preloads in a known-bad manifest fixture'
       <script type="module" crossorigin src="/assets/index-abc.js"></script>
       <link rel="modulepreload" crossorigin href="/assets/vendor-firebase-123.js">
       <link rel="modulepreload" crossorigin href="/assets/mapLayerRegistry-456.js">
+      <link rel="modulepreload" crossorigin href="/assets/vendor-ui-789.js">
+      <link rel="modulepreload" crossorigin href="/assets/mapsDiagnostics-012.js">
     </head></html>
   `;
   const violations = findForbiddenEagerPreloads(badHtml);
   assert.deepEqual(
     violations.map((v) => v.forbidden).sort(),
-    ['mapLayerRegistry', 'vendor-firebase'],
+    ['mapLayerRegistry', 'mapsDiagnostics', 'vendor-firebase', 'vendor-ui-'],
   );
 });
 
@@ -151,7 +156,7 @@ test('dist/index.html exists from production build', () => {
   );
 });
 
-test('dist/index.html eager preloads exclude vendor-firebase, mapLayerRegistry, coctHeritageBoundaries, and unused vendor-radix', () => {
+test('dist/index.html eager preloads exclude vendor-firebase, mapLayerRegistry, coctHeritageBoundaries, unused vendor-radix, vendor-ui-, and mapsDiagnostics', () => {
   const html = fs.readFileSync(buildIndex, 'utf8');
   const eagerAssets = extractEagerJsAssets(html);
   assert.ok(eagerAssets.length > 0, 'Expected at least one eager JS asset in index.html');

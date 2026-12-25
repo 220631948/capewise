@@ -40,6 +40,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Passed active parcel coordinates, area, zoning, suburb,
+ *     erfNumber, parcelId, and municipalValuationZar into ComparableSalesPanel
+ *     so ParcelDetailPage uses the shared cadastre-backed comparable engine.
  *   - 2026-12-24: Wired Link to Project, Create Project from ERF, Request Valuation
  *     Audit, and Download Feasibility Dossier (vector PDF); updated suburb breadcrumb
  *     to /app/suburbs?search=<suburb>; replaced static priority card with dynamic
@@ -93,14 +96,22 @@ import { useReactToPrint } from 'react-to-print';
 import { PropertyPDFReport } from '@/components/report/PropertyPDFReport';
 import { FileStack } from 'lucide-react';
 import { RatesServicesScorecard } from '@/components/property/RatesServicesScorecard';
+import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { ComparableSalesPanel } from '@/components/property/ComparableSalesPanel';
 import { AIZoningPanel } from '@/components/property/AIZoningPanel';
 import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLPanel';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { downloadBlob } from '@/utils/blobDownload';
 
-export const ParcelDetailPage = () => {
+export interface ParcelDetailPageProps {
+  fetchParcelById?: typeof getLiveErfRecordById;
+}
+
+export const ParcelDetailPage = ({
+  fetchParcelById = getLiveErfRecordById,
+}: ParcelDetailPageProps = {}) => {
   const { parcelId } = useParams();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -115,9 +126,13 @@ export const ParcelDetailPage = () => {
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
   const { bookmarks } = useBookmarks();
 
+  const fetchParcelByIdRef = React.useRef(fetchParcelById);
+  fetchParcelByIdRef.current = fetchParcelById;
+
   const [parcelData, setParcelData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
 
   const parcelTitleOverride = parcelData?.erfNumber
     ? `ERF ${parcelData.erfNumber}`
@@ -139,6 +154,7 @@ export const ParcelDetailPage = () => {
   useEffect(() => {
     // Guard: a rapid route change resolves this fetch after unmount (DEFECT-M2-002).
     let cancelled = false;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     // QA-T-009: bound the upstream cadastre lookup to ~10s so an unknown parcel ID
     // does not sit on a loading skeleton for ~60s (the robustFetch retry ladder
     // has no overall deadline). Promise.race guarantees the deadline regardless
@@ -149,9 +165,12 @@ export const ParcelDetailPage = () => {
       setParcelData(null);
 
       const DEADLINE_MS = 10000;
-      const deadline = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`Parcel lookup timed out after ${DEADLINE_MS}ms`)), DEADLINE_MS)
-      );
+      const deadline = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(
+          () => reject(new Error(`Parcel lookup timed out after ${DEADLINE_MS}ms`)),
+          DEADLINE_MS
+        );
+      });
 
       const runLookup = async (lookup: Promise<any | null>) => {
         try {
@@ -171,6 +190,7 @@ export const ParcelDetailPage = () => {
               : "Unable to establish a secure connection to the spatial data source. Please verify your network or try again later."
           );
         } finally {
+          if (timeoutId !== undefined) clearTimeout(timeoutId);
           if (!cancelled) setIsLoading(false);
         }
       };
@@ -179,18 +199,22 @@ export const ParcelDetailPage = () => {
         const objectId = parcelId.replace('cct-', '').replace('wcgp-', '');
         setIsLoading(true);
         setError(null);
-        runLookup(getLiveErfRecordById(objectId, { allowFallback: false }));
+        runLookup(fetchParcelByIdRef.current(objectId, { allowFallback: false }));
       } else {
         // Just try raw ID if no prefix
         setIsLoading(true);
-        runLookup(getLiveErfRecordById(parcelId, { allowFallback: false }));
+        setError(null);
+        runLookup(fetchParcelByIdRef.current(parcelId, { allowFallback: false }));
       }
     } else {
       setIsLoading(false);
       setError("No parcel identifier provided.");
     }
-    return () => { cancelled = true; };
-  }, [parcelId]);
+    return () => {
+      cancelled = true;
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    };
+  }, [parcelId, retryTick]);
 
   // Fetch live nearby transit & safety proximity from POST /api/maps/placesNearby
   const parcelCenterLat = parcelData?.center?.lat;
@@ -293,14 +317,7 @@ export const ParcelDetailPage = () => {
       });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `capewise-feasibility-dossier-erf-${erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, `capewise-feasibility-dossier-erf-${erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
 
       toast({
         title: 'Feasibility Dossier Downloaded',
@@ -541,7 +558,7 @@ export const ParcelDetailPage = () => {
               <ErrorState 
                 title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
                 description={error}
-                onRetry={() => window.location.reload()}
+                onRetry={() => setRetryTick((n) => n + 1)}
               />
             </TabsContent>
           ) : (
@@ -851,9 +868,34 @@ export const ParcelDetailPage = () => {
 
               {/* Advanced Geospatial Radial Comparable Sales Finder */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis (1KM Buffer)</h4>
-                <div className="p-1 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
-                  <ComparableSalesPanel />
+                <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis</h4>
+                <div className="p-1 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-sm">
+                  <ComparableSalesPanel
+                    parcelId={parcelData?.id ? String(parcelData.id) : parcelId}
+                    erfNumber={parcelData?.erfNumber ? String(parcelData.erfNumber) : undefined}
+                    parcelCoordinates={
+                      parcelData?.center &&
+                      typeof parcelData.center.lng === 'number' &&
+                      typeof parcelData.center.lat === 'number'
+                        ? [parcelData.center.lng, parcelData.center.lat]
+                        : Array.isArray(parcelData?.center) && parcelData.center.length >= 2
+                          ? [parcelData.center[0], parcelData.center[1]]
+                          : typeof parcelData?.centroidLng === 'number' &&
+                              typeof parcelData?.centroidLat === 'number'
+                            ? [parcelData.centroidLng, parcelData.centroidLat]
+                            : undefined
+                    }
+                    parcelAreaSqm={
+                      typeof parcelData?.properties?.SHAPE_Area === 'number'
+                        ? parcelData.properties.SHAPE_Area
+                        : typeof parcelData?.areaSqm === 'number'
+                          ? parcelData.areaSqm
+                          : undefined
+                    }
+                    zoning={parcelData?.zoning}
+                    suburb={parcelData?.allotmentArea || parcelData?.suburb}
+                    municipalValuationZar={officialRollValue ?? null}
+                  />
                 </div>
               </div>
 
@@ -913,7 +955,15 @@ export const ParcelDetailPage = () => {
                     <Button 
                       className="shrink-0 bg-primary-600 hover:bg-primary-500 text-surface-50"
                       disabled={!parcelData?.geometry}
-                      onClick={() => navigate('/app/map', { state: { focusErf: parcelData, showBuffer: true } })}
+                      onClick={() =>
+                        parcelData &&
+                        navigate('/app/map', {
+                          state: buildParcelFocusHandoff({
+                            parcel: parcelData,
+                            showBuffer: true,
+                          }),
+                        })
+                      }
                     >
                       <Maximize className="w-4 h-4 mr-2" />
                       View Buffer on Map

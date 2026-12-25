@@ -49,6 +49,7 @@ import {
 } from '@/utils/parcelProximity';
 import { normalizeAreaSlug, matchSuburbForAreaId } from '@/pages/app/AreaDetailPage';
 import { buildDossierPdfDocument } from '@/services/dossierPdfService';
+import { APP_ROUTE_TABLE } from '@/config/appRouteTable';
 import type { SuburbListItem } from '@/types/suburb';
 
 const ROOT = process.cwd();
@@ -194,20 +195,23 @@ test('ParcelDetailPage, AreaDetailPage, App, SuburbIndexPage, ValuationAppealsPa
   assert.ok(areaSrc.includes('/api/suburbs?'));
   assert.ok(areaSrc.includes('LinkToProjectDialog'));
 
-  // /app/projects/new registered before projects/:projectId
-  const newRouteIdx = appSrc.indexOf('path="projects/new"');
-  const detailRouteIdx = appSrc.indexOf('path="projects/:projectId"');
-  assert.ok(newRouteIdx !== -1, 'Expected projects/new route in App.tsx');
-  assert.ok(detailRouteIdx !== -1, 'Expected projects/:projectId route in App.tsx');
+  // /app/projects/new registered before projects/:projectId in APP_ROUTE_TABLE (which drives App.tsx)
+  assert.ok(appSrc.includes('APP_ROUTE_TABLE'), 'Expected App.tsx to mount routes from APP_ROUTE_TABLE');
+  const newRouteIdx = APP_ROUTE_TABLE.findIndex((r) => r.path === 'projects/new');
+  const detailRouteIdx = APP_ROUTE_TABLE.findIndex((r) => r.path === 'projects/:projectId');
+  assert.ok(newRouteIdx !== -1, 'Expected projects/new route in APP_ROUTE_TABLE');
+  assert.ok(detailRouteIdx !== -1, 'Expected projects/:projectId route in APP_ROUTE_TABLE');
   assert.ok(newRouteIdx < detailRouteIdx, 'projects/new must be registered before projects/:projectId');
+  assert.equal(APP_ROUTE_TABLE[newRouteIdx].disposition, 'redirect');
+  assert.equal(APP_ROUTE_TABLE[newRouteIdx].redirectTo, '/app/projects?create=1');
 
   // Query param wiring in SuburbIndexPage and ValuationAppealsPage
   assert.ok(suburbSrc.includes("searchParams.get('search')"));
   assert.ok(appealsSrc.includes("searchParams.get('erf')"));
 
-  // WCAG 2.2 AA dialog invariants in LinkToProjectDialog
-  assert.ok(dialogSrc.includes('role="dialog"'));
-  assert.ok(dialogSrc.includes('aria-modal="true"'));
-  assert.ok(dialogSrc.includes("e.key === 'Escape'"));
+  // WCAG 2.2 AA dialog invariants in LinkToProjectDialog (via Radix Dialog primitive)
+  assert.ok(dialogSrc.includes("from '@/components/ui/Dialog'"));
+  assert.ok(dialogSrc.includes('<Dialog '));
+  assert.ok(dialogSrc.includes('<DialogContent'));
   assert.ok(dialogSrc.includes('min-h-[44px]'));
 });

@@ -5,14 +5,15 @@
  *   Active ESLint flat config (ESLint 9, typescript-eslint flat API) for the
  *   CapeWise platform. Enforces React hooks rules, zero-unused-imports,
  *   blocks raw Firestore writes and unsafe payloads, and registers lint
- *   rules across src, server.ts, bin/, scripts/learning/,
- *   functions/src/, and firestore.rules.
+ *   rules across src, server.ts, bin/, scripts/learning/, scripts/qa/,
+ *   scripts/data/, functions/src/, and firestore.rules.
  *
  * RESPONSIBILITIES:
- *   - Composes @eslint/js recommended + typescript-eslint recommended for src TS/TSX.
+ *   - Composes @eslint/js recommended + typescript-eslint recommended + eslint-plugin-jsx-a11y recommended for src TS/TSX.
+ *   - Applies warning-to-error ratcheting via eslint-jsx-a11y-legacy-allowlist.mjs so new and clean files error while legacy debt files warn.
  *   - Enforces react-hooks/rules-of-hooks and react-hooks/exhaustive-deps as errors on src.
  *   - Configures node-targeted lint rules and environment globals for server.ts, bin/,
- *     scripts/learning/, and functions/src/.
+ *     scripts/learning/, scripts/qa/, scripts/data/, and functions/src/.
  *   - Registers the custom-rules plugin (./eslint-rules/index.cjs) and eslint-plugin-unused-imports.
  *   - Errors on unused-imports/no-unused-imports and custom Firestore payload/ID rules.
  *   - Restricts direct setDoc/addDoc/updateDoc imports from firebase/firestore.
@@ -21,25 +22,28 @@
  *
  * ARCHITECTURE ROLE:
  *   Consumed by ESLint 9. Run as
- *   npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
+ *   npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
  *   as an automated gate before builds and test suites.
  *
  * KEY ELEMENTS:
  *   - default export: defineConfig array of flat config blocks with globalIgnores(['dist', 'functions/lib'])
- *   - src client block: globals.browser, react-hooks, custom-rules, unused-imports
+ *   - src client block: globals.browser, react-hooks, jsx-a11y recommended, custom-rules, unused-imports
+ *   - legacy jsx-a11y ratcheting block: downgrades jsx-a11y/* to warn only for JSX_A11Y_LEGACY_ALLOWLIST
  *   - node server/bin/scripts/learning/functions blocks: globals.node, unused-imports
  *
  * DEPENDENCIES:
- *   - @eslint/js, globals, typescript-eslint
+ *   - @eslint/js, globals, typescript-eslint, eslint-plugin-jsx-a11y
  *   - @firebase/eslint-plugin-security-rules, eslint-plugin-unused-imports, eslint-plugin-react-hooks
  *   - ./eslint-rules/index.cjs (repo-local custom rules)
+ *   - ./eslint-jsx-a11y-legacy-allowlist.mjs (ratcheted legacy debt list)
  *
  * DATA FLOW:
  *   Input:
  *     src files ({ts,tsx}), server.ts, bin files ({ts,js}),
- *     scripts/learning/ TS files, functions/src/ TS files, and firestore.rules
+ *     scripts/learning/ TS files, scripts/qa/ and scripts/data/ ({ts,js,mjs,cjs}) files,
+ *     functions/src/ TS files, and firestore.rules
  *   Output:
- *     Lint diagnostics; failures gate CI/build quality checks.
+ *     Lint diagnostics; failures and warning-cap breaches gate CI/build quality checks.
  *
  * CHANGE NOTES:
  *   - Added server.ts and bin files targets with globals.node.
@@ -48,10 +52,15 @@
  *   - Enabled react-hooks/rules-of-hooks and react-hooks/exhaustive-deps as errors,
  *     promoted custom Firestore payload/ID rules to errors, added server/ and
  *     functions/src/ blocks, and ignored functions/lib.
+ *   - 2026-12-21: added eslint-plugin-jsx-a11y flatConfigs.recommended for
+ *     src TS/TSX files with warning-to-error ratcheting for legacy debt files.
+ *   - 2026-12-24: blocked deprecated React 19 types (ElementRef, FormEvent) and
+ *     their named imports via no-restricted-syntax for src/ TS/TSX files.
  *
  * AI AGENT NOTES:
  *   - Keep custom-rules registration intact; do not re-enable no-unused-vars.
  *   - Any new Firestore write must use safeFirestore (src/lib/safeFirestore.ts).
+ *   - Do not add new files to JSX_A11Y_LEGACY_ALLOWLIST; fix jsx-a11y errors directly.
  * ============================================================
  */
 
@@ -63,12 +72,28 @@ import localRules from './eslint-rules/index.cjs';
 import firebaseRulesPlugin from '@firebase/eslint-plugin-security-rules';
 import unusedImports from 'eslint-plugin-unused-imports';
 import reactHooks from 'eslint-plugin-react-hooks';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
+import { JSX_A11Y_LEGACY_ALLOWLIST } from './eslint-jsx-a11y-legacy-allowlist.mjs';
+
+const jsxA11yLegacyWarnRules = Object.fromEntries(
+  Object.entries(jsxA11y.flatConfigs.recommended.rules ?? {}).map(([rule, setting]) => {
+    if (setting === 'off' || setting === 0) return [rule, 'off'];
+    if (Array.isArray(setting)) {
+      return setting[0] === 'off' || setting[0] === 0 ? [rule, 'off'] : [rule, ['warn', ...setting.slice(1)]];
+    }
+    return [rule, 'warn'];
+  })
+);
 
 export default defineConfig(
   globalIgnores(['dist', 'functions/lib']),
   firebaseRulesPlugin.configs['flat/recommended'],
   {
-    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    extends: [
+      js.configs.recommended,
+      ...tseslint.configs.recommended,
+      jsxA11y.flatConfigs.recommended,
+    ],
     files: ['src/**/*.{ts,tsx}'],
     languageOptions: {
       ecmaVersion: 2022,
@@ -90,7 +115,11 @@ export default defineConfig(
       '@typescript-eslint/no-explicit-any': 'warn',
       'no-unsafe-optional-chaining': 'error',
       'react-hooks/rules-of-hooks': 'error',
-      'react-hooks/exhaustive-deps': 'warn',
+      'react-hooks/exhaustive-deps': 'error',
+      'jsx-a11y/no-interactive-element-to-noninteractive-role': [
+        'error',
+        { button: ['separator'] },
+      ],
       'no-restricted-imports': [
         'error',
         {
@@ -103,11 +132,38 @@ export default defineConfig(
           ],
         },
       ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "TSQualifiedName[left.name='React'][right.name='ElementRef']",
+          message: 'React.ElementRef is deprecated in React 19. Use React.ComponentRef instead.',
+        },
+        {
+          selector: "TSQualifiedName[left.name='React'][right.name='FormEvent']",
+          message:
+            'React.FormEvent is deprecated in React 19. Use React.SubmitEvent, React.ChangeEvent, React.InputEvent, or React.SyntheticEvent instead.',
+        },
+        {
+          selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='ElementRef']",
+          message: 'ElementRef is deprecated in React 19. Import ComponentRef from "react" instead.',
+        },
+        {
+          selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='FormEvent']",
+          message:
+            'FormEvent is deprecated in React 19. Import SubmitEvent, ChangeEvent, InputEvent, or SyntheticEvent from "react" instead.',
+        },
+      ],
       'custom-rules/no-raw-firestore-writes': 'error',
       'custom-rules/no-undefined-firestore-payload': 'error',
       'custom-rules/require-explicit-null-for-ids': 'error',
       'custom-rules/no-clickable-non-semantic': 'error',
+      'custom-rules/no-bare-outline-none': 'error',
+      'custom-rules/no-raw-fixed-overlay': 'error',
     },
+  },
+  {
+    files: JSX_A11Y_LEGACY_ALLOWLIST,
+    rules: jsxA11yLegacyWarnRules,
   },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
@@ -154,6 +210,43 @@ export default defineConfig(
       'no-undefined': 'off',
       '@typescript-eslint/no-explicit-any': 'warn',
       'no-unsafe-optional-chaining': 'error',
+    },
+  },
+  {
+    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    files: ['scripts/qa/**/*.{ts,js,mjs,cjs}', 'scripts/data/**/*.{ts,js,mjs,cjs}'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: {
+        ...globals.node,
+      },
+    },
+    plugins: {
+      'unused-imports': unusedImports,
+    },
+    rules: {
+      'no-unused-vars': 'off',
+      '@typescript-eslint/no-unused-vars': 'off',
+      'unused-imports/no-unused-imports': 'error',
+      'unused-imports/no-unused-vars': 'off',
+      'no-undefined': 'off',
+      '@typescript-eslint/no-explicit-any': 'warn',
+      'no-unsafe-optional-chaining': 'error',
+    },
+  },
+  {
+    files: ['scripts/qa/**/*.{ts,js,mjs,cjs}'],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+        ...globals.browser,
+      },
+    },
+  },
+  {
+    files: ['scripts/qa/**/*.cjs', 'scripts/data/**/*.cjs'],
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
     },
   },
   {

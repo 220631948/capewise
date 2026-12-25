@@ -28,6 +28,8 @@
 #   - Weekly audit is intentionally failing-loud while known
 #     high advisories (e.g. TS7-era peer fallout) remain untriaged
 #   - No Trivy/image job: repo ships no container images
+#   - 2026-12-24: pinned actions/checkout to 40-char commit SHA (# v4) and set
+#     persist-credentials: false.
 #
 # AI AGENT NOTES:
 #   - Allow-list a CVE only via fail_on_severity tuning, never by
@@ -55,7 +57,9 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm

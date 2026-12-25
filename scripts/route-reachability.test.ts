@@ -66,11 +66,10 @@
  *     which Slice J extracted and which no other gate in the repo covered — the quality
  *     regression check for it only matched comment text, so it could not see a missing
  *     guard. This probe is the first thing that can.
- *   - 2026-12-24: Pin FIRESTORE_EMULATOR_HOST and GCE_METADATA_HOST to loopback
- *     (matching scripts/pbi039.payment_safety.http.test.ts) so the server's startup
- *     Firestore health check fails cleanly on loopback instead of crashing the child
- *     ~10s after boot with an unhandled NO_ADC_FOUND rejection from GrpcClient.createStub
- *     under stateless CI load. Also call ensureServer() in all HTTP tests.
+ *   - 2026-12-24: Set default FIRESTORE_EMULATOR_HOST and GCE_METADATA_HOST to 127.0.0.1:1
+ *     (matching pbi039 HTTP tests) and disable keep-alive pooling in statusOf/requestOf so
+ *     server.ts's startup Firestore health check stays on loopback instead of crashing the
+ *     child server with an uncatchable NO_ADC_FOUND error on ADC-less CI runners.
  *
  * AI AGENT NOTES:
  *   - If a new app.use(...) is added WITHOUT a path argument and carries auth
@@ -138,7 +137,7 @@ let collected = '';
 
 function statusOf(path: string, method = 'GET'): Promise<number> {
   return new Promise((resolve, reject) => {
-    const req = http.request(`${base}${path}`, { method, timeout: 20000 }, (res) => {
+    const req = http.request(`${base}${path}`, { method, timeout: 20000, agent: false }, (res) => {
       res.resume();
       res.on('end', () => resolve(res.statusCode ?? 0));
     });
@@ -150,7 +149,7 @@ function statusOf(path: string, method = 'GET'): Promise<number> {
 
 function requestOf(path: string, options: { method?: string; body?: string; headers?: Record<string, string> } = {}): Promise<{ status: number; contentType: string; body: string }> {
   return new Promise((resolve, reject) => {
-    const req = http.request(`${base}${path}`, { method: options.method ?? 'GET', timeout: 20000, headers: options.headers }, (res) => {
+    const req = http.request(`${base}${path}`, { method: options.method ?? 'GET', timeout: 20000, agent: false, headers: options.headers }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (chunk) => { body += chunk; });
@@ -167,6 +166,11 @@ async function waitForHealth(timeoutMs = 90000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let last = 'never-reached';
   while (Date.now() < deadline) {
+    if (child && (child.exitCode !== null || child.signalCode !== null)) {
+      throw new Error(
+        `server exited before becoming healthy (code=${child.exitCode}, signal=${child.signalCode})\n--- child output ---\n${collected}`
+      );
+    }
     try {
       const code = await statusOf('/api/health');
       if (code === 200) return;
@@ -174,7 +178,7 @@ async function waitForHealth(timeoutMs = 90000): Promise<void> {
     } catch (err) {
       last = (err as Error).message;
     }
-    await new Promise((r) => setTimeout(r, 1000));
+    await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error(`server did not become healthy (last: ${last})\n--- child output ---\n${collected}`);
 }
@@ -215,12 +219,8 @@ async function startServer(timeoutMs = 90000): Promise<void> {
       ...process.env,
       PORT: String(port),
       NODE_ENV: 'production',
-      // Keep background Firestore / metadata probes on loopback (matching
-      // scripts/pbi039.payment_safety.http.test.ts) so stateless CI runners
-      // without GCP ADC do not crash the server child ~10s after boot with an
-      // unhandled NO_ADC_FOUND rejection from GrpcClient.createStub.
-      FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
-      GCE_METADATA_HOST: '127.0.0.1:1',
+      FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:1',
+      GCE_METADATA_HOST: process.env.GCE_METADATA_HOST || '127.0.0.1:1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
