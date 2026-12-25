@@ -33,9 +33,13 @@
  *     Drawing update/delete/reorder Firestore writes; map navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Removed uncoordinated 5-second setTimeout on destructive Undo
+ *     deletes; Undo toasts default to persistent duration (Infinity) and commit
+ *     deletion on toast close lifecycle (onOpenChange(false)) unless Undo is
+ *     activated, while preserving unmount flush (WCAG 2.2 SC 2.2.1 G198).
  *   - 2026-12-21: Guarded drawing deletion with destructive ConfirmDialog and
- *     5-second deferred soft-delete backed by an Undo ToastAction; flushes
- *     uncancelled pending deletes on unmount.
+ *     deferred soft-delete backed by an Undo ToastAction; flushes uncancelled
+ *     pending deletes on unmount.
  *   - Local drawings state mirrors the hook for optimistic reorder feedback
  *
  * AI AGENT NOTES:
