@@ -776,3 +776,263 @@ describe('CWE-863 — POST /api/add-member enforces target privilege and tenant 
   });
 });
 
+// ---------------------------------------------------------------------------
+// 2026-12-25 pass (CWE-863): POST /api/user/permissions parameter validation
+// and admin target access enforcement (tenant + privilege tier + claim drift).
+// ---------------------------------------------------------------------------
+describe('CWE-863 — POST /api/user/permissions enforces parameter validation and admin target access', () => {
+  it('HTTP endpoint /api/user/permissions blocks privilege escalation, null-tenant matches, invalid userIds, and drifted targets while allowing valid updates', async () => {
+    const expressModule = await import('express');
+    const express = expressModule.default;
+    const http = await import('node:http');
+    const { createRequireAuth } = await import('../src/server/authGuard');
+    const { createUpdateUserPermissionsHandler } = await import('../src/server/routes/adminTargetHandlers');
+
+    const authUsers: Record<
+      string,
+      { uid: string; email: string; customClaims: Record<string, unknown> }
+    > = {
+      'tenant-admin-alpha': {
+        uid: 'tenant-admin-alpha',
+        email: 'admin@alpha.test',
+        customClaims: { role: 'tenant_admin', tenantId: 'tenant_alpha' },
+      },
+      'owner-alpha': {
+        uid: 'owner-alpha',
+        email: 'owner@alpha.test',
+        customClaims: { role: 'owner', tenantId: 'tenant_alpha' },
+      },
+      'super-alpha': {
+        uid: 'super-alpha',
+        email: 'super@alpha.test',
+        customClaims: { role: 'super_admin', tenantId: 'tenant_alpha', isSuperAdmin: true },
+      },
+      'unassigned-admin': {
+        uid: 'unassigned-admin',
+        email: 'unassigned@alpha.test',
+        customClaims: { role: 'tenant_admin', tenantId: null },
+      },
+      'solo-null-user': {
+        uid: 'solo-null-user',
+        email: 'solo@null.test',
+        customClaims: { role: 'standard_user', tenantId: null },
+      },
+      'standard-alpha': {
+        uid: 'standard-alpha',
+        email: 'user@alpha.test',
+        customClaims: { role: 'standard_user', tenantId: 'tenant_alpha' },
+      },
+      'standard-beta': {
+        uid: 'standard-beta',
+        email: 'user@beta.test',
+        customClaims: { role: 'standard_user', tenantId: 'tenant_beta' },
+      },
+      'super-platform': {
+        uid: 'super-platform',
+        email: 'platform@capewise.test',
+        customClaims: { role: 'super_admin', tenantId: null, isSuperAdmin: true },
+      },
+    };
+
+    const firestoreUsers: Record<string, Record<string, unknown>> = {
+      'tenant-admin-alpha': { role: 'tenant_admin', tenantId: 'tenant_alpha', crudPermissions: [] },
+      'owner-alpha': { role: 'owner', tenantId: 'tenant_alpha', crudPermissions: ['delete:erfs'] },
+      'super-alpha': { role: 'super_admin', tenantId: 'tenant_alpha', isSuperAdmin: true, crudPermissions: [] },
+      'unassigned-admin': { role: 'tenant_admin', tenantId: null, crudPermissions: [] },
+      'solo-null-user': { role: 'standard_user', tenantId: null, crudPermissions: [] },
+      'standard-alpha': { role: 'standard_user', tenantId: 'tenant_alpha', crudPermissions: [] },
+      'standard-beta': { role: 'standard_user', tenantId: 'tenant_beta', crudPermissions: [] },
+      'firestore-only-alpha': { role: 'standard_user', tenantId: 'tenant_alpha', crudPermissions: [] },
+    };
+
+    const docReads: string[] = [];
+    const docWrites: Array<{ uid: string; crudPermissions: string[] }> = [];
+
+    const authDeps = {
+      verifyToken: async (token: string) => {
+        const u = authUsers[token];
+        if (!u) throw new Error('invalid token');
+        return { uid: u.uid, email: u.email } as any;
+      },
+      resolveIdentity: async (decoded: any) => {
+        const claims = authUsers[decoded.uid]?.customClaims ?? {};
+        const rawRole = typeof claims.role === 'string' ? claims.role : null;
+        const role = rawRole === 'superadmin' ? 'super_admin' : rawRole;
+        return {
+          uid: decoded.uid,
+          email: decoded.email ?? null,
+          role,
+          tenantId: typeof claims.tenantId === 'string' ? claims.tenantId : null,
+          isSuperAdmin: claims.isSuperAdmin === true || role === 'super_admin',
+        };
+      },
+    };
+
+    const handler = createUpdateUserPermissionsHandler({
+      isInitialized: () => true,
+      getTargetUserDoc: async (uid) => {
+        docReads.push(uid);
+        return firestoreUsers[uid] ? { ...firestoreUsers[uid] } : null;
+      },
+      getTargetAuthClaims: async (uid) => {
+        const u = authUsers[uid];
+        if (!u) {
+          const err = new Error('user not found') as Error & { code?: string };
+          err.code = 'auth/user-not-found';
+          throw err;
+        }
+        return u.customClaims;
+      },
+      updateTargetUserPermissions: async (uid, crudPermissions) => {
+        docWrites.push({ uid, crudPermissions });
+        firestoreUsers[uid] = { ...firestoreUsers[uid], crudPermissions };
+      },
+    });
+
+    const app = express();
+    app.use(express.json());
+    app.post('/api/user/permissions', createRequireAuth(authDeps), handler);
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const postPerms = async (token: string, body: Record<string, unknown>) => {
+      const res = await fetch(`${baseUrl}/api/user/permissions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, body: await res.json() };
+    };
+
+    try {
+      // 1. Invalid parameters (path separator, '.', '..', empty/non-string) -> 400 before reading target doc
+      for (const badBody of [
+        { userId: 'users/owner-alpha', datasetId: 'erfs', permissionType: 'write', value: true },
+        { userId: '.', datasetId: 'erfs', permissionType: 'write', value: true },
+        { userId: '..', datasetId: 'erfs', permissionType: 'write', value: true },
+        { userId: '   ', datasetId: 'erfs', permissionType: 'write', value: true },
+        { userId: 123, datasetId: 'erfs', permissionType: 'write', value: true },
+        { userId: 'standard-alpha', datasetId: '  ', permissionType: 'write', value: true },
+        { userId: 'standard-alpha', datasetId: 'erfs', permissionType: '', value: true },
+        { userId: 'standard-alpha', datasetId: 'erfs', permissionType: 'write', value: 'true' },
+      ]) {
+        const res = await postPerms('tenant-admin-alpha', badBody);
+        assert.equal(res.status, 400, `expected 400 for payload ${JSON.stringify(badBody)}`);
+      }
+      assert.equal(docReads.length, 0, 'invalid parameters must be rejected before reading Firestore');
+
+      // 2. Non-admin caller -> 403 before reading target doc
+      const nonAdminRes = await postPerms('standard-alpha', {
+        userId: 'standard-alpha',
+        datasetId: 'erfs',
+        permissionType: 'write',
+        value: true,
+      });
+      assert.equal(nonAdminRes.status, 403);
+      assert.equal(docReads.length, 0, 'non-admin callers must be rejected before reading target doc');
+
+      // 3. tenant_admin targeting same-tenant owner -> 403, 0 writes
+      const ownerRes = await postPerms('tenant-admin-alpha', {
+        userId: 'owner-alpha',
+        datasetId: 'erfs',
+        permissionType: 'delete',
+        value: false,
+      });
+      assert.equal(ownerRes.status, 403);
+
+      // 4. tenant_admin targeting same-tenant super_admin -> 403, 0 writes
+      const superRes = await postPerms('tenant-admin-alpha', {
+        userId: 'super-alpha',
+        datasetId: 'erfs',
+        permissionType: 'delete',
+        value: false,
+      });
+      assert.equal(superRes.status, 403);
+
+      // 5. Unassigned tenant_admin (tenantId: null) targeting tenantId: null user -> 403, 0 writes
+      const nullTenantRes = await postPerms('unassigned-admin', {
+        userId: 'solo-null-user',
+        datasetId: 'erfs',
+        permissionType: 'write',
+        value: true,
+      });
+      assert.equal(nullTenantRes.status, 403);
+
+      // 6. Cross-tenant tenant_admin targeting user in another tenant -> 403, 0 writes
+      const crossTenantRes = await postPerms('tenant-admin-alpha', {
+        userId: 'standard-beta',
+        datasetId: 'erfs',
+        permissionType: 'write',
+        value: true,
+      });
+      assert.equal(crossTenantRes.status, 403);
+
+      // 7. Target user with no Firebase Auth record fails closed for non-super-admin -> 403, 0 writes
+      const noAuthRes = await postPerms('tenant-admin-alpha', {
+        userId: 'firestore-only-alpha',
+        datasetId: 'erfs',
+        permissionType: 'write',
+        value: true,
+      });
+      assert.equal(noAuthRes.status, 403);
+
+      assert.equal(docWrites.length, 0, 'all denied requests must produce zero Firestore writes');
+
+      // 8. Valid same-tenant tenant_admin updating standard_user -> 200
+      const grantRes = await postPerms('tenant-admin-alpha', {
+        userId: 'standard-alpha',
+        datasetId: 'erfs',
+        permissionType: 'write',
+        value: true,
+      });
+      assert.equal(grantRes.status, 200);
+      assert.deepEqual(grantRes.body, { success: true, crudPermissions: ['write:erfs'] });
+
+      const revokeRes = await postPerms('tenant-admin-alpha', {
+        userId: 'standard-alpha',
+        datasetId: 'erfs',
+        permissionType: 'write',
+        value: false,
+      });
+      assert.equal(revokeRes.status, 200);
+      assert.deepEqual(revokeRes.body, { success: true, crudPermissions: [] });
+
+      // 9. Valid same-tenant owner updating tenant_admin -> 200
+      const ownerGrantRes = await postPerms('owner-alpha', {
+        userId: 'tenant-admin-alpha',
+        datasetId: 'erfs',
+        permissionType: 'read',
+        value: true,
+      });
+      assert.equal(ownerGrantRes.status, 200);
+      assert.deepEqual(ownerGrantRes.body, { success: true, crudPermissions: ['read:erfs'] });
+
+      // 10. Valid super_admin updating cross-tenant / Firestore-only user -> 200
+      const superGrantRes = await postPerms('super-platform', {
+        userId: 'firestore-only-alpha',
+        datasetId: 'erfs',
+        permissionType: 'read',
+        value: true,
+      });
+      assert.equal(superGrantRes.status, 200);
+      assert.deepEqual(superGrantRes.body, { success: true, crudPermissions: ['read:erfs'] });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('server.ts wires POST /api/user/permissions through createUpdateUserPermissionsHandler', () => {
+    const src = readRepoFile('server.ts');
+    const block = routeBlock(src, "app.post(\n    '/api/user/permissions'");
+    assert.match(block, /requireAuth\(\)/);
+    assert.match(block, /createUpdateUserPermissionsHandler\(/);
+    assert.match(block, /getTargetAuthClaims/);
+  });
+});
+

@@ -525,6 +525,7 @@ import {
 import {
   createForcePasswordResetHandler,
   createImpersonateHandler,
+  createUpdateUserPermissionsHandler,
 } from './src/server/routes/adminTargetHandlers.ts';
 import {
   AuditLogService,
@@ -8501,64 +8502,30 @@ async function startServer() {
     }
   });
 
-  app.post('/api/user/permissions', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-
-    // Bearer verify + identity resolution handled by requireAuth (Phase 2).
-
-    const { userId, datasetId, permissionType, value } = req.body;
-    if (!userId || !datasetId || !permissionType || typeof value !== 'boolean') {
-      return res.status(400).json({ error: 'Missing or invalid parameters' });
-    }
-
-    try {
-      // Claims-first identity: server-minted custom claims, then the /users/{uid}
-      // profile as a gap-filler, then nothing. Email is never an input.
-      const {
-        role: reqRole,
-        tenantId: reqTenantId,
-        isSuperAdmin: isSuper,
-      } = (req as AuthedRequest).auth.identity;
-
-      // Check access - superadmin, super_admin, or same-tenant admin
-      const isTenantAdmin = reqRole === 'tenant_admin' || reqRole === 'owner';
-
-      // Get target user doc
-      const targetUserDocRef = db.collection('users').doc(userId);
-      const targetUserDoc = await targetUserDocRef.get();
-      if (!targetUserDoc.exists) {
-        return res.status(404).json({ error: 'Target user not found' });
-      }
-      const targetUserData = targetUserDoc.data();
-
-      if (!isSuper && !(isTenantAdmin && reqTenantId === targetUserData?.tenantId)) {
-        return res.status(403).json({ error: 'Forbidden: Insufficient privileges to update permissions' });
-      }
-
-      // Compute new permissions list
-      let currentPerms: string[] = targetUserData?.crudPermissions || [];
-      const permissionStr = `${permissionType}:${datasetId}`;
-
-      if (value) {
-        if (!currentPerms.includes(permissionStr)) {
-          currentPerms.push(permissionStr);
-        }
-      } else {
-        currentPerms = currentPerms.filter((p: string) => p !== permissionStr);
-      }
-
-      await targetUserDocRef.update({
-        crudPermissions: currentPerms,
-        updatedAt: new Date()
-      });
-
-      res.json({ success: true, crudPermissions: currentPerms });
-    } catch (err) {
-      console.error('[API] Update user permissions failed:', err);
-      sendSafeError(res, err, { message: 'Failed to update user permissions' });
-    }
-  });
+  app.post(
+    '/api/user/permissions',
+    requireAuth(),
+    createUpdateUserPermissionsHandler({
+      isInitialized: () => Boolean(getAdminApp() && getDb()),
+      getTargetUserDoc: async (targetUid) => {
+        const snap = await getDb()!.collection('users').doc(targetUid).get();
+        if (!snap.exists) return null;
+        return (snap.data() ?? {}) as Record<string, unknown>;
+      },
+      getTargetAuthClaims: async (targetUid) => {
+        const adminAuth = getAdminAuth();
+        if (!adminAuth) return null;
+        const userRecord = await adminAuth.getUser(targetUid);
+        return (userRecord.customClaims as Record<string, unknown> | undefined) ?? null;
+      },
+      updateTargetUserPermissions: async (targetUid, crudPermissions) => {
+        await getDb()!.collection('users').doc(targetUid).update({
+          crudPermissions,
+          updatedAt: new Date(),
+        });
+      },
+    })
+  );
 
   const stopImpersonationHandler = async (req: express.Request, res: express.Response) => {
     const db = getDb();

@@ -3,24 +3,29 @@
  * FILE: src/server/routes/adminTargetHandlers.ts
  * PURPOSE:
  *   Dependency-injected Express handlers for admin operations that target
- *   another user account (user impersonation and forced password reset).
+ *   another user account (user impersonation, forced password reset, and
+ *   dataset CRUD permission updates).
  *
  * RESPONSIBILITIES:
  *   - Enforce tenant scoping (non-empty matching tenantId) for non-super-admin callers
- *   - Enforce target privilege checks via evaluateAdminTargetAccess so non-super-admin
- *     callers cannot impersonate or reset passwords of super_admin or higher-privilege accounts
+ *   - Enforce target privilege checks via evaluateAdminTargetAccess (and
+ *     resolveEffectiveTargetClaims when merging Auth claims + Firestore profiles)
+ *     so non-super-admin callers cannot mutate super_admin or higher-privilege accounts
+ *   - Validate target document identifiers and request parameters before any DB/Auth read
  *   - Keep side effects (impersonation logs, custom tokens, refresh token revocation,
- *     password reset links) strictly gated behind target authorization
+ *     password reset links, Firestore crudPermissions writes) strictly gated behind
+ *     target authorization
  *
  * ARCHITECTURE ROLE:
  *   Consumed by server.ts for POST /api/impersonate, POST /api/auth/impersonate,
- *   and POST /api/admin/force-password-reset. Pure dependency injection allows
- *   HTTP regression tests in scripts/security-regression.test.ts to exercise the
- *   exact production handlers without live Firebase credentials.
+ *   POST /api/admin/force-password-reset, and POST /api/user/permissions. Pure
+ *   dependency injection allows HTTP regression tests in scripts/security-regression.test.ts
+ *   to exercise the exact production handlers without live Firebase credentials.
  *
  * KEY ELEMENTS:
  *   - createImpersonateHandler(deps)
  *   - createForcePasswordResetHandler(deps)
+ *   - createUpdateUserPermissionsHandler(deps)
  *
  * DEPENDENCIES:
  *   - express (type imports only)
@@ -45,6 +50,7 @@
 import type { Request, Response, RequestHandler } from 'express';
 import {
   evaluateAdminTargetAccess,
+  resolveEffectiveTargetClaims,
   type AuthedRequest,
   type TargetClaimsLike,
 } from '../authGuard.ts';
@@ -70,6 +76,17 @@ export interface ForcePasswordResetHandlerDeps {
   getUser: (uid: string) => Promise<TargetUserRecord>;
   revokeRefreshTokens: (uid: string) => Promise<void>;
   generatePasswordResetLink: (email: string) => Promise<string>;
+}
+
+export interface TargetUserPermissionsProfile extends TargetClaimsLike {
+  crudPermissions?: unknown;
+}
+
+export interface UpdateUserPermissionsHandlerDeps {
+  isInitialized: () => boolean;
+  getTargetUserDoc: (uid: string) => Promise<TargetUserPermissionsProfile | null>;
+  getTargetAuthClaims?: (uid: string) => Promise<TargetClaimsLike | null>;
+  updateTargetUserPermissions: (uid: string, crudPermissions: string[]) => Promise<void>;
 }
 
 export function createImpersonateHandler(deps: ImpersonateHandlerDeps): RequestHandler {
@@ -190,6 +207,94 @@ export function createForcePasswordResetHandler(
     } catch (err: unknown) {
       console.error('Password Reset Error', err);
       sendSafeError(res, err);
+    }
+  };
+}
+
+export function createUpdateUserPermissionsHandler(
+  deps: UpdateUserPermissionsHandlerDeps
+): RequestHandler {
+  return async (req: Request, res: Response) => {
+    if (!deps.isInitialized()) {
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    }
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const { userId, datasetId, permissionType, value } = body as Record<string, unknown>;
+
+    const trimmedUserId = typeof userId === 'string' ? userId.trim() : '';
+    const trimmedDatasetId = typeof datasetId === 'string' ? datasetId.trim() : '';
+    const trimmedPermissionType = typeof permissionType === 'string' ? permissionType.trim() : '';
+
+    if (
+      !trimmedUserId ||
+      trimmedUserId === '.' ||
+      trimmedUserId === '..' ||
+      trimmedUserId.includes('/') ||
+      !trimmedDatasetId ||
+      !trimmedPermissionType ||
+      typeof value !== 'boolean'
+    ) {
+      return res.status(400).json({ error: 'Missing or invalid parameters' });
+    }
+
+    try {
+      const identity = (req as AuthedRequest).auth.identity;
+      const { role: reqRole, isSuperAdmin: isSuper } = identity;
+      const isTenantAdmin = reqRole === 'tenant_admin' || reqRole === 'owner';
+
+      if (!isSuper && !isTenantAdmin) {
+        return res.status(403).json({
+          error: 'Forbidden: Insufficient privileges to update permissions',
+        });
+      }
+
+      const targetUserData = await deps.getTargetUserDoc(trimmedUserId);
+      if (!targetUserData) {
+        return res.status(404).json({ error: 'Target user not found' });
+      }
+
+      if (!isSuper) {
+        let authClaims: TargetClaimsLike | null = null;
+        if (deps.getTargetAuthClaims) {
+          try {
+            authClaims = await deps.getTargetAuthClaims(trimmedUserId);
+          } catch {
+            authClaims = null;
+          }
+        }
+        const effectiveTargetClaims = resolveEffectiveTargetClaims(authClaims, targetUserData);
+        const access = evaluateAdminTargetAccess(
+          identity,
+          effectiveTargetClaims,
+          'update permissions for'
+        );
+        if (!access.allowed) {
+          return res.status(access.status ?? 403).json({
+            error: access.error ?? 'Forbidden: Insufficient privileges to update permissions',
+          });
+        }
+      }
+
+      let currentPerms: string[] = Array.isArray(targetUserData.crudPermissions)
+        ? targetUserData.crudPermissions.filter((p): p is string => typeof p === 'string')
+        : [];
+      const permissionStr = `${trimmedPermissionType}:${trimmedDatasetId}`;
+
+      if (value) {
+        if (!currentPerms.includes(permissionStr)) {
+          currentPerms.push(permissionStr);
+        }
+      } else {
+        currentPerms = currentPerms.filter((p: string) => p !== permissionStr);
+      }
+
+      await deps.updateTargetUserPermissions(trimmedUserId, currentPerms);
+
+      res.json({ success: true, crudPermissions: currentPerms });
+    } catch (err: unknown) {
+      console.error('[API] Update user permissions failed:', err);
+      sendSafeError(res, err, { message: 'Failed to update user permissions' });
     }
   };
 }
