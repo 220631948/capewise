@@ -44,11 +44,12 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect } from 'react';
-import { collection, query, where, getDocs, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';;
+import { getDocs, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { setDoc, updateDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
+import { buildTenantCollectionQuery, mapAndSortSnapshotDocs } from '@/lib/firestoreCollectionHelpers';
 import { useSafeFirestoreListener } from '@/hooks/useSafeFirestoreListener';
 import { withFirestoreRetry } from '@/lib/firestoreRetry';
 
@@ -96,24 +97,9 @@ export function useAnnotations(projectId?: string, targetId?: string) {
     setIsLoading(true);
     setError(null);
     try {
-      let baseQ = query(
-        collection(db, 'annotations'),
-        where('tenantId', '==', user.tenantId || user.uid)
-      );
-      if (projectId) {
-        baseQ = query(baseQ, where('projectId', '==', projectId));
-      }
-      if (targetId) {
-        baseQ = query(baseQ, where('targetId', '==', targetId));
-      }
+      const baseQ = buildTenantCollectionQuery(db, 'annotations', user.tenantId || user.uid, { projectId, targetId });
       const snap = await withFirestoreRetry(() => getDocs(baseQ));
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Annotation));
-      data.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
-        return timeB - timeA;
-      });
-      setAnnotations(data);
+      setAnnotations(mapAndSortSnapshotDocs<Annotation>(snap));
     } catch (err: any) {
       setError(err.message || 'Failed to load annotations.');
     } finally {
@@ -131,19 +117,9 @@ export function useAnnotations(projectId?: string, targetId?: string) {
     }
   }, [user, projectId, targetId, fetchAnnotations]);
 
-  const q = user ? (() => {
-    let baseQ = query(
-      collection(db, 'annotations'),
-      where('tenantId', '==', user.tenantId || user.uid)
-    );
-    if (projectId) {
-      baseQ = query(baseQ, where('projectId', '==', projectId));
-    }
-    if (targetId) {
-      baseQ = query(baseQ, where('targetId', '==', targetId));
-    }
-    return baseQ;
-  })() : null;
+  const q = user
+    ? buildTenantCollectionQuery(db, 'annotations', user.tenantId || user.uid, { projectId, targetId })
+    : null;
 
   const listenerId = user ? `annotations-${user.tenantId || user.uid}-${projectId || 'all'}-${targetId || 'all'}` : '';
 
@@ -151,13 +127,7 @@ export function useAnnotations(projectId?: string, targetId?: string) {
     listenerId,
     q,
     (snap) => {
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Annotation));
-      data.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
-        return timeB - timeA;
-      });
-      setAnnotations(data);
+      setAnnotations(mapAndSortSnapshotDocs<Annotation>(snap));
       setIsLoading(false);
     },
     (err: any) => {
