@@ -24,6 +24,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
+- `bash scripts/maintenance/cleanup-superseded-prs.sh --dry-run` — preview superseded/already-merged open PRs against `origin/master` using read-only Git plumbing (pass `--pr-list "649,650,..."` for explicit allowlist cleanup, omit `--dry-run` to disable auto-merge, post idempotent audit comments, and close matched PRs; mirrors `.github/workflows/pr-superseded-cleanup.yml`)
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
 - Playwright: `npx playwright test` (specs in `e2e-verification/`)
 - Deploys: `npm run deploy:azure` / `npm run deploy:hosting` / `npm run deploy:all` (API first, then hosting). No bare `deploy` script.

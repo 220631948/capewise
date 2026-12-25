@@ -1,0 +1,121 @@
+# ============================================================
+# FILE: .github/workflows/pr-superseded-cleanup.yml
+# PURPOSE:
+#   Automated daily sweep and on-demand manual workflow to detect
+#   and close open pull requests whose changes are already merged
+#   into or superseded on master.
+#
+# RESPONSIBILITIES:
+#   - Run scripts/maintenance/cleanup-superseded-prs.sh on a daily
+#     schedule to close newly superseded zero-diff or patch-id PRs
+#   - Support manual workflow_dispatch runs with dry_run (default
+#     true) and optional pr_numbers allowlist inputs
+#   - Disable autoMergeRequest first, post one idempotent audit
+#     comment per PR, close matched PRs without deleting branches,
+#     and emit a structured Markdown table in $GITHUB_STEP_SUMMARY
+#
+# ARCHITECTURE ROLE:
+#   Complements .github/workflows/jules-pr-reconcile.yml (which stays
+#   metadata-only and lightweight on a 30-minute loop) by handling
+#   read-only Git diff/patch-id inspection on a daily cadence.
+#
+# KEY ELEMENTS:
+#   - on.schedule (daily 04:00 UTC) and on.workflow_dispatch
+#   - jobs.cleanup-superseded-prs (least-privilege pull-requests: write)
+#   - scripts/maintenance/cleanup-superseded-prs.sh
+#
+# DEPENDENCIES:
+#   - actions/checkout@11d5960a326750d5838078e36cf38b85af677262 (v4, persist-credentials: false)
+#   - git, gh CLI, jq, awk (preinstalled on ubuntu-latest)
+#   - Labels respected: manual-review, do-not-close
+#
+# DATA FLOW:
+#   Input:
+#     Schedule trigger or workflow_dispatch (dry_run, pr_numbers)
+#   Output:
+#     Auto-merge disabled, idempotent audit comments, closed PRs
+#     (when dry_run is false), and $GITHUB_STEP_SUMMARY report
+#
+# CHANGE NOTES:
+#   - Never checks out or executes code from PR branches; all PR
+#     inspection uses read-only Git plumbing in cleanup-superseded-prs.sh
+#   - All workflow inputs and expressions are passed via step-level
+#     env: bindings to satisfy actionlint and zizmor template-injection
+#     checks
+#   - Never force-pushes, rebases, or deletes remote branches
+#
+# AI AGENT NOTES:
+#   - Keep top-level permissions read-only (contents: read,
+#     pull-requests: read) and grant pull-requests: write only on
+#     the cleanup job
+#   - Keep actions/checkout pinned to full 40-char SHA with
+#     persist-credentials: false
+# ============================================================
+
+name: Superseded PR Cleanup
+
+on:
+  schedule:
+    # Daily at 04:00 UTC
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Preview cleanup actions without modifying PRs (default: true)'
+        required: false
+        type: boolean
+        default: true
+      pr_numbers:
+        description: 'Optional comma- or space-separated PR numbers to process explicitly'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup-superseded-prs:
+    name: Detect and close superseded PRs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout default branch (read-only history)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run superseded PR cleanup
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_PR_NUMBERS: ${{ inputs.pr_numbers }}
+          BASE_BRANCH: master
+        run: |
+          set -euo pipefail
+          args=(--base "$BASE_BRANCH")
+
+          # Manual dispatches default to dry-run unless explicitly disabled;
+          # scheduled sweeps run live to close newly superseded PRs within 24h.
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "${INPUT_DRY_RUN:-true}" != "false" ]]; then
+            args+=(--dry-run)
+          fi
+
+          if [[ -n "${INPUT_PR_NUMBERS:-}" ]]; then
+            args+=(--pr-list "$INPUT_PR_NUMBERS")
+          fi
+
+          bash scripts/maintenance/cleanup-superseded-prs.sh "${args[@]}"
