@@ -9,11 +9,14 @@
 #   - Detect auto-merge labeled PRs whose branch is behind
 #     the base branch
 #   - Request a branch update (adds a merge commit from base)
+#   - Explicitly dispatch ci.yml against updated PR branches
+#     via workflow_dispatch because gh pr update-branch under
+#     GITHUB_TOKEN suppresses native pull_request: synchronize
 #   - Does NOT rebase: only Jules-exclusively-owned automation
 #     branches would qualify for history rewrite, and even
 #     then we prefer merge updates to avoid force-push risks
 #   - Does NOT update branches with conflicts or blocking labels
-#   - Rate-limits updates to avoid triggering CI unnecessarily
+#   - Rate-limits updates to avoid triggering CI storms
 #
 # WHAT IT DOES NOT DO:
 #   - Does not execute any code from the PR branches
@@ -24,22 +27,34 @@
 # TRIGGER:
 #   - Scheduled: twice daily (morning and afternoon)
 #   - Manual dispatch: on demand
+#   - Dispatched from jules-pr-reconcile.yml (post-merge-dispatch)
+#     when PRs merge to master/main
 #
 # DEPENDENCIES:
 #   - gh CLI
-#   - Labels: auto-merge, do-not-merge
+#   - ci.yml (workflow_dispatch target for updated PR branches)
+#   - Labels: auto-merge, do-not-merge, manual-review
 #
 # CHANGE NOTES:
 #   - 2026-10-26: `UPDATE_EXIT=$?` after a bare assignment never ran on failure —
 #     this job executes under bash -e, so the first non-zero `gh pr update-branch`
 #     aborted the whole sweep and the intended per-PR failure row was never written.
 #     Exit code is now captured with `|| UPDATE_EXIT=$?`.
+#   - 2026-12-25: added job-scoped `actions: write` and explicit `gh workflow run
+#     ci.yml --ref "$HEAD_REF"` after branch updates, plus documentation of the
+#     GITHUB_TOKEN `pull_request: synchronize` suppression limitation.
 #
 # AI AGENT NOTES:
 #   - Keep `--rebase` flag removed: merge updates are safer
 #     for PRs that could have been touched by multiple actors
 #   - The strict_required_status_checks_policy requires the
 #     branch to be up-to-date; this workflow satisfies that
+#   - Platform limitation: `gh pr update-branch` with `secrets.GITHUB_TOKEN`
+#     suppresses native `pull_request: synchronize` events. Explicit
+#     `workflow_dispatch` runs `ci.yml` on the updated PR branch; verify that
+#     the "Protect Default Branch (master & main)" ruleset accepts
+#     `workflow_dispatch` check runs on PR head SHAs — if a ruleset requires
+#     `pull_request`-scoped events, a non-GITHUB_TOKEN push is needed.
 # ============================================================
 
 name: Update Jules PR Branches
@@ -66,12 +81,14 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write
 
     steps:
       - name: Fetch open PRs and update stale branches
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
           echo "## Branch Update Run — $(date -u '+%Y-%m-%d %H:%M UTC')" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
@@ -132,7 +149,20 @@ jobs:
               if echo "$UPDATE_RESULT" | grep -qi "already up-to-date\|nothing to update"; then
                 echo "| #$PR_NUM | \`$HEAD_REF\` | ✅ Already up-to-date |" >> "$GITHUB_STEP_SUMMARY"
               else
-                echo "| #$PR_NUM | \`$HEAD_REF\` | 🔄 Updated (merge from base) |" >> "$GITHUB_STEP_SUMMARY"
+                # Platform limitation: gh pr update-branch under GITHUB_TOKEN suppresses
+                # native pull_request: synchronize events. Explicitly dispatch ci.yml on
+                # the updated PR branch so fresh CI & Security Checks runs execute.
+                CI_DISPATCH_EXIT=0
+                CI_DISPATCH_OUT=$(gh workflow run ci.yml \
+                  --repo "${REPO}" \
+                  --ref "${HEAD_REF}" \
+                  2>&1) || CI_DISPATCH_EXIT=$?
+
+                if [[ $CI_DISPATCH_EXIT -eq 0 ]]; then
+                  echo "| #$PR_NUM | \`$HEAD_REF\` | 🔄 Updated (merge from base) + dispatched \`ci.yml\` |" >> "$GITHUB_STEP_SUMMARY"
+                else
+                  echo "| #$PR_NUM | \`$HEAD_REF\` | 🔄 Updated (merge from base) — ⚠️ \`ci.yml\` dispatch failed (non-GITHUB_TOKEN push needed): ${CI_DISPATCH_OUT} |" >> "$GITHUB_STEP_SUMMARY"
+                fi
                 UPDATE_COUNT=$((UPDATE_COUNT + 1))
                 # Small delay to avoid triggering CI storms
                 sleep 5
@@ -142,5 +172,9 @@ jobs:
             fi
           done
 
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Branch updates complete." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo ""
+            echo "Branch updates complete."
+            echo ""
+            echo "> **Note:** \`gh pr update-branch\` uses \`GITHUB_TOKEN\`, which suppresses native \`pull_request: synchronize\` events. This workflow dispatches \`ci.yml\` via \`workflow_dispatch\` on updated PR branches; if the branch protection ruleset requires \`pull_request\`-scoped checks, push a commit with a non-\`GITHUB_TOKEN\` credential."
+          } >> "$GITHUB_STEP_SUMMARY"

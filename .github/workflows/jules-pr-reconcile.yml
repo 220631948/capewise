@@ -18,6 +18,14 @@
 #   6. Log all findings to a workflow summary
 #   7. NEVER merge PRs directly — delegates to native auto-merge
 #      via auto-merge-jules.yml workflow dispatch
+#   8. On merged PR close events targeting master/main, dispatch
+#      ci.yml (only if no CI & Security Checks check run or active/
+#      completed ci.yml workflow run exists on the base HEAD SHA)
+#      and update-jules-prs.yml via workflow_dispatch so
+#      GITHUB_TOKEN auto-merges still get trunk CI and PR sync
+#   9. On 30-minute scheduled sweeps, verify trunk HEAD has at
+#      least one CI & Security Checks run and dispatch ci.yml if
+#      total_count == 0
 #
 # WHAT IT DOES NOT DO:
 #   - It does not duplicate Jules CI Fixer (code-level fixes)
@@ -26,8 +34,11 @@
 #   - It does not use admin bypass or override protections
 #
 # SCHEDULING:
-#   - Every 30 minutes: lightweight CI status sweep
-#   - PR events: immediate re-evaluation on label changes
+#   - Every 30 minutes: lightweight CI status sweep + trunk HEAD
+#     CI coverage guard
+#   - PR events: immediate re-evaluation on label changes, and
+#     post-merge ci.yml / update-jules-prs.yml dispatch on merged
+#     PR close events
 #   - Manual dispatch: full sweep on demand
 #
 # ALERT POLICY:
@@ -39,6 +50,8 @@
 #
 # DEPENDENCIES:
 #   - auto-merge-jules.yml (dispatched for eligible PRs)
+#   - ci.yml (dispatched on merged PRs / untested trunk HEAD)
+#   - update-jules-prs.yml (dispatched on merged PRs)
 #   - GitHub CLI (preinstalled on ubuntu-latest)
 #   - Labels: auto-merge, do-not-merge, manual-review
 #
@@ -49,6 +62,12 @@
 #     read is now best-effort and degrades to "unknown".
 #   - 2026-12-21: replaced static EOF heredoc delimiter on $GITHUB_OUTPUT
 #     with a randomized per-step delimiter to prevent output injection.
+#   - 2026-12-25: added least-privilege `post-merge-dispatch` job (contents:read,
+#     pull-requests:read, actions:write) and scheduled trunk HEAD CI guard to
+#     restore post-merge CI & Security Checks and PR sync after GITHUB_TOKEN
+#     auto-merges (which suppress downstream on: push events); moved concurrency
+#     groups to job-level so reconcile and post-merge-dispatch do not cancel
+#     each other while bursts of merged PRs collapse onto the latest base HEAD.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata, does not
@@ -56,6 +75,11 @@
 #   - Never add a step that executes PR-contributed code
 #   - The 30-minute schedule is intentionally coarse to
 #     avoid wasting Actions minutes on a private repo
+#   - Never widen post-merge-dispatch permissions beyond
+#     contents:read, pull-requests:read, actions:write
+#   - Platform limitation: workflow_dispatch triggers ci.yml on
+#     master/main, but gh pr update-branch under GITHUB_TOKEN
+#     still suppresses native pull_request: synchronize events
 # ============================================================
 
 name: Jules PR Reconciliation
@@ -78,15 +102,14 @@ permissions:
   pull-requests: read
   actions: read
 
-concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: true
-
 jobs:
   reconcile:
     name: Reconcile open PRs
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: ${{ github.workflow }}-reconcile
+      cancel-in-progress: true
     permissions:
       contents: read
       pull-requests: write
@@ -294,4 +317,137 @@ jobs:
             echo "- ✅ Branch protection ruleset found (ID: $RULESET)" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "- ⚠️ Branch protection ruleset not found — required checks may not be enforced" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Verify trunk HEAD CI coverage
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Trunk HEAD CI coverage guard" >> "$GITHUB_STEP_SUMMARY"
+
+          BRANCH="${DEFAULT_BRANCH:-master}"
+          HEAD_SHA=$(gh api "repos/${REPO}/git/ref/heads/${BRANCH}" \
+            --jq '.object.sha' \
+            2>/dev/null || true)
+
+          if [[ -z "$HEAD_SHA" || "$HEAD_SHA" == "null" ]]; then
+            echo "- ⚠️ Could not resolve HEAD SHA for \`${BRANCH}\` — skipping trunk CI guard" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          CI_CHECK_COUNT=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs?per_page=100" \
+            --jq '[.check_runs[] | select(.name == "CI & Security Checks" and .conclusion != "cancelled" and .conclusion != "skipped")] | length' \
+            2>/dev/null || echo "error")
+
+          CI_WORKFLOW_RUN_COUNT=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${HEAD_SHA}&per_page=20" \
+            --jq '[.workflow_runs[] | select((.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested") or (.status == "completed" and .conclusion != "cancelled" and .conclusion != "skipped"))] | length' \
+            2>/dev/null || echo "error")
+
+          if [[ "$CI_CHECK_COUNT" == "error" || "$CI_WORKFLOW_RUN_COUNT" == "error" ]]; then
+            echo "- ⚠️ Could not query CI runs for \`${BRANCH}\` (\`${HEAD_SHA:0:8}\`) — skipping dispatch" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [[ "$CI_CHECK_COUNT" == "0" && "$CI_WORKFLOW_RUN_COUNT" == "0" ]]; then
+            DISPATCH_EXIT=0
+            DISPATCH_OUT=$(gh workflow run ci.yml \
+              --repo "${REPO}" \
+              --ref "${BRANCH}" \
+              2>&1) || DISPATCH_EXIT=$?
+            if [[ $DISPATCH_EXIT -eq 0 ]]; then
+              echo "- 🚀 \`${BRANCH}\` HEAD (\`${HEAD_SHA:0:8}\`) had 0 \`CI & Security Checks\` runs — dispatched \`ci.yml\`" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- ❌ Failed to dispatch \`ci.yml\` for \`${BRANCH}\` (\`${HEAD_SHA:0:8}\`): ${DISPATCH_OUT}" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            echo "- ✅ \`${BRANCH}\` HEAD (\`${HEAD_SHA:0:8}\`) already has \`CI & Security Checks\` coverage (check_runs=${CI_CHECK_COUNT}, workflow_runs=${CI_WORKFLOW_RUN_COUNT})" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  post-merge-dispatch:
+    name: Dispatch trunk CI & PR sync on merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >
+      github.event_name == 'pull_request' &&
+      github.event.action == 'closed' &&
+      github.event.pull_request.merged == true &&
+      (github.event.pull_request.base.ref == 'master' ||
+       github.event.pull_request.base.ref == 'main')
+    concurrency:
+      group: ${{ github.workflow }}-post-merge-${{ github.event.pull_request.base.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+
+    steps:
+      - name: Dispatch trunk CI and PR sync if needed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            echo "## Post-Merge CI & PR Sync Dispatch — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+            echo "- Merged PR: #${PR_NUMBER}"
+            echo "- Base branch: \`${BASE_REF}\`"
+            echo "- Merge commit SHA: \`${MERGE_SHA:0:8}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # Brief settle delay so human-triggered on: push runs register before we
+          # query them and rapid consecutive auto-merges collapse in concurrency.
+          sleep 15
+
+          BASE_HEAD_SHA=$(gh api "repos/${REPO}/git/ref/heads/${BASE_REF}" \
+            --jq '.object.sha' \
+            2>/dev/null || true)
+          TARGET_SHA="${BASE_HEAD_SHA:-$MERGE_SHA}"
+
+          if [[ -z "$TARGET_SHA" || "$TARGET_SHA" == "null" ]]; then
+            echo "- ❌ Could not determine target commit SHA for \`${BASE_REF}\`" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          echo "- Evaluated \`${BASE_REF}\` HEAD SHA: \`${TARGET_SHA:0:8}\`" >> "$GITHUB_STEP_SUMMARY"
+
+          CI_CHECK_COUNT=$(gh api "repos/${REPO}/commits/${TARGET_SHA}/check-runs?per_page=100" \
+            --jq '[.check_runs[] | select(.name == "CI & Security Checks" and .conclusion != "cancelled" and .conclusion != "skipped")] | length' \
+            2>/dev/null || echo "error")
+
+          CI_WORKFLOW_RUN_COUNT=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${TARGET_SHA}&per_page=20" \
+            --jq '[.workflow_runs[] | select((.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested") or (.status == "completed" and .conclusion != "cancelled" and .conclusion != "skipped"))] | length' \
+            2>/dev/null || echo "error")
+
+          if [[ "$CI_CHECK_COUNT" == "0" && "$CI_WORKFLOW_RUN_COUNT" == "0" ]]; then
+            gh workflow run ci.yml \
+              --repo "${REPO}" \
+              --ref "${BASE_REF}"
+            echo "- 🚀 Dispatched \`ci.yml\` on \`${BASE_REF}\` (0 existing \`CI & Security Checks\` check runs or active/completed \`ci.yml\` runs on \`${TARGET_SHA:0:8}\`)" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$CI_CHECK_COUNT" == "error" || "$CI_WORKFLOW_RUN_COUNT" == "error" ]]; then
+            echo "- ⚠️ Could not verify existing \`ci.yml\` runs on \`${TARGET_SHA:0:8}\` — skipped \`ci.yml\` dispatch (30-minute trunk guard will retry)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- ⏭ Skipped duplicate \`ci.yml\` dispatch on \`${BASE_REF}\` (check_runs=${CI_CHECK_COUNT}, workflow_runs=${CI_WORKFLOW_RUN_COUNT} on \`${TARGET_SHA:0:8}\`)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          # Trigger branch synchronization for open auto-merge PRs (update-jules-prs.yml
+          # has no on: push trigger and collapses bursts via its own concurrency group).
+          SYNC_EXIT=0
+          SYNC_OUT=$(gh workflow run update-jules-prs.yml \
+            --repo "${REPO}" \
+            --ref "${BASE_REF}" \
+            2>&1) || SYNC_EXIT=$?
+          if [[ $SYNC_EXIT -eq 0 ]]; then
+            echo "- 🔄 Dispatched \`update-jules-prs.yml\` on \`${BASE_REF}\`" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- ⚠️ Failed to dispatch \`update-jules-prs.yml\` on \`${BASE_REF}\`: ${SYNC_OUT}" >> "$GITHUB_STEP_SUMMARY"
           fi
