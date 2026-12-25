@@ -14,6 +14,7 @@ CHANGE NOTES: - 2026-12-24: standardized CI and local runtime docs on Node 24 LT
     and `.claude/launch.json` re-includes were missing from the old text.
   - 2026-12-24: documented that codeql.yml uploads SARIF to GitHub Code Scanning and that
     AGENTS.md lists actionlint and zizmor for local workflow verification.
+  - 2026-12-25: switched TypeScript gate to npm run typecheck (root tsconfig.json including bin/ plus strict scripts/learning/tsconfig.json).
 -->
 
 # Branching and Merge Gate
@@ -60,7 +61,7 @@ Steps that must be green across the four parallel jobs:
 | Job | Step | Command | Purpose |
 | --- | ---- | ------- | ------- |
 | `lint-typecheck-build` | ESLint | `npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend/QA script targets, warning ceiling, and Firestore rules in one lint gate |
-| `lint-typecheck-build` | TypeScript | `npm run typecheck` (via `./.github/actions/run-gates`) | Must emit zero errors across root, `scripts/learning/`, and `bin/` |
+| `lint-typecheck-build` | TypeScript | `npm run typecheck` (via `./.github/actions/run-gates`) | Must emit zero errors across root `tsconfig.json`, strict `scripts/learning/tsconfig.json`, and strict `bin/tsconfig.json` |
 | `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
 | `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
 | `tests` | Quality regression | `npm run test:quality` | Runs `src/services/planning/capewise-quality.regression.test.ts`, pinning FY band outputs and planning quality baselines |
