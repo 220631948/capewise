@@ -54,6 +54,7 @@ import { Search, MapPin, Building2, CircleDollarSign, Filter, ChevronRight } fro
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/utils';
+import { ZONING_OPTIONS } from '@/store/mapFilterStore';
 
 export interface SpatialFilters {
   location?: string;
@@ -67,17 +68,6 @@ interface SpatialQueryBuilderProps {
   onClose?: () => void;
   className?: string;
 }
-
-const ZONING_OPTIONS = [
-  "Residential",
-  "Commercial",
-  "Industrial",
-  "Agricultural",
-  "Open Space",
-  "Transport",
-  "Local Business",
-  "Community Use"
-];
 
 export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onApply, onClose, className }) => {
   const [filters, setFilters] = useState<SpatialFilters>({

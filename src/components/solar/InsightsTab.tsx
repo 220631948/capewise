@@ -23,6 +23,9 @@
  *   Insights tab of /app/solar. Paid, authenticated, entitlement-gated.
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Dispatched COMMERCIAL_CHECKOUT_EVENT with feature 'solar_sealed_report'
+ *     so sealed-report upgrade clicks route through role-aware self-serve billing, and
+ *     updated paywall notice/CTA copy accordingly.
  *   - 2026-12-21: Removed internal ticket IDs from user-facing paywall copy,
  *     enabled the Request Entitlement button when non-entitled, and routed
  *     clicks to /pilot?intent=single_dossier&source=solar_sealed_report.
@@ -30,10 +33,10 @@
  */
 
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router';
 import { Sun, Zap, FileText, Shield, TrendingUp, Download, Lock, Loader2, Compass } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui';
 import { ProvenanceBadge } from '@/components/ui/SourceBadge';
+import { COMMERCIAL_CHECKOUT_EVENT } from '@/layouts/useCommercialCheckoutRouting';
 
 type Distributor = 'coct' | 'eskom' | 'both';
 
@@ -46,7 +49,6 @@ interface AssessmentConfig {
 }
 
 export const InsightsTab: React.FC = () => {
-  const navigate = useNavigate();
   const [entitled] = useState(false);
   const [config, setConfig] = useState<AssessmentConfig>({
     systemKwp: 5,
@@ -75,7 +77,13 @@ export const InsightsTab: React.FC = () => {
 
   const downloadReport = (format: 'plain' | 'sealed') => {
     if (format === 'sealed' && !entitled) {
-      navigate('/pilot?intent=single_dossier&source=solar_sealed_report');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent(COMMERCIAL_CHECKOUT_EVENT, {
+            detail: { feature: 'solar_sealed_report' },
+          })
+        );
+      }
       return;
     }
     // GET /api/solar/assessments/:id/report?format=plain|sealed
@@ -89,11 +97,11 @@ export const InsightsTab: React.FC = () => {
           <div className="flex items-start gap-3">
             <Lock className="h-4 w-4 text-state-warning shrink-0 mt-0.5" />
             <div className="flex-1">
-              <p className="text-sm text-surface-800 font-medium">Sealed reports require entitlement</p>
+              <p className="text-sm text-surface-800 font-medium">Sealed reports require a paid plan</p>
               <p className="text-xs text-surface-600 mt-1">
                 Plain reports are free. Sealed reports bind the evidence manifest with a SHA-256
-                cryptographic seal for formal submissions. Request entitlement from the Reports tab
-                to arrange access.
+                cryptographic seal for formal submissions. Upgrade your workspace plan from the
+                Reports tab for self-serve access.
               </p>
             </div>
           </div>
@@ -428,14 +436,15 @@ export const InsightsTab: React.FC = () => {
                 <CardContent>
                   <p className="text-xs text-surface-600 mb-3">
                     Evidence manifest sealed with SHA-256 over source-snapshot bytes for verifiable
-                    submissions. Request entitlement to arrange sealed report access.
+                    submissions. Upgrade your workspace plan in self-serve billing to unlock sealed
+                    reports.
                   </p>
                   <Button
                     onClick={() => downloadReport('sealed')}
                     className="w-full"
                   >
                     <Lock className="h-4 w-4 mr-2" />
-                    {entitled ? 'Download Sealed Report (PDF)' : 'Request Entitlement'}
+                    {entitled ? 'Download Sealed Report (PDF)' : 'Upgrade for Sealed Report'}
                   </Button>
                 </CardContent>
               </Card>

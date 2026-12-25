@@ -20,7 +20,9 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import type { Request, Response, RequestHandler } from 'express';
@@ -29,6 +31,7 @@ import {
   SingleFlightProxyCoordinator,
   createProxyHandlers,
   isPrivateIpAddress,
+  parseMediaType,
   type ProxyFetchOutcome,
 } from './proxyCoordinator.ts';
 
@@ -532,6 +535,147 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
         assert.equal(r2.status, 429);
         assert.equal(limiterCalls, 2);
         assert.equal(handlers.coordinator.inFlightCount, 0);
+      }
+    );
+  });
+
+  test('parseMediaType extracts lowercased essence without parameters', () => {
+    assert.equal(parseMediaType('text/html; charset=utf-8'), 'text/html');
+    assert.equal(parseMediaType('  APPLICATION/GEO+JSON ; boundary=1 '), 'application/geo+json');
+    assert.equal(parseMediaType('image/svg+xml'), 'image/svg+xml');
+    assert.equal(parseMediaType(''), '');
+    assert.equal(parseMediaType(undefined), '');
+  });
+
+  test('rejects s3.amazonaws.com with HTTP 403 and server.ts excludes it from allowedDomains', async () => {
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    const allowlistMatch = serverSrc.match(/const allowedDomains = new Set\(\[([\s\S]*?)\]\);/);
+    assert.ok(allowlistMatch, 'server.ts must define allowedDomains Set');
+    assert.ok(
+      !allowlistMatch[1].includes("'s3.amazonaws.com'") &&
+        !allowlistMatch[1].includes('"s3.amazonaws.com"'),
+      's3.amazonaws.com must not be in /api/proxy allowedDomains'
+    );
+
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async () => {
+        throw new Error('fetchImpl must not be called for blocked s3.amazonaws.com host');
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const res = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://s3.amazonaws.com/example-public-bucket/canary.html')}`,
+          {
+            headers: {
+              Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            },
+          }
+        );
+        assert.equal(res.status, 403);
+        assert.match(res.headers.get('content-type') ?? '', /^application\/json\b/i);
+        const body = (await res.json()) as { error: string; fallback: boolean };
+        assert.match(body.error, /Domain not allowlisted: s3\.amazonaws\.com/);
+        assert.equal(body.fallback, true);
+      }
+    );
+  });
+
+  test('refuses to serve upstream HTML, SVG, XHTML, or XML inline when requested with Accept: text/html', async () => {
+    const disallowedCases = [
+      { path: '/canary.html', contentType: 'text/html; charset=utf-8', body: '<script>alert(1)</script>' },
+      { path: '/canary.svg', contentType: 'image/svg+xml', body: '<svg onload="alert(1)"/>' },
+      { path: '/canary.xhtml', contentType: 'application/xhtml+xml', body: '<html xmlns="http://www.w3.org/1999/xhtml"><script>alert(1)</script></html>' },
+      { path: '/canary.xml', contentType: 'text/xml; charset=utf-8', body: '<?xml version="1.0"?><root/>' },
+    ];
+
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async (url) => {
+        const match = disallowedCases.find((c) => url.endsWith(c.path));
+        assert.ok(match, `Unexpected test URL: ${url}`);
+        return makeMockResponse(match.body, {
+          headers: { 'content-type': match.contentType },
+        });
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        for (const tc of disallowedCases) {
+          const target = `https://services6.arcgis.com${tc.path}`;
+          const res = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`, {
+            headers: {
+              Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            },
+          });
+          assert.equal(res.status, 415, `expected 415 for ${tc.contentType}`);
+          assert.match(res.headers.get('content-type') ?? '', /^application\/json\b/i);
+          assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+          assert.equal(res.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+          const text = await res.text();
+          assert.ok(!text.includes('<script>'), 'must never reflect raw HTML/script');
+          assert.ok(!text.includes('<svg'), 'must never reflect raw SVG');
+          const parsed = JSON.parse(text) as { error: string; features: unknown[]; fallback: boolean };
+          assert.equal(parsed.fallback, true);
+          assert.deepEqual(parsed.features, []);
+        }
+
+        // JSON-preferring callers still receive a 200 JSON fallback with application/json (never text/html).
+        const jsonCallerRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com/canary.html')}`,
+          { headers: { Accept: 'application/json' } }
+        );
+        assert.equal(jsonCallerRes.status, 200);
+        assert.match(jsonCallerRes.headers.get('content-type') ?? '', /^application\/json\b/i);
+        assert.equal(jsonCallerRes.headers.get('x-content-type-options'), 'nosniff');
+        const fallbackBody = (await jsonCallerRes.json()) as { fallback: boolean; features: unknown[] };
+        assert.equal(fallbackBody.fallback, true);
+        assert.deepEqual(fallbackBody.features, []);
+        assert.equal(handlers.cache.size, 0);
+      }
+    );
+  });
+
+  test('sets sandbox CSP, nosniff, and attachment disposition on allowed non-JSON responses', async () => {
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async () =>
+        makeMockResponse('plain text data', {
+          headers: { 'content-type': 'text/plain; charset=utf-8' },
+        }),
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const res = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com/notes.txt')}`,
+          {
+            headers: {
+              Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            },
+          }
+        );
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get('content-type'), 'text/plain; charset=utf-8');
+        assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+        assert.equal(res.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+        assert.equal(res.headers.get('content-disposition'), 'attachment');
+        assert.equal(await res.text(), 'plain text data');
       }
     );
   });

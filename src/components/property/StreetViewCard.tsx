@@ -110,7 +110,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           <>
             <button
               type="button"
-              aria-label="Activate interactive street view"
+              aria-label="Enter Interactive Mode — Street View"
               onClick={() => setIsInteractive(true)}
               className="absolute inset-0 z-10 flex items-center justify-center bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
             >
