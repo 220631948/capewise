@@ -30,12 +30,14 @@
 #   - The workflow never bypasses required status checks
 #
 # SECURITY-SENSITIVE PATHS (require manual-review label):
-#   - .github/workflows/**
+#   - .github/workflows/**, .github/actions/**, .github/zizmor.yml
+#   - .githooks/**
 #   - firebase.json, firestore.rules, firestore.indexes.json
-#   - src/server.ts, server.ts
+#   - src/server.ts, server.ts, functions/**
 #   - **/.env*, **/secrets*, **/credentials*
 #   - **/auth/**, **/middleware/**, **/rbac/**
-#   - scripts/seed.ts, scripts/deploy-*.sh
+#   - scripts/seed.ts, scripts/deploy-*.sh, scripts/quality/**, scripts/package-azure-artifact.sh
+#   - vite.config*, eslint.config.js, package.json, package-lock.json
 #
 # MERGE STRATEGY: squash (clean linear history on master)
 #
@@ -47,7 +49,7 @@
 #
 # DEPENDENCIES:
 #   - GitHub native auto-merge (allow_auto_merge = true, set 2026-10-11)
-#   - Ruleset: "Protect Default Branch (master & main)"
+#   - Ruleset: "Protect Default Branch" (master)
 #   - Required check: "CI & Security Checks"
 #   - Labels: auto-merge, do-not-merge, manual-review
 #
@@ -103,11 +105,11 @@ jobs:
   evaluate:
     name: Evaluate PR for auto-merge
     runs-on: ubuntu-latest
-    # Only run on PRs targeting master or main
+    timeout-minutes: 10
+    # Only run on PRs targeting master
     if: >
       github.event_name == 'workflow_dispatch' ||
-      (github.event.pull_request.base.ref == 'master' ||
-       github.event.pull_request.base.ref == 'main')
+      github.event.pull_request.base.ref == 'master'
     permissions:
       contents: write
       pull-requests: write
@@ -209,8 +211,8 @@ jobs:
           fi
           echo "✓ No blocking labels"
 
-          if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
-            echo "::warning::Base branch is '$BASE_REF', not master/main. Skipping auto-merge."
+          if [[ "$BASE_REF" != "master" ]]; then
+            echo "::warning::Base branch is '$BASE_REF', not master. Skipping auto-merge."
             echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -235,11 +237,15 @@ jobs:
           # Security-sensitive path patterns
           SENSITIVE_PATTERNS=(
             ".github/workflows/"
+            ".github/actions/"
+            ".github/zizmor.yml"
+            ".githooks/"
             "firebase.json"
             "firestore.rules"
             "firestore.indexes.json"
             "server.ts"
             "src/server"
+            "functions/"
             ".env"
             "secrets"
             "credentials"
@@ -248,7 +254,12 @@ jobs:
             "/rbac/"
             "scripts/seed"
             "scripts/deploy"
+            "scripts/quality/"
+            "scripts/package-azure-artifact.sh"
             "vite.config"
+            "eslint.config.js"
+            "package.json"
+            "package-lock.json"
           )
 
           while IFS= read -r file; do

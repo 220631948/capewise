@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Comprehensive automated test suite for the CapeWise outbound Model Context
  *   Protocol (MCP) server (capewise-mcp). Validates dual-transport support
- *   (StdioServerTransport CLI and Express SSEServerTransport), the complete 6-tool
+ *   (StdioServerTransport CLI and Express StreamableHTTPServerTransport), the complete 6-tool
  *   spatial intelligence suite, deterministic Erf 1029 (5 Retreat Rd, Cafda Village)
  *   lookups, EPSG:4326 spatial safety invariants, Null-Island [0,0] rejection, and
  *   structured JSON-RPC 2.0 error handling.
@@ -19,7 +19,7 @@
  *   - Validate get_satellite_ndvi Sentinel-2 STAC NDVI and 90-day fallback
  *   - Enforce strict rejection of Null-Island [0,0], NaN, and out-of-bounds coordinates
  *   - Validate StdioServerTransport lifecycle against bin/capewise-mcp.ts
- *   - Validate SSEServerTransport lifecycle against Express /api/mcp/sse and /api/mcp/messages
+ *   - Validate StreamableHTTPServerTransport lifecycle against Express /api/mcp (POST, GET, DELETE)
  *
  * ARCHITECTURE ROLE:
  *   CI/CD automated regression and compliance test runner, executed via:
@@ -30,11 +30,11 @@
  *   - assert(condition, message): Assertion tracker recording pass/fail tallies
  *   - In-memory transport test harness for rapid tool execution
  *   - StdioClientTransport lifecycle verification subprocess runner
- *   - Express SSEServerTransport / SSEClientTransport live loopback test
+ *   - Express StreamableHTTPServerTransport / StreamableHTTPClientTransport live loopback test
  *
  * DEPENDENCIES:
- *   - @modelcontextprotocol/sdk (Client, McpServer, InMemoryTransport, StdioClientTransport, SSEClientTransport)
- *   - express (for transient local SSE lifecycle validation)
+ *   - @modelcontextprotocol/sdk (Client, McpServer, InMemoryTransport, StdioClientTransport, StreamableHTTPClientTransport)
+ *   - express (for transient local Streamable HTTP lifecycle validation)
  *   - @/mcp/capewiseMcpServer (createCapewiseMcpServer, assertValidCoordinates)
  *
  * DATA FLOW:
@@ -52,13 +52,15 @@
  * ============================================================
  */
 
+import crypto from 'node:crypto';
 import express from 'express';
 import { type Server as HttpServer } from 'http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
-import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { createCapewiseMcpServer, assertValidCoordinates } from '../src/mcp/capewiseMcpServer.ts';
 
 let totalAssertions = 0;
@@ -384,43 +386,80 @@ async function runAllTests() {
   assert(true, 'Stdio client closed cleanly');
 
   // --------------------------------------------------------------------------
-  // SUITE 10: Express SSEServerTransport Lifecycle Verification
+  // SUITE 10: Express StreamableHTTPServerTransport Lifecycle Verification
   // --------------------------------------------------------------------------
-  console.log('\n[Suite 10] SSEServerTransport Lifecycle Verification (/api/mcp/sse & /api/mcp/messages)');
+  console.log('\n[Suite 10] StreamableHTTPServerTransport Lifecycle Verification (/api/mcp)');
   const app = express();
   app.use(express.json());
 
-  const sseTransports = new Map<string, SSEServerTransport>();
+  const httpTransports = new Map<string, StreamableHTTPServerTransport>();
 
-  app.get('/api/mcp/sse', async (req, res) => {
+  app.post('/api/mcp', async (req, res) => {
     try {
-      const transport = new SSEServerTransport('/api/mcp/messages', res);
-      const sessionId = transport.sessionId;
-      sseTransports.set(sessionId, transport);
+      const rawSessionId = req.headers['mcp-session-id'];
+      const sessionId = typeof rawSessionId === 'string' ? rawSessionId : undefined;
+
+      if (sessionId) {
+        const transport = httpTransports.get(sessionId);
+        if (!transport) {
+          res.status(404).json({ error: 'Session not found' });
+          return;
+        }
+        await transport.handleRequest(req, res, req.body);
+        return;
+      }
+
+      if (!isInitializeRequest(req.body)) {
+        res.status(400).json({
+          jsonrpc: '2.0',
+          error: { code: -32000, message: 'Bad Request: No valid session ID provided' },
+          id: null,
+        });
+        return;
+      }
+
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: () => crypto.randomUUID(),
+        onsessioninitialized: (sid) => {
+          httpTransports.set(sid, transport);
+        },
+        onsessionclosed: (sid) => {
+          httpTransports.delete(sid);
+        },
+      });
+      transport.onclose = () => {
+        if (transport.sessionId) {
+          httpTransports.delete(transport.sessionId);
+        }
+      };
 
       const mcpSrv = createCapewiseMcpServer();
       await mcpSrv.connect(transport);
-
-      req.on('close', () => {
-        sseTransports.delete(sessionId);
-      });
+      await transport.handleRequest(req, res, req.body);
     } catch (err) {
-      res.status(500).json({ error: String(err) });
+      if (!res.headersSent) {
+        res.status(500).json({ error: String(err) });
+      }
     }
   });
 
-  const handleMessages = async (req: express.Request, res: express.Response) => {
-    const sessionId = String(req.query.sessionId ?? '');
-    const transport = sseTransports.get(sessionId);
+  const handleSessionRequest = async (req: express.Request, res: express.Response) => {
+    const rawSessionId = req.headers['mcp-session-id'];
+    const sessionId = typeof rawSessionId === 'string' ? rawSessionId : undefined;
+    if (!sessionId) {
+      res.status(400).json({ error: 'Missing mcp-session-id header' });
+      return;
+    }
+    const transport = httpTransports.get(sessionId);
     if (!transport) {
       res.status(404).json({ error: 'Session not found' });
       return;
     }
-    await transport.handlePostMessage(req, res, req.body);
+    await transport.handleRequest(req, res);
   };
 
-  app.post('/api/mcp/messages', handleMessages);
-  app.post('/api/mcp/message', handleMessages);
+  app.get('/api/mcp', handleSessionRequest);
+  app.delete('/api/mcp', handleSessionRequest);
 
   const testHttpServer: HttpServer = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -430,17 +469,18 @@ async function runAllTests() {
   assert(port > 0, `Transient Express test server listening on port ${port}`);
 
   try {
-    const sseUrl = new URL(`http://127.0.0.1:${port}/api/mcp/sse`);
-    const sseClientTransport = new SSEClientTransport(sseUrl);
-    const sseClient = new Client({ name: 'test-sse-client', version: '1.0.0' }, { capabilities: {} });
+    const mcpUrl = new URL(`http://127.0.0.1:${port}/api/mcp`);
+    const httpClientTransport = new StreamableHTTPClientTransport(mcpUrl);
+    const httpClient = new Client({ name: 'test-streamable-http-client', version: '1.0.0' }, { capabilities: {} });
 
-    await sseClient.connect(sseClientTransport);
-    assert(true, 'Connected to Express /api/mcp/sse via SSEClientTransport');
+    await httpClient.connect(httpClientTransport);
+    assert(true, 'Connected to Express /api/mcp via StreamableHTTPClientTransport');
+    assert(!!httpClientTransport.sessionId, `Server assigned mcp-session-id (${httpClientTransport.sessionId})`);
 
-    const sseTools = await sseClient.listTools();
-    assert(sseTools.tools.length === 6, `SSE client discovered all 6 tools (found ${sseTools.tools.length})`);
+    const httpTools = await httpClient.listTools();
+    assert(httpTools.tools.length === 6, `Streamable HTTP client discovered all 6 tools (found ${httpTools.tools.length})`);
 
-    const sseCallRes = await sseClient.callTool({
+    const httpCallRes = await httpClient.callTool({
       name: 'calculate_municipal_rates',
       arguments: {
         marketValueZar: 1450000,
@@ -448,12 +488,14 @@ async function runAllTests() {
       },
     });
 
-    assert(!sseCallRes.isError, 'Executed calculate_municipal_rates over SSE transport without error');
-    const sseRatesData = JSON.parse((sseCallRes.content[0] as { type: string; text: string }).text).rates;
-    assert(Math.round(sseRatesData.monthlyPropertyRatesZar) === 513, `Municipal rates matched R513 over SSE (actual: R${sseRatesData.monthlyPropertyRatesZar})`);
+    assert(!httpCallRes.isError, 'Executed calculate_municipal_rates over Streamable HTTP transport without error');
+    const httpRatesData = JSON.parse((httpCallRes.content[0] as { type: string; text: string }).text).rates;
+    assert(Math.round(httpRatesData.monthlyPropertyRatesZar) === 513, `Municipal rates matched R513 over Streamable HTTP (actual: R${httpRatesData.monthlyPropertyRatesZar})`);
 
-    await sseClient.close();
-    assert(true, 'SSE client closed connection cleanly');
+    await httpClientTransport.terminateSession();
+    await httpClient.close();
+    assert(httpTransports.size === 0, 'Streamable HTTP session cleaned up after termination');
+    assert(true, 'Streamable HTTP client closed connection cleanly');
   } finally {
     await new Promise<void>((resolve) => testHttpServer.close(() => resolve()));
     assert(true, 'Test HTTP server terminated cleanly');

@@ -11,6 +11,7 @@
  * ============================================================
  */
 
+import { PLAN_CATALOG, type PaidPlanTier } from './planCatalog.js';
 import type { SubscriptionRecord } from './types.js';
 
 export interface SubscriptionStoreDeps {
@@ -91,7 +92,10 @@ export class SubscriptionStore {
     );
   }
 
-  async cancelSubscriptionAtPeriodEnd(tenantId: string): Promise<SubscriptionRecord | null> {
+  async cancelSubscriptionAtPeriodEnd(
+    tenantId: string,
+    options?: { requiresManualReconciliation?: boolean }
+  ): Promise<SubscriptionRecord | null> {
     const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
     const snap = await docRef.get();
     if (!snap.exists) {
@@ -104,10 +108,103 @@ export class SubscriptionStore {
       ...existing,
       cancelAtPeriodEnd: true,
       canceledAt: nowIso,
+      ...(options?.requiresManualReconciliation !== undefined
+        ? { requiresManualReconciliation: options.requiresManualReconciliation }
+        : {}),
       updatedAt: nowIso,
     };
 
     await docRef.set(updated, { merge: true });
     return updated;
+  }
+
+  async resumeSubscription(tenantId: string): Promise<SubscriptionRecord | null> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    const snap = await docRef.get();
+    if (!snap.exists) {
+      return null;
+    }
+
+    const existing = snap.data() as SubscriptionRecord;
+    const nowIso = new Date().toISOString();
+    const updated: SubscriptionRecord = {
+      ...existing,
+      status: 'active',
+      cancelAtPeriodEnd: false,
+      canceledAt: null,
+      requiresManualReconciliation: false,
+      updatedAt: nowIso,
+    };
+
+    await docRef.set(updated, { merge: true });
+    return updated;
+  }
+
+  async updateSubscriptionPlan(
+    tenantId: string,
+    planId: PaidPlanTier
+  ): Promise<SubscriptionRecord | null> {
+    const plan = PLAN_CATALOG[planId];
+    const subRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    const tenantRef = this.deps.db.collection('tenants').doc(tenantId);
+
+    return this.deps.db.runTransaction(async (transaction) => {
+      const [subSnap, tenantSnap] = await Promise.all([
+        transaction.get(subRef),
+        transaction.get(tenantRef),
+      ]);
+
+      if (!subSnap.exists) {
+        return null;
+      }
+
+      const existing = subSnap.data() as SubscriptionRecord;
+      const nowIso = new Date().toISOString();
+      const updated: SubscriptionRecord = {
+        ...existing,
+        planId: plan.id,
+        status: 'active',
+        exportQuota: plan.exportQuota,
+        maxUsers: plan.maxUsers,
+        monthlyPriceZar: plan.monthlyPriceZar,
+        cancelAtPeriodEnd: false,
+        canceledAt: null,
+        pendingPlanId: null,
+        previousGatewaySubscriptionToken: null,
+        updatedAt: nowIso,
+      };
+
+      const existingTenant = tenantSnap.exists ? tenantSnap.data() : {};
+      transaction.set(subRef, updated, { merge: true });
+      transaction.set(
+        tenantRef,
+        {
+          ...existingTenant,
+          id: existingTenant?.id || tenantId,
+          maxUsers: plan.maxUsers,
+          tier: plan.id === 'enterprise' ? 'enterprise' : 'standard',
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+      return updated;
+    });
+  }
+
+  async recordPendingPlanReplacement(
+    tenantId: string,
+    pendingPlanId: PaidPlanTier,
+    previousGatewaySubscriptionToken?: string | null
+  ): Promise<void> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    await docRef.set(
+      {
+        pendingPlanId,
+        previousGatewaySubscriptionToken: previousGatewaySubscriptionToken ?? null,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
   }
 }

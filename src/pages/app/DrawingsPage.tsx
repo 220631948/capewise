@@ -33,23 +33,26 @@
  *     Drawing update/delete/reorder Firestore writes; map navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Removed uncoordinated 5-second setTimeout on destructive Undo
+ *     deletes; Undo toasts default to persistent duration (Infinity) and commit
+ *     deletion on toast close lifecycle (onOpenChange(false)) unless Undo is
+ *     activated, while preserving unmount flush (WCAG 2.2 SC 2.2.1 G198).
  *   - 2026-12-21: Guarded drawing deletion with destructive ConfirmDialog and
- *     5-second deferred soft-delete backed by an Undo ToastAction; flushes
- *     uncancelled pending deletes on unmount.
+ *     deferred soft-delete backed by an Undo ToastAction; flushes uncancelled
+ *     pending deletes on unmount.
  *   - Local drawings state mirrors the hook for optimistic reorder feedback
  *
  * AI AGENT NOTES:
  *   - Keep DrawingStyle and geometryType aligned with useDrawings schema
  * ============================================================
  */
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useDrawings, Drawing, DrawingStyle } from '@/hooks/useDrawings';
 import { useProjects } from '@/hooks/useProjects';
 import { EditDrawingDialog } from '@/components/drawings/EditDrawingDialog';
 import { SortableDrawingCard } from '@/components/drawings/SortableDrawingCard';
-import { EmptyState, Skeleton, Button, CollectionStateView, ConfirmDialog } from '@/components/ui';
-import { ToastAction } from '@/components/ui/Toast';
-import { useToast } from '@/components/ui/useToast';
+import { EmptyState, Skeleton, Button, CollectionStateView } from '@/components/ui';
+import { DEFAULT_UNDO_DELAY_MS, useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { Pencil, Search, Map as MapIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import {
@@ -69,14 +72,6 @@ import {
 } from '@dnd-kit/sortable';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-const UNDO_DELETE_DELAY_MS = 5000;
-
-interface PendingDrawingDeleteEntry {
-  timer: ReturnType<typeof setTimeout>;
-  item: { id: string; title: string };
-  dismissToast: () => void;
-}
-
 export interface DrawingsPageProps {
   drawingsHook?: typeof useDrawings;
   projectsHook?: typeof useProjects;
@@ -86,75 +81,25 @@ export interface DrawingsPageProps {
 export const DrawingsPage = ({
   drawingsHook = useDrawings,
   projectsHook = useProjects,
-  deleteDelayMs = UNDO_DELETE_DELAY_MS,
+  deleteDelayMs = DEFAULT_UNDO_DELAY_MS,
 }: DrawingsPageProps = {}) => {
   useRouteMeta({ title: 'My Drawings — CapeWise GIS' });
   const navigate = useNavigate();
   const { drawings, isLoading, error, fetchDrawings, updateDrawing, deleteDrawing, reorderDrawings } = drawingsHook();
   const { projects } = projectsHook();
-  const { toast } = useToast();
+  const { deferDelete, isPendingDelete } = useDestructiveAction();
   const [searchQuery, setSearchQuery] = useState('');
   
   const [editingDrawing, setEditingDrawing] = useState<Drawing | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string } | null>(null);
-  const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(() => new Set());
-  const pendingTimersRef = useRef<Map<string, PendingDrawingDeleteEntry>>(new Map());
-  const deleteDrawingRef = useRef(deleteDrawing);
-  const isMountedRef = useRef(true);
   
   // Local state for optimistic UI updates during drag
   const [localDrawings, setLocalDrawings] = useState<Drawing[]>([]);
-
-  deleteDrawingRef.current = deleteDrawing;
 
   useEffect(() => {
     setLocalDrawings(drawings);
   }, [drawings]);
 
-  const commitDelete = async (drawing: { id: string; title: string }) => {
-    try {
-      await deleteDrawingRef.current(drawing.id);
-      if (isMountedRef.current) {
-        setLocalDrawings((prev) => prev.filter((d) => d.id !== drawing.id));
-        setPendingDeleteIds((prev) => {
-          if (!prev.has(drawing.id)) return prev;
-          const next = new Set(prev);
-          next.delete(drawing.id);
-          return next;
-        });
-      }
-    } catch (err: unknown) {
-      if (isMountedRef.current) {
-        setPendingDeleteIds((prev) => {
-          if (!prev.has(drawing.id)) return prev;
-          const next = new Set(prev);
-          next.delete(drawing.id);
-          return next;
-        });
-      }
-      const msg = err instanceof Error ? err.message : 'Failed to delete drawing.';
-      toast({ title: 'Failed to delete drawing', description: msg, variant: 'destructive' });
-    }
-  };
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    const timers = pendingTimersRef.current;
-    return () => {
-      isMountedRef.current = false;
-      timers.forEach((entry, id) => {
-        clearTimeout(entry.timer);
-        timers.delete(id);
-        entry.dismissToast();
-        void deleteDrawingRef.current(id).catch((err: unknown) => {
-          const msg = err instanceof Error ? err.message : 'Failed to delete drawing.';
-          toast({ title: 'Failed to delete drawing', description: msg, variant: 'destructive' });
-        });
-      });
-    };
-  }, [toast]);
-
-  const visibleDrawings = localDrawings.filter((d) => !pendingDeleteIds.has(d.id));
+  const visibleDrawings = localDrawings.filter((d) => !isPendingDelete(`drawing:${d.id}`));
 
   const filteredDrawings = visibleDrawings.filter(d => 
     d.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -164,56 +109,19 @@ export const DrawingsPage = ({
   const handleRequestDelete = (id: string) => {
     const target = localDrawings.find((d) => d.id === id);
     if (!target) return;
-    setPendingDelete({ id: target.id, title: target.title || 'Untitled Drawing' });
-  };
-
-  const handleUndoDelete = (id: string) => {
-    const entry = pendingTimersRef.current.get(id);
-    if (!entry) return;
-    clearTimeout(entry.timer);
-    pendingTimersRef.current.delete(id);
-    setPendingDeleteIds((prev) => {
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
-    entry.dismissToast();
-  };
-
-  const handleConfirmDelete = (drawing: { id: string; title: string }) => {
-    const existing = pendingTimersRef.current.get(drawing.id);
-    if (existing) {
-      clearTimeout(existing.timer);
-      existing.dismissToast();
-      pendingTimersRef.current.delete(drawing.id);
-    }
-
-    setPendingDeleteIds((prev) => {
-      const next = new Set(prev);
-      next.add(drawing.id);
-      return next;
-    });
-
-    const toastHandle = toast({
+    const title = target.title || 'Untitled Drawing';
+    deferDelete({
+      key: `drawing:${target.id}`,
       title: 'Drawing deleted',
-      description: `"${drawing.title}" has been removed.`,
-      duration: deleteDelayMs,
-      action: (
-        <ToastAction altText="Undo drawing deletion" onClick={() => handleUndoDelete(drawing.id)}>
-          Undo
-        </ToastAction>
-      ),
-    });
-
-    const timer = setTimeout(() => {
-      pendingTimersRef.current.delete(drawing.id);
-      void commitDelete(drawing);
-    }, deleteDelayMs);
-
-    pendingTimersRef.current.set(drawing.id, {
-      timer,
-      item: drawing,
-      dismissToast: toastHandle.dismiss,
+      description: `"${title}" has been removed.`,
+      undoAltText: 'Undo drawing deletion',
+      errorTitle: 'Failed to delete drawing',
+      errorDescriptionFallback: 'Failed to delete drawing.',
+      delayMs: deleteDelayMs,
+      onCommit: () => deleteDrawing(target.id),
+      onCommitted: () => {
+        setLocalDrawings((prev) => prev.filter((d) => d.id !== target.id));
+      },
     });
   };
 
@@ -249,6 +157,23 @@ export const DrawingsPage = ({
         return newItems;
       });
     }
+  };
+
+  const handleMoveDrawing = (drawingId: string, direction: -1 | 1) => {
+    const filteredIds = filteredDrawings.map((d) => d.id);
+    const filteredIdx = filteredIds.indexOf(drawingId);
+    const targetFilteredIdx = filteredIdx + direction;
+    if (filteredIdx === -1 || targetFilteredIdx < 0 || targetFilteredIdx >= filteredIds.length) return;
+    const targetId = filteredIds[targetFilteredIdx];
+
+    setLocalDrawings((items) => {
+      const oldIndex = items.findIndex((i) => i.id === drawingId);
+      const newIndex = items.findIndex((i) => i.id === targetId);
+      if (oldIndex === -1 || newIndex === -1) return items;
+      const newItems = arrayMove(items, oldIndex, newIndex);
+      reorderDrawings(newItems.map((item) => item.id));
+      return newItems;
+    });
   };
 
   const loadingFallback = (
@@ -318,7 +243,7 @@ export const DrawingsPage = ({
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
             <SortableContext items={filteredDrawings.map((d) => d.id)} strategy={rectSortingStrategy}>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                {filteredDrawings.map((drawing) => (
+                {filteredDrawings.map((drawing, idx) => (
                   <SortableDrawingCard 
                     key={drawing.id} 
                     drawing={drawing} 
@@ -326,6 +251,12 @@ export const DrawingsPage = ({
                     onEdit={setEditingDrawing}
                     onDelete={handleRequestDelete}
                     projectName={getProjectName(drawing.projectId)}
+                    position={idx + 1}
+                    total={filteredDrawings.length}
+                    canMovePrev={idx > 0}
+                    canMoveNext={idx < filteredDrawings.length - 1}
+                    onMovePrev={() => handleMoveDrawing(drawing.id, -1)}
+                    onMoveNext={() => handleMoveDrawing(drawing.id, 1)}
                   />
                 ))}
               </div>
@@ -339,27 +270,6 @@ export const DrawingsPage = ({
          isOpen={!!editingDrawing}
          onClose={() => setEditingDrawing(null)}
          onSave={handleEditDrawingSave}
-      />
-
-      <ConfirmDialog
-        open={pendingDelete !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingDelete(null);
-        }}
-        title="Delete Drawing"
-        description={
-          pendingDelete
-            ? `Are you sure you want to delete "${pendingDelete.title}"? You will have 5 seconds to undo.`
-            : 'Are you sure you want to delete this drawing? This action cannot be undone.'
-        }
-        confirmText="Delete"
-        cancelText="Cancel"
-        variant="destructive"
-        onConfirm={() => {
-          if (pendingDelete) {
-            handleConfirmDelete(pendingDelete);
-          }
-        }}
       />
     </div>
   );
