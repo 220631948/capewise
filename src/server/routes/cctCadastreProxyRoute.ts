@@ -45,6 +45,7 @@
  */
 
 import type { RequestHandler } from 'express';
+import { withTimeoutSignal } from '../../lib/fetchWithTimeout';
 
 export const CCT_UPSTREAMS: Readonly<Record<string, string>> = Object.freeze({
   parcels:
@@ -251,68 +252,67 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
 
     console.log(`[CCT_CADASTRE_PROXY] Requesting: ${resolved.targetUrl}`);
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
     try {
-      const response = await fetchImpl(resolved.targetUrl, {
-        method,
-        headers: {
-          Accept: 'application/json, application/geo+json',
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        },
-        redirect: 'manual',
-        signal: controller.signal,
+      return await withTimeoutSignal(timeoutMs, async (signal) => {
+        const response = await fetchImpl(resolved.targetUrl, {
+          method,
+          headers: {
+            Accept: 'application/json, application/geo+json',
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          },
+          redirect: 'manual',
+          signal,
+        });
+
+        if (response.status >= 300 && response.status < 400) {
+          console.warn(
+            `[CCT_CADASTRE_PROXY] Upstream redirect (${response.status}) for ${resolved.targetUrl} - not following`
+          );
+          return res.status(400).json({
+            error: 'Upstream redirect not followed',
+            features: [],
+            fallback: true,
+          });
+        }
+
+        const contentType = response.headers.get('content-type') || '';
+
+        if (!response.ok) {
+          return res.status(200).json({
+            error: `Upstream status ${response.status}`,
+            features: [],
+            fallback: true,
+          });
+        }
+
+        if (!isJsonMediaType(contentType)) {
+          console.warn(
+            `[CCT_CADASTRE_PROXY] Rejected non-JSON upstream Content-Type '${contentType}' for ${resolved.targetUrl}`
+          );
+          return res.status(200).json({
+            error: 'Expected JSON response from upstream service',
+            features: [],
+            fallback: true,
+          });
+        }
+
+        if (method === 'HEAD') {
+          res.setHeader('content-type', 'application/json; charset=utf-8');
+          return res.status(200).end();
+        }
+
+        const text = await response.text();
+        try {
+          return res.json(JSON.parse(text));
+        } catch {
+          return res.status(200).json({
+            error: 'JSON parse failure',
+            features: [],
+            fallback: true,
+          });
+        }
       });
-
-      if (response.status >= 300 && response.status < 400) {
-        console.warn(
-          `[CCT_CADASTRE_PROXY] Upstream redirect (${response.status}) for ${resolved.targetUrl} - not following`
-        );
-        return res.status(400).json({
-          error: 'Upstream redirect not followed',
-          features: [],
-          fallback: true,
-        });
-      }
-
-      const contentType = response.headers.get('content-type') || '';
-
-      if (!response.ok) {
-        return res.status(200).json({
-          error: `Upstream status ${response.status}`,
-          features: [],
-          fallback: true,
-        });
-      }
-
-      if (!isJsonMediaType(contentType)) {
-        console.warn(
-          `[CCT_CADASTRE_PROXY] Rejected non-JSON upstream Content-Type '${contentType}' for ${resolved.targetUrl}`
-        );
-        return res.status(200).json({
-          error: 'Expected JSON response from upstream service',
-          features: [],
-          fallback: true,
-        });
-      }
-
-      if (method === 'HEAD') {
-        res.setHeader('content-type', 'application/json; charset=utf-8');
-        return res.status(200).end();
-      }
-
-      const text = await response.text();
-      try {
-        return res.json(JSON.parse(text));
-      } catch {
-        return res.status(200).json({
-          error: 'JSON parse failure',
-          features: [],
-          fallback: true,
-        });
-      }
     } catch (err: unknown) {
       const isAbort = err instanceof Error && err.name === 'AbortError';
       console.warn(
@@ -326,8 +326,6 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
         features: [],
         fallback: true,
       });
-    } finally {
-      clearTimeout(timeoutId);
     }
   };
 }

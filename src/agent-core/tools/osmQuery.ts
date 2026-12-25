@@ -67,6 +67,7 @@ import type {
   EvidenceItem,
   ToolResult,
 } from '../types';
+import { withTimeoutSignal } from '../../lib/fetchWithTimeout';
 
 export interface OsmQueryInput {
   query: string;
@@ -106,9 +107,7 @@ async function overpassFetch(
   query: string,
   timeoutMs: number
 ): Promise<OverpassResponse> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
+  return withTimeoutSignal(timeoutMs, async (signal) => {
     const res = await fetcher(endpoint, {
       method: 'POST',
       headers: {
@@ -117,15 +116,13 @@ async function overpassFetch(
         'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
       },
       body: new URLSearchParams({ data: query }).toString(),
-      signal: controller.signal,
+      signal,
     });
     if (!res.ok) {
       throw new Error(`Overpass HTTP ${res.status} from ${endpoint}`);
     }
     return (await res.json()) as OverpassResponse;
-  } finally {
-    clearTimeout(timer);
-  }
+  });
 }
 
 export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQueryInput> {

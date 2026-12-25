@@ -37,6 +37,8 @@
  *   - Vector tiles are detected by '.pbf'/'.mvt' in URLs containing {z}/{x}/{y}.
  * ============================================================
  */
+import { fetchWithTimeout } from '../lib/fetchWithTimeout';
+
 export interface OGCServiceInfo {
   type: 'WMS' | 'WMTS' | 'VectorTile' | 'RasterTile';
   layers?: string[];
@@ -75,10 +77,7 @@ export async function detectOGCService(url: string): Promise<OGCServiceInfo | nu
   }
 
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
-    const response = await fetch(capabilitiesUrl, { signal: controller.signal });
-    clearTimeout(timeoutId);
+    const response = await fetchWithTimeout(capabilitiesUrl, { timeoutMs: 10000 });
 
     if (!response.ok) {
        // try WMTS
