@@ -1,0 +1,268 @@
+# ============================================================
+# FILE: .github/workflows/prune-stale-branches.yml
+# PURPOSE:
+#   Safely prune stale remote branches that have already been merged
+#   into `master` and have not been updated for at least 14 days.
+#   Supports manual dry-run inspection (default) and weekly scheduled
+#   cleanup.
+#
+# RESPONSIBILITIES:
+#   - Enumerate all remote branches and all open/draft pull requests
+#   - Protect `master`, `main`, the repository default branch, any
+#     protected branch, any branch referenced by an open/draft PR
+#     (head or base), and any branch updated within `min_age_days`
+#   - Delete only branches verified as merged into `master` (either
+#     as a direct git ancestor via compare API or via a merged PR into
+#     `master` matching the branch name and exact head commit SHA)
+#   - Pass all branch names through environment variables and `jq`
+#     rather than shell interpolation
+#
+# ARCHITECTURE ROLE:
+#   Complements `delete_branch_on_merge: true` by sweeping historical
+#   orphan branches and any merged branches left behind.
+#
+# KEY ELEMENTS:
+#   - jobs.prune (paginated GitHub REST API sweep with dry-run default)
+#
+# DEPENDENCIES:
+#   - gh CLI and jq (preinstalled on ubuntu-latest runners)
+#
+# DATA FLOW:
+#   Input:
+#     workflow_dispatch (dry_run default true, min_age_days default 14)
+#     or weekly schedule (dry_run false)
+#   Output:
+#     Summary report in $GITHUB_STEP_SUMMARY and, when dry_run is
+#     false, deletion of eligible merged stale refs
+#
+# CHANGE NOTES:
+#   - 2026-12-25: initial workflow created to safely prune merged
+#     orphan branches without touching open/draft PRs or unmerged work.
+#
+# AI AGENT NOTES:
+#   - Never relax the unmerged or open-PR protection checks
+#   - Never interpolate branch names via ${{ ... }} inside `run:`
+# ============================================================
+
+name: Prune Stale Merged Branches
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview candidate deletions without deleting any branches
+        type: boolean
+        required: false
+        default: true
+      min_age_days:
+        description: Minimum branch age in days since last commit before pruning
+        type: string
+        required: false
+        default: '14'
+  schedule:
+    # Weekly on Sunday at 04:00 UTC
+    - cron: '0 4 * * 0'
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Prune stale merged branches
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: read
+
+    steps:
+      - name: Scan and prune stale merged branches
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_MIN_AGE_DAYS: ${{ inputs.min_age_days }}
+        run: |
+          set -euo pipefail
+
+          # Fail closed: anything other than explicit live mode runs as dry-run.
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            DRY_RUN="false"
+          elif [[ "$INPUT_DRY_RUN" == "false" ]]; then
+            DRY_RUN="false"
+          else
+            DRY_RUN="true"
+          fi
+
+          MIN_AGE_DAYS="${INPUT_MIN_AGE_DAYS:-14}"
+          if [[ ! "$MIN_AGE_DAYS" =~ ^[0-9]+$ ]] || (( MIN_AGE_DAYS < 1 )); then
+            echo "::error::Invalid min_age_days value: '$MIN_AGE_DAYS' (must be a positive integer >= 1)."
+            exit 1
+          fi
+
+          DEFAULT_BRANCH="$(gh api "repos/${REPO}" --jq '.default_branch // ""')"
+          if [[ -z "$DEFAULT_BRANCH" ]]; then
+            echo "::error::Failed to resolve repository default branch for ${REPO}."
+            exit 1
+          fi
+
+          # Collect all open PRs (including drafts) to protect their head and base branches.
+          OPEN_PRS_JSON="$(gh api --paginate --slurp "repos/${REPO}/pulls?state=open&per_page=100")"
+          OPEN_PR_REFS_JSON="$(printf '%s\n' "$OPEN_PRS_JSON" | jq -c '[.[][] | .head.ref, .base.ref] | map(select(type == "string" and length > 0)) | unique')"
+          OPEN_PR_COUNT="$(printf '%s\n' "$OPEN_PRS_JSON" | jq '[.[][]] | length')"
+
+          # Collect all remote branches across pages.
+          BRANCHES_JSON="$(gh api --paginate --slurp "repos/${REPO}/branches?per_page=100")"
+          TOTAL_BRANCHES="$(printf '%s\n' "$BRANCHES_JSON" | jq '[.[][]] | length')"
+
+          NOW_EPOCH="$(date -u +%s)"
+          CUTOFF_EPOCH=$(( NOW_EPOCH - MIN_AGE_DAYS * 86400 ))
+
+          SKIPPED_CORE=0
+          SKIPPED_PROTECTED=0
+          SKIPPED_OPEN_PR=0
+          SKIPPED_RECENT=0
+          SKIPPED_UNMERGED=0
+          SKIPPED_ERROR=0
+          CANDIDATE_COUNT=0
+          DELETED_COUNT=0
+          DELETE_FAILED_COUNT=0
+
+          SUMMARY_FILE="${GITHUB_STEP_SUMMARY:-/dev/null}"
+          {
+            echo "## Stale Branch Prune Report — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+            echo "- Mode: \`dry_run=${DRY_RUN}\`"
+            echo "- Default branch: \`${DEFAULT_BRANCH}\`"
+            echo "- Minimum age: \`${MIN_AGE_DAYS}\` days"
+            echo "- Total remote branches scanned: \`${TOTAL_BRANCHES}\`"
+            echo "- Open/draft PRs protected: \`${OPEN_PR_COUNT}\`"
+            echo ""
+            echo "| Branch | Last Commit (UTC) | Merge Proof | Action |"
+            echo "|--------|-------------------|-------------|--------|"
+          } >> "$SUMMARY_FILE"
+
+          sanitize_md() {
+            printf '%s' "$1" | tr '\r\n|`' '   /'
+          }
+
+          while IFS= read -r branch_json; do
+            BRANCH_NAME="$(printf '%s\n' "$branch_json" | jq -r '.name')"
+            IS_PROTECTED="$(printf '%s\n' "$branch_json" | jq -r '.protected')"
+            COMMIT_SHA="$(printf '%s\n' "$branch_json" | jq -r '.commit.sha')"
+
+            # 1. Always protect master, main, and the repository default branch.
+            if [[ "$BRANCH_NAME" == "master" || "$BRANCH_NAME" == "main" || "$BRANCH_NAME" == "$DEFAULT_BRANCH" ]]; then
+              SKIPPED_CORE=$((SKIPPED_CORE + 1))
+              continue
+            fi
+
+            # 2. Always protect branches marked protected by branch protection / rulesets.
+            if [[ "$IS_PROTECTED" == "true" ]]; then
+              SKIPPED_PROTECTED=$((SKIPPED_PROTECTED + 1))
+              continue
+            fi
+
+            # 3. Always protect branches associated with any open or draft PR.
+            if printf '%s\n' "$OPEN_PR_REFS_JSON" | jq -e --arg branch "$BRANCH_NAME" 'index($branch) != null' > /dev/null; then
+              SKIPPED_OPEN_PR=$((SKIPPED_OPEN_PR + 1))
+              continue
+            fi
+
+            # 4. Resolve head commit timestamp and skip branches updated within MIN_AGE_DAYS.
+            COMMIT_DATE=""
+            if ! COMMIT_DATE="$(gh api "repos/${REPO}/commits/${COMMIT_SHA}" --jq '.commit.committer.date // .commit.author.date // ""' 2>/dev/null)"; then
+              echo "::warning::Could not fetch commit metadata for branch '${BRANCH_NAME}' (${COMMIT_SHA}); skipping."
+              SKIPPED_ERROR=$((SKIPPED_ERROR + 1))
+              continue
+            fi
+
+            if [[ -z "$COMMIT_DATE" ]]; then
+              echo "::warning::Missing commit date for branch '${BRANCH_NAME}' (${COMMIT_SHA}); skipping."
+              SKIPPED_ERROR=$((SKIPPED_ERROR + 1))
+              continue
+            fi
+
+            COMMIT_EPOCH=""
+            if ! COMMIT_EPOCH="$(date -u -d "$COMMIT_DATE" +%s 2>/dev/null)"; then
+              echo "::warning::Could not parse commit date '${COMMIT_DATE}' for branch '${BRANCH_NAME}'; skipping."
+              SKIPPED_ERROR=$((SKIPPED_ERROR + 1))
+              continue
+            fi
+
+            if (( COMMIT_EPOCH > CUTOFF_EPOCH )); then
+              SKIPPED_RECENT=$((SKIPPED_RECENT + 1))
+              continue
+            fi
+
+            # 5. Confirm branch is already merged into master before deleting.
+            MERGED_REASON=""
+            COMPARE_JSON=""
+            if COMPARE_JSON="$(gh api "repos/${REPO}/compare/master...${COMMIT_SHA}" 2>/dev/null)"; then
+              COMPARE_STATUS="$(printf '%s\n' "$COMPARE_JSON" | jq -r '.status // ""')"
+              AHEAD_BY="$(printf '%s\n' "$COMPARE_JSON" | jq -r '.ahead_by // -1')"
+              if [[ ( "$COMPARE_STATUS" == "identical" || "$COMPARE_STATUS" == "behind" ) && "$AHEAD_BY" == "0" ]]; then
+                MERGED_REASON="git-ancestor"
+              fi
+            fi
+
+            # Also recognize squash-merged PRs into master whose exact head SHA matches.
+            if [[ -z "$MERGED_REASON" ]]; then
+              COMMIT_PRS_JSON=""
+              if COMMIT_PRS_JSON="$(gh api "repos/${REPO}/commits/${COMMIT_SHA}/pulls" 2>/dev/null)"; then
+                if printf '%s\n' "$COMMIT_PRS_JSON" | jq -e --arg branch "$BRANCH_NAME" --arg sha "$COMMIT_SHA" '
+                  type == "array" and
+                  any(.[]; .merged_at != null and .base.ref == "master" and .head.ref == $branch and .head.sha == $sha)
+                ' > /dev/null 2>&1; then
+                  MERGED_REASON="squash-merged-pr"
+                fi
+              fi
+            fi
+
+            if [[ -z "$MERGED_REASON" ]]; then
+              SKIPPED_UNMERGED=$((SKIPPED_UNMERGED + 1))
+              continue
+            fi
+
+            CANDIDATE_COUNT=$((CANDIDATE_COUNT + 1))
+            SAFE_BRANCH_MD="$(sanitize_md "$BRANCH_NAME")"
+
+            if [[ "$DRY_RUN" == "true" ]]; then
+              echo "[DRY-RUN] Would delete merged stale branch: ${BRANCH_NAME} (last commit: ${COMMIT_DATE}, proof: ${MERGED_REASON})"
+              echo "| \`${SAFE_BRANCH_MD}\` | ${COMMIT_DATE} | ${MERGED_REASON} | Dry-run (would delete) |" >> "$SUMMARY_FILE"
+            else
+              ENCODED_REF="$(printf '%s' "$BRANCH_NAME" | jq -sRr 'split("/") | map(@uri) | join("/")')"
+              if gh api -X DELETE "repos/${REPO}/git/refs/heads/${ENCODED_REF}" > /dev/null 2>&1; then
+                echo "[DELETED] ${BRANCH_NAME} (last commit: ${COMMIT_DATE}, proof: ${MERGED_REASON})"
+                DELETED_COUNT=$((DELETED_COUNT + 1))
+                echo "| \`${SAFE_BRANCH_MD}\` | ${COMMIT_DATE} | ${MERGED_REASON} | Deleted |" >> "$SUMMARY_FILE"
+              else
+                echo "::warning::Failed to delete branch '${BRANCH_NAME}' (may be protected by a ruleset or already removed)."
+                DELETE_FAILED_COUNT=$((DELETE_FAILED_COUNT + 1))
+                echo "| \`${SAFE_BRANCH_MD}\` | ${COMMIT_DATE} | ${MERGED_REASON} | Delete failed |" >> "$SUMMARY_FILE"
+              fi
+            fi
+          done < <(printf '%s\n' "$BRANCHES_JSON" | jq -c '.[][]')
+
+          {
+            echo ""
+            echo "### Totals"
+            echo "- Skipped (core: master/main/default): ${SKIPPED_CORE}"
+            echo "- Skipped (protected): ${SKIPPED_PROTECTED}"
+            echo "- Skipped (open/draft PR): ${SKIPPED_OPEN_PR}"
+            echo "- Skipped (updated within ${MIN_AGE_DAYS}d): ${SKIPPED_RECENT}"
+            echo "- Skipped (unmerged): ${SKIPPED_UNMERGED}"
+            echo "- Skipped (metadata error): ${SKIPPED_ERROR}"
+            echo "- Eligible candidates: ${CANDIDATE_COUNT}"
+            echo "- Deleted: ${DELETED_COUNT}"
+            echo "- Delete failures: ${DELETE_FAILED_COUNT}"
+          } >> "$SUMMARY_FILE"
+
+          echo "Prune complete (dry_run=${DRY_RUN}): candidates=${CANDIDATE_COUNT}, deleted=${DELETED_COUNT}, failed=${DELETE_FAILED_COUNT}"

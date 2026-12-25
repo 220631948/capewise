@@ -40,6 +40,8 @@
  *     showBuffer and isBufferPanelOpen now read from the canonical
  *     overlayRegistryStore; DockedHUDToolbar writes the store, this hook
  *     reads it. Single writer, single source of truth.
+ *   - 2026-12-24: Scoped useOverlayRegistry subscriptions to atomic selectors
+ *     so unrelated overlay mutations do not re-render MapPage consumers.
  *
  * AI AGENT NOTES:
  *   - The dual-state defect (design doc §12.3 finding 1) is FIXED:
@@ -56,12 +58,10 @@ import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 
 export function useBufferAnalysis() {
-  const {
-    showBuffer,
-    setShowBuffer,
-    isBufferPanelOpen,
-    setBufferPanelOpen,
-  } = useOverlayRegistry();
+  const showBuffer = useOverlayRegistry((s) => s.showBuffer);
+  const setShowBuffer = useOverlayRegistry((s) => s.setShowBuffer);
+  const isBufferPanelOpen = useOverlayRegistry((s) => s.isBufferPanelOpen);
+  const setBufferPanelOpen = useOverlayRegistry((s) => s.setBufferPanelOpen);
 
   const [bufferFeature, setBufferFeature] = useState<any>(null);
   const [bufferResults, setBufferResults] = useState<SpatialQueryResult[]>([]);

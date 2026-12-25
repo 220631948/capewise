@@ -105,7 +105,7 @@ export const GeographicScopeBar: React.FC<GeographicScopeBarProps> = ({
         variant="outline"
         size="sm"
         onClick={clearScope}
-        aria-label="Clear geographic scope — restore citywide view"
+        accessibleDescription="Clear geographic scope and restore citywide view"
         title="Clear scope — restore citywide"
         className="text-xs px-2 py-1 ml-1"
       >

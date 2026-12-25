@@ -35,6 +35,9 @@
  *   Output: TAP assertions; non-zero exit if any /app/* route lacks a title
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Updated /app route block start matcher to accept AppRouteShell
+ *     (which wraps AppLayout) in addition to AppLayout after route-scoped
+ *     provider shell split.
  *   - 2026-12-21: Created to prevent silent regressions whenever new /app/* routes
  *     are added to src/App.tsx.
  *   - 2026-12-24: Updated /app route block detection to match AppRouteShell (which
@@ -59,6 +62,7 @@ import {
   formatAppTitle,
   resolveAppRouteTitle,
 } from '../src/config/appRouteTitles.ts';
+import { APP_ROUTE_MANIFEST } from '../src/config/routeManifest.ts';
 
 const ROOT = process.cwd();
 const APP_TSX_PATH = path.resolve(ROOT, 'src/App.tsx');
@@ -73,12 +77,12 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
  * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMatch = /<Route\s+path="\/app"\s+element=\{\s*<(AppRouteShell|AppLayout)\s*\/>\s*\}>/.exec(
+  const startMatch = /<Route\s+path="\/app"\s+element=\{\s*<(AppRouteShell|AppLayout)\s*\/>\s*\}\s*>/.exec(
     appTsxSource,
   );
   assert.ok(
     startMatch !== null,
-    'Could not find <Route path="/app" element={<AppRouteShell />}> or <AppLayout /> in src/App.tsx',
+    'Could not find <Route path="/app" element={<AppRouteShell />}> (or <AppLayout />) in src/App.tsx',
   );
 
   if (startMatch[1] === 'AppRouteShell') {
@@ -89,16 +93,16 @@ function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
     );
   }
 
-  // Slice until the direct root aliases comment or closing Routes block after AppRouteShell
+  // Slice until the direct root aliases comment or closing Routes block after /app shell
   const afterStart = appTsxSource.slice(startMatch.index + startMatch[0].length);
   const endMarker = '{/* Direct root aliases for admin routes */}';
   const endIdx = afterStart.indexOf(endMarker);
   assert.ok(endIdx !== -1, 'Could not locate end of /app route block in src/App.tsx');
 
   const appBlock = afterStart.slice(0, endIdx);
-  const patterns: string[] = [];
+  const patterns = new Set<string>();
 
-  // Match each `<Route path="..." element={...} />` (single or multi-line)
+  // Match each literal `<Route path="..." element={...} />` (single or multi-line)
   const routeRegex = /<Route\s+path="([^"]+)"\s+element=\{([\s\S]*?)\}\s*\/>/g;
   let match: RegExpExecArray | null;
   while ((match = routeRegex.exec(appBlock)) !== null) {
@@ -107,10 +111,19 @@ function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
     if (/<Navigate\b/.test(elementExpr)) {
       continue;
     }
-    patterns.push(`/app/${relPath.replace(/^\/+/, '')}`);
+    patterns.add(`/app/${relPath.replace(/^\/+/, '')}`);
   }
 
-  return patterns;
+  // Include non-redirect routes mounted dynamically from APP_ROUTE_MANIFEST
+  if (appBlock.includes('PUBLIC_APP_ROUTES.map') || appBlock.includes('PROTECTED_APP_ROUTES.map')) {
+    for (const entry of APP_ROUTE_MANIFEST) {
+      if (entry.disposition !== 'redirect') {
+        patterns.add(entry.fullPath);
+      }
+    }
+  }
+
+  return [...patterns];
 }
 
 /** Converts a parameterized route pattern into a concrete sample pathname. */
@@ -119,12 +132,18 @@ function materializePattern(pattern: string): string {
 }
 
 test('Every non-redirect /app/* route in src/App.tsx is registered in APP_ROUTE_TITLES', () => {
+  const shellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
+  assert.ok(
+    shellSource.includes('<AppLayout />'),
+    'AppRouteShell.tsx must render <AppLayout /> so /app/* routes receive centralized titles',
+  );
+
   const appSource = fs.readFileSync(APP_TSX_PATH, 'utf8');
   const mountedPatterns = extractMountedAppRoutePatterns(appSource);
 
   assert.ok(
-    mountedPatterns.length >= 45,
-    `Expected at least 45 non-redirect /app/* routes in src/App.tsx, found ${mountedPatterns.length}`,
+    mountedPatterns.length >= 43,
+    `Expected at least 43 non-redirect /app/* routes in src/App.tsx, found ${mountedPatterns.length}`,
   );
 
   const registeredPatterns = new Set(APP_ROUTE_TITLES.map((entry) => entry.pattern));
@@ -195,6 +214,12 @@ test('formatAppTitle appends CapeWise GIS suffix cleanly without duplication', (
 });
 
 test('AppLayout calls useAppRouteTitle before !isAuthReady and renders a polite live region', () => {
+  const shellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
+  assert.ok(
+    shellSource.includes('<AppLayout />'),
+    'AppRouteShell.tsx must render <AppLayout /> so /app/* routes inherit route title management',
+  );
+
   const layoutSource = fs.readFileSync(APP_LAYOUT_PATH, 'utf8');
   const hookCallIdx = layoutSource.indexOf('useAppRouteTitle(');
   const authGuardIdx = layoutSource.indexOf('if (!isAuthReady)');

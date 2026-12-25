@@ -251,7 +251,7 @@ export const SupportPage: React.FC = () => {
     },
   ];
 
-  const handleSubmit = async (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (status === 'submitting') return;
 

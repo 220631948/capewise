@@ -18,51 +18,126 @@
  *   Imported by server.ts for /app/map route handling. Not part of
  *   the client Vite bundle.
  * KEY ELEMENTS:
- *   - renderMapShell(): Returns complete HTML document string
+ *   - renderMapShell(distPath?): Returns cached complete HTML document string (Promise<string>)
+ *   - warmMapShellCache(distPath?): Startup preloader that populates the in-memory SSR cache
+ *   - resetMapShellCache(): Clears cached markup and HTML document for isolated unit tests
  *   - MapShell: SSR-safe shell component (see MapShell.tsx)
  * DEPENDENCIES:
  *   - react-dom/server (renderToString)
  *   - react (React)
+ *   - node:fs/promises (readFile)
  *   - ./components/map/MapShell (shell component)
  * DATA FLOW:
- *   Input: none. Output: complete HTML document string.
+ *   Input: optional distPath (defaults to <cwd>/dist). Output: Promise<string> complete HTML document.
  * CHANGE NOTES:
  *   - 2026-10-30: Created for SSR implementation. Server-renders
  *     /app/map shell HTML for immediate paint before client JS loads.
+ *   - 2026-12-24: Replaced synchronous fs.existsSync/fs.readFileSync and
+ *     per-request renderToString with async node:fs/promises loading,
+ *     in-memory memoization, single-flight cold-start coalescing, and
+ *     startup warm-up / test reset helpers.
  * AI AGENT NOTES:
- *   - renderToString is synchronous; no async operations needed.
+ *   - MapShell takes no props or hooks; its rendered HTML is immutable per build.
  *   - Do not import browser APIs (window, document, localStorage).
  *   - Do not import maplibre-gl or react-map-gl here.
- *   - CSS file path must match Vite build output (index-DpMX-tij.css).
- *   - Font preload paths must match index.html.
+ *   - Do not use synchronous fs calls (existsSync/readFileSync) on request paths.
  * ============================================================
  */
 import React from "react";
 import { renderToString } from "react-dom/server";
-import fs from "node:fs";
+import fs from "node:fs/promises";
 import path from "node:path";
 import MapShell from "./components/map/MapShell";
 
+let cachedMapShellMarkup: string | null = null;
+let cachedMapShellDocument: string | null = null;
+let cachedDistPath: string | null = null;
+let inFlightMapShellDocument: Promise<string> | null = null;
+let inFlightDistPath: string | null = null;
+
+function resolveDistPath(distPath?: string): string {
+  return distPath ? path.resolve(distPath) : path.resolve(process.cwd(), "dist");
+}
+
 /**
  * Renders the /app/map shell HTML document for server-side delivery.
- * Returns a complete HTML string that Express can send directly,
- * providing immediate paint before the client JS bundle parses.
+ * Reads dist/index.html asynchronously once, injects the memoized MapShell
+ * markup into `<div id="root"></div>`, and caches the resulting HTML string
+ * in memory with single-flight coalescing across concurrent cold-start calls.
  */
-export function renderMapShell(): string {
-  const shellHtml = renderToString(React.createElement(MapShell));
+export async function renderMapShell(distPath?: string): Promise<string> {
+  const resolvedDistPath = resolveDistPath(distPath);
 
-  // Read the Vite-generated dist/index.html so asset references (hashed JS/CSS
-  // chunks) always match the current build instead of hardcoded stale hashes.
-  const distPath = path.resolve(process.cwd(), "dist");
-  const indexPath = path.join(distPath, "index.html");
-  if (!fs.existsSync(indexPath)) {
-    throw new Error(`SSR template not found: ${indexPath}. Run \`npm run build\` first.`);
+  if (cachedMapShellDocument !== null && cachedDistPath === resolvedDistPath) {
+    return cachedMapShellDocument;
   }
-  let template = fs.readFileSync(indexPath, "utf8");
 
-  // Inject the server-rendered shell into the #root mount point so the shell
-  // paints immediately before the client JS bundle parses and hydrates.
-  template = template.replace('<div id="root"></div>', `<div id="root">${shellHtml}</div>`);
+  if (inFlightMapShellDocument !== null && inFlightDistPath === resolvedDistPath) {
+    return inFlightMapShellDocument;
+  }
 
-  return template;
+  const indexPath = path.join(resolvedDistPath, "index.html");
+
+  const loadPromise = (async (): Promise<string> => {
+    try {
+      let template: string;
+      try {
+        template = await fs.readFile(indexPath, "utf8");
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+          throw new Error(`SSR template not found: ${indexPath}. Run \`npm run build\` first.`);
+        }
+        throw err;
+      }
+
+      if (cachedMapShellMarkup === null) {
+        cachedMapShellMarkup = renderToString(React.createElement(MapShell));
+      }
+
+      // Inject the server-rendered shell into the #root mount point so the shell
+      // paints immediately before the client JS bundle parses and hydrates.
+      const rendered = template.replace(
+        '<div id="root"></div>',
+        `<div id="root">${cachedMapShellMarkup}</div>`,
+      );
+
+      cachedMapShellDocument = rendered;
+      cachedDistPath = resolvedDistPath;
+      return rendered;
+    } finally {
+      if (inFlightMapShellDocument === loadPromise) {
+        inFlightMapShellDocument = null;
+        inFlightDistPath = null;
+      }
+    }
+  })();
+
+  inFlightMapShellDocument = loadPromise;
+  inFlightDistPath = resolvedDistPath;
+  return loadPromise;
+}
+
+/**
+ * Preloads the rendered /app/map shell HTML document into memory at server startup.
+ * Returns the cached HTML string when dist/index.html is present, or null when absent.
+ */
+export async function warmMapShellCache(distPath?: string): Promise<string | null> {
+  try {
+    return await renderMapShell(distPath);
+  } catch (err) {
+    console.warn("[SSR_WARMUP] Skipped map shell preload:", err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+/**
+ * Resets memoized MapShell markup, cached HTML document, and any in-flight promise.
+ * Intended for test isolation.
+ */
+export function resetMapShellCache(): void {
+  cachedMapShellMarkup = null;
+  cachedMapShellDocument = null;
+  cachedDistPath = null;
+  inFlightMapShellDocument = null;
+  inFlightDistPath = null;
 }
