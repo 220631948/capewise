@@ -2,10 +2,11 @@
  * ============================================================
  * FILE: src/components/solar/__tests__/InsightsTab.unit.test.tsx
  * PURPOSE:
- *   Unit tests for InsightsTab verifying removal of internal ticket IDs
- *   (FEAT-COMM-001, P0-B), self-serve upgrade notice/CTA copy, dispatching
- *   COMMERCIAL_CHECKOUT_EVENT with { feature: 'solar_sealed_report' },
- *   and unchanged Plain Report button availability.
+ *   Unit tests for InsightsTab verifying honest preview state (disabled
+ *   Run Assessment button, no simulated setTimeout run, no static LIVE
+ *   badges or no-op Plain Report download button), removal of internal
+ *   spec/ticket IDs (FEAT-COMM-001, P0-B, D-22/D-23, D-24, OQ4), and
+ *   dispatching COMMERCIAL_CHECKOUT_EVENT with { feature: 'solar_sealed_report' }.
  * ============================================================
  */
 
@@ -89,52 +90,37 @@ async function withInsightsDom(
 }
 
 describe('InsightsTab', () => {
-  it('omits internal ticket IDs and dispatches COMMERCIAL_CHECKOUT_EVENT for solar_sealed_report', async () => {
+  it('renders honest preview state without internal tags, static LIVE badges, or no-op report buttons and dispatches COMMERCIAL_CHECKOUT_EVENT for solar_sealed_report', async () => {
     await withInsightsDom(async ({ dom, container }) => {
-      const initialText = container.textContent ?? '';
-      assert.ok(!initialText.includes('FEAT-COMM-001'), 'initial notice must not expose FEAT-COMM-001');
-      assert.ok(!initialText.includes('P0-B'), 'initial notice must not expose P0-B');
-      assert.ok(initialText.includes('Sealed reports require a paid plan'), 'must show self-serve upgrade notice');
+      const text = container.textContent ?? '';
+      for (const forbidden of ['FEAT-COMM-001', 'P0-B', 'D-22/D-23', 'D-24', 'OQ4']) {
+        assert.ok(!text.includes(forbidden), `InsightsTab must not expose internal tag ${forbidden}`);
+      }
+      assert.ok(!text.includes('LIVE'), 'InsightsTab must not render static LIVE badges');
+      assert.ok(text.includes('Sealed reports require a paid plan'), 'must show self-serve upgrade notice');
+      assert.ok(
+        text.includes('Live solar feasibility assessments are not yet connected'),
+        'must explain that live feasibility assessments are not yet connected'
+      );
 
-      // Run assessment to unlock Results / Trends / Reports tabs
+      // Run Assessment button must be disabled in preview mode
       const runButton = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Run Assessment')
       );
       assert.ok(runButton, 'Run Assessment button must render');
+      assert.strictEqual(runButton.disabled, true, 'Run Assessment button must be disabled in preview mode');
 
-      await act(async () => {
-        runButton.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-      });
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 1650));
-      });
-
-      // Switch to Reports tab
-      const reportsTab = Array.from(container.querySelectorAll('button[role="tab"]')).find((b) =>
-        b.textContent?.includes('Reports')
-      ) as HTMLButtonElement | undefined;
-      assert.ok(reportsTab, 'Reports tab trigger must render after assessment completes');
-
-      await act(async () => {
-        reportsTab.click();
-      });
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      });
-
-      const reportsText = container.textContent ?? '';
-      assert.ok(!reportsText.includes('FEAT-COMM-001'), 'Reports tab must not expose FEAT-COMM-001');
-      assert.ok(!reportsText.includes('P0-B'), 'Reports tab must not expose P0-B');
-
+      // No-op Download Plain Report button must not exist
       const plainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Download Plain Report')
       );
+      assert.strictEqual(plainBtn, undefined, 'No-op Download Plain Report button must be removed');
+
+      // Upgrade for Sealed Report button must remain enabled and dispatch checkout event
       const sealedBtn = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Upgrade for Sealed Report')
       );
-
-      assert.ok(plainBtn && !plainBtn.disabled, 'Plain Report button must remain enabled');
-      assert.ok(sealedBtn, 'Upgrade for Sealed Report button must render when non-entitled');
+      assert.ok(sealedBtn, 'Upgrade for Sealed Report button must render');
       assert.strictEqual(sealedBtn.disabled, false, 'Upgrade for Sealed Report button must NOT be disabled');
 
       const dispatchedEvents: unknown[] = [];
