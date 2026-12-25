@@ -34,6 +34,7 @@
  *   - @/data/coctEnvironmentalHazards
  *   - @/services/spatial/EnvironmentalHazardRepository
  *   - @/types/environmentalHazard
+ *   - ../permitwise/sg26 (isValidSg26)
  *
  * AI AGENT NOTES:
  *   - Coordinate order is strictly [longitude, latitude] (WGS84).
@@ -65,6 +66,9 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '@/utils/coordinateGuards';
+import { isValidSg26 } from '../permitwise/sg26';
+
+export { isValidSg26 };
 
 /**
  * Multi-hazard precedence ranking (1 = highest priority / most restrictive).
@@ -78,15 +82,6 @@ const HAZARD_PRECEDENCE: Record<HazardType, number> = {
   flood_1_50: 4,
   hwm_buffer_100m: 5,
 };
-
-/**
- * Validates South African cadastre SG26 identifiers.
- */
-export function isValidSg26(code: string): boolean {
-  if (!code || typeof code !== 'string') return false;
-  const clean = code.trim().toUpperCase();
-  return /^[A-Z0-9]{18,26}$/.test(clean);
-}
 
 export class EnvironmentalHazardService implements IEnvironmentalHazardService {
   private repository: EnvironmentalHazardRepository;

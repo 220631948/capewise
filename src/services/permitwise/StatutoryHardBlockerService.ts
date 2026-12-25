@@ -10,7 +10,13 @@
  *     still requires SERVER_VERIFIED_SPATIAL, so a fatal blocker detected from the synthetic
  *     cadastre fixture now yields PROVISIONAL_SCENARIO_CAP instead of a statutory prohibition.
  *     The <=25 score cap is unchanged for every capped verdict.
+ *   - Delegates SG26 validation to ./sg26 and Bearer auth to ./permitwiseRouteAuth.
  */
+
+import { isValidSg26, normalizeSg26 } from './sg26';
+import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
+
+export { isValidSg26 };
 
 export type BlockerSeverity = 'FATAL_BLOCKER' | 'CONDITIONAL_GATE';
 
@@ -428,19 +434,12 @@ export class StatutoryHardBlockerService {
   }
 }
 
+import type { Auth } from 'firebase-admin/auth';
+
 export interface BlockerRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
-  adminApp?: any;
+  adminAuth?: Auth | null;
   parcelsStore?: any[];
-}
-
-/**
- * Validates South African cadastre SG26 key (18-26 alphanumeric characters).
- */
-export function isValidSg26(code: string): boolean {
-  if (!code || typeof code !== 'string') return false;
-  const clean = code.trim().toUpperCase();
-  return /^[A-Z0-9]{18,26}$/.test(clean);
 }
 
 /**
@@ -472,82 +471,20 @@ export async function handleStatutoryBlockerRequest(
       return;
     }
 
-    const cleanSg26 = rawSg26.trim().toUpperCase();
+    const cleanSg26 = normalizeSg26(rawSg26);
 
     // Fail-closed Bearer authentication guard
-    const authHeader = req.headers?.authorization ?? req.headers?.Authorization;
-    const bearerToken =
-      typeof authHeader === 'string'
-        ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1]
-        : undefined;
-
-    const middlewareUid = req.auth?.decodedToken?.uid;
-    let evaluatorUid =
-      typeof middlewareUid === 'string' && middlewareUid.trim()
-        ? middlewareUid
-        : undefined;
-
-    if (!evaluatorUid) {
-      if (!bearerToken) {
-        res.status(401).json({
-          success: false,
-          error:
-            'Authentication required. Missing or malformed Bearer authorization token.',
-          code: 'UNAUTHENTICATED',
-        });
-        return;
-      }
-
-      if (deps?.verifyToken) {
-        try {
-          const user = await deps.verifyToken(bearerToken);
-          if (typeof user?.uid !== 'string' || !user.uid.trim()) {
-            res.status(401).json({
-              success: false,
-              error: 'Invalid or revoked authentication token.',
-              code: 'UNAUTHENTICATED',
-            });
-            return;
-          }
-          evaluatorUid = user.uid;
-        } catch {
-          res.status(401).json({
-            success: false,
-            error: 'Token verification failed. Invalid credentials.',
-            code: 'UNAUTHENTICATED',
-          });
-          return;
-        }
-      } else if (deps?.adminApp) {
-        try {
-          const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
-          if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) {
-            res.status(401).json({
-              success: false,
-              error: 'Invalid or revoked token.',
-              code: 'UNAUTHENTICATED',
-            });
-            return;
-          }
-          evaluatorUid = decoded.uid;
-        } catch {
-          res.status(401).json({
-            success: false,
-            error: 'Firebase ID token verification failed.',
-            code: 'UNAUTHENTICATED',
-          });
-          return;
-        }
-      } else {
-        // Fail-closed: No auth verifier provided in dependency injection
-        res.status(500).json({
-          success: false,
-          error: 'Authentication verification service unavailable.',
-          code: 'AUTH_PROVIDER_UNAVAILABLE',
-        });
-        return;
-      }
-    }
+    const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
+      mode: 'required',
+      responses: {
+        invalidToken: { error: 'Invalid or revoked authentication token.' },
+        verifyTokenFailed: { error: 'Token verification failed. Invalid credentials.' },
+        invalidAdminToken: { error: 'Invalid or revoked token.' },
+        verifyAdminTokenFailed: { error: 'Firebase ID token verification failed.' },
+        unconfiguredProvider: { error: 'Authentication verification service unavailable.' },
+      },
+    });
+    if (!auth.ok) return;
 
     // Extract spatial context and proposal from request body
     const body = req.body || {};

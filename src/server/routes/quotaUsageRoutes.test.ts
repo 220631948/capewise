@@ -77,7 +77,7 @@ function makeDeps(opts: {
 
   const deps: QuotaUsageRouteDependencies = {
     getDb: () => fakeDb,
-    getAdminApp: () => (opts.admin === undefined ? { auth: {} } : opts.admin),
+    getAdminApp: () => (opts.admin === undefined ? ({ name: 'test', options: {} } as any) : (opts.admin as any)),
     increment: (n: number) => ({ __op: 'increment', amount: n }),
     now: () => opts.fixedDate ?? new Date('2026-12-21T10:00:00.000Z'),
   };

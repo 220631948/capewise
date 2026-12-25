@@ -27,6 +27,7 @@
 # CHANGE NOTES:
 #   - Keep flags identical to AGENTS.md -> "Quality gates" and package.json lint script
 #   - 2026-12-21: expanded ESLint targets to match PR #755 and removed deleted server/ directory to match master (src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules)
+#   - 2026-12-24: added scripts/qa/ and scripts/data/ targets and enforced --max-warnings=1879
 #
 # AI AGENT NOTES:
 #   - Every run step in a composite action needs shell: bash
@@ -39,7 +40,7 @@ runs:
   steps:
     - name: Run ESLint
       shell: bash
-      run: npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
+      run: npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
 
     - name: Run TypeScript typecheck
       shell: bash
