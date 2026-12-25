@@ -40,7 +40,10 @@
  *     Three map-API fetches; streamed insight text; engine/provider state.
  *
  * CHANGE NOTES:
- *   - Insight regeneration is keyed on `[feature.id, engine]`.
+ *   - 2026-12-25: Added AbortController and request sequence guard to cancel
+ *     obsolete /api/maps/* fetches and block out-of-order streams; added
+ *     aiProvider to the regeneration effect and wired onRetry to AIStreamingText.
+ *   - Insight regeneration is keyed on `[feature.id, engine, aiProvider]`.
  *   - Nearby places are capped to the top 5 to bound prompt context.
  *   - 2026-10-04 (app-map QA F2): engine `<select>` carries
  *     `id="insight-engine-select"` + `name="engine"` (a11y form-field gate).
@@ -74,13 +77,24 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
   const [engine, setEngine] = useState<'gemini' | 'local'>('gemini');
   const [aiProvider, setAiProvider] = useState<AiProvider>('proxy');
   const isMounted = useRef(true);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
 
   useEffect(() => {
     isMounted.current = true;
-    return () => { isMounted.current = false; };
+    return () => {
+      isMounted.current = false;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+    };
   }, []);
 
   const generateInsight = async () => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const requestId = ++requestSeqRef.current;
+
     setStream(null); // Reset
     setLoadingContext(true);
 
@@ -93,58 +107,73 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
         const [solarRes, placesRes, eleRes] = await Promise.all([
           fetch('/api/maps/solar', {
             method: 'POST',
-             headers: { 'Content-Type': 'application/json' },
-             body: JSON.stringify(feature.center)
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(feature.center),
+            signal: controller.signal,
           }).catch(() => null),
           fetch('/api/maps/placesNearby', {
             method: 'POST',
-             headers: { 'Content-Type': 'application/json' },
-             body: JSON.stringify({
-                 locationRestriction: {
-                     circle: {
-                         center: { latitude: feature.center.lat, longitude: feature.center.lng },
-                         radius: 500
-                     }
-                 }
-             })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              locationRestriction: {
+                circle: {
+                  center: { latitude: feature.center.lat, longitude: feature.center.lng },
+                  radius: 500
+                }
+              }
+            }),
+            signal: controller.signal,
           }).catch(() => null),
           fetch('/api/maps/elevation', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(feature.center)
+            body: JSON.stringify(feature.center),
+            signal: controller.signal,
           }).catch(() => null)
         ]);
 
-        if (solarRes?.ok) solarData = await solarRes.json();
-        if (placesRes?.ok) placesData = await placesRes.json();
-        if (eleRes?.ok) elevationData = await eleRes.json();
+        if (!isMounted.current || controller.signal.aborted || requestSeqRef.current !== requestId) {
+          return;
+        }
+
+        if (solarRes?.ok) solarData = await solarRes.json().catch(() => null);
+        if (placesRes?.ok) placesData = await placesRes.json().catch(() => null);
+        if (eleRes?.ok) elevationData = await eleRes.json().catch(() => null);
       } catch (e) {
+        if ((e as { name?: string })?.name === 'AbortError' || controller.signal.aborted) {
+          return;
+        }
         console.error("Failed to gather Google Maps context", e);
       }
     }
 
-    if (!isMounted.current) return;
+    if (!isMounted.current || controller.signal.aborted || requestSeqRef.current !== requestId) {
+      return;
+    }
     setLoadingContext(false);
-    
+
     // We only need basic overview
     const context = {
-       valuationResult,
-       riskAssessment,
-       elevation: elevationData?.results?.[0]?.elevation || null,
-       solarPotential: solarData?.solarPotential ? {
-          maxArrayPanelsCount: solarData.solarPotential.maxArrayPanelsCount,
-          maxArrayAreaMeters2: solarData.solarPotential.maxArrayAreaMeters2,
-       } : null,
-       nearbyPlaces: (placesData?.places || []).slice(0, 5).map((p: any) => ({
-           displayName: p.displayName?.text,
-           type: p.primaryType
-       }))
+      valuationResult,
+      riskAssessment,
+      elevation: elevationData?.results?.[0]?.elevation || null,
+      solarPotential: solarData?.solarPotential ? {
+        maxArrayPanelsCount: solarData.solarPotential.maxArrayPanelsCount,
+        maxArrayAreaMeters2: solarData.solarPotential.maxArrayAreaMeters2,
+      } : null,
+      nearbyPlaces: (placesData?.places || []).slice(0, 5).map((p: any) => ({
+        displayName: p.displayName?.text,
+        type: p.primaryType
+      }))
     };
 
     const insightStream = engine === 'gemini'
       ? geminiService.streamParcelInsights(feature, context, { provider: aiProvider })
       : geminiService.streamLocalParcelInsights(feature, context);
 
+    if (!isMounted.current || controller.signal.aborted || requestSeqRef.current !== requestId) {
+      return;
+    }
     setStream(insightStream);
   };
 
@@ -153,7 +182,10 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
 
   useEffect(() => {
     generateInsightRef.current();
-  }, [feature.id, engine]); // Regenerate when a new parcel is selected or engine changes
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, [feature.id, engine, aiProvider]); // Regenerate when a new parcel is selected, engine or provider changes
 
   return (
     <Card className="shadow-none border border-surface-200 bg-surface-50 overflow-hidden">
@@ -196,7 +228,7 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
       </div>
       <div className="p-4">
         {stream ? (
-          <AIStreamingText streamGenerator={stream} />
+          <AIStreamingText streamGenerator={stream} onRetry={generateInsight} />
         ) : (
           <div className="text-xs text-surface-400 italic">
             {loadingContext ? "Gathering Google Maps API context (Solar, Places)..." : "Initializing AI synthesis..."}

@@ -27,6 +27,9 @@
  *   into WorkspacePanelLayout.
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Added synchronous tab validation fallback (with onTabChange('overview')
+ *     alignment), per-parcel modal/note reset effect keyed on feature.id, and
+ *     AbortController + pre-fetch/error resets on elevation lookups.
  *   - 2026-11-29 (unslop pass 8): C3 — the commercial checkout success toast title
  *     is now "Dossier ready" ("Unlocked" was hype); M15 replaced the decorative
  *     Sparkles glyph on the Consult CapeWise AI dropdown item with Bot.
@@ -205,9 +208,40 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [internalTab, setInternalTab] = useState<RightDetailDrawerTab>('overview');
   const activeTab = externalActiveTab !== undefined ? externalActiveTab : internalTab;
   const normalizedActiveTab = normalizeDrawerTab(activeTab);
+  const isDrawing = Boolean(feature?.properties?.isDrawing);
   const hasSectionalScheme = Boolean(
     (feature as any)?.sectionalScheme || (feature as any)?.properties?.sectionalScheme,
   );
+
+  const availableTabs = useMemo<DrawerTab[]>(() => {
+    if (isDrawing) {
+      return [
+        { id: 'overview', label: 'Drawing Details' },
+        { id: 'deals', label: 'Annotations' },
+      ];
+    }
+    if (selectedParcels && selectedParcels.length > 1) {
+      return CANONICAL_DRAWER_TABS.filter(
+        (t) => t.id === 'overview' || t.id === 'valuation' || t.id === 'deals'
+      );
+    }
+    const drawerTabs: DrawerTab[] = [...CANONICAL_DRAWER_TABS];
+    if (hasSectionalScheme) {
+      drawerTabs.push({
+        id: 'scheme-units' as CanonicalDrawerTab,
+        label: 'Scheme Units',
+        short: 'Units',
+      });
+    }
+    return drawerTabs;
+  }, [isDrawing, selectedParcels, hasSectionalScheme]);
+
+  const requestedTab: CanonicalDrawerTab =
+    String(activeTab) === 'scheme-units'
+      ? ('scheme-units' as CanonicalDrawerTab)
+      : normalizedActiveTab;
+  const isActiveTabAvailable = availableTabs.some((t) => t.id === requestedTab);
+  const resolvedActiveTab: CanonicalDrawerTab = isActiveTabAvailable ? requestedTab : 'overview';
 
   const setActiveTab = useCallback(
     (tab: RightDetailDrawerTab) => {
@@ -216,6 +250,13 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     },
     [onTabChange]
   );
+
+  React.useEffect(() => {
+    if (!isActiveTabAvailable) {
+      setInternalTab('overview');
+      onTabChange?.('overview');
+    }
+  }, [isActiveTabAvailable, onTabChange]);
 
   const [elevation, setElevation] = useState<number | null>(null);
   const [isElevationLoading, setIsElevationLoading] = useState(false);
@@ -230,6 +271,16 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [isCommercialModalOpen, setIsCommercialModalOpen] = useState(false);
   const [commercialInitialProfile, setCommercialInitialProfile] =
     useState<DossierProfile>('TIER_1_FACTUAL');
+
+  // Per-parcel reset convention: RightDetailDrawerContent stays mounted across
+  // parcel switches (no feature.id key) to avoid shell flicker, so parcel-scoped
+  // modal and editor state must reset explicitly whenever feature.id changes.
+  React.useEffect(() => {
+    setIsEditingNote(false);
+    setEditingNote(null);
+    setIsAddDealOpen(false);
+    setIsCommercialModalOpen(false);
+  }, [feature.id]);
   const { deals } = useDeals();
   const { toast } = useToast();
   const [compRadiusKm, setCompRadiusKm] = useState<number>(1.0);
@@ -283,24 +334,40 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   React.useEffect(() => {
     if (typeof centerLat !== 'number' || typeof centerLng !== 'number' || isNaN(centerLat) || isNaN(centerLng)) {
       setElevation(null);
+      setIsElevationLoading(false);
       return;
     }
 
+    const controller = new AbortController();
     let isCancelled = false;
+    setElevation(null);
+
     const fetchElevation = async () => {
       setIsElevationLoading(true);
       try {
-        const res = await fetch(`/api/maps/elevation?lat=${centerLat}&lng=${centerLng}`);
-        if (res.ok && !isCancelled) {
+        const res = await fetch(`/api/maps/elevation?lat=${centerLat}&lng=${centerLng}`, {
+          signal: controller.signal,
+        });
+        if (isCancelled || controller.signal.aborted) return;
+        if (res.ok) {
           const data = await res.json();
-          if (data.results && data.results.length > 0) {
+          if (isCancelled || controller.signal.aborted) return;
+          if (data?.results && data.results.length > 0 && typeof data.results[0]?.elevation === 'number') {
             setElevation(data.results[0].elevation);
+          } else {
+            setElevation(null);
           }
+        } else {
+          setElevation(null);
         }
       } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError' || isCancelled || controller.signal.aborted) {
+          return;
+        }
         console.error("Failed to fetch elevation", err);
+        setElevation(null);
       } finally {
-        if (!isCancelled) {
+        if (!isCancelled && !controller.signal.aborted) {
           setIsElevationLoading(false);
         }
       }
@@ -309,6 +376,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     fetchElevation();
     return () => {
       isCancelled = true;
+      controller.abort();
     };
   }, [centerLat, centerLng]);
 
@@ -535,8 +603,6 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     return projects.find((p) => p.id === projectId)?.title;
   };
 
-  const isDrawing = Boolean(feature?.properties?.isDrawing);
-
   // Drawing Geometry Metrics
   const drawingMetrics = useMemo(() => {
     if (!isDrawing || !feature?.geometry) return null;
@@ -629,7 +695,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   // Shared Tab Component Props Bundle
   const tabContext: DrawerTabComponentProps = {
     feature,
-    activeTab: normalizedActiveTab,
+    activeTab: resolvedActiveTab,
     setActiveTab,
     elevation,
     isElevationLoading,
@@ -704,29 +770,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           </span>
         </>
       }
-      tabs={
-        isDrawing
-          ? [
-              { id: 'overview' as const, label: 'Drawing Details' },
-              { id: 'deals' as const, label: 'Annotations' },
-            ]
-          : selectedParcels && selectedParcels.length > 1
-            ? CANONICAL_DRAWER_TABS.filter(
-                (t) => t.id === 'overview' || t.id === 'valuation' || t.id === 'deals'
-              )
-            : (() => {
-              const drawerTabs: DrawerTab[] = [...CANONICAL_DRAWER_TABS];
-              if (hasSectionalScheme) {
-                drawerTabs.push({
-                  id: 'scheme-units' as CanonicalDrawerTab,
-                  label: 'Scheme Units',
-                  short: 'Units',
-                });
-              }
-              return drawerTabs;
-            })()
-      }
-      activeTab={String(activeTab) === 'scheme-units' ? ('scheme-units' as CanonicalDrawerTab) : normalizedActiveTab}
+      tabs={availableTabs}
+      activeTab={resolvedActiveTab}
       onTabChange={setActiveTab}
       annotationCount={featureAnnotations.length}
       assembledParcelsCount={assembledParcels.length}
@@ -824,7 +869,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       >
           {!feature ? (
             <TabsContent
-              value={String(activeTab) === 'scheme-units' ? 'scheme-units' : normalizedActiveTab}
+              value={resolvedActiveTab}
               className="mt-0 flex flex-col items-center justify-center text-center py-8 px-4 flex-1"
             >
               <div className="h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center text-surface-400 mb-4">
