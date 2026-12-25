@@ -17,7 +17,7 @@
 #
 # KEY ELEMENTS:
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
-#   - jobs.tests (4-leg parallel matrix: quality, authz, domain, unit)
+#   - jobs.tests (single job running npm run test:discover via scripts/qa/run-discovered-tests.mjs)
 #   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions npm ci + TypeScript build for functions/)
@@ -35,7 +35,7 @@
 #   Input:
 #    every push/PR commit
 #   Output:
-#     Per-job check runs; gate succeeds only if all four parallel jobs succeed
+#     Per-job check runs; gate succeeds only if all five parallel jobs succeed
 #
 # CHANGE NOTES:
 #   - Do not rename jobs.gate: the ruleset requires the literal
@@ -60,6 +60,8 @@
 #     into security-compliance to block newly orphaned non-UI and UI modules.
 #   - 2026-12-25: retired legacy main branch from push/pull_request triggers; master is
 #     the sole trunk branch.
+#   - 2026-12-25: restored single-job npm run test:discover in jobs.tests, replacing
+#     the 4-leg manual test matrix.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -113,13 +115,9 @@ jobs:
         run: npm run qa:lazy-chunks
 
   tests:
-    name: Tests (${{ matrix.suite }})
+    name: Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [quality, authz, domain, unit]
 
     steps:
       - name: Checkout repository
@@ -130,10 +128,8 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
-      - name: Run ${{ matrix.suite }} test suite
-        env:
-          SUITE: ${{ matrix.suite }}
-        run: npm run "test:${SUITE}"
+      - name: Run discovered test suite
+        run: npm run test:discover
 
       # Firestore Rules Tests (test:rules) requires the Firebase CLI +
       # emulator (JDK + firebase-tools), which are not available on the

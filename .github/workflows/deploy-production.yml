@@ -34,6 +34,7 @@
 #   - Emergency skip_tests exists for hotfixes; default runs all gates
 #   - 2026-12-24: pinned all external actions to 40-char commit SHAs and set
 #     persist-credentials: false on all checkout steps.
+#   - 2026-12-25: aligned validate_and_test test step with npm run test:discover.
 #
 # AI AGENT NOTES:
 #   - Never add push triggers on feature branches here
@@ -86,9 +87,9 @@ jobs:
       - name: TypeScript typecheck
         run: npx tsc --noEmit
 
-      - name: Run automated test suites
+      - name: Run discovered test suite
         if: ${{ !inputs.skip_tests }}
-        run: npm run test:all
+        run: npm run test:discover
 
   deploy_azure:
     name: Deploy to Azure App Service (Express API)

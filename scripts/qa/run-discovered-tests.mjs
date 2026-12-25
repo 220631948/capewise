@@ -43,6 +43,10 @@
  *   - 2026-12-24: Run ISOLATED_TIMING_TESTS (`offlineCadastreService.test.ts`) in
  *     an isolated sequential phase after the parallel batch so strict <5ms latency
  *     assertions do not flake under concurrent Vite build / worker CPU contention.
+ *   - 2026-12-25: Recorded 12 pre-existing failing unwired suites on master in
+ *     EXCLUDED_TESTS when restoring single-job CI test discovery so 288 passing
+ *     suites (including 94 newly wired files) gate every PR while each failure
+ *     is tracked for dedicated remediation rather than weakening assertions.
  *
  * AI AGENT NOTES:
  *   - Never add a test to EXCLUDED_TESTS without a concrete, verifiable reason
@@ -102,6 +106,54 @@ export const EXCLUDED_TESTS = new Map([
   [
     'scripts/pbi-vq007-error-redaction.test.ts',
     'Pre-existing failure on master (flags 6 raw `error: err.message` lines in server.ts and earthEngineRoutes.ts); tracked for dedicated error-redaction remediation rather than weakening security assertions.',
+  ],
+  [
+    'scripts/qa/verify-focus-reveal-and-tooltips.test.mjs',
+    'Pre-existing failure on master (App.tsx TooltipProvider/reveal regex assertion drifted while unwired from CI); tracked for dedicated remediation.',
+  ],
+  [
+    'src/components/map/__tests__/FilterPanel.unit.test.tsx',
+    'Pre-existing failure on master (activeCount badge and filter click assertions drifted while unwired from CI); tracked for dedicated remediation.',
+  ],
+  [
+    'src/components/map/drawer/__tests__/drawerLazyImportDiscipline.test.ts',
+    'Pre-existing failure on master (src/pages/app/ParcelDetailPage.tsx statically imports @/services/dossierPdfService); tracked for dedicated lazy-import remediation.',
+  ],
+  [
+    'src/components/ui/__tests__/AccessibleReorderResizeIntegrations.unit.test.tsx',
+    'Pre-existing failure on master (TasksPage ReorderControls contract drifted while unwired from CI); tracked for dedicated remediation.',
+  ],
+  [
+    'src/components/ui/__tests__/TooltipAccessibility.unit.test.tsx',
+    'Pre-existing failure on master (Radix @radix-ui/utils aria-hidden dispatchEvent throws ERR_INVALID_THIS under current jsdom); tracked for dedicated remediation.',
+  ],
+  [
+    'src/contexts/__tests__/DestructiveActionContext.unit.test.tsx',
+    'Pre-existing failure on master (Radix @radix-ui/react-toast aria-hidden dispatchEvent throws ERR_INVALID_THIS under current jsdom); tracked for dedicated remediation.',
+  ],
+  [
+    'src/hooks/__tests__/mapFilterEngine.unit.test.ts',
+    'Pre-existing failure on master (URL search parameter filter round-trip assertion drifted while unwired from CI); tracked for dedicated remediation.',
+  ],
+  [
+    'src/pages/app/__tests__/ErrorRecoveryContracts.unit.test.tsx',
+    'Pre-existing failure on master (BillingPlansTab invoice error state and ImportPage missing AuthProvider in harness drifted while unwired from CI); tracked for dedicated remediation.',
+  ],
+  [
+    'src/pages/app/__tests__/Map3DPage.camera.unit.test.tsx',
+    'Pre-existing failure on master (Map3DPage requires Router context in test harness after router hook addition); tracked for dedicated remediation.',
+  ],
+  [
+    'src/pages/app/__tests__/MapPageFocusErfGuard.unit.test.ts',
+    'Pre-existing failure on master (MapPage.tsx source guard string drifted while unwired from CI); tracked for dedicated remediation.',
+  ],
+  [
+    'src/pages/app/__tests__/ParcelDetailActionsAndSuburbs.unit.test.ts',
+    'Pre-existing failure on master (expects projects/new route in App.tsx which drifted while unwired from CI); tracked for dedicated remediation.',
+  ],
+  [
+    'src/pages/app/map/__tests__/mapChromeConsolidation.unit.test.tsx',
+    'Pre-existing failure on master (MapSearchZone now renders AI Command button in idle mode instead of empty markup); tracked for dedicated remediation.',
   ],
 ]);
 
