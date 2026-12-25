@@ -12,6 +12,8 @@
  *   - Verify Profile B (TIER_2_FEASIBILITY) includes complete 3D bulk parameters & departures
  *   - Verify buildDossierPdfFromPayload outputs valid vector PDF binary for both profiles
  *   - Verify POPIA separable identity and SAPOA judicial rates notice contracts
+ *   - Verify browserSealDigest SHA-256 & CW- short-code parity with ReportSealEngine
+ *   - Verify modal ErrorState rendering, Retry recovery, and stale-response cancellation
  *
  * ARCHITECTURE ROLE:
  *   Quality regression gate protecting the PermitWise dossier export pipeline.
@@ -30,6 +32,19 @@ import { FeasibilityDossierExportModal } from '../FeasibilityDossierExportModal'
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
 import { buildDossierPdfFromPayload } from '@/services/dossierPdfService';
 import { mapDossierToSealPayload } from '@/services/permitwise/dossierSealMapping';
+import {
+  canonicalizeObject as browserCanonicalizeObject,
+  computeCanonicalPayloadDigestAsync,
+  computeArtifactDigestAsync,
+  deriveShortCode as browserDeriveShortCode,
+} from '@/services/reports/browserSealDigest';
+import {
+  canonicalizeObject as nodeCanonicalizeObject,
+  computeCanonicalPayloadDigest as nodeComputeCanonicalPayloadDigest,
+  computeArtifactDigest as nodeComputeArtifactDigest,
+  deriveShortCode as nodeDeriveShortCode,
+} from '@/services/reports/ReportSealEngine';
+import type { CanonicalSealPayload } from '@/services/reports/types';
 import type { ErfRecord } from '@/types/spatial';
 
 const mockFeature: ErfRecord = {
@@ -226,6 +241,92 @@ test('8. Bundle Hygiene: dossierPdfService, FeasibilityDossierExportModal, and P
     /\{isExportModalOpen\s*&&\s*\([\s\S]*?<Suspense[\s\S]*?<FeasibilityDossierExportModal/,
     'ParcelPlanningTab.tsx must gate FeasibilityDossierExportModal rendering behind isExportModalOpen inside Suspense'
   );
+
+  // 4. FeasibilityDossierService.ts and browserSealDigest.ts must not import node:crypto or ReportSealEngine
+  const serviceSrc = stripComments(
+    fs.readFileSync(path.resolve(here, '../../../../services/permitwise/FeasibilityDossierService.ts'), 'utf8')
+  );
+  const browserDigestSrc = stripComments(
+    fs.readFileSync(path.resolve(here, '../../../../services/reports/browserSealDigest.ts'), 'utf8')
+  );
+  assert.doesNotMatch(
+    serviceSrc,
+    /^\s*import\s+(?!type\b)[\s\S]*?from\s+['"][^'"]*(?:node:crypto|ReportSealEngine)['"]/m,
+    'FeasibilityDossierService.ts must use browserSealDigest instead of node:crypto or ReportSealEngine'
+  );
+  assert.doesNotMatch(
+    browserDigestSrc,
+    /['"]node:crypto['"]/,
+    'browserSealDigest.ts must not reference node:crypto'
+  );
+});
+
+test('9. Web Crypto Parity: browserSealDigest matches ReportSealEngine for canonical payloads and PDF byte arrays', async () => {
+  const payloadA: CanonicalSealPayload = {
+    erfNumber: '1029',
+    allotmentArea: 'Claremont',
+    valuationZar: 4500000,
+    monthlyRatesZar: 2450.5,
+    zoningCode: 'SR1',
+    coordinates: [18.465, -33.985],
+    generatedAt: '2026-12-25T10:00:00.000Z',
+    tenantId: 'tenant-parity-check',
+  };
+
+  // Construct equivalent payload with reversed key insertion order and nested object
+  const unsortedObj = {
+    zKey: { b: 2, a: 1 },
+    aKey: 'first',
+    mKey: [3, 1, 2],
+  };
+
+  assert.strictEqual(
+    browserCanonicalizeObject(unsortedObj),
+    nodeCanonicalizeObject(unsortedObj),
+    'canonicalizeObject must produce byte-identical JSON to ReportSealEngine'
+  );
+
+  const browserDigest = await computeCanonicalPayloadDigestAsync(payloadA);
+  const nodeDigest = nodeComputeCanonicalPayloadDigest(payloadA);
+  assert.strictEqual(browserDigest, nodeDigest, 'Canonical payload SHA-256 digest must match ReportSealEngine');
+  assert.match(browserDigest, /^[a-f0-9]{64}$/, 'Digest must be 64-char lowercase hex');
+  assert.strictEqual(
+    browserDeriveShortCode(browserDigest),
+    nodeDeriveShortCode(nodeDigest),
+    'CW- short code must match ReportSealEngine'
+  );
+
+  // Also test PDF bytes including a subarray view with non-zero byteOffset
+  const backing = new Uint8Array([0, 1, 2, 37, 80, 68, 70, 45, 49, 46, 55, 10, 99, 100]);
+  const pdfSlice = backing.subarray(3, 12);
+  const browserArtifactDigest = await computeArtifactDigestAsync(pdfSlice);
+  const nodeArtifactDigest = nodeComputeArtifactDigest(pdfSlice);
+  assert.strictEqual(
+    browserArtifactDigest,
+    nodeArtifactDigest,
+    'Artifact SHA-256 digest must match ReportSealEngine even for subarray views'
+  );
+});
+
+test('10. Web Crypto Unavailable: browserSealDigest throws a clear error when crypto.subtle is absent', async () => {
+  const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  Object.defineProperty(globalThis, 'crypto', {
+    value: {},
+    configurable: true,
+    writable: true,
+  });
+
+  try {
+    await assert.rejects(
+      () => computeArtifactDigestAsync(new Uint8Array([1, 2, 3])),
+      /Web Crypto API \(crypto\.subtle\)/,
+      'Must throw a clear Web Crypto error when crypto.subtle is unavailable'
+    );
+  } finally {
+    if (originalDescriptor) {
+      Object.defineProperty(globalThis, 'crypto', originalDescriptor);
+    }
+  }
 });
 
 async function withModalDom<T>(
@@ -311,7 +412,7 @@ function findButtonByText(doc: Document, textFragment: string): HTMLButtonElemen
   );
 }
 
-test('9. Modal renders ErrorState with error subtitle and recovers when Retry succeeds after HTTP failure', async () => {
+test('11. Modal renders ErrorState with error subtitle and recovers when Retry succeeds after HTTP failure', async () => {
   const serverDossier = await FeasibilityDossierService.generateDossier(mockFeature, {
     profile: 'TIER_2_FEASIBILITY',
     opportunityScore: 81,
@@ -413,7 +514,7 @@ test('9. Modal renders ErrorState with error subtitle and recovers when Retry su
   }
 });
 
-test('10. Modal handles network failure without trapping user in an infinite spinner', async () => {
+test('12. Modal handles network failure without trapping user in an infinite spinner', async () => {
   const origFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -460,7 +561,7 @@ test('10. Modal handles network failure without trapping user in an infinite spi
   }
 });
 
-test('11. Rapid profile switching aborts superseded request via AbortController and never renders stale dossier', async () => {
+test('13. Rapid profile switching aborts superseded request via AbortController and never renders stale dossier', async () => {
   const tier2Dossier = await FeasibilityDossierService.generateDossier(mockFeature, {
     profile: 'TIER_2_FEASIBILITY',
     opportunityScore: 91,
