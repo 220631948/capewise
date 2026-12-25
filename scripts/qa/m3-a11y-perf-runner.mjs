@@ -259,7 +259,9 @@ async function main() {
               }
             });
             lcpObs.observe({ type: 'largest-contentful-paint', buffered: true });
-          } catch (e) {}
+          } catch (e) {
+            // Ignore unsupported PerformanceObserver entry type.
+          }
 
           // CLS observer
           try {
@@ -271,7 +273,9 @@ async function main() {
               }
             });
             clsObs.observe({ type: 'layout-shift', buffered: true });
-          } catch (e) {}
+          } catch (e) {
+            // Ignore unsupported PerformanceObserver entry type.
+          }
 
           // Long task observer
           try {
@@ -285,7 +289,9 @@ async function main() {
               }
             });
             ltObs.observe({ type: 'longtask', buffered: true });
-          } catch (e) {}
+          } catch (e) {
+            // Ignore unsupported PerformanceObserver entry type.
+          }
         });
 
         const targetUrl = `${BASE_URL}${target.path}`;
@@ -345,7 +351,7 @@ async function main() {
                   document.querySelectorAll('button, a, input, select, textarea, [role="button"]')
                 );
                 let smallTargets = 0;
-                let undersizedSamples = [];
+                const undersizedSamples = [];
 
                 for (const el of interactives) {
                   const rect = el.getBoundingClientRect();
@@ -461,8 +467,8 @@ function generateAccessibilityReport(results) {
 
   // Unique violations across all runs
   const violationMap = new Map();
-  let totalAudits = results.length;
-  let cleanAudits = results.filter((r) => r.a11y.violationCount === 0).length;
+  const totalAudits = results.length;
+  const cleanAudits = results.filter((r) => r.a11y.violationCount === 0).length;
 
   for (const r of results) {
     for (const v of r.a11y.violations) {

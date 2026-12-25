@@ -7,7 +7,7 @@
 #   safe branch updates, and surface actionable blockers.
 #
 # RESPONSIBILITIES:
-#   1. Enumerate all open PRs against master/main
+#   1. Enumerate all open PRs against master
 #   2. Identify `auto-merge` labeled PRs and their CI status
 #   3. Detect PRs with resolved CI that have not yet had
 #      auto-merge enabled — trigger auto-merge-jules.yml
@@ -86,6 +86,7 @@ jobs:
   reconcile:
     name: Reconcile open PRs
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: write
@@ -139,7 +140,6 @@ jobs:
           CONFLICT_COUNT=0
 
           # Process each PR with auto-merge label
-          echo "$OPEN_PRS" | jq -c '.[] | select(.labels[].name == "auto-merge" // false)' 2>/dev/null | \
           while IFS= read -r pr; do
             PR_NUM=$(echo "$pr" | jq -r '.number')
             PR_TITLE=$(echo "$pr" | jq -r '.title' | cut -c1-60)
@@ -148,14 +148,13 @@ jobs:
             HEAD_SHA=$(echo "$pr" | jq -r '.headRefOid')
             BASE_REF=$(echo "$pr" | jq -r '.baseRefName')
 
-            # Skip non-master/main targeting PRs
-            if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
+            # Skip non-master targeting PRs
+            if [[ "$BASE_REF" != "master" ]]; then
               continue
             fi
 
             # Check if do-not-merge or manual-review label is also present
-            LABELS=$(echo "$pr" | jq -r '[.labels[].name] | join(",")')
-            if echo "$LABELS" | grep -q "do-not-merge\|manual-review"; then
+            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review")' > /dev/null; then
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | - | 🚫 Blocked by label |" >> "$GITHUB_STEP_SUMMARY"
               BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
               continue
@@ -209,7 +208,7 @@ jobs:
             else
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ⏳ $CI_RUN_STATUS | Waiting for CI |" >> "$GITHUB_STEP_SUMMARY"
             fi
-          done
+          done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[] | select(any(.labels[]?; .name == "auto-merge"))' 2>/dev/null)
 
           {
             echo ""

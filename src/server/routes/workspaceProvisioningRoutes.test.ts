@@ -2,26 +2,29 @@
  * ============================================================
  * FILE: src/server/routes/workspaceProvisioningRoutes.test.ts
  * PURPOSE:
- *   Unit and contract tests for personal workspace provisioning handlers:
- *   POST /api/provision-personal-workspace (createProvisionPersonalWorkspaceHandler)
- *   and POST /api/workspace/auto-provision (createAutoProvisionWorkspaceHandler).
- *   Verifies strict per-uid idempotency, Firestore writes (tenants, users,
- *   user_profiles), custom claim assignment, role preservation, and fail-closed
- *   500 behavior.
+ *   Unit and contract tests for the canonical personal workspace provisioning
+ *   handler: POST /api/workspace/auto-provision
+ *   (createAutoProvisionWorkspaceHandler). Verifies strict per-uid
+ *   idempotency, Firestore writes (tenants, users, user_profiles), custom
+ *   claim assignment, legacy personal_{uid} compatibility, organization and
+ *   super_admin role preservation, and fail-closed 500 behavior.
  *
  * RESPONSIBILITIES:
- *   - Verify createProvisionPersonalWorkspaceHandler provisions personal_{uid}
- *     idempotently, preserves existing org tenants and super_admin, and fails closed.
- *   - Verify createAutoProvisionWorkspaceHandler provisions tenant_personal_{uid}
- *     idempotently, preserves existing claims/Firestore tenancy and super_admin,
- *     and fails closed.
+ *   - Verify first-time provisioning creates tenant_personal_{uid}, writes
+ *     users and user_profiles, sets tenant_admin claims, and returns customToken.
+ *   - Verify repeat calls are idempotent and create zero duplicate tenants.
+ *   - Verify existing legacy personal_{uid} and tenant_personal_{uid} tenant
+ *     documents are detected without creating duplicate tenants.
+ *   - Verify existing organization tenancy (claims or Firestore) and super_admin
+ *     roles are preserved without overwriting or downgrading.
+ *   - Verify fail-closed HTTP 500 when Firebase Admin or Firestore is unavailable.
  *
  * ARCHITECTURE ROLE:
- *   Standalone Node test runner suite (tsx --test) with in-memory mocks;
- *   requires no live Firebase credentials.
+ *   Standalone Node test runner suite (tsx --test) with one shared in-memory
+ *   Firestore and Admin Auth harness; requires no live Firebase credentials.
  *
  * KEY ELEMENTS:
- *   - createMockFirestore / createMockAdminApp / createInMemoryFirestore harnesses
+ *   - createInMemoryFirestore / createMockAdminApp / createMockRes harnesses
  *   - node:test assertions
  *
  * DEPENDENCIES:
@@ -34,6 +37,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-21: Unified test coverage for both personal workspace provisioning handlers.
+ *   - 2026-12-24: Added regression tests verifying organization standard_user and
+ *     missing-role members retain standard_user and never self-promote to tenant_admin.
  *
  * AI AGENT NOTES:
  *   - Pure in-memory unit tests; no live Firebase credentials or network calls.
@@ -42,6 +47,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import express, { type Response } from 'express';
+import type { AuthedRequest } from '../authGuard.ts';
 import {
   createProvisionPersonalWorkspaceHandler,
   createAutoProvisionWorkspaceHandler,
@@ -86,28 +93,26 @@ function createMockFirestore() {
   return { db, store, getCollection };
 }
 
-function createMockAdminApp(initialClaims: Record<string, Record<string, unknown>> = {}) {
+function createMockAdminAuth(initialClaims: Record<string, Record<string, unknown>> = {}) {
   const claimsByUid = new Map<string, Record<string, unknown>>(Object.entries(initialClaims));
   const setCalls: Array<{ uid: string; claims: Record<string, unknown> }> = [];
+  const customTokenCalls: Array<{ uid: string; claims: Record<string, unknown> }> = [];
 
-  const adminApp = {
-    auth() {
-      return {
-        async getUser(uid: string) {
-          return { uid, customClaims: claimsByUid.get(uid) };
-        },
-        async setCustomUserClaims(uid: string, claims: Record<string, unknown>) {
-          claimsByUid.set(uid, { ...claims });
-          setCalls.push({ uid, claims: { ...claims } });
-        },
-        async createCustomToken(uid: string, claims: Record<string, unknown>) {
-          return `mock-custom-token:${uid}:${String(claims.tenantId || '')}`;
-        },
-      };
+  const adminAuth = {
+    async getUser(uid: string) {
+      return { uid, customClaims: claimsByUid.get(uid) };
+    },
+    async setCustomUserClaims(uid: string, claims: Record<string, unknown>) {
+      claimsByUid.set(uid, { ...claims });
+      setCalls.push({ uid, claims: { ...claims } });
+    },
+    async createCustomToken(uid: string, claims: Record<string, unknown>) {
+      customTokenCalls.push({ uid, claims: { ...claims } });
+      return `mock-custom-token:${uid}:${String(claims.tenantId || '')}`;
     },
   };
 
-  return { adminApp, claimsByUid, setCalls };
+  return { adminAuth, claimsByUid, setCalls, customTokenCalls };
 }
 
 function createInMemoryFirestore(initial: Record<string, Record<string, Record<string, unknown>>> = {}) {
@@ -148,10 +153,38 @@ function createInMemoryFirestore(initial: Record<string, Record<string, Record<s
   };
 }
 
+function createMockAdminApp(initialClaims: Record<string, Record<string, unknown>> = {}) {
+  const claimsByUid = new Map<string, Record<string, unknown>>(Object.entries(initialClaims));
+  const setCalls: Array<{ uid: string; claims: Record<string, unknown> }> = [];
+  const customTokenCalls: Array<{ uid: string; claims: Record<string, unknown> }> = [];
+
+  const adminAuth = {
+    async getUser(uid: string) {
+      return { uid, customClaims: claimsByUid.get(uid) };
+    },
+    async setCustomUserClaims(uid: string, claims: Record<string, unknown>) {
+      claimsByUid.set(uid, { ...claims });
+      setCalls.push({ uid, claims: { ...claims } });
+    },
+    async createCustomToken(uid: string, claims: Record<string, unknown>) {
+      customTokenCalls.push({ uid, claims: { ...claims } });
+      return `custom_token_${uid}_${String(claims.tenantId || '')}`;
+    },
+  };
+
+  return {
+    adminApp: { auth: () => adminAuth },
+    adminAuth,
+    claimsByUid,
+    setCalls,
+    customTokenCalls,
+  };
+}
+
 function createMockRes() {
   let statusCode = 200;
   let body: any = null;
-  const res: any = {
+  const res = {
     status(code: number) {
       statusCode = code;
       return res;
@@ -160,19 +193,19 @@ function createMockRes() {
       body = payload;
       return res;
     },
-  };
+  } as unknown as Response;
   return { res, getStatus: () => statusCode, getBody: () => body };
 }
 
 test('provisions a personal workspace on first call and writes tenants, users, user_profiles, and custom claims', async () => {
   const { db, getCollection } = createMockFirestore();
-  const { adminApp, claimsByUid } = createMockAdminApp();
+  const { adminAuth, claimsByUid } = createMockAdminAuth();
   const handler = createProvisionPersonalWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: {
         uid: 'uid_solo_1',
@@ -183,7 +216,7 @@ test('provisions a personal workspace on first call and writes tenants, users, u
   };
   const { res, getStatus, getBody } = createMockRes();
 
-  await handler(req, res, () => {});
+  await handler(req as unknown as AuthedRequest, res, () => {});
 
   assert.equal(getStatus(), 200);
   const body = getBody();
@@ -220,13 +253,13 @@ test('provisions a personal workspace on first call and writes tenants, users, u
 
 test('is strictly idempotent across repeat calls for the same uid without creating duplicate tenant documents', async () => {
   const { db, getCollection } = createMockFirestore();
-  const { adminApp } = createMockAdminApp();
+  const { adminAuth } = createMockAdminAuth();
   const handler = createProvisionPersonalWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: {
         uid: 'uid_retry_2',
@@ -236,12 +269,12 @@ test('is strictly idempotent across repeat calls for the same uid without creati
   };
 
   const first = createMockRes();
-  await handler(req, first.res, () => {});
+  await handler(req as unknown as AuthedRequest, first.res, () => {});
   assert.equal(first.getStatus(), 200);
   assert.equal(first.getBody().alreadyExisted, false);
 
   const second = createMockRes();
-  await handler(req, second.res, () => {});
+  await handler(req as unknown as AuthedRequest, second.res, () => {});
   assert.equal(second.getStatus(), 200);
   assert.equal(second.getBody().alreadyExisted, true);
   assert.equal(second.getBody().tenantId, first.getBody().tenantId);
@@ -266,16 +299,16 @@ test('preserves existing organization tenantId and super_admin role without over
     isSuperAdmin: true,
   });
 
-  const { adminApp, claimsByUid } = createMockAdminApp({
+  const { adminAuth, claimsByUid } = createMockAdminAuth({
     uid_super_3: { role: 'super_admin', tenantId: 'tenant_firm_99', superadmin: true, plan: 'enterprise' },
   });
 
   const handler = createProvisionPersonalWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: {
         uid: 'uid_super_3',
@@ -284,7 +317,7 @@ test('preserves existing organization tenantId and super_admin role without over
     },
   };
   const { res, getStatus, getBody } = createMockRes();
-  await handler(req, res, () => {});
+  await handler(req as unknown as AuthedRequest, res, () => {});
 
   assert.equal(getStatus(), 200);
   assert.equal(getBody().tenantId, 'tenant_firm_99');
@@ -302,17 +335,223 @@ test('preserves existing organization tenantId and super_admin role without over
 test('fails closed with 500 when Firebase Admin or Firestore DB is unavailable', async () => {
   const handler = createProvisionPersonalWorkspaceHandler({
     getDb: () => null,
-    getAdminApp: () => null,
+    getAdminAuth: () => null,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: { decodedToken: { uid: 'uid_uninit' } },
   };
   const { res, getStatus, getBody } = createMockRes();
-  await handler(req, res, () => {});
+  await handler(req as unknown as AuthedRequest, res, () => {});
 
   assert.equal(getStatus(), 500);
   assert.equal(getBody().error, 'Firebase Admin not initialized');
+});
+
+test('preserves standard_user role for existing organization members without promoting to tenant_admin', async () => {
+  const { db, getCollection } = createMockFirestore();
+  getCollection('tenants').set('org_acme', {
+    id: 'org_acme',
+    tenantId: 'org_acme',
+    name: 'Acme Properties',
+    workspaceType: 'organization',
+    status: 'active',
+  });
+  getCollection('users').set('u_standard_1', {
+    uid: 'u_standard_1',
+    email: 'member@acme.example',
+    role: 'standard_user',
+    tenantId: 'org_acme',
+    workspaceType: 'organization',
+    isSuperAdmin: false,
+  });
+  getCollection('user_profiles').set('u_standard_1', {
+    uid: 'u_standard_1',
+    fullName: 'Acme Member',
+    role: 'standard_user',
+    tenantId: 'org_acme',
+    tenantName: 'Acme Properties',
+    workspaceType: 'organization',
+  });
+
+  const { adminApp, adminAuth, claimsByUid, customTokenCalls } = createMockAdminApp({
+    u_standard_1: { role: 'standard_user', tenantId: 'org_acme', plan: 'pro' },
+  });
+
+  const handler = createProvisionPersonalWorkspaceHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: {},
+    auth: {
+      decodedToken: {
+        uid: 'u_standard_1',
+        email: 'member@acme.example',
+        role: 'standard_user',
+        tenantId: 'org_acme',
+      },
+    },
+  };
+  const { res, getStatus, getBody } = createMockRes();
+  await handler(req as unknown as AuthedRequest, res, () => {});
+
+  assert.equal(getStatus(), 200);
+  assert.equal(getBody().tenantId, 'org_acme');
+  assert.equal(getBody().workspaceType, 'organization');
+  assert.equal(getBody().alreadyExisted, true);
+  assert.equal(getCollection('tenants').size, 1);
+
+  assert.equal(getCollection('users').get('u_standard_1')?.role, 'standard_user');
+  assert.equal(getCollection('users').get('u_standard_1')?.tenantId, 'org_acme');
+  assert.equal(getCollection('user_profiles').get('u_standard_1')?.role, 'standard_user');
+  assert.equal(getCollection('user_profiles').get('u_standard_1')?.tenantId, 'org_acme');
+
+  assert.deepEqual(claimsByUid.get('u_standard_1'), {
+    role: 'standard_user',
+    tenantId: 'org_acme',
+    plan: 'pro',
+  });
+  assert.equal(customTokenCalls.length, 1);
+  assert.deepEqual(customTokenCalls[0], {
+    uid: 'u_standard_1',
+    claims: {
+      role: 'standard_user',
+      tenantId: 'org_acme',
+      plan: 'pro',
+    },
+  });
+});
+
+test('defaults existing organization member with missing role field to standard_user rather than tenant_admin', async () => {
+  const { db, getCollection } = createMockFirestore();
+  getCollection('tenants').set('org_acme', {
+    id: 'org_acme',
+    tenantId: 'org_acme',
+    name: 'Acme Properties',
+    workspaceType: 'organization',
+    status: 'active',
+  });
+  getCollection('users').set('u_missing_role_1', {
+    uid: 'u_missing_role_1',
+    email: 'norole@acme.example',
+    tenantId: 'org_acme',
+    workspaceType: 'organization',
+  });
+
+  const { adminApp, adminAuth, claimsByUid, customTokenCalls } = createMockAdminApp({
+    u_missing_role_1: { tenantId: 'org_acme', plan: 'starter' },
+  });
+
+  const handler = createProvisionPersonalWorkspaceHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: {},
+    auth: {
+      decodedToken: {
+        uid: 'u_missing_role_1',
+        email: 'norole@acme.example',
+        tenantId: 'org_acme',
+      },
+    },
+  };
+  const { res, getStatus, getBody } = createMockRes();
+  await handler(req as unknown as AuthedRequest, res, () => {});
+
+  assert.equal(getStatus(), 200);
+  assert.equal(getBody().tenantId, 'org_acme');
+  assert.equal(getBody().workspaceType, 'organization');
+  assert.equal(getBody().alreadyExisted, true);
+
+  assert.equal(getCollection('users').get('u_missing_role_1')?.role, 'standard_user');
+  assert.equal(getCollection('user_profiles').get('u_missing_role_1')?.role, 'standard_user');
+  assert.deepEqual(claimsByUid.get('u_missing_role_1'), {
+    role: 'standard_user',
+    tenantId: 'org_acme',
+    plan: 'starter',
+  });
+  assert.equal(customTokenCalls.length, 1);
+  assert.deepEqual(customTokenCalls[0].claims, {
+    role: 'standard_user',
+    tenantId: 'org_acme',
+    plan: 'starter',
+  });
+});
+
+test('HTTP POST /api/provision-personal-workspace keeps seeded org_acme standard_user at standard_user', async () => {
+  const { db, getCollection } = createMockFirestore();
+  getCollection('tenants').set('org_acme', {
+    id: 'org_acme',
+    tenantId: 'org_acme',
+    name: 'Acme Properties',
+    workspaceType: 'organization',
+    status: 'active',
+  });
+  getCollection('users').set('u_standard_1', {
+    uid: 'u_standard_1',
+    email: 'u_standard_1@acme.example',
+    role: 'standard_user',
+    tenantId: 'org_acme',
+    workspaceType: 'organization',
+    isSuperAdmin: false,
+  });
+
+  const { adminApp, adminAuth, claimsByUid, customTokenCalls } = createMockAdminApp({
+    u_standard_1: { role: 'standard_user', tenantId: 'org_acme' },
+  });
+
+  const app = express();
+  app.use(express.json());
+  app.post(
+    '/api/provision-personal-workspace',
+    (req: any, _res, next) => {
+      req.auth = {
+        decodedToken: {
+          uid: 'u_standard_1',
+          email: 'u_standard_1@acme.example',
+          role: 'standard_user',
+          tenantId: 'org_acme',
+        },
+      };
+      next();
+    },
+    createProvisionPersonalWorkspaceHandler({
+      getDb: () => db,
+      getAdminAuth: () => adminAuth as any,
+    }),
+  );
+
+  const server = await new Promise<import('node:http').Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const addr = server.address();
+    assert.ok(addr && typeof addr === 'object');
+    const response = await fetch(`http://127.0.0.1:${addr.port}/api/provision-personal-workspace`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer mock-id-token',
+      },
+      body: JSON.stringify({}),
+    });
+
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.tenantId, 'org_acme');
+    assert.equal(body.alreadyExisted, true);
+    assert.equal(claimsByUid.get('u_standard_1')?.role, 'standard_user');
+    assert.equal(getCollection('users').get('u_standard_1')?.role, 'standard_user');
+    assert.equal(getCollection('user_profiles').get('u_standard_1')?.role, 'standard_user');
+    assert.equal(customTokenCalls[0]?.claims.role, 'standard_user');
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+  }
 });
 
 test('auto-provision creates personal tenant, sets tenant_admin claims, writes users and user_profiles, and returns customToken', async () => {
@@ -321,28 +560,26 @@ test('auto-provision creates personal tenant, sets tenant_admin claims, writes u
   let savedClaims: Record<string, unknown> | null = null;
   let customTokenCalls = 0;
 
-  const adminApp = {
-    auth: () => ({
-      async getUser(_uid: string) {
-        return {};
-      },
-      async setCustomUserClaims(_uid: string, claims: Record<string, unknown>) {
-        setClaimsCalls += 1;
-        savedClaims = claims;
-      },
-      async createCustomToken(uid: string, claims: Record<string, unknown>) {
-        customTokenCalls += 1;
-        return `custom_token_${uid}_${claims.tenantId}`;
-      },
-    }),
-  };
+  const adminAuth = {
+    async getUser(_uid: string) {
+      return {};
+    },
+    async setCustomUserClaims(_uid: string, claims: Record<string, unknown>) {
+      setClaimsCalls += 1;
+      savedClaims = claims;
+    },
+    async createCustomToken(uid: string, claims: Record<string, unknown>) {
+      customTokenCalls += 1;
+      return `custom_token_${uid}_${claims.tenantId}`;
+    },
+  } as any;
 
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: { uid: 'user-solo-1', email: 'alex@capewise.test', name: 'Alex' },
       identity: { uid: 'user-solo-1', email: 'alex@capewise.test', role: null, isSuperAdmin: false, tenantId: null },
@@ -350,13 +587,14 @@ test('auto-provision creates personal tenant, sets tenant_admin claims, writes u
   };
   const mockRes = createMockRes();
 
-  await handler(req, mockRes.res, () => {});
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
 
   assert.equal(mockRes.getStatus(), 200);
   const body = mockRes.getBody();
   assert.equal(body.provisioned, true);
   assert.equal(body.tenantId, 'tenant_personal_user-solo-1');
   assert.equal(body.tenantName, "Alex's Workspace");
+  assert.equal(body.workspaceType, 'personal');
   assert.equal(body.customToken, 'custom_token_user-solo-1_tenant_personal_user-solo-1');
 
   assert.equal(setClaimsCalls, 1);
@@ -369,6 +607,7 @@ test('auto-provision creates personal tenant, sets tenant_admin claims, writes u
   assert.equal(Object.keys(db.store.tenants).length, 1);
   assert.equal(db.store.tenants['tenant_personal_user-solo-1'].status, 'active');
   assert.equal(db.store.tenants['tenant_personal_user-solo-1'].ownerUid, 'user-solo-1');
+  assert.equal(db.store.tenants['tenant_personal_user-solo-1'].workspaceType, 'personal');
   assert.equal(db.store.users['user-solo-1'].tenantId, 'tenant_personal_user-solo-1');
   assert.equal(db.store.users['user-solo-1'].role, 'tenant_admin');
   assert.equal(db.store.user_profiles['user-solo-1'].tenantId, 'tenant_personal_user-solo-1');
@@ -378,29 +617,29 @@ test('auto-provision creates personal tenant, sets tenant_admin claims, writes u
 test('auto-provision is idempotent: calling twice returns original personal tenantId and creates only one tenant document', async () => {
   const db = createInMemoryFirestore();
   let setClaimsCalls = 0;
+  let customTokenCalls = 0;
   let storedAuthClaims: Record<string, unknown> | undefined;
 
-  const adminApp = {
-    auth: () => ({
-      async getUser(_uid: string) {
-        return { customClaims: storedAuthClaims };
-      },
-      async setCustomUserClaims(_uid: string, claims: Record<string, unknown>) {
-        setClaimsCalls += 1;
-        storedAuthClaims = claims;
-      },
-      async createCustomToken(uid: string, claims: Record<string, unknown>) {
-        return `custom_token_${uid}_${claims.tenantId}`;
-      },
-    }),
-  };
+  const adminAuth = {
+    async getUser(_uid: string) {
+      return { customClaims: storedAuthClaims };
+    },
+    async setCustomUserClaims(_uid: string, claims: Record<string, unknown>) {
+      setClaimsCalls += 1;
+      storedAuthClaims = claims;
+    },
+    async createCustomToken(uid: string, claims: Record<string, unknown>) {
+      customTokenCalls += 1;
+      return `custom_token_${uid}_${claims.tenantId}`;
+    },
+  } as any;
 
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: { uid: 'user-idemp-2', email: 'sam@capewise.test' },
       identity: { uid: 'user-idemp-2', email: 'sam@capewise.test', role: null, isSuperAdmin: false, tenantId: null },
@@ -408,12 +647,13 @@ test('auto-provision is idempotent: calling twice returns original personal tena
   };
 
   const firstRes = createMockRes();
-  await handler(req, firstRes.res, () => {});
+  await handler(req as unknown as AuthedRequest, firstRes.res, () => {});
+  assert.equal(firstRes.getStatus(), 200);
   assert.equal(firstRes.getBody().provisioned, true);
   const originalTenantId = firstRes.getBody().tenantId;
 
   const secondRes = createMockRes();
-  await handler(req, secondRes.res, () => {});
+  await handler(req as unknown as AuthedRequest, secondRes.res, () => {});
   assert.equal(secondRes.getStatus(), 200);
   assert.equal(secondRes.getBody().provisioned, false);
   assert.equal(secondRes.getBody().tenantId, originalTenantId);
@@ -422,76 +662,77 @@ test('auto-provision is idempotent: calling twice returns original personal tena
   assert.equal(db.getTenantSetCount(), 1);
   assert.equal(Object.keys(db.store.tenants).length, 1);
   assert.equal(setClaimsCalls, 1);
+  assert.equal(customTokenCalls, 1);
 });
 
-test('auto-provision preserves existing tenantId from custom claims without creating tenant or overwriting claims', async () => {
-  const db = createInMemoryFirestore();
-  let setClaimsCalls = 0;
-
-  const adminApp = {
-    auth: () => ({
-      async getUser() {
-        return { customClaims: { role: 'standard_user', tenantId: 'tenant_existing_org' } };
+test('auto-provision detects existing legacy personal_{uid} tenant document without creating a duplicate tenant', async () => {
+  const db = createInMemoryFirestore({
+    tenants: {
+      personal_uid_legacy_1: {
+        id: 'personal_uid_legacy_1',
+        tenantId: 'personal_uid_legacy_1',
+        name: "Legacy User's Workspace",
+        workspaceType: 'personal',
+        ownerId: 'uid_legacy_1',
+        status: 'active',
       },
-      async setCustomUserClaims() {
-        setClaimsCalls += 1;
-      },
-      async createCustomToken() {
-        throw new Error('should not mint token for existing tenant');
-      },
-    }),
-  };
+    },
+  });
+  const { adminAuth, setCalls, customTokenCalls } = createMockAdminApp();
 
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
-      decodedToken: { uid: 'user-existing-3', email: 'member@org.test', role: 'standard_user', tenantId: 'tenant_existing_org' },
-      identity: { uid: 'user-existing-3', email: 'member@org.test', role: 'standard_user', isSuperAdmin: false, tenantId: 'tenant_existing_org' },
+      decodedToken: { uid: 'uid_legacy_1', email: 'legacy@capewise.test' },
+      identity: { uid: 'uid_legacy_1', email: 'legacy@capewise.test', role: null, isSuperAdmin: false, tenantId: null },
     },
   };
   const mockRes = createMockRes();
 
-  await handler(req, mockRes.res, () => {});
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
 
   assert.equal(mockRes.getStatus(), 200);
   assert.equal(mockRes.getBody().provisioned, false);
-  assert.equal(mockRes.getBody().tenantId, 'tenant_existing_org');
+  assert.equal(mockRes.getBody().tenantId, 'personal_uid_legacy_1');
   assert.equal(db.getTenantSetCount(), 0);
-  assert.equal(setClaimsCalls, 0);
+  assert.equal(Object.keys(db.store.tenants).length, 1);
+  assert.equal(setCalls.length, 0);
+  assert.equal(customTokenCalls.length, 0);
 });
 
-test('auto-provision preserves existing tenantId from Firestore profile without overwriting claims', async () => {
+test('auto-provision preserves existing organization tenantId from Firestore users and user_profiles without overwriting claims', async () => {
   const db = createInMemoryFirestore({
+    users: {
+      'user-fs-4': { uid: 'user-fs-4', tenantId: 'tenant_from_firestore', role: 'standard_user', workspaceType: 'organization' },
+    },
     user_profiles: {
-      'user-fs-4': { uid: 'user-fs-4', tenantId: 'tenant_from_firestore', role: 'standard_user' },
+      'user-fs-4': { uid: 'user-fs-4', tenantId: 'tenant_from_firestore', role: 'standard_user', workspaceType: 'organization' },
     },
   });
   let setClaimsCalls = 0;
 
-  const adminApp = {
-    auth: () => ({
-      async getUser() {
-        return { customClaims: {} };
-      },
-      async setCustomUserClaims() {
-        setClaimsCalls += 1;
-      },
-      async createCustomToken() {
-        throw new Error('should not mint token');
-      },
-    }),
-  };
+  const adminAuth = {
+    async getUser() {
+      return { customClaims: {} };
+    },
+    async setCustomUserClaims() {
+      setClaimsCalls += 1;
+    },
+    async createCustomToken() {
+      throw new Error('should not mint token');
+    },
+  } as any;
 
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: { uid: 'user-fs-4', email: 'fs@org.test' },
       identity: { uid: 'user-fs-4', email: 'fs@org.test', role: null, isSuperAdmin: false, tenantId: null },
@@ -499,12 +740,13 @@ test('auto-provision preserves existing tenantId from Firestore profile without 
   };
   const mockRes = createMockRes();
 
-  await handler(req, mockRes.res, () => {});
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
 
   assert.equal(mockRes.getStatus(), 200);
   assert.equal(mockRes.getBody().provisioned, false);
   assert.equal(mockRes.getBody().tenantId, 'tenant_from_firestore');
   assert.equal(db.getTenantSetCount(), 0);
+  assert.equal(setClaimsCalls, 0);
   assert.equal(setClaimsCalls, 0);
 });
 
@@ -512,45 +754,74 @@ test('auto-provision never overwrites super_admin claims', async () => {
   const db = createInMemoryFirestore();
   let setClaimsCalls = 0;
 
-  const adminApp = {
-    auth: () => ({
-      async getUser() {
-        return { customClaims: { role: 'super_admin', superadmin: true } };
-      },
-      async setCustomUserClaims() {
-        setClaimsCalls += 1;
-      },
-      async createCustomToken() {
-        throw new Error('should not mint token');
-      },
-    }),
-  };
+  const adminAuth = {
+    async getUser() {
+      return { customClaims: { role: 'super_admin', superadmin: true } };
+    },
+    async setCustomUserClaims() {
+      setClaimsCalls += 1;
+    },
+    async createCustomToken() {
+      throw new Error('should not mint token');
+    },
+  } as any;
 
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => db,
-    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
   });
 
-  const req: any = {
+  const req: unknown = {
     auth: {
       decodedToken: { uid: 'super-1', email: 'admin@capewise.test', role: 'super_admin', superadmin: true },
-      identity: { uid: 'super-1', email: 'admin@capewise.test', role: 'super_admin', isSuperAdmin: true, tenantId: null },
+      identity: { uid: 'super-1', email: 'admin@capewise.test', role: 'super_admin', isSuperAdmin: true, tenantId: 'tenant_firm_99' },
     },
   };
   const mockRes = createMockRes();
 
-  await handler(req, mockRes.res, () => {});
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
 
   assert.equal(mockRes.getStatus(), 200);
   assert.equal(mockRes.getBody().provisioned, false);
+  assert.equal(mockRes.getBody().tenantId, 'tenant_firm_99');
   assert.equal(setClaimsCalls, 0);
+  assert.equal(setClaimsCalls, 0);
+  assert.equal(db.getTenantSetCount(), 0);
+  assert.equal(setClaimsCalls, 0);
+});
+
+test('auto-provision never overwrites tenantless super_admin claims', async () => {
+  const db = createInMemoryFirestore();
+  const { adminApp, adminAuth, setCalls, customTokenCalls } = createMockAdminApp({
+    'super-2': { role: 'super_admin', superadmin: true },
+  });
+
+  const handler = createAutoProvisionWorkspaceHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    auth: {
+      decodedToken: { uid: 'super-2', email: 'global-admin@capewise.test', role: 'super_admin', superadmin: true },
+      identity: { uid: 'super-2', email: 'global-admin@capewise.test', role: 'super_admin', isSuperAdmin: true, tenantId: null },
+    },
+  };
+  const mockRes = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 200);
+  assert.equal(mockRes.getBody().provisioned, false);
+  assert.equal(setCalls.length, 0);
+  assert.equal(customTokenCalls.length, 0);
   assert.equal(db.getTenantSetCount(), 0);
 });
 
 test('auto-provision fails closed with 500 when Firebase Admin or DB is unavailable', async () => {
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => null,
-    getAdminApp: () => null,
+    getAdminAuth: () => null,
   });
 
   const mockRes = createMockRes();

@@ -11,6 +11,7 @@
  * ============================================================
  */
 
+import { PLAN_CATALOG, type PaidPlanTier } from './planCatalog.js';
 import type { SubscriptionRecord } from './types.js';
 
 export interface SubscriptionStoreDeps {
@@ -91,7 +92,10 @@ export class SubscriptionStore {
     );
   }
 
-  async cancelSubscriptionAtPeriodEnd(tenantId: string): Promise<SubscriptionRecord | null> {
+  async cancelSubscriptionAtPeriodEnd(
+    tenantId: string,
+    options?: { requiresManualReconciliation?: boolean }
+  ): Promise<SubscriptionRecord | null> {
     const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
     const snap = await docRef.get();
     if (!snap.exists) {
@@ -104,6 +108,31 @@ export class SubscriptionStore {
       ...existing,
       cancelAtPeriodEnd: true,
       canceledAt: existing.canceledAt ?? nowIso,
+      ...(options?.requiresManualReconciliation !== undefined
+        ? { requiresManualReconciliation: options.requiresManualReconciliation }
+        : {}),
+      updatedAt: nowIso,
+    };
+
+    await docRef.set(updated, { merge: true });
+    return updated;
+  }
+
+  async resumeSubscription(tenantId: string): Promise<SubscriptionRecord | null> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    const snap = await docRef.get();
+    if (!snap.exists) {
+      return null;
+    }
+
+    const existing = snap.data() as SubscriptionRecord;
+    const nowIso = new Date().toISOString();
+    const updated: SubscriptionRecord = {
+      ...existing,
+      status: 'active',
+      cancelAtPeriodEnd: false,
+      canceledAt: null,
+      requiresManualReconciliation: false,
       updatedAt: nowIso,
     };
 
@@ -117,13 +146,25 @@ export class SubscriptionStore {
    */
   async updateSubscriptionPlan(
     tenantId: string,
-    target: {
-      planId: SubscriptionRecord['planId'];
-      exportQuota: number;
-      maxUsers: number;
-      monthlyPriceZar: number;
-    }
+    planOrTarget:
+      | PaidPlanTier
+      | {
+          planId: SubscriptionRecord['planId'];
+          exportQuota: number;
+          maxUsers: number;
+          monthlyPriceZar: number;
+        }
   ): Promise<SubscriptionRecord | null> {
+    const target =
+      typeof planOrTarget === 'string'
+        ? {
+            planId: PLAN_CATALOG[planOrTarget].id,
+            exportQuota: PLAN_CATALOG[planOrTarget].exportQuota,
+            maxUsers: PLAN_CATALOG[planOrTarget].maxUsers,
+            monthlyPriceZar: PLAN_CATALOG[planOrTarget].monthlyPriceZar,
+          }
+        : planOrTarget;
+
     const subRef = this.deps.db.collection(this.collectionName).doc(tenantId);
     const tenantRef = this.deps.db.collection('tenants').doc(tenantId);
 
@@ -132,6 +173,7 @@ export class SubscriptionStore {
         transaction.get(subRef),
         transaction.get(tenantRef),
       ]);
+
       if (!subSnap.exists) {
         return null;
       }
@@ -143,9 +185,14 @@ export class SubscriptionStore {
       const updated: SubscriptionRecord = {
         ...existing,
         planId: target.planId,
+        status: 'active',
         exportQuota: target.exportQuota,
         maxUsers: target.maxUsers,
         monthlyPriceZar: target.monthlyPriceZar,
+        cancelAtPeriodEnd: false,
+        canceledAt: null,
+        pendingPlanId: null,
+        previousGatewaySubscriptionToken: null,
         updatedAt: nowIso,
       };
 
@@ -164,5 +211,21 @@ export class SubscriptionStore {
 
       return updated;
     });
+  }
+
+  async recordPendingPlanReplacement(
+    tenantId: string,
+    pendingPlanId: PaidPlanTier,
+    previousGatewaySubscriptionToken?: string | null
+  ): Promise<void> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    await docRef.set(
+      {
+        pendingPlanId,
+        previousGatewaySubscriptionToken: previousGatewaySubscriptionToken ?? null,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
   }
 }

@@ -261,7 +261,13 @@ export function createCancelSubscriptionHandler(deps: BillingHandlerDeps) {
           ? 'Auto-renewal was already canceled at PayFast. Your plan remains active until the end of the current billing period.'
           : 'Auto-renewal canceled at PayFast. Your plan remains active until the end of the current billing period.',
       });
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.message === 'PSP_NOT_CONFIGURED') {
+        return res.status(503).json({
+          error: 'PayFast merchant credentials are incomplete. Cancellation aborted to prevent billing drift.',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       return deps.sendSafeError(res, err, { message: 'Failed to cancel subscription' });
     }
   };
@@ -415,8 +421,15 @@ export function createChangePlanHandler(deps: BillingHandlerDeps) {
         },
       });
 
+      const direction: 'upgrade' | 'downgrade' =
+        targetPlan.monthlyPriceZar < (PLAN_CATALOG[existing.planId]?.monthlyPriceZar ?? 0)
+          ? 'downgrade'
+          : 'upgrade';
+
       return res.json({
         success: true,
+        mode: 'in_place',
+        direction,
         subscription: safeUpdated,
         seatUsage: {
           currentUsers,
@@ -424,7 +437,13 @@ export function createChangePlanHandler(deps: BillingHandlerDeps) {
         },
         message: `Workspace switched to ${targetPlan.name} (R${targetPlan.monthlyPriceZar}/mo). Your existing PayFast subscription was updated in place.`,
       });
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.message === 'PSP_NOT_CONFIGURED') {
+        return res.status(503).json({
+          error: 'PayFast merchant credentials are incomplete.',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       return deps.sendSafeError(res, err, { message: 'Failed to change subscription plan' });
     }
   };

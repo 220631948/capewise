@@ -44,7 +44,8 @@
 import React, { useState, useEffect } from 'react';
 import { useTasks, Task } from '@/hooks/useTasks';
 import { CheckSquare, GripVertical, Plus, Trash2, Edit2, Check, AlertTriangle, Calendar, Flag, Search, ChevronDown, ChevronRight, ListChecks } from 'lucide-react';
-import { Button, Card, Input, Textarea, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, Badge } from '@/components/ui';
+import { Button, Card, Input, Textarea, Badge } from '@/components/ui';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -75,7 +76,11 @@ const SortableTaskItem = ({
   subtaskCount = 0,
   incompleteSubtaskCount = 0,
   isExpanded = false,
-  onToggleExpand
+  onToggleExpand,
+  position,
+  total,
+  onMovePrev,
+  onMoveNext,
 }: { 
   key?: React.Key;
   task: Task; 
@@ -87,6 +92,10 @@ const SortableTaskItem = ({
   incompleteSubtaskCount?: number;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
+  position: number;
+  total: number;
+  onMovePrev: () => void;
+  onMoveNext: () => void;
 }) => {
   const {
     attributes,
@@ -263,8 +272,13 @@ const SortableTaskItem = ({
           </button>
         )}
         
-        <div {...attributes} {...listeners} className="cursor-grab hover:bg-surface-100 p-1.5 rounded text-surface-400 mt-0.5 shrink-0 transition-colors">
-          <GripVertical className="h-4 w-4" />
+        <div
+          {...attributes}
+          {...listeners}
+          aria-label={`Drag to reorder ${task.title}`}
+          className="cursor-grab hover:bg-surface-100 rounded text-surface-400 shrink-0 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        >
+          <GripVertical className="h-4 w-4" aria-hidden="true" />
         </div>
         
         <motion.button
@@ -331,7 +345,7 @@ const SortableTaskItem = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1 sm:ml-auto shrink-0 self-center">
-          <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="flex items-center reveal-on-hover-or-focus">
             {!isSubtask && onAddSubtask && (
                <Button variant="ghost" size="icon" aria-label="Add subtask" className="h-8 w-8 text-surface-400 hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={() => onAddSubtask(task.id)}>
                  <Plus className="h-3.5 w-3.5" />
@@ -366,6 +380,7 @@ export const TasksPage = () => {
     reorderTasks 
   } = useTasks();
   const [localTasks, setLocalTasks] = useState<Task[]>([]);
+  const { deferDelete, isPendingDelete } = useDestructiveAction();
   
   // Create Form State
   const [isCreating, setIsCreating] = useState(false);
@@ -378,7 +393,6 @@ export const TasksPage = () => {
   // Filter & Search State
   const [statusFilter, setStatusFilter] = useState<'all' | 'todo' | 'in_progress' | 'done'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [taskToDelete, setTaskToDelete] = useState<string | null>(null);
   const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -410,7 +424,23 @@ export const TasksPage = () => {
     }
   };
 
-  const handleCreateTask = async (e: React.FormEvent) => {
+  const handleMoveTask = (taskId: string, direction: -1 | 1, siblingIds: string[]) => {
+    const siblingIdx = siblingIds.indexOf(taskId);
+    const targetSiblingIdx = siblingIdx + direction;
+    if (siblingIdx === -1 || targetSiblingIdx < 0 || targetSiblingIdx >= siblingIds.length) return;
+    const targetId = siblingIds[targetSiblingIdx];
+
+    setLocalTasks((items) => {
+      const oldIndex = items.findIndex((i) => i.id === taskId);
+      const newIndex = items.findIndex((i) => i.id === targetId);
+      if (oldIndex === -1 || newIndex === -1) return items;
+      const newItems = arrayMove(items, oldIndex, newIndex);
+      reorderTasks(newItems.map((item) => item.id));
+      return newItems;
+    });
+  };
+
+  const handleCreateTask = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!newTaskTitle.trim()) return;
     await createTask(newTaskTitle.trim(), newTaskDesc.trim(), {
@@ -426,14 +456,26 @@ export const TasksPage = () => {
     setActiveParentId(null);
   };
 
-  const confirmDelete = async () => {
-    if (taskToDelete) {
-      await deleteTask(taskToDelete);
-      setTaskToDelete(null);
-    }
+  const handleDeleteTask = (taskId: string) => {
+    const target = localTasks.find((t) => t.id === taskId);
+    const title = target?.title || 'Untitled Task';
+    deferDelete({
+      key: `task:${taskId}`,
+      title: 'Task deleted',
+      description: `"${title}" has been removed.`,
+      undoAltText: 'Undo task deletion',
+      errorTitle: 'Failed to delete task',
+      errorDescriptionFallback: 'Failed to delete task.',
+      onCommit: () => deleteTask(taskId),
+      onCommitted: () => {
+        setLocalTasks((prev) => prev.filter((t) => t.id !== taskId));
+      },
+    });
   };
 
-  const filteredTasks = localTasks
+  const visibleTasks = localTasks.filter((t) => !isPendingDelete(`task:${t.id}`));
+
+  const filteredTasks = visibleTasks
     .filter(t => {
       // Status filter
       if (statusFilter !== 'all' && t.status !== statusFilter) return false;
@@ -629,7 +671,7 @@ export const TasksPage = () => {
 
       {/* Task List */}
       <div className="flex-1">
-        {localTasks.length === 0 && !isCreating ? (
+        {visibleTasks.length === 0 && !isCreating ? (
           <div className="text-center p-12 bg-surface-50 border border-surface-200 rounded-xl border-dashed relative overflow-hidden">
             {isLoading && (
               <div className="absolute top-0 inset-x-0 h-0.5 bg-primary-500/20">
@@ -655,8 +697,10 @@ export const TasksPage = () => {
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
             <SortableContext items={filteredTasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
               <div className="space-y-1">
-                {rootTasks.map((task) => {
+                {rootTasks.map((task, rootIdx) => {
+                  const rootIds = rootTasks.map((t) => t.id);
                   const subTasks = filteredTasks.filter(t => t.parentId === task.id);
+                  const subTaskIds = subTasks.map((st) => st.id);
                   const incompleteSubtasks = subTasks.filter(st => st.status !== 'done');
                   const isExpanded = expandedTasks[task.id] !== false; // Default expanded if not explicitly collapsed
                   
@@ -665,21 +709,29 @@ export const TasksPage = () => {
                       <SortableTaskItem 
                         task={task} 
                         onUpdate={updateTask}
-                        onDeleteRequest={setTaskToDelete}
+                        onDeleteRequest={handleDeleteTask}
                         onAddSubtask={handleAddSubtask}
                         subtaskCount={subTasks.length}
                         incompleteSubtaskCount={incompleteSubtasks.length}
                         isExpanded={isExpanded}
                         onToggleExpand={() => toggleExpand(task.id)}
+                        position={rootIdx + 1}
+                        total={rootTasks.length}
+                        onMovePrev={() => handleMoveTask(task.id, -1, rootIds)}
+                        onMoveNext={() => handleMoveTask(task.id, 1, rootIds)}
                       />
                       {/* Render subtasks */}
-                      {isExpanded && subTasks.map(subTask => (
+                      {isExpanded && subTasks.map((subTask, subIdx) => (
                         <SortableTaskItem 
                           key={subTask.id}
                           task={subTask}
                           onUpdate={updateTask}
-                          onDeleteRequest={setTaskToDelete}
+                          onDeleteRequest={handleDeleteTask}
                           isSubtask
+                          position={subIdx + 1}
+                          total={subTasks.length}
+                          onMovePrev={() => handleMoveTask(subTask.id, -1, subTaskIds)}
+                          onMoveNext={() => handleMoveTask(subTask.id, 1, subTaskIds)}
                         />
                       ))}
                     </React.Fragment>
@@ -690,28 +742,6 @@ export const TasksPage = () => {
           </DndContext>
         )}
       </div>
-
-      <Dialog open={!!taskToDelete} onOpenChange={(open) => !open && setTaskToDelete(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <div className="mx-auto w-12 h-12 rounded-full bg-state-error-bg flex items-center justify-center mb-4">
-              <AlertTriangle className="h-6 w-6 text-state-error" />
-            </div>
-            <DialogTitle className="text-center text-xl">Delete Task</DialogTitle>
-            <DialogDescription className="text-center pt-2">
-              Are you sure you want to delete this task? This action cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="mt-6 gap-3 sm:gap-0">
-            <Button variant="outline" onClick={() => setTaskToDelete(null)}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={confirmDelete}>
-              Delete Task
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 };

@@ -53,6 +53,8 @@ export interface SubscriptionWebhookResult {
   message?: string;
   subscription?: SubscriptionRecord;
   transaction?: PaymentTransactionRecord;
+  priorTokenCanceled?: boolean;
+  priorTokenCancelError?: string;
 }
 
 export interface SubscriptionWebhookProcessorDeps {
@@ -63,6 +65,7 @@ export interface SubscriptionWebhookProcessorDeps {
     };
     runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) => Promise<T>;
   };
+  cancelPriorSubscription?: (token: string) => Promise<{ success: boolean; message?: string }>;
 }
 
 function buildTransactionDocId(gatewayPaymentId: string): string {
@@ -149,7 +152,9 @@ export class SubscriptionWebhookProcessor {
       };
     }
 
-    return this.deps.db.runTransaction(async (transaction: any) => {
+    let priorTokenToCancel: string | null = null;
+
+    const txResult = await this.deps.db.runTransaction(async (transaction: any) => {
       // 1. Atomic idempotency check by deterministic ledger doc ID
       const existingTxSnap = await transaction.get(txRef);
       if (existingTxSnap.exists) {
@@ -197,6 +202,19 @@ export class SubscriptionWebhookProcessor {
           (!incomingToken || !existingToken || incomingToken === existingToken)
       );
 
+      const candidatePriorToken =
+        existingSub?.previousGatewaySubscriptionToken?.trim() ||
+        existingToken;
+
+      if (candidatePriorToken && incomingToken && candidatePriorToken !== incomingToken) {
+        priorTokenToCancel = candidatePriorToken;
+      } else if (
+        existingSub?.previousGatewaySubscriptionToken?.trim() &&
+        existingSub.previousGatewaySubscriptionToken.trim() !== incomingToken
+      ) {
+        priorTokenToCancel = existingSub.previousGatewaySubscriptionToken.trim();
+      }
+
       const nextSubscription: SubscriptionRecord = {
         tenantId,
         planId: plan.id,
@@ -209,6 +227,9 @@ export class SubscriptionWebhookProcessor {
         monthlyPriceZar: plan.monthlyPriceZar,
         cancelAtPeriodEnd: isRenewalForPreviouslyCanceledToken ? true : false,
         canceledAt: isRenewalForPreviouslyCanceledToken ? (existingSub?.canceledAt ?? nowIso) : null,
+        pendingPlanId: null,
+        previousGatewaySubscriptionToken: null,
+        requiresManualReconciliation: false,
         gatewaySubscriptionToken: incomingToken ?? existingToken ?? null,
         updatedAt: nowIso,
       };
@@ -238,5 +259,29 @@ export class SubscriptionWebhookProcessor {
         transaction: txRecord,
       };
     });
+
+    if (
+      txResult.success &&
+      !txResult.alreadyProcessed &&
+      priorTokenToCancel &&
+      this.deps.cancelPriorSubscription
+    ) {
+      try {
+        const cancelRes = await this.deps.cancelPriorSubscription(priorTokenToCancel);
+        return {
+          ...txResult,
+          priorTokenCanceled: cancelRes.success,
+          ...(cancelRes.success ? {} : { priorTokenCancelError: cancelRes.message || 'PRIOR_TOKEN_CANCEL_FAILED' }),
+        };
+      } catch (cancelErr: any) {
+        return {
+          ...txResult,
+          priorTokenCanceled: false,
+          priorTokenCancelError: cancelErr?.message || 'PRIOR_TOKEN_CANCEL_FAILED',
+        };
+      }
+    }
+
+    return txResult;
   }
 }

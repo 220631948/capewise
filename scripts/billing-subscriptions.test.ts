@@ -449,9 +449,9 @@ describe('PayFast Subscriptions API — Signatures, Cancel, Update & Sandbox Mod
       }) as typeof fetch,
     });
 
-    const result = await provider.cancelSubscription({ token: 'tok_abc_123' });
+    const result = await provider.cancelSubscription({ token: 'sub-test-01' });
     assert.equal(result.success, true);
-    assert.equal(capturedUrl, 'https://api.payfast.co.za/subscriptions/tok_abc_123/cancel?testing=true');
+    assert.equal(capturedUrl, 'https://api.payfast.co.za/subscriptions/sub-test-01/cancel?testing=true');
     assert.equal(capturedInit?.method, 'PUT');
 
     const headers = capturedInit?.headers as Record<string, string>;
@@ -482,7 +482,7 @@ describe('PayFast Subscriptions API — Signatures, Cancel, Update & Sandbox Mod
         )) as typeof fetch,
     });
 
-    const result = await provider.cancelSubscription({ token: 'tok_already_canceled' });
+    const result = await provider.cancelSubscription({ token: 'sub-already-canceled-01' });
     assert.equal(result.success, true);
     assert.equal(result.alreadyCanceled, true);
   });
@@ -506,9 +506,9 @@ describe('PayFast Subscriptions API — Signatures, Cancel, Update & Sandbox Mod
       }) as typeof fetch,
     });
 
-    const result = await provider.updateSubscription({ token: 'tok_pro_1', amountZar: 660 });
+    const result = await provider.updateSubscription({ token: 'sub-pro-01', amountZar: 660 });
     assert.equal(result.success, true);
-    assert.equal(capturedUrl, 'https://api.payfast.co.za/subscriptions/tok_pro_1/update');
+    assert.equal(capturedUrl, 'https://api.payfast.co.za/subscriptions/sub-pro-01/update');
     assert.equal(capturedInit?.method, 'PATCH');
 
     const body = JSON.parse(String(capturedInit?.body));
@@ -545,7 +545,7 @@ describe('Billing Handlers — Fail-Closed Cancel, In-Place Plan Change & Checko
       monthlyPriceZar: 299,
       cancelAtPeriodEnd: false,
       canceledAt: null,
-      gatewaySubscriptionToken: 'tok_live_999',
+      gatewaySubscriptionToken: 'sub-live-01',
       updatedAt: '2026-12-01T00:00:00.000Z',
     });
 
@@ -648,7 +648,7 @@ describe('Billing Handlers — Fail-Closed Cancel, In-Place Plan Change & Checko
       maxUsers: 5,
       monthlyPriceZar: 299,
       cancelAtPeriodEnd: false,
-      gatewaySubscriptionToken: 'tok_pro_active_42',
+      gatewaySubscriptionToken: 'sub-pro-active-01',
       updatedAt: '2026-12-01T00:00:00.000Z',
     });
 
@@ -733,7 +733,7 @@ describe('Webhook Processor Hardening — Token & Cancellation Preservation', ()
       monthlyPriceZar: 299,
       cancelAtPeriodEnd: true,
       canceledAt: '2026-12-10T08:00:00.000Z',
-      gatewaySubscriptionToken: 'tok_canceled_77',
+      gatewaySubscriptionToken: 'sub-canceled-01',
       updatedAt: '2026-12-10T08:00:00.000Z',
     });
 
@@ -744,14 +744,14 @@ describe('Webhook Processor Hardening — Token & Cancellation Preservation', ()
       gatewayPaymentId: 'pf_late_renewal_77',
       gatewayId: 'payfast',
       status: 'COMPLETE',
-      subscriptionToken: 'tok_canceled_77',
+      subscriptionToken: 'sub-canceled-01',
       now: new Date('2026-12-21T10:00:00.000Z'),
     });
 
     assert.equal(res.success, true);
     assert.equal(res.subscription?.cancelAtPeriodEnd, true);
     assert.equal(res.subscription?.canceledAt, '2026-12-10T08:00:00.000Z');
-    assert.equal(res.subscription?.gatewaySubscriptionToken, 'tok_canceled_77');
+    assert.equal(res.subscription?.gatewaySubscriptionToken, 'sub-canceled-01');
 
     // A brand-new subscription token after cancellation DOES reactivate auto-renewal
     const reactivated = await processor.process({
@@ -783,7 +783,7 @@ describe('Webhook Processor Hardening — Token & Cancellation Preservation', ()
       monthlyPriceZar: 660,
       cancelAtPeriodEnd: false,
       canceledAt: null,
-      gatewaySubscriptionToken: 'tok_team_55',
+      gatewaySubscriptionToken: 'sub-team-01',
       updatedAt: '2026-12-01T00:00:00.000Z',
     });
 
@@ -794,7 +794,7 @@ describe('Webhook Processor Hardening — Token & Cancellation Preservation', ()
       gatewayPaymentId: 'pf_cancel_itn_55',
       gatewayId: 'payfast',
       status: 'CANCELLED',
-      subscriptionToken: 'tok_team_55',
+      subscriptionToken: 'sub-team-01',
       now: new Date('2026-12-15T10:00:00.000Z'),
     });
 
@@ -802,7 +802,7 @@ describe('Webhook Processor Hardening — Token & Cancellation Preservation', ()
     assert.equal(res.subscription?.status, 'active'); // Still active until 2027-01-01
     assert.equal(res.subscription?.cancelAtPeriodEnd, true);
     assert.equal(res.subscription?.currentPeriodEnd, '2027-01-01T00:00:00.000Z');
-    assert.equal(res.subscription?.gatewaySubscriptionToken, 'tok_team_55');
+    assert.equal(res.subscription?.gatewaySubscriptionToken, 'sub-team-01');
   });
 });
 

@@ -10,8 +10,8 @@
  * RESPONSIBILITIES:
  *   - Pre-fill sealId and display expired-link context from URL query params.
  *   - Submit buyerEmail + sealId to POST /api/commercial/recovery/request.
- *   - Display immediate short-lived download CTA when verified, or safe
- *     support confirmation without leaking whether an order exists.
+ *   - Display a uniform email delivery confirmation without leaking whether
+ *     an order exists or exposing download links inline.
  *   - Provide links back to Home, Support, and Public Verification (/verify).
  *
  * ARCHITECTURE ROLE:
@@ -28,10 +28,11 @@
  *
  * DATA FLOW:
  *   Input: buyerEmail, sealId / shortCode
- *   Output: Fresh short-lived PDF download link or support verification notice
+ *   Output: Uniform confirmation notice for out-of-band email delivery
  *
  * CHANGE NOTES:
  *   - 2026-12-21: Created to mount /support/report-recovery route.
+ *   - 2026-12-24: Removed inline download link rendering in favor of out-of-band email delivery.
  *
  * AI AGENT NOTES:
  *   - Use surface-*, primary-*, state-*, and focus-ring tokens only.
@@ -46,14 +47,16 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
-  Download,
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { resolveApiUrl } from '@/utils/apiConfig';
 
-type RecoveryStatus = 'idle' | 'submitting' | 'verified' | 'submitted' | 'error';
+type RecoveryStatus = 'idle' | 'submitting' | 'submitted' | 'error';
+
+const DEFAULT_CONFIRMATION_MESSAGE =
+  'If a completed purchase matches that email address and seal code, we will send a fresh download link to that email address.';
 
 export const ReportRecoveryPage: React.FC = () => {
   useRouteMeta({
@@ -70,20 +73,16 @@ export const ReportRecoveryPage: React.FC = () => {
   const [sealId, setSealId] = useState(initialSealId);
   const [status, setStatus] = useState<RecoveryStatus>('idle');
   const [message, setMessage] = useState('');
-  const [downloadUrl, setDownloadUrl] = useState('');
-  const [shortCode, setShortCode] = useState('');
-  const [resolvedSealId, setResolvedSealId] = useState('');
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail.trim());
   const sealValid = sealId.trim().length >= 6;
 
-  const handleSubmit = async (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!emailValid || !sealValid || status === 'submitting') return;
 
     setStatus('submitting');
     setMessage('');
-    setDownloadUrl('');
 
     try {
       const response = await fetch(resolveApiUrl('/api/commercial/recovery/request'), {
@@ -100,21 +99,8 @@ export const ReportRecoveryPage: React.FC = () => {
         throw new Error(data?.error || 'We could not process your recovery request right now.');
       }
 
-      if (data?.verified && data?.downloadUrl) {
-        setStatus('verified');
-        setDownloadUrl(data.downloadUrl);
-        setShortCode(data.shortCode || '');
-        setResolvedSealId(data.sealId || sealId.trim());
-        setMessage(
-          data.message || 'Purchase verified. Your fresh 1-hour download link is ready below.'
-        );
-      } else {
-        setStatus('submitted');
-        setMessage(
-          data?.message ||
-            'If a completed purchase matches that email address and seal code, our support team will verify it and send a fresh download link.'
-        );
-      }
+      setStatus('submitted');
+      setMessage(data?.message || DEFAULT_CONFIRMATION_MESSAGE);
     } catch (err: any) {
       setStatus('error');
       setMessage(
@@ -178,38 +164,6 @@ export const ReportRecoveryPage: React.FC = () => {
           </div>
         )}
 
-        {status === 'verified' && downloadUrl && (
-          <div
-            role="status"
-            className="rounded-2xl border border-state-success/40 bg-surface-900 p-6 space-y-4"
-          >
-            <div className="flex items-center gap-2 text-state-success">
-              <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
-              <h2 className="text-base font-bold text-surface-50">Fresh download link ready</h2>
-            </div>
-            <p className="text-sm text-surface-300">{message}</p>
-            <div className="flex flex-wrap gap-3">
-              <a
-                href={resolveApiUrl(downloadUrl)}
-                download={shortCode ? `capewise-dossier-${shortCode}.pdf` : undefined}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-bold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                <Download className="w-4 h-4" aria-hidden="true" />
-                Download Sealed PDF
-              </a>
-              {resolvedSealId && (
-                <Link
-                  to={`/verify/${encodeURIComponent(resolvedSealId)}`}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-surface-700 bg-surface-800 px-5 py-2.5 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  <ShieldCheck className="w-4 h-4 text-primary-400" aria-hidden="true" />
-                  Verify Seal
-                </Link>
-              )}
-            </div>
-          </div>
-        )}
-
         {status === 'submitted' && (
           <div
             role="status"
@@ -217,7 +171,7 @@ export const ReportRecoveryPage: React.FC = () => {
           >
             <div className="flex items-center gap-2 text-primary-400">
               <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
-              <h2 className="text-base font-bold text-surface-50">Verification request received</h2>
+              <h2 className="text-base font-bold text-surface-50">Recovery request received</h2>
             </div>
             <p className="text-sm text-surface-300 leading-relaxed">{message}</p>
           </div>

@@ -40,6 +40,14 @@
         { "fieldPath": "tenantId", "order": "ASCENDING" },
         { "fieldPath": "spatialBuckets", "arrayConfig": "CONTAINS" }
       ]
+    },
+    {
+      "collectionGroup": "import_jobs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "tenantId", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []
