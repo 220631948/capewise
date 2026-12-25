@@ -911,7 +911,7 @@ export async function searchOfflineCadastre(
   const tokenPrefixMatches: (Set<string> | undefined)[] = new Array(effectiveTokens.length);
 
   if (effectiveTokens.length > 0) {
-    const tokenPostingInfo: { matchingTokens: Set<string> | undefined; estimatedSize: number }[] = [];
+    const nonEmptyGroups: { postingSets: Set<string>[]; estimatedSize: number }[] = [];
 
     for (let i = 0; i < effectiveTokens.length; i++) {
       const qToken = effectiveTokens[i];
@@ -921,28 +921,77 @@ export async function searchOfflineCadastre(
           ? matchingTokens
           : undefined;
 
-      let estimatedSize = 0;
-      if (matchingTokens) {
+      if (matchingTokens && matchingTokens.size > 0) {
+        const postingSets: Set<string>[] = [];
+        let estimatedSize = 0;
         for (const matchedToken of matchingTokens) {
-          estimatedSize += tokenIndex.get(matchedToken)?.size || 0;
+          const ids = tokenIndex.get(matchedToken);
+          if (ids && ids.size > 0) {
+            postingSets.push(ids);
+            estimatedSize += ids.size;
+          }
+        }
+        if (estimatedSize > 0) {
+          nonEmptyGroups.push({ postingSets, estimatedSize });
         }
       }
-      tokenPostingInfo.push({ matchingTokens, estimatedSize });
     }
 
     // A record earns token-intersection points only if matchedTokens >= 0.5 * k,
-    // which requires appearing in at least m = ceil(0.5 * k) token posting groups.
-    // By Pigeonhole Principle, every such record must appear in at least one of the
-    // (k - m + 1) smallest posting groups.
+    // which requires appearing in at least m = ceil(0.5 * k) distinct token posting groups.
+    // Empty groups contribute 0 matches, so only non-empty groups can satisfy m:
+    // - If nonEmptyGroups.length < m: no record can reach tokenMatchRatio >= 0.5.
+    // - If nonEmptyGroups.length === m: every qualifying record must appear in ALL m groups.
+    // - Otherwise: by Pigeonhole Principle, every qualifying record must appear in at least
+    //   one of the (nonEmptyGroups.length - m + 1) smallest non-empty posting groups.
     const minTokenMatches = Math.ceil(effectiveTokens.length * 0.5);
-    const groupsToInspect = effectiveTokens.length - minTokenMatches + 1;
 
-    const sortedGroups = tokenPostingInfo.slice().sort((a, b) => a.estimatedSize - b.estimatedSize);
-    for (let i = 0; i < groupsToInspect; i++) {
-      const group = sortedGroups[i];
-      if (!group.matchingTokens) continue;
-      for (const matchedToken of group.matchingTokens) {
-        addSetWithFilter(tokenIndex.get(matchedToken), candidateIds, allowedSuburbIds);
+    if (nonEmptyGroups.length >= minTokenMatches) {
+      nonEmptyGroups.sort((a, b) => a.estimatedSize - b.estimatedSize);
+
+      if (nonEmptyGroups.length === minTokenMatches && nonEmptyGroups.length > 1) {
+        const isInGroup = (id: string, groupIdx: number): boolean => {
+          for (const set of nonEmptyGroups[groupIdx].postingSets) {
+            if (set.has(id)) return true;
+          }
+          return false;
+        };
+
+        if (allowedSuburbIds && allowedSuburbIds.size < nonEmptyGroups[0].estimatedSize) {
+          for (const id of allowedSuburbIds) {
+            if (candidateIds.has(id)) continue;
+            let inAllGroups = true;
+            for (let g = 0; g < nonEmptyGroups.length; g++) {
+              if (!isInGroup(id, g)) {
+                inAllGroups = false;
+                break;
+              }
+            }
+            if (inAllGroups) candidateIds.add(id);
+          }
+        } else {
+          for (const sourceSet of nonEmptyGroups[0].postingSets) {
+            for (const id of sourceSet) {
+              if (allowedSuburbIds && !allowedSuburbIds.has(id)) continue;
+              if (candidateIds.has(id)) continue;
+              let inAllGroups = true;
+              for (let g = 1; g < nonEmptyGroups.length; g++) {
+                if (!isInGroup(id, g)) {
+                  inAllGroups = false;
+                  break;
+                }
+              }
+              if (inAllGroups) candidateIds.add(id);
+            }
+          }
+        }
+      } else {
+        const groupsToInspect = nonEmptyGroups.length - minTokenMatches + 1;
+        for (let i = 0; i < groupsToInspect; i++) {
+          for (const ids of nonEmptyGroups[i].postingSets) {
+            addSetWithFilter(ids, candidateIds, allowedSuburbIds);
+          }
+        }
       }
     }
   }

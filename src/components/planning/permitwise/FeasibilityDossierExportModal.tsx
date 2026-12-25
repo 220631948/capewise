@@ -61,6 +61,7 @@ import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
 import {
@@ -803,10 +804,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               </div>
 
               {pdfError && (
-                <div className="p-2.5 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-[11px] flex items-center gap-1.5">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
+                <InlineAlert variant="error" className="p-2.5 text-[11px] items-center gap-1.5">
                   <span>{pdfError}</span>
-                </div>
+                </InlineAlert>
               )}
             </>
           )}
