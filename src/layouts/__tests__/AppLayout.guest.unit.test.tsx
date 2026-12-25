@@ -336,12 +336,12 @@ describe('AppLayout guest and authenticated header CTAs', () => {
       const brandLabel = brandLink.querySelector('span');
       assert.ok(brandLabel?.className.includes('hidden sm:inline'), 'brand text should hide below sm:');
 
-      const menuBtn = container.querySelector('header button[aria-label="Open portal navigation"]');
+      const menuBtn = container.querySelector('header button[aria-label="Open workspace navigation"]');
       assert.ok(menuBtn, 'expected mobile menu button');
       assert.ok(menuBtn.className.includes('shrink-0'), 'mobile menu button must be shrink-0');
 
       const searchBtn = container.querySelector(
-        'header button[aria-label="Search address, erf, AI spatial query, layers"]'
+        'header button[aria-label="Search pages, address, erf, AI spatial query, layers"]'
       );
       assert.ok(searchBtn, 'expected OmniSearchPalette trigger button');
       assert.ok(searchBtn.className.includes('min-w-[44px]'), 'search trigger must enforce min-w-[44px]');
