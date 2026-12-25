@@ -147,6 +147,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   const { createRoot } = await import('react-dom/client');
   const { MemoryRouter, Route, Routes, useLocation } = await import('react-router');
   const { WatchlistsPage } = await import('@/pages/app/WatchlistsPage');
+  const { DestructiveActionProvider } = await import('@/contexts/DestructiveActionContext');
   const { Toaster } = await import('@/components/ui/Toaster');
   const { useToast } = await import('@/components/ui/useToast');
 
@@ -175,24 +176,28 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
           ReactMod.createElement(
             MemoryRouter,
             { initialEntries: ['/app/watchlists'] },
-            ReactMod.createElement(ToastCleaner),
             ReactMod.createElement(
-              Routes,
+              DestructiveActionProvider,
               null,
-              ReactMod.createElement(Route, {
-                path: '/app/watchlists',
-                element: ReactMod.createElement(WatchlistsPage, {
-                  watchlistsHook: hook,
-                  deleteDelayMs,
-                  suburbFetcher: options?.suburbFetcher,
+              ReactMod.createElement(ToastCleaner),
+              ReactMod.createElement(
+                Routes,
+                null,
+                ReactMod.createElement(Route, {
+                  path: '/app/watchlists',
+                  element: ReactMod.createElement(WatchlistsPage, {
+                    watchlistsHook: hook,
+                    deleteDelayMs,
+                    suburbFetcher: options?.suburbFetcher,
+                  }),
                 }),
-              }),
-              ReactMod.createElement(Route, {
-                path: '/app/map',
-                element: ReactMod.createElement(MapProbe),
-              })
-            ),
-            ReactMod.createElement(Toaster)
+                ReactMod.createElement(Route, {
+                  path: '/app/map',
+                  element: ReactMod.createElement(MapProbe),
+                })
+              ),
+              ReactMod.createElement(Toaster)
+            )
           )
         );
       });
@@ -298,7 +303,7 @@ describe('WatchlistsPage shared deferred undo delete', () => {
     });
 
     await withDom(async (h) => {
-      await h.mountPage(hook, 250);
+      await h.mountPage(hook, 600);
 
       assert.ok(h.doc.body.textContent?.includes('Camps Bay Luxury'));
 
@@ -319,7 +324,7 @@ describe('WatchlistsPage shared deferred undo delete', () => {
       assert.equal(h.findButtonByText('Undo'), null, 'Toast should be dismissed promptly on Undo');
 
       // Wait past original delay to verify timer was cancelled
-      await h.wait(320);
+      await h.wait(700);
       assert.equal(deletedIds.length, 0, 'deleteWatchlist must never run after Undo');
     });
   });

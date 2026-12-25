@@ -70,6 +70,9 @@ export interface PermitwiseVerifiedPrincipal {
 
 export interface PermitwiseRouteAuthDeps {
   verifyToken?: (token: string) => Promise<PermitwiseVerifiedPrincipal | null | undefined>;
+  adminAuth?: {
+    verifyIdToken: (token: string) => Promise<PermitwiseVerifiedPrincipal | null | undefined>;
+  } | null;
   adminApp?: {
     auth: () => {
       verifyIdToken: (token: string) => Promise<PermitwiseVerifiedPrincipal | null | undefined>;
@@ -207,10 +210,11 @@ export async function resolvePermitwiseRouteAuth(
     }
   }
 
-  // 4. Verify via injected Firebase Admin SDK instance
-  if (deps?.adminApp) {
+  // 4. Verify via injected Firebase Admin Auth (modular) or legacy Admin App instance
+  const adminVerifier = deps?.adminAuth ?? deps?.adminApp?.auth();
+  if (adminVerifier) {
     try {
-      const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
+      const decoded = await adminVerifier.verifyIdToken(bearerToken);
       const uid = extractNonEmptyUid(decoded?.uid);
       if (!uid) {
         return sendAuthError(

@@ -575,7 +575,14 @@ async function withCustomAreaSummaryServer(
 
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ getAdminApp: () => stubAdminApp as any, getDb: opts.getDb }));
+  app.post(
+    '/api/gemini',
+    createGeminiHandler({
+      getAdminAuth: () => stubAdminApp.auth() as any,
+      getAdminApp: () => stubAdminApp as any,
+      getDb: opts.getDb,
+    }),
+  );
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
