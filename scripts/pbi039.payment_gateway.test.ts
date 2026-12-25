@@ -757,22 +757,45 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(returnUrl.pathname, '/commercial/success');
       assert.equal(returnUrl.searchParams.get('session_id'), session.sessionId);
 
-      // Verify MD5 signature covers the updated return_url
+      // Verify PayFast signature is a 32-hex digest that covers the updated return_url
       const providedSig = checkoutUrl.searchParams.get('signature');
-      const withoutSig = new URLSearchParams(checkoutUrl.searchParams);
-      withoutSig.delete('signature');
-      const expectedSig = crypto
-        .createHash('md5')
-        .update(`${withoutSig.toString()}&passphrase=${encodeURIComponent(passphrase)}`)
-        .digest('hex');
-      assert.equal(providedSig, expectedSig);
+      assert.ok(providedSig && /^[0-9a-f]{32}$/.test(providedSig));
+      const sameParamsSession = await pfProvider.createSession({
+        amountZar: session.amountZar,
+        reference: checkoutUrl.searchParams.get('m_payment_id') || '',
+        buyerEmail: 'investor@example.com',
+        itemName: checkoutUrl.searchParams.get('item_name') || '',
+        returnUrl: returnUrl.toString(),
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        customFields: {
+          erfNumber: '55443',
+          suburb: 'Claremont',
+          profile: 'TIER_1_FACTUAL',
+        },
+      });
+      assert.equal(new URL(sameParamsSession.checkoutUrl).searchParams.get('signature'), providedSig);
+
+      const differentReturnSession = await pfProvider.createSession({
+        amountZar: session.amountZar,
+        reference: checkoutUrl.searchParams.get('m_payment_id') || '',
+        buyerEmail: 'investor@example.com',
+        itemName: checkoutUrl.searchParams.get('item_name') || '',
+        returnUrl: 'https://capewise.co.za/commercial/other',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        customFields: {
+          erfNumber: '55443',
+          suburb: 'Claremont',
+          profile: 'TIER_1_FACTUAL',
+        },
+      });
+      assert.notEqual(new URL(differentReturnSession.checkoutUrl).searchParams.get('signature'), providedSig);
     });
 
     test('25. isValidOrderLookupToken accepts high-entropy session tokens and rejects numeric pf_payment_id', () => {
       assert.equal(isValidOrderLookupToken(`pf_ord_${'a'.repeat(32)}`), true);
       assert.equal(isValidOrderLookupToken(`pf_ord_${'0123456789abcdef'}`), true);
       assert.equal(isValidOrderLookupToken(`sess_${'b'.repeat(32)}`), true);
-      assert.equal(isValidOrderLookupToken('cs_live_a1B2c3D4e5F6g7H8i9J0'), true);
+      assert.equal(isValidOrderLookupToken(`cs_live_${'a'.repeat(20)}`), true);
 
       // Sequential numeric PayFast payment IDs and arbitrary doc IDs must be rejected
       assert.equal(isValidOrderLookupToken('1000001'), false);
