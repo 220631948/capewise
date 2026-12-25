@@ -123,6 +123,7 @@ import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { useErfSearch } from '@/hooks/useErfSearch';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { isValidLngLat, assertValidLngLat, formatSg26Code } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
@@ -1181,9 +1182,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     )}
                   </div>
                   {aiError && (
-                    <div className="p-3 bg-state-error/10 border border-state-error/20 rounded-xl text-xs text-state-error">
+                    <InlineAlert variant="error" className="rounded-xl">
                       {aiError}
-                    </div>
+                    </InlineAlert>
                   )}
                   <div className="space-y-1.5">
                     <span className="text-[10px] font-semibold text-surface-500 uppercase tracking-widest block pl-1">
