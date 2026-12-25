@@ -121,15 +121,15 @@ export async function fetchDevelopmentPrecedent(
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
   try {
-    response = await fetchImpl(url, { method: 'GET', headers, signal: controller.signal });
-  } catch (error) {
+    response = await fetchImpl(url, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
     return { kind: 'offline' };
-  } finally {
-    clearTimeout(timer);
   }
 
   let body: any;
