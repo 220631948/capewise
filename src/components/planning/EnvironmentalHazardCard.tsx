@@ -206,7 +206,7 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
       {/* Statutory Advisory Notice */}
       <div className="mt-4 rounded-lg bg-surface-100 dark:bg-surface-800/80 p-3 text-xs text-surface-600 dark:text-surface-400">
         <div className="flex items-start gap-2">
-          <Info className="h-4 w-4 flex-shrink-0 text-surface-500 dark:text-surface-400 mt-0.5" />
+          <Info className="h-4 w-4 shrink-0 text-surface-500 dark:text-surface-400 mt-0.5" />
           <div className="space-y-1">
             <p className="font-medium text-surface-700 dark:text-surface-300">
               Statutory Safe-Harbor Disclosure

@@ -39,7 +39,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
-import { calculateStatutoryBulk } from '@/services/ZoningEnvelopeMassingService';
+import {
+  calculateStatutoryBulk,
+  type StatutoryBulkEnvelope,
+} from '@/services/ZoningEnvelopeMassingService';
 import { geminiService } from '@/services/geminiService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useResolvedStatutoryParcel } from '@/hooks/useResolvedStatutoryParcel';
@@ -80,6 +83,63 @@ export interface WizardState {
 
 export const REZONING_STATUTORY_DISCLAIMER =
   'STATUTORY ADVISORY: This tool is an automated spatial planning pre-screening engine. It does NOT constitute a formal Land Use Planning Application under Section 42 of the City of Cape Town Municipal Planning By-law (MPBL 2015). Statutory applications must be compiled and submitted by an accredited SACPLAN Professional Planner.';
+
+export function compileRezoningSummaryText(
+  state: Pick<
+    WizardState,
+    | 'erfNumber'
+    | 'suburb'
+    | 'extentM2'
+    | 'currentZoning'
+    | 'proposedZoning'
+    | 'proposedCoveragePercent'
+    | 'proposedHeightMeters'
+    | 'commonBoundarySetbackMeters'
+    | 'splumaAlignment'
+    | 'aiDraftedMotivation'
+  >,
+  currentBulk: StatutoryBulkEnvelope,
+  proposedBulk: StatutoryBulkEnvelope,
+): string {
+  const heightDeparture = state.proposedHeightMeters > currentBulk.maxPermissibleHeightMeters;
+  const coverageDeparture = state.proposedCoveragePercent > currentBulk.maxCoveragePercent;
+  const setbackDeparture = state.commonBoundarySetbackMeters < 3.0;
+
+  const lines = [
+    'CAPEWISE STATUTORY PLANNING — REZONING & DEPARTURE SUMMARY (ADVISORY)',
+    '======================================================================',
+    '',
+    '1. PARCEL BASELINE',
+    `   Erf Number:      ${state.erfNumber}`,
+    `   Suburb:          ${state.suburb}`,
+    `   Site Extent:     ${state.extentM2} m²`,
+    `   Current Zoning:  ${state.currentZoning}`,
+    `   Current Rights:  Max Height ${currentBulk.maxPermissibleHeightMeters}m | Max Coverage ${currentBulk.maxCoveragePercent}% | Floor Factor ${currentBulk.floorFactor}`,
+    '',
+    '2. PROPOSED RIGHTS & DEPARTURE SCHEDULE',
+    `   Proposed Zoning: ${state.proposedZoning} (Ref Height ${proposedBulk.maxPermissibleHeightMeters}m | Ref Coverage ${proposedBulk.maxCoveragePercent}% | Ref FAR ${proposedBulk.floorFactor})`,
+    `   Height:          ${state.proposedHeightMeters}m (${heightDeparture ? `Departure Required: +${(state.proposedHeightMeters - currentBulk.maxPermissibleHeightMeters).toFixed(1)}m` : 'Within Permitted Envelope'})`,
+    `   Coverage:        ${state.proposedCoveragePercent}% (${coverageDeparture ? `Departure Required: +${state.proposedCoveragePercent - currentBulk.maxCoveragePercent}%` : 'Within Permitted Envelope'})`,
+    `   Common Setback:  ${state.commonBoundarySetbackMeters}m (${setbackDeparture ? 'Departure Required (< 3.0m)' : 'Compliant'})`,
+    '',
+    '3. SPLUMA ACT 16 OF 2013 SECTION 7 ALIGNMENT',
+    `   - Spatial Justice:        ${state.splumaAlignment.spatialJustice}`,
+    `   - Spatial Sustainability: ${state.splumaAlignment.sustainability}`,
+    `   - Efficiency:             ${state.splumaAlignment.efficiency}`,
+    `   - Spatial Resilience:     ${state.splumaAlignment.resilience}`,
+    `   - Good Administration:    ${state.splumaAlignment.goodAdministration}`,
+    '',
+    '4. PLANNING MOTIVATION BRIEF',
+    state.aiDraftedMotivation?.trim()
+      ? state.aiDraftedMotivation.trim()
+      : `Proposed rezoning of Erf ${state.erfNumber}, ${state.suburb} from ${state.currentZoning} to ${state.proposedZoning} with proposed height ${state.proposedHeightMeters}m, coverage ${state.proposedCoveragePercent}%, and common boundary setback ${state.commonBoundarySetbackMeters}m.`,
+    '',
+    REZONING_STATUTORY_DISCLAIMER,
+    '',
+  ];
+
+  return lines.join('\n');
+}
 
 function triggerPdfDownload(bytes: Uint8Array, filename: string): void {
   const copy = new Uint8Array(bytes.byteLength);
