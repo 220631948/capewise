@@ -218,7 +218,6 @@ export const WatchlistsPage = ({
     if (!isCreating) return;
     let cancelled = false;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), SUBURB_FETCH_TIMEOUT_MS);
 
     const loadSuburbs = async () => {
       try {
@@ -234,8 +233,23 @@ export const WatchlistsPage = ({
           return;
         }
         if (typeof fetch !== 'function') return;
+        let combinedSignal: AbortSignal = controller.signal;
+        try {
+          if (
+            typeof AbortSignal !== 'undefined' &&
+            typeof AbortSignal.any === 'function' &&
+            typeof AbortSignal.timeout === 'function'
+          ) {
+            combinedSignal = AbortSignal.any([
+              controller.signal,
+              AbortSignal.timeout(SUBURB_FETCH_TIMEOUT_MS),
+            ]);
+          }
+        } catch {
+          combinedSignal = controller.signal;
+        }
         const response = await fetch('/api/suburbs?pageSize=500', {
-          signal: controller.signal,
+          signal: combinedSignal,
         });
         if (!response.ok) return;
         const data = (await response.json()) as { suburbs?: Array<{ suburb?: string }> };
@@ -249,15 +263,12 @@ export const WatchlistsPage = ({
         }
       } catch {
         // Silently fall back to static Cape Town suburb names
-      } finally {
-        clearTimeout(timeoutId);
       }
     };
 
     void loadSuburbs();
     return () => {
       cancelled = true;
-      clearTimeout(timeoutId);
       controller.abort();
     };
   }, [isCreating, suburbFetcher]);

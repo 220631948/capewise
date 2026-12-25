@@ -221,6 +221,13 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.strictEqual(searchManifestRoutes('Heritage', standardAccess)[0]?.fullPath, '/app/heritage');
     assert.strictEqual(searchManifestRoutes('Workspaces', tenantAdminAccess)[0]?.fullPath, '/app/workspaces');
     assert.strictEqual(searchManifestRoutes('Rezoning', standardAccess)[0]?.fullPath, '/app/planning/wizard');
+    // Experimental statutory pre-screeners live in 'lab' with Preview badges;
+    // Valuation Appeals stays in primary 'spatial' navigation.
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['planning/wizard']?.navGroup, 'lab');
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['planning/wizard']?.badge, 'Preview');
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['heritage']?.navGroup, 'lab');
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['heritage']?.badge, 'Preview');
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['appeals']?.navGroup, 'spatial');
   });
 
   it('redirects duplicate legacy aliases cleanly to canonical paths', () => {
@@ -235,6 +242,27 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.strictEqual(adminWorkspacesAlias.disposition, 'redirect');
     assert.strictEqual(adminWorkspacesAlias.canonicalTarget, '/app/workspaces');
     assert.strictEqual(adminWorkspacesAlias.redirectTo, '/app/workspaces');
+
+    const areasAlias = APP_ROUTE_MANIFEST_BY_PATH['areas'];
+    assert.ok(areasAlias, 'areas alias must exist in manifest');
+    assert.strictEqual(areasAlias.disposition, 'redirect');
+    assert.strictEqual(areasAlias.canonicalTarget, '/app/suburbs');
+    assert.strictEqual(areasAlias.redirectTo, '/app/suburbs');
+    assert.strictEqual(areasAlias.showInSidebar, false);
+    assert.strictEqual(areasAlias.searchable, false);
+
+    const standardAccess = {
+      isAuthenticated: true,
+      claims: { role: 'standard_user' },
+      isSuperAdmin: false,
+      isTenantAdmin: false,
+    };
+    const spatialGroup = getSidebarGroups(standardAccess, 'general').find((g) => g.key === 'spatial');
+    const spatialPaths = spatialGroup?.items.map((i) => i.fullPath) ?? [];
+    assert.ok(spatialPaths.includes('/app/suburbs'), 'spatial sidebar group must include /app/suburbs');
+    assert.ok(!spatialPaths.includes('/app/areas'), 'spatial sidebar group must not include /app/areas');
+    assert.strictEqual(searchManifestRoutes('areas', standardAccess)[0]?.fullPath, '/app/suburbs');
+    assert.strictEqual(searchManifestRoutes('precincts', standardAccess)[0]?.fullPath, '/app/suburbs');
   });
 
   it('guarantees every sidebar item and bottom utility link uses a unique icon', () => {

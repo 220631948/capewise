@@ -80,13 +80,13 @@ import {
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { DataConfidenceTier } from '@/types/confidence';
 import { ValuationMatrixResult } from '@/types/spatial';
+import { downloadBlob } from '@/utils/blobDownload';
 import { formatSg26Code, type ParcelRecord } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
-import { downloadBlob } from '@/utils/blobDownload';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/components/ui/useToast';
 
@@ -326,7 +326,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
       const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
       const filename = `erf_${safeErf}_lo19.dxf`;
       const blob = new Blob([dxfContent], { type: 'application/dxf;charset=utf-8;' });
-      downloadBlob(blob, filename, { revokeDelayMs: 1000 });
+      downloadBlob(blob, filename);
       toast({
         title: 'DXF boundary exported',
         description: `${filename} downloaded in Hartebeesthoek94 Lo19 metres.`,
