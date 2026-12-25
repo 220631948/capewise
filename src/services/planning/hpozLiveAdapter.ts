@@ -630,24 +630,16 @@ export async function fetchLiveHpozFeatures(
     f: 'geojson',
   });
 
-  const controller = new AbortController();
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-  let rawText: string;
-  try {
-    const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
-      method: 'GET',
-      headers: { Accept: 'application/geo+json, application/json' },
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`HPOZ live upstream HTTP ${res.status}`);
-    }
-    rawText = await res.text();
-  } finally {
-    clearTimeout(timer);
+  const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/geo+json, application/json' },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) {
+    throw new Error(`HPOZ live upstream HTTP ${res.status}`);
   }
+  const rawText = await res.text();
 
   if (rawText.length > MAX_RESPONSE_BYTES) {
     throw new Error('HPOZ live response exceeded size budget');

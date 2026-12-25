@@ -323,7 +323,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         {/* Sub-View 5: Feasibility Dossier */}
         <TabsContent value="feasibility_dossier" className="mt-0 space-y-4">
           {/* 1. Development Potential Score Hero Card */}
-          <div className="p-4 rounded-xl border border-primary-500/30 bg-gradient-to-br from-primary-500/10 via-surface-50 to-surface-100 dark:from-primary-900/40 dark:via-surface-900 dark:to-surface-900 shadow-sm relative overflow-hidden">
+          <div className="p-4 rounded-xl border border-primary-500/30 bg-linear-to-br from-primary-500/10 via-surface-50 to-surface-100 dark:from-primary-900/40 dark:via-surface-900 dark:to-surface-900 shadow-sm relative overflow-hidden">
             <div className="flex items-start justify-between">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-widest text-primary-600 dark:text-primary-400 flex items-center gap-1.5">
@@ -543,6 +543,3 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
     </div>
   );
 };
-
-export const PropertyPlanningTab = ParcelPlanningTab;
-export type PropertyPlanningTabProps = ParcelPlanningTabProps;

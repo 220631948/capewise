@@ -96,7 +96,7 @@ export const CTASection: React.FC = () => {
         {[0, 25, 50, 75, 100].map((pct) => (
           <div
             key={pct}
-            className="absolute inset-x-0 h-px bg-gradient-to-r from-transparent via-surface-700/20 to-transparent"
+            className="absolute inset-x-0 h-px bg-linear-to-r from-transparent via-surface-700/20 to-transparent"
             style={{ top: `${pct}%` }}
           />
         ))}
@@ -128,7 +128,7 @@ export const CTASection: React.FC = () => {
           className="mb-6 font-display text-3xl font-bold tracking-tight text-balance text-white sm:text-4xl md:text-5xl lg:text-6xl"
         >
           Evaluate Cape Town property with the{" "}
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary-300 to-accent-cyan-400">
+          <span className="text-transparent bg-clip-text bg-linear-to-r from-primary-300 to-accent-cyan-400">
             spatial evidence in view.
           </span>
         </motion.h2>
