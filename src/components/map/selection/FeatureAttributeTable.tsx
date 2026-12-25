@@ -51,6 +51,7 @@ import { AccessibleResizeHandle, ResizePresetMenu } from '@/components/ui/Access
 import type { SelectionAction } from '@/hooks/useSpatialSelection';
 import { useGeographicScope } from '@/hooks/useGeographicScope';
 import { deriveFeatureId } from '@/utils/featureId';
+import { downloadBlob } from '@/utils/blobDownload';
 import {
   buildAttributeColumns,
   featuresToCsv,
@@ -234,14 +235,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
   const handleExport = () => {
     const csv = featuresToCsv(sorted, columns);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `capewise-features-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `capewise-features-${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
   return (
