@@ -33,7 +33,6 @@
  *   - pdf-lib (PDFDocument, rgb, StandardFonts) dynamic/static
  *   - @/types/domain (LngLatTuple guards), @/services/SpatialComputationService (CoCT math)
  *   - @/utils/geoExport (convertGeoJsonToDxf)
- *   - @/utils/blobDownload (downloadBlob)
  *   - @/services/coordinateTransformService (wgs84ToLo19, formatLoDisplay)
  *
  * DATA FLOW:
@@ -69,13 +68,13 @@ import {
 } from '@/services/SpatialComputationService';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
 import type { DxfCoordinateMode } from '@/utils/geoExport';
+import { downloadBlob } from '@/utils/blobDownload';
 import { wgs84ToLo19, formatLoDisplay } from '@/services/coordinateTransformService';
 import {
   NULL_ISLAND_EPSILON_EXACT,
   isNullIsland as isNullIslandGuard,
 } from '@/utils/coordinateGuards';
 import { formatZar, formatNumberZa } from '@/utils/formatters';
-import { downloadBlob } from '@/utils/blobDownload';
 
 export type { DxfCoordinateMode } from '@/utils/geoExport';
 
@@ -282,7 +281,7 @@ export function exportCadastreCsv(
   const content = buildCadastreCsvContent(records);
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
   const filename = getExportFilename('csv', mode, opts?.dateStr ?? isoDate());
-  downloadBlob(blob, filename, { revokeDelayMs: 1000 });
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -394,7 +393,7 @@ export function exportEnrichedImportCsv(
   const dateStr = opts?.dateStr ?? isoDate();
   const suffix = opts?.errorsOnly ? 'errors' : 'enriched';
   const filename = `capewise_import_${dateStr}_${suffix}.csv`;
-  downloadBlob(blob, filename, { revokeDelayMs: 1000 });
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -479,7 +478,7 @@ export function exportCadastreGeoJson(
   };
   const blob = new Blob([JSON.stringify(enriched, null, 2)], { type: 'application/geo+json;charset=utf-8;' });
   const filename = getExportFilename('geojson', opts.mode, opts.dateStr ?? isoDate());
-  downloadBlob(blob, filename, { revokeDelayMs: 1000 });
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -556,7 +555,7 @@ export function exportCadastreDxf(
   const dxfText = buildCadastreDxfContent(records, { crs: opts.crs, mode: opts.mode });
   const blob = new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' });
   const filename = getExportFilename('dxf', opts.mode, opts.dateStr ?? isoDate());
-  downloadBlob(blob, filename, { revokeDelayMs: 1000 });
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -581,7 +580,7 @@ export function exportCadastreJson(
   };
   const blob = new Blob([JSON.stringify(dataset, null, 2)], { type: 'application/json;charset=utf-8;' });
   const filename = getExportFilename('json', mode, opts?.dateStr ?? isoDate());
-  downloadBlob(blob, filename, { revokeDelayMs: 1000 });
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -628,7 +627,7 @@ export function exportDealsCsv(records: DealExportRecord[], mode: ExportMode | '
   const content = buildDealsCsvContent(records);
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
   const filename = getDealExportFilename('csv', mode, opts?.dateStr ?? isoDate());
-  downloadBlob(blob, filename, { revokeDelayMs: 1000 });
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -687,7 +686,7 @@ export function exportDealsGeoJson(
   };
   const blob = new Blob([JSON.stringify(enriched, null, 2)], { type: 'application/geo+json;charset=utf-8;' });
   const filename = getDealExportFilename('geojson', mode, opts?.dateStr ?? isoDate());
-  downloadBlob(blob, filename, { revokeDelayMs: 1000 });
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -701,7 +700,7 @@ export function exportDealsJson(
     { type: 'application/json;charset=utf-8;' },
   );
   const filename = getDealExportFilename('json', mode, opts?.dateStr ?? isoDate());
-  downloadBlob(blob, filename, { revokeDelayMs: 1000 });
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -1006,7 +1005,7 @@ export async function generateCadastreGisPdf(
   try {
     const bytes = await buildCadastreGisPdfBytes(records, { ...opts, dateStr });
     const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
-    downloadBlob(blob, filename, { revokeDelayMs: 1000 });
+    downloadBlob(blob, filename);
     return filename;
   } catch (err) {
     // Graceful fallback: attempt print
