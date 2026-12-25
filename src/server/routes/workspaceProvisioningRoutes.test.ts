@@ -570,7 +570,6 @@ test('auto-provision creates personal tenant, sets tenant_admin claims, writes u
     },
     async createCustomToken(uid: string, claims: Record<string, unknown>) {
       customTokenCalls += 1;
-      customTokenCalls += 1;
       return `custom_token_${uid}_${claims.tenantId}`;
     },
   } as any;
@@ -679,20 +678,37 @@ test('auto-provision detects existing legacy personal_{uid} tenant document with
       },
     },
   });
-  const { adminApp, claimsByUid, setCalls, customTokenCalls } = createMockAdminApp();
-  let setClaimsCalls = 0;
+  const { adminAuth, setCalls, customTokenCalls } = createMockAdminApp();
 
-  const adminAuth = {
-    async getUser() {
-      return { customClaims: { role: 'standard_user', tenantId: 'tenant_existing_org' } };
+  const handler = createAutoProvisionWorkspaceHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    auth: {
+      decodedToken: { uid: 'uid_legacy_1', email: 'legacy@capewise.test' },
+      identity: { uid: 'uid_legacy_1', email: 'legacy@capewise.test', role: null, isSuperAdmin: false, tenantId: null },
     },
-    async setCustomUserClaims() {
-      setClaimsCalls += 1;
-    },
-    async createCustomToken() {
-      throw new Error('should not mint token for existing tenant');
-    },
-  } as any;
+  };
+  const mockRes = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 200);
+  assert.equal(mockRes.getBody().provisioned, false);
+  assert.equal(mockRes.getBody().tenantId, 'personal_uid_legacy_1');
+  assert.equal(db.getTenantSetCount(), 0);
+  assert.equal(Object.keys(db.store.tenants).length, 1);
+  assert.equal(setCalls.length, 0);
+  assert.equal(customTokenCalls.length, 0);
+});
+
+test('auto-provision preserves existing organization tenantId from custom claims without creating tenant or overwriting claims', async () => {
+  const db = createInMemoryFirestore();
+  const { adminAuth, claimsByUid, setCalls, customTokenCalls } = createMockAdminApp({
+    'user-existing-3': { role: 'standard_user', tenantId: 'tenant_existing_org' },
+  });
 
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => db,
