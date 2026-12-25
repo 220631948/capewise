@@ -48,7 +48,6 @@ import { useSearchParams } from 'react-router';
 import { useCallback, useEffect, useRef } from 'react';
 import {
   countActiveMapFilters,
-  EMPTY_MAP_FILTERS,
   mapFilterStore,
   normalizeMapFilters,
   useMapFilterStore,
@@ -66,122 +65,124 @@ export interface MapFilters {
   listingStatus: string;
 }
 
+function parseFiltersFromSearchParams(searchParams: URLSearchParams): MapFilters {
+  return {
+    locations: searchParams.getAll('location'),
+    allotmentAreas: searchParams.getAll('allotmentArea'),
+    zonings: searchParams.getAll('zoning'),
+    priceMin: searchParams.has('priceMin') ? Number(searchParams.get('priceMin')) : null,
+    priceMax: searchParams.has('priceMax') ? Number(searchParams.get('priceMax')) : null,
+    propertyTypes: searchParams.getAll('type'),
+    bedrooms: searchParams.get('bedrooms') || null,
+    features: searchParams.getAll('feature'),
+    listingStatus: searchParams.get('status') || 'All',
+  };
+}
+
+function applyFiltersToSearchParams(
+  prev: URLSearchParams,
+  filters: Partial<MapFilters>,
+): URLSearchParams {
+  const next = new URLSearchParams(prev);
+
+  // Remove all filter params first
+  next.delete('location');
+  next.delete('allotmentArea');
+  next.delete('zoning');
+  next.delete('priceMin');
+  next.delete('priceMax');
+  next.delete('type');
+  next.delete('bedrooms');
+  next.delete('feature');
+  next.delete('status');
+
+  if (filters.locations) {
+    filters.locations.forEach((loc) => next.append('location', loc));
+  }
+  if (filters.allotmentAreas) {
+    filters.allotmentAreas.forEach((area) => next.append('allotmentArea', area));
+  }
+  if (filters.zonings) {
+    filters.zonings.forEach((z) => next.append('zoning', z));
+  }
+  if (filters.priceMin !== null && filters.priceMin !== undefined) {
+    next.set('priceMin', filters.priceMin.toString());
+  }
+  if (filters.priceMax !== null && filters.priceMax !== undefined) {
+    next.set('priceMax', filters.priceMax.toString());
+  }
+  if (filters.propertyTypes) {
+    filters.propertyTypes.forEach((t) => next.append('type', t));
+  }
+  if (filters.bedrooms !== null && filters.bedrooms !== undefined) {
+    next.set('bedrooms', filters.bedrooms);
+  }
+  if (filters.features) {
+    filters.features.forEach((f) => next.append('feature', f));
+  }
+  if (filters.listingStatus !== null && filters.listingStatus !== undefined) {
+    next.set('status', filters.listingStatus);
+  }
+
+  return next;
+}
+
+function clearFilterSearchParams(prev: URLSearchParams): URLSearchParams {
+  const next = new URLSearchParams(prev);
+  next.delete('location');
+  next.delete('allotmentArea');
+  next.delete('zoning');
+  next.delete('priceMin');
+  next.delete('priceMax');
+  next.delete('type');
+  next.delete('bedrooms');
+  next.delete('feature');
+  next.delete('status');
+  return next;
+}
+
 export function useMapFilters() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { filters: storeFilters } = useMapFilterStore();
   const lastSyncedUrlSignatureRef = useRef<string | null>(null);
 
   const getFilters = useCallback((): MapFilters => {
-    return {
-      locations: searchParams.getAll('location'),
-      allotmentAreas: searchParams.getAll('allotmentArea'),
-      zonings: searchParams.getAll('zoning'),
-      priceMin: searchParams.has('priceMin') ? Number(searchParams.get('priceMin')) : null,
-      priceMax: searchParams.has('priceMax') ? Number(searchParams.get('priceMax')) : null,
-      propertyTypes: searchParams.getAll('type'),
-      bedrooms: searchParams.get('bedrooms') || null,
-      features: searchParams.getAll('feature'),
-      listingStatus: searchParams.get('status') || 'All',
-    };
+    return parseFiltersFromSearchParams(searchParams);
   }, [searchParams]);
-
-  const setFilters = useCallback((filters: Partial<MapFilters>) => {
-    setSearchParams(prev => {
-      const next = new URLSearchParams(prev);
-      
-      if ('locations' in filters && filters.locations) {
-        next.delete('location');
-        filters.locations.forEach(loc => next.append('location', loc));
-      }
-
-      if ('allotmentAreas' in filters && filters.allotmentAreas) {
-        next.delete('allotmentArea');
-        filters.allotmentAreas.forEach(area => next.append('allotmentArea', area));
-      }
-
-      if ('zonings' in filters && filters.zonings) {
-        next.delete('zoning');
-        filters.zonings.forEach(z => next.append('zoning', z));
-      }
-      
-      if ('priceMin' in filters) {
-        if (filters.priceMin === null || isNaN(filters.priceMin)) next.delete('priceMin');
-        else next.set('priceMin', filters.priceMin.toString());
-      }
-      
-      if ('priceMax' in filters) {
-        if (filters.priceMax === null || isNaN(filters.priceMax)) next.delete('priceMax');
-        else next.set('priceMax', filters.priceMax.toString());
-      }
-      
-      if ('propertyTypes' in filters && filters.propertyTypes) {
-        next.delete('type');
-        filters.propertyTypes.forEach(t => next.append('type', t));
-      }
-      
-      if ('bedrooms' in filters) {
-        if (!filters.bedrooms) next.delete('bedrooms');
-        else next.set('bedrooms', filters.bedrooms);
-      }
-      
-      if ('features' in filters && filters.features) {
-        next.delete('feature');
-        filters.features.forEach(f => next.append('feature', f));
-      }
-      
-      if ('listingStatus' in filters) {
-        if (!filters.listingStatus || filters.listingStatus === 'All') next.delete('status');
-        else next.set('status', filters.listingStatus);
-      }
-    })
-  }, [setSearchParams]);
-
-  // Sync mapFilterStore -> URL when another control (e.g. MunicipalitySelector) mutates store
-  useEffect(() => {
-    if (
-      lastSyncedUrlSignatureRef.current !== null &&
-      storeSignature !== lastSyncedUrlSignatureRef.current
-    ) {
-      lastSyncedUrlSignatureRef.current = storeSignature;
-      setSearchParams(
-        (prev) => applyFiltersToSearchParams(prev, mapFilterStore.getState().filters),
-        { replace: true },
-      );
-    }
-  }, [setSearchParams]);
 
   const setFilters = useCallback(
     (partial: Partial<MapFilters>) => {
+      const currentFilters = parseFiltersFromSearchParams(searchParams);
       const nextFilters = normalizeMapFilters({
-        ...mapFilterStore.getState().filters,
+        ...currentFilters,
         ...partial,
       });
-      lastSyncedUrlSignatureRef.current = serializeFilterSignature(nextFilters);
-      mapFilterStore.replaceFilters(nextFilters);
-      setSearchParams((prev) => applyFiltersToSearchParams(prev, nextFilters), {
-        replace: true,
-      });
+      const nextSearchParams = applyFiltersToSearchParams(searchParams, nextFilters);
+      setSearchParams(nextSearchParams, { replace: true });
     },
-    [setSearchParams],
+    [searchParams, setSearchParams],
   );
+
+  // Sync mapFilterStore -> URL when another control mutates store
+  useEffect(() => {
+    const nextSearchParams = applyFiltersToSearchParams(searchParams, storeFilters);
+    setSearchParams(nextSearchParams, { replace: true });
+  }, [storeFilters, searchParams, setSearchParams]);
 
   const replaceFilters = useCallback(
     (next: Partial<MapFilters> | null | undefined) => {
-      const normalized = normalizeMapFilters(next);
-      lastSyncedUrlSignatureRef.current = serializeFilterSignature(normalized);
-      mapFilterStore.replaceFilters(normalized);
-      setSearchParams((prev) => applyFiltersToSearchParams(prev, normalized), {
-        replace: true,
-      });
+      const normalized = normalizeMapFilters(next ?? {});
+      const nextSearchParams = applyFiltersToSearchParams(searchParams, normalized);
+      setSearchParams(nextSearchParams, { replace: true });
     },
-    [setSearchParams],
+    [searchParams, setSearchParams],
   );
 
   const clearFilters = useCallback(() => {
-    lastSyncedUrlSignatureRef.current = serializeFilterSignature(EMPTY_MAP_FILTERS);
+    const nextSearchParams = clearFilterSearchParams(searchParams);
     mapFilterStore.clearFilters();
-    setSearchParams((prev) => clearFilterSearchParams(prev), { replace: true });
-  }, [setSearchParams]);
+    setSearchParams(nextSearchParams, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const activeCount = countActiveMapFilters(storeFilters);
 

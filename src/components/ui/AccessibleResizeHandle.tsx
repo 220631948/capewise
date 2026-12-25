@@ -245,7 +245,7 @@ export interface AccessibleResizeHandleProps {
 }
 
 export const AccessibleResizeHandle = React.forwardRef<
-  HTMLDivElement,
+  HTMLButtonElement,
   AccessibleResizeHandleProps
 >(
   (
@@ -281,7 +281,7 @@ export const AccessibleResizeHandle = React.forwardRef<
       [min, max]
     );
 
-    const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
       const deltaSize = event.shiftKey ? largeStep : step;
       const dir = invertDirection ? -1 : 1;
 
@@ -333,7 +333,7 @@ export const AccessibleResizeHandle = React.forwardRef<
       }
     };
 
-    const handlePointerDown: React.PointerEventHandler<HTMLDivElement> = (event) => {
+    const handlePointerDown: React.PointerEventHandler<HTMLButtonElement> = (event) => {
       if (externalPointerDown) {
         externalPointerDown(event);
         return;

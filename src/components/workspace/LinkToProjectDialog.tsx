@@ -46,6 +46,7 @@ import React, { useState, useEffect, useRef, useId } from 'react';
 import { useNavigate } from 'react-router';
 import { FolderPlus, FolderKanban, X, Check, Loader2, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
 import { useProjects } from '@/hooks/useProjects';
 import { useBookmarks } from '@/hooks/useBookmarks';
