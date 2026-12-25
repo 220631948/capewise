@@ -144,6 +144,26 @@ describe('resolveCctCadastreTargetUrl', () => {
     );
     assert.equal(duplicateMixed.ok, false);
   });
+
+  test('preserves valid percent-encoded path segments and base-only requests without changing origin', () => {
+    const encoded = resolveCctCadastreTargetUrl(
+      '/api/cct-cadastre/My%20Layer/MapServer/0/query?upstream=provincial&f=json',
+      'provincial'
+    );
+    assert.equal(encoded.ok, true);
+    if (encoded.ok) {
+      assert.equal(
+        encoded.targetUrl,
+        `${CCT_UPSTREAMS.provincial}/My%20Layer/MapServer/0/query?f=json`
+      );
+    }
+
+    const baseOnly = resolveCctCadastreTargetUrl('/api/cct-cadastre?upstream=parcels', 'parcels');
+    assert.equal(baseOnly.ok, true);
+    if (baseOnly.ok) {
+      assert.equal(baseOnly.targetUrl, `${CCT_UPSTREAMS.parcels}?f=json`);
+    }
+  });
 });
 
 async function rawHttpGet(
