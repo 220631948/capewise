@@ -287,7 +287,10 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
     await handleDossierReassessmentRequest(
       {
         params: { sealId: 'CW-NONEXIST' },
-        auth: { decodedToken: { uid: 'usr_valid' } },
+        auth: {
+          decodedToken: { uid: 'usr_valid' },
+          identity: { uid: 'usr_valid', tenantId: 'tenant_test_1', isSuperAdmin: false },
+        },
       },
       {
         status: (code) => {
@@ -303,7 +306,7 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
     assert.equal(body?.code, 'SEAL_NOT_FOUND');
   });
 
-  it('13. HTTP endpoint POST /api/permitwise/dossiers/:sealId/reassess returns 202 Accepted for valid seal', async () => {
+  it('13. HTTP endpoint POST /api/permitwise/dossiers/:sealId/reassess returns 202 Accepted for valid same-tenant seal', async () => {
     let statusCode = 0;
     let body: any = null;
     const store = createMockSealStore([mockHistoricalSeal]);
@@ -311,7 +314,10 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
     await handleDossierReassessmentRequest(
       {
         params: { sealId: mockHistoricalSeal.shortCode },
-        auth: { decodedToken: { uid: 'usr_valid', tenantId: 'tenant_test_1' } },
+        auth: {
+          decodedToken: { uid: 'usr_valid' },
+          identity: { uid: 'usr_valid', tenantId: 'tenant_test_1', isSuperAdmin: false },
+        },
       },
       {
         status: (code) => {
@@ -327,5 +333,244 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
     assert.equal(body?.success, true);
     assert.ok(body?.data?.jobId);
     assert.equal(body?.data?.supersedesSealId, 'CW-HIST0001');
+    assert.equal(body?.data?.discountedPriceZar, 99);
+  });
+
+  it('14. HTTP endpoint POST /api/permitwise/dossiers/:sealId/reassess rejects cross-tenant caller (tenant_b) on tenant_a seal with 403', async () => {
+    const tenantASeal: ReportSealRecord = {
+      ...mockHistoricalSeal,
+      id: 'c3d4e5f6a1b20000000000000000000000000000000000000000000000000003',
+      shortCode: 'CW-TENANTA1',
+      parcelId: 'C01600000000100100000',
+      tenantId: 'tenant_a',
+    };
+    const store = createMockSealStore([tenantASeal]);
+
+    let statusCode = 0;
+    let body: any = null;
+
+    await handleDossierReassessmentRequest(
+      {
+        params: { sealId: 'CW-TENANTA1' },
+        auth: {
+          decodedToken: { uid: 'user_tenant_b', tenantId: 'tenant_b' },
+          identity: { uid: 'user_tenant_b', tenantId: 'tenant_b', isSuperAdmin: false },
+        },
+      },
+      {
+        status: (code) => {
+          statusCode = code;
+          return { json: (b) => { body = b; } };
+        },
+        json: (b) => { body = b; },
+      },
+      store,
+    );
+
+    assert.equal(statusCode, 403);
+    assert.equal(body?.success, false);
+    assert.equal(body?.code, 'FORBIDDEN');
+    assert.equal(body?.data, undefined);
+  });
+
+  it('15. HTTP endpoint POST /api/permitwise/dossiers/:sealId/reassess rejects cross-tenant caller on superseded seal without disclosing supersededBySealId', async () => {
+    const tenantASeal: ReportSealRecord = {
+      ...mockHistoricalSeal,
+      id: 'c3d4e5f6a1b20000000000000000000000000000000000000000000000000004',
+      shortCode: 'CW-TENANTA2',
+      tenantId: 'tenant_a',
+    };
+    const tenantASuperseding: ReportSealRecord = {
+      ...mockHistoricalSeal,
+      id: 'd4e5f6a1b2c30000000000000000000000000000000000000000000000000005',
+      shortCode: 'CW-SECRETNEW',
+      tenantId: 'tenant_a',
+      supersedesSealId: tenantASeal.id,
+      statutorySchemeVersion: 'DMS-2015-v2.4',
+    };
+    const store = createMockSealStore([tenantASeal, tenantASuperseding]);
+
+    let statusCode = 0;
+    let body: any = null;
+
+    await handleDossierReassessmentRequest(
+      {
+        params: { sealId: 'CW-TENANTA2' },
+        auth: {
+          decodedToken: { uid: 'user_tenant_b' },
+          identity: { uid: 'user_tenant_b', tenantId: 'tenant_b', isSuperAdmin: false },
+        },
+      },
+      {
+        status: (code) => {
+          statusCode = code;
+          return { json: (b) => { body = b; } };
+        },
+        json: (b) => { body = b; },
+      },
+      store,
+    );
+
+    assert.equal(statusCode, 403);
+    assert.equal(body?.success, false);
+    assert.equal(body?.code, 'FORBIDDEN');
+    assert.equal(JSON.stringify(body).includes('CW-SECRETNEW'), false);
+  });
+
+  it('16. HTTP endpoint POST /api/permitwise/dossiers/:sealId/reassess rejects solo caller without identity tenantId with 403 TENANT_REQUIRED', async () => {
+    const tenantASeal: ReportSealRecord = {
+      ...mockHistoricalSeal,
+      id: 'c3d4e5f6a1b20000000000000000000000000000000000000000000000000006',
+      shortCode: 'CW-TENANTA1',
+      tenantId: 'tenant_a',
+    };
+    const store = createMockSealStore([tenantASeal]);
+
+    // Case A: solo caller with no tenantId at all
+    let statusCode = 0;
+    let body: any = null;
+    await handleDossierReassessmentRequest(
+      {
+        params: { sealId: 'CW-TENANTA1' },
+        auth: {
+          decodedToken: { uid: 'user_solo' },
+          identity: { uid: 'user_solo', tenantId: null, isSuperAdmin: false },
+        },
+      },
+      {
+        status: (code) => {
+          statusCode = code;
+          return { json: (b) => { body = b; } };
+        },
+        json: (b) => { body = b; },
+      },
+      store,
+    );
+
+    assert.equal(statusCode, 403);
+    assert.equal(body?.success, false);
+    assert.equal(body?.code, 'TENANT_REQUIRED');
+
+    // Case B: decodedToken has tenantId but verified identity does not (must ignore decodedToken.tenantId)
+    statusCode = 0;
+    body = null;
+    await handleDossierReassessmentRequest(
+      {
+        params: { sealId: 'CW-TENANTA1' },
+        auth: {
+          decodedToken: { uid: 'user_solo', tenantId: 'tenant_a' },
+          identity: { uid: 'user_solo', tenantId: null, isSuperAdmin: false },
+        },
+      },
+      {
+        status: (code) => {
+          statusCode = code;
+          return { json: (b) => { body = b; } };
+        },
+        json: (b) => { body = b; },
+      },
+      store,
+    );
+
+    assert.equal(statusCode, 403);
+    assert.equal(body?.success, false);
+    assert.equal(body?.code, 'TENANT_REQUIRED');
+  });
+
+  it('17. HTTP endpoint POST /api/permitwise/dossiers/:sealId/reassess denies non-super-admin callers fail-closed for legacy seal without tenantId', async () => {
+    const legacySeal: ReportSealRecord = {
+      ...mockHistoricalSeal,
+      id: 'e5f6a1b2c3d40000000000000000000000000000000000000000000000000007',
+      shortCode: 'CW-LEGACY01',
+      tenantId: '',
+    };
+    const store = createMockSealStore([legacySeal]);
+
+    let statusCode = 0;
+    let body: any = null;
+    await handleDossierReassessmentRequest(
+      {
+        params: { sealId: 'CW-LEGACY01' },
+        auth: {
+          decodedToken: { uid: 'user_tenant_a' },
+          identity: { uid: 'user_tenant_a', tenantId: 'tenant_a', isSuperAdmin: false },
+        },
+      },
+      {
+        status: (code) => {
+          statusCode = code;
+          return { json: (b) => { body = b; } };
+        },
+        json: (b) => { body = b; },
+      },
+      store,
+    );
+
+    assert.equal(statusCode, 403);
+    assert.equal(body?.success, false);
+    assert.equal(body?.code, 'FORBIDDEN');
+  });
+
+  it('18. HTTP endpoint POST /api/permitwise/dossiers/:sealId/reassess allows tenant_a owner and verified super admin with 202 Accepted', async () => {
+    const tenantASeal: ReportSealRecord = {
+      ...mockHistoricalSeal,
+      id: 'f6a1b2c3d4e50000000000000000000000000000000000000000000000000008',
+      shortCode: 'CW-TENANTA1',
+      tenantId: 'tenant_a',
+    };
+    const store = createMockSealStore([tenantASeal]);
+
+    // Case A: tenant_a caller succeeds
+    let statusCode = 0;
+    let body: any = null;
+    await handleDossierReassessmentRequest(
+      {
+        params: { sealId: 'CW-TENANTA1' },
+        auth: {
+          decodedToken: { uid: 'user_tenant_a' },
+          identity: { uid: 'user_tenant_a', tenantId: 'tenant_a', isSuperAdmin: false },
+        },
+      },
+      {
+        status: (code) => {
+          statusCode = code;
+          return { json: (b) => { body = b; } };
+        },
+        json: (b) => { body = b; },
+      },
+      store,
+    );
+
+    assert.equal(statusCode, 202);
+    assert.equal(body?.success, true);
+    assert.equal(body?.data?.supersedesSealId, 'CW-TENANTA1');
+    assert.equal(body?.data?.discountedPriceZar, 99);
+
+    // Case B: verified super admin without a personal tenantId succeeds
+    statusCode = 0;
+    body = null;
+    await handleDossierReassessmentRequest(
+      {
+        params: { sealId: 'CW-TENANTA1' },
+        auth: {
+          decodedToken: { uid: 'user_super_admin' },
+          identity: { uid: 'user_super_admin', tenantId: null, isSuperAdmin: true },
+        },
+      },
+      {
+        status: (code) => {
+          statusCode = code;
+          return { json: (b) => { body = b; } };
+        },
+        json: (b) => { body = b; },
+      },
+      store,
+    );
+
+    assert.equal(statusCode, 202);
+    assert.equal(body?.success, true);
+    assert.ok(body?.data?.jobId);
+    assert.equal(body?.data?.supersedesSealId, 'CW-TENANTA1');
+    assert.equal(body?.data?.discountedPriceZar, 99);
   });
 });
