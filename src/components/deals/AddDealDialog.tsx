@@ -349,7 +349,7 @@ const AddDealDialogInner: React.FC<
       if (result.status === 'staged_locally') {
         toast({
           title: 'Saved Locally (Pending Sync)',
-          description: `"${projectName.trim()}" was saved to your local retry queue because Firestore could not be reached. It will show as Unsynced until synced.`,
+          description: `"${projectName.trim()}" was saved to your local retry queue because cloud sync could not be reached. It will show as Unsynced until synced.`,
           variant: 'warning',
         });
 

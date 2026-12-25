@@ -5107,7 +5107,7 @@ export const MapPage = () => {
                   } else if (result.status === 'staged_locally') {
                     toast({
                       title: 'Saved Locally (Pending Sync)',
-                      description: `"${dealData.projectName}" was queued locally because Firestore could not be reached. Open Deals to retry sync.`,
+                      description: `"${dealData.projectName}" was queued locally because cloud sync could not be reached. Open Deals to retry sync.`,
                       variant: 'warning',
                     });
                   } else {

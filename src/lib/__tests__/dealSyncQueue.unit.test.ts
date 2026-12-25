@@ -175,7 +175,6 @@ test('storage quota error returns { ok: false } instead of silently dropping dat
 test('replayPendingDealQueue replays creates and stage updates idempotently and clears only confirmed items', async () => {
   const storage = createMemoryStorage();
   const deal1 = makeDeal({ id: 'deal-1', stage: 'lead' });
-  const deal2 = makeDeal({ id: 'deal-2', stage: 'qualified' });
 
   enqueuePendingDealCreate('user-a', 'tenant-1', deal1, 'offline', storage);
   // Updating stage on a pending create coalesces into the pending create payload

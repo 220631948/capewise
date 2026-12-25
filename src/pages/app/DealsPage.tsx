@@ -416,7 +416,7 @@ export default function DealsPage() {
     if (result.syncedCount > 0 && result.failedCount === 0) {
       toast({
         title: 'Sync Complete',
-        description: `Synced ${result.syncedCount} pending deal update${result.syncedCount === 1 ? '' : 's'} to Firestore.`,
+        description: `Synced ${result.syncedCount} pending deal update${result.syncedCount === 1 ? '' : 's'} to cloud sync.`,
         variant: 'success',
       });
     } else if (result.syncedCount > 0 && result.failedCount > 0) {
@@ -428,7 +428,7 @@ export default function DealsPage() {
     } else if (result.failedCount > 0) {
       toast({
         title: 'Sync Failed',
-        description: result.errors[0] || 'Still unable to reach Firestore. Items remain queued locally.',
+        description: result.errors[0] || 'Still unable to reach cloud sync. Items remain queued locally.',
         variant: 'destructive',
       });
     }
@@ -792,7 +792,7 @@ export default function DealsPage() {
                   {pendingSyncItems.length} Unsynced Deal Update{pendingSyncItems.length === 1 ? '' : 's'} Pending Cloud Sync
                 </p>
                 <p className="font-mono text-[11px] mt-0.5">
-                  Saved locally in your account retry queue during a transient network error. Click Retry Sync once connectivity returns to persist to Firestore.
+                  Saved locally in your account retry queue during a transient network error. Click Retry Sync once connectivity returns to complete cloud sync.
                 </p>
               </div>
             </div>
@@ -1211,7 +1211,7 @@ export default function DealsPage() {
                               {pendingDealIds.has(deal.id) && (
                                 <span
                                   className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase border bg-state-warning/15 text-state-warning border-state-warning/40"
-                                  title="Saved locally — pending sync to Firestore"
+                                  title="Saved locally — pending cloud sync"
                                 >
                                   <CloudOff className="h-2.5 w-2.5" aria-hidden="true" />
                                   Unsynced

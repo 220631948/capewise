@@ -146,7 +146,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
             {isUnsynced && (
               <span
                 className="inline-flex items-center gap-1 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border bg-state-warning/20 text-state-warning border-state-warning/40 min-h-[20px]"
-                title="Saved locally — pending sync to Firestore"
+                title="Saved locally — pending cloud sync"
               >
                 <CloudOff className="h-2.5 w-2.5" aria-hidden="true" />
                 Unsynced

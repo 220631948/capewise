@@ -283,7 +283,7 @@ export function useDeals() {
       try {
         await setDoc(doc(db, 'deals', id), newDeal);
       } catch (err: unknown) {
-        const message = formatDealErrorMessage(err, 'Failed to create deal in Firestore.');
+        const message = formatDealErrorMessage(err, 'Failed to save deal.');
         const classification = classifyDealWriteError(err);
 
         if (classification === 'transient') {
