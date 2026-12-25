@@ -3,12 +3,15 @@
  * FILE: src/lib/__tests__/firestoreUtils.unit.test.ts
  * PURPOSE:
  *   Pure Node unit tests for getFirestoreTimestampMillis and
- *   compareByUpdatedAtDesc in src/lib/firestoreUtils.ts.
+ *   compareByUpdatedAtDesc in src/lib/firestoreUtils.ts, plus verification
+ *   that firestoreUtils remains free of external imports to preserve lazy
+ *   Firebase loading boundaries.
  *
  * RESPONSIBILITIES:
  *   - Verify Firestore Timestamp-like toMillis(), seconds, Date, and numeric ms normalization
  *   - Verify null/undefined/sentinel/invalid values safely fall back to 0
  *   - Verify descending updatedAt sorting order across mixed timestamp shapes
+ *   - Verify src/lib/firestoreUtils.ts has zero static import statements
  *
  * ARCHITECTURE ROLE:
  *   Unit test suite executed by `npm run test:unit` via tsx + node:test.
@@ -16,19 +19,26 @@
  * KEY ELEMENTS:
  *   - getFirestoreTimestampMillis test suite
  *   - compareByUpdatedAtDesc test suite
+ *   - zero-import boundary assertion for firestoreUtils.ts
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict
+ *   - node:test, node:assert/strict, node:fs, node:path, node:url
  *   - ../firestoreUtils
  * ============================================================
  */
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   getFirestoreTimestampMillis,
   compareByUpdatedAtDesc,
 } from '../firestoreUtils';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 
 describe('getFirestoreTimestampMillis', () => {
   test('uses toMillis() when present on a Firestore Timestamp-like object', () => {
@@ -88,5 +98,17 @@ describe('compareByUpdatedAtDesc', () => {
       0
     );
     assert.strictEqual(compareByUpdatedAtDesc({}, { updatedAt: null }), 0);
+  });
+});
+
+describe('firestoreUtils module boundary', () => {
+  test('contains zero external imports so lazy Firebase hooks remain isolated', () => {
+    const source = readFileSync(resolve(__dirname, '../firestoreUtils.ts'), 'utf8');
+    const withoutBlockComments = source.replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.strictEqual(
+      /^\s*import\s+/m.test(withoutBlockComments),
+      false,
+      'src/lib/firestoreUtils.ts must not contain any import statements',
+    );
   });
 });
