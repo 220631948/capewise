@@ -43,6 +43,7 @@ import { promisify } from 'util';
 import AdmZip from 'adm-zip';
 import {
   createFieldImportBatch,
+  getOwnedInspectionIds,
   insertFieldInspections,
   insertInspectionPhotos,
   getFieldInspectionsByParcel,
@@ -55,6 +56,7 @@ import type { AuthedRequest } from '../authGuard.ts';
 const execFileAsync = promisify(execFile);
 const EXTRACTOR_TIMEOUT_MS = 30_000;
 const EXTRACTOR_MAX_BUFFER_BYTES = 10 * 1024 * 1024;
+const MAX_PHOTO_UNCOMPRESSED_BYTES = 10 * 1024 * 1024;
 
 const ROOT_DIR = process.cwd();
 const EXTRACTOR_SCRIPT = path.join(ROOT_DIR, 'scripts', 'field', 'extract_survey_gpkg.py');
@@ -173,6 +175,8 @@ export function createSurveyRouter(
 
     const batchId = crypto.randomUUID();
     const tempBatchDir = path.join('/tmp', `capewise_import_${batchId}`);
+    const writtenPhotoPaths: string[] = [];
+    let persisted = false;
 
     try {
       await fs.promises.mkdir(tempBatchDir, { recursive: true });
@@ -246,8 +250,9 @@ export function createSurveyRouter(
       const rawInspections: any[] = parsedGpkg.inspections || [];
       const rawPhotos: any[] = parsedGpkg.photos || [];
 
-      // G. Validate Coordinates & EPSG:4326 Invariants
+      // G. Validate Coordinates, EPSG:4326 Invariants & Mint Server-Side Inspection UUIDs
       const validatedInspections: FieldInspectionInput[] = [];
+      const clientToServerInspectionId = new Map<string, string>();
       for (const insp of rawInspections) {
         const lat = parseFloat(insp.lat);
         const lng = parseFloat(insp.lng);
@@ -272,8 +277,20 @@ export function createSurveyRouter(
           });
         }
 
+        const serverInspectionId = crypto.randomUUID();
+        const clientInspId =
+          insp.id !== undefined && insp.id !== null ? String(insp.id).trim() : '';
+        if (clientInspId) {
+          if (clientToServerInspectionId.has(clientInspId)) {
+            return res.status(400).json({
+              error: `Duplicate inspection ID in survey package: ${clientInspId}.`,
+            });
+          }
+          clientToServerInspectionId.set(clientInspId, serverInspectionId);
+        }
+
         validatedInspections.push({
-          id: insp.id || crypto.randomUUID(),
+          id: serverInspectionId,
           batchId,
           tenantId,
           parcelId: insp.parcel_id || insp.parcelId || 'UNKNOWN_PARCEL',
@@ -290,42 +307,96 @@ export function createSurveyRouter(
         });
       }
 
-      // H. Process & Sanitize Photos (POPIA compliance)
+      // H. Validate Photo Inspection Ownership & Process Photos (POPIA compliance)
+      const resolvedPhotoInspectionIds: string[] = [];
+      const externalInspectionIds = new Set<string>();
+      for (const photo of rawPhotos) {
+        const rawInspId = photo.inspection_id ?? photo.inspectionId;
+        const clientPhotoInspId =
+          rawInspId !== undefined && rawInspId !== null ? String(rawInspId).trim() : '';
+        if (!clientPhotoInspId) {
+          return res.status(400).json({
+            error: 'Photo record is missing a valid inspection_id reference.',
+          });
+        }
+        const remappedId = clientToServerInspectionId.get(clientPhotoInspId);
+        if (remappedId) {
+          resolvedPhotoInspectionIds.push(remappedId);
+        } else {
+          resolvedPhotoInspectionIds.push(clientPhotoInspId);
+          externalInspectionIds.add(clientPhotoInspId);
+        }
+      }
+
+      if (externalInspectionIds.size > 0) {
+        const ownedExternalIds = await getOwnedInspectionIds(
+          [...externalInspectionIds],
+          tenantId
+        );
+        for (const extId of externalInspectionIds) {
+          if (!ownedExternalIds.has(extId)) {
+            return res.status(400).json({
+              error: 'Photo references an unknown or unauthorized inspection ID.',
+            });
+          }
+        }
+      }
+
       const validatedPhotos: InspectionPhotoInput[] = [];
       const tenantPhotoDir = path.join(UPLOADS_DIR, tenantId);
-      await fs.promises.mkdir(tenantPhotoDir, { recursive: true });
+      if (rawPhotos.length > 0) {
+        await fs.promises.mkdir(tenantPhotoDir, { recursive: true });
+      }
 
-      for (const photo of rawPhotos) {
-        let photoEntry = zip.getEntry(photo.file_path) || zip.getEntry(`DCIM/${path.basename(photo.file_path)}`);
-        if (!photoEntry) {
-          // Check inside field_pilot/DCIM/
-          photoEntry = zip.getEntry(`field_pilot/DCIM/${path.basename(photo.file_path)}`);
+      for (let i = 0; i < rawPhotos.length; i++) {
+        const photo = rawPhotos[i];
+        const resolvedInspectionId = resolvedPhotoInspectionIds[i];
+        const rawFilePath =
+          typeof photo.file_path === 'string'
+            ? photo.file_path
+            : typeof photo.filePath === 'string'
+              ? photo.filePath
+              : '';
+
+        let photoEntry: AdmZip.IZipEntry | null = null;
+        if (rawFilePath) {
+          photoEntry =
+            zip.getEntry(rawFilePath) ||
+            zip.getEntry(`DCIM/${path.basename(rawFilePath)}`) ||
+            zip.getEntry(`field_pilot/DCIM/${path.basename(rawFilePath)}`);
         }
 
+        const serverPhotoId = crypto.randomUUID();
         let photoSha = photo.sha256_hash || '';
         let destPath = '';
 
         if (photoEntry) {
-          const photoBytes = await readZipEntryAsync(photoEntry);
-          photoSha = crypto.createHash('sha256').update(photoBytes).digest('hex');
-          let safePhotoId: string;
-          try {
-            safePhotoId = photo.id ? sanitizeIdentifier(photo.id) : crypto.randomUUID();
-          } catch {
-            safePhotoId = crypto.randomUUID();
+          if (photoEntry.header.size > MAX_PHOTO_UNCOMPRESSED_BYTES) {
+            return res.status(400).json({
+              error: `Photo entry exceeds maximum allowed uncompressed size (${MAX_PHOTO_UNCOMPRESSED_BYTES} bytes).`,
+            });
           }
-          const photoFileName = `${safePhotoId}.jpg`;
+
+          const photoBytes = await readZipEntryAsync(photoEntry);
+          if (photoBytes.length > MAX_PHOTO_UNCOMPRESSED_BYTES) {
+            return res.status(400).json({
+              error: `Photo entry exceeds maximum allowed uncompressed size (${MAX_PHOTO_UNCOMPRESSED_BYTES} bytes).`,
+            });
+          }
+
+          photoSha = crypto.createHash('sha256').update(photoBytes).digest('hex');
+          const photoFileName = `${serverPhotoId}.jpg`;
           destPath = path.join(tenantPhotoDir, photoFileName);
 
           // Write photo to persistent tenant storage
           await fs.promises.writeFile(destPath, photoBytes);
+          writtenPhotoPaths.push(destPath);
         }
 
-        const safePhotoRecordId = photo.id && /^[a-zA-Z0-9_-]+$/.test(photo.id) ? photo.id : crypto.randomUUID();
         validatedPhotos.push({
-          id: safePhotoRecordId,
-          inspectionId: photo.inspection_id || photo.inspectionId,
-          blobPath: destPath ? `/uploads/survey/${tenantId}/${path.basename(destPath)}` : (photo.file_path || photo.filePath),
+          id: serverPhotoId,
+          inspectionId: resolvedInspectionId,
+          blobPath: destPath ? `/uploads/survey/${tenantId}/${path.basename(destPath)}` : rawFilePath,
           caption: photo.caption || '',
           compassHeadingDeg: photo.compass_heading_deg || photo.compassHeadingDeg || '0.0',
           sha256Hash: photoSha,
@@ -351,8 +422,10 @@ export function createSurveyRouter(
       }
 
       if (validatedPhotos.length > 0) {
-        await insertInspectionPhotos(validatedPhotos);
+        await insertInspectionPhotos(validatedPhotos, tenantId);
       }
+
+      persisted = true;
 
       return res.status(200).json({
         success: true,
@@ -368,6 +441,12 @@ export function createSurveyRouter(
         error: `Survey package ingestion failed: ${err.message}`,
       });
     } finally {
+      // Clean up any written photos if the request failed before persistence completed
+      if (!persisted && writtenPhotoPaths.length > 0) {
+        await Promise.allSettled(
+          writtenPhotoPaths.map((photoPath) => fs.promises.rm(photoPath, { force: true }))
+        );
+      }
       // Clean up temporary files
       try {
         await fs.promises.rm(tempBatchDir, { recursive: true, force: true });
