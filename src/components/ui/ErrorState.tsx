@@ -9,14 +9,14 @@
  * RESPONSIBILITIES:
  *   - Render alert-styled error layout (role="alert")
  *   - Derive description from props or Error object/message
- *   - Render Retry action wired to required onRetry callback
+ *   - Render required Retry action wired to onRetry callback
  *
  * ARCHITECTURE ROLE:
  *   Shared failure surface used across data-dependent pages.
  *
  * KEY ELEMENTS:
  *   - ErrorState component
- *   - ErrorStateProps interface (title, description, error, onRetry)
+ *   - ErrorStateProps interface (title, description, error, required onRetry)
  *
  * DEPENDENCIES:
  *   - lucide-react (AlertCircle, RefreshCw)
@@ -27,10 +27,10 @@
  *   Input:
  *     title/description/error/onRetry props
  *   Output:
- *     Rendered red-tinted error card with retry button
+ *     Rendered red-tinted error card with required retry button
  *
  * CHANGE NOTES:
- *   - 2026-12-24: Made onRetry required on ErrorStateProps to prevent dead-end error views.
+ *   - 2026-12-24: Made onRetry required on ErrorStateProps so dead-end error views fail typecheck.
  *   - Migrated from raw red-50/100/600/700/900 to semantic state-error tokens (bg-state-error/10 etc)
  *   - Now uses surface-agnostic state-error with dark-aware opacity for 100% token compliance
  *

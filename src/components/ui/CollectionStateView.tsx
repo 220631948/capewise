@@ -32,7 +32,7 @@
  *     Deterministic state view following loading -> error -> empty -> ready
  *
  * CHANGE NOTES:
- *   - 2026-12-24: Made onRetry required on CollectionStateViewProps to prevent dead-end error views.
+ *   - 2026-12-24: Made onRetry required on CollectionStateViewProps to enforce retry contracts and prevent dead-end error views.
  *   - 2026-12-21: Created shared wrapper over ErrorState with strict state order.
  *
  * AI AGENT NOTES:

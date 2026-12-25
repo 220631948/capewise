@@ -34,6 +34,8 @@
  * CHANGE NOTES:
  *   - 2026-12-24: Migrated collection rendering to CollectionStateView wired to fetchProjects
  *     and project creation to useAsyncAction with destructive toast and inline role="alert".
+ *   - 2026-12-24: Added ?create=1 search parameter handling to auto-focus the
+ *     new project name input when redirected from /app/projects/new.
  *   - 2026-12-21: Added one-click Cape Town starter project templates to the
  *     zero-projects empty state when searchQuery is empty.
  *   - Project source verification count shown from project.sourceRefs
@@ -43,12 +45,12 @@
  *   - SavedProject shape comes from useProjects
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Plus, FolderKanban, Search, Bookmark, MapPin, ShieldCheck } from 'lucide-react';
 import { Button, CollectionStateView, Skeleton } from '@/components/ui';
 import { useProjects } from '@/hooks/useProjects';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const STARTER_PROJECT_TEMPLATES = [
@@ -69,20 +71,32 @@ export const STARTER_PROJECT_TEMPLATES = [
 export interface ProjectsPageProps {
    createProjectOverride?: (title: string) => Promise<string>;
    projectsStateOverride?: Partial<ReturnType<typeof useProjects>>;
+   useProjectsHook?: typeof useProjects;
 }
 
-export const ProjectsPage = ({ createProjectOverride, projectsStateOverride }: ProjectsPageProps = {}) => {
+export const ProjectsPage = ({
+   createProjectOverride,
+   projectsStateOverride,
+   useProjectsHook = useProjects,
+}: ProjectsPageProps = {}) => {
    useRouteMeta({ title: 'Projects — CapeWise GIS' });
-   const hookState = useProjects();
+   const hookState = useProjectsHook();
    const projects = projectsStateOverride?.projects ?? hookState.projects;
    const isLoading = projectsStateOverride?.isLoading ?? hookState.isLoading;
    const error = projectsStateOverride?.error !== undefined ? projectsStateOverride.error : hookState.error;
    const fetchProjects = projectsStateOverride?.fetchProjects ?? hookState.fetchProjects;
    const createProject = createProjectOverride ?? projectsStateOverride?.createProject ?? hookState.createProject;
-
    const [searchQuery, setSearchQuery] = useState('');
    const [newTitle, setNewTitle] = useState('');
+   const newTitleInputRef = useRef<HTMLInputElement | null>(null);
    const navigate = useNavigate();
+   const [searchParams] = useSearchParams();
+
+   useEffect(() => {
+      if (searchParams.get('create') === '1') {
+         newTitleInputRef.current?.focus();
+      }
+   }, [searchParams]);
 
    const filteredProjects = projects.filter(p => p.title.toLowerCase().includes(searchQuery.toLowerCase()));
 
@@ -90,6 +104,7 @@ export const ProjectsPage = ({ createProjectOverride, projectsStateOverride }: P
       execute: executeCreateProject,
       isPending: isCreating,
       error: createError,
+      reset: resetCreateError,
    } = useAsyncAction(
       async (targetTitle: string, isFromTemplate: boolean) => {
          const id = await createProject(targetTitle);
@@ -189,11 +204,15 @@ export const ProjectsPage = ({ createProjectOverride, projectsStateOverride }: P
                <div className="flex gap-2 w-full md:w-auto">
                   <label htmlFor="new-project-name-input" className="sr-only">New project name</label>
                   <input 
+                     ref={newTitleInputRef}
                      id="new-project-name-input"
                      name="newProjectName"
                      type="text" 
                      value={newTitle}
-                     onChange={(e) => setNewTitle(e.target.value)}
+                     onChange={(e) => {
+                        setNewTitle(e.target.value);
+                        if (createError) resetCreateError();
+                     }}
                      onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
                      placeholder="New project name"
                      aria-label="New project name"
@@ -221,7 +240,7 @@ export const ProjectsPage = ({ createProjectOverride, projectsStateOverride }: P
             isLoading={isLoading}
             error={error}
             isEmpty={filteredProjects.length === 0}
-            onRetry={() => { void fetchProjects(); }}
+            onRetry={() => void fetchProjects()}
             errorTitle="Failed to load projects"
             loadingFallback={loadingFallback}
             emptyFallback={emptyFallback}

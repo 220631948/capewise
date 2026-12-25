@@ -36,7 +36,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Isolated invoice fetch errors from subscription loading and migrated
- *     the payment history ledger to CollectionStateView with dedicated invoice retry.
+ *     the payment history ledger to CollectionStateView with a dedicated invoice retry handler.
  *   - 2026-12-21: Initial self-serve Billing & Plans tab with PayFast recurring checkout,
  *     live quota meters, VAT-ready invoices, and period-end cancellation.
  * ============================================================
@@ -55,6 +55,8 @@ import {
   Calendar,
   ShieldAlert,
   ArrowUpRight,
+  ArrowDownRight,
+  RotateCcw,
   XCircle,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
@@ -113,6 +115,7 @@ export interface BillingPlansTabProps {
   canManageBilling: boolean;
   billingReturnStatus?: 'success' | 'cancelled' | null;
   onSubscriptionChanged?: () => void;
+  getIdTokenOverride?: () => Promise<string>;
 }
 
 function formatDate(iso?: string | null): string {
@@ -163,10 +166,13 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   canManageBilling,
   billingReturnStatus,
   onSubscriptionChanged,
+  getIdTokenOverride,
 }) => {
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [invoicesLoading, setInvoicesLoading] = useState(true);
+  const [invoicesError, setInvoicesError] = useState<string | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [subscription, setSubscription] = useState<SubscriptionSnapshot | null>(null);
   const [seatUsage, setSeatUsage] = useState<{ currentUsers: number; maxUsers: number }>({
@@ -175,14 +181,27 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   });
   const [plans, setPlans] = useState<SubscriptionPlanDefinition[]>(() => listPublicPlans());
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
-  const [invoicesLoading, setInvoicesLoading] = useState(true);
-  const [invoicesError, setInvoicesError] = useState<string | null>(null);
   const [pspConfigured, setPspConfigured] = useState(true);
   const [upgradingPlan, setUpgradingPlan] = useState<PaidPlanTier | null>(null);
+  const [pendingPlanChange, setPendingPlanChange] = useState<SubscriptionPlanDefinition | null>(null);
   const [canceling, setCanceling] = useState(false);
+  const [resuming, setResuming] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
 
-  const loadInvoices = useCallback(async () => {
+  const resolveAuthHeaders = useCallback(async () => {
+    if (getIdTokenOverride) {
+      const token = await getIdTokenOverride();
+      return { Authorization: `Bearer ${token}` };
+    }
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      throw new Error('Authentication required to view billing details.');
+    }
+    const idToken = await currentUser.getIdToken();
+    return { Authorization: `Bearer ${idToken}` };
+  }, [getIdTokenOverride]);
+
+  const loadInvoices = useCallback(async (prefetchedHeaders?: Record<string, string>) => {
     if (!canManageBilling || !tenantId) {
       setInvoicesLoading(false);
       return;
@@ -191,30 +210,22 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     setInvoicesLoading(true);
     setInvoicesError(null);
     try {
-      const currentUser = auth.currentUser;
-      if (!currentUser) {
-        throw new Error('Authentication required to view payment history.');
-      }
-      const idToken = await currentUser.getIdToken();
-      const invRes = await fetch('/api/billing/invoices', {
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-        },
-      });
+      const headers = prefetchedHeaders ?? (await resolveAuthHeaders());
+      const invRes = await fetch('/api/billing/invoices', { headers });
       const invPayload = await invRes.json().catch(() => ({}));
       if (!invRes.ok) {
-        throw new Error(invPayload?.error || 'Failed to load payment history.');
+        throw new Error(invPayload?.error || `Failed to load payment history (HTTP ${invRes.status}).`);
       }
       setInvoices(Array.isArray(invPayload.invoices) ? invPayload.invoices : []);
     } catch (err: any) {
-      setInvoicesError(err?.message || 'Failed to load payment history.');
+      setInvoicesError(err?.message || 'Unable to load payment history.');
     } finally {
       setInvoicesLoading(false);
     }
-  }, [canManageBilling, tenantId]);
+  }, [canManageBilling, tenantId, resolveAuthHeaders]);
 
   const loadBillingData = useCallback(async () => {
-    if (!canManageBilling || !tenantId) {
+    if (!tenantId) {
       setLoading(false);
       setInvoicesLoading(false);
       return;
@@ -225,18 +236,13 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     setInvoicesLoading(true);
     setInvoicesError(null);
     try {
-      const currentUser = auth.currentUser;
-      if (!currentUser) {
-        throw new Error('Authentication required to view billing details.');
-      }
-      const idToken = await currentUser.getIdToken();
-      const headers = {
-        Authorization: `Bearer ${idToken}`,
-      };
+      const headers = await resolveAuthHeaders();
 
       const [subResult, invResult] = await Promise.allSettled([
         fetch('/api/billing/subscription', { headers }),
-        fetch('/api/billing/invoices', { headers }),
+        canManageBilling
+          ? fetch('/api/billing/invoices', { headers })
+          : Promise.resolve(null),
       ]);
 
       if (subResult.status === 'rejected') {
@@ -264,17 +270,20 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         setPspConfigured(subPayload.pspConfigured);
       }
 
-      if (invResult.status === 'rejected') {
+      if (!canManageBilling) {
+        setInvoices([]);
+        setInvoicesError(null);
+      } else if (invResult.status === 'rejected') {
         setInvoicesError(
           invResult.reason instanceof Error
             ? invResult.reason.message
             : 'Failed to load payment history.',
         );
-      } else {
+      } else if (invResult.value) {
         const invRes = invResult.value;
         const invPayload = await invRes.json().catch(() => ({}));
         if (!invRes.ok) {
-          setInvoicesError(invPayload?.error || 'Failed to load payment history.');
+          setInvoicesError(invPayload?.error || `Failed to load payment history (HTTP ${invRes.status}).`);
         } else {
           setInvoices(Array.isArray(invPayload.invoices) ? invPayload.invoices : []);
           setInvoicesError(null);
@@ -286,24 +295,34 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       setLoading(false);
       setInvoicesLoading(false);
     }
-  }, [canManageBilling, tenantId]);
+  }, [canManageBilling, tenantId, resolveAuthHeaders]);
 
   useEffect(() => {
     loadBillingData();
   }, [loadBillingData]);
 
-  const handleStartUpgrade = async (planId: PaidPlanTier) => {
+  const handleConfirmPlanChange = async () => {
+    if (!pendingPlanChange) return;
+    const planId = pendingPlanChange.id as PaidPlanTier;
+    const isPaidToPaid = Boolean(
+      subscription && subscription.planId !== 'free' && subscription.status === 'active'
+    );
+    setPendingPlanChange(null);
     setCheckoutError(null);
     setUpgradingPlan(planId);
     try {
       const currentUser = auth.currentUser;
       if (!currentUser) {
-        throw new Error('Authentication required to start checkout.');
+        throw new Error('Authentication required to change plans.');
       }
       const idToken = await currentUser.getIdToken();
       const origin = window.location.origin;
 
-      const res = await fetch('/api/billing/create-checkout-session', {
+      const endpoint = isPaidToPaid
+        ? '/api/billing/subscription/change-plan'
+        : '/api/billing/create-checkout-session';
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -324,7 +343,22 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           );
           return;
         }
-        throw new Error(payload?.error || 'Unable to start PayFast checkout.');
+        throw new Error(payload?.error || 'Unable to update subscription plan.');
+      }
+
+      if (payload?.mode === 'in_place' && payload?.subscription) {
+        setSubscription(payload.subscription);
+        setSeatUsage((prev) => ({
+          ...prev,
+          maxUsers: payload.subscription.maxUsers ?? prev.maxUsers,
+        }));
+        toast({
+          title: payload.direction === 'downgrade' ? 'Plan Downgraded' : 'Plan Upgraded',
+          description: payload.message || 'Your workspace subscription has been updated.',
+          variant: 'success',
+        });
+        onSubscriptionChanged?.();
+        return;
       }
 
       if (payload?.checkoutUrl) {
@@ -333,9 +367,46 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         throw new Error('Checkout session did not return a redirect URL.');
       }
     } catch (err: any) {
-      setCheckoutError(err?.message || 'Failed to initialize PayFast checkout.');
+      setCheckoutError(err?.message || 'Failed to update subscription plan.');
     } finally {
       setUpgradingPlan(null);
+    }
+  };
+
+  const handleResumeAutoRenewal = async () => {
+    setResuming(true);
+    setCheckoutError(null);
+    try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('Authentication required to resume subscription.');
+      }
+      const idToken = await currentUser.getIdToken();
+      const res = await fetch('/api/billing/subscription/resume', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload?.error || 'Failed to resume auto-renewal.');
+      }
+
+      if (payload.subscription) {
+        setSubscription(payload.subscription);
+      }
+      toast({
+        title: 'Auto-Renewal Resumed',
+        description: payload.message || 'Your workspace plan will renew automatically.',
+        variant: 'success',
+      });
+      onSubscriptionChanged?.();
+    } catch (err: any) {
+      setCheckoutError(err?.message || 'Unable to resume auto-renewal.');
+    } finally {
+      setResuming(false);
     }
   };
 
@@ -376,23 +447,6 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       setShowCancelConfirm(false);
     }
   };
-
-  if (!canManageBilling) {
-    return (
-      <div
-        className="p-6 rounded-2xl border border-state-warning-border bg-state-warning-bg text-state-warning flex items-start gap-3"
-        data-testid="billing-forbidden"
-      >
-        <ShieldAlert className="w-5 h-5 text-state-warning shrink-0 mt-0.5" />
-        <div className="space-y-1">
-          <h3 className="text-sm font-bold">Billing Access Restricted</h3>
-          <p className="text-xs leading-relaxed">
-            Only workspace owners and tenant administrators with the <code className="font-mono">manage_billing</code> permission can view invoices, change plans, or cancel subscriptions.
-          </p>
-        </div>
-      </div>
-    );
-  }
 
   if (loading) {
     return (
@@ -439,7 +493,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
             Billing &amp; Subscription Plans
           </h2>
           <p className="text-xs text-surface-500 mt-1">
-            Compare transparent ZAR monthly tiers, track workspace seat &amp; export quotas, and download VAT-ready receipts.
+            {canManageBilling
+              ? 'Compare transparent ZAR monthly tiers, track workspace seat & export quotas, and download VAT-ready receipts.'
+              : 'View your workspace subscription plan, active seat usage, and remaining monthly export quota.'}
           </p>
         </div>
         <Button
@@ -454,8 +510,24 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         </Button>
       </div>
 
+      {/* Read-only member notice */}
+      {!canManageBilling && (
+        <div
+          className="p-4 rounded-xl border border-surface-200 bg-surface-100 text-surface-700 flex items-start gap-3 text-xs"
+          data-testid="billing-readonly-banner"
+        >
+          <ShieldAlert className="w-4 h-4 text-primary-600 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <span className="font-bold text-surface-900 block">Read-only workspace plan summary</span>
+            <p className="text-surface-600 leading-relaxed">
+              You can view your workspace&apos;s active plan, seat capacity, and remaining monthly export quota. Contact a workspace owner or administrator to change plans, manage billing, or download invoices.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* PayFast return banners */}
-      {billingReturnStatus === 'success' && (
+      {canManageBilling && billingReturnStatus === 'success' && (
         <div className="p-4 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center gap-3 text-xs font-medium">
           <Check className="w-4 h-4 text-state-success shrink-0" />
           <span>
@@ -464,14 +536,14 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         </div>
       )}
 
-      {billingReturnStatus === 'cancelled' && (
+      {canManageBilling && billingReturnStatus === 'cancelled' && (
         <div className="p-4 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-center gap-3 text-xs font-medium">
           <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
           <span>PayFast checkout was canceled. Your current workspace plan has not been changed.</span>
         </div>
       )}
 
-      {!pspConfigured && (
+      {canManageBilling && !pspConfigured && (
         <div className="p-4 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-start gap-3 text-xs">
           <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
           <span>
@@ -525,17 +597,33 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               </span>
             </div>
 
-            {isPaidActive && !subscription?.cancelAtPeriodEnd && (
+            {canManageBilling && isPaidActive && !subscription?.cancelAtPeriodEnd && (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 onClick={() => setShowCancelConfirm(true)}
                 disabled={canceling}
+                data-testid="cancel-auto-renewal-btn"
                 className="text-xs text-state-error border-state-error-border hover:bg-state-error/15"
               >
                 <XCircle className="w-3.5 h-3.5 mr-1.5" />
                 Cancel Auto-Renewal
+              </Button>
+            )}
+
+            {canManageBilling && isPaidActive && subscription?.cancelAtPeriodEnd && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleResumeAutoRenewal}
+                disabled={resuming}
+                data-testid="resume-auto-renewal-btn"
+                className="text-xs text-primary-700 border-primary-300 hover:bg-primary-50"
+              >
+                <RotateCcw className={`w-3.5 h-3.5 mr-1.5 ${resuming ? 'animate-spin' : ''}`} />
+                {resuming ? 'Resuming...' : 'Resume Auto-Renewal'}
               </Button>
             )}
           </div>
@@ -654,45 +742,68 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                   </ul>
                 </div>
 
-                <div className="pt-2">
-                  {isCurrent ? (
-                    <Button type="button" size="sm" variant="outline" className="w-full text-xs" disabled>
-                      Current Plan
-                    </Button>
-                  ) : isPaid ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="w-full text-xs font-semibold"
-                      disabled={Boolean(upgradingPlan)}
-                      onClick={() => handleStartUpgrade(plan.id as PaidPlanTier)}
-                    >
-                      {isLoadingThis ? (
-                        <>
-                          <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                          Redirecting...
-                        </>
-                      ) : (
-                        <>
-                          Upgrade to {plan.name}
-                          <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
-                        </>
-                      )}
-                    </Button>
-                  ) : (
-                    <Button type="button" size="sm" variant="outline" className="w-full text-xs" disabled>
-                      Included Free Tier
-                    </Button>
-                  )}
-                </div>
+                {canManageBilling && (
+                  <div className="pt-2">
+                    {isCurrent ? (
+                      <Button type="button" size="sm" variant="outline" className="w-full text-xs" disabled>
+                        Current Plan
+                      </Button>
+                    ) : isPaid ? (() => {
+                      const isDowngrade = plan.monthlyPriceZar < activePlan.monthlyPriceZar;
+                      const exceedsSeats = seatUsage.currentUsers > plan.maxUsers;
+                      const seatsToFree = Math.max(0, seatUsage.currentUsers - plan.maxUsers);
+
+                      return (
+                        <div className="space-y-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={isDowngrade ? 'outline' : 'primary'}
+                            className="w-full text-xs font-semibold"
+                            disabled={Boolean(upgradingPlan) || exceedsSeats}
+                            data-testid={`plan-action-${plan.id}`}
+                            onClick={() => setPendingPlanChange(plan)}
+                          >
+                            {isLoadingThis ? (
+                              <>
+                                <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                                Updating...
+                              </>
+                            ) : isDowngrade ? (
+                              <>
+                                Downgrade to {plan.name}
+                                <ArrowDownRight className="w-3.5 h-3.5 ml-1" />
+                              </>
+                            ) : (
+                              <>
+                                Upgrade to {plan.name}
+                                <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
+                              </>
+                            )}
+                          </Button>
+                          {exceedsSeats && (
+                            <p className="text-[10px] text-state-error leading-snug" data-testid={`plan-seat-warning-${plan.id}`}>
+                              Free at least {seatsToFree} workspace seat{seatsToFree === 1 ? '' : 's'} to downgrade ({seatUsage.currentUsers} active / {plan.maxUsers} max).
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })() : (
+                      <Button type="button" size="sm" variant="outline" className="w-full text-xs" disabled>
+                        Included Free Tier
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
       </div>
 
-      {/* VAT-Ready Invoices & Payment Ledger */}
-      <div className="space-y-3 pt-4 border-t border-surface-200">
+      {/* VAT-Ready Invoices & Payment Ledger (Admin / Owner only) */}
+      {canManageBilling && (
+      <div className="space-y-3 pt-4 border-t border-surface-200" data-testid="billing-invoices-section">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2">
@@ -775,6 +886,32 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           </div>
         </CollectionStateView>
       </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(pendingPlanChange)}
+        onOpenChange={(open) => {
+          if (!open) setPendingPlanChange(null);
+        }}
+        onConfirm={handleConfirmPlanChange}
+        title={
+          pendingPlanChange
+            ? `${pendingPlanChange.monthlyPriceZar < activePlan.monthlyPriceZar ? 'Downgrade' : 'Upgrade'} to ${pendingPlanChange.name}`
+            : 'Change Subscription Plan'
+        }
+        description={
+          pendingPlanChange
+            ? `Switch from ${activePlan.name} (${formatZar(activePlan.monthlyPriceZar)}/mo) to ${pendingPlanChange.name} (${formatZar(pendingPlanChange.monthlyPriceZar)}/mo). Workspace seats will change from ${activePlan.maxUsers} to ${pendingPlanChange.maxUsers} and monthly dossier export quota will change from ${activePlan.exportQuota.toLocaleString()} to ${pendingPlanChange.exportQuota.toLocaleString()}.`
+            : ''
+        }
+        confirmText={
+          pendingPlanChange && pendingPlanChange.monthlyPriceZar < activePlan.monthlyPriceZar
+            ? `Confirm Downgrade to ${pendingPlanChange.name}`
+            : pendingPlanChange
+              ? `Confirm Upgrade to ${pendingPlanChange.name}`
+              : 'Confirm'
+        }
+      />
 
       <ConfirmDialog
         open={showCancelConfirm}

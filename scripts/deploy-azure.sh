@@ -19,7 +19,7 @@
 #   Usage: ./scripts/deploy-azure.sh [--no-build] [--skip-smoke]
 #
 # DEPENDENCIES:
-#   - azure-cli (az), zip, npm, node >= 20
+#   - azure-cli (az), zip, npm, node >= 24.15.0 (Node 24 LTS, see .nvmrc)
 # ============================================================
 
 set -euo pipefail

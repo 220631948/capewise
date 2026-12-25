@@ -42,15 +42,30 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { Bookmark, Search, FolderKanban, ShieldCheck, Layers, RefreshCw } from 'lucide-react';
+import { Bookmark, Search, FolderKanban, ShieldCheck, Layers, RefreshCw, Trash2 } from 'lucide-react';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { Button, CollectionStateView, Skeleton } from '@/components/ui';
 import { Link } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { getLiveErfRecord } from '@/source_connectors/cctOpenDataClient';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { buildCameraHandoff, extractValidLngLat } from '@/lib/mapNavigationState';
 
-const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
+const buildBookmarkMapLinkState = (mapState: any): { targetCoordinates: [number, number]; targetZoom: number } | undefined => {
+   if (!mapState || typeof mapState !== 'object') return undefined;
+   const lng = Number(mapState.lng ?? mapState.longitude);
+   const lat = Number(mapState.lat ?? mapState.latitude);
+   if (!Number.isFinite(lng) || !Number.isFinite(lat) || (lng === 0 && lat === 0)) {
+      return undefined;
+   }
+   return {
+      targetCoordinates: [lng, lat],
+      targetZoom: mapState.zoom ?? 16,
+   };
+};
+
+const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: any) => {
    const [liveData, setLiveData] = useState<any>(null);
    const [isUpgrading, setIsUpgrading] = useState(false);
 
@@ -69,6 +84,15 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
             .finally(() => setIsUpgrading(false));
       }
    }, [bookmark]);
+
+   const cameraCenter = extractValidLngLat(bookmark.mapState);
+   const cameraZoom =
+      bookmark.mapState && typeof bookmark.mapState === 'object' && typeof bookmark.mapState.zoom === 'number'
+         ? bookmark.mapState.zoom
+         : undefined;
+   const cameraHandoffState = cameraCenter
+      ? buildCameraHandoff({ center: cameraCenter, zoom: cameraZoom })
+      : undefined;
 
    return (
       <div className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
@@ -113,9 +137,20 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
                   </Button>
                ) : (
                   <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-primary-600 hover:bg-primary-700 text-white">
-                     <Link to={`/app/map`} state={bookmark.mapState ? { focusErf: { center: bookmark.mapState } } : undefined}>Open Map</Link>
+                     <Link to={`/app/map`} state={buildBookmarkMapLinkState(bookmark.mapState)}>Open Map</Link>
                   </Button>
                )}
+               <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-surface-500 hover:text-state-error hover:bg-state-error/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  onClick={() => onDelete(bookmark.id)}
+                  aria-label={`Delete bookmark ${bookmark.label}`}
+                  title="Delete bookmark"
+               >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+               </Button>
             </div>
          </div>
       </div>
@@ -124,19 +159,39 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
 
 export interface BookmarksPageProps {
    bookmarksStateOverride?: Partial<ReturnType<typeof useBookmarks>>;
+   useBookmarksHook?: typeof useBookmarks;
 }
 
-export const BookmarksPage = ({ bookmarksStateOverride }: BookmarksPageProps = {}) => {
+export const BookmarksPage = ({
+   bookmarksStateOverride,
+   useBookmarksHook = useBookmarks,
+}: BookmarksPageProps = {}) => {
    useRouteMeta({ title: 'Bookmarks — CapeWise GIS' });
-   const hookState = useBookmarks();
+   const hookState = useBookmarksHook();
    const bookmarks = bookmarksStateOverride?.bookmarks ?? hookState.bookmarks;
    const isLoading = bookmarksStateOverride?.isLoading ?? hookState.isLoading;
    const error = bookmarksStateOverride?.error !== undefined ? bookmarksStateOverride.error : hookState.error;
    const fetchBookmarks = bookmarksStateOverride?.fetchBookmarks ?? hookState.fetchBookmarks;
+   const deleteBookmark = bookmarksStateOverride?.deleteBookmark ?? hookState.deleteBookmark;
+   const { deferDelete, isPendingDelete } = useDestructiveAction();
    const [searchQuery, setSearchQuery] = useState('');
    const { addToCompare, isComparing, removeFromCompare } = useCompareState();
 
-   const filteredBookmarks = bookmarks.filter(b => b.label.toLowerCase().includes(searchQuery.toLowerCase()));
+   const visibleBookmarks = bookmarks.filter((b) => !isPendingDelete(`bookmark:${b.id}`));
+   const filteredBookmarks = visibleBookmarks.filter((b) => b.label.toLowerCase().includes(searchQuery.toLowerCase()));
+
+   const handleDeleteBookmark = (bookmark: { id: string; label?: string }) => {
+      const label = bookmark.label || 'Untitled Bookmark';
+      deferDelete({
+         key: `bookmark:${bookmark.id}`,
+         title: 'Bookmark deleted',
+         description: `"${label}" has been removed.`,
+         undoAltText: 'Undo bookmark deletion',
+         errorTitle: 'Failed to delete bookmark',
+         errorDescriptionFallback: 'Failed to delete bookmark.',
+         onCommit: () => deleteBookmark(bookmark.id),
+      });
+   };
 
    const handleCompareClick = (bookmark: any) => {
       if (isComparing(bookmark.id)) {
@@ -210,7 +265,7 @@ export const BookmarksPage = ({ bookmarksStateOverride }: BookmarksPageProps = {
             isLoading={isLoading}
             error={error}
             isEmpty={filteredBookmarks.length === 0}
-            onRetry={() => { void fetchBookmarks(); }}
+            onRetry={() => void fetchBookmarks()}
             errorTitle="Failed to load bookmarks"
             loadingFallback={loadingFallback}
             emptyFallback={emptyFallback}
@@ -221,7 +276,8 @@ export const BookmarksPage = ({ bookmarksStateOverride }: BookmarksPageProps = {
                     key={bookmark.id} 
                     bookmark={bookmark} 
                     onCompareClick={handleCompareClick} 
-                    isComparing={isComparing} 
+                    isComparing={isComparing}
+                    onDelete={handleDeleteBookmark}
                   />
                ))}
             </div>

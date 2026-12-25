@@ -93,7 +93,7 @@ export const AcquisitionIntelligencePage: React.FC = () => {
       </nav>
 
       {/* Main Container */}
-      <main id="main-content" tabIndex={-1} className="max-w-7xl mx-auto space-y-6">
+      <div className="max-w-7xl mx-auto space-y-6">
         {/* Page Header */}
         <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-surface-200 dark:border-surface-800">
           <div>
@@ -133,7 +133,7 @@ export const AcquisitionIntelligencePage: React.FC = () => {
           onCreateDeal={handleCreateDeal}
           className="bg-transparent"
         />
-      </main>
+      </div>
     </div>
   );
 };

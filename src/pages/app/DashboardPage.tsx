@@ -32,7 +32,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Migrated load/error handling to CollectionStateView wired to fetchProjects
- *     and quick-create mutation to useAsyncAction with destructive toast and inline alert.
+ *     and quick-create mutation to useAsyncAction with destructive toast and inline role="alert".
  *   - Created for Antigravity 3.0 Dashboard Architecture (ADR-0006)
  *   - 2026-10-28: Replaced non-compliant dark:bg-surface-950 with dark:bg-surface-900 per AGENTS.md §7 to guarantee dark mode contrast.
  *   - 2026-10-28: Quick-create modal moved from a hand-rolled fixed div overlay to the
@@ -53,17 +53,20 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface DashboardPageProps {
   projectsStateOverride?: Partial<ReturnType<typeof useProjects>>;
+  useProjectsHook?: typeof useProjects;
 }
 
-export const DashboardPage: React.FC<DashboardPageProps> = ({ projectsStateOverride } = {}) => {
+export const DashboardPage: React.FC<DashboardPageProps> = ({
+  projectsStateOverride,
+  useProjectsHook = useProjects,
+} = {}) => {
   useRouteMeta({ title: 'Dashboard — CapeWise GIS' });
-  const hookState = useProjects();
+  const hookState = useProjectsHook();
   const projects = projectsStateOverride?.projects ?? hookState.projects;
   const isLoading = projectsStateOverride?.isLoading ?? hookState.isLoading;
   const error = projectsStateOverride?.error !== undefined ? projectsStateOverride.error : hookState.error;
   const fetchProjects = projectsStateOverride?.fetchProjects ?? hookState.fetchProjects;
   const createProject = projectsStateOverride?.createProject ?? hookState.createProject;
-
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const navigate = useNavigate();
@@ -115,14 +118,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ projectsStateOverr
       <CollectionStateView
         isLoading={isLoading}
         error={error}
-        onRetry={() => { void fetchProjects(); }}
+        onRetry={() => void fetchProjects()}
         errorTitle="Failed to load dashboard"
         loadingFallback={loadingFallback}
         className="m-8 max-w-4xl mx-auto"
       >
         <TriPanelDashboard
           projects={projects}
-          onCreateProject={() => setIsModalOpen(true)}
+          onCreateProject={() => {
+            resetCreateError();
+            setIsModalOpen(true);
+          }}
         />
       </CollectionStateView>
 
@@ -147,7 +153,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ projectsStateOverr
                 required
                 autoFocus
                 value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
+                onChange={(e) => {
+                  setNewTitle(e.target.value);
+                  if (createError) resetCreateError();
+                }}
                 placeholder="e.g. Erf 1029 Cafda Village Due Diligence"
                 className="w-full px-3 py-2 bg-surface-100 border border-surface-300 rounded-lg text-surface-900 focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
               />

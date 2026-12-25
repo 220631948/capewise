@@ -1,0 +1,192 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/drawer/__tests__/drawerLazyImportDiscipline.test.ts
+ * PURPOSE:
+ *   Static-import regression guard ensuring lazy chunk boundaries remain
+ *   intact for RightDetailDrawer tabs, RecentActivityPanel, and
+ *   dossierPdfService (pdf-lib).
+ *
+ * RESPONSIBILITIES:
+ *   - Guard that src/components/map/drawer/index.ts does not statically
+ *     re-export drawer tab components or section wrappers
+ *   - Guard that RightDetailDrawer.tsx and DrawerShell.tsx import shell
+ *     primitives directly and do not statically import lazy tab modules
+ *   - Guard that no shipped source file under src/ statically imports
+ *     RecentActivityPanel (callers must use RecentActivityUtils)
+ *   - Guard that no shipped source file under src/ statically imports
+ *     dossierPdfService and that FeasibilityDossierExportModal loads it
+ *     dynamically
+ *
+ * ARCHITECTURE ROLE:
+ *   Quality-regression suite member, executed by `npm run test:quality`
+ *   alongside src/utils/__tests__/turfImportDiscipline.test.ts.
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict, node:fs, node:path
+ *
+ * DATA FLOW:
+ *   Input:  Source files under src/
+ *   Output: Assertion failures if any static import bypasses a lazy boundary
+ * ============================================================
+ */
+
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const REPO_ROOT = process.cwd();
+const SRC_ROOT = path.resolve(REPO_ROOT, 'src');
+
+/** Strip block and line comments so prose in FILE: headers never triggers matches. */
+function stripComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+}
+
+/** Extract all static import/export `from '...'` specifiers from TypeScript source. */
+function extractStaticFromSpecifiers(source: string): string[] {
+  const code = stripComments(source);
+  const specifiers: string[] = [];
+  const regex = /(?:^|\n)\s*(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(code)) !== null) {
+    specifiers.push(match[1]);
+  }
+  return specifiers;
+}
+
+/** Walk all non-test .ts/.tsx files under src/. */
+function listShippedSourceFiles(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === '__tests__') {
+      continue;
+    }
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...listShippedSourceFiles(full));
+      continue;
+    }
+    if (!/\.(ts|tsx)$/.test(entry.name)) continue;
+    if (/\.test\.(ts|tsx)$/.test(entry.name)) continue;
+    results.push(full);
+  }
+  return results;
+}
+
+function relPath(fullPath: string): string {
+  return path.relative(REPO_ROOT, fullPath).split(path.sep).join('/');
+}
+
+describe('Drawer, Activity Panel & PDF Lazy-Import Discipline', () => {
+  test('1. drawer/index.ts does not statically re-export tab components or section wrappers', () => {
+    const indexFile = path.join(SRC_ROOT, 'components/map/drawer/index.ts');
+    const specifiers = extractStaticFromSpecifiers(fs.readFileSync(indexFile, 'utf8'));
+
+    const forbidden = [
+      './PropertyTab',
+      './ValuationTab',
+      './ZoningTab',
+      './PlanningTab',
+      './EnvironmentTab',
+      './DealsTab',
+      './IntelligenceTab',
+      './SectionalUnitsTab',
+      './sections',
+    ];
+
+    const violations = specifiers.filter((spec) =>
+      forbidden.some((bad) => spec === bad || spec.startsWith(`${bad}/`)),
+    );
+
+    assert.deepStrictEqual(
+      violations,
+      [],
+      `src/components/map/drawer/index.ts must not re-export tab modules or sections: ${violations.join(', ')}`,
+    );
+  });
+
+  test('2. RightDetailDrawer.tsx and DrawerShell.tsx bypass the drawer barrel and lazy tab modules', () => {
+    const shellFiles = [
+      'src/components/map/RightDetailDrawer.tsx',
+      'src/components/map/drawer/DrawerShell.tsx',
+    ];
+    const forbiddenPatterns = [
+      /^@\/components\/map\/drawer$/,
+      /^@\/components\/map\/drawer\/index$/,
+      /^\.\/index$/,
+      /(?:^|\/)(PropertyTab|ValuationTab|PlanningTab|EnvironmentTab|DealsTab)$/,
+    ];
+
+    const offenders: string[] = [];
+    for (const file of shellFiles) {
+      const text = fs.readFileSync(path.resolve(REPO_ROOT, file), 'utf8');
+      const specifiers = extractStaticFromSpecifiers(text);
+      for (const spec of specifiers) {
+        if (forbiddenPatterns.some((re) => re.test(spec))) {
+          offenders.push(`${file} -> ${spec}`);
+        }
+      }
+      // Also guard inline `typeof import('@/components/map/drawer')` barrel references.
+      const code = stripComments(text);
+      if (/import\(\s*['"]@\/components\/map\/drawer['"]\s*\)/.test(code)) {
+        offenders.push(`${file} -> inline import('@/components/map/drawer')`);
+      }
+    }
+
+    assert.deepStrictEqual(
+      offenders,
+      [],
+      `Drawer shell files must import target modules directly without pulling lazy tabs: ${offenders.join(', ')}`,
+    );
+  });
+
+  test('3. no shipped source file statically imports RecentActivityPanel', () => {
+    const offenders: string[] = [];
+    for (const full of listShippedSourceFiles(SRC_ROOT)) {
+      const specifiers = extractStaticFromSpecifiers(fs.readFileSync(full, 'utf8'));
+      for (const spec of specifiers) {
+        if (/(?:^|\/)RecentActivityPanel$/.test(spec)) {
+          offenders.push(`${relPath(full)} -> ${spec}`);
+        }
+      }
+    }
+
+    assert.deepStrictEqual(
+      offenders,
+      [],
+      `Use RecentActivityUtils instead of statically importing RecentActivityPanel: ${offenders.join(', ')}`,
+    );
+  });
+
+  test('4. FeasibilityDossierExportModal loads dossierPdfService dynamically and no shipped file imports it statically', () => {
+    const offenders: string[] = [];
+    for (const full of listShippedSourceFiles(SRC_ROOT)) {
+      const specifiers = extractStaticFromSpecifiers(fs.readFileSync(full, 'utf8'));
+      for (const spec of specifiers) {
+        if (/(?:^|\/)dossierPdfService$/.test(spec)) {
+          offenders.push(`${relPath(full)} -> ${spec}`);
+        }
+      }
+    }
+
+    assert.deepStrictEqual(
+      offenders,
+      [],
+      `Shipped source files must not statically import dossierPdfService (keeps pdf-lib deferred): ${offenders.join(', ')}`,
+    );
+
+    const modalFile = path.join(
+      SRC_ROOT,
+      'components/planning/permitwise/FeasibilityDossierExportModal.tsx',
+    );
+    const modalCode = stripComments(fs.readFileSync(modalFile, 'utf8'));
+    assert.match(
+      modalCode,
+      /await\s+import\(\s*['"]@\/services\/dossierPdfService['"]\s*\)/,
+      'FeasibilityDossierExportModal.tsx must dynamically import @/services/dossierPdfService during PDF download',
+    );
+  });
+});

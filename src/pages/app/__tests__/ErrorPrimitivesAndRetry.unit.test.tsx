@@ -757,9 +757,11 @@ describe('Shared error primitives and retry contracts across workspace surfaces'
       await act(async () => {
         root.render(
           <MemoryRouter initialEntries={['/app/import']}>
-            <ConnectionHealthProvider>
-              <ImportPage pollIntervalMs={1} maxPollAttempts={1} />
-            </ConnectionHealthProvider>
+            <AuthContext.Provider value={makeAuthValue()}>
+              <ConnectionHealthProvider>
+                <ImportPage pollIntervalMs={1} maxPollAttempts={1} />
+              </ConnectionHealthProvider>
+            </AuthContext.Provider>
           </MemoryRouter>,
         );
       });
@@ -890,9 +892,11 @@ describe('Shared error primitives and retry contracts across workspace surfaces'
       await act(async () => {
         root.render(
           <MemoryRouter initialEntries={['/app/import']}>
-            <ConnectionHealthProvider>
-              <ImportPage pollIntervalMs={1} maxPollAttempts={5} />
-            </ConnectionHealthProvider>
+            <AuthContext.Provider value={makeAuthValue()}>
+              <ConnectionHealthProvider>
+                <ImportPage pollIntervalMs={1} maxPollAttempts={5} />
+              </ConnectionHealthProvider>
+            </AuthContext.Provider>
           </MemoryRouter>,
         );
       });
