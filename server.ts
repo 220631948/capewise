@@ -526,7 +526,6 @@ import {
   buildInvitePreviewResponse,
   isEligiblePersonalWorkspaceUpgrade,
 } from './src/services/tenancy/inviteClaimHelpers.ts';
-import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
 import { coctFY2025 } from './src/services/SpatialComputationService.ts';
@@ -721,7 +720,7 @@ const pmtilesDescriptorLimiter = rateLimit({
   }
 });
 
-let firebaseConfig: any = null;
+let firebaseConfig: unknown = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
 
 const pruneGoogleMapsSessionCache = () => {
@@ -849,7 +848,7 @@ async function startServer() {
    * role=null and holds no privilege.
    */
   const resolveRequesterIdentity = async (
-    decodedToken: any,
+    decodedToken: unknown,
     opts: { db?: FirebaseFirestore.Firestore | null } = {},
   ): Promise<{
     role: string | null;
@@ -868,7 +867,7 @@ async function startServer() {
     if (adminAuth && decodedToken?.uid) {
       try {
         const authUser = await adminAuth.getUser(decodedToken.uid);
-        const claims: any = (authUser && authUser.customClaims) || {};
+        const claims: unknown = (authUser && authUser.customClaims) || {};
         if (typeof claims.role === 'string' && claims.role) role = claims.role;
         // An explicit tenantId key (including null for platform admins) counts as
         // resolved so we do not resurrect a stale tenant from the profile.
@@ -876,7 +875,7 @@ async function startServer() {
           tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
         }
         claimSuperFlag = claims.isSuperAdmin === true;
-      } catch (e: any) {
+      } catch (e) {
         // Deleted/deactivated Auth accounts expose no claims; fall through.
       }
     }
@@ -986,7 +985,7 @@ async function startServer() {
         collection: (name: string) => ({
           doc: (id: string) => getDb()!.collection(name).doc(id),
         }),
-        runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) =>
+        runTransaction: <T>(updateFunction: (transaction: unknown) => Promise<T>) =>
           getDb()!.runTransaction(updateFunction),
       },
       secretKey,
@@ -1019,7 +1018,7 @@ async function startServer() {
         // We try to read a metadata doc or just do a simple list (limit 1)
         await db.collection('_app_check').limit(1).get();
         console.log("[INIT] Firestore connection verified.");
-      } catch (err: any) {
+      } catch (err) {
         console.warn(`[INIT] Firestore health check failed: ${err.message}`);
         if (err.message.includes('PERMISSION_DENIED')) {
           console.info("[INIT] Suggestion: Ensure the service account has 'Cloud Datastore User' role on the project and 'ai-studio-*' database.");
@@ -1244,7 +1243,7 @@ async function startServer() {
         try {
           customToken = await getAdminAuth()!.createCustomToken(match.uid, claims);
           console.log(`[DEV_LOGIN] Successfully generated custom token for ${match.email}`);
-        } catch (tokenErr: any) {
+        } catch (tokenErr) {
           console.warn(`[DEV_LOGIN] Custom token signing unavailable (${tokenErr.message}). Using direct devUser authentication.`);
         }
 
@@ -1259,7 +1258,7 @@ async function startServer() {
             displayName: match.role === 'super_admin' ? 'SuperAdmin' : match.role === 'tenant_admin' ? 'Tenant Admin' : 'Standard User'
           }
         });
-      } catch (err: any) {
+      } catch (err) {
         console.error("[DEV_LOGIN_ERR]", err);
         return sendSafeError(res, err);
       }
@@ -1311,7 +1310,7 @@ async function startServer() {
       });
       
       res.json({ success: true, message: `Successfully processed ${featureCount} features.` });
-    } catch (err: any) {
+    } catch (err) {
       console.error("GEOJSON_PROCESS_ERROR", err);
       sendSafeError(res, err);
     }
@@ -1354,7 +1353,7 @@ async function startServer() {
       }, 2000);
 
       res.json({ success: true, message: "Tile recomputation triggered successfully." });
-    } catch (err: any) {
+    } catch (err) {
       sendSafeError(res, err);
     }
   });
@@ -1482,7 +1481,7 @@ async function startServer() {
       try {
         await backendSearchProperties(req as any, res as any);
         if ((res as any).headersSent) return;
-      } catch (e: any) {
+      } catch (e) {
         console.warn('[SEARCH_SEAM] backendSearchProperties delegate failed, falling back to local:', e.message);
       }
     }
@@ -1511,7 +1510,7 @@ async function startServer() {
         if (tenantId) {
           try {
             snap = await db.collection('erfs').where('tenantId', '==', tenantId).limit(250).get();
-          } catch (tenantQueryErr: any) {
+          } catch (tenantQueryErr) {
             console.error('[LOCAL_SEARCH_TENANT] tenant-scoped query failed:', tenantQueryErr?.message || tenantQueryErr);
             return response.status(500).json({ error: 'Search query failed', code: 'SEARCH_QUERY_FAILED' });
           }
@@ -1561,7 +1560,7 @@ async function startServer() {
           isDemoFallback: true,
           truncatedScanCap: 250,
         });
-      } catch (err: any) {
+      } catch (err) {
         console.warn("[LOCAL_SEARCH_FALLBACK] Firestore unreachable or quota exceeded, returning cached fallback fixtures:", err.message);
         return response.json({
           hits: fallbackHits,
@@ -1593,7 +1592,7 @@ async function startServer() {
       const { algoliasearch } = await import('algoliasearch');
       const client = algoliasearch(ALGOLIA_APP_ID, ALGOLIA_API_KEY);
 
-      const searchParams: any = {
+      const searchParams: unknown = {
         query,
         hitsPerPage: 10
       };
@@ -1618,7 +1617,7 @@ async function startServer() {
          }]
       });
       const firstResult = results && (results as any).results ? (results as any).results[0] : null;
-      const rawHits: any[] = (firstResult && 'hits' in firstResult) ? firstResult.hits : [];
+      const rawHits: unknown[] = (firstResult && 'hits' in firstResult) ? firstResult.hits : [];
       // Defense in depth: the index filter above is server-composed, but
       // re-enforce the boundary on the way out. Public (unscoped,
       // non-super-admin) search must never surface tenant-stamped hits.
@@ -1632,7 +1631,7 @@ async function startServer() {
         return performLocalSearch(query, res);
       }
       res.json({ hits, nbHits: hits.length });
-    } catch (err: any) {
+    } catch (err) {
       console.warn('Algolia Search failed, falling back to local database search:', err.message);
       return performLocalSearch(query, res);
     }
@@ -1730,7 +1729,7 @@ async function startServer() {
       
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
-    } catch (err: any) {
+    } catch (err) {
       res.setHeader('Content-Type', 'image/png');
       res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
     }
@@ -1779,7 +1778,7 @@ async function startServer() {
       } else {
         res.json({ available: false, status: data.status });
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error('StreetView Availability Error', err);
       sendSafeError(res, err);
     }
@@ -1823,7 +1822,7 @@ async function startServer() {
       let user;
       try {
         user = await getAdminAuth()!.getUserByEmail(email);
-      } catch (e: any) {
+      } catch (e) {
         if (e.code === 'auth/user-not-found') {
           user = await getAdminAuth()!.createUser({
             email,
@@ -1850,7 +1849,7 @@ async function startServer() {
       const resetLink = await getAdminAuth()!.generatePasswordResetLink(email);
 
       res.json({ success: true, message: "Admin bootstrapped successfully", resetLink });
-    } catch (err: any) {
+    } catch (err) {
       sendSafeError(res, err);
     }
   });
@@ -1929,7 +1928,7 @@ async function startServer() {
         { strict: true },
       );
       return res.json({ success: true, id: entry.id });
-    } catch (err: any) {
+    } catch (err) {
       console.error('[AUDIT_LOG_ROUTE] Failed to persist audit entry:', err);
       return sendSafeError(res, err, { message: 'Failed to record audit log' });
     }
@@ -1981,7 +1980,7 @@ async function startServer() {
       }
 
       return res.json({ logs });
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof AuditAuthorizationError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -2043,7 +2042,7 @@ async function startServer() {
         role: invite.role,
         tenantId: invite.tenantId,
       });
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -2063,7 +2062,7 @@ async function startServer() {
       const inviteService = getTenantInviteService();
       const invites = await inviteService.listInvites(requester, requestedTenantId);
       return res.json({ invites });
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -2106,7 +2105,7 @@ async function startServer() {
       }
 
       return res.json({ success: true, invite });
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -2237,7 +2236,7 @@ async function startServer() {
         deliveryChannel: dispatch.channel,
         expiresAt: invite.expiresAt,
       });
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -2263,10 +2262,10 @@ async function startServer() {
     console.log(`[verifyOrProvisionUser] Checking existence of user ID '${targetUid}' across Firebase Auth, SQL, and Firestore...`);
 
     // 1. Check if user already exists in Firebase Auth by UID, email, or alias
-    let authUser: any = null;
+    let authUser: unknown = null;
     try {
       authUser = await getAdminAuth()!.getUser(targetUid);
-    } catch (err: any) {
+    } catch (err) {
       if (err.code === 'auth/user-not-found') {
         if (typeof targetUid === 'string' && targetUid.includes('@')) {
           try {
@@ -2314,7 +2313,7 @@ async function startServer() {
             displayName: stub.displayName,
             emailVerified: true
           });
-        } catch (createErr: any) {
+        } catch (createErr) {
           if (createErr.code === 'auth/uid-already-exists') {
             try {
               authUser = await getAdminAuth()!.getUser(stub.defaultUid || targetUid);
@@ -2350,7 +2349,7 @@ async function startServer() {
       try {
         if (authUser.uid && db) {
           const profileSnap = await db.collection('users').doc(authUser.uid).get();
-          const profileData: any = profileSnap.exists ? profileSnap.data() : null;
+          const profileData: unknown = profileSnap.exists ? profileSnap.data() : null;
           if (typeof profileData?.role === 'string' && profileData.role) profileRole = profileData.role;
           if (typeof profileData?.tenantId === 'string' && profileData.tenantId) profileTenantId = profileData.tenantId;
         }
@@ -2389,7 +2388,7 @@ async function startServer() {
                 set: { email: authUser.email || `${targetUid}@companya.com` }
               });
           }
-        } catch (sqlErr: any) {
+        } catch (sqlErr) {
           console.warn(`[verifyOrProvisionUser] SQL sync notice for '${targetUid}':`, sqlErr.message);
         }
       }
@@ -2420,7 +2419,7 @@ async function startServer() {
             await db.collection('users').doc(targetUid).set({ ...userProfile, uid: authUser.uid, aliasFor: authUser.uid }, { merge: true });
             await db.collection('user_profiles').doc(targetUid).set({ ...userProfile, uid: authUser.uid, aliasFor: authUser.uid }, { merge: true });
           }
-        } catch (fsErr: any) {
+        } catch (fsErr) {
           console.warn(`[verifyOrProvisionUser] Firestore profile notice for '${targetUid}':`, fsErr.message);
         }
       }
@@ -2526,7 +2525,7 @@ async function startServer() {
               displayName: u.role === 'super_admin' ? 'System SuperAdmin' : u.role === 'tenant_admin' ? 'Organization Admin' : 'Standard User',
               emailVerified: true
             });
-          } catch (e: any) {
+          } catch (e) {
             if (e.code !== 'auth/uid-already-exists' && e.code !== 'auth/email-already-exists') throw e;
           }
 
@@ -2555,7 +2554,7 @@ async function startServer() {
         }
 
         return res.json({ seeded: true, message: "System seeded successfully" });
-      } catch (err: any) {
+      } catch (err) {
         // Never echo internal error text back to an unauthenticated caller.
         console.error('[DEV_SEED_ERR]', err);
         return res.status(500).json({ seeded: false, message: "Seeding failed" });
@@ -2620,7 +2619,7 @@ async function startServer() {
       });
 
       res.json({ success: true, uid: user.uid, message: "User created and initialized successfully" });
-    } catch (err: any) {
+    } catch (err) {
       console.error('Create User Error', err);
       sendSafeError(res, err);
     }
@@ -2683,7 +2682,7 @@ async function startServer() {
       const inviteLink = await getAdminAuth()!.generatePasswordResetLink(email);
 
       res.json({ success: true, inviteLink, message: "User invited successfully" });
-    } catch (err: any) {
+    } catch (err) {
       console.error('Invite Error', err);
       sendSafeError(res, err);
     }
@@ -2707,11 +2706,11 @@ async function startServer() {
   // COMMERCIAL BILLING & SUBSCRIPTION ENTITLEMENT ROUTES (PBI-039 + PBI-004 + PBI-005)
   // -------------------------------------------------------------------------
 
-  function getPaymentGatewayService(db: any): PaymentGatewayService | null {
+  function getPaymentGatewayService(db: unknown): PaymentGatewayService | null {
     return buildPaymentGatewayService(db);
   }
 
-  function resolveMemberBillingTenant(req: any, res: any): string | null {
+  function resolveMemberBillingTenant(req: unknown, res: unknown): string | null {
     const identity = req.auth?.identity;
     const requestedTenantId =
       (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
@@ -2734,7 +2733,7 @@ async function startServer() {
     return tenantId;
   }
 
-  function resolveAuthorizedBillingTenant(req: any, res: any): string | null {
+  function resolveAuthorizedBillingTenant(req: unknown, res: unknown): string | null {
     const identity = req.auth?.identity;
     const rawRole = identity?.role ?? null;
     const tokenPermissions = Array.isArray(req.auth?.decodedToken?.permissions)
@@ -2768,7 +2767,7 @@ async function startServer() {
   }
 
   // 1. Checkout session initialization (Recurring SaaS subscriptions + Single-parcel dossiers)
-  app.post("/api/billing/create-checkout-session", requireAuth({ structuredErrors: true }), async (req: any, res) => {
+  app.post("/api/billing/create-checkout-session", requireAuth({ structuredErrors: true }), async (req: unknown, res) => {
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
@@ -2837,7 +2836,7 @@ async function startServer() {
         });
 
         return res.json(session);
-      } catch (err: any) {
+      } catch (err) {
         if (err?.message === 'PSP_NOT_CONFIGURED') {
           return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
         }
@@ -2884,7 +2883,7 @@ async function startServer() {
         isUpgrade: session.isUpgrade,
         isMock: session.isMock ?? false,
       });
-    } catch (err: any) {
+    } catch (err) {
       if (err?.message === 'PSP_NOT_CONFIGURED') {
         return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
       }
@@ -3012,14 +3011,14 @@ async function startServer() {
         alreadyProcessed: result.alreadyProcessed,
         entitlementToken: result.entitlementToken,
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error('[Billing] Webhook error:', err);
       return sendSafeError(res, err, { message: "Failed to process webhook" });
     }
   });
 
   // 3. Query parcel entitlement status (24-hour per-parcel token or active workspace subscription)
-  app.get("/api/billing/entitlements/status", requireAuth({ structuredErrors: true }), async (req: any, res) => {
+  app.get("/api/billing/entitlements/status", requireAuth({ structuredErrors: true }), async (req: unknown, res) => {
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
@@ -3080,7 +3079,7 @@ async function startServer() {
       });
 
       return res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       if (err?.message === 'FIRESTORE_TIMEOUT') {
         return res.status(503).json({
           error: 'Entitlement store unavailable',
@@ -3106,7 +3105,7 @@ async function startServer() {
 
   // 5. Query current tenant subscription state, live seat usage, and plan catalog
   // Accessible in read-only mode to all authenticated workspace members for their own tenant.
-  app.get("/api/billing/subscription", requireAuth(), async (req: any, res) => {
+  app.get("/api/billing/subscription", requireAuth(), async (req: unknown, res) => {
     const db = getDb();
     if (!db) {
       res.status(500).json({ error: "Database not initialized" });
@@ -3126,7 +3125,7 @@ async function startServer() {
       const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
       const plan = PLAN_CATALOG[planId];
 
-      const sanitizeSubscription = (sub: any) => {
+      const sanitizeSubscription = (sub: unknown) => {
         const {
           gatewaySubscriptionToken: _gt,
           previousGatewaySubscriptionToken: _pgt,
@@ -3172,7 +3171,7 @@ async function startServer() {
         plans: listPublicPlans(),
         pspConfigured: resolvePaymentProvider(process.env) !== null,
       });
-    } catch (err: any) {
+    } catch (err) {
       sendSafeError(res, err);
     }
   });
@@ -3181,7 +3180,7 @@ async function startServer() {
   app.get(
     "/api/billing/invoices",
     adminRequireRole(["tenant_admin", "owner"]),
-    async (req: any, res) => {
+    async (req: unknown, res) => {
       const db = getDb();
       if (!db) {
         return res.status(500).json({ error: "Database not initialized" });
@@ -3207,7 +3206,7 @@ async function startServer() {
           .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 
         return res.json({ invoices });
-      } catch (err: any) {
+      } catch (err) {
         return sendSafeError(res, err, { message: "Failed to list tenant invoices" });
       }
     }
@@ -3218,7 +3217,7 @@ async function startServer() {
   app.post(
     "/api/billing/subscription/cancel",
     adminRequireRole(["tenant_admin", "owner"]),
-    async (req: any, res) => {
+    async (req: unknown, res) => {
       const db = getDb();
       if (!db) {
         return res.status(500).json({ error: "Database not initialized" });
@@ -3251,7 +3250,7 @@ async function startServer() {
           let pspRes;
           try {
             pspRes = await provider.cancelSubscription({ token });
-          } catch (pspErr: any) {
+          } catch (pspErr) {
             if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
               return res.status(503).json({
                 error: "PayFast merchant credentials are incomplete. Cancellation aborted to prevent billing drift.",
@@ -3311,7 +3310,7 @@ async function startServer() {
           requiresManualReconciliation,
           message: "Auto-renewal canceled. Your plan remains active until the end of the current billing period.",
         });
-      } catch (err: any) {
+      } catch (err) {
         return sendSafeError(res, err, { message: "Failed to cancel subscription" });
       }
     }
@@ -3321,7 +3320,7 @@ async function startServer() {
   app.post(
     "/api/billing/subscription/resume",
     adminRequireRole(["tenant_admin", "owner"]),
-    async (req: any, res) => {
+    async (req: unknown, res) => {
       const db = getDb();
       if (!db) {
         return res.status(500).json({ error: "Database not initialized" });
@@ -3366,7 +3365,7 @@ async function startServer() {
           let pspRes;
           try {
             pspRes = await provider.unpauseSubscription({ token });
-          } catch (pspErr: any) {
+          } catch (pspErr) {
             if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
               return res.status(503).json({
                 error: "PayFast merchant credentials are incomplete.",
@@ -3419,7 +3418,7 @@ async function startServer() {
           subscription: updated,
           message: "Auto-renewal resumed. Your workspace plan will renew automatically at the next billing date.",
         });
-      } catch (err: any) {
+      } catch (err) {
         return sendSafeError(res, err, { message: "Failed to resume subscription" });
       }
     }
@@ -3432,7 +3431,7 @@ async function startServer() {
   app.post(
     "/api/billing/subscription/change-plan",
     adminRequireRole(["tenant_admin", "owner"]),
-    async (req: any, res) => {
+    async (req: unknown, res) => {
       const db = getDb();
       if (!db) {
         return res.status(500).json({ error: "Database not initialized" });
@@ -3508,7 +3507,7 @@ async function startServer() {
               token: existingToken,
               amountZar: targetPlan.monthlyPriceZar,
             });
-          } catch (pspErr: any) {
+          } catch (pspErr) {
             if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
               return res.status(503).json({
                 error: "PayFast merchant credentials are incomplete.",
@@ -3632,7 +3631,7 @@ async function startServer() {
           direction,
           ...session,
         });
-      } catch (err: any) {
+      } catch (err) {
         if (err?.message === 'PSP_NOT_CONFIGURED') {
           return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
         }
@@ -3645,7 +3644,7 @@ async function startServer() {
   app.post(
     "/api/billing/create-customer-portal",
     adminRequireRole(["tenant_admin", "owner"]),
-    async (req: any, res) => {
+    async (req: unknown, res) => {
       const db = getDb();
       if (!db) {
         return res.status(500).json({ error: "Database not initialized" });
@@ -3671,7 +3670,7 @@ async function startServer() {
             canDownloadInvoices: true,
           },
         });
-      } catch (err: any) {
+      } catch (err) {
         return sendSafeError(res, err, { message: "Failed to initialize billing portal" });
       }
     }
@@ -3724,7 +3723,7 @@ async function startServer() {
       res.setHeader('content-type', 'application/json');
       res.setHeader('x-capewise-provenance', 'verified-multi-provider');
       return res.json(dossier);
-    } catch (err: any) {
+    } catch (err) {
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
       return sendSafeError(res, err, { message: "Failed to assemble spatial property dossier" });
     }
@@ -3793,7 +3792,7 @@ async function startServer() {
         apiMapType = 'satellite';
       }
 
-      const body: any = {
+      const body: unknown = {
         mapType: apiMapType,
         language,
         region,
@@ -3823,7 +3822,7 @@ async function startServer() {
       }
 
       res.json(data);
-    } catch (err: any) {
+    } catch (err) {
       console.warn("Map Session Warning, falling back", err.message);
       res.json({ session: null, fallback: true, message: "Fallback session" });
     }
@@ -3837,7 +3836,7 @@ async function startServer() {
     try {
       session = validateSingleSegmentId(req.params.session, 'session', 512);
       ({ z, x, y } = validateTileCoords(req.params.z, req.params.x, req.params.y));
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof GoogleApiValidationError) {
         return res.status(400).json({ error: err.message });
       }
@@ -3865,7 +3864,7 @@ async function startServer() {
       
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
-    } catch (err: any) {
+    } catch (err) {
       res.setHeader('Content-Type', 'image/png');
       res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
     }
@@ -3898,7 +3897,7 @@ async function startServer() {
       const response = await fetch(url.toString());
       const data = await response.json();
       res.json(data);
-    } catch (err: any) {
+    } catch (err) {
       res.json({ status: "ZERO_RESULTS", fallback: true });
     }
   });
@@ -3980,7 +3979,7 @@ async function startServer() {
        } catch (e) {
            console.warn("Firestore cache write skipped", e);
        }
-     } catch(err: any) {
+     } catch(err: unknown) {
         console.error("Solar API Error", err);
         sendSafeError(res, err);
      }
@@ -3999,7 +3998,7 @@ async function startServer() {
       let lng: number;
       try {
         ({ lat, lng } = validateCoordinates(rawLat, rawLng));
-      } catch (err: any) {
+      } catch (err) {
         if (err instanceof GoogleApiValidationError) {
           return res.status(400).json({ error: err.message });
         }
@@ -4036,7 +4035,7 @@ async function startServer() {
         
         const data = JSON.parse(responseText);
         res.json(data);
-      } catch (err: any) {
+      } catch (err) {
          res.json({
            status: "OK",
            results: [{
@@ -4098,7 +4097,7 @@ async function startServer() {
       }
 
       try {
-        const body: any = { locationRestriction };
+        const body: unknown = { locationRestriction };
         
         const response = await fetch(`https://places.googleapis.com/v1/places:searchNearby`, {
            method: 'POST',
@@ -4127,7 +4126,7 @@ async function startServer() {
         }
 
         res.status(response.status).json(data);
-      } catch (err: any) {
+      } catch (err) {
          console.error("Places Nearby Error", err);
          sendSafeError(res, err);
       }
@@ -4139,7 +4138,7 @@ async function startServer() {
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
       
       try {
-        const body: any = { input };
+        const body: unknown = { input };
         if (sessionToken) body.sessionToken = sessionToken;
         if (locationBias) body.locationBias = locationBias;
         
@@ -4173,7 +4172,7 @@ async function startServer() {
           }
         }
         res.status(response.status).json(data);
-      } catch (err: any) {
+      } catch (err) {
          console.error("Autocomplete API Error", err);
          sendSafeError(res, err);
       }
@@ -4215,7 +4214,7 @@ async function startServer() {
         }
         const data = await response.json();
         res.status(200).json(data);
-      } catch (err: any) {
+      } catch (err) {
          console.warn("[AddressValidation] Fallback on error:", err.message);
          res.status(200).json({
            fallback: true,
@@ -4232,7 +4231,7 @@ async function startServer() {
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
       
       try {
-        const body: any = { textQuery };
+        const body: unknown = { textQuery };
         if (locationBias) body.locationBias = locationBias;
         
         const response = await fetch(`https://places.googleapis.com/v1/places:searchText`, {
@@ -4246,7 +4245,7 @@ async function startServer() {
          });
         const data = await response.json();
         res.status(response.status).json(data);
-      } catch (err: any) {
+      } catch (err) {
          console.error("Places API Error", err);
          sendSafeError(res, err);
       }
@@ -4258,7 +4257,7 @@ async function startServer() {
       try {
         placeId = validateSingleSegmentId(req.params.placeId, 'placeId', 256);
         placeUrl = buildPlaceDetailUrl({ placeId });
-      } catch (err: any) {
+      } catch (err) {
         if (err instanceof GoogleApiValidationError) {
           return res.status(400).json({ error: err.message });
         }
@@ -4307,7 +4306,7 @@ async function startServer() {
         }
 
         res.json(data);
-      } catch (err: any) {
+      } catch (err) {
          console.error("Place Detail Error", err);
          sendSafeError(res, err);
       }
@@ -4319,7 +4318,7 @@ async function startServer() {
       try {
         photoName = validateSingleSegmentId(req.params.photoName, 'photoName', 512);
         maxwidth = validatePhotoMaxWidth(req.query.maxwidth);
-      } catch (err: any) {
+      } catch (err) {
         if (err instanceof GoogleApiValidationError) {
           return res.status(400).json({ error: err.message });
         }
@@ -4342,7 +4341,7 @@ async function startServer() {
         
         const buffer = await response.arrayBuffer();
         res.send(Buffer.from(buffer));
-      } catch (err: any) {
+      } catch (err) {
          console.error("Place Photo API Error", err);
          sendSafeError(res, err);
       }
@@ -4370,7 +4369,7 @@ async function startServer() {
         });
         const data = await response.json();
         res.json(data);
-      } catch (err: any) {
+      } catch (err) {
         console.error("Routes API Error", err);
         sendSafeError(res, err);
       }
@@ -4406,7 +4405,7 @@ async function startServer() {
         return res.json(docData);
       }
       res.status(404).json({ error: "Not enriched yet" });
-    } catch (err: any) {
+    } catch (err) {
       sendSafeError(res, err);
     }
   });
@@ -4446,9 +4445,9 @@ async function startServer() {
   });
 
   // Authoritative Western Cape Provincial Cadastre & Regional Farms GeoJSON (Decision D18)
-  let cachedProvincialCadastreGeoJson: any = null;
+  let cachedProvincialCadastreGeoJson: unknown = null;
 
-  function getProvincialCadastreGeoJson(): any {
+  function getProvincialCadastreGeoJson(): unknown {
     if (cachedProvincialCadastreGeoJson) {
       return cachedProvincialCadastreGeoJson;
     }
@@ -4523,7 +4522,7 @@ async function startServer() {
     try {
       let tileIndex = tileCache[cacheKey];
       if (!tileIndex) {
-        let geojson: any = null;
+        let geojson: unknown = null;
         const db = getDb();
         if (db) {
           try {
@@ -4571,7 +4570,7 @@ async function startServer() {
       
       const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));
       res.send(pbfBuffer);
-    } catch (err: any) {
+    } catch (err) {
       console.error('Vector Tile Error:', err);
       res.status(500).send('Tile generation failed');
     }
@@ -4689,7 +4688,7 @@ async function startServer() {
          });
          
          const dataText = response.text || "{}";
-         let parsedData: any = {};
+         let parsedData: unknown = {};
          try {
             parsedData = JSON.parse(dataText.trim());
          } catch (e) {
@@ -4710,7 +4709,7 @@ async function startServer() {
             suggestedLayers: parsedData.suggestedLayers || [],
             completedAt: FieldValue.serverTimestamp()
          });
-       } catch (err: any) {
+       } catch (err) {
          await reportRef.update({
             status: 'error',
             error: err.message
@@ -5007,7 +5006,7 @@ async function startServer() {
     }
   };
 
-  const extractMcpSessionIdHeader = (req: any): string | undefined => {
+  const extractMcpSessionIdHeader = (req: unknown): string | undefined => {
     const raw = req.headers?.['mcp-session-id'];
     if (typeof raw === 'string') {
       const trimmed = raw.trim();
@@ -5030,7 +5029,7 @@ async function startServer() {
     }
   });
 
-  const authenticateMcp = async (req: any, res: any): Promise<{ authed: boolean; decoded?: any }> => {
+  const authenticateMcp = async (req: unknown, res: unknown): Promise<{ authed: boolean; decoded?: unknown }> => {
     const apiKey = (req.headers['x-capewise-api-key'] || req.query.apiKey) as string | undefined;
     const authHeader = req.headers.authorization;
 
@@ -5117,7 +5116,7 @@ async function startServer() {
     try {
       // Resolve principal/tenant/session context from the verified token so
       // tool calls are tagged with the actor and tenant-scoped data is filtered.
-      let actorContext: any = null;
+      let actorContext: unknown = null;
       if (result.decoded && getAdminApp()) {
         try {
           const identity = await resolveRequesterIdentity(result.decoded, { db: getDb() });
@@ -5182,7 +5181,7 @@ async function startServer() {
     }
   });
 
-  const handleMcpSessionRequest = async (req: any, res: any) => {
+  const handleMcpSessionRequest = async (req: unknown, res: unknown) => {
     const result = await authenticateMcp(req, res);
     if (!result.authed) return;
 
@@ -5310,7 +5309,7 @@ async function startServer() {
           params: { minLng, minLat, maxLng, maxLat },
         });
         bqResults = `Found ${rows[0]?.feature_count || 0} OpenStreetMap features in this area. Types include: ${rows[0]?.types || 'None'}.`;
-      } catch (err: any) {
+      } catch (err) {
         if (err.message?.includes('BigQuery API has not been used in project') || err.message?.includes('disabled')) {
            console.warn("BigQuery skipped: API not enabled.");
         } else {
@@ -5336,7 +5335,7 @@ async function startServer() {
             contents: prompt
           });
           aiSummary = response.text || "Failed to generate AI summary.";
-        } catch (genAiErr: any) {
+        } catch (genAiErr) {
           console.warn("Gemini API error during summary (503/unavailable usually):", genAiErr.message);
           aiSummary = "AI analysis is currently unavailable (model experiencing high demand or quota exceeded).";
         }
@@ -5353,7 +5352,7 @@ async function startServer() {
           bigquery: bqResults
         }
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error("Pipeline Error:", err);
       sendSafeError(res, err);
     }
@@ -5646,7 +5645,7 @@ async function startServer() {
       });
 
       // Set custom claims
-      const claims: any = { role: 'tenant_admin', tenantId };
+      const claims: unknown = { role: 'tenant_admin', tenantId };
       await getAdminAuth()!.setCustomUserClaims(uid, claims);
 
       // Save to Firestore (users + user_profiles)
@@ -5679,7 +5678,7 @@ async function startServer() {
       const customToken = await getAdminAuth()!.createCustomToken(uid, claims);
 
       res.json({ message: "Tenant registered successfully", tenantId, customToken });
-    } catch(err: any) {
+    } catch(err: unknown) {
       console.error("REGISTER_TENANT_ERROR", err.stack);
       sendSafeError(res, err);
     }
@@ -5726,52 +5725,52 @@ async function startServer() {
   const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
   const assertPlanningId = (id: string) => {
     if (!id || typeof id !== 'string' || id.length > 128 || !PLANNING_ID_RE.test(id)) {
-      const e: any = new Error("Invalid parcel/accessibility id");
+      const e: unknown = new Error("Invalid parcel/accessibility id");
       e.status = 400; e.code = "INVALID_ID"; throw e;
     }
   };
-  const clampInt = (v: any, def: number, min: number, max: number) => {
+  const clampInt = (v: unknown, def: number, min: number, max: number) => {
     const n = v === undefined ? def : Number(v);
     if (!Number.isFinite(n)) return def;
     return Math.min(max, Math.max(min, Math.floor(n)));
   };
-  const planningError = (res: any, err: any) => {
+  const planningError = (res: unknown, err: unknown) => {
     const status = err?.status || 500;
     res.status(status).json({ success: false, error: err?.message || "Planning request failed", code: err?.code || "PLANNING_ERROR" });
   };
   type PlanningRole = 'super_admin' | 'tenant_admin' | 'standard_user';
   const asPlanningRole = (r: string): PlanningRole => (r === 'super_admin' || r === 'tenant_admin' ? r : 'standard_user');
-  const planningParamId = (req: any): string => {
+  const planningParamId = (req: unknown): string => {
     const raw = (req.params as any)?.id;
     return Array.isArray(raw) ? String(raw[0] || '') : String(raw || '');
   };
-  const resolvePlanningTenant = async (req: any): Promise<{ tenantId: string; userRole: PlanningRole; userId: string }> => {
+  const resolvePlanningTenant = async (req: unknown): Promise<{ tenantId: string; userRole: PlanningRole; userId: string }> => {
     // SECURITY: header identity (x-tenant-id, x-user-role, x-user-id) is NEVER trusted.
     // All planning routes require a valid Bearer token verified against Firebase Admin.
     const authHeader = String(req.headers.authorization || '');
     const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
     if (bearerToken.length === 0) {
-      const e: any = new Error('Authentication required: Bearer token missing');
+      const e: unknown = new Error('Authentication required: Bearer token missing');
       e.status = 401; e.code = 'UNAUTHENTICATED'; throw e;
     }
     try {
       const adminAuth = getAdminAuth();
       if (!adminAuth) throw new Error('Firebase Admin not initialized');
-      const decoded: any = await adminAuth.verifyIdToken(bearerToken);
+      const decoded: unknown = await adminAuth.verifyIdToken(bearerToken);
       const claimTenant = decoded.tenantId || 'capewise-default';
       const claimRole = asPlanningRole(String(decoded.role || 'standard_user'));
       const isSuper = claimRole === 'super_admin' || decoded.isSuperAdmin === true;
       // super_admin can act across tenants; others are scoped to their claim tenant
       return { tenantId: claimTenant, userRole: claimRole, userId: decoded.uid };
-    } catch (e: any) {
-      const authErr: any = new Error('Invalid Bearer token');
+    } catch (e) {
+      const authErr: unknown = new Error('Invalid Bearer token');
       authErr.status = 401; authErr.code = 'UNAUTHENTICATED'; throw authErr;
     }
   };
   const sanitizeAgentText = (s: string, max = 2000) =>
     String(s || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, max);
 
-  const resolvePlanningParcel = (parcelId: string): { id: string; erfNumber: string; center: { lng: number; lat: number }; [key: string]: any } | undefined => {
+  const resolvePlanningParcel = (parcelId: string): { id: string; erfNumber: string; center: { lng: number; lat: number }; [key: string]: unknown } | undefined => {
     const raw = String(parcelId || '').toLowerCase().trim();
     if (!raw) return undefined;
     const cleanId = raw.replace(/^erf\s*/, '').replace(/^mock-/, '').replace(/^wcgp-/, '');
@@ -5818,7 +5817,7 @@ async function startServer() {
 
       const db = getDb();
       if (!db) {
-        const e: any = new Error('Lead capture is temporarily unavailable.');
+        const e: unknown = new Error('Lead capture is temporarily unavailable.');
         e.status = 503; e.code = 'LEAD_STORE_UNAVAILABLE';
         throw e;
       }
@@ -5827,7 +5826,7 @@ async function startServer() {
       console.log(`[LEADS] pilot interest recorded intent=${intent} source=${source} id=${ref.id}`);
 
       res.json({ success: true, id: ref.id });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -5889,7 +5888,7 @@ async function startServer() {
 
       const db = getDb();
       if (!db) {
-        const e: any = new Error('Support ticket intake is temporarily unavailable.');
+        const e: unknown = new Error('Support ticket intake is temporarily unavailable.');
         e.status = 503;
         e.code = 'SUPPORT_STORE_UNAVAILABLE';
         throw e;
@@ -5905,7 +5904,7 @@ async function startServer() {
         referenceId: ref.id,
         category,
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -5937,7 +5936,7 @@ async function startServer() {
       const { tenantId } = await resolvePlanningTenant(req);
       const assessment = PlanningScreeningService.evaluateProposal(parcel as any, proposal, tenantId);
       res.json({ success: true, assessment });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -5954,7 +5953,7 @@ async function startServer() {
         new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("Potential evaluation timed out"), { status: 504, code: "TIMEOUT" })), 15000))
       ]);
       res.json({ success: true, timestamp: new Date().toISOString(), data: withTimeout });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -5997,26 +5996,26 @@ async function startServer() {
   // Validate a [lng, lat] pair per EPSG:4326 contract with Null-Island rejection.
   const assertSpatialCoord = (coord: unknown, label: string): [number, number] => {
     if (!Array.isArray(coord) || coord.length !== 2) {
-      const err: any = new Error(`${label} must be a [longitude, latitude] pair`);
+      const err: unknown = new Error(`${label} must be a [longitude, latitude] pair`);
       err.status = 400;
       err.code = 'INVALID_COORDINATES';
       throw err;
     }
     const [lng, lat] = coord as [number, number];
     if (typeof lng !== 'number' || typeof lat !== 'number' || !Number.isFinite(lng) || !Number.isFinite(lat)) {
-      const err: any = new Error(`${label} must contain finite numbers`);
+      const err: unknown = new Error(`${label} must contain finite numbers`);
       err.status = 400;
       err.code = 'INVALID_COORDINATES';
       throw err;
     }
     if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) {
-      const err: any = new Error(`Null-Island [0,0] rejected for ${label}`);
+      const err: unknown = new Error(`Null-Island [0,0] rejected for ${label}`);
       err.status = 400;
       err.code = 'NULL_ISLAND_REJECTED';
       throw err;
     }
     if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-      const err: any = new Error(`${label} [${lng}, ${lat}] violates EPSG:4326 bounds`);
+      const err: unknown = new Error(`${label} [${lng}, ${lat}] violates EPSG:4326 bounds`);
       err.status = 400;
       err.code = 'OUT_OF_BOUNDS';
       throw err;
@@ -6049,7 +6048,7 @@ async function startServer() {
         tenantId: callerTenant,
         provenance: spatialProvenance(),
       });
-    } catch (err: any) {
+    } catch (err) {
       const status = err.status || 500;
       res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Buffer failed' }), code: err.code || 'BUFFER_ERROR' });
     }
@@ -6064,9 +6063,9 @@ async function startServer() {
       if (!feature1 || !feature1.geometry || !feature2 || !feature2.geometry) {
         return res.status(400).json({ error: 'Both feature1 and feature2 with geometry are required', code: 'INVALID_FEATURES' });
       }
-      const validateGeom = (geom: any, label: string) => {
+      const validateGeom = (geom: unknown, label: string) => {
         if (geom.type === 'Point') assertSpatialCoord(geom.coordinates, `${label} coordinates`);
-        if (geom.type === 'MultiPoint') geom.coordinates.forEach((c: any) => assertSpatialCoord(c, `${label} coordinates`));
+        if (geom.type === 'MultiPoint') geom.coordinates.forEach((c: unknown) => assertSpatialCoord(c, `${label} coordinates`));
       };
       validateGeom(feature1.geometry, 'feature1');
       validateGeom(feature2.geometry, 'feature2');
@@ -6087,7 +6086,7 @@ async function startServer() {
         tenantId: callerTenant,
         provenance: spatialProvenance(),
       });
-    } catch (err: any) {
+    } catch (err) {
       const status = err.status || 500;
       res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Intersect failed' }), code: err.code || 'INTERSECT_ERROR' });
     }
@@ -6112,7 +6111,7 @@ async function startServer() {
         tenantId: callerTenant,
         provenance: spatialProvenance(),
       });
-    } catch (err: any) {
+    } catch (err) {
       const status = err.status || 500;
       res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Distance failed' }), code: err.code || 'DISTANCE_ERROR' });
     }
@@ -6156,7 +6155,7 @@ async function startServer() {
         crs: 'EPSG:4326',
         provenance: spatialProvenance(),
       });
-    } catch (err: any) {
+    } catch (err) {
       const status = err.status || 500;
       res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Buffer job enqueue failed' }), code: err.code || 'JOB_ENQUEUE_ERROR' });
     }
@@ -6188,7 +6187,7 @@ async function startServer() {
         crs: 'EPSG:4326',
         provenance: spatialProvenance(),
       });
-    } catch (err: any) {
+    } catch (err) {
       const status = err.status || 500;
       res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Intersect job enqueue failed' }), code: err.code || 'JOB_ENQUEUE_ERROR' });
     }
@@ -6204,7 +6203,7 @@ async function startServer() {
       const lat = parcel.center?.lat || -34.0580;
       const profile = await FifteenMinuteCityService.computeAccessibilityProfile([lng, lat], parcel.id);
       res.json({ success: true, profile });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6217,7 +6216,7 @@ async function startServer() {
       if (!parcel) return res.status(404).json({ error: 'Parcel not found', code: 'PARCEL_NOT_FOUND' });
       const profile = await ClimateResilienceService.assessParcelResilience(parcel as any);
       res.json({ success: true, profile });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6229,11 +6228,11 @@ async function startServer() {
       const verification = req.query.verification as any;
       const allowedVer = ['verified', 'pending', 'flagged', undefined];
       if (verification !== undefined && !allowedVer.includes(verification)) {
-        const e: any = new Error("Invalid verification filter"); e.status = 400; e.code = "INVALID_FILTER"; throw e;
+        const e: unknown = new Error("Invalid verification filter"); e.status = 400; e.code = "INVALID_FILTER"; throw e;
       }
       const observations = await UrbanChangeDetectionService.getObservations(suburb, verification);
       res.json({ success: true, count: observations.length, observations });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6246,7 +6245,7 @@ async function startServer() {
       const category = req.query.category as any;
       const hotspots = await ServiceHotspotService.aggregateHotspots(suburb, category);
       res.json({ success: true, count: hotspots.length, hotspots });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6266,7 +6265,7 @@ async function startServer() {
       const { tenantId } = await resolvePlanningTenant(req);
       const result = InfrastructureDemandService.simulateDemand(input, tenantId);
       res.json({ success: true, result });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6278,7 +6277,7 @@ async function startServer() {
       const projectId = req.query.projectId ? sanitizeAgentText(req.query.projectId as string, 128) : undefined;
       const submissions = await CommunityMappingService.getSubmissions(tenantId, projectId);
       res.json({ success: true, count: submissions.length, submissions });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6291,7 +6290,7 @@ async function startServer() {
         tenantId
       });
       res.json({ success: true, submission });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6304,7 +6303,7 @@ async function startServer() {
       const geoName = sanitizeAgentText((req.query.name as string) || 'Retreat / Cafda Village', 160);
       const metrics = await UrbanObservatoryService.getObservatoryMetrics(geoLevel, geoName);
       res.json({ success: true, metrics });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6322,7 +6321,7 @@ async function startServer() {
         tenantId
       );
       res.json({ success: true, report });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6341,7 +6340,7 @@ async function startServer() {
       const context = await resolvePlanningTenant(req);
       const output = await PlanningAgentRuntime.executeTool(toolName, params || {}, context);
       res.json(output);
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6384,7 +6383,7 @@ async function startServer() {
         ...(raw.weights || {})
       };
 
-      const parcelRecord: any = {
+      const parcelRecord: unknown = {
         id: raw.parcelId || `erf-${erfNumber}`,
         erfNumber,
         suburb,
@@ -6420,7 +6419,7 @@ async function startServer() {
           tenantId
         }
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6630,7 +6629,7 @@ async function startServer() {
         attestationText: 'Cryptographically verified against immutable ledger',
         metadata: match.metadata
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6840,7 +6839,7 @@ async function startServer() {
         verificationPath: `/api/reports/verify/${sealRecord.shortCode}`,
         dossierProfile: String(payload.dossierProfile || ''),
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6853,7 +6852,7 @@ async function startServer() {
       const service = new PmtilesCadastreService();
       const meta = await service.getMetadata();
       res.json(meta);
-    } catch (err: any) {
+    } catch (err) {
       res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Failed to read PMTiles metadata' }), code: 'PMTILES_METADATA_ERROR' });
     }
   });
@@ -6897,7 +6896,7 @@ async function startServer() {
       });
 
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6926,7 +6925,7 @@ async function startServer() {
       }
 
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6943,7 +6942,7 @@ async function startServer() {
 
       const result = SolarFinancingEngine.runSensitivityAnalysis(input);
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -7003,7 +7002,7 @@ async function startServer() {
       const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
       const summary = sectionalTitleService.getSchemeByParentErf(parcelId, isSuperAdmin ? undefined : userTenant);
       res.json(summary);
-    } catch (err: any) {
+    } catch (err) {
       res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SCHEME_LOOKUP_FAILED' });
     }
   });
@@ -7063,7 +7062,7 @@ async function startServer() {
             : 'Source-record accuracy dependent on upstream CoCT FeatureServer currency; verify against official municipal roll before statutory use',
         },
       });
-    } catch (err: any) {
+    } catch (err) {
       res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'PARCEL_DETAIL_FAILED' });
     }
   });
@@ -7105,7 +7104,7 @@ async function startServer() {
         code: 'SCHEME_RESOLVER_NOT_IMPLEMENTED',
         coordinates: [numLng, numLat],
       });
-    } catch (err: any) {
+    } catch (err) {
       sendSafeError(res, err, { code: 'COORDINATE_LOOKUP_FAILED', message: 'Coordinate lookup failed' });
     }
   });
@@ -7122,7 +7121,7 @@ async function startServer() {
         return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
       }
       res.json({ scheme });
-    } catch (err: any) {
+    } catch (err) {
       sendSafeError(res, err, { code: 'SCHEME_FETCH_FAILED', message: 'Scheme fetch failed' });
     }
   });
@@ -7189,7 +7188,7 @@ async function startServer() {
       });
 
       res.json(detail);
-    } catch (err: any) {
+    } catch (err) {
       sendSafeError(res, err, { code: 'UNITS_FETCH_FAILED', message: 'Sectional units unavailable' });
     }
   });
@@ -7218,7 +7217,7 @@ async function startServer() {
 
       const result = await sectionalTitleIngestService.ingestScheme(payload);
       res.status(201).json(result);
-    } catch (err: any) {
+    } catch (err) {
       if (err.code === 'PQ_SUM_INTEGRITY_VIOLATION') {
         return res.status(400).json({
           error: err.message,
@@ -7293,7 +7292,7 @@ async function startServer() {
         coordinates: parcel.coordinates,
         source: parcel.source,
       });
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof CoctCadastreUnavailableError) {
         return res.status(503).json({
           error: 'City of Cape Town cadastre service is temporarily unavailable. Please try again shortly.',
@@ -7337,7 +7336,7 @@ async function startServer() {
       });
 
       res.json(session);
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -7394,7 +7393,7 @@ async function startServer() {
             ? `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(txData.entitlementToken)}`
             : undefined,
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -7500,7 +7499,7 @@ async function startServer() {
         { sealStore, blobStore }
       );
 
-      const payload: any = {
+      const payload: unknown = {
         pspReference,
         sessionId,
         amountZar,
@@ -7549,7 +7548,7 @@ async function startServer() {
         orderId: result.orderId,
         downloadUrl: `/api/commercial/artifacts/${fulfilled.sealRecord.id}/download`,
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -7634,7 +7633,7 @@ async function startServer() {
         entitlementToken: result.entitlementToken,
         downloadUrl: `/api/commercial/artifacts/${fulfilled.sealRecord.id}/download`,
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -7736,7 +7735,7 @@ async function startServer() {
       res.setHeader('X-CapeWise-Seal-Id', seal.id);
       res.setHeader('X-CapeWise-Short-Code', seal.shortCode);
       return res.status(200).send(verifiedPdfBytes);
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -7797,8 +7796,8 @@ async function startServer() {
           .get();
 
         const matchedTx = txSnap.docs
-          .map((d: any) => d.data())
-          .find((tx: any) => String(tx.buyerEmail || '').trim().toLowerCase() === buyerEmail);
+          .map((d: unknown) => d.data())
+          .find((tx: unknown) => String(tx.buyerEmail || '').trim().toLowerCase() === buyerEmail);
 
         if (matchedTx) {
           const freshToken = gateway.issueEntitlementToken({
@@ -7823,7 +7822,7 @@ async function startServer() {
               downloadUrl,
               expiresInMinutes: 60,
             });
-          } catch (deliveryErr: any) {
+          } catch (deliveryErr) {
             console.error(
               `[Commercial Recovery] Unexpected delivery error for seal=${seal.id}:`,
               deliveryErr?.message || deliveryErr
@@ -7838,7 +7837,7 @@ async function startServer() {
         accepted: true,
         message: UNIFORM_RECOVERY_RESPONSE_MESSAGE,
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -7912,7 +7911,7 @@ async function startServer() {
         totalPotentialFiveYearSavingsZar,
         anomalies
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -8062,7 +8061,7 @@ async function startServer() {
       console.log(`[API Onboard] Server-side database batch committed successfully for UID: ${uid}`);
 
       // Set custom claims which can be checked by firestore.rules
-      const claims: any = { role: targetRole, tenantId: sanitizedTenantId };
+      const claims: unknown = { role: targetRole, tenantId: sanitizedTenantId };
       await getAdminAuth()!.setCustomUserClaims(uid, claims);
 
       // Create custom token so the client can optionally refresh claims immediately
@@ -8091,7 +8090,7 @@ async function startServer() {
       }
 
       res.json({ success: true, message: "Onboarded successfully", tenantId: sanitizedTenantId, customToken });
-    } catch (err: any) {
+    } catch (err) {
       console.error("[API] Onboard error:", err);
       sendSafeError(res, err, { message: "Failed to onboard user" });
     }
@@ -8123,7 +8122,7 @@ async function startServer() {
       const invite = await inviteService.getInvite(rawCode.toUpperCase());
       const { httpStatus, body } = buildInvitePreviewResponse(invite);
       return res.status(httpStatus).json(body);
-    } catch (err: any) {
+    } catch (err) {
       console.error('[API Invite Preview Error]', err);
       return res.status(500).json({
         valid: false,
@@ -8273,7 +8272,7 @@ async function startServer() {
       console.log(`[API Invite] Database updates successfully committed for UID: ${uid}`);
 
       // Apply Custom Custom User Claims
-      const claims: any = { role, tenantId };
+      const claims: unknown = { role, tenantId };
       await getAdminAuth()!.setCustomUserClaims(uid, claims);
 
       // Generate a fresh claims Custom JWT Token
@@ -8342,7 +8341,7 @@ async function startServer() {
         customToken
       });
 
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -8387,7 +8386,7 @@ async function startServer() {
       let created = false;
       try {
          targetUser = await getAdminAuth()!.getUserByEmail(email);
-      } catch (e: any) {
+      } catch (e) {
          if (e.code === 'auth/user-not-found') {
              // Accounts created here are passwordless; no crypto.randomBytes password argument is passed to createUser.
              targetUser = await getAdminAuth()!.createUser({ email, emailVerified: false });
@@ -8464,7 +8463,7 @@ async function startServer() {
         // complete a password-reset flow before they can sign in.
         requiresPasswordSetup: created
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error("ADD_MEMBER_ERROR", err.stack);
       sendSafeError(res, err);
     }
@@ -8490,7 +8489,7 @@ async function startServer() {
       else if ((role === 'tenant_admin' || role === 'owner') && !!requesterTenantId && requesterTenantId === targetUser.tenantId) canAccess = true;
 
       res.json({ canAccess });
-    } catch (err: any) {
+    } catch (err) {
       console.error("VALIDATE_ACCESS_ERROR", err.message);
       res.status(401).json({ error: 'Unauthorized: Invalid or expired ID token' });
     }
@@ -8549,7 +8548,7 @@ async function startServer() {
       });
 
       res.json({ success: true, crudPermissions: currentPerms });
-    } catch (err: any) {
+    } catch (err) {
       console.error('[API] Update user permissions failed:', err);
       sendSafeError(res, err, { message: 'Failed to update user permissions' });
     }
@@ -8573,7 +8572,7 @@ async function startServer() {
       const returnToken = await getAdminAuth()!.createCustomToken(adminUid as string);
       
       res.json({ customToken: returnToken });
-    } catch (err: any) {
+    } catch (err) {
       console.error("STOP_IMPERSONATION_ERROR", err.stack);
       sendSafeError(res, err);
     }
@@ -8598,7 +8597,7 @@ async function startServer() {
       }));
 
       res.json({ users });
-    } catch (err: any) {
+    } catch (err) {
       console.error("[LIST_USERS_ERROR]", err);
       sendSafeError(res, err);
     }
@@ -8630,7 +8629,7 @@ async function startServer() {
         severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'INFO';
         targetUidOrId: string;
         email: string;
-        sqlRecord?: any;
+        sqlRecord?: unknown;
         authRecord?: any;
         firestoreRecord?: any;
         issueDescription: string;
@@ -8638,7 +8637,7 @@ async function startServer() {
         recommendedFix: string;
       }> = [];
 
-      let usr3Details: any = null;
+      let usr3Details: unknown = null;
 
       // Check SQL records against Auth
       for (const sqlUser of sqlUsers) {
@@ -8776,7 +8775,7 @@ async function startServer() {
         firestoreUsers
       });
 
-    } catch (err: any) {
+    } catch (err) {
       console.error("[USER_MISMATCH_REPORT_ERROR]", err);
       sendSafeError(res, err);
     }
@@ -8841,12 +8840,12 @@ async function startServer() {
                 }, { merge: true });
                 await db.collection('user_profiles').doc('usr-3').delete();
                 actionsTaken.push(`Created missing Firebase Auth user '${newEmail}' (UID: ${newAuthUser.uid}) and migrated legacy 'usr-3' profile.`);
-              } catch (createErr: any) {
+              } catch (createErr) {
                 actionsTaken.push(`Notice regarding usr-3: ${createErr.message}`);
               }
             }
           }
-        } catch (fsErr: any) {
+        } catch (fsErr) {
           actionsTaken.push(`Firestore profile migration notice: ${fsErr.message}`);
         }
       }
@@ -8856,7 +8855,7 @@ async function startServer() {
         actionsTaken,
         message: "User identity reconciliation and 'usr-3' resolution complete."
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error("[FIX_USER_MISMATCH_ERROR]", err);
       sendSafeError(res, err);
     }
@@ -8909,7 +8908,7 @@ async function startServer() {
         actionsTaken,
         message: `Successfully synchronized roles across Auth, SQL, and Firestore for ${syncResult.syncedCount} account(s).`
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error("[SYNC_USER_ROLES_ERROR]", err);
       sendSafeError(res, err);
     }
@@ -8940,13 +8939,13 @@ async function startServer() {
       // Auto-provisioning mints new Auth accounts, so it stays super-admin only.
       // A tenant admin may only pre-flight accounts that already exist; otherwise
       // the tenant scoping below could be side-stepped by creating a new account.
-      let targetUser: any = null;
+      let targetUser: unknown = null;
       if (isSuper) {
         targetUser = await verifyOrProvisionUser(targetUid);
       } else {
         try {
           targetUser = await getAdminAuth()!.getUser(targetUid);
-        } catch (err: any) {
+        } catch (err) {
           if (err?.code !== 'auth/user-not-found') throw err;
         }
       }
@@ -8964,7 +8963,7 @@ async function startServer() {
       }
 
       return res.json({ exists: true, uid: targetUser.uid });
-    } catch (err: any) {
+    } catch (err) {
       console.error("[CHECK_USER_EXISTS_ERROR]", err);
       sendSafeError(res, err);
     }
@@ -9085,7 +9084,7 @@ async function startServer() {
   // VQ-007: Centralized production error middleware. Returns a generic,
   // non-revealing message to the client in production; detail is already
   // captured server-side via Sentry (scrubbed by serverBeforeSendScrubber).
-  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (res.headersSent) return _next(err);
     const isProd = process.env.NODE_ENV === 'production';
 
