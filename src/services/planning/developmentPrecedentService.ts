@@ -46,6 +46,7 @@ import type {
   DevelopmentPrecedentStage,
   DevelopmentPrecedentSummary,
 } from '@/types/developmentPrecedent';
+import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 
 export const BUILDING_PLAN_REGISTER_URL =
   'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Building_Plan_Approvals_2014_to_2025/FeatureServer/0/query';
@@ -365,17 +366,11 @@ export async function queryDevelopmentPrecedent(
 
   let payload: { features?: ArcGisFeature[] };
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    let response: Response;
-    try {
-      response = await fetchImpl(`${endpoint}?${params.toString()}`, {
-        signal: controller.signal,
-        headers: { Accept: 'application/json' },
-      });
-    } finally {
-      clearTimeout(timer);
-    }
+    const response = await fetchWithTimeout(`${endpoint}?${params.toString()}`, {
+      timeoutMs,
+      fetchImpl,
+      headers: { Accept: 'application/json' },
+    });
 
     if (!response.ok) {
       throw new DevelopmentPrecedentUpstreamError(

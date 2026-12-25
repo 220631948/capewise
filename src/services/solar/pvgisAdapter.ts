@@ -33,6 +33,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { computeParameterHash, type PvgisCache } from './pvgisCache.ts';
+import { fetchWithTimeout } from '../../lib/fetchWithTimeout.ts';
 
 export const PVGIS_TMY_ENDPOINT = 'https://re.jrc.ec.europa.eu/api/v6/meteorological/typical-meteorological-year';
 
@@ -434,18 +435,12 @@ export async function fetchPvgisTmy(options: PvgisFetchOptions): Promise<TmyData
   let response: Response;
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-      response = await fetchFn(url, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timer);
-    }
+    response = await fetchWithTimeout(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      timeoutMs,
+      fetchImpl: fetchFn,
+    });
 
     if (!response.ok) {
       throw new Error(`PVGIS API returned HTTP ${response.status}: ${response.statusText}`);

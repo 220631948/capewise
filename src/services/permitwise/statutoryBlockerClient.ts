@@ -38,6 +38,7 @@
 
 import type { ErfRecord } from '@/types/spatial';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 import {
   isValidSg26,
   type ProposalContext,
@@ -206,12 +207,9 @@ export async function fetchStatutoryBlockers(
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const url = resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(cleanSg26)}/blockers`);
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
   let response: Response;
   try {
-    response = await fetchImpl(url, {
+    response = await fetchWithTimeout(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -222,7 +220,8 @@ export async function fetchStatutoryBlockers(
         spatialContext: options.spatialContext ?? {},
         proposal: options.proposal ?? {},
       }),
-      signal: controller.signal,
+      timeoutMs,
+      fetchImpl,
     });
   } catch (err) {
     if (!isOnline()) {
@@ -236,8 +235,6 @@ export async function fetchStatutoryBlockers(
         ? 'Statutory blocker screening timed out. Please retry.'
         : 'Unable to reach statutory blocker screening service. Please retry.',
     };
-  } finally {
-    clearTimeout(timer);
   }
 
   let body: any;

@@ -63,6 +63,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { withTimeoutSignal } from '@/lib/fetchWithTimeout';
 import { useWatchlists, type Watchlist, type WatchlistFilters } from '@/hooks/useWatchlists';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2, Pencil } from 'lucide-react';
@@ -217,8 +218,7 @@ export const WatchlistsPage = ({
   useEffect(() => {
     if (!isCreating) return;
     let cancelled = false;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), SUBURB_FETCH_TIMEOUT_MS);
+    const unmountController = new AbortController();
 
     const loadSuburbs = async () => {
       try {
@@ -234,31 +234,34 @@ export const WatchlistsPage = ({
           return;
         }
         if (typeof fetch !== 'function') return;
-        const response = await fetch('/api/suburbs?pageSize=500', {
-          signal: controller.signal,
-        });
-        if (!response.ok) return;
-        const data = (await response.json()) as { suburbs?: Array<{ suburb?: string }> };
-        if (!cancelled && Array.isArray(data.suburbs)) {
-          const names = data.suburbs
-            .map((item) => (typeof item?.suburb === 'string' ? item.suburb.trim().toUpperCase() : ''))
-            .filter(Boolean);
-          if (names.length > 0) {
-            setLiveSuburbs(names);
-          }
-        }
+        await withTimeoutSignal(
+          SUBURB_FETCH_TIMEOUT_MS,
+          async (signal) => {
+            const response = await fetch('/api/suburbs?pageSize=500', {
+              signal,
+            });
+            if (!response.ok) return;
+            const data = (await response.json()) as { suburbs?: Array<{ suburb?: string }> };
+            if (!cancelled && Array.isArray(data.suburbs)) {
+              const names = data.suburbs
+                .map((item) => (typeof item?.suburb === 'string' ? item.suburb.trim().toUpperCase() : ''))
+                .filter(Boolean);
+              if (names.length > 0) {
+                setLiveSuburbs(names);
+              }
+            }
+          },
+          { signal: unmountController.signal }
+        );
       } catch {
         // Silently fall back to static Cape Town suburb names
-      } finally {
-        clearTimeout(timeoutId);
       }
     };
 
     void loadSuburbs();
     return () => {
       cancelled = true;
-      clearTimeout(timeoutId);
-      controller.abort();
+      unmountController.abort();
     };
   }, [isCreating, suburbFetcher]);
 

@@ -59,6 +59,7 @@
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { loadFirebaseModule, loadFirestore } from '@/lib/firebaseLazy';
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
+import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 
 export type ServiceStatus = 'operational' | 'degraded' | 'offline' | 'checking';
 
@@ -179,16 +180,12 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
        }
 
       // Use GET with 3s timeout to prevent hanging connections
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3000);
-      
       try {
-        const response = await fetch(service.endpoint, { 
-          method: 'GET', 
+        const response = await fetchWithTimeout(service.endpoint, {
+          method: 'GET',
           cache: 'no-store',
-          signal: controller.signal
+          timeoutMs: 3000,
         });
-        clearTimeout(timeoutId);
         
         if (response.ok) {
           // CoCT proxies return HTTP 200 with {error:{code,message}} JSON when EGISViewer
@@ -231,7 +228,6 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
           };
         }
       } catch (e: any) {
-        clearTimeout(timeoutId);
         return {
           ...service,
           status: 'degraded',
