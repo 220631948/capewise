@@ -46,47 +46,39 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-const Table = React.forwardRef<HTMLTableElement, React.ComponentPropsWithoutRef<"table">>(
-  ({ className, ...props }, ref) => (
-    <div className="relative w-full overflow-auto">
-      <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
-    </div>
-  )
+const Table = ({ className, ref, ...props }: React.ComponentProps<"table">) => (
+  <div className="relative w-full overflow-auto">
+    <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
+  </div>
 );
 Table.displayName = "Table";
 
-const TableHeader = React.forwardRef<HTMLTableSectionElement, React.ComponentPropsWithoutRef<"thead">>(
-  ({ className, ...props }, ref) => <thead ref={ref} className={cn("[&_tr]:border-b border-surface-200", className)} {...props} />
+const TableHeader = ({ className, ref, ...props }: React.ComponentProps<"thead">) => (
+  <thead ref={ref} className={cn("[&_tr]:border-b border-surface-200", className)} {...props} />
 );
 TableHeader.displayName = "TableHeader";
 
-const TableBody = React.forwardRef<HTMLTableSectionElement, React.ComponentPropsWithoutRef<"tbody">>(
-  ({ className, ...props }, ref) => <tbody ref={ref} className={cn("[&_tr:last-child]:border-0", className)} {...props} />
+const TableBody = ({ className, ref, ...props }: React.ComponentProps<"tbody">) => (
+  <tbody ref={ref} className={cn("[&_tr:last-child]:border-0", className)} {...props} />
 );
 TableBody.displayName = "TableBody";
 
-const TableFooter = React.forwardRef<HTMLTableSectionElement, React.ComponentPropsWithoutRef<"tfoot">>(
-  ({ className, ...props }, ref) => (
-    <tfoot ref={ref} className={cn("border-t border-surface-200 bg-surface-50 font-medium text-surface-900", className)} {...props} />
-  )
+const TableFooter = ({ className, ref, ...props }: React.ComponentProps<"tfoot">) => (
+  <tfoot ref={ref} className={cn("border-t border-surface-200 bg-surface-50 font-medium text-surface-900", className)} {...props} />
 );
 TableFooter.displayName = "TableFooter";
 
-const TableRow = React.forwardRef<HTMLTableRowElement, React.ComponentPropsWithoutRef<"tr">>(
-  ({ className, ...props }, ref) => (
-    <tr ref={ref} className={cn("border-b border-surface-200 transition-colors hover:bg-surface-100 data-[state=selected]:bg-surface-100 focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-focus-ring", className)} {...props} />
-  )
+const TableRow = ({ className, ref, ...props }: React.ComponentProps<"tr">) => (
+  <tr ref={ref} className={cn("border-b border-surface-200 transition-colors hover:bg-surface-100 data-[state=selected]:bg-surface-100 focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-focus-ring", className)} {...props} />
 );
 TableRow.displayName = "TableRow";
 
-const TableHead = React.forwardRef<HTMLTableCellElement, React.ComponentPropsWithoutRef<"th">>(
-  ({ className, ...props }, ref) => (
-    <th ref={ref} className={cn("h-12 px-4 text-left align-middle font-medium text-surface-600 [&:has([role=checkbox])]:pr-0", className)} {...props} />
-  )
+const TableHead = ({ className, ref, ...props }: React.ComponentProps<"th">) => (
+  <th ref={ref} className={cn("h-12 px-4 text-left align-middle font-medium text-surface-600 [&:has([role=checkbox])]:pr-0", className)} {...props} />
 );
 TableHead.displayName = "TableHead";
 
-export interface SortableTableHeadProps extends React.ComponentPropsWithoutRef<"th"> {
+export interface SortableTableHeadProps extends React.ComponentProps<"th"> {
   sortDirection?: "ascending" | "descending" | "none";
   onSort?: () => void;
   sortable?: boolean;
@@ -96,23 +88,20 @@ export interface SortableTableHeadProps extends React.ComponentPropsWithoutRef<"
   trailingSlot?: React.ReactNode;
 }
 
-const SortableTableHead = React.forwardRef<HTMLTableCellElement, SortableTableHeadProps>(
-  (
-    {
-      className,
-      buttonClassName,
-      children,
-      sortDirection = "none",
-      onSort,
-      sortable = true,
-      sortLabel,
-      leadingSlot,
-      trailingSlot,
-      scope = "col",
-      ...props
-    },
-    ref
-  ) => (
+const SortableTableHead = ({
+  className,
+  buttonClassName,
+  children,
+  sortDirection = "none",
+  onSort,
+  sortable = true,
+  sortLabel,
+  leadingSlot,
+  trailingSlot,
+  scope = "col",
+  ref,
+  ...props
+}: SortableTableHeadProps) => (
     <th
       ref={ref}
       scope={scope}
@@ -163,17 +152,16 @@ const SortableTableHead = React.forwardRef<HTMLTableCellElement, SortableTableHe
         children
       )}
     </th>
-  )
-);
+  );
 SortableTableHead.displayName = "SortableTableHead";
 
-const TableCell = React.forwardRef<HTMLTableCellElement, React.ComponentPropsWithoutRef<"td">>(
-  ({ className, ...props }, ref) => <td ref={ref} className={cn("p-4 align-middle [&:has([role=checkbox])]:pr-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset", className)} {...props} />
+const TableCell = ({ className, ref, ...props }: React.ComponentProps<"td">) => (
+  <td ref={ref} className={cn("p-4 align-middle [&:has([role=checkbox])]:pr-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset", className)} {...props} />
 );
 TableCell.displayName = "TableCell";
 
-const TableCaption = React.forwardRef<HTMLTableCaptionElement, React.ComponentPropsWithoutRef<"caption">>(
-  ({ className, ...props }, ref) => <caption ref={ref} className={cn("mt-4 text-sm text-surface-600", className)} {...props} />
+const TableCaption = ({ className, ref, ...props }: React.ComponentProps<"caption">) => (
+  <caption ref={ref} className={cn("mt-4 text-sm text-surface-600", className)} {...props} />
 );
 TableCaption.displayName = "TableCaption";
 
