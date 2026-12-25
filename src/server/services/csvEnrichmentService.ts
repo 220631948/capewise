@@ -352,18 +352,12 @@ async function fetchJsonWithTimeout(
   headers: Record<string, string>,
   timeoutMs: number,
 ): Promise<unknown> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(url, { headers, signal: controller.signal });
-    const text = await response.text();
-    if (!response.ok) {
-      throw new Error(`Upstream HTTP ${response.status}`);
-    }
-    return JSON.parse(text);
-  } finally {
-    clearTimeout(timer);
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`Upstream HTTP ${response.status}`);
   }
+  return JSON.parse(text);
 }
 
 async function postFormJsonWithTimeout(
@@ -371,27 +365,21 @@ async function postFormJsonWithTimeout(
   params: Record<string, string>,
   timeoutMs: number,
 ): Promise<unknown> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const body = new URLSearchParams(params).toString();
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body,
-      signal: controller.signal,
-    });
-    const text = await response.text();
-    if (!response.ok) {
-      throw new Error(`Upstream HTTP ${response.status}`);
-    }
-    return JSON.parse(text);
-  } finally {
-    clearTimeout(timer);
+  const body = new URLSearchParams(params).toString();
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`Upstream HTTP ${response.status}`);
   }
+  return JSON.parse(text);
 }
 async function defaultGeocodeAddress(query: string, timeoutMs: number): Promise<GeocodeCandidate | null> {
   const cacheKey = normalizeAddressCacheKey(query);

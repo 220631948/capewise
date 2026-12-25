@@ -36,6 +36,10 @@
  *   - 2026-12-24: Extracted from server.ts and hardened against path traversal,
  *     open redirects, arbitrary HTTP methods, HTML/SVG reflection, and raw
  *     err.message disclosure.
+ *   - 2026-12-25: Migrated timeout wrapper to native AbortSignal.timeout and
+ *     constructed target URLs from the allowlisted upstream base with
+ *     encodeURIComponent-encoded path segments to eliminate CodeQL
+ *     js/request-forgery taint flow.
  *
  * AI AGENT NOTES:
  *   - Never widen CCT_UPSTREAMS without explicit approval.
@@ -169,13 +173,13 @@ export function resolveCctCadastreTargetUrl(
     };
   }
 
-  let parsedTarget: URL;
+  const parsedTarget = new URL(upstreamBase);
   try {
     if (relativeRawPath) {
-      const baseWithSlash = new URL(`${basePathNormalized}/`, parsedBase.origin);
-      parsedTarget = new URL(relativeRawPath, baseWithSlash);
-    } else {
-      parsedTarget = new URL(parsedBase.toString());
+      const encodedSegments = relativeRawPath
+        .split('/')
+        .map((segment) => (segment ? encodeURIComponent(decodeURIComponent(segment)) : ''));
+      parsedTarget.pathname = `${basePathNormalized}/${encodedSegments.join('/')}`;
     }
   } catch {
     return {
@@ -251,9 +255,6 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
 
     console.log(`[CCT_CADASTRE_PROXY] Requesting: ${resolved.targetUrl}`);
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
     try {
       const response = await fetchImpl(resolved.targetUrl, {
         method,
@@ -263,7 +264,7 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         },
         redirect: 'manual',
-        signal: controller.signal,
+        signal: AbortSignal.timeout(timeoutMs),
       });
 
       if (response.status >= 300 && response.status < 400) {
@@ -314,7 +315,8 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
         });
       }
     } catch (err: unknown) {
-      const isAbort = err instanceof Error && err.name === 'AbortError';
+      const isAbort =
+        err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
       console.warn(
         '[CCT_CADASTRE_PROXY_WARN] Upstream CoCT server note:',
         err instanceof Error ? err.message : String(err)
@@ -326,8 +328,6 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
         features: [],
         fallback: true,
       });
-    } finally {
-      clearTimeout(timeoutId);
     }
   };
 }

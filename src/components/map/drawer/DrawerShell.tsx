@@ -26,6 +26,8 @@
  *           annotationCount, assembledParcelsCount, children
  *   Output: close button click, tab change
  * CHANGE NOTES:
+ *   - 2026-12-25: Added synchronous tab validation guard falling back to 'overview'
+ *     when activeTab is absent from tabs, and notifying onTabChange('overview').
  *   - 2026-11-08: Extracted from RightDetailDrawerContent per P2 drawer
  *     modularization design (docs/planning/2026-11-08-drawer-modularization-design.md).
  *     Replaces raw z-50 scrim with z-[var(--z-drawer)] and surface-950 with
@@ -39,7 +41,7 @@
  *     RightDetailDrawer was removed so the drawer never shows two scrollbars.
  * ============================================================
  */
-import { useCallback, type FC, type ReactNode } from 'react';
+import { useCallback, useEffect, type FC, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Tabs } from '@/components/ui/Tabs';
@@ -86,10 +88,20 @@ export const DrawerShell: FC<DrawerShellProps> = ({
 }) => {
   const handleClose = useCallback(() => setIsOpen(false), [setIsOpen]);
 
-  if (!isOpen) return null;
-
   const normalizedValue =
     String(activeTab) === 'scheme-units' ? 'scheme-units' : normalizeDrawerTab(activeTab);
+  const isTabAvailable = tabs.some((tab) => tab.id === normalizedValue);
+  const resolvedValue: CanonicalDrawerTab = isTabAvailable
+    ? (normalizedValue as CanonicalDrawerTab)
+    : 'overview';
+
+  useEffect(() => {
+    if (isOpen && !isTabAvailable) {
+      onTabChange('overview');
+    }
+  }, [isOpen, isTabAvailable, onTabChange]);
+
+  if (!isOpen) return null;
 
   return (
     <div
@@ -130,7 +142,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
 
       {/* Controlled Radix Tabs Root wrapping sticky Tab Bar + scrollable Content Area */}
       <Tabs
-        value={normalizedValue}
+        value={resolvedValue}
         onValueChange={(value) => onTabChange(value as CanonicalDrawerTab)}
         className="flex flex-col flex-1 min-h-0"
       >
@@ -138,7 +150,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
         <div className="shrink-0 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-b border-surface-200/80 dark:border-surface-800 min-w-0">
           <DrawerTabBar
             tabs={tabs}
-            activeTab={activeTab}
+            activeTab={resolvedValue}
             onTabChange={onTabChange}
             annotationCount={annotationCount}
             assembledParcelsCount={assembledParcelsCount}
