@@ -39,7 +39,7 @@
  *   - Clean up the draw instance on unmount to avoid listeners leaking.
  * ============================================================
  */
-import { forwardRef, useImperativeHandle, useEffect, useRef } from 'react';
+import { useImperativeHandle, useEffect, useRef, type Ref } from 'react';
 import MapboxDraw from '@mapbox/mapbox-gl-draw';
 import { useMap } from 'react-map-gl/maplibre';
 import type { IControl } from 'maplibre-gl';
@@ -68,9 +68,11 @@ interface DrawControlProps {
     combine_features?: boolean;
     uncombine_features?: boolean;
   };
+  ref?: Ref<MapboxDraw>;
 }
 
-export const DrawControl = forwardRef<MapboxDraw, DrawControlProps>((props, ref) => {
+export const DrawControl = (props: DrawControlProps) => {
+  const { ref } = props;
   const { current: map } = useMap();
   const drawRef = useRef<MapboxDraw | null>(null);
   const propsRef = useRef(props);
@@ -284,7 +286,7 @@ export const DrawControl = forwardRef<MapboxDraw, DrawControlProps>((props, ref)
   useImperativeHandle(ref, () => drawRef.current as MapboxDraw, []);
 
   return null;
-});
+};
 
 DrawControl.displayName = "DrawControl";
 

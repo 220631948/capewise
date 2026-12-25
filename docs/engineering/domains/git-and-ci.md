@@ -14,6 +14,7 @@ CHANGE NOTES: - 2026-12-24: standardized CI and local runtime docs on Node 24 LT
     and `.claude/launch.json` re-includes were missing from the old text.
   - 2026-12-24: documented that codeql.yml uploads SARIF to GitHub Code Scanning and that
     AGENTS.md lists actionlint and zizmor for local workflow verification.
+  - 2026-12-25: switched TypeScript gate to npm run typecheck (root tsconfig.json including bin/ plus strict scripts/learning/tsconfig.json).
 -->
 
 # Branching and Merge Gate
@@ -60,7 +61,7 @@ Steps that must be green across the four parallel jobs:
 | Job | Step | Command | Purpose |
 | --- | ---- | ------- | ------- |
 | `lint-typecheck-build` | ESLint | `npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend/QA script targets, warning ceiling, and Firestore rules in one lint gate |
-| `lint-typecheck-build` | TypeScript | `npx tsc --noEmit` (via `./.github/actions/run-gates`) | Must emit zero errors |
+| `lint-typecheck-build` | TypeScript | `npm run typecheck` (via `./.github/actions/run-gates`) | Must emit zero errors across root `tsconfig.json` (`src/`, `server.ts`, `bin/`) and strict `scripts/learning/tsconfig.json` |
 | `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
 | `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
 | `tests` | Quality regression | `npm run test:quality` | Runs `src/services/planning/capewise-quality.regression.test.ts`, pinning FY band outputs and planning quality baselines |
@@ -105,7 +106,7 @@ defect class AGENTS.md §11 records as the standing cautionary case, and it surv
 the phantom-script guard scanned only six files.
 
 CI reality (re-verified 2026-12-24): `.github/workflows/ci.yml` executes on trunk pushes and
-pull requests. Parallel jobs run `lint-typecheck-build` (ESLint, `tsc --noEmit`, `ui:tokens`,
+pull requests. Parallel jobs run `lint-typecheck-build` (ESLint, `npm run typecheck`, `ui:tokens`,
 build, `qa:lazy-chunks`), `tests` (4-leg matrix: `test:quality`, `test:authz`, `test:domain`,
 `test:unit`), `security-compliance` (Gitleaks, `compliance:check`, conflict-marker,
 `qa:test-scripts`, doc-link, `docs:specs`, `docs:mermaid`, `security:env-names`, governance,
@@ -129,7 +130,7 @@ npm --prefix functions ci
 npm --prefix functions run build
 ```
 
-`npm run lint` is `eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
+`npm run lint` is `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
 
 When editing files under `.github/workflows/` or `.github/actions/`, also run the workflow linters locally (mirroring `jobs.security-compliance` in `.github/workflows/ci.yml`):
 
