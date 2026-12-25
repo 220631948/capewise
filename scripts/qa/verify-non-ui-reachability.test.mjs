@@ -55,7 +55,7 @@ const SCRIPT_PATH = path.resolve(path.dirname(__filename), 'verify-non-ui-reacha
  * Lower this constant in each domain cleanup batch as orphaned UI modules are
  * deleted. Never raise this bound or add new paths to UI_ALLOWLIST.
  */
-const MAX_UI_ALLOWLIST_SIZE = 12;
+const MAX_UI_ALLOWLIST_SIZE = 8;
 
 function writeFixtureFile(rootDir, relPath, content) {
   const absPath = path.join(rootDir, relPath);

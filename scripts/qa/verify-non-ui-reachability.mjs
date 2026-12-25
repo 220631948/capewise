@@ -105,18 +105,6 @@ export const UI_ALLOWLIST = new Map([
     'Static contract test read via readFileSync in WorkspaceOnboardingModal.unit.test.ts and scripts/workspace-onboarding-flow.static.test.ts',
   ],
   [
-    'src/components/map/3d/Map3DMassingLayer.ts',
-    'Imported by scripts/map-3d-massing.test.ts',
-  ],
-  [
-    'src/components/map/3d/types.ts',
-    'Imported by scripts/map-3d-massing.test.ts and Map3DMassingLayer.ts',
-  ],
-  [
-    'src/components/map/drawer/index.ts',
-    'Barrel imported by src/components/map/drawer/__tests__/RightDetailDrawer.unit.test.ts',
-  ],
-  [
     'src/components/planning/PropertyPlanningTab.tsx',
     'Imported by scripts/test-planning-heritage.ts',
   ],
@@ -139,10 +127,6 @@ export const UI_ALLOWLIST = new Map([
   [
     'src/components/property/TariffEstimator.tsx',
     'Imported by scripts/pbi044.tariffEstimator.test.ts',
-  ],
-  [
-    'src/pages/app/map/mapInteractionGuards.ts',
-    'Imported by src/pages/app/map/__tests__/mapPanelMemoization.unit.test.ts',
   ],
 ]);
 
