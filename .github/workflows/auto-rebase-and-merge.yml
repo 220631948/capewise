@@ -58,6 +58,12 @@
 #     added idempotent `autoMergeRequest` check, added per-PR
 #     error isolation, removed broken `RISK-019` runners API check,
 #     and tightened permissions, timeouts, and `SC2129` redirects.
+#   - 2026-12-25: minted short-lived GitHub App installation token
+#     (contents:write, pull-requests:write, current repo only) for
+#     `gh pr update-branch` and `gh pr merge --auto --squash` so
+#     automated branch updates and merges trigger downstream
+#     `pull_request: synchronize` and `push` workflows, with graceful
+#     fallback to `secrets.GITHUB_TOKEN`.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -118,10 +124,43 @@ jobs:
       pull-requests: write
 
     steps:
+      - name: Check GitHub App token configuration
+        id: check_app_token
+        shell: bash
+        env:
+          AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
+          AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+        run: |
+          if [[ -n "$AUTOMATION_APP_ID" && -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; falling back to GITHUB_TOKEN (downstream push/pull_request workflows may not trigger)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint GitHub App installation token
+        if: steps.check_app_token.outputs.configured == 'true'
+        id: app_token
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Warn on GitHub App token minting failure
+        if: >
+          steps.check_app_token.outputs.configured == 'true' &&
+          steps.app_token.outputs.token == ''
+        shell: bash
+        run: |
+          echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (downstream push/pull_request workflows may not trigger)."
+
       - name: Update clean open PR branches and ensure auto-merge
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           TARGET_PR_NUMBER: ${{ github.event.inputs.pr_number }}
         run: |
@@ -302,10 +341,47 @@ jobs:
       pull-requests: write
 
     steps:
+      - name: Check GitHub App token configuration
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        id: check_app_token
+        shell: bash
+        env:
+          AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
+          AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+        run: |
+          if [[ -n "$AUTOMATION_APP_ID" && -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; falling back to GITHUB_TOKEN (downstream push/pull_request workflows may not trigger)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint GitHub App installation token
+        if: >
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          steps.check_app_token.outputs.configured == 'true'
+        id: app_token
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Warn on GitHub App token minting failure
+        if: >
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          steps.check_app_token.outputs.configured == 'true' &&
+          steps.app_token.outputs.token == ''
+        shell: bash
+        run: |
+          echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (downstream push/pull_request workflows may not trigger)."
+
       - name: Evaluate PR eligibility and enable squash auto-merge
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
