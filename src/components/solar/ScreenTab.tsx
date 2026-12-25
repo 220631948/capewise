@@ -128,7 +128,7 @@ export const ScreenTab: React.FC = () => {
         ) : (
           <>
             {/* Placeholder map canvas — PMTiles tile source would mount here */}
-            <div className="absolute inset-0 bg-gradient-to-b from-surface-100 via-surface-200 to-surface-300">
+            <div className="absolute inset-0 bg-linear-to-b from-surface-100 via-surface-200 to-surface-300">
               <div className="absolute inset-0 opacity-10 bg-[repeating-linear-gradient(0deg,#cbd5e1_0px,#cbd5e1_2px,#e2e8f0_2px,#e2e8f0_4px)]" />
             </div>
             <div className="absolute bottom-4 right-4 z-10 flex flex-col gap-2 pointer-events-none">

@@ -228,7 +228,7 @@ export const SignInPage = () => {
 
         <Card 
           className={cn(
-            "w-full max-w-sm shrink-0 border-surface-700/50 bg-surface-900/60 text-surface-50 shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative rounded-[2rem] overflow-hidden before:absolute before:inset-0 before:bg-gradient-to-b before:from-surface-50/[0.04] before:to-transparent before:pointer-events-none",
+            "w-full max-w-sm shrink-0 border-surface-700/50 bg-surface-900/60 text-surface-50 shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative rounded-[2rem] overflow-hidden before:absolute before:inset-0 before:bg-linear-to-b before:from-surface-50/[0.04] before:to-transparent before:pointer-events-none",
             !isLowGPU && "backdrop-blur-2xl"
           )}
         >

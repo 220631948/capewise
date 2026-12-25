@@ -124,7 +124,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
             {/* Timeline Progress Bar */}
             <div className="hidden h-1.5 w-28 overflow-hidden rounded-full bg-surface-800 md:block">
               <div
-                className="h-full bg-gradient-to-r from-primary-500 to-accent-cyan-400 transition-all duration-150"
+                className="h-full bg-linear-to-r from-primary-500 to-accent-cyan-400 transition-all duration-150"
                 style={{ width: `${Math.round(progress * 100)}%` }}
               />
             </div>
