@@ -8,18 +8,22 @@
 #
 # RESPONSIBILITIES:
 #   - Delegate forbidden-file and staged secret scanning to scripts/quality/security-gate.sh --staged (fail-closed)
-#   - Scan staged product source for governance markers in user-reachable strings (AGENTS.md §18.10)
+#   - Scan staged product source for governance markers in user-reachable strings (AGENTS.md -> "No Governance Markers in User Output")
 #   - Reject staged files that still contain unresolved git conflict markers
+#   - Run ESLint on staged files inside configured lint targets (fail-closed when ESLint cannot run)
 #
 # DEPENDENCIES:
 #   - scripts/quality/security-gate.sh + gitleaks (fail-closed when absent)
 #   - git
 #   - node + the `typescript` package (AST classification, stage 3)
+#   - npx + local eslint binary (stage 5)
 #
 # CHANGE NOTES:
 #   - 2026-11-04: stage 4 added. Merge 0a781224 shipped 13 marker-bearing files to a
 #     default branch; markers inside comments still compile, so every other gate
 #     stayed green. Staged mode is enough here: a merge stages its conflicting files.
+#   - 2026-12-24: stage 5 added. Runs ESLint on staged files inside configured lint
+#     targets so hook-dependency and lint errors fail immediately at commit time.
 # ============================================================
 set -euo pipefail
 
@@ -101,5 +105,49 @@ case "$MARKER_RC" in
     echo "⚠️  [Integrity Gate] Unexpected exit $MARKER_RC — treat as BLOCKED, not as a pass."
     exit 1 ;;
 esac
+
+# 5. Staged-file ESLint gate.
+# Keeps commits fast by linting only staged files inside the configured ESLint targets.
+# Fails closed if ESLint cannot run or reports any lint error.
+STAGED_LINT_FILES=()
+while IFS= read -r -d '' file; do
+  case "$file" in
+    src/*.ts|src/*.tsx|\
+    server.ts|\
+    bin/*.ts|bin/*.js|\
+    scripts/learning/*.ts|\
+    scripts/qa/*.ts|scripts/qa/*.js|scripts/qa/*.mjs|scripts/qa/*.cjs|\
+    scripts/data/*.ts|scripts/data/*.js|scripts/data/*.mjs|scripts/data/*.cjs|\
+    functions/src/*.ts|\
+    firestore.rules)
+      STAGED_LINT_FILES+=("$file")
+      ;;
+  esac
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+if [ "${#STAGED_LINT_FILES[@]}" -eq 0 ]; then
+  echo "ℹ️  [Lint Gate] No staged lintable files — skipping staged ESLint."
+else
+  if ! command -v npx >/dev/null 2>&1 || [ ! -x node_modules/.bin/eslint ]; then
+    echo "⛔ [Lint Gate] BLOCKED — ESLint binary is unavailable (run npm ci to install dependencies)."
+    exit 2
+  fi
+  echo "🧹 [Lint Gate] Running ESLint on ${#STAGED_LINT_FILES[@]} staged file(s)..."
+  LINT_RC=0
+  npx eslint --quiet -- "${STAGED_LINT_FILES[@]}" || LINT_RC=$?
+  case "$LINT_RC" in
+    0)
+      echo "✅ [Lint Gate] Staged ESLint check passed." ;;
+    1)
+      echo "❌ [Lint Gate Error] ESLint found errors in staged files! Commit aborted."
+      exit 1 ;;
+    2)
+      echo "⛔ [Lint Gate] BLOCKED — ESLint failed to run cleanly (config or runtime error)."
+      exit 2 ;;
+    *)
+      echo "⚠️  [Lint Gate] Unexpected exit $LINT_RC — treat as BLOCKED, not as a pass."
+      exit "$LINT_RC" ;;
+  esac
+fi
 
 exit 0

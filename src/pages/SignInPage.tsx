@@ -69,7 +69,10 @@ const WebGLBackground = lazy(() =>
 );
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { resolveInternalReturnDestination } from '@/utils/returnPath';
+import {
+  isInviteJoinReturnDestination,
+  resolveInternalReturnDestination,
+} from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -189,10 +192,12 @@ export const SignInPage = () => {
     }
   };
 
+  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
+
   const handleGoogleSignIn = () => {
     setError('');
     setIsGoogleLoading(true);
-    signInWithGoogle()
+    signInWithGoogle({ deferPersonalWorkspaceProvisioning: isInviteClaimFlow })
       .catch((err: unknown) => {
         console.error(err);
         setError(getAuthErrorMessage(err));
