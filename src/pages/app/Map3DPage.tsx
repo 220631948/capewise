@@ -40,17 +40,33 @@
  *     + pmtiles protocol init in this lazy route chunk (entry is config-free).
  *   - 2026-10-26: Replaced surface-950 with neutral tokens to prevent dark mode white inversion and enforce WCAG contrast.
  *   - 2026-12-21: Collapsed mobile explorer/hotspot cards into a bottom sheet (<640px) and removed duplicate native NavigationControl.
+ *   - 2026-12-24: Switched camera transitions to imperative MapRef flyTo/easeTo, mounted explicit compact AttributionControl, and removed rigid hotspot list clipping.
  *
  * AI AGENT NOTES:
  *   - Uses MapLibre GL map instance; no Google Maps dependency.
  * ============================================================
  */
-import React, { useState } from 'react';
-import Map from 'react-map-gl/maplibre';
+import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
+import { Link } from 'react-router';
+import Map, { type MapRef, AttributionControl } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/utils/maplibreConfig';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
-import { Globe, Compass, Navigation, ZoomIn, ZoomOut, AlertTriangle, Maximize2, Minimize2, ShieldAlert } from 'lucide-react';
+import {
+  Globe,
+  Compass,
+  Navigation,
+  ZoomIn,
+  ZoomOut,
+  AlertTriangle,
+  Maximize2,
+  Minimize2,
+  ShieldAlert,
+  ArrowLeft,
+  ChevronDown,
+  LayoutDashboard,
+  Menu,
+} from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { isWebGL2Available } from '@/utils/webgl';
 import { useProfile } from '@/contexts/useProfile';
@@ -58,7 +74,7 @@ import { SpatialDiagnosticsOverlay } from '@/components/map/SpatialDiagnosticsOv
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { ViewportHudShell, ViewportHudSlot, ViewportHudBottomSheet } from '@/components/ui/ViewportHudShell';
 
-interface Viewpoint {
+export interface Viewpoint {
   name: string;
   description: string;
   lat: number;
@@ -66,9 +82,30 @@ interface Viewpoint {
   heading: number;
   tilt: number;
   range: number;
+  zoom: number;
 }
 
-const CAPE_TOWN_VIEWPOINTS: Viewpoint[] = [
+const MIN_ZOOM = 2;
+const MAX_ZOOM = 20;
+const BASE_ZOOM = 14.5;
+const BASE_RANGE_METERS = 1500;
+const FLY_TO_DURATION_MS = 1200;
+const EASE_TO_DURATION_MS = 300;
+
+export function zoomToRangeMeters(zoom: number): number {
+  return Math.round(BASE_RANGE_METERS * Math.pow(2, BASE_ZOOM - zoom));
+}
+
+function getTransitionDuration(defaultMs: number): number {
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return 0;
+    }
+  }
+  return defaultMs;
+}
+
+export const CAPE_TOWN_VIEWPOINTS: Viewpoint[] = [
   {
     name: "Table Mountain",
     description: "Iconic flat-topped mountain overlooking the city Bowl",
@@ -76,7 +113,8 @@ const CAPE_TOWN_VIEWPOINTS: Viewpoint[] = [
     lng: 18.4241,
     heading: 320,
     tilt: 65,
-    range: 3000
+    range: 3000,
+    zoom: 13.5
   },
   {
     name: "Cape Town CBD",
@@ -85,7 +123,8 @@ const CAPE_TOWN_VIEWPOINTS: Viewpoint[] = [
     lng: 18.4233,
     heading: 130,
     tilt: 55,
-    range: 1200
+    range: 1200,
+    zoom: 15.0
   },
   {
     name: "V&A Waterfront",
@@ -94,7 +133,8 @@ const CAPE_TOWN_VIEWPOINTS: Viewpoint[] = [
     lng: 18.4190,
     heading: 220,
     tilt: 50,
-    range: 1200
+    range: 1200,
+    zoom: 15.0
   },
   {
     name: "Cape Town Stadium",
@@ -103,7 +143,8 @@ const CAPE_TOWN_VIEWPOINTS: Viewpoint[] = [
     lng: 18.4111,
     heading: 180,
     tilt: 60,
-    range: 1200
+    range: 1200,
+    zoom: 15.0
   },
   {
     name: "Lions Head Summit",
@@ -112,7 +153,8 @@ const CAPE_TOWN_VIEWPOINTS: Viewpoint[] = [
     lng: 18.4027,
     heading: 90,
     tilt: 55,
-    range: 2000
+    range: 2000,
+    zoom: 14.1
   }
 ];
 
@@ -123,16 +165,91 @@ export const Map3DPage: React.FC = () => {
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
   const { isSuperAdmin, browseMode, setBrowseMode } = useProfile();
 
-  // High-performance 3D Camera State
+  const mapRef = useRef<MapRef | null>(null);
+  const hotspotListRef = useRef<HTMLDivElement | null>(null);
+
+  // Local camera telemetry state synced from MapLibre onMove and imperative controls
   const [camera, setCamera] = useState({
     center: { lat: -33.9249, lng: 18.4241 }, // Cape Town City Bowl
+    zoom: BASE_ZOOM,
     tilt: 55,
     heading: 0,
-    range: 1500
+    range: BASE_RANGE_METERS
   });
 
+  const [activeViewpoint, setActiveViewpoint] = useState<string | null>(null);
   const [mapMode, setMapMode] = useState<'HYBRID' | 'SATELLITE'>('HYBRID');
   const [isMobileSheetOpen, setIsMobileSheetOpen] = useState(false);
+  const [hasMoreHotspotsBelow, setHasMoreHotspotsBelow] = useState(false);
+
+  const updateHotspotOverflow = useCallback(() => {
+    const el = hotspotListRef.current;
+    if (!el) {
+      setHasMoreHotspotsBelow(false);
+      return;
+    }
+    const isOverflowing = el.scrollHeight > el.clientHeight + 2;
+    const isAtBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+    setHasMoreHotspotsBelow(isOverflowing && !isAtBottom);
+  }, []);
+
+  useEffect(() => {
+    const el = hotspotListRef.current;
+    if (!el) return;
+    updateHotspotOverflow();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateHotspotOverflow);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [updateHotspotOverflow, isSuperAdmin, browseMode]);
+
+  const mapStyle = useMemo(
+    () => ({
+      version: 8 as const,
+      sources: {
+        'esri-satellite': {
+          type: 'raster' as const,
+          tiles: [
+            'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+          ],
+          tileSize: 256,
+          attribution: '© Esri, Maxar, Earthstar Geographics'
+        },
+        'carto-labels': {
+          type: 'raster' as const,
+          tiles: [
+            'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'
+          ],
+          tileSize: 256
+        }
+      },
+      layers: [
+        {
+          id: 'esri-satellite-layer',
+          type: 'raster' as const,
+          source: 'esri-satellite',
+          minzoom: 0,
+          maxzoom: 22
+        },
+        ...(mapMode === 'HYBRID'
+          ? [
+              {
+                id: 'carto-labels-layer',
+                type: 'raster' as const,
+                source: 'carto-labels',
+                minzoom: 0,
+                maxzoom: 22
+              }
+            ]
+          : [])
+      ]
+    }),
+    [mapMode]
+  );
+
+  const openWorkspaceMenu = () => {
+    window.dispatchEvent(new CustomEvent('capewise:open-workspace-menu'));
+  };
 
   if (isSuperAdmin && browseMode !== 'general') {
     return (
@@ -160,12 +277,28 @@ export const Map3DPage: React.FC = () => {
               <span className="font-bold text-surface-900 block mb-1">💡 Administrative Guidelines:</span>
               To access client-side map visualizers, 3D explorations, or Cape Town statutory tariff matrices, switch to general browse mode or trigger an impersonation session.
             </div>
-            <div className="pt-2 flex justify-center">
+            <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
               <button
+                type="button"
                 onClick={() => setBrowseMode('general')}
-                className="px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold rounded-xl transition-all shadow-md cursor-pointer"
+                className="inline-flex min-h-[44px] items-center justify-center px-4 py-2 bg-primary-600 hover:bg-primary-700 text-surface-50 dark:text-surface-900 text-xs font-bold rounded-xl transition-colors shadow-md cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >
                 Switch to General Browse Mode
+              </button>
+              <Link
+                to="/app/map"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 py-2 bg-surface-100 hover:bg-surface-200 text-surface-900 border border-surface-200 dark:border-surface-300 text-xs font-semibold rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                Return to 2D Map
+              </Link>
+              <button
+                type="button"
+                onClick={openWorkspaceMenu}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 py-2 bg-surface-100 hover:bg-surface-200 text-surface-900 border border-surface-200 dark:border-surface-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                <Menu className="h-4 w-4" aria-hidden="true" />
+                Workspace Menu
               </button>
             </div>
           </div>
@@ -175,31 +308,53 @@ export const Map3DPage: React.FC = () => {
   }
 
   const handleSelectViewpoint = (vp: Viewpoint) => {
+    mapRef.current?.flyTo({
+      center: [vp.lng, vp.lat],
+      zoom: vp.zoom,
+      pitch: vp.tilt,
+      bearing: vp.heading,
+      duration: getTransitionDuration(FLY_TO_DURATION_MS),
+    });
     setCamera({
       center: { lat: vp.lat, lng: vp.lng },
+      zoom: vp.zoom,
       tilt: vp.tilt,
       heading: vp.heading,
       range: vp.range
     });
+    setActiveViewpoint(vp.name);
     setIsMobileSheetOpen(false);
   };
 
-  const handleZoom = (factor: number) => {
+  const handleZoom = (delta: number) => {
+    const currentZoom = mapRef.current?.getZoom?.() ?? camera.zoom;
+    const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, currentZoom + delta));
+    mapRef.current?.easeTo({
+      zoom: nextZoom,
+      duration: getTransitionDuration(EASE_TO_DURATION_MS),
+    });
     setCamera(prev => ({
       ...prev,
-      tilt: Math.max(0, Math.min(85, prev.tilt * factor))
+      zoom: nextZoom,
+      range: zoomToRangeMeters(nextZoom),
     }));
   };
 
   const handleRotate = (angle: number) => {
+    const currentBearing = mapRef.current?.getBearing?.() ?? camera.heading;
+    const nextBearing = currentBearing + angle;
+    mapRef.current?.easeTo({
+      bearing: nextBearing,
+      duration: getTransitionDuration(EASE_TO_DURATION_MS),
+    });
     setCamera(prev => ({
       ...prev,
-      heading: (prev.heading + angle) % 360
+      heading: ((nextBearing % 360) + 360) % 360,
     }));
   };
 
   return (
-    <div className="flex h-full w-full relative bg-surface-50 dark:bg-surface-100 text-surface-900 font-sans">
+    <div className="map3d-viewport flex h-full w-full relative bg-surface-50 dark:bg-surface-100 text-surface-900 font-sans">
       <h1 className="sr-only">Cape Town 3D Explorer & Photorealistic Elevation</h1>
       <div className="flex-1 relative">
         {!webglAvailable ? (
@@ -221,66 +376,52 @@ export const Map3DPage: React.FC = () => {
                     <li>Open this application outside sandboxed environments or iframe viewports</li>
                   </ul>
                 </div>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                  <Link
+                    to="/app/map"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-surface-50 dark:text-surface-900 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  >
+                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                    Return to 2D Map
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={openWorkspaceMenu}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 px-4 py-2 rounded-xl bg-surface-100 hover:bg-surface-200 text-surface-900 border border-surface-200 dark:border-surface-300 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  >
+                    <Menu className="h-4 w-4" aria-hidden="true" />
+                    Workspace Menu
+                  </button>
+                </div>
              </div>
           </div>
         ) : (
           <Map
+            ref={mapRef}
+            attributionControl={false}
             initialViewState={{
               latitude: camera.center.lat,
               longitude: camera.center.lng,
-              zoom: 14.5,
+              zoom: camera.zoom,
               pitch: camera.tilt,
               bearing: camera.heading,
             }}
             style={{ width: '100%', height: '100%' }}
-            mapStyle={{
-              version: 8,
-              sources: {
-                'esri-satellite': {
-                  type: 'raster',
-                  tiles: [
-                    'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-                  ],
-                  tileSize: 256,
-                  attribution: '© Esri, Maxar, Earthstar Geographics'
-                },
-                'carto-labels': {
-                  type: 'raster',
-                  tiles: [
-                    'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'
-                  ],
-                  tileSize: 256
-                }
-              },
-              layers: [
-                {
-                  id: 'esri-satellite-layer',
-                  type: 'raster',
-                  source: 'esri-satellite',
-                  minzoom: 0,
-                  maxzoom: 22
-                },
-                ...(mapMode === 'HYBRID' ? [{
-                  id: 'carto-labels-layer',
-                  type: 'raster' as const,
-                  source: 'carto-labels',
-                  minzoom: 0,
-                  maxzoom: 22
-                }] : [])
-              ]
-            }}
+            mapStyle={mapStyle}
             maxPitch={85}
-            pitch={camera.tilt}
-            bearing={camera.heading}
             onMove={(e) => {
               setCamera(prev => ({
                 ...prev,
                 center: { lat: e.viewState.latitude, lng: e.viewState.longitude },
+                zoom: e.viewState.zoom,
                 tilt: e.viewState.pitch,
-                heading: e.viewState.bearing,
+                heading: ((e.viewState.bearing % 360) + 360) % 360,
+                range: zoomToRangeMeters(e.viewState.zoom),
               }));
             }}
-          />
+          >
+            <AttributionControl position="bottom-right" compact />
+          </Map>
         )}
 
         <ViewportHudShell ariaLabel="3D Explorer HUD controls">
@@ -294,6 +435,40 @@ export const Map3DPage: React.FC = () => {
             mobileOpen={isMobileSheetOpen}
             onMobileOpenChange={setIsMobileSheetOpen}
           >
+            {/* Persistent Compact Exit Navigation Bar */}
+            <nav
+              aria-label="3D Explorer Exit Navigation"
+              className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-1.5 border border-surface-200 dark:border-surface-300 flex items-center gap-1.5"
+            >
+              <button
+                type="button"
+                onClick={openWorkspaceMenu}
+                aria-label="Open Workspace Menu"
+                title="Open Workspace Menu"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-surface-800 hover:text-surface-900 hover:bg-surface-100 dark:hover:bg-surface-200 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                <Menu className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Workspace</span>
+              </button>
+              <Link
+                to="/app/map"
+                aria-label="Return to 2D Map"
+                title="Return to 2D Map"
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-3 rounded-xl bg-primary-600 hover:bg-primary-700 text-surface-50 dark:text-surface-900 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>2D Map</span>
+              </Link>
+              <Link
+                to="/app/dashboard"
+                aria-label="Go to Command Center"
+                title="Go to Command Center"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl text-surface-700 hover:text-surface-900 hover:bg-surface-100 dark:hover:bg-surface-200 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
+            </nav>
+
             {/* Main Context Card */}
             <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300">
               <div className="flex items-center gap-2 mb-2">
@@ -333,23 +508,49 @@ export const Map3DPage: React.FC = () => {
                 <Compass className="h-4 w-4 text-state-success" aria-hidden="true" />
                 <span className="text-xs font-bold text-surface-600">Geospatial Key Hotspots</span>
               </div>
-              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                {CAPE_TOWN_VIEWPOINTS.map((vp) => (
-                  <button
-                    key={vp.name}
-                    type="button"
-                    onClick={() => handleSelectViewpoint(vp)}
-                    className="w-full min-h-[44px] text-left p-2.5 rounded-xl bg-surface-50/50 dark:bg-surface-100/50 hover:bg-surface-100 dark:hover:bg-surface-200 border border-surface-200 dark:border-surface-300 transition-colors flex flex-col justify-center gap-0.5 group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              <div className="relative">
+                <div
+                  ref={hotspotListRef}
+                  onScroll={updateHotspotOverflow}
+                  className="space-y-1.5 sm:max-h-[calc(100dvh-20rem)] sm:overflow-y-auto pr-1"
+                >
+                  {CAPE_TOWN_VIEWPOINTS.map((vp) => {
+                    const isActive = activeViewpoint === vp.name;
+                    return (
+                      <button
+                        key={vp.name}
+                        type="button"
+                        onClick={() => handleSelectViewpoint(vp)}
+                        aria-pressed={isActive}
+                        className={`w-full min-h-[44px] text-left p-2.5 rounded-xl border transition-colors flex flex-col justify-center gap-0.5 group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                          isActive
+                            ? 'bg-primary-600/10 border-primary-500 text-surface-900'
+                            : 'bg-surface-50/50 dark:bg-surface-100/50 hover:bg-surface-100 dark:hover:bg-surface-200 border-surface-200 dark:border-surface-300'
+                        }`}
+                      >
+                        <div className="flex justify-between items-center w-full">
+                          <span className={`text-xs font-semibold transition-colors ${
+                            isActive ? 'text-primary-600 dark:text-primary-400' : 'text-surface-900 group-hover:text-primary-600'
+                          }`}>
+                            {vp.name}
+                          </span>
+                          <Navigation className={`h-3 w-3 rotate-45 transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform ${
+                            isActive ? 'text-primary-600 dark:text-primary-400' : 'text-surface-500'
+                          }`} aria-hidden="true" />
+                        </div>
+                        <span className="text-[10px] text-surface-500 line-clamp-1">{vp.description}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {hasMoreHotspotsBelow && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none hidden sm:flex items-end justify-center absolute inset-x-0 bottom-0 h-8 rounded-b-xl bg-linear-to-t from-surface-50/95 dark:from-surface-100/95 to-transparent pb-0.5"
                   >
-                    <div className="flex justify-between items-center w-full">
-                      <span className="text-xs font-semibold text-surface-900 group-hover:text-primary-600 transition-colors">
-                        {vp.name}
-                      </span>
-                      <Navigation className="h-3 w-3 text-surface-500 rotate-45 transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" aria-hidden="true" />
-                    </div>
-                    <span className="text-[10px] text-surface-500 line-clamp-1">{vp.description}</span>
-                  </button>
-                ))}
+                    <ChevronDown className="h-3.5 w-3.5 text-surface-500" />
+                  </div>
+                )}
               </div>
             </div>
           </ViewportHudBottomSheet>
@@ -368,7 +569,7 @@ export const Map3DPage: React.FC = () => {
             <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-1.5 border border-surface-200 dark:border-surface-300 flex flex-col gap-1">
               <button
                 type="button"
-                onClick={() => handleZoom(0.8)}
+                onClick={() => handleZoom(1)}
                 title="Zoom In"
                 aria-label="Zoom In"
                 className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
@@ -377,7 +578,7 @@ export const Map3DPage: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => handleZoom(1.25)}
+                onClick={() => handleZoom(-1)}
                 title="Zoom Out"
                 aria-label="Zoom Out"
                 className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
@@ -431,6 +632,10 @@ export const Map3DPage: React.FC = () => {
                 <div className="flex justify-between">
                   <span>LNG:</span>
                   <span className="text-surface-200 font-bold">{camera.center.lng.toFixed(5)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>ZOOM:</span>
+                  <span className="text-surface-200 font-bold">{camera.zoom.toFixed(1)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>HEADING:</span>

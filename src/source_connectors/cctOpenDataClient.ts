@@ -72,6 +72,13 @@
  *     'cct-property-featureserver'.
  *   - 2026-09-16 perf: modular @turf/* imports replace the @turf/turf barrel
  *     (zero call-site changes via `turf` shim).
+ *   - 2026-12-25: Added shared `resolveParcelByErf` and `parseParcelFeature` helpers
+ *     to normalize GeoJSON `FeatureCollection` responses from `searchCCTParcels`
+ *     across both Tier-2 fixtures and live ArcGIS `PARCEL_OUT_FIELDS` with explicit provenance.
+ *   - 2026-12-24 perf: replaced `outFields=*` with explicit per-layer field projections
+ *     across all eight ArcGIS query functions, pruned unused polygon geometry on
+ *     `queryCctSuburbWards` and `queryAllCctSuburbWards` (`returnGeometry=false`), and
+ *     added `maxAllowableOffset=0.0002` simplification on `queryAllCctSuburbWardsGeoJson`.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to EPSG:4326 [lng, lat] format
@@ -80,7 +87,7 @@
  *     surface DEMO badge in UI (DealsPage, ComparableSalesPanel, ValuationExplainPanel).
  * ============================================================
  */
-/* eslint-disable @typescript-eslint/no-explicit-any, no-useless-assignment */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
 import { point } from '@turf/helpers';
@@ -502,6 +509,21 @@ function normalizeGeoJSON(data: any) {
   return data;
 }
 
+export const PARCEL_OUT_FIELDS =
+  'OBJECTID,SG26_CODE,SL_LAND_PRCL_KEY,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,OFC_SBRB_NAME,ALT_NAME,WARD_NAME,PRTY_NMBR,ZONING,Shape__Area';
+
+export const ZONING_OUT_FIELDS =
+  'OBJECTID,SL_LAND_PRCL_KEY,LU_IZNG_CD_KEY,INT_ZONE_CODE,INT_ZONE_DESC,INT_ZONE_VALUE';
+
+export const STREET_ADDRESS_OUT_FIELDS =
+  'OBJECTID,ADR_NO,ADR_NO_PRF,ADR_NO_SFX,STR_NAME,FULL_ADR,OFC_SBRB_NAME,LU_ADR_STS_KEY,LU_ADR_TYPE_KEY';
+
+export const SUBURB_WARDS_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_CODE,SUB_COUNCIL';
+
+export const SUBURB_WARDS_GEOJSON_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_CODE';
+
+export const SUBURB_WARDS_MAX_ALLOWABLE_OFFSET = 0.0002;
+
 export interface CCTParcel {
   OBJECTID: number;
   PRTY_NMBR?: string;
@@ -522,7 +544,7 @@ export async function queryCCTParcelsByCoords(lng: number, lat: number) {
   if (cached) return cached;
 
   const geometry = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true`;
 
   try {
     const data = await proxiedFetch(url);
@@ -544,7 +566,7 @@ export async function queryCCTZoningByCoords(lng: number, lat: number) {
   if (cached) return cached;
 
   const geometry = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
-  const url = `${CCT_OPEN_DATA_CONFIG.zoningEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
+  const url = `${CCT_OPEN_DATA_CONFIG.zoningEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${ZONING_OUT_FIELDS}&returnGeometry=true`;
 
   try {
     const data = await proxiedFetch(url);
@@ -621,7 +643,7 @@ export async function queryCctStreetAddressNumbers(
   const geometry = encodeURIComponent(
     JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
   );
-  let url = `${STREET_ADDRESS_NUMBERS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
+  let url = `${STREET_ADDRESS_NUMBERS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${STREET_ADDRESS_OUT_FIELDS}&returnGeometry=true`;
   if (radiusM != null && Number.isFinite(radiusM) && radiusM > 0) {
     url += `&distance=${Number(radiusM)}&units=esriSRUnit_Meter`;
   }
@@ -694,7 +716,7 @@ export async function queryCctSuburbWards(
   const geometry = encodeURIComponent(
     JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
   );
-  let url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
+  let url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${SUBURB_WARDS_OUT_FIELDS}&returnGeometry=false`;
   if (radiusM != null && Number.isFinite(radiusM) && radiusM > 0) {
     url += `&distance=${Number(radiusM)}&units=esriSRUnit_Meter`;
   }
@@ -735,7 +757,7 @@ export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
   // Fetch all 118 Cape Town wards without a spatial filter — the ward
   // layer is small enough (n=118) to load in a single request.
   const retrievedAt = new Date().toISOString();
-  const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=*&returnGeometry=true`;
+  const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=${SUBURB_WARDS_OUT_FIELDS}&returnGeometry=false`;
 
   try {
     const data = await proxiedFetch(url);
@@ -766,9 +788,9 @@ export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
   }
 }
 
-/** Fetch all 118 Cape Town wards as a GeoJSON FeatureCollection (with polygon geometry) for map rendering. */
+/** Fetch all 118 Cape Town wards as a GeoJSON FeatureCollection (with simplified polygon geometry) for map rendering. */
 export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureCollection'; features: any[] }> {
-  const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=*&returnGeometry=true`;
+  const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=${SUBURB_WARDS_GEOJSON_OUT_FIELDS}&returnGeometry=true&maxAllowableOffset=${SUBURB_WARDS_MAX_ALLOWABLE_OFFSET}`;
   try {
     const data = await proxiedFetch(url);
     return data ?? { type: 'FeatureCollection', features: [] };
@@ -790,7 +812,7 @@ export async function queryCCTParcelById(objectId: string, options: { signal?: A
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
 
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=OBJECTID=${objectId}&outFields=*&returnGeometry=true`;
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=OBJECTID=${objectId}&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true`;
   try {
     const data = await proxiedFetch(url, options);
     const normalized = normalizeGeoJSON(data);
@@ -842,7 +864,7 @@ export async function searchCCTParcels(searchTerm: string) {
     where = `Town_name LIKE '${escapedTerm.toUpperCase()}%' OR MUNICNAME LIKE '${escapedTerm.toUpperCase()}%'`;
   }
   
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=*&returnGeometry=true&resultRecordCount=10`;
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true&resultRecordCount=10`;
   
   try {
     const data = await proxiedFetch(url);
@@ -852,6 +874,214 @@ export async function searchCCTParcels(searchTerm: string) {
   } catch {
     return { type: "FeatureCollection", features: [] };
   }
+}
+
+export interface ResolvedParcelProvenance {
+  sourceId: 'cct-property-featureserver' | 'synthetic-fixture-tier2';
+  sourceName: string;
+  verificationStatus: 'verified-source-record' | 'demo-unverified';
+  retrievedAt: string;
+}
+
+export interface ResolvedParcelSummary {
+  id: string;
+  objectId: number | null;
+  erfNumber: string;
+  sg26Code: string | null;
+  suburb: string;
+  address: string;
+  zoningCode: string;
+  zoningDescription: string | null;
+  extentM2: number | null;
+  valuationZar: number | null;
+  center: { lng: number; lat: number } | null;
+  wardName: string | null;
+  provenance: ResolvedParcelProvenance;
+}
+
+const DMS_ZONING_CODE_RE = /\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|LB[12]|CO[12]|OS[1-3]|TR[12]|AG|RU|UT)\b/i;
+
+function extractDmsZoningCode(raw: string | null | undefined, fallback = 'SR1'): string {
+  if (!raw) return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const match = trimmed.match(DMS_ZONING_CODE_RE);
+  if (match) return match[1].toUpperCase();
+  return trimmed.length <= 12 ? trimmed.toUpperCase() : fallback;
+}
+
+/**
+ * Normalizes a single GeoJSON parcel Feature (from either Tier-2 fixture or
+ * live CoCT ArcGIS PARCEL_OUT_FIELDS) into a typed parcel summary with explicit provenance.
+ */
+export function parseParcelFeature(
+  feature: any,
+  fallbackErf: string,
+): ResolvedParcelSummary | null {
+  if (!feature || typeof feature !== 'object') return null;
+  const props = (feature.properties && typeof feature.properties === 'object')
+    ? feature.properties
+    : {};
+
+  const rawObjectId = props.OBJECTID ?? props.objectid ?? feature.id ?? null;
+  const objectId = rawObjectId != null && Number.isFinite(Number(rawObjectId))
+    ? Number(rawObjectId)
+    : null;
+
+  const erfNumber = String(
+    props.PRTY_NMBR ??
+    props.TAG_VALUE ??
+    props.ERF_NMBR ??
+    props.erf_number ??
+    props.erfNumber ??
+    fallbackErf,
+  ).trim() || fallbackErf.trim();
+
+  const hasLiveArcGisFields =
+    props.OFC_SBRB_NAME != null ||
+    props.PRTY_NMBR != null ||
+    props.SG26_CODE != null ||
+    props.SL_LAND_PRCL_KEY != null ||
+    props.Shape__Area != null ||
+    props.STR_NAME != null;
+
+  const tier2Match = !hasLiveArcGisFields
+    ? CADASTRE_PARCELS_STORE.find(
+        (p) =>
+          (objectId != null && p.objectId === objectId) ||
+          p.erfNumber === erfNumber,
+      ) ?? null
+    : null;
+
+  const suburb = String(
+    props.OFC_SBRB_NAME ??
+    props.Town_name ??
+    props.ALT_NAME ??
+    props.ALLOTMENT_AREA ??
+    tier2Match?.suburb ??
+    props.MUNICNAME ??
+    'Cape Town',
+  ).trim() || 'Cape Town';
+
+  let address = '';
+  if (props.STR_NAME) {
+    const streetNo = [props.ADR_NO, props.ADR_NO_SFX]
+      .filter((v) => v != null && String(v).trim() !== '')
+      .map((v) => String(v).trim())
+      .join('');
+    const streetPart = [streetNo, String(props.STR_NAME).trim(), props.LU_STR_NAME_TYPE ? String(props.LU_STR_NAME_TYPE).trim() : '']
+      .filter(Boolean)
+      .join(' ');
+    address = streetPart ? `${streetPart}, ${suburb}` : '';
+  } else if (props.ADRS_STRT_NAME) {
+    const baseStreet = String(props.ADRS_STRT_NAME).trim();
+    if (props.ADRS_STRT_NO != null && String(props.ADRS_STRT_NO).trim() !== '') {
+      const sbrb = props.ADRS_SBRB ? `, ${String(props.ADRS_SBRB).trim()}` : '';
+      address = `${String(props.ADRS_STRT_NO).trim()} ${baseStreet}${sbrb}`.trim();
+    } else {
+      address = baseStreet;
+    }
+  } else if (tier2Match?.address) {
+    address = tier2Match.address;
+  }
+  if (!address) {
+    address = `Erf ${erfNumber}, ${suburb}`;
+  }
+
+  const zoningDescription = props.ZONING != null && String(props.ZONING).trim() !== ''
+    ? String(props.ZONING).trim()
+    : tier2Match?.zoningDescription ?? null;
+
+  const zoningCode = extractDmsZoningCode(
+    props.ZONING_CODE ?? props.ZONING ?? tier2Match?.zoningCode,
+    tier2Match?.zoningCode ?? 'SR1',
+  );
+
+  let extentM2: number | null = null;
+  const rawArea = props.Shape__Area ?? props.area_sqm ?? tier2Match?.extentM2 ?? null;
+  if (rawArea != null && Number.isFinite(Number(rawArea)) && Number(rawArea) > 0) {
+    extentM2 = Math.round(Number(rawArea));
+  }
+
+  let valuationZar: number | null = null;
+  const rawValuation = props.MARKET_VALUATION ?? props.VALUATION ?? tier2Match?.valuationZar ?? null;
+  if (rawValuation != null && Number.isFinite(Number(rawValuation)) && Number(rawValuation) > 0) {
+    valuationZar = Number(rawValuation);
+  }
+
+  let center: { lng: number; lat: number } | null = null;
+  if (feature.geometry) {
+    try {
+      const c = turf.centroid(feature);
+      const lng = Number(c?.geometry?.coordinates?.[0]);
+      const lat = Number(c?.geometry?.coordinates?.[1]);
+      if (isValidWgs84(lng, lat)) {
+        center = { lng, lat };
+      }
+    } catch {
+      center = null;
+    }
+  }
+  if (!center && tier2Match?.center && isValidWgs84(tier2Match.center.lng, tier2Match.center.lat)) {
+    center = { lng: tier2Match.center.lng, lat: tier2Match.center.lat };
+  }
+
+  const retrievedAt = new Date().toISOString();
+  const provenance: ResolvedParcelProvenance = tier2Match
+    ? {
+        sourceId: 'synthetic-fixture-tier2',
+        sourceName: 'CapeWise Demo Fixture Store (DMS 2015 Indexed) — DEMO',
+        verificationStatus: 'demo-unverified',
+        retrievedAt,
+      }
+    : {
+        sourceId: 'cct-property-featureserver',
+        sourceName: 'City of Cape Town Open Data Cadastre (ArcGIS FeatureServer)',
+        verificationStatus: 'verified-source-record',
+        retrievedAt,
+      };
+
+  return {
+    id: tier2Match?.id ?? (objectId != null ? `wcgp-${objectId}` : `erf-${erfNumber}`),
+    objectId,
+    erfNumber,
+    sg26Code: props.SG26_CODE != null && String(props.SG26_CODE).trim() !== ''
+      ? String(props.SG26_CODE).trim()
+      : null,
+    suburb,
+    address,
+    zoningCode,
+    zoningDescription,
+    extentM2,
+    valuationZar,
+    center,
+    wardName: props.WARD_NAME != null && String(props.WARD_NAME).trim() !== ''
+      ? String(props.WARD_NAME).trim()
+      : null,
+    provenance,
+  };
+}
+
+/**
+ * Resolves a Cape Town parcel by Erf number via `searchCCTParcels`, reading
+ * `features[0]` from the GeoJSON FeatureCollection and normalizing both Tier-2
+ * and live ArcGIS `PARCEL_OUT_FIELDS` attributes with provenance.
+ */
+export async function resolveParcelByErf(
+  erfNumber: string,
+  options?: { searchFn?: (term: string) => Promise<any> },
+): Promise<ResolvedParcelSummary | null> {
+  const cleanErf = erfNumber.trim();
+  if (!cleanErf) return null;
+
+  const search = options?.searchFn ?? searchCCTParcels;
+  const collection = await search(cleanErf);
+  const feature = collection && Array.isArray(collection.features)
+    ? collection.features[0]
+    : null;
+
+  if (!feature) return null;
+  return parseParcelFeature(feature, cleanErf);
 }
 
 export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: string) {

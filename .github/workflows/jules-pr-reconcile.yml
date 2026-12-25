@@ -7,7 +7,7 @@
 #   safe branch updates, and surface actionable blockers.
 #
 # RESPONSIBILITIES:
-#   1. Enumerate all open PRs against master/main
+#   1. Enumerate all open PRs against master
 #   2. Identify `auto-merge` labeled PRs and their CI status
 #   3. Detect PRs with resolved CI that have not yet had
 #      auto-merge enabled — trigger auto-merge-jules.yml
@@ -49,10 +49,21 @@
 #     read is now best-effort and degrades to "unknown".
 #   - 2026-12-21: replaced static EOF heredoc delimiter on $GITHUB_OUTPUT
 #     with a randomized per-step delimiter to prevent output injection.
+#   - 2026-12-25: added master HEAD CI coverage health check that
+#     dispatches ci.yml via workflow_dispatch (at most once per SHA)
+#     when master HEAD has zero CI & Security Checks runs.
+#   - 2026-12-25: added read-only `conflict-triage` job using
+#     `git merge-tree --write-tree` in a bare repo against `origin/master`
+#     to classify conflicting files, hot-file collisions, and wave order;
+#     updated `reconcile` to sync conflict labels and post idempotent
+#     conflict triage comments.
+#   - 2026-12-25: scoped concurrency by event_name and PR number so
+#     burst pull_request events never cancel unrelated PR runs or
+#     active schedule/workflow_dispatch sweeps.
 #
 # AI AGENT NOTES:
-#   - Keep this workflow cheap: it reads metadata, does not
-#     check out code or run builds
+#   - Keep this workflow cheap: it reads metadata and bare Git objects,
+#     never checks out PR working trees or runs builds
 #   - Never add a step that executes PR-contributed code
 #   - The 30-minute schedule is intentionally coarse to
 #     avoid wasting Actions minutes on a private repo
@@ -79,13 +90,236 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  conflict-triage:
+    name: Triage conflicting PRs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      triage_json: ${{ steps.triage.outputs.triage_json }}
+
+    steps:
+      - name: Classify conflicting PRs via git merge-tree
+        id: triage
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          {
+            echo "## Conflict Triage — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          OPEN_PRS=$(gh pr list \
+            --repo "$GITHUB_REPOSITORY" \
+            --state open \
+            --limit 100 \
+            --json number,title,headRefName,baseRefName,mergeable,changedFiles \
+            2>/dev/null || echo "[]")
+
+          CONFLICTING_PRS=$(printf '%s\n' "$OPEN_PRS" | jq -c '[.[] | select(.mergeable == "CONFLICTING" and (.baseRefName == "master" or .baseRefName == "main"))]')
+          CONFLICTING_COUNT=$(printf '%s\n' "$CONFLICTING_PRS" | jq 'length')
+
+          if [[ "$CONFLICTING_COUNT" -eq 0 ]]; then
+            echo "No open \`CONFLICTING\` PRs targeting \`master\` or \`main\`." >> "$GITHUB_STEP_SUMMARY"
+            TRIAGE_EOF="EOF_$(openssl rand -hex 16)"
+            {
+              echo "triage_json<<${TRIAGE_EOF}"
+              echo "{}"
+              echo "${TRIAGE_EOF}"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Bare repository with hooks disabled: PR code is never checked out or executed.
+          TRIAGE_REPO="$(mktemp -d /tmp/conflict-triage.XXXXXX)"
+          ROWS_FILE="$(mktemp /tmp/conflict-triage-rows.XXXXXX.jsonl)"
+          trap 'rm -rf "$TRIAGE_REPO" "$ROWS_FILE"' EXIT
+
+          git -c core.hooksPath=/dev/null init --bare --quiet "$TRIAGE_REPO"
+          AUTH_B64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
+          REPO_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+
+          git -C "$TRIAGE_REPO" \
+            -c core.hooksPath=/dev/null \
+            -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" \
+            fetch --quiet --no-tags --filter=blob:none "$REPO_URL" \
+            "+refs/heads/master:refs/remotes/origin/master"
+
+          TRIAGE_MAP='{}'
+
+          while IFS= read -r pr; do
+            PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
+            BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
+            HEAD_REF=$(printf '%s\n' "$pr" | jq -r '.headRefName')
+            CHANGED_FILES=$(printf '%s\n' "$pr" | jq -r '.changedFiles // 0')
+
+            if ! git -C "$TRIAGE_REPO" \
+              -c core.hooksPath=/dev/null \
+              -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" \
+              fetch --quiet --no-tags --filter=blob:none "$REPO_URL" \
+              "+refs/pull/${PR_NUM}/head:refs/remotes/origin/pr-${PR_NUM}" 2>/dev/null; then
+              echo "::warning::Unable to fetch ref for PR #${PR_NUM}; skipping merge-tree inspection."
+              continue
+            fi
+
+            set +e
+            MERGE_OUT=$(git -C "$TRIAGE_REPO" \
+              -c core.hooksPath=/dev/null \
+              merge-tree --write-tree --name-only --no-messages \
+              "refs/remotes/origin/master" "refs/remotes/origin/pr-${PR_NUM}" 2>/dev/null)
+            MERGE_RC=$?
+            set -e
+
+            CONFLICT_FILES=""
+            if [[ "$MERGE_RC" -eq 1 ]]; then
+              CONFLICT_FILES=$(printf '%s\n' "$MERGE_OUT" | tail -n +2 | sed '/^$/d' | sort -u)
+            elif [[ "$MERGE_RC" -gt 1 ]]; then
+              echo "::warning::git merge-tree exited with status ${MERGE_RC} for PR #${PR_NUM}."
+            fi
+
+            TOTAL_CONFLICTS=0
+            if [[ -n "$CONFLICT_FILES" ]]; then
+              TOTAL_CONFLICTS=$(printf '%s\n' "$CONFLICT_FILES" | wc -l | tr -d ' ')
+            fi
+
+            # Classify hot-file collisions across all conflicting paths.
+            HOT_TAGS=()
+            HAS_CI_YML=0
+            HAS_PAGES_APP=0
+            HAS_SERVER_TS=0
+            HAS_PKG_JSON=0
+            HAS_PKG_LOCK=0
+
+            if [[ -n "$CONFLICT_FILES" ]]; then
+              while IFS= read -r file; do
+                case "$file" in
+                  package.json)
+                    HAS_PKG_JSON=1
+                    ;;
+                  package-lock.json)
+                    HAS_PKG_LOCK=1
+                    ;;
+                  server.ts)
+                    HAS_SERVER_TS=1
+                    ;;
+                  .github/workflows/ci.yml)
+                    HAS_CI_YML=1
+                    ;;
+                  src/pages/app/*)
+                    HAS_PAGES_APP=1
+                    ;;
+                esac
+              done <<< "$CONFLICT_FILES"
+            fi
+
+            [[ "$HAS_PKG_JSON" -eq 1 ]] && HOT_TAGS+=("conflict:package-json")
+            [[ "$HAS_PKG_LOCK" -eq 1 ]] && HOT_TAGS+=("conflict:package-lock")
+            [[ "$HAS_SERVER_TS" -eq 1 ]] && HOT_TAGS+=("conflict:server-ts")
+            [[ "$HAS_CI_YML" -eq 1 ]] && HOT_TAGS+=("conflict:ci-yml")
+            [[ "$HAS_PAGES_APP" -eq 1 ]] && HOT_TAGS+=("conflict:pages-app")
+
+            HOT_COUNT=${#HOT_TAGS[@]}
+
+            # Assign wave priority so disjoint PRs queue ahead of multi-file refactors.
+            WAVE_RANK=2
+            if [[ "$CHANGED_FILES" -gt 100 ]]; then
+              WAVE_RANK=4
+            elif [[ "$CHANGED_FILES" -gt 20 || "$HAS_CI_YML" -eq 1 || "$HAS_PAGES_APP" -eq 1 ]]; then
+              WAVE_RANK=3
+            elif [[ "$CHANGED_FILES" -le 10 && "$TOTAL_CONFLICTS" -le 3 && "$HOT_COUNT" -eq 0 ]]; then
+              WAVE_RANK=1
+            elif [[ "$HEAD_REF" == dependabot/* && "$CHANGED_FILES" -le 3 ]]; then
+              WAVE_RANK=1
+            else
+              WAVE_RANK=2
+            fi
+            WAVE_LABEL="conflict-wave:${WAVE_RANK}"
+
+            # Cap stored display list to keep workflow output bounded.
+            FILES_JSON=$(printf '%s\n' "$CONFLICT_FILES" | sed '/^$/d' | head -n 50 | jq -R . | jq -s .)
+            if [[ "$HOT_COUNT" -gt 0 ]]; then
+              TAGS_JSON=$(printf '%s\n' "${HOT_TAGS[@]}" | jq -R . | jq -s .)
+            else
+              TAGS_JSON='[]'
+            fi
+
+            ENTRY_JSON=$(jq -n \
+              --argjson number "$PR_NUM" \
+              --arg base "$BASE_REF" \
+              --arg wave "$WAVE_LABEL" \
+              --argjson wave_rank "$WAVE_RANK" \
+              --argjson changed_files "$CHANGED_FILES" \
+              --argjson total_conflicts "$TOTAL_CONFLICTS" \
+              --argjson hot_tags "$TAGS_JSON" \
+              --argjson conflicting_files "$FILES_JSON" \
+              '{
+                number: $number,
+                base: $base,
+                wave: $wave,
+                wave_rank: $wave_rank,
+                changed_files: $changed_files,
+                total_conflicts: $total_conflicts,
+                hot_tags: $hot_tags,
+                conflicting_files: $conflicting_files
+              }')
+
+            TRIAGE_MAP=$(printf '%s\n' "$TRIAGE_MAP" | jq --arg key "$PR_NUM" --argjson val "$ENTRY_JSON" '.[$key] = $val')
+            printf '%s\n' "$ENTRY_JSON" >> "$ROWS_FILE"
+          done < <(printf '%s\n' "$CONFLICTING_PRS" | jq -c '.[]')
+
+          {
+            echo "Found $CONFLICTING_COUNT open \`CONFLICTING\` PR(s) targeting \`master\` or \`main\`."
+            echo ""
+            echo "| Wave | PR | Base | Changed Files | Conflicting Files | Hot-File Tags |"
+            echo "|------|----|------|---------------|-------------------|---------------|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ -s "$ROWS_FILE" ]]; then
+            jq -s -c 'sort_by(.wave_rank, .number)[]' "$ROWS_FILE" | while IFS= read -r row; do
+              ROW_WAVE=$(printf '%s\n' "$row" | jq -r '.wave')
+              ROW_PR=$(printf '%s\n' "$row" | jq -r '.number')
+              ROW_BASE=$(printf '%s\n' "$row" | jq -r '.base')
+              ROW_CHANGED=$(printf '%s\n' "$row" | jq -r '.changed_files')
+              ROW_TOTAL=$(printf '%s\n' "$row" | jq -r '.total_conflicts')
+              ROW_FILES=$(printf '%s\n' "$row" | jq -r '
+                if (.conflicting_files | length) == 0 then
+                  "none detected via merge-tree"
+                else
+                  (.conflicting_files[:5] | map("`" + . + "`") | join(", ")) +
+                  (if .total_conflicts > 5 then " (+" + ((.total_conflicts - 5) | tostring) + " more)" else "" end)
+                end
+              ')
+              ROW_TAGS=$(printf '%s\n' "$row" | jq -r '
+                if (.hot_tags | length) == 0 then "none"
+                else (.hot_tags | map("`" + . + "`") | join(", "))
+                end
+              ')
+              echo "| \`$ROW_WAVE\` | #$ROW_PR | \`$ROW_BASE\` | $ROW_CHANGED | ${ROW_TOTAL}: $ROW_FILES | $ROW_TAGS |" >> "$GITHUB_STEP_SUMMARY"
+            done
+          fi
+
+          TRIAGE_EOF="EOF_$(openssl rand -hex 16)"
+          {
+            echo "triage_json<<${TRIAGE_EOF}"
+            printf '%s\n' "$TRIAGE_MAP"
+            echo "${TRIAGE_EOF}"
+          } >> "$GITHUB_OUTPUT"
+
   reconcile:
     name: Reconcile open PRs
+    needs: [conflict-triage]
+    if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: write
@@ -121,11 +355,67 @@ jobs:
             echo "pr_count=$PR_COUNT"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Sync conflict triage labels
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
+          TRIAGE_JSON: ${{ needs.conflict-triage.outputs.triage_json }}
+        run: |
+          set -euo pipefail
+
+          if ! printf '%s\n' "${TRIAGE_JSON:-{}}" | jq -e 'type == "object"' >/dev/null 2>&1; then
+            TRIAGE_JSON='{}'
+          fi
+
+          while IFS= read -r pr; do
+            PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
+            BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
+            MERGEABLE=$(printf '%s\n' "$pr" | jq -r '.mergeable')
+
+            if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
+              continue
+            fi
+
+            EXISTING_CONFLICT_LABELS=$(printf '%s\n' "$pr" | jq -r '[.labels[]?.name | select(startswith("conflict:") or startswith("conflict-wave:"))] | sort | .[]')
+
+            DESIRED_LABELS=""
+            if [[ "$MERGEABLE" == "CONFLICTING" ]]; then
+              DESIRED_LABELS=$(printf '%s\n' "$TRIAGE_JSON" | jq -r --arg key "$PR_NUM" '
+                .[$key] as $t |
+                if $t == null then empty
+                else ([ $t.wave ] + ($t.hot_tags // [])) | unique | sort | .[]
+                end
+              ')
+            fi
+
+            # Add missing desired labels (best-effort if label is not yet defined in repo).
+            if [[ -n "$DESIRED_LABELS" ]]; then
+              while IFS= read -r lbl; do
+                [[ -z "$lbl" ]] && continue
+                if ! printf '%s\n' "$EXISTING_CONFLICT_LABELS" | grep -Fxq "$lbl"; then
+                  gh pr edit "$PR_NUM" --repo "$GITHUB_REPOSITORY" --add-label "$lbl" >/dev/null 2>&1 || true
+                fi
+              done <<< "$DESIRED_LABELS"
+            fi
+
+            # Remove stale conflict/wave labels when no longer applicable.
+            if [[ -n "$EXISTING_CONFLICT_LABELS" ]]; then
+              while IFS= read -r lbl; do
+                [[ -z "$lbl" ]] && continue
+                if [[ -z "$DESIRED_LABELS" ]] || ! printf '%s\n' "$DESIRED_LABELS" | grep -Fxq "$lbl"; then
+                  gh pr edit "$PR_NUM" --repo "$GITHUB_REPOSITORY" --remove-label "$lbl" >/dev/null 2>&1 || true
+                fi
+              done <<< "$EXISTING_CONFLICT_LABELS"
+            fi
+          done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[]' 2>/dev/null)
+
       - name: Process auto-merge labeled PRs
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
+          TRIAGE_JSON: ${{ needs.conflict-triage.outputs.triage_json }}
         run: |
           {
             echo "### Auto-merge eligible PRs"
@@ -139,7 +429,6 @@ jobs:
           CONFLICT_COUNT=0
 
           # Process each PR with auto-merge label
-          echo "$OPEN_PRS" | jq -c '.[] | select(.labels[].name == "auto-merge" // false)' 2>/dev/null | \
           while IFS= read -r pr; do
             PR_NUM=$(echo "$pr" | jq -r '.number')
             PR_TITLE=$(echo "$pr" | jq -r '.title' | cut -c1-60)
@@ -148,14 +437,13 @@ jobs:
             HEAD_SHA=$(echo "$pr" | jq -r '.headRefOid')
             BASE_REF=$(echo "$pr" | jq -r '.baseRefName')
 
-            # Skip non-master/main targeting PRs
-            if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
+            # Skip non-master targeting PRs
+            if [[ "$BASE_REF" != "master" ]]; then
               continue
             fi
 
             # Check if do-not-merge or manual-review label is also present
-            LABELS=$(echo "$pr" | jq -r '[.labels[].name] | join(",")')
-            if echo "$LABELS" | grep -q "do-not-merge\|manual-review"; then
+            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review")' > /dev/null; then
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | - | 🚫 Blocked by label |" >> "$GITHUB_STEP_SUMMARY"
               BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
               continue
@@ -172,18 +460,49 @@ jobs:
             if [[ "$MERGEABLE" == "CONFLICTING" ]]; then
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | ⚠️ CONFLICTING | $CI_CONCLUSION | 🔴 Needs conflict resolution |" >> "$GITHUB_STEP_SUMMARY"
               CONFLICT_COUNT=$((CONFLICT_COUNT + 1))
-              # Post conflict comment if not already posted (check for existing comment)
-              EXISTING=$(gh pr view "$PR_NUM" \
-                --repo "${{ github.repository }}" \
-                --json comments \
-                --jq '[.comments[].body | select(contains("Auto-merge blocked — merge conflict"))] | length' \
-                2>/dev/null || echo "0")
-              if [[ "$EXISTING" == "0" ]]; then
-                CONFLICT_BODY="⚠️ **Auto-merge blocked — merge conflict detected**"$'\n\n'"This PR has conflicts with the base branch and cannot be auto-merged."$'\n'"Please rebase or update the branch to resolve conflicts."
+
+              TRIAGE_ENTRY=$(printf '%s\n' "${TRIAGE_JSON:-{}}" | jq -c --arg key "$PR_NUM" '.[$key] // null' 2>/dev/null || echo "null")
+              WAVE_LABEL=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r 'if . == null then "unclassified" else .wave end')
+              HOT_TAGS_MD=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r '
+                if . == null or (.hot_tags | length) == 0 then "none"
+                else (.hot_tags | map("`" + . + "`") | join(", "))
+                end
+              ')
+              CONFLICT_FILES_MD=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r '
+                if . == null or (.conflicting_files | length) == 0 then
+                  "- _No conflicting file paths detected via `git merge-tree` (GitHub mergeability cache may be updating)._"
+                else
+                  (.conflicting_files[:25] | map("- `" + . + "`") | join("\n")) +
+                  (if .total_conflicts > 25 then "\n- _...and " + ((.total_conflicts - 25) | tostring) + " more file(s)_" else "" end)
+                end
+              ')
+              HAS_LOCKFILE=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r 'if . != null and ((.hot_tags // []) | index("conflict:package-lock")) != null then "true" else "false" end')
+
+              CONFLICT_BODY="<!-- jules-conflict-triage -->"$'\n'"⚠️ **Auto-merge blocked — merge conflict detected**"$'\n\n'"This PR has conflicts with the base branch (\`origin/master\`) and cannot be auto-merged."$'\n\n'"- **Recommended wave:** \`${WAVE_LABEL}\`"$'\n'"- **Hot-file tags:** ${HOT_TAGS_MD}"$'\n\n'"**Conflicting files:**"$'\n'"${CONFLICT_FILES_MD}"
+              if [[ "$HAS_LOCKFILE" == "true" ]]; then
+                CONFLICT_BODY+=$'\n\n'"**Lockfile regeneration:**"$'\n'"\`\`\`bash"$'\n'"git checkout --theirs package-lock.json && npm install --package-lock-only && npm ci"$'\n'"\`\`\`"
+              fi
+              CONFLICT_BODY+=$'\n\n'"Please rebase onto \`origin/master\` in wave order to resolve conflicts."
+
+              EXISTING_COMMENT=$(gh api \
+                "repos/${GITHUB_REPOSITORY}/issues/${PR_NUM}/comments?per_page=100" \
+                --jq '[.[] | select((.body | contains("<!-- jules-conflict-triage -->")) or (.body | contains("Auto-merge blocked — merge conflict")))] | .[0] // empty' \
+                2>/dev/null || echo "")
+
+              if [[ -z "$EXISTING_COMMENT" ]]; then
                 gh pr comment "$PR_NUM" \
-                  --repo "${{ github.repository }}" \
+                  --repo "$GITHUB_REPOSITORY" \
                   --body "$CONFLICT_BODY" \
                   2>&1 || true
+              else
+                EXISTING_ID=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.id // empty')
+                EXISTING_BODY=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.body // ""')
+                if [[ -n "$EXISTING_ID" && "$EXISTING_BODY" != "$CONFLICT_BODY" ]]; then
+                  gh api -X PATCH \
+                    "repos/${GITHUB_REPOSITORY}/issues/comments/${EXISTING_ID}" \
+                    -f body="$CONFLICT_BODY" \
+                    >/dev/null 2>&1 || true
+                fi
               fi
               continue
             fi
@@ -209,7 +528,7 @@ jobs:
             else
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ⏳ $CI_RUN_STATUS | Waiting for CI |" >> "$GITHUB_STEP_SUMMARY"
             fi
-          done
+          done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[] | select(any(.labels[]?; .name == "auto-merge"))' 2>/dev/null)
 
           {
             echo ""
@@ -295,4 +614,64 @@ jobs:
             echo "- ✅ Branch protection ruleset found (ID: $RULESET)" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "- ⚠️ Branch protection ruleset not found — required checks may not be enforced" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Verify master HEAD CI coverage
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Master branch CI health check" >> "$GITHUB_STEP_SUMMARY"
+
+          MASTER_SHA=$(gh api "repos/${{ github.repository }}/commits/master" \
+            --jq '.sha' 2>/dev/null || echo "")
+
+          if [[ -z "$MASTER_SHA" || "$MASTER_SHA" == "null" ]]; then
+            echo "::warning::Unable to resolve master HEAD SHA; skipping fallback CI dispatch."
+            echo "- ⚠️ Unable to resolve \`master\` HEAD SHA" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          SHORT_SHA="${MASTER_SHA:0:8}"
+
+          CI_CHECK_COUNT=$(gh api \
+            "repos/${{ github.repository }}/commits/$MASTER_SHA/check-runs" \
+            --jq '[.check_runs[] | select(.name == "CI & Security Checks")] | length' \
+            2>/dev/null || echo "")
+
+          if ! [[ "$CI_CHECK_COUNT" =~ ^[0-9]+$ ]]; then
+            echo "::warning::Unable to query check runs for master HEAD $SHORT_SHA; skipping fallback CI dispatch."
+            echo "- ⚠️ Unable to query check runs for \`master\` HEAD \`$SHORT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [[ "$CI_CHECK_COUNT" -gt 0 ]]; then
+            echo "- ✅ \`master\` HEAD \`$SHORT_SHA\` has $CI_CHECK_COUNT \`CI & Security Checks\` run(s)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          EXISTING_RUNS=$(gh api \
+            "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?branch=master&head_sha=$MASTER_SHA&per_page=5" \
+            --jq '.total_count' 2>/dev/null || echo "")
+
+          if ! [[ "$EXISTING_RUNS" =~ ^[0-9]+$ ]]; then
+            echo "::warning::Unable to query ci.yml workflow runs for master HEAD $SHORT_SHA; skipping fallback CI dispatch to avoid duplicates."
+            echo "- ⚠️ Unable to query existing \`ci.yml\` runs for \`$SHORT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [[ "$EXISTING_RUNS" -gt 0 ]]; then
+            echo "- ⏳ \`master\` HEAD \`$SHORT_SHA\` already has $EXISTING_RUNS \`ci.yml\` workflow run(s) queued or in progress; skipping duplicate dispatch" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "::warning::master HEAD $SHORT_SHA has 0 'CI & Security Checks' runs; dispatching ci.yml via workflow_dispatch."
+          if gh workflow run ci.yml \
+            --repo "${{ github.repository }}" \
+            --ref master 2>&1; then
+            echo "- 🚀 Dispatched fallback \`ci.yml\` run for untested \`master\` HEAD \`$SHORT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Failed to dispatch fallback ci.yml run for master HEAD $SHORT_SHA."
+            echo "- ❌ Failed to dispatch fallback \`ci.yml\` run for \`$SHORT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
           fi

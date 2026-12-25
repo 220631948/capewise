@@ -26,13 +26,19 @@
  * DEPENDENCIES:
  *   - @/types/spatial (ErfRecord)
  *   - @/services/permitwise/FeasibilityDossierService (FeasibilityDossierService, DossierProfile)
- *   - @/services/dossierPdfService (buildDossierPdfFromPayload)
+ *   - @/services/dossierPdfService (buildDossierPdfFromPayload, dynamically imported on PDF download)
  *   - @/lib/firebase (auth)
  *   - @/utils/apiConfig (resolveApiUrl)
  *   - @/components/ui/Button
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Added generationError state, retryNonce recovery via ErrorState,
+ *     DialogDescription failure subtitle, and effect cleanup cancellation guards
+ *     so failed generations and rapid profile switches never trap users in a spinner
+ *     or display stale dossiers.
+ *   - 2026-12-24: Deferred dossierPdfService import to handleDownloadVectorPdf and
+ *     lazy-loaded CommercialSnapshotCheckoutModal via React.lazy + Suspense.
  *   - 2026-11-11 (Priority 1A): Aligned tier labels/prices with DOSSIER_TIERS from
  *     DossierTierComparisonTable, added wrapped View Sample PDF (Sea Point Example) footer
  *     link via SAMPLE_SEA_POINT_PDF_HREF, and migrated touched controls to surface/state tokens.
@@ -48,20 +54,22 @@
  * ============================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { ErfRecord } from '@/types/spatial';
 import {
   FeasibilityDossierService,
   FeasibilityDossierPayload,
   DossierProfile,
 } from '@/services/permitwise/FeasibilityDossierService';
-import { buildDossierPdfFromPayload } from '@/services/dossierPdfService';
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
+import { downloadBlob } from '@/utils/blobDownload';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ui/ErrorState';
+import { InlineAlert } from '@/components/ui/InlineAlert';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
-import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import {
   DOSSIER_TIERS,
   SAMPLE_SEA_POINT_PDF_HREF,
@@ -82,6 +90,12 @@ import {
   Lock,
   CheckCircle2,
 } from 'lucide-react';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 export interface FeasibilityDossierExportModalProps {
   isOpen: boolean;
@@ -105,6 +119,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
   const [dossier, setDossier] = useState<FeasibilityDossierPayload | null>(null);
   const [isGenerating, setIsGenerating] = useState(true);
+  const [generationError, setGenerationError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [copiedSeal, setCopiedSeal] = useState(false);
@@ -120,8 +136,13 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
   const {
     isEntitled,
+    entitlementSource,
     entitlementToken,
     expiresAt: entitlementExpiresAt,
+    planId: subscriptionPlanId,
+    exportsUsed: subscriptionExportsUsed,
+    exportQuota: subscriptionExportQuota,
+    quotaExhausted: subscriptionQuotaExhausted,
     isLoading: isEntitlementLoading,
     isCheckingOut,
     checkoutError,
@@ -135,15 +156,27 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
   const effectiveIsEntitled = isEntitled || Boolean(guestEntitledToken);
   const effectiveToken = entitlementToken || guestEntitledToken;
+  const isSubscriptionEntitled = isEntitled && entitlementSource === 'subscription';
+  const remainingSubscriptionExports =
+    subscriptionExportQuota !== null && subscriptionExportsUsed !== null
+      ? Math.max(0, subscriptionExportQuota - subscriptionExportsUsed)
+      : null;
+  const formattedPlanLabel = subscriptionPlanId
+    ? subscriptionPlanId.charAt(0).toUpperCase() + subscriptionPlanId.slice(1)
+    : 'Workspace';
 
   useEffect(() => {
     setSelectedProfile(initialProfile);
   }, [initialProfile, isOpen]);
 
-  // Generate / refresh dossier when parcel or profile changes
+  // Generate / refresh dossier when parcel, profile, or retry changes
   useEffect(() => {
     if (!isOpen) return;
 
+    let cancelled = false;
+
+    setDossier(null);
+    setGenerationError(null);
     setIsGenerating(true);
     setSealState('idle');
     setSealInfo(null);
@@ -157,14 +190,29 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       hardBlockers,
     })
       .then((res) => {
+        if (cancelled) return;
         setDossier(res);
         setIsGenerating(false);
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
+        if (cancelled) return;
         console.error('Failed to generate feasibility dossier:', err);
+        const message =
+          err instanceof Error && err.message.trim().length > 0
+            ? err.message
+            : 'Unable to compile the feasibility dossier snapshot. Please try again.';
+        setGenerationError(message);
         setIsGenerating(false);
       });
-  }, [isOpen, feature, selectedProfile, opportunityScore, departuresCount, hardBlockers]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, feature, selectedProfile, opportunityScore, departuresCount, hardBlockers, retryNonce]);
+
+  const handleRetryGeneration = () => {
+    setRetryNonce((prev) => prev + 1);
+  };
 
   if (!isOpen) return null;
 
@@ -268,21 +316,15 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         }
       }
 
-      // Generate institutional vector PDF binary
+      // Generate institutional vector PDF binary (dynamically imported to defer pdf-lib)
+      const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
       const pdfBytes = await buildDossierPdfFromPayload(dossier);
 
       // Trigger browser download
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-      const downloadUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = downloadUrl;
       const erf = dossier.property.erfNumber || 'Parcel';
       const suburb = dossier.property.suburb.replace(/\s+/g, '-') || 'CapeTown';
-      link.download = `CapeWise-Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(downloadUrl);
+      downloadBlob(blob, `CapeWise-Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`);
     } catch (err) {
       console.error('Failed to generate vector PDF:', err);
       setPdfError(err instanceof Error ? err.message : 'Vector PDF generation failed.');
@@ -294,8 +336,13 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const isAuthenticated = Boolean(auth.currentUser);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+    <>
+    <Dialog open={true} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        size="2xl"
+        hideCloseButton
+        className="bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-800 rounded-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden p-0 gap-0"
+      >
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between bg-surface-100 dark:bg-surface-800/80">
           <div className="flex items-center gap-2.5">
@@ -303,12 +350,16 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               <FileText className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100">
+              <DialogTitle className="text-sm font-bold text-surface-900 dark:text-surface-100">
                 Statutory Feasibility Dossier
-              </h3>
-              <p className="text-[11px] text-surface-500 font-mono">
-                {dossier ? dossier.dossierId : 'Generating report snapshot…'}
-              </p>
+              </DialogTitle>
+              <DialogDescription className="text-[11px] text-surface-500 font-mono">
+                {generationError
+                  ? 'Snapshot generation failed'
+                  : dossier
+                  ? dossier.dossierId
+                  : 'Generating report snapshot…'}
+              </DialogDescription>
             </div>
           </div>
           <button
@@ -357,7 +408,13 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             </button>
           </div>
 
-          {isGenerating || !dossier ? (
+          {generationError ? (
+            <ErrorState
+              title="Failed to compile feasibility dossier"
+              error={generationError}
+              onRetry={handleRetryGeneration}
+            />
+          ) : isGenerating || !dossier ? (
             <div className="py-12 text-center space-y-3">
               <div className="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin mx-auto" />
               <p className="text-xs text-surface-600">
@@ -388,7 +445,19 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               `}</style>
 
               {/* Commercial Entitlement Status Banner */}
-              {effectiveIsEntitled ? (
+              {isEntitlementLoading && !effectiveIsEntitled ? (
+                <div
+                  className="p-3 rounded-xl bg-surface-100 border border-surface-200 text-surface-600 flex items-center gap-2.5 text-xs"
+                  role="status"
+                  aria-busy="true"
+                >
+                  <span
+                    className="w-3.5 h-3.5 border-2 border-primary-500 border-t-transparent rounded-full animate-spin shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>Checking 24-hour parcel access status…</span>
+                </div>
+              ) : effectiveIsEntitled ? (
                 <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2.5">
                     <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
@@ -402,6 +471,38 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success text-surface-50 shadow-xs">
                     UNLOCKED
                   </span>
+                </div>
+              ) : subscriptionQuotaExhausted ? (
+                <div
+                  className="p-3.5 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning space-y-2"
+                  data-testid="subscription-quota-exhausted-banner"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <AlertCircle className="w-4 h-4 text-state-warning shrink-0" />
+                      <div>
+                        <span className="text-xs font-bold block">
+                          Monthly Workspace Export Quota Exhausted ({subscriptionExportsUsed ?? 0} / {subscriptionExportQuota ?? 0})
+                        </span>
+                        <p className="text-[10px] leading-relaxed">
+                          Your {formattedPlanLabel} plan has reached its monthly dossier export limit. Upgrade your workspace plan in Billing &amp; Plans or unlock this parcel individually below.
+                        </p>
+                      </div>
+                    </div>
+                    <a
+                      href="/app/settings?tab=billing"
+                      data-testid="quota-exhausted-billing-link"
+                      className="inline-flex items-center gap-1 rounded-lg border border-state-warning-border bg-surface-50 px-2.5 py-1.5 text-[11px] font-bold text-surface-900 hover:bg-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                    >
+                      Manage Billing &amp; Plans
+                    </a>
+                  </div>
+                  {checkoutError && (
+                    <div className="p-2 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-[10px] flex items-center gap-1.5" role="alert">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{checkoutError}</span>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="p-3.5 rounded-xl bg-surface-100 border border-surface-200 space-y-2">
@@ -733,10 +834,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               </div>
 
               {pdfError && (
-                <div className="p-2.5 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-[11px] flex items-center gap-1.5">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
+                <InlineAlert variant="error" className="p-2.5 text-[11px] items-center gap-1.5">
                   <span>{pdfError}</span>
-                </div>
+                </InlineAlert>
               )}
             </>
           )}
@@ -827,28 +927,31 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             )}
           </div>
         </div>
-      </div>
+      </DialogContent>
+    </Dialog>
 
       {/* Commercial Pay-Per-Dossier Guest Checkout Modal */}
       {isCommercialCheckoutOpen && dossier && (
-        <CommercialSnapshotCheckoutModal
-          isOpen={isCommercialCheckoutOpen}
-          onClose={() => setIsCommercialCheckoutOpen(false)}
-          user={auth.currentUser}
-          erfNumber={String(dossier.property.erfNumber || feature.erfNumber || '')}
-          suburb={String(dossier.property.suburb || (feature as any).suburb || 'Cape Town')}
-          initialProfile={selectedProfile}
-          onComplete={async (result) => {
-            setIsCommercialCheckoutOpen(false);
-            setGuestEntitledToken(result.entitlementToken);
-            setSealState('registered');
-            setSealInfo({ shortCode: result.shortCode, verificationPath: `/verify/${result.sealId}` });
-            if (result.downloadUrl) {
-              window.open(result.downloadUrl, '_blank');
-            }
-          }}
-        />
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={isCommercialCheckoutOpen}
+            onClose={() => setIsCommercialCheckoutOpen(false)}
+            user={auth.currentUser}
+            erfNumber={String(dossier.property.erfNumber || feature.erfNumber || '')}
+            suburb={String(dossier.property.suburb || (feature as any).suburb || 'Cape Town')}
+            initialProfile={selectedProfile}
+            onComplete={async (result) => {
+              setIsCommercialCheckoutOpen(false);
+              setGuestEntitledToken(result.entitlementToken);
+              setSealState('registered');
+              setSealInfo({ shortCode: result.shortCode, verificationPath: `/verify/${result.sealId}` });
+              if (result.downloadUrl) {
+                window.open(result.downloadUrl, '_blank');
+              }
+            }}
+          />
+        </Suspense>
       )}
-    </div>
+    </>
   );
 };

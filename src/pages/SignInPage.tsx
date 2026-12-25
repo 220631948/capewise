@@ -69,7 +69,10 @@ const WebGLBackground = lazy(() =>
 );
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { resolveInternalReturnDestination } from '@/utils/returnPath';
+import {
+  isInviteJoinReturnDestination,
+  resolveInternalReturnDestination,
+} from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -157,7 +160,7 @@ export const SignInPage = () => {
     }
   };
 
-  const handleEmailSignIn = async (e: React.FormEvent) => {
+  const handleEmailSignIn = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     try {
       setError('');
@@ -174,7 +177,7 @@ export const SignInPage = () => {
     }
   };
 
-  const handleForgotPassword = async (e: React.FormEvent) => {
+  const handleForgotPassword = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setForgotStatus('loading');
     try {
@@ -189,10 +192,12 @@ export const SignInPage = () => {
     }
   };
 
+  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
+
   const handleGoogleSignIn = () => {
     setError('');
     setIsGoogleLoading(true);
-    signInWithGoogle()
+    signInWithGoogle({ deferPersonalWorkspaceProvisioning: isInviteClaimFlow })
       .catch((err: unknown) => {
         console.error(err);
         setError(getAuthErrorMessage(err));
@@ -223,7 +228,7 @@ export const SignInPage = () => {
 
         <Card 
           className={cn(
-            "w-full max-w-sm shrink-0 border-surface-700/50 bg-surface-900/60 text-surface-50 shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative rounded-[2rem] overflow-hidden before:absolute before:inset-0 before:bg-gradient-to-b before:from-surface-50/[0.04] before:to-transparent before:pointer-events-none",
+            "w-full max-w-sm shrink-0 border-surface-700/50 bg-surface-900/60 text-surface-50 shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative rounded-[2rem] overflow-hidden before:absolute before:inset-0 before:bg-linear-to-b before:from-surface-50/[0.04] before:to-transparent before:pointer-events-none",
             !isLowGPU && "backdrop-blur-2xl"
           )}
         >

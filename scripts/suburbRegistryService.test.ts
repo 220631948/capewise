@@ -27,7 +27,11 @@
 
 import { describe, it, mock, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { getSuburbList } from '../src/services/suburbRegistryService';
+import {
+  getSuburbList,
+  resetSuburbListCache,
+  VALUATION_OUT_FIELDS,
+} from '../src/services/suburbRegistryService';
 
 const VALUATION_URL = /Valuations_Suburbs_for_2022_and_2025/;
 
@@ -72,10 +76,12 @@ let originalFetch: typeof globalThis.fetch;
 
 beforeEach(() => {
   originalFetch = globalThis.fetch;
+  resetSuburbListCache();
 });
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  resetSuburbListCache();
 });
 
 function stubFetchOk(body: unknown): void {
@@ -170,5 +176,67 @@ describe('suburbRegistryService.getSuburbList', () => {
   it('returns an empty array when the roll has no features', async () => {
     stubFetchOk({ features: [] });
     assert.deepStrictEqual(await getSuburbList(), []);
+  });
+
+  it('sends returnGeometry=false and explicit 5-field outFields (never outFields=*)', async () => {
+    let capturedUrl = '';
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    globalThis.fetch = mock.fn(async (input: any) => {
+      capturedUrl = String(input?.url ?? input);
+      return { ok: true, status: 200, json: async () => REALISTIC_ROLL } as unknown as Response;
+    }) as unknown as typeof globalThis.fetch;
+
+    await getSuburbList();
+    const parsed = new URL(capturedUrl);
+    assert.strictEqual(parsed.searchParams.get('returnGeometry'), 'false');
+    assert.strictEqual(parsed.searchParams.get('outFields'), VALUATION_OUT_FIELDS);
+    assert.notStrictEqual(parsed.searchParams.get('outFields'), '*');
+    assert.strictEqual(capturedUrl.includes('outFields=*'), false);
+  });
+
+  it('serves repeated calls within the TTL window from cache with only one upstream fetch', async () => {
+    let fetchCalls = 0;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    globalThis.fetch = mock.fn(async () => {
+      fetchCalls += 1;
+      return { ok: true, status: 200, json: async () => REALISTIC_ROLL } as unknown as Response;
+    }) as unknown as typeof globalThis.fetch;
+
+    const first = await getSuburbList();
+    const second = await getSuburbList();
+    assert.strictEqual(fetchCalls, 1);
+    assert.deepStrictEqual(second, first);
+  });
+
+  it('deduplicates concurrent in-flight requests to a single upstream fetch', async () => {
+    let fetchCalls = 0;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    globalThis.fetch = mock.fn(async () => {
+      fetchCalls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      return { ok: true, status: 200, json: async () => REALISTIC_ROLL } as unknown as Response;
+    }) as unknown as typeof globalThis.fetch;
+
+    const [a, b, c] = await Promise.all([getSuburbList(), getSuburbList(), getSuburbList()]);
+    assert.strictEqual(fetchCalls, 1);
+    assert.deepStrictEqual(a, b);
+    assert.deepStrictEqual(b, c);
+  });
+
+  it('does not cache failed upstream responses so subsequent retries can succeed', async () => {
+    let fetchCalls = 0;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    globalThis.fetch = mock.fn(async () => {
+      fetchCalls += 1;
+      if (fetchCalls === 1) {
+        return { ok: false, status: 503, json: async () => ({}) } as unknown as Response;
+      }
+      return { ok: true, status: 200, json: async () => REALISTIC_ROLL } as unknown as Response;
+    }) as unknown as typeof globalThis.fetch;
+
+    await assert.rejects(() => getSuburbList(), /HTTP 503/);
+    const recovered = await getSuburbList();
+    assert.strictEqual(fetchCalls, 2);
+    assert.strictEqual(recovered.length, 3);
   });
 });

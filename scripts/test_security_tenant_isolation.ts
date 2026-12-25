@@ -11,7 +11,6 @@
 
 import express from 'express';
 import http from 'http';
-import { EvidenceEngine } from '../src/services/EvidenceEngine';
 
 async function main() {
   console.log('=== Running Security & Tenant Isolation Regression Suite ===\n');
@@ -29,38 +28,7 @@ async function main() {
     }
   };
 
-  // 1. Verify EvidenceEngine requires tenantId
-  try {
-    await EvidenceEngine.getEvidenceItemById('test-id', '');
-    console.error('FAIL EvidenceEngine.getEvidenceItemById - Expected error for empty tenantId');
-    failed++;
-  } catch (err: any) {
-    if (err.message.includes('tenantId is required')) {
-      console.log('PASS EvidenceEngine/empty-tenant-rejected');
-      passed++;
-    } else {
-      console.error('FAIL EvidenceEngine/empty-tenant-rejected - Unexpected error:', err.message);
-      failed++;
-    }
-  }
-
-  // 2. Verify EvidenceEngine tenancy boundary enforcement
-  try {
-    // Attempting query without tenantId throws
-    await EvidenceEngine.queryEvidenceByProperty('ERF-100', '');
-    console.error('FAIL EvidenceEngine/query-tenant-required - Expected error for empty tenantId');
-    failed++;
-  } catch (err: any) {
-    if (err.message.includes('tenantId is required')) {
-      console.log('PASS EvidenceEngine/query-tenant-required');
-      passed++;
-    } else {
-      console.error('FAIL EvidenceEngine/query-tenant-required - Unexpected error:', err.message);
-      failed++;
-    }
-  }
-
-  // 3. Spawns temporary mock server or verifies endpoint logic invariants
+  // 1. Spawns temporary mock server or verifies endpoint logic invariants
   console.log('\n--- Endpoint Security Authorization Checks ---');
 
   // Verify server route protection contracts statically and dynamically

@@ -38,6 +38,9 @@
  * CHANGE NOTES:
  *   - Created to scope authenticated providers and diagnostics to /app/*
  *     routes, removing vendor-firebase from dist/index.html eager preloads.
+ *   - 2026-12-24: Mounted shared TooltipProvider (delayDuration=200,
+ *     disableHoverableContent=false) so all /app/* routes share one tooltip
+ *     delay group without adding Radix bytes to the public landing bundle.
  *
  * AI AGENT NOTES:
  *   - Keep guest-accessible /app/map and /app/map3d outside TenantAuthGuard
@@ -52,6 +55,7 @@ import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
 import { CompareProvider } from '@/contexts/CompareContext';
 import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
 import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
+import { DestructiveActionProvider } from '@/contexts/DestructiveActionContext';
 import { AppLayout } from '@/layouts/AppLayout';
 
 export const AppRouteShell: React.FC = () => {
@@ -83,7 +87,9 @@ export const AppRouteShell: React.FC = () => {
           <CompareProvider>
             <EnvironmentalProvider>
               <ImpersonationProvider>
-                <AppLayout />
+                <DestructiveActionProvider>
+                  <AppLayout />
+                </DestructiveActionProvider>
               </ImpersonationProvider>
             </EnvironmentalProvider>
           </CompareProvider>

@@ -31,6 +31,11 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
+ *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
+ *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
+ *     signing so /commercial/success polls with the high-entropy sessionId, and exported
+ *     isValidOrderLookupToken to reject sequential numeric pf_payment_id lookups.
  *   - 2026-12-21 (entitlement token binding): added `doesProfileCover` and
  *     `doesEntitlementTokenMatchRequest` helpers to bind verified entitlement tokens
  *     to the active requester (uid or buyerEmail), parcel (sg26), and dossier tier (profile).
@@ -261,17 +266,70 @@ export function doesEntitlementTokenMatchRequest(
   return true;
 }
 
+export interface PayFastSubscriptionActionResult {
+  success: boolean;
+  statusCode: number;
+  message?: string;
+  rawResponse?: unknown;
+}
+
 export interface IPaymentProvider {
   name: string;
   createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }>;
   verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean>;
+  updateSubscriptionAmount?(params: {
+    token: string;
+    amountZar: number;
+    frequency?: number;
+    cycles?: number;
+  }): Promise<PayFastSubscriptionActionResult>;
+  cancelSubscription?(params: { token: string }): Promise<PayFastSubscriptionActionResult>;
+  pauseSubscription?(params: { token: string; cycles?: number }): Promise<PayFastSubscriptionActionResult>;
+  unpauseSubscription?(params: { token: string }): Promise<PayFastSubscriptionActionResult>;
+}
+
+const ORDER_LOOKUP_TOKEN_PATTERNS: readonly RegExp[] = [
+  // PayFast commercial order sessions: 128-bit (32 hex) plus temporary 64-bit (16 hex) rollout compatibility
+  /^pf_ord_(?:[0-9a-f]{32}|[0-9a-f]{16})$/i,
+  // Local/dev mock checkout sessions: 128-bit (32 hex) plus temporary 64-bit (16 hex) rollout compatibility
+  /^sess_(?:[0-9a-f]{32}|[0-9a-f]{16})$/i,
+  // Stripe checkout session IDs
+  /^cs_(?:live|test)_[A-Za-z0-9]{16,}$/,
+];
+
+/**
+ * Validate that an order status lookup parameter is a high-entropy checkout session
+ * token rather than a sequential gateway payment ID (such as PayFast's numeric
+ * pf_payment_id) or an arbitrary Firestore document ID.
+ */
+export function isValidOrderLookupToken(reference: string): boolean {
+  if (typeof reference !== 'string') return false;
+  const trimmed = reference.trim();
+  if (!trimmed) return false;
+  return ORDER_LOOKUP_TOKEN_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+function appendReturnSessionId(returnUrl: string, sessionId: string): string {
+  try {
+    const parsed = new URL(returnUrl);
+    if (!parsed.searchParams.has('session_id')) {
+      parsed.searchParams.set('session_id', sessionId);
+    }
+    return parsed.toString();
+  } catch {
+    if (/[?&]session_id=/.test(returnUrl)) {
+      return returnUrl;
+    }
+    const separator = returnUrl.includes('?') ? '&' : '?';
+    return `${returnUrl}${separator}session_id=${encodeURIComponent(sessionId)}`;
+  }
 }
 
 export class MockPaymentProvider implements IPaymentProvider {
   name = 'mock';
 
   async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
-    const sessionId = `sess_${crypto.randomBytes(8).toString('hex')}`;
+    const sessionId = `sess_${crypto.randomBytes(16).toString('hex')}`;
     const separator = params.returnUrl.includes('?') ? '&' : '?';
     const checkoutUrl = `${params.returnUrl}${separator}session_id=${sessionId}&ref=${params.reference}`;
     return { sessionId, checkoutUrl };
@@ -279,6 +337,43 @@ export class MockPaymentProvider implements IPaymentProvider {
 
   async verifyWebhook(_headers: Record<string, any>, _rawBody: any): Promise<boolean> {
     return true;
+  }
+
+  async updateSubscriptionAmount(params: {
+    token: string;
+    amountZar: number;
+    frequency?: number;
+    cycles?: number;
+  }): Promise<PayFastSubscriptionActionResult> {
+    return {
+      success: true,
+      statusCode: 200,
+      message: `Mock subscription ${params.token} updated to R${params.amountZar.toFixed(2)}`,
+    };
+  }
+
+  async cancelSubscription(params: { token: string }): Promise<PayFastSubscriptionActionResult> {
+    return {
+      success: true,
+      statusCode: 200,
+      message: `Mock subscription ${params.token} canceled`,
+    };
+  }
+
+  async pauseSubscription(params: { token: string; cycles?: number }): Promise<PayFastSubscriptionActionResult> {
+    return {
+      success: true,
+      statusCode: 200,
+      message: `Mock subscription ${params.token} paused`,
+    };
+  }
+
+  async unpauseSubscription(params: { token: string }): Promise<PayFastSubscriptionActionResult> {
+    return {
+      success: true,
+      statusCode: 200,
+      message: `Mock subscription ${params.token} resumed`,
+    };
   }
 }
 
@@ -291,8 +386,184 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       merchantKey: string;
       passphrase?: string;
       isSandbox?: boolean;
+      fetchFn?: typeof fetch;
     }
   ) {}
+
+  /**
+   * Build MD5 signature for PayFast Subscriptions API v1 requests.
+   * Combines API headers (`merchant-id`, `timestamp`, `version`), optional body fields,
+   * and `passphrase`, sorted alphabetically by key with URL encoding (%20 -> +).
+   */
+  public buildSubscriptionApiSignature(
+    params: Record<string, string | number | undefined>
+  ): string {
+    const passphrase = this.config.passphrase?.trim();
+    if (!passphrase) {
+      throw new Error('PSP_NOT_CONFIGURED');
+    }
+
+    const signedEntries: Record<string, string> = {};
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== null && String(value).trim() !== '') {
+        signedEntries[key] = String(value).trim();
+      }
+    }
+    signedEntries.passphrase = passphrase;
+
+    const paramString = Object.keys(signedEntries)
+      .sort()
+      .map(
+        (key) =>
+          `${key}=${encodeURIComponent(signedEntries[key]).replace(/%20/g, '+')}`
+      )
+      .join('&');
+
+    return crypto.createHash('md5').update(paramString).digest('hex');
+  }
+
+  private assertSubscriptionApiCredentials(): {
+    merchantId: string;
+    merchantKey: string;
+    passphrase: string;
+  } {
+    const merchantId = this.config.merchantId?.trim();
+    const merchantKey = this.config.merchantKey?.trim();
+    const passphrase = this.config.passphrase?.trim();
+    if (!merchantId || !merchantKey || !passphrase) {
+      throw new Error('PSP_NOT_CONFIGURED');
+    }
+    return { merchantId, merchantKey, passphrase };
+  }
+
+  private async requestSubscriptionApi(params: {
+    token: string;
+    action: 'update' | 'cancel' | 'pause' | 'unpause';
+    method: 'PATCH' | 'PUT';
+    body?: Record<string, string | number | undefined>;
+    timestamp?: string;
+  }): Promise<PayFastSubscriptionActionResult> {
+    const { merchantId } = this.assertSubscriptionApiCredentials();
+    const cleanToken = params.token.trim();
+    if (!cleanToken) {
+      return { success: false, statusCode: 400, message: 'MISSING_SUBSCRIPTION_TOKEN' };
+    }
+
+    const version = 'v1';
+    const timestamp = params.timestamp || new Date().toISOString().replace(/\.\d{3}Z$/, '+00:00');
+    const cleanBody: Record<string, string | number> = {};
+    if (params.body) {
+      for (const [key, value] of Object.entries(params.body)) {
+        if (value !== undefined && value !== null && String(value).trim() !== '') {
+          cleanBody[key] = value;
+        }
+      }
+    }
+
+    const signature = this.buildSubscriptionApiSignature({
+      'merchant-id': merchantId,
+      version,
+      timestamp,
+      ...cleanBody,
+    });
+
+    const testingQuery = this.config.isSandbox ? '?testing=true' : '';
+    const url = `https://api.payfast.co.za/subscriptions/${encodeURIComponent(cleanToken)}/${params.action}${testingQuery}`;
+    const fetchImpl = this.config.fetchFn ?? fetch;
+
+    const headers: Record<string, string> = {
+      'merchant-id': merchantId,
+      version,
+      timestamp,
+      signature,
+    };
+
+    let requestBody: string | undefined;
+    if (Object.keys(cleanBody).length > 0) {
+      headers['Content-Type'] = 'application/json';
+      requestBody = JSON.stringify(cleanBody);
+    }
+
+    const response = await fetchImpl(url, {
+      method: params.method,
+      headers,
+      body: requestBody,
+      signal: AbortSignal.timeout(10000),
+    });
+
+    let parsedBody: any = null;
+    try {
+      parsedBody = await response.json();
+    } catch {
+      parsedBody = await response.text().catch(() => null);
+    }
+
+    const apiSuccess =
+      response.ok &&
+      (parsedBody === null ||
+        typeof parsedBody !== 'object' ||
+        parsedBody.status === undefined ||
+        String(parsedBody.status).toLowerCase() === 'success');
+
+    return {
+      success: apiSuccess,
+      statusCode: response.status,
+      message:
+        typeof parsedBody === 'object' && parsedBody !== null
+          ? String(parsedBody?.data?.response || parsedBody?.data?.message || parsedBody?.status || '')
+          : typeof parsedBody === 'string'
+            ? parsedBody
+            : undefined,
+      rawResponse: parsedBody,
+    };
+  }
+
+  async updateSubscriptionAmount(params: {
+    token: string;
+    amountZar: number;
+    frequency?: number;
+    cycles?: number;
+  }): Promise<PayFastSubscriptionActionResult> {
+    const amountCents = Math.round(params.amountZar * 100);
+    return this.requestSubscriptionApi({
+      token: params.token,
+      action: 'update',
+      method: 'PATCH',
+      body: {
+        amount: amountCents,
+        ...(params.frequency !== undefined ? { frequency: params.frequency } : {}),
+        ...(params.cycles !== undefined ? { cycles: params.cycles } : {}),
+      },
+    });
+  }
+
+  async cancelSubscription(params: { token: string }): Promise<PayFastSubscriptionActionResult> {
+    return this.requestSubscriptionApi({
+      token: params.token,
+      action: 'cancel',
+      method: 'PUT',
+    });
+  }
+
+  async pauseSubscription(params: {
+    token: string;
+    cycles?: number;
+  }): Promise<PayFastSubscriptionActionResult> {
+    return this.requestSubscriptionApi({
+      token: params.token,
+      action: 'pause',
+      method: 'PUT',
+      body: params.cycles !== undefined ? { cycles: params.cycles } : undefined,
+    });
+  }
+
+  async unpauseSubscription(params: { token: string }): Promise<PayFastSubscriptionActionResult> {
+    return this.requestSubscriptionApi({
+      token: params.token,
+      action: 'unpause',
+      method: 'PUT',
+    });
+  }
 
   async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
     const baseUrl = this.config.isSandbox
@@ -300,10 +571,11 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       : 'https://www.payfast.co.za/eng/process';
 
     const sessionId = `pf_${params.reference}`;
+    const returnUrlWithSession = appendReturnSessionId(params.returnUrl, sessionId);
     const orderedParams: Record<string, string> = {
       merchant_id: this.config.merchantId,
       merchant_key: this.config.merchantKey,
-      return_url: params.returnUrl,
+      return_url: returnUrlWithSession,
       cancel_url: params.cancelUrl,
     };
 
@@ -690,7 +962,7 @@ export class PaymentGatewayService {
       throw new Error('PSP_NOT_CONFIGURED');
     }
     const { amountZar, isUpgrade } = this.calculatePriceZar(params.profile, params.priorPaidAmountZar);
-    const reference = `ord_${crypto.randomBytes(8).toString('hex')}`;
+    const reference = `ord_${crypto.randomBytes(16).toString('hex')}`;
     const itemName =
       params.profile === 'TIER_1_FACTUAL'
         ? `CapeWise Factual Snapshot (Erf ${params.erfNumber} ${params.suburb})`

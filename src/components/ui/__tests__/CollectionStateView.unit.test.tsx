@@ -42,6 +42,7 @@ import { JSDOM } from 'jsdom';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CollectionStateView } from '../CollectionStateView';
+import { ErrorState } from '../ErrorState';
 
 test('CollectionStateView renders loadingFallback first even if error and isEmpty are true', () => {
   const html = renderToString(
@@ -91,6 +92,7 @@ test('CollectionStateView renders emptyFallback when not loading, no error, and 
       isLoading={false}
       error={null}
       isEmpty={true}
+      onRetry={() => {}}
       emptyFallback={<div>EMPTY_SLOT</div>}
     >
       <div>READY_SLOT</div>
@@ -108,6 +110,7 @@ test('CollectionStateView renders children when ready', () => {
       isLoading={false}
       error={null}
       isEmpty={false}
+      onRetry={() => {}}
       emptyFallback={<div>EMPTY_SLOT</div>}
     >
       <div>READY_SLOT</div>
@@ -117,6 +120,27 @@ test('CollectionStateView renders children when ready', () => {
   assert.ok(html.includes('READY_SLOT'), 'children must render when ready');
   assert.ok(!html.includes('EMPTY_SLOT'), 'empty fallback must not render when ready');
   assert.ok(!html.includes('role="alert"'), 'error alert must not render when ready');
+});
+
+test('ErrorState and CollectionStateView enforce required onRetry at the TypeScript level', () => {
+  // Compile-time regression assertions: tsc --noEmit fails if onRetry ever becomes optional again.
+  const _assertTypeContracts = () => {
+    // @ts-expect-error onRetry is required on ErrorState
+    const missingErrorRetry = <ErrorState title="Failed" />;
+    const missingCollectionRetry = (
+      // @ts-expect-error onRetry is required on CollectionStateView
+      <CollectionStateView isLoading={false} error="Boom">
+        <div>READY</div>
+      </CollectionStateView>
+    );
+    return [missingErrorRetry, missingCollectionRetry];
+  };
+  assert.equal(typeof _assertTypeContracts, 'function');
+
+  const html = renderToString(
+    <ErrorState title="Unable to load" description="Try again" onRetry={() => {}} />,
+  );
+  assert.ok(html.includes('Retry'), 'ErrorState must always render a Retry button');
 });
 
 test('CollectionStateView Retry button invokes onRetry callback', async () => {

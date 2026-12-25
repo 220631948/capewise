@@ -47,6 +47,12 @@ interface SortableDrawingCardProps {
   onEdit: (drawing: Drawing) => void;
   onDelete: (id: string) => void;
   projectName?: string;
+  position?: number;
+  total?: number;
+  canMovePrev?: boolean;
+  canMoveNext?: boolean;
+  onMovePrev?: () => void;
+  onMoveNext?: () => void;
 }
 
 export const SortableDrawingCard: React.FC<SortableDrawingCardProps> = (props) => {
@@ -66,8 +72,11 @@ export const SortableDrawingCard: React.FC<SortableDrawingCardProps> = (props) =
   };
 
   return (
-    <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
-      <DrawingCard {...props} />
+    <div ref={setNodeRef} style={style}>
+      <DrawingCard
+        {...props}
+        dragHandleProps={{ ...attributes, ...listeners }}
+      />
     </div>
   );
 };

@@ -66,6 +66,7 @@ import {
   SpatialComputationService,
   computeCoctRates,
 } from '@/services/SpatialComputationService';
+import { formatZar as formatZarCached } from '@/utils/formatters';
 
 interface RatesScorecardProps {
   className?: string;
@@ -184,11 +185,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
 
   const formatZar = (val: number | null) => {
     if (val === null) return 'Pending PDF';
-    return new Intl.NumberFormat('en-ZA', {
-      style: 'currency',
-      currency: 'ZAR',
-      maximumFractionDigits: 0
-    }).format(val);
+    return formatZarCached(val);
   };
 
   if (isLoading) {

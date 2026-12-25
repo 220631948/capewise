@@ -62,6 +62,8 @@
  *   - 2026-09-14 (TD-1): chat/insights proxy paths forward the Firebase ID
  *     token (Authorization Bearer); guests/401 degrade to local fallbacks
  *     (chat/parcel) or null (text/report); parseQuery stays public.
+ *   - 2026-12-25: Added optional AbortSignal parameter to streamMarketChat
+ *     and streamLocalMarketChat for safe client-side cancellation.
  *
  * AI AGENT NOTES:
  *   - Never send raw owner fields to the proxy: always run scrubParcelData
@@ -141,7 +143,7 @@ export const geminiService = {
   parseLocalSpatialQuery(query: string): SpatialQueryFilters {
     const q = (query || '').trim();
     const qUpper = q.toUpperCase();
-    const zoningMatches: string[] = [];
+    const zoningMatches = new Set<string>();
     const knownZoning = [
       'MU1', 'MU2', 'MU3', 'GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6', 'GB7',
       'SR1', 'SR2', 'GR1', 'GR2', 'GR3', 'GR4', 'GR5', 'GR6', 'CO1', 'CO2',
@@ -149,27 +151,85 @@ export const geminiService = {
     ];
     for (const z of knownZoning) {
       if (new RegExp(`\\b${z}\\b`, 'i').test(qUpper)) {
-        zoningMatches.push(z);
+        zoningMatches.add(z);
       }
     }
+    const categoryKeywords: Array<[RegExp, string]> = [
+      [/\bcommercial\b|\bbusiness\b|\boffice\b|\bretail\b/i, 'Commercial'],
+      [/\bindustrial\b|\bwarehouse\b|\bfactory\b|\blogistics\b/i, 'Industrial'],
+      [/\bresidential\b|\bhouses?\b|\bhomes?\b|\bapartments?\b/i, 'Residential'],
+      [/\bagricultur\w*\b|\bfarms?\b/i, 'Agricultural'],
+      [/\bopen\s+space\b|\bparks?\b/i, 'Open Space'],
+      [/\btransport\b/i, 'Transport'],
+      [/\blocal\s+business\b/i, 'Local Business'],
+      [/\bcommunity\b|\binstitutional\b/i, 'Community Use'],
+    ];
+    for (const [pattern, category] of categoryKeywords) {
+      if (pattern.test(q)) {
+        zoningMatches.add(category);
+      }
+    }
+
+    const municipalities: Array<[RegExp, string]> = [
+      [/\bcity\s+of\s+cape\s+town\b|\bcape\s+town\b|\bcoct\b/i, 'City of Cape Town'],
+      [/\bstellenbosch\b/i, 'Stellenbosch'],
+      [/\bdrakenstein\b|\bpaarl\b|\bwellington\b/i, 'Drakenstein'],
+      [/\bgeorge\b/i, 'George'],
+      [/\bsaldanha(?:\s+bay)?\b/i, 'Saldanha Bay'],
+      [/\bmossel\s+bay\b/i, 'Mossel Bay'],
+      [/\boverstrand\b|\bhermanus\b/i, 'Overstrand'],
+      [/\bknysna\b/i, 'Knysna'],
+      [/\bbreede\s+valley\b|\bworcester\b/i, 'Breede Valley'],
+      [/\bswartland\b|\bmalmesbury\b/i, 'Swartland'],
+    ];
     const suburbs = [
       'CBD', 'Cape Town CBD', 'Claremont', 'Green Point', 'Woodstock',
       'Rondebosch', 'Retreat', 'Constantia', 'Camps Bay', 'Sea Point', 'Bellville'
     ];
     let matchedLocation: string | undefined;
-    for (const s of suburbs) {
-      if (new RegExp(`\\b${s}\\b`, 'i').test(q)) {
-        matchedLocation = s;
+    for (const [pattern, muni] of municipalities) {
+      if (pattern.test(q)) {
+        matchedLocation = muni;
         break;
       }
     }
+    if (!matchedLocation) {
+      for (const s of suburbs) {
+        if (new RegExp(`\\b${s}\\b`, 'i').test(q)) {
+          matchedLocation = s;
+          break;
+        }
+      }
+    }
+
     const filters: SpatialQueryFilters = {};
-    if (zoningMatches.length > 0) {
-      filters.zoning = zoningMatches;
+    if (zoningMatches.size > 0) {
+      filters.zoning = Array.from(zoningMatches);
     }
     if (matchedLocation) {
       filters.municipality = matchedLocation;
     }
+
+    // Parse site area bounds (e.g. "under 10,000 m2", "over 500 sqm")
+    const maxAreaMatch = q.match(/(?:under|below|less\s+than|max(?:imum)?|<=?)\s*([\d,]+(?:\.\d+)?)\s*(?:m2|m²|sqm|sq\.?\s*m)/i);
+    if (maxAreaMatch) {
+      const val = Number(maxAreaMatch[1].replace(/,/g, ''));
+      if (Number.isFinite(val) && val > 0) filters.propertyExtentsMax = val;
+    }
+    const minAreaMatch = q.match(/(?:over|above|more\s+than|at\s+least|min(?:imum)?|>=?)\s*([\d,]+(?:\.\d+)?)\s*(?:m2|m²|sqm|sq\.?\s*m)/i);
+    if (minAreaMatch) {
+      const val = Number(minAreaMatch[1].replace(/,/g, ''));
+      if (Number.isFinite(val) && val >= 0) filters.propertyExtentsMin = val;
+    }
+
+    // Parse ZAR valuation bounds (e.g. "under R5M", "below R 2,000,000")
+    const maxPriceMatch = q.match(/(?:under|below|less\s+than|max(?:imum)?|<=?)\s*r\s*([\d,]+(?:\.\d+)?)\s*(m|k)?/i);
+    if (maxPriceMatch) {
+      const base = Number(maxPriceMatch[1].replace(/,/g, ''));
+      const mult = maxPriceMatch[2]?.toLowerCase() === 'm' ? 1_000_000 : maxPriceMatch[2]?.toLowerCase() === 'k' ? 1_000 : 1;
+      if (Number.isFinite(base) && base > 0) filters.priceMax = Math.round(base * mult);
+    }
+
     const cleanKw = q
       .replace(/\b(MU\d|GB\d|SR\d|GR\d|CO\d|GI\d|TR\d|OS\d|AG)\b/gi, '')
       .replace(new RegExp(`\\b(${suburbs.join('|')})\\b`, 'gi'), '')
@@ -211,8 +271,30 @@ export const geminiService = {
   /**
    * Generates a conversational response about market trends via local deterministic heuristic.
    */
-  async *streamLocalMarketChat(query: string, viewportStats: Record<string, any>) {
-    await new Promise(r => setTimeout(r, 400));
+  async *streamLocalMarketChat(
+    query: string,
+    viewportStats: Record<string, any>,
+    signal?: AbortSignal
+  ) {
+    if (signal?.aborted) return;
+
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 400);
+      if (signal) {
+        const onAbort = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        if (signal.aborted) {
+          onAbort();
+        } else {
+          signal.addEventListener('abort', onAbort, { once: true });
+        }
+      }
+    });
+
+    if (signal?.aborted) return;
+
     const tokenQuery = query.toLowerCase();
     
     if (tokenQuery.includes("price") || tokenQuery.includes("value") || tokenQuery.includes("expensive")) {
@@ -229,17 +311,24 @@ export const geminiService = {
   /**
    * Generates a conversational response about market trends via server proxy.
    */
-  async *streamMarketChat(query: string, viewportStats: Record<string, unknown>) {
+  async *streamMarketChat(
+    query: string,
+    viewportStats: Record<string, unknown>,
+    signal?: AbortSignal
+  ) {
+    if (signal?.aborted) return;
     // Guests (no ID token) degrade to the local deterministic engine.
     const idToken = await resolveIdToken();
+    if (signal?.aborted) return;
     if (!idToken) {
-      yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>);
+      yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
       return;
     }
     try {
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
+        signal,
         body: JSON.stringify({
           action: 'chat',
           payload: {
@@ -249,12 +338,15 @@ export const geminiService = {
         })
       });
 
+      if (signal?.aborted) return;
+
       // HTTP 401 (missing/invalid token) degrades to local fallback, never a crash.
       if (response.status === 401) {
-        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>);
+        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
         return;
       }
       const data = await response.json();
+      if (signal?.aborted) return;
       if (response.status === 429 || data.isQuotaExceeded) {
         yield "⚠️ **AI Quota Exceeded**: The free tier of the Gemini API has a limit of 20 requests per minute. Please wait 60 seconds and try again.";
         return;
@@ -263,6 +355,9 @@ export const geminiService = {
         yield data.text;
       }
     } catch (e: any) {
+      if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
+        return;
+      }
       console.error("Failed to stream market chat:", e);
       yield "Error analyzing market trends: " + e.message;
     }

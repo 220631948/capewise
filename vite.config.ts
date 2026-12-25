@@ -9,7 +9,6 @@
  *   containerized development.
  *
  * RESPONSIBILITIES:
- *   - Loads env vars per mode via loadEnv(mode, '.', '').
  *   - Registers @vitejs/plugin-react and @tailwindcss/vite.
  *   - Builds to dist/ with esbuild minification (sourcemaps off).
  *   - Splits vendor dependencies into named chunks via rollupOptions.manualChunks:
@@ -17,7 +16,9 @@
  *       vendor-gis   : maplibre-gl, mapbox-gl-draw*, @mapbox/*, @turf/*, geojson-vt, vt-pbf
  *       vendor-charts: recharts, d3
  *       vendor-firebase: firebase, @firebase/*
- *       vendor-ui    : @radix-ui, motion, lucide-react, styling utils
+ *       vendor-radix : @radix-ui/*
+ *       vendor-motion: motion
+ *       vendor-icons : lucide-react
  *       vendor-algolia: algoliasearch
  *   - Injects GOOGLE_MAPS_PLATFORM_KEY at build time via define.
  *   - Alias `@` -> ./src and pins react / react-dom to node_modules copies.
@@ -32,7 +33,7 @@
  *   AGENTS.md section 2.
  *
  * KEY ELEMENTS:
- *   - default export: defineConfig(({mode}) => ({...}))
+ *   - default export: defineConfig(() => ({...}))
  *   - plugins: [react(), tailwindcss()]
  *   - build.rollupOptions.output.codeSplitting.groups: priority-pinned
  *     vendor-turf group + function-form manualChunks router (see below)
@@ -40,7 +41,7 @@
  *
  * DEPENDENCIES:
  *   - @tailwindcss/vite, @vitejs/plugin-react
- *   - vite (defineConfig, loadEnv)
+ *   - vite (defineConfig)
  *   - node built-in: path
  *   - env: GOOGLE_MAPS_PLATFORM_KEY, DISABLE_HMR, CLIENT_PORT
  *
@@ -82,6 +83,9 @@
  *   - 2026-12-21: Removed legacy react-router-dom and framer-motion chunk
  *     predicates after consolidating animation imports on motion/react and
  *     dropping unused legacy packages from package.json.
+ *   - 2026-12-23: Removed static vendor-icons manualChunk so lucide-react icons
+ *     code-split per route (keeping 40+ authenticated workspace/routeManifest
+ *     icons out of the eager `/` landing preload graph).
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -104,7 +108,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig, loadEnv} from 'vite';
+import {defineConfig} from 'vite';
 
 /** Route a node_modules id to a named chunk, or return undefined to use default. */
 function manualChunks(id: string): string | undefined {
@@ -176,6 +180,27 @@ function manualChunks(id: string): string | undefined {
   ) {
     return 'vendor-react';
   }
+  // Keep @radix-ui/react-toast and its leaf primitives in vendor-toast so
+  // unconditionally pre-mounting Toaster at app root (WCAG 2.2 SC 4.1.3) does
+  // not pull unused Dialog/Select/Tabs overlays from vendor-radix onto `/`.
+  if (
+    id.includes('/@radix-ui/react-toast/') ||
+    id.includes('/@radix-ui/primitive/') ||
+    id.includes('/@radix-ui/react-collection/') ||
+    id.includes('/@radix-ui/react-context/') ||
+    id.includes('/@radix-ui/react-dismissable-layer/') ||
+    id.includes('/@radix-ui/react-portal/') ||
+    id.includes('/@radix-ui/react-presence/') ||
+    id.includes('/@radix-ui/react-primitive/') ||
+    id.includes('/@radix-ui/react-use-callback-ref/') ||
+    id.includes('/@radix-ui/react-use-controllable-state/') ||
+    id.includes('/@radix-ui/react-use-effect-event/') ||
+    id.includes('/@radix-ui/react-use-escape-keydown/') ||
+    id.includes('/@radix-ui/react-use-layout-effect/') ||
+    id.includes('/@radix-ui/react-visually-hidden/')
+  ) {
+    return 'vendor-toast';
+  }
   if (id.includes('/@radix-ui/')) {
     return 'vendor-radix';
   }
@@ -187,10 +212,10 @@ function manualChunks(id: string): string | undefined {
   ) {
     return 'vendor-motion';
   }
-  // ── Lucide icon library (vendor-icons) ─────────────────────────────────────
-  if (id.includes('/lucide-react/')) {
-    return 'vendor-icons';
-  }
+  // ── Lucide icons: code-split per route (no monolithic vendor-icons chunk) ──
+  // Keeping lucide-react on default Rolldown code-splitting ensures `/` only
+  // loads landing icons instead of eagerly preloading 40+ authenticated
+  // workspace icons from routeManifest.ts and /app/* routes.
   // ── PDF generation (vendor-pdf) ────────────────────────────────────────────
   if (
     id.includes('/pdf-lib/') ||
@@ -201,13 +226,7 @@ function manualChunks(id: string): string | undefined {
   return undefined;
 }
 
-export default defineConfig(({mode}) => {
-  // Landing page specific MapLibre optimizations
-  const isLandingBuild = mode === 'development' || !process.env.VITE_BUILDING_APP;
-  
-  // Load environment variables
-  const env = loadEnv(mode, '.', '');
-  
+export default defineConfig(() => {
   // Base configuration
   return {
     base: '/',
@@ -234,6 +253,11 @@ export default defineConfig(({mode}) => {
                 name: 'vendor-react',
                 test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
                 priority: 20,
+              },
+              {
+                name: 'vendor-toast',
+                test: /\/node_modules\/@radix-ui\/(?:react-toast|primitive|react-collection|react-context|react-dismissable-layer|react-portal|react-presence|react-primitive|react-use-callback-ref|react-use-controllable-state|react-use-effect-event|react-use-escape-keydown|react-use-layout-effect|react-visually-hidden)(?:\/|$)/,
+                priority: 15,
               },
               { name: 'vendor-turf', test: /\/@turf\//, priority: 10 },
               { name: 'vendor-pdf', test: /\/pdf-lib\//, priority: 10 },

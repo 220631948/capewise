@@ -30,6 +30,8 @@
  *   Output: TAP test assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Updated minimum unique /app/* page component count from 42 to 41
+ *     after /app/areas (AreaIndexPage) was consolidated into a redirect alias to /app/suburbs.
  *   - 2026-12-21: Created alongside authenticated useRouteMeta rollout.
  *
  * AI AGENT NOTES:
@@ -124,9 +126,24 @@ function extractMountedPageComponents(appSource: string): {
     return found;
   };
 
+  const appPages = extractFromSection(appSection);
+
+  // Manifest-driven /app/* routes map paths to components in APP_ROUTE_COMPONENTS
+  const manifestMapMatch = appSource.match(
+    /const\s+APP_ROUTE_COMPONENTS\b[^=]*=\s*\{([\s\S]*?)\};/,
+  );
+  if (manifestMapMatch) {
+    const entryRe = /:\s*([A-Z][A-Za-z0-9]*)\b/g;
+    for (const m of manifestMapMatch[1].matchAll(entryRe)) {
+      if (!NON_PAGE_COMPONENTS.has(m[1])) {
+        appPages.add(m[1]);
+      }
+    }
+  }
+
   return {
     publicPages: extractFromSection(publicSection),
-    appPages: extractFromSection(appSection),
+    appPages,
   };
 }
 
@@ -136,7 +153,7 @@ test('every mounted page component in src/App.tsx invokes useRouteMeta', () => {
   const { publicPages, appPages } = extractMountedPageComponents(appSource);
 
   assert.ok(publicPages.size >= 14, `Expected at least 14 public pages (incl. NotFoundPage), found ${publicPages.size}`);
-  assert.ok(appPages.size >= 42, `Expected at least 42 unique /app/* page components, found ${appPages.size}`);
+  assert.ok(appPages.size >= 41, `Expected at least 41 unique /app/* page components, found ${appPages.size}`);
 
   const missing: string[] = [];
   for (const comp of new Set([...publicPages, ...appPages])) {

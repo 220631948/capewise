@@ -44,6 +44,7 @@
 
 import React, { useMemo, useState } from 'react';
 import {
+  Compass,
   Crosshair,
   FolderKanban,
   MessageSquare,
@@ -63,11 +64,16 @@ export interface RailProjectsPanelProps {
   drawingsError?: string | null;
   annotationsError?: string | null;
   onFocusDrawing: (drawing: Drawing) => void;
-  onDeleteDrawing: (id: string) => Promise<void>;
+  onDeleteDrawing: (id: string) => Promise<void> | void;
   onFocusAnnotation: (annotation: Annotation) => void;
-  onDeleteAnnotation: (id: string) => Promise<void>;
+  onDeleteAnnotation: (id: string) => Promise<void> | void;
   onRetryDrawings?: () => void;
   onRetryAnnotations?: () => void;
+  selectedDrawingId?: string | null;
+  drawingAnnotations?: Annotation[];
+  editingNote?: Annotation | null;
+  onEditAnnotation?: (annotation: Annotation) => void;
+  onOpenAnnotationEditor?: () => void;
 }
 
 export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
@@ -83,6 +89,11 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
   onDeleteAnnotation,
   onRetryDrawings,
   onRetryAnnotations,
+  selectedDrawingId = null,
+  drawingAnnotations = [],
+  editingNote = null,
+  onEditAnnotation,
+  onOpenAnnotationEditor,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -200,6 +211,55 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
               : 'Use the Draw tools on the map toolbar to create parcels, buffers, and annotations for your projects.'}
           </p>
         </div>
+      )}
+
+      {/* Linked notes for the currently selected drawing */}
+      {selectedDrawingId && (editingNote || drawingAnnotations.length > 0) && (
+        <section
+          aria-labelledby="rail-linked-notes-heading"
+          className="rounded-xl border border-primary-500/30 bg-primary-500/5 p-3 space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3
+              id="rail-linked-notes-heading"
+              className="text-[11px] font-semibold uppercase tracking-wider text-surface-700 flex items-center gap-1.5"
+            >
+              <MessageSquare className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+              Linked notes ({drawingAnnotations.length})
+            </h3>
+            {editingNote && onOpenAnnotationEditor && (
+              <button
+                type="button"
+                onClick={onOpenAnnotationEditor}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-1 text-xs font-medium text-surface-800 hover:bg-surface-100 hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <Compass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Edit Annotation</span>
+              </button>
+            )}
+          </div>
+          {drawingAnnotations.length > 0 && (
+            <ul className="space-y-1.5" role="list">
+              {drawingAnnotations.map((anno) => (
+                <li key={anno.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onEditAnnotation) {
+                        onEditAnnotation(anno);
+                      } else {
+                        onFocusAnnotation(anno);
+                      }
+                    }}
+                    className="w-full text-left py-2 px-3 min-h-[44px] flex items-center rounded-lg text-xs text-surface-800 bg-surface-50 border border-surface-200 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <span className="truncate">{anno.title || 'Untitled note'}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
 
       {/* Drawings section */}
