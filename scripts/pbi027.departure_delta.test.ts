@@ -106,7 +106,6 @@ test('mounted departure guard returns structured 401 and passes one verified pri
   let verifierCalls = 0;
   const app = express();
   app.use(express.json());
-  app.use(rateLimit({ windowMs: 60_000, limit: 1000 }));
   const guard = createRequireAuth({
     verifyToken: async (token) => {
       verifierCalls++;
@@ -116,7 +115,14 @@ test('mounted departure guard returns structured 401 and passes one verified pri
     },
     resolveIdentity: async () => ({ role: 'standard_user', isSuperAdmin: false }),
   }, { structuredErrors: true });
-  app.post('/api/permitwise/parcels/:sg26/departure-eval', guard, async (req, res) => {
+  const departureTestLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 100,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+  app.post('/api/permitwise/parcels/:sg26/departure-eval', departureTestLimiter, guard, async (req, res) => {
     handlerCalls++;
     await handleDepartureEvaluationRequest(req, res);
   });

@@ -1,7 +1,7 @@
 # ============================================================
 # FILE: .github/workflows/ci.yml
 # PURPOSE:
-#   Trunk gate for main/master: Gitleaks secret scan, ESLint,
+#   Trunk gate for master: Gitleaks secret scan, ESLint,
 #   TypeScript typecheck, and production build. The gate job posts
 #   the exact "CI & Security Checks" context required by the
 #   "Protect Default Branch" ruleset - GitHub matches required
@@ -12,7 +12,7 @@
 #   - Post required merge-gate contexts for branch protection
 #
 # ARCHITECTURE ROLE:
-#   Runs on push and pull_request to master/main; consumed by the
+#   Runs on push and pull_request to master; consumed by the
 #   repo ruleset, not by deploy-production.yml (separate release flow).
 #
 # KEY ELEMENTS:
@@ -22,7 +22,7 @@
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions npm ci + TypeScript build for functions/)
 #   - jobs.gate (CI & Security Checks aggregator)
-#   - jobs.trunk-verification (Post-merge Trunk Verification Gate on master/main pushes)
+#   - jobs.trunk-verification (Post-merge Trunk Verification Gate on master pushes)
 #
 # DEPENDENCIES:
 #   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
@@ -59,8 +59,10 @@
 #     `jobs.gate.needs`.
 #   - 2026-12-24: wired fail-closed module reachability gate (npm run qa:reachability)
 #     into security-compliance to block newly orphaned non-UI and UI modules.
+#   - 2026-12-25: retired legacy main branch from push/pull_request triggers; master is
+#     the sole trunk branch.
 #   - 2026-12-25: restored fail-closed if: always() enforcement on jobs.gate and
-#     added post-merge jobs.trunk-verification on master/main pushes.
+#     added post-merge jobs.trunk-verification on master pushes.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -71,9 +73,9 @@ name: CI & Security Checks
 
 on:
   push:
-    branches: [ master, main ]
+    branches: [ master ]
   pull_request:
-    branches: [ master, main ]
+    branches: [ master ]
   merge_group:
     types: [ checks_requested ]
   workflow_dispatch:
@@ -363,7 +365,7 @@ jobs:
     if: >
       always() &&
       github.event_name == 'push' &&
-      (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+      github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -1330,10 +1330,12 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                             <span className="text-[9px] px-1.5 py-0.5 bg-surface-100 rounded text-surface-500 font-mono">Issued {issuedDate}</span>
                           </div>
                           
-                          {/* Masked Password Style field (plaintext only shown once on creation) */}
-                          <div className="flex items-center gap-2 mt-2 bg-surface-100 p-2 rounded-lg border border-surface-200 w-full">
-                            {key.token ? (
-                              <>
+                          {key.token ? (
+                            <>
+                              <p className="text-[11px] font-medium text-state-warning">
+                                Shown once — copy and store this token securely now.
+                              </p>
+                              <div className="flex items-center gap-2 mt-2 bg-surface-100 p-2 rounded-lg border border-surface-200 w-full">
                                 <label htmlFor={`api-token-${key.id}`} className="sr-only">{`API Token value for ${key.name}`}</label>
                                 <input
                                   id={`api-token-${key.id}`}
@@ -1346,6 +1348,15 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                                 />
                                 <button
                                   type="button"
+                                  onClick={() => { void handleCopyApiKey(key); }}
+                                  aria-label={`Copy API Key ${key.name}`}
+                                  className="text-surface-500 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer text-[10px] font-semibold flex items-center gap-1"
+                                  title="Copy API Key"
+                                >
+                                  {copiedKeyId === key.id ? <Check className="w-3.5 h-3.5 text-state-success" /> : <Copy className="w-3.5 h-3.5" />}
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => toggleKeyVisibility(key.id)}
                                   aria-label={key.isVisible ? `Hide API Key ${key.name}` : `Reveal API Key ${key.name}`}
                                   className="text-surface-400 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer"
@@ -1353,13 +1364,14 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                                 >
                                   {key.isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                                 </button>
-                              </>
-                            ) : (
-                              <code className="text-xs font-mono text-surface-700 px-1 select-none">
-                                {maskedDisplay}
-                              </code>
-                            )}
-                          </div>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="flex items-center justify-between gap-2 mt-2 bg-surface-100 px-2.5 py-2 rounded-lg border border-surface-200 w-full">
+                              <span className="text-xs font-mono text-surface-600">{maskedDisplay}</span>
+                              <span className="text-[10px] text-surface-400">Secret hidden after creation</span>
+                            </div>
+                          )}
                         </div>
 
                         <button

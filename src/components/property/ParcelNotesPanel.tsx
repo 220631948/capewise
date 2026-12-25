@@ -58,6 +58,7 @@ import { MessageSquare, Save, Check, AlertTriangle, Activity } from 'lucide-reac
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { Textarea } from '@/components/ui/Textarea';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { useDeals } from '@/hooks/useDeals';
 import { useAnnotations } from '@/hooks/useAnnotations';
@@ -197,10 +198,9 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
       </div>
 
       {error && (
-        <p className="flex items-center gap-1.5 text-xs text-state-error">
-          <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+        <InlineAlert variant="error" className="p-2 items-center gap-1.5">
           {error}
-        </p>
+        </InlineAlert>
       )}
 
       <p className="text-[11px] leading-relaxed text-surface-500">

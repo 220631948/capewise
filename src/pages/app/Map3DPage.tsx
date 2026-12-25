@@ -354,7 +354,7 @@ export const Map3DPage: React.FC = () => {
   };
 
   return (
-    <div className="flex h-full w-full relative bg-surface-50 dark:bg-surface-100 text-surface-900 font-sans">
+    <div className="map3d-viewport flex h-full w-full relative bg-surface-50 dark:bg-surface-100 text-surface-900 font-sans">
       <h1 className="sr-only">Cape Town 3D Explorer & Photorealistic Elevation</h1>
       <div className="flex-1 relative">
         {!webglAvailable ? (
@@ -431,7 +431,6 @@ export const Map3DPage: React.FC = () => {
             summary={`${mapMode === 'HYBRID' ? 'Hybrid' : 'Satellite'} · ${CAPE_TOWN_VIEWPOINTS.length} Hotspots`}
             icon={<Globe className="h-4 w-4 text-primary-500" />}
             desktopZone="top-left"
-            className="bottom-[calc(var(--hud-attribution-clearance)+0.5rem)] sm:bottom-auto"
             defaultMobileOpen={false}
             mobileOpen={isMobileSheetOpen}
             onMobileOpenChange={setIsMobileSheetOpen}

@@ -7,7 +7,7 @@
 #   safe branch updates, and surface actionable blockers.
 #
 # RESPONSIBILITIES:
-#   1. Enumerate all open PRs against master/main
+#   1. Enumerate all open PRs against master
 #   2. Identify `auto-merge` labeled PRs and their CI status
 #   3. Detect PRs with resolved CI that have not yet had
 #      auto-merge enabled — trigger auto-merge-jules.yml
@@ -148,8 +148,8 @@ jobs:
             HEAD_SHA=$(echo "$pr" | jq -r '.headRefOid')
             BASE_REF=$(echo "$pr" | jq -r '.baseRefName')
 
-            # Skip non-master/main targeting PRs
-            if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
+            # Skip non-master targeting PRs
+            if [[ "$BASE_REF" != "master" ]]; then
               continue
             fi
 

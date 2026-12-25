@@ -72,7 +72,7 @@ export interface PermitwiseRouteAuthDeps {
   verifyToken?: (token: string) => Promise<PermitwiseVerifiedPrincipal | null | undefined>;
   adminAuth?: {
     verifyIdToken: (token: string) => Promise<PermitwiseVerifiedPrincipal | null | undefined>;
-  };
+  } | null;
   adminApp?: {
     auth: () => {
       verifyIdToken: (token: string) => Promise<PermitwiseVerifiedPrincipal | null | undefined>;
@@ -150,11 +150,79 @@ function extractNonEmptyUid(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value : undefined;
 }
 
+async function resolvePrincipalFromToken(
+  bearerToken: string,
+  res: PermitwiseRouteAuthResponse,
+  deps: PermitwiseRouteAuthDeps | undefined,
+  options: PermitwiseRouteAuthOptions,
+  includeSuccessField: boolean
+): Promise<PermitwiseRouteAuthResult> {
+  const invalidTokenSpec = options.responses?.invalidToken ?? DEFAULT_INVALID_TOKEN;
+  const verifyTokenFailedSpec = options.responses?.verifyTokenFailed ?? invalidTokenSpec;
+  const invalidAdminTokenSpec = options.responses?.invalidAdminToken ?? invalidTokenSpec;
+  const verifyAdminTokenFailedSpec =
+    options.responses?.verifyAdminTokenFailed ?? verifyTokenFailedSpec;
+
+  // 3. Verify via injected verifyToken callback
+  if (deps?.verifyToken) {
+    try {
+      const user = await deps.verifyToken(bearerToken);
+      const uid = extractNonEmptyUid(user?.uid);
+      if (!uid) {
+        return sendAuthError(res, invalidTokenSpec, DEFAULT_INVALID_TOKEN, includeSuccessField);
+      }
+      return { ok: true, authenticated: true, uid };
+    } catch {
+      return sendAuthError(res, verifyTokenFailedSpec, DEFAULT_INVALID_TOKEN, includeSuccessField);
+    }
+  }
+
+  // 4. Verify via injected Firebase Admin Auth (modular) or legacy Admin App instance
+  const adminVerifier = deps?.adminAuth ?? deps?.adminApp?.auth();
+  if (adminVerifier) {
+    try {
+      const decoded = await adminVerifier.verifyIdToken(bearerToken);
+      const uid = extractNonEmptyUid(decoded?.uid);
+      if (!uid) {
+        return sendAuthError(
+          res,
+          invalidAdminTokenSpec,
+          DEFAULT_INVALID_TOKEN,
+          includeSuccessField
+        );
+      }
+      return { ok: true, authenticated: true, uid };
+    } catch {
+      return sendAuthError(
+        res,
+        verifyAdminTokenFailedSpec,
+        DEFAULT_INVALID_TOKEN,
+        includeSuccessField
+      );
+    }
+  }
+
+  // 5. Auth provider unconfigured
+  if (options.mode === 'optional') {
+    if (options.unconfiguredGuestWarning) {
+      console.warn(options.unconfiguredGuestWarning);
+    }
+    return { ok: true, authenticated: false };
+  }
+
+  return sendAuthError(
+    res,
+    options.responses?.unconfiguredProvider ?? DEFAULT_UNCONFIGURED_PROVIDER,
+    DEFAULT_UNCONFIGURED_PROVIDER,
+    includeSuccessField
+  );
+}
+
 /**
  * Resolves authentication for a PermitWise route handler.
  * Checks middleware-populated `req.auth.decodedToken.uid` first, then falls back
  * to Bearer token extraction via `extractBearerToken` and verification via
- * `deps.verifyToken` or `deps.adminApp.auth().verifyIdToken`.
+ * `deps.verifyToken`, `deps.adminAuth.verifyIdToken`, or `deps.adminApp.auth().verifyIdToken`.
  */
 export async function resolvePermitwiseRouteAuth(
   req: PermitwiseRouteAuthRequest,
@@ -190,63 +258,5 @@ export async function resolvePermitwiseRouteAuth(
     );
   }
 
-  const invalidTokenSpec = options.responses?.invalidToken ?? DEFAULT_INVALID_TOKEN;
-  const verifyTokenFailedSpec = options.responses?.verifyTokenFailed ?? invalidTokenSpec;
-  const invalidAdminTokenSpec = options.responses?.invalidAdminToken ?? invalidTokenSpec;
-  const verifyAdminTokenFailedSpec =
-    options.responses?.verifyAdminTokenFailed ?? verifyTokenFailedSpec;
-
-  // 3. Verify via injected verifyToken callback
-  if (deps?.verifyToken) {
-    try {
-      const user = await deps.verifyToken(bearerToken);
-      const uid = extractNonEmptyUid(user?.uid);
-      if (!uid) {
-        return sendAuthError(res, invalidTokenSpec, DEFAULT_INVALID_TOKEN, includeSuccessField);
-      }
-      return { ok: true, authenticated: true, uid };
-    } catch {
-      return sendAuthError(res, verifyTokenFailedSpec, DEFAULT_INVALID_TOKEN, includeSuccessField);
-    }
-  }
-
-  // 4. Verify via injected Firebase Admin Auth / Admin SDK instance
-  const adminAuth = deps?.adminAuth ?? deps?.adminApp?.auth();
-  if (adminAuth) {
-    try {
-      const decoded = await adminAuth.verifyIdToken(bearerToken);
-      const uid = extractNonEmptyUid(decoded?.uid);
-      if (!uid) {
-        return sendAuthError(
-          res,
-          invalidAdminTokenSpec,
-          DEFAULT_INVALID_TOKEN,
-          includeSuccessField
-        );
-      }
-      return { ok: true, authenticated: true, uid };
-    } catch {
-      return sendAuthError(
-        res,
-        verifyAdminTokenFailedSpec,
-        DEFAULT_INVALID_TOKEN,
-        includeSuccessField
-      );
-    }
-  }
-
-  // 5. Auth provider unconfigured
-  if (options.mode === 'optional') {
-    if (options.unconfiguredGuestWarning) {
-      console.warn(options.unconfiguredGuestWarning);
-    }
-    return { ok: true, authenticated: false };
-  }
-
-  return sendAuthError(
-    res,
-    options.responses?.unconfiguredProvider ?? DEFAULT_UNCONFIGURED_PROVIDER,
-    DEFAULT_UNCONFIGURED_PROVIDER,
-    includeSuccessField
-  );
+  return resolvePrincipalFromToken(bearerToken, res, deps, options, includeSuccessField);
 }
