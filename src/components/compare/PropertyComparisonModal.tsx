@@ -148,7 +148,7 @@ export const PropertyComparisonModal: React.FC = () => {
                   </div>
                   
                   {/* Item Header */}
-                  <div className="p-6 border-b border-surface-100 bg-gradient-to-br from-surface-50 to-white">
+                  <div className="p-6 border-b border-surface-100 bg-linear-to-br from-surface-50 to-white">
                     <div className="flex items-center gap-2 mb-2">
                        <span className="px-2.5 py-1 bg-primary-50 text-primary-700 font-bold text-[10px] tracking-widest uppercase rounded-full border border-primary-100">
                          Option {index + 1}

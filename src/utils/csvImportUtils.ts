@@ -286,5 +286,5 @@ export const SAMPLE_CSV_TEMPLATE = [
 
 export function downloadSampleCsvTemplate(filename = 'capewise_bulk_import_template.csv'): void {
   const blob = new Blob(['\uFEFF' + SAMPLE_CSV_TEMPLATE], { type: 'text/csv;charset=utf-8;' });
-  downloadBlob(blob, filename, { revokeDelayMs: 1000 });
+  downloadBlob(blob, filename);
 }
