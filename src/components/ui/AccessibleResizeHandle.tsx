@@ -242,34 +242,30 @@ export interface AccessibleResizeHandleProps {
   className?: string;
   /** Optional visual indicator children inside the separator (must be non-interactive). */
   children?: React.ReactNode;
+  /** Optional ref forwarded to the underlying separator element. */
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
-export const AccessibleResizeHandle = React.forwardRef<
-  HTMLButtonElement,
-  AccessibleResizeHandleProps
->(
-  (
-    {
-      label,
-      orientation = "vertical",
-      value,
-      min,
-      max,
-      valueText,
-      unit = "pixels",
-      step = 16,
-      largeStep = 48,
-      invertDirection = false,
-      onResize,
-      onSecondaryResize,
-      onPointerDown: externalPointerDown,
-      onDragStateChange,
-      title,
-      className,
-      children,
-    },
-    ref
-  ) => {
+export const AccessibleResizeHandle = ({
+  label,
+  orientation = "vertical",
+  value,
+  min,
+  max,
+  valueText,
+  unit = "pixels",
+  step = 16,
+  largeStep = 48,
+  invertDirection = false,
+  onResize,
+  onSecondaryResize,
+  onPointerDown: externalPointerDown,
+  onDragStateChange,
+  title,
+  className,
+  children,
+  ref,
+}: AccessibleResizeHandleProps) => {
     const dragStateRef = React.useRef<{
       pointerId: number;
       startPos: number;
@@ -413,6 +409,5 @@ export const AccessibleResizeHandle = React.forwardRef<
         {children}
       </button>
     );
-  }
-);
+  };
 AccessibleResizeHandle.displayName = "AccessibleResizeHandle";

@@ -41,11 +41,12 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect } from 'react';
-import { collection, query, where, getDocs, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';;
+import { getDocs, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { setDoc, updateDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
+import { buildTenantCollectionQuery, mapAndSortSnapshotDocs } from '@/lib/firestoreCollectionHelpers';
 import { useSafeFirestoreListener } from '@/hooks/useSafeFirestoreListener';
 import { withFirestoreRetry } from '@/lib/firestoreRetry';
 
@@ -94,21 +95,9 @@ export function useSavedMaps(projectId?: string) {
     setIsLoading(true);
     setError(null);
     try {
-      let baseQ = query(
-        collection(db, 'saved_views'),
-        where('tenantId', '==', user.tenantId || user.uid)
-      );
-      if (projectId) {
-        baseQ = query(baseQ, where('projectId', '==', projectId));
-      }
+      const baseQ = buildTenantCollectionQuery(db, 'saved_views', user.tenantId || user.uid, { projectId });
       const snap = await withFirestoreRetry(() => getDocs(baseQ));
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as SavedMap));
-      data.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
-        return timeB - timeA;
-      });
-      setSavedMaps(data);
+      setSavedMaps(mapAndSortSnapshotDocs<SavedMap>(snap));
     } catch (err: any) {
       setError(err.message || 'Failed to load saved maps.');
     } finally {
@@ -126,16 +115,9 @@ export function useSavedMaps(projectId?: string) {
     }
   }, [user, projectId, fetchSavedMaps]);
 
-  const q = user ? (() => {
-    let baseQ = query(
-      collection(db, 'saved_views'),
-      where('tenantId', '==', user.tenantId || user.uid)
-    );
-    if (projectId) {
-      baseQ = query(baseQ, where('projectId', '==', projectId));
-    }
-    return baseQ;
-  })() : null;
+  const q = user
+    ? buildTenantCollectionQuery(db, 'saved_views', user.tenantId || user.uid, { projectId })
+    : null;
 
   const listenerId = user ? `saved-views-${user.tenantId || user.uid}-${projectId || 'all'}` : '';
 
@@ -143,13 +125,7 @@ export function useSavedMaps(projectId?: string) {
     listenerId,
     q,
     (snap) => {
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as SavedMap));
-      data.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
-        return timeB - timeA;
-      });
-      setSavedMaps(data);
+      setSavedMaps(mapAndSortSnapshotDocs<SavedMap>(snap));
       setIsLoading(false);
     },
     (err: any) => {
