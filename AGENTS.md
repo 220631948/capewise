@@ -22,6 +22,8 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run test:quality` — quality regression suite (CI `tests` job)
 - `npm run test:all` — quality + authz + domain + unit suites
 - `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
+- `npm run citations:gate` — verify instruction citations have no dead numbered sections or unresolved heading references (CI `security-compliance` job)
+- `npm run jargon:gate -- --dir .` — verify user-facing copy under `src/` contains no internal engineering jargon leaks (CI `security-compliance` job)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
@@ -118,9 +120,11 @@ npm run security:gate
 npm run security:env-names
 npm run compliance:check
 npm run docs:links
+npm run citations:gate
 npm run docs:specs
 npm run docs:mermaid
 npm run governance:gate -- --dir .
+npm run jargon:gate -- --dir .
 ```
 
 Shell scripts additionally: `bash -n` + `shellcheck`.
