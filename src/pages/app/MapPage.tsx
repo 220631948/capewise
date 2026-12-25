@@ -709,6 +709,19 @@ export const MapPage = () => {
   const { profile, isSuperAdmin, browseMode } = useProfile();
   const { isImpersonating } = useImpersonation();
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
+
+  // Stable layer toggle — declared here (before first use at the
+  // map:add-custom-source listener) to satisfy exhaustive-deps TDZ.
+  const setActiveLayers = useCallback((updater: React.SetStateAction<string[]>) => {
+    setActiveLayersRaw((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      // Guarantee canonicalized and unique layers to prevent duplicated UI toolbars or repeated data layers
+      const canonicalized = next.map(migrateLegacyLayerId);
+      const unique = Array.from(new Set(canonicalized));
+      return unique;
+    });
+  }, [setActiveLayersRaw]);
+
   // Symbology configs selected in the LayerPanel editor, shared through Zustand so
   // the renderer receives them. Absent key = registry default rendering.
   const layerSymbologyConfigs = useLayerSymbologyStore((state) => state.configs);
@@ -818,6 +831,8 @@ export const MapPage = () => {
   const opacityRafRef = useRef<number | null>(null);
 
   // Cleanup map move timer on unmount
+  // Copy ref.current to a local var so the cleanup reads a stable snapshot,
+  // satisfying exhaustive-deps while keeping the unmount behaviour identical.
   useEffect(() => {
     const opacityRafHandle = opacityRafRef;
     return () => {
@@ -828,7 +843,7 @@ export const MapPage = () => {
         cancelAnimationFrame(opacityRafHandle.current);
       }
     };
-  }, []);
+  }, [mapMoveTimerRef, opacityRafRef]);
   const {
     sidebarCollapsed, setSidebarCollapsed,
     isPanelExpanded, setIsPanelExpanded,
@@ -1830,6 +1845,48 @@ export const MapPage = () => {
     return { top: 0, bottom: 0, left: 0, right: 0 };
   }, []);
 
+  // Zoom to an ERF's polygon geometry (or center fallback). Stable identity via useCallback
+  // so effect deps that reference it don't change on every render.
+  const zoomToErfPolygon = useCallback((erf: ErfRecord) => {
+    if (!erf) return;
+    const geom = (erf.geometry || (erf.parcelFeature as any)?.geometry) as any;
+    if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) {
+      try {
+        const bbox = turf.bbox({ type: 'Feature', geometry: geom, properties: {} } as any);
+        if (bbox && bbox.length === 4 && mapRef.current) {
+          mapRef.current.fitBounds(
+            [[bbox[0], bbox[1]], [bbox[2], bbox[3]]],
+            { padding: dynamicCameraPadding, maxZoom: 19.5, duration: 1200 }
+          );
+          return;
+        }
+      } catch (err) {
+        console.warn('Failed to fit bounds for ERF polygon:', err);
+      }
+    }
+    if (erf.center && mapRef.current) {
+      const center = erf.center;
+      let flyCenter: [number, number];
+      if (Array.isArray(center) && center.length === 2) {
+        // Array format: [lng, lat] per EPSG:4326 invariant, or [lat, lng] from legacy API
+        // AGENTS.md mandates [lng, lat] for WGS84; treat array as [lng, lat]
+        flyCenter = [center[0], center[1]];
+      } else if (typeof center === 'object' && center.lat !== undefined && center.lng !== undefined) {
+        // Object format: { lat, lng } per ErfRecord interface
+        flyCenter = [center.lng, center.lat];
+      } else {
+        console.warn('zoomToErfPolygon: unrecognized center format', center);
+        return;
+      }
+      mapRef.current.flyTo({
+        center: flyCenter,
+        zoom: 18.5,
+        duration: 1200,
+        padding: dynamicCameraPadding
+      });
+    }
+  }, [dynamicCameraPadding]);
+
   const { saveVerification } = useOSINTVerification();
   const importedGeoJsonActive = activeLayers.includes("imported_geojson");
   const { importedLayers, layersLoading: importedLayersLoading } = useImportedGeoJsonLayers(
@@ -2361,6 +2418,7 @@ export const MapPage = () => {
                       geometry: bufferedGeom,
                       privacy: 'private',
                       sourceRefs: [],
+                      projectId: activeProject?.id || null,
                       style: {
                          fillColor: '#818cf8',
                          fillOpacity: 0.2,
@@ -3808,7 +3866,7 @@ export const MapPage = () => {
   }, [setActiveLayers, setDrawMode, setDrawToolsActivated, setIsBufferPanelOpen]);
 
   // Sync selection mode -> map draw mode for lasso/box
-  const handleSelectionModeChange = (m: import("@/hooks/useSpatialSelection").SelectionMode) => {
+  const handleSelectionModeChange = useCallback((m: import("@/hooks/useSpatialSelection").SelectionMode) => {
     spatialSelection.setMode(m);
     if (m === 'lasso') {
       setDrawMode('polygon');
@@ -3839,7 +3897,7 @@ export const MapPage = () => {
       pendingDrawModeRef.current = null;
       drawRef.current?.changeMode('simple_select');
     }
-  };
+  }, [spatialSelection, setDrawMode, setDrawToolsActivated, setLassoFeedback]);
 
   const onDrawCreate = async (evt: any) => {
     const feature = evt.features[0];
