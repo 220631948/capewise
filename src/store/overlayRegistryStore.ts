@@ -135,6 +135,10 @@ interface OverlayRegistryStore {
   isMobileSheetOpen: boolean;
   setMobileSheetOpen: (open: boolean) => void;
 
+  // Guest onboarding tip visibility (coordinated with mobile reopen pill and sheets)
+  isGuestMapTipVisible: boolean;
+  setGuestMapTipVisible: (visible: boolean) => void;
+
   // Background in-flight geometries preserved during tool switching
   inactiveBackgroundFeatures: GeoJSON.FeatureCollection | null;
   setInactiveBackgroundFeatures: (features: GeoJSON.FeatureCollection | null) => void;
@@ -269,6 +273,9 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
 
   isMobileSheetOpen: false,
   setMobileSheetOpen: (open) => set({ isMobileSheetOpen: open }),
+
+  isGuestMapTipVisible: false,
+  setGuestMapTipVisible: (visible) => set({ isGuestMapTipVisible: visible }),
 
   inactiveBackgroundFeatures: null,
   setInactiveBackgroundFeatures: (features) => set({ inactiveBackgroundFeatures: features }),

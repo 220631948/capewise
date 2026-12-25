@@ -66,6 +66,10 @@
  *     which Slice J extracted and which no other gate in the repo covered — the quality
  *     regression check for it only matched comment text, so it could not see a missing
  *     guard. This probe is the first thing that can.
+ *   - 2026-12-24: Default FIRESTORE_EMULATOR_HOST and GCE_METADATA_HOST to 127.0.0.1:1
+ *     (matching pbi039.payment_safety.http.test.ts) so server.ts's 1s background Firestore
+ *     health check stays on loopback instead of throwing an unhandled NO_ADC_FOUND rejection
+ *     that kills the child server in ADC-less CI runners.
  *
  * AI AGENT NOTES:
  *   - If a new app.use(...) is added WITHOUT a path argument and carries auth
@@ -162,6 +166,11 @@ async function waitForHealth(timeoutMs = 90000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let last = 'never-reached';
   while (Date.now() < deadline) {
+    if (child && (child.exitCode !== null || child.signalCode !== null)) {
+      throw new Error(
+        `server exited before becoming healthy (code=${child.exitCode}, signal=${child.signalCode})\n--- child output ---\n${collected}`
+      );
+    }
     try {
       const code = await statusOf('/api/health');
       if (code === 200) return;
@@ -169,7 +178,7 @@ async function waitForHealth(timeoutMs = 90000): Promise<void> {
     } catch (err) {
       last = (err as Error).message;
     }
-    await new Promise((r) => setTimeout(r, 1000));
+    await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error(`server did not become healthy (last: ${last})\n--- child output ---\n${collected}`);
 }
@@ -206,7 +215,13 @@ async function startServer(timeoutMs = 90000): Promise<void> {
   // scripts/pbi039.payment_safety.http.test.ts. Going through `npx` put a
   // wrapper between this test and the process that binds PORT.
   child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
-    env: { ...process.env, PORT: String(port), NODE_ENV: 'production' },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      NODE_ENV: 'production',
+      FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:1',
+      GCE_METADATA_HOST: process.env.GCE_METADATA_HOST ?? '127.0.0.1:1',
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });
@@ -279,6 +294,7 @@ test('POST on a private route also fails closed, not just GET', { timeout: 12000
  * page to both clients and smoke tests.
  */
 test('an unmatched /api path returns 404 JSON, not the SPA shell', { timeout: 60000 }, async () => {
+  await ensureServer();
   for (const path of ['/api/reachability-probe-does-not-exist', '/api']) {
     const res = await requestOf(path);
     assert.equal(res.status, 404, `${path} must 404, got ${res.status}`);
@@ -293,6 +309,7 @@ test('an unmatched /api path returns 404 JSON, not the SPA shell', { timeout: 60
  * sent clients hunting a server fault for their own bad JSON.
  */
 test('a malformed JSON body returns 400 invalid_json, not a server error', { timeout: 60000 }, async () => {
+  await ensureServer();
   const res = await requestOf('/api/places/nearbySearch', {
     method: 'POST',
     body: '{not json',

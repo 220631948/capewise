@@ -21,6 +21,7 @@
 import React, { useState } from 'react';
 import { Sun, Layers, MapPinIcon, CheckCircle2, Compass, Maximize2, FileBadge, Sparkles, Camera } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button } from '@/components/ui';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import type { SolarSite, RoofCapture } from '@/types/solar';
 
 // Demo fixture used until live site creation (POST /api/solar/sites) is wired.
@@ -72,22 +73,25 @@ interface MobileCaptureDialogProps {
 }
 
 export const MobileCaptureDialog: React.FC<MobileCaptureDialogProps> = ({ open, onClose }) => {
-  if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/80 backdrop-blur-sm">
-      <div className="bg-surface-100 text-surface-900 rounded-xl p-6 max-w-sm w-full shadow-2xl flex flex-col gap-4">
+    <Dialog open={open} onOpenChange={(isOpen) => { if (!isOpen) onClose(); }}>
+      <DialogContent
+        size="sm"
+        hideCloseButton
+        className="bg-surface-100 text-surface-900 rounded-xl p-6 shadow-2xl flex flex-col gap-4"
+      >
         <div className="flex items-center justify-between">
-          <CardTitle className="text-lg">Capture Rooftop (Mobile)</CardTitle>
+          <DialogTitle className="text-lg">Capture Rooftop (Mobile)</DialogTitle>
           <Button variant="outline" size="sm" onClick={onClose}>
             <span className="flex items-center gap-1">Close</span>
           </Button>
         </div>
         <div className="space-y-3">
-          <p className="text-sm text-surface-600">
+          <DialogDescription className="text-sm text-surface-600">
             Take a photo of the rooftop, place 4–8 vertices on the roof outline,
             and confirm. GPS coordinates are captured automatically. Result writes
             <span className="font-semibold text-surface-900">USER_AUTHORED</span> provenance.
-          </p>
+          </DialogDescription>
           <div className="flex items-center gap-2">
             <Camera className="h-5 w-5 text-state-warning" />
             <span className="text-sm font-medium text-surface-800">Tap camera to capture roof photo</span>
@@ -104,8 +108,8 @@ export const MobileCaptureDialog: React.FC<MobileCaptureDialogProps> = ({ open, 
             </Button>
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };
 

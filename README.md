@@ -219,7 +219,7 @@ Text outline (every page links back to Home — no dead ends):
 ## Getting Started
 
 ### Prerequisites
-- Node.js 24 LTS (`>= 24.15.0`, pinned in `.nvmrc` for local version managers and CI)
+- Node.js 24 LTS (`>= 24.15.0 < 25.0.0`, pinned via `.nvmrc`)
 - npm (lockfile-driven; no pnpm/yarn workspaces in this repo)
 - Git + GitHub CLI (`gh`, authenticated) for PR workflows
 - Google Cloud Platform account (for Maps API key in development)
