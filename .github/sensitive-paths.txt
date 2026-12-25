@@ -1,0 +1,54 @@
+# ============================================================
+# FILE: .github/sensitive-paths.txt
+# PURPOSE:
+#   Single source of truth for security-sensitive path substrings
+#   shared by .github/workflows/pr-labeler.yml and
+#   .github/workflows/auto-merge-jules.yml via
+#   .github/scripts/check-sensitive-paths.sh.
+#
+# RESPONSIBILITIES:
+#   - Define every path substring that requires `manual-review`
+#     and disqualifies a PR from automatic `auto-merge`.
+#
+# ARCHITECTURE ROLE:
+#   Static policy list loaded from the repository default branch
+#   so PR branches cannot weaken their own risk classification.
+#
+# CHANGE NOTES:
+#   - 2026-12-25: extracted from auto-merge-jules.yml so
+#     pr-labeler.yml and auto-merge-jules.yml enforce identical
+#     sensitive-path rules; added .github/sensitive-paths.txt and
+#     .github/scripts/ to protect the rule set itself.
+#
+# AI AGENT NOTES:
+#   - One case-insensitive fixed-string substring per line.
+#   - Blank lines and lines starting with `#` are ignored.
+#   - Never remove patterns without an explicit maintainer review.
+# ============================================================
+
+.github/workflows/
+.github/actions/
+.github/scripts/
+.github/sensitive-paths.txt
+.github/zizmor.yml
+.githooks/
+firebase.json
+firestore.rules
+firestore.indexes.json
+server.ts
+src/server
+functions/
+.env
+secrets
+credentials
+/auth/
+/middleware/
+/rbac/
+scripts/seed
+scripts/deploy
+scripts/quality/
+scripts/package-azure-artifact.sh
+vite.config
+eslint.config.js
+package.json
+package-lock.json
