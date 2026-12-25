@@ -3,8 +3,9 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-24 (CI runs five parallel jobs: lint-typecheck-build, 4-leg tests matrix, security-compliance including qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/security:env-names and actionlint/zizmor workflow linting, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps)
-CHANGE NOTES: - 2026-12-24: standardized CI and local runtime docs on Node 24 LTS (>=24.15.0 via .nvmrc and ./.github/actions/setup-node-npm) and documented local actionlint/zizmor checks.
+LAST-VERIFIED: 2026-12-25 (CI runs five parallel jobs: lint-typecheck-build, 4-shard tests matrix running npm run test:discover -- --shard=<1..4>/4, security-compliance including qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/security:env-names and actionlint/zizmor workflow linting, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps)
+CHANGE NOTES: - 2026-12-25: wired 4-shard npm run test:discover matrix into jobs.tests, pointed test:all to npm run test:discover, and aligned deploy-production.yml and local gate documentation.
+  - 2026-12-24: standardized CI and local runtime docs on Node 24 LTS (>=24.15.0 via .nvmrc and ./.github/actions/setup-node-npm) and documented local actionlint/zizmor checks.
   - 2026-12-24: documented fail-closed upstream result check contract on jobs.gate.
   - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
   - 2026-11-29: Tracked-file caveat corrected — the negation ladder does NOT re-include
@@ -63,10 +64,7 @@ Steps that must be green across the four parallel jobs:
 | `lint-typecheck-build` | TypeScript | `npx tsc --noEmit` (via `./.github/actions/run-gates`) | Must emit zero errors |
 | `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
 | `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
-| `tests` | Quality regression | `npm run test:quality` | Runs `src/services/planning/capewise-quality.regression.test.ts`, pinning FY band outputs and planning quality baselines |
-| `tests` | Authorization | `npm run test:authz` | Claims-first role/tenancy matrix |
-| `tests` | Domain | `npm run test:domain` | Domain suites (field survey pipeline integration test excluded from CI runner) |
-| `tests` | Unit | `npm run test:unit` | Component/service unit suites |
+| `tests` | Discovered CI-safe test matrix (shards 1–4) | `npm run test:discover -- --shard="${SHARD}/4"` | Deterministically discovers and runs all tracked CI-safe test files across 4 parallel shards (`fail-fast: false`), running `ISOLATED_TIMING_TESTS` sequentially on shard 1 and excluding environment-bound/GDAL/live-Stripe suites |
 | `security-compliance` | Compliance, QA & Security | `gitleaks/gitleaks-action@v2`, `npm run compliance:check`, conflict markers, `npm run qa:test-scripts`, `npm run docs:links`, `npm run docs:specs`, `npm run docs:mermaid`, `npm run qa:reachability`, `npm run security:env-names`, `npm run governance:gate -- --dir .`, `security-gate.sh`, `actionlint` + `zizmor --no-online-audits .github/workflows/ .github/actions/` | Secret scanning, mechanical compliance preconditions, test-script/link/spec/Mermaid/reachability/env-name/marker/governance hygiene, workflow syntax and security linting |
 | `a11y-audit` | Accessibility Audit | `node scripts/qa/a11y-ci-audit.mjs` | Playwright + `@axe-core/playwright` WCAG 2.2 AA audit across 14 public and guest routes |
 | `functions-build` | Cloud Functions build | `npm --prefix functions ci && npm --prefix functions run build` | Deterministic install + TypeScript compilation for the separate `functions/` package |
@@ -91,12 +89,16 @@ but is **not** a PR-time gate — there is no
 
 ## Testing reality (no `npm test`)
 
-There is no unified `npm test`. The real gates are `tsx --test` npm scripts:
-`test:quality` (the suite registered as GATE-11), plus the lanes added 2026-10-27 —
-`test:authz`, `test:domain`, `test:unit`, aggregated by `test:all` — with `test:health`
-and `test:rules` separate. E2E is Playwright (`playwright.config.ts`, testDir
-`e2e-verification/`, run `npx playwright test`; not wired to an npm script). Legacy
-`test-express.js` / `test_endpoints.js` live in `scripts/archive/`.
+There is no unified `npm test`. The authoritative test gate is `npm run test:discover`
+(`scripts/qa/run-discovered-tests.mjs`), which deterministically discovers all tracked CI-safe
+test files and supports `--shard=<index>/<total>` for parallel CI execution. `npm run test:all`
+delegates directly to `npm run test:discover` (so `npm run gates` covers every discovered test).
+The focused lane scripts — `test:quality` (the suite registered as GATE-11), `test:authz`,
+`test:domain`, `test:unit`, `test:health`, and `test:spatial` — remain available for targeted
+local runs and are manifest-checked by `npm run qa:test-scripts`, with `test:rules` separate.
+E2E is Playwright (`playwright.config.ts`, testDir `e2e-verification/`, run `npx playwright test`;
+not wired to an npm script). Legacy `test-express.js` / `test_endpoints.js` live in
+`scripts/archive/`.
 
 `test:security`, `test:cct` and `test:planning` do NOT exist in `package.json` and never
 gated anything. The previous line on this page asserted that CI gated on the
@@ -104,18 +106,18 @@ gated anything. The previous line on this page asserted that CI gated on the
 defect class AGENTS.md §11 records as the standing cautionary case, and it survived because
 the phantom-script guard scanned only six files.
 
-CI reality (re-verified 2026-12-24): `.github/workflows/ci.yml` executes on trunk pushes and
+CI reality (re-verified 2026-12-25): `.github/workflows/ci.yml` executes on trunk pushes and
 pull requests. Parallel jobs run `lint-typecheck-build` (ESLint, `tsc --noEmit`, `ui:tokens`,
-build, `qa:lazy-chunks`), `tests` (4-leg matrix: `test:quality`, `test:authz`, `test:domain`,
-`test:unit`), `security-compliance` (Gitleaks, `compliance:check`, conflict-marker,
-`qa:test-scripts`, doc-link, `docs:specs`, `docs:mermaid`, `security:env-names`, governance,
-security, and `actionlint` + `zizmor` gates), `a11y-audit` (Playwright + axe), and
+build, `qa:lazy-chunks`), `tests` (4-shard matrix running `npm run test:discover -- --shard="${SHARD}/4"`
+across shards 1–4 with `fail-fast: false`), `security-compliance` (Gitleaks, `compliance:check`,
+conflict-marker, `qa:test-scripts`, doc-link, `docs:specs`, `docs:mermaid`, `security:env-names`,
+governance, security, and `actionlint` + `zizmor` gates), `a11y-audit` (Playwright + axe), and
 `functions-build` (`npm --prefix functions ci` and `npm --prefix functions run build`),
 aggregated by `jobs.gate` (`CI & Security Checks`).
 Integration suites requiring external host infrastructure (`test:rules` with Firebase CLI + JDK
 emulator, and the GDAL field survey pipeline test) are excluded from the GitHub runner merge gate
-and run separately. `npm run gates` remains the local check set, but it is no longer the only
-enforcement.
+and run separately. `npm run gates` (which runs `npm run test:all` → `npm run test:discover`)
+remains the local check set, but it is no longer the only enforcement.
 
 ## Local gate
 

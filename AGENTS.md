@@ -19,8 +19,9 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run build` — `vite build` + esbuild server bundle → `dist/`
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
 - `npm run lint` — `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && tsc --noEmit`
-- `npm run test:quality` — quality regression suite (CI `tests` job)
-- `npm run test:all` — quality + authz + domain + unit suites
+- `npm run test:discover` — deterministic discovery runner executing all CI-safe test files (CI `tests` 4-shard matrix via `--shard=<index>/<total>`)
+- `npm run test:all` — alias for `npm run test:discover` (used by `npm run gates`)
+- `npm run test:quality`, `npm run test:authz`, `npm run test:domain`, `npm run test:unit` — focused legacy test lane scripts (verified by `npm run qa:test-scripts`)
 - `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
@@ -111,7 +112,7 @@ Run before push/merge; paste output tails.
 ```bash
 npx tsc --noEmit
 npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
-npm run test:quality
+npm run test:discover
 npm run qa:test-scripts
 npm run security:scan
 npm run security:gate
