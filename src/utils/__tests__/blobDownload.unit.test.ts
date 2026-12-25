@@ -2,17 +2,20 @@
  * ============================================================
  * FILE: src/utils/__tests__/blobDownload.unit.test.ts
  * PURPOSE:
- *   Unit tests for the shared Blob download utility
- *   (src/utils/blobDownload.ts).
+ *   Unit tests for src/utils/blobDownload.ts verifying hidden anchor DOM
+ *   attachment, try/finally cleanup when click() throws, minimal anchor stub
+ *   compatibility, and 1000ms deferred object URL revocation.
  *
  * RESPONSIBILITIES:
- *   - Verify immediate object URL revocation by default and for non-positive delays
- *   - Verify deferred object URL revocation when revokeDelayMs > 0
- *   - Verify try/finally DOM removal and URL cleanup when anchor.click() throws
- *   - Verify compatibility with minimal anchor stubs used in regression tests
+ *   - Verify URL.createObjectURL(blob) is used and assigned to anchor.href
+ *   - Verify setAttribute('download', filename) and style.display = 'none'
+ *   - Verify document.body.appendChild -> click() -> removeChild ordering
+ *   - Verify anchor removal and 1000ms deferred revocation still run if click() throws
+ *   - Verify URL.revokeObjectURL is deferred by 1000ms and not called synchronously
+ *   - Verify compatibility with minimal anchor stubs and real Node URL.createObjectURL
  *
  * ARCHITECTURE ROLE:
- *   Unit test suite run via tsx --test and registered in package.json test:unit.
+ *   Unit test suite executed via tsx --test and registered in package.json test:unit.
  *
  * KEY ELEMENTS:
  *   - downloadBlob
@@ -23,15 +26,17 @@
  *
  * DATA FLOW:
  *   Input:
- *     Stubbed document, URL, and setTimeout globals with sample Blob payloads
+ *     Stubbed document, URL.createObjectURL/revokeObjectURL, and setTimeout
  *   Output:
- *     Node test runner assertions verifying DOM and object URL lifecycle
+ *     Assertions on DOM lifecycle, error cleanup, and deferred revocation timing
  *
  * CHANGE NOTES:
- *   - Uses global URL without defining window to verify Node test compatibility.
+ *   - Uses stubbed setTimeout so tests assert the exact 1000ms delay without
+ *     leaving open timers in the Node test runner.
  *
  * AI AGENT NOTES:
- *   - Always restore stubbed globals in finally blocks to avoid cross-test leaks.
+ *   - Always restore globalThis.document, URL.createObjectURL, URL.revokeObjectURL,
+ *     and globalThis.setTimeout in finally blocks to avoid cross-test pollution.
  * ============================================================
  */
 
@@ -40,27 +45,71 @@ import assert from 'node:assert/strict';
 import { resolveObjectURL } from 'node:buffer';
 import { downloadBlob } from '../blobDownload.ts';
 
-test('downloadBlob revokes object URL immediately by default and cleans up anchor', () => {
+interface StubAnchor {
+  href: string;
+  style: { display: string };
+  attributes: Record<string, string>;
+  setAttribute: (name: string, value: string) => void;
+  click: () => void;
+}
+
+interface ScheduledTimer {
+  callback: () => void;
+  delay: number | undefined;
+}
+
+function withDownloadEnv(
+  options: { clickShouldThrow?: boolean },
+  fn: (env: {
+    anchor: StubAnchor;
+    events: string[];
+    createdBlobs: Blob[];
+    revokedUrls: string[];
+    timers: ScheduledTimer[];
+  }) => void,
+): void {
+  const originalDocument = globalThis.document;
+  const originalCreateObjectURL = URL.createObjectURL;
+  const originalRevokeObjectURL = URL.revokeObjectURL;
+  const originalSetTimeout = globalThis.setTimeout;
+
   const events: string[] = [];
-  const attributes = new Map<string, string>();
-  const anchor = {
+  const createdBlobs: Blob[] = [];
+  const revokedUrls: string[] = [];
+  const timers: ScheduledTimer[] = [];
+
+  const anchor: StubAnchor = {
     href: '',
     style: { display: '' },
+    attributes: {},
     setAttribute(name: string, value: string) {
-      attributes.set(name, value);
+      this.attributes[name] = value;
       events.push(`setAttribute:${name}=${value}`);
     },
     click() {
       events.push('click');
+      if (options.clickShouldThrow) {
+        throw new Error('simulated click failure');
+      }
     },
   };
 
-  const originalDocument = globalThis.document;
-  const originalCreate = URL.createObjectURL;
-  const originalRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = ((obj: Blob | MediaSource) => {
+    createdBlobs.push(obj as Blob);
+    events.push('createObjectURL');
+    return 'blob:capewise-test-1';
+  }) as typeof URL.createObjectURL;
 
-  const createdBlobs: Blob[] = [];
-  const revokedUrls: string[] = [];
+  URL.revokeObjectURL = ((url: string) => {
+    revokedUrls.push(url);
+    events.push(`revokeObjectURL:${url}`);
+  }) as typeof URL.revokeObjectURL;
+
+  globalThis.setTimeout = ((callback: (...args: unknown[]) => void, delay?: number) => {
+    timers.push({ callback: () => callback(), delay });
+    events.push(`setTimeout:${delay}`);
+    return 1 as unknown as ReturnType<typeof setTimeout>;
+  }) as typeof setTimeout;
 
   globalThis.document = {
     createElement(tag: string) {
@@ -71,146 +120,84 @@ test('downloadBlob revokes object URL immediately by default and cleans up ancho
       appendChild(node: unknown) {
         assert.equal(node, anchor);
         events.push('appendChild');
+        return node;
       },
       removeChild(node: unknown) {
         assert.equal(node, anchor);
         events.push('removeChild');
+        return node;
       },
     },
   } as unknown as Document;
 
-  URL.createObjectURL = (blob: Blob) => {
-    createdBlobs.push(blob);
-    events.push('createObjectURL');
-    return 'blob:test-immediate-1';
-  };
-  URL.revokeObjectURL = (url: string) => {
-    revokedUrls.push(url);
-    events.push(`revokeObjectURL:${url}`);
-  };
-
   try {
-    const blob = new Blob(['hello'], { type: 'text/plain' });
-    downloadBlob(blob, 'sample.txt');
+    fn({ anchor, events, createdBlobs, revokedUrls, timers });
+  } finally {
+    globalThis.document = originalDocument;
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+    globalThis.setTimeout = originalSetTimeout;
+  }
+}
+
+test('downloadBlob attaches hidden anchor, clicks, removes it, and defers URL revocation by 1000ms', () => {
+  withDownloadEnv({}, ({ anchor, events, createdBlobs, revokedUrls, timers }) => {
+    const blob = new Blob(['erf,value\n1,1000000'], { type: 'text/csv;charset=utf-8;' });
+
+    downloadBlob(blob, 'capewise_export.csv');
 
     assert.equal(createdBlobs.length, 1);
     assert.equal(createdBlobs[0], blob);
-    assert.equal(anchor.href, 'blob:test-immediate-1');
-    assert.equal(attributes.get('download'), 'sample.txt');
+    assert.equal(anchor.href, 'blob:capewise-test-1');
+    assert.equal(anchor.attributes.download, 'capewise_export.csv');
     assert.equal(anchor.style.display, 'none');
-    assert.deepEqual(revokedUrls, ['blob:test-immediate-1']);
+
     assert.deepEqual(events, [
       'createObjectURL',
       'createElement:a',
-      'setAttribute:download=sample.txt',
+      'setAttribute:download=capewise_export.csv',
       'appendChild',
       'click',
       'removeChild',
-      'revokeObjectURL:blob:test-immediate-1',
+      'setTimeout:1000',
     ]);
-  } finally {
-    globalThis.document = originalDocument;
-    URL.createObjectURL = originalCreate;
-    URL.revokeObjectURL = originalRevoke;
-  }
-});
-
-test('downloadBlob defers URL.revokeObjectURL when revokeDelayMs is positive', () => {
-  const anchor = {
-    href: '',
-    style: { display: '' },
-    setAttribute() {},
-    click() {},
-  };
-
-  const originalDocument = globalThis.document;
-  const originalCreate = URL.createObjectURL;
-  const originalRevoke = URL.revokeObjectURL;
-  const originalSetTimeout = globalThis.setTimeout;
-
-  const revokedUrls: string[] = [];
-  const scheduled: Array<{ fn: () => void; delay: number }> = [];
-
-  globalThis.document = {
-    createElement: () => anchor,
-    body: { appendChild() {}, removeChild() {} },
-  } as unknown as Document;
-
-  URL.createObjectURL = () => 'blob:test-deferred-1';
-  URL.revokeObjectURL = (url: string) => {
-    revokedUrls.push(url);
-  };
-  globalThis.setTimeout = ((fn: () => void, delay?: number) => {
-    scheduled.push({ fn, delay: delay ?? 0 });
-    return 0 as unknown as ReturnType<typeof setTimeout>;
-  }) as unknown as typeof setTimeout;
-
-  try {
-    downloadBlob(new Blob(['data']), 'report.json', { revokeDelayMs: 1000 });
 
     assert.deepEqual(revokedUrls, []);
-    assert.equal(scheduled.length, 1);
-    assert.equal(scheduled[0].delay, 1000);
+    assert.equal(timers.length, 1);
+    assert.equal(timers[0].delay, 1000);
 
-    scheduled[0].fn();
-    assert.deepEqual(revokedUrls, ['blob:test-deferred-1']);
-  } finally {
-    globalThis.document = originalDocument;
-    URL.createObjectURL = originalCreate;
-    URL.revokeObjectURL = originalRevoke;
-    globalThis.setTimeout = originalSetTimeout;
-  }
+    timers[0].callback();
+    assert.deepEqual(revokedUrls, ['blob:capewise-test-1']);
+  });
 });
 
-test('downloadBlob removes anchor and revokes object URL in finally when click() throws', () => {
-  const events: string[] = [];
-  const anchor = {
-    href: '',
-    style: { display: '' },
-    setAttribute() {},
-    click() {
-      events.push('click-throw');
-      throw new Error('simulated click failure');
-    },
-  };
+test('downloadBlob removes anchor and schedules 1000ms revocation in finally when click() throws', () => {
+  withDownloadEnv({ clickShouldThrow: true }, ({ anchor, events, revokedUrls, timers }) => {
+    const blob = new Blob(['{}'], { type: 'application/json' });
 
-  const originalDocument = globalThis.document;
-  const originalCreate = URL.createObjectURL;
-  const originalRevoke = URL.revokeObjectURL;
+    assert.throws(() => {
+      downloadBlob(blob, 'failed_click.json');
+    }, /simulated click failure/);
 
-  globalThis.document = {
-    createElement: () => anchor,
-    body: {
-      appendChild() {
-        events.push('appendChild');
-      },
-      removeChild() {
-        events.push('removeChild');
-      },
-    },
-  } as unknown as Document;
-
-  URL.createObjectURL = () => 'blob:test-error-1';
-  URL.revokeObjectURL = (url: string) => {
-    events.push(`revoke:${url}`);
-  };
-
-  try {
-    assert.throws(
-      () => downloadBlob(new Blob(['x']), 'broken.csv'),
-      /simulated click failure/,
-    );
+    assert.equal(anchor.style.display, 'none');
+    assert.equal(anchor.attributes.download, 'failed_click.json');
     assert.deepEqual(events, [
+      'createObjectURL',
+      'createElement:a',
+      'setAttribute:download=failed_click.json',
       'appendChild',
-      'click-throw',
+      'click',
       'removeChild',
-      'revoke:blob:test-error-1',
+      'setTimeout:1000',
     ]);
-  } finally {
-    globalThis.document = originalDocument;
-    URL.createObjectURL = originalCreate;
-    URL.revokeObjectURL = originalRevoke;
-  }
+
+    assert.deepEqual(revokedUrls, []);
+    assert.equal(timers.length, 1);
+    assert.equal(timers[0].delay, 1000);
+
+    timers[0].callback();
+    assert.deepEqual(revokedUrls, ['blob:capewise-test-1']);
+  });
 });
 
 test('downloadBlob works with minimal anchor stub and real Node URL.createObjectURL', async () => {
@@ -227,22 +214,20 @@ test('downloadBlob works with minimal anchor stub and real Node URL.createObject
 
   const originalDocument = globalThis.document;
   const originalSetTimeout = globalThis.setTimeout;
-  const scheduled: Array<() => void> = [];
+  const scheduled: Array<{ fn: () => void; delay: number | undefined }> = [];
 
   globalThis.document = {
     createElement: () => anchor,
     body: { appendChild() {}, removeChild() {} },
   } as unknown as Document;
-  globalThis.setTimeout = ((fn: () => void) => {
-    scheduled.push(fn);
+  globalThis.setTimeout = ((fn: () => void, delay?: number) => {
+    scheduled.push({ fn, delay });
     return 0 as unknown as ReturnType<typeof setTimeout>;
   }) as unknown as typeof setTimeout;
 
   try {
     const payload = JSON.stringify({ ok: true });
-    downloadBlob(new Blob([payload], { type: 'application/json' }), 'stub-test.json', {
-      revokeDelayMs: 1000,
-    });
+    downloadBlob(new Blob([payload], { type: 'application/json' }), 'stub-test.json');
 
     assert.equal(downloadAttr, 'stub-test.json');
     assert.equal(anchor.style.display, 'none');
@@ -252,7 +237,8 @@ test('downloadBlob works with minimal anchor stub and real Node URL.createObject
 
     // Trigger deferred revocation and confirm URL is released
     assert.equal(scheduled.length, 1);
-    scheduled[0]();
+    assert.equal(scheduled[0].delay, 1000);
+    scheduled[0].fn();
     assert.equal(resolveObjectURL(anchor.href), undefined);
   } finally {
     globalThis.document = originalDocument;
