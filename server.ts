@@ -726,6 +726,15 @@ const invitePreviewLimiter = rateLimit({
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
+const billingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many billing requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
 // Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
 // limiter protects the descriptor read without coupling it to authenticated app
 // traffic; the client falls back to /api/tiles on any non-200 response.
@@ -2160,8 +2169,8 @@ async function startServer() {
   // Tenant-scoped member invitation with seat limit enforcement & automated onboarding email
   app.post(
     '/api/tenants/invites',
-    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
     adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
     requireDbInitialized,
     validateInviteEmail,
     requireInviteTenant,
@@ -2785,6 +2794,7 @@ async function startServer() {
   // 1. Checkout session initialization (Recurring SaaS subscriptions + Single-parcel dossiers)
   app.post(
     "/api/billing/create-checkout-session",
+    billingLimiter,
     requireAuth({ structuredErrors: true }),
     requireDbInitialized,
     requireSubscriptionCheckoutTenant,
@@ -3126,6 +3136,7 @@ async function startServer() {
   // Accessible in read-only mode to all authenticated workspace members for their own tenant.
   app.get(
     "/api/billing/subscription",
+    billingLimiter,
     requireAuth(),
     requireDbInitialized,
     requireBillingTenant,
@@ -3198,6 +3209,7 @@ async function startServer() {
   // 6. List tenant-scoped VAT-ready invoices from TransactionLedger (Tenant Admin / Owner only)
   app.get(
     "/api/billing/invoices",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
     requireDbInitialized,
     requireBillingManagementPermission,
@@ -3234,6 +3246,7 @@ async function startServer() {
   // Propagates cancellation to PayFast Subscriptions API before mutating Firestore.
   app.post(
     "/api/billing/subscription/cancel",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
     requireDbInitialized,
     requireBillingManagementPermission,
@@ -3336,6 +3349,7 @@ async function startServer() {
   // 7b. Resume auto-renewal before currentPeriodEnd (Tenant Admin / Owner only)
   app.post(
     "/api/billing/subscription/resume",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
     requireDbInitialized,
     requireBillingManagementPermission,
@@ -3446,6 +3460,7 @@ async function startServer() {
   // checkout so the prior mandate is canceled on COMPLETE ITN.
   app.post(
     "/api/billing/subscription/change-plan",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
     requireDbInitialized,
     requireBillingManagementPermission,
@@ -3658,6 +3673,7 @@ async function startServer() {
   // 8. Customer billing portal metadata (Tenant Admin / Owner only — replaces 503 stub)
   app.post(
     "/api/billing/create-customer-portal",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
     requireDbInitialized,
     requireBillingManagementPermission,

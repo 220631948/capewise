@@ -77,6 +77,15 @@ const surveyImportLimiter = rateLimit({
   validate: { trustProxy: false, forwardedHeader: false },
 });
 
+const surveyApiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many survey requests, please try again later.' },
+  validate: { trustProxy: false, forwardedHeader: false },
+});
+
 // Ensure uploads directory exists
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -475,6 +484,7 @@ export function createSurveyRouter(
    */
   router.get(
     '/api/survey/inspections/:parcelId',
+    surveyApiLimiter,
     requireAuthMiddleware,
     requireSurveyTenant,
     async (req: Request, res: Response) => {
@@ -502,6 +512,7 @@ export function createSurveyRouter(
    */
   router.post(
     '/api/survey/inspections/:id/qa-review',
+    surveyApiLimiter,
     requireAuthMiddleware,
     requireRoleMiddleware(['tenant_admin', 'super_admin']),
     requireSurveyTenant,
