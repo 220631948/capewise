@@ -31,6 +31,9 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Enforced PayFast merchant_id matching in PayFastPaymentProvider.verifyWebhook,
+ *     persisted checkout sessions for upgrade delta verification, and added server-authoritative
+ *     amount validation (R0.01 tolerance) in PaymentGatewayService.processWebhookPayment.
  *   - 2026-12-21 (entitlement token binding): added `doesProfileCover` and
  *     `doesEntitlementTokenMatchRequest` helpers to bind verified entitlement tokens
  *     to the active requester (uid or buyerEmail), parcel (sg26), and dossier tier (profile).
@@ -580,6 +583,9 @@ export class PayFastPaymentProvider implements IPaymentProvider {
   async verifyWebhook(_headers: Record<string, any>, rawBody: any): Promise<boolean> {
     if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) return false;
     if (!this.config.passphrase || !this.config.passphrase.trim()) return false;
+    const expectedMerchantId = String(this.config.merchantId || '').trim();
+    const providedMerchantId = String(rawBody.merchant_id || '').trim();
+    if (!expectedMerchantId || providedMerchantId !== expectedMerchantId) return false;
     const { signature, ...rest } = rawBody;
     if (!signature || typeof signature !== 'string') return false;
 
@@ -941,6 +947,29 @@ export class PaymentGatewayService {
       },
     });
 
+    // Persist checkout session metadata so webhook amount verification can validate
+    // server-computed upgrade deltas (e.g. R251 TIER_2_FEASIBILITY upgrades).
+    try {
+      const sessionRef = this.db?.collection('commercial_checkout_sessions')?.doc(session.sessionId);
+      if (sessionRef && typeof sessionRef.set === 'function') {
+        await sessionRef.set({
+          sessionId: session.sessionId,
+          reference,
+          profile: params.profile,
+          amountZar,
+          isUpgrade,
+          upgradeFromOrderId: params.upgradeFromOrderId || null,
+          priorPaidAmountZar: params.priorPaidAmountZar ?? null,
+          buyerEmail: params.buyerEmail.toLowerCase().trim(),
+          uid: params.uid || null,
+          sg26: params.sg26 || null,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    } catch {
+      // Non-fatal for minimal test stubs that do not support direct doc.set outside transactions
+    }
+
     return {
       sessionId: session.sessionId,
       checkoutUrl: session.checkoutUrl,
@@ -1005,6 +1034,112 @@ export class PaymentGatewayService {
   }
 
   /**
+   * Validate an incoming commercial webhook amount against the authoritative catalog
+   * price (R199 for TIER_1_FACTUAL, R450 for TIER_2_FEASIBILITY) or a verified
+   * TIER_2_FEASIBILITY upgrade delta (e.g. R251 backed by a stored checkout session
+   * or a prior PAID TIER_1_FACTUAL transaction). Allows a R0.01 rounding tolerance.
+   */
+  public async validateWebhookAmount(
+    payload: Pick<WebhookPayload, 'profile' | 'amountZar' | 'sessionId' | 'uid' | 'buyerEmail' | 'sg26'>
+  ): Promise<{ valid: boolean; expectedAmountZar?: number; reason?: 'INVALID_PROFILE' | 'AMOUNT_MISMATCH' }> {
+    if (payload.profile !== 'TIER_1_FACTUAL' && payload.profile !== 'TIER_2_FEASIBILITY') {
+      return { valid: false, reason: 'INVALID_PROFILE' };
+    }
+
+    if (typeof payload.amountZar !== 'number' || !Number.isFinite(payload.amountZar) || payload.amountZar <= 0) {
+      return { valid: false, reason: 'AMOUNT_MISMATCH' };
+    }
+
+    const withinTolerance = (actual: number, expected: number): boolean =>
+      Math.abs(actual - expected) <= 0.01 + 1e-9;
+
+    const catalogPrice = this.calculatePriceZar(payload.profile).amountZar;
+    if (withinTolerance(payload.amountZar, catalogPrice)) {
+      return { valid: true, expectedAmountZar: catalogPrice };
+    }
+
+    // For TIER_2_FEASIBILITY upgrades priced at the delta (e.g. R251), verify against
+    // a stored checkout session or a prior PAID TIER_1_FACTUAL transaction.
+    if (payload.profile === 'TIER_2_FEASIBILITY' && this.db) {
+      const candidateSessionIds: string[] = [];
+      const trimmedSessionId = typeof payload.sessionId === 'string' ? payload.sessionId.trim() : '';
+      if (trimmedSessionId) {
+        candidateSessionIds.push(trimmedSessionId);
+        if (!trimmedSessionId.startsWith('pf_')) {
+          candidateSessionIds.push(`pf_${trimmedSessionId}`);
+        }
+      }
+
+      for (const candidateId of candidateSessionIds) {
+        try {
+          const sessionRef = this.db.collection('commercial_checkout_sessions').doc(candidateId);
+          if (sessionRef && typeof sessionRef.get === 'function') {
+            const snap = await sessionRef.get();
+            if (snap?.exists) {
+              const sessionData = snap.data();
+              if (
+                sessionData?.profile === 'TIER_2_FEASIBILITY' &&
+                sessionData?.isUpgrade === true &&
+                typeof sessionData?.amountZar === 'number' &&
+                Number.isFinite(sessionData.amountZar) &&
+                sessionData.amountZar > 0
+              ) {
+                const expectedDelta = this.calculatePriceZar(
+                  'TIER_2_FEASIBILITY',
+                  typeof sessionData.priorPaidAmountZar === 'number' ? sessionData.priorPaidAmountZar : 199
+                ).amountZar;
+                if (
+                  withinTolerance(sessionData.amountZar, expectedDelta) &&
+                  withinTolerance(payload.amountZar, sessionData.amountZar)
+                ) {
+                  return { valid: true, expectedAmountZar: sessionData.amountZar };
+                }
+              }
+            }
+          }
+        } catch {
+          // Continue to prior-transaction check if checkout session lookup is unavailable
+        }
+      }
+
+      try {
+        const col = this.db.collection('commercial_transactions');
+        if (typeof (col as any).where === 'function' && payload.sg26) {
+          const queryField = payload.uid ? 'uid' : 'buyerEmail';
+          const queryVal = payload.uid || (payload.buyerEmail ? payload.buyerEmail.toLowerCase().trim() : '');
+          if (queryVal) {
+            const snapshot = await (col as any)
+              .where(queryField, '==', queryVal)
+              .where('sg26', '==', payload.sg26)
+              .where('profile', '==', 'TIER_1_FACTUAL')
+              .where('status', '==', 'PAID')
+              .get();
+
+            if (snapshot && !snapshot.empty) {
+              for (const doc of snapshot.docs) {
+                const data = doc.data();
+                const priorPaid = typeof data?.amountZar === 'number' && Number.isFinite(data.amountZar)
+                  ? data.amountZar
+                  : 0;
+                if (priorPaid > 0) {
+                  const expectedDelta = this.calculatePriceZar('TIER_2_FEASIBILITY', priorPaid).amountZar;
+                  if (expectedDelta > 0 && withinTolerance(payload.amountZar, expectedDelta)) {
+                    return { valid: true, expectedAmountZar: expectedDelta };
+                  }
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        // Fail closed below if query fails
+      }
+    }
+
+    return { valid: false, expectedAmountZar: catalogPrice, reason: 'AMOUNT_MISMATCH' };
+  }
+
+  /**
    * Atomically process incoming PSP webhook with Firestore idempotency guarantee.
    */
   async processWebhookPayment(payload: WebhookPayload): Promise<WebhookProcessResult> {
@@ -1015,6 +1150,16 @@ export class PaymentGatewayService {
         message: 'PAYMENT_NOT_COMPLETE',
       };
     }
+
+    const amountCheck = await this.validateWebhookAmount(payload);
+    if (!amountCheck.valid) {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: amountCheck.reason || 'AMOUNT_MISMATCH',
+      };
+    }
+
     const txRef = this.db.collection('commercial_transactions').doc(payload.pspReference);
 
     return this.db.runTransaction(async (transaction: any) => {

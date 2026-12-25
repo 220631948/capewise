@@ -335,6 +335,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
     });
 
     const fields = {
+      merchant_id: '10000100',
       m_payment_id: 'ord_pf_signed_1',
       payment_status: 'COMPLETE',
       amount_gross: '199.00',
@@ -348,6 +349,16 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
     const validSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
 
     assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: validSignature }), true);
+
+    // Mismatched or missing merchant_id must be rejected even with a valid MD5 signature
+    const wrongMerchantFields = { ...fields, merchant_id: '99999999' };
+    const wrongMerchantParamString =
+      Object.keys(wrongMerchantFields)
+        .sort()
+        .map((k) => `${k}=${encodeURIComponent(String((wrongMerchantFields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
+        .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
+    const wrongMerchantSig = crypto.createHash('md5').update(wrongMerchantParamString).digest('hex');
+    assert.equal(await pfProvider.verifyWebhook({}, { ...wrongMerchantFields, signature: wrongMerchantSig }), false);
 
     // Tampered signature (same length)
     const tamperedSignature = (validSignature[0] === 'a' ? 'b' : 'a') + validSignature.slice(1);

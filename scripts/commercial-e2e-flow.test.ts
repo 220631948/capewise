@@ -210,6 +210,7 @@ describe('2. PayFast Provider Security & Production Guardrails', () => {
     });
 
     const itnPayload: Record<string, string> = {
+      merchant_id: '10000100',
       m_payment_id: 'ord_live_001',
       pf_payment_id: '19876543',
       payment_status: 'COMPLETE',

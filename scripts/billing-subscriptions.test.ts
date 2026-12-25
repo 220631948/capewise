@@ -220,7 +220,7 @@ describe('Billing & Plans — Atomic Webhook Processor, Idempotency & Cancellati
       gatewayPaymentId: 'pf_itn_9001',
       gatewayId: 'payfast',
       status: 'COMPLETE',
-      amountZar: 1, // Client/payload amount ignored in favor of server PLAN_CATALOG.pro (299)
+      amountZar: 299,
       subscriptionToken: 'pf_sub_tok_abc',
       now: fixedNow,
     });
@@ -263,6 +263,7 @@ describe('Billing & Plans — Atomic Webhook Processor, Idempotency & Cancellati
       gatewayPaymentId: 'pf_itn_9001',
       gatewayId: 'payfast',
       status: 'COMPLETE',
+      amountZar: 299,
       now: new Date('2026-12-21T10:05:00.000Z'),
     });
 

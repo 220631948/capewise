@@ -494,7 +494,10 @@ import {
   calculateVatBreakdownZar,
 } from './src/services/billing/planCatalog.ts';
 import { isPlanTier } from './src/services/billing/types.ts';
-import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
+import {
+  SubscriptionWebhookProcessor,
+  isSubscriptionWebhookPayload,
+} from './src/services/billing/SubscriptionWebhookProcessor.ts';
 import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
 import {
@@ -2934,10 +2937,7 @@ async function startServer() {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
 
-      const isSubscriptionWebhook =
-        payload.custom_str3 === 'subscription' ||
-        String(payload.subscription_type || '') === '1' ||
-        (typeof payload.custom_str1 === 'string' && isPlanTier(payload.custom_str2));
+      const isSubscriptionWebhook = isSubscriptionWebhookPayload(payload);
 
       if (isSubscriptionWebhook) {
         const tenantId = String(payload.custom_str1 || payload.tenantId || '').trim();
@@ -2946,6 +2946,11 @@ async function startServer() {
         const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
         const normalizedStatus =
           rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
+        const rawSubAmount = payload.amount_gross ?? payload.amountZar;
+        const parsedSubAmount =
+          rawSubAmount !== undefined && rawSubAmount !== null && String(rawSubAmount).trim() !== ''
+            ? Number(rawSubAmount)
+            : undefined;
 
         const processor = new SubscriptionWebhookProcessor({
           db,
@@ -2961,7 +2966,7 @@ async function startServer() {
             gatewayPaymentId,
             gatewayId: provider.name || 'payfast',
             status: normalizedStatus,
-            amountZar: Number(payload.amount_gross || payload.amountZar || 0),
+            amountZar: parsedSubAmount,
             subscriptionToken: typeof payload.token === 'string' ? payload.token : null,
           }),
           new Promise<never>((_, reject) =>
@@ -2971,6 +2976,9 @@ async function startServer() {
 
         if (!subResult.success && subResult.message === 'INVALID_PLAN_TIER') {
           return res.status(400).json({ error: 'Invalid subscription plan tier', code: 'INVALID_PLAN_TIER' });
+        }
+        if (!subResult.success && subResult.message === 'AMOUNT_MISMATCH') {
+          return res.status(400).json({ error: 'Payment amount mismatch', code: 'AMOUNT_MISMATCH' });
         }
 
         return res.status(200).json({
@@ -2983,7 +2991,11 @@ async function startServer() {
       }
 
       const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
-      const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
+      const rawDossierAmount = payload.amount_gross ?? payload.amountZar;
+      const amountZar =
+        rawDossierAmount !== undefined && rawDossierAmount !== null && String(rawDossierAmount).trim() !== ''
+          ? Number(rawDossierAmount)
+          : Number.NaN;
       const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
       const buyerEmail = payload.email_address || payload.buyerEmail || 'buyer@example.com';
       const custom_str1 = payload.custom_str1 || payload.uid;
@@ -3010,6 +3022,13 @@ async function startServer() {
           setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
         ),
       ]);
+
+      if (!result.success && (result.message === 'AMOUNT_MISMATCH' || result.message === 'INVALID_PROFILE')) {
+        return res.status(400).json({
+          error: result.message === 'INVALID_PROFILE' ? 'Invalid dossier profile' : 'Payment amount mismatch',
+          code: result.message,
+        });
+      }
 
       return res.status(200).json({
         received: true,
@@ -7419,7 +7438,11 @@ async function startServer() {
       const sessionId = String(
         rawBody.sessionId || (rawBody.m_payment_id ? `pf_${rawBody.m_payment_id}` : '')
       ).trim();
-      const amountZar = Number(rawBody.amount_gross ?? rawBody.amountZar ?? 0);
+      const rawCommercialAmount = rawBody.amount_gross ?? rawBody.amountZar;
+      const amountZar =
+        rawCommercialAmount !== undefined && rawCommercialAmount !== null && String(rawCommercialAmount).trim() !== ''
+          ? Number(rawCommercialAmount)
+          : Number.NaN;
       const buyerEmail = String(rawBody.email_address || rawBody.buyerEmail || '').trim();
       const erfNumber = String(rawBody.custom_str1 || rawBody.erfNumber || '').trim();
       const suburb = String(rawBody.custom_str2 || rawBody.suburb || 'Cape Town').trim();
@@ -7438,6 +7461,21 @@ async function startServer() {
 
       if (normalizedStatus !== 'COMPLETE') {
         return res.status(400).json({ error: 'PAYMENT_NOT_COMPLETE', code: 'PAYMENT_NOT_COMPLETE' });
+      }
+
+      const amountCheck = await gateway.validateWebhookAmount({
+        profile,
+        amountZar,
+        sessionId,
+        uid: rawBody.uid,
+        buyerEmail,
+        sg26,
+      });
+      if (!amountCheck.valid) {
+        return res.status(400).json({
+          error: 'Payment amount mismatch',
+          code: amountCheck.reason || 'AMOUNT_MISMATCH',
+        });
       }
 
       const db = getDb();
@@ -7517,6 +7555,12 @@ async function startServer() {
       };
 
       const result = await gateway.processWebhookPayment(payload as any);
+      if (!result.success) {
+        return res.status(400).json({
+          error: result.message === 'AMOUNT_MISMATCH' ? 'Payment amount mismatch' : (result.message || 'Payment validation failed'),
+          code: result.message || 'PAYMENT_VALIDATION_FAILED',
+        });
+      }
 
       // Record in TransactionLedger for append-only audit trail (idempotent on gatewayPaymentId)
       try {

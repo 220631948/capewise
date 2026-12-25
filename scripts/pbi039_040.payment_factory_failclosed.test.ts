@@ -260,6 +260,7 @@ describe('B-T2: fail-closed webhook, status guard, secret parity', () => {
     )!;
 
     const fields = {
+      merchant_id: '10000100',
       m_payment_id: 'pf_t28',
       payment_status: 'COMPLETE',
       amount_gross: '199.00',

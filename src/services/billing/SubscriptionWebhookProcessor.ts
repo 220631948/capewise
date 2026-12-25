@@ -29,6 +29,9 @@
  *   Output: Atomic Firestore writes across transactions, subscriptions, and tenants collections
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Enforced strict paid amount validation (R0.01 tolerance) against PLAN_CATALOG
+ *     before running the Firestore write transaction, and exported isSubscriptionWebhookPayload
+ *     for explicit subscription webhook type discrimination.
  *   - 2026-12-21: Initial atomic subscription ITN processor with idempotency guard.
  * ============================================================
  */
@@ -85,6 +88,34 @@ function addOneMonthIso(start: Date): string {
   return end.toISOString();
 }
 
+const AMOUNT_TOLERANCE_ZAR = 0.01;
+const DOSSIER_PROFILES = new Set(['TIER_1_FACTUAL', 'TIER_2_FEASIBILITY']);
+
+/**
+ * Determine whether an incoming webhook payload explicitly represents a recurring
+ * workspace subscription rather than a one-time parcel dossier/snapshot purchase.
+ *
+ * Requires `custom_str3 === 'subscription'` and explicitly rejects dossier profiles
+ * so caller-supplied snapshot fields (e.g. suburb mapped to custom_str2) can never
+ * trigger subscription activation.
+ */
+export function isSubscriptionWebhookPayload(payload: Record<string, unknown> | null | undefined): boolean {
+  if (!payload || typeof payload !== 'object') return false;
+  const customStr3 = typeof payload.custom_str3 === 'string' ? payload.custom_str3.trim() : '';
+  if (!customStr3 || DOSSIER_PROFILES.has(customStr3)) return false;
+  return customStr3 === 'subscription';
+}
+
+function isAmountWithinTolerance(actualZar: number, expectedZar: number): boolean {
+  return (
+    typeof actualZar === 'number' &&
+    Number.isFinite(actualZar) &&
+    typeof expectedZar === 'number' &&
+    Number.isFinite(expectedZar) &&
+    Math.abs(actualZar - expectedZar) <= AMOUNT_TOLERANCE_ZAR + 1e-9
+  );
+}
+
 export class SubscriptionWebhookProcessor {
   constructor(private readonly deps: SubscriptionWebhookProcessorDeps) {}
 
@@ -139,6 +170,18 @@ export class SubscriptionWebhookProcessor {
         success: false,
         alreadyProcessed: false,
         message: 'PAYMENT_NOT_COMPLETE',
+      };
+    }
+
+    if (
+      typeof input.amountZar !== 'number' ||
+      !Number.isFinite(input.amountZar) ||
+      !isAmountWithinTolerance(input.amountZar, plan.monthlyPriceZar)
+    ) {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'AMOUNT_MISMATCH',
       };
     }
 
