@@ -40,6 +40,7 @@
  *   - Chart keys off the audit entry 'action' field; unknown actions fall
  *     into an 'Other' bucket.
  *   - 100-doc cap means the chart reflects only recent activity.
+ *   - 2026-12-25: Migrated deprecated Recharts Cell usage to Rectangle shape prop.
  *
  * AI AGENT NOTES:
  *   - This is a domain-global surface; keep it locked to super_admin.
@@ -55,7 +56,22 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 
 // Since Recharts is requested typically via recharts library context
-import { BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, Cell } from 'recharts';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip as RechartsTooltip,
+  ResponsiveContainer,
+  Rectangle,
+  type BarShapeProps,
+} from 'recharts';
+
+export const renderAuditEventBarShape = (props: BarShapeProps) => {
+  const eventName = typeof props.payload?.name === 'string' ? props.payload.name : '';
+  const fill = eventName.includes('delete') || eventName.includes('quota') ? '#ef4444' : '#6366f1';
+  return <Rectangle {...props} fill={fill} />;
+};
 
 export const SuperAdminAuditDashboard = () => {
   const { isSuperAdmin } = useProfile();
@@ -136,11 +152,7 @@ export const SuperAdminAuditDashboard = () => {
                      <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#64748B' }} tickLine={false} axisLine={false} />
                      <YAxis tick={{ fontSize: 10, fill: '#64748B' }} tickLine={false} axisLine={false} />
                      <RechartsTooltip cursor={{ fill: '#1E293B' }} contentStyle={{ backgroundColor: '#0F172A', border: '1px solid #1E293B', borderRadius: '8px', fontSize: '12px', color: '#fff' }} />
-                     <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                       {chartData.map((entry, index) => (
-                         <Cell key={`cell-${index}`} fill={entry.name.includes('delete') || entry.name.includes('quota') ? '#ef4444' : '#6366f1'} />
-                       ))}
-                     </Bar>
+                     <Bar dataKey="count" radius={[4, 4, 0, 0]} shape={renderAuditEventBarShape} />
                    </BarChart>
                  </ResponsiveContainer>
                </AccessibleChartContainer>
