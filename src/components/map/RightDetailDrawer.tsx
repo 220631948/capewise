@@ -211,10 +211,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [internalTab, setInternalTab] = useState<RightDetailDrawerTab>('overview');
   const activeTab = externalActiveTab !== undefined ? externalActiveTab : internalTab;
   const normalizedActiveTab = normalizeDrawerTab(activeTab);
+  const isDrawing = Boolean(feature?.properties?.isDrawing);
   const hasSectionalScheme = Boolean(
     (feature as any)?.sectionalScheme || (feature as any)?.properties?.sectionalScheme,
   );
-  const isDrawing = Boolean(feature?.properties?.isDrawing);
 
   const drawerTabs = useMemo<DrawerTab[]>(() => {
     if (isDrawing) {

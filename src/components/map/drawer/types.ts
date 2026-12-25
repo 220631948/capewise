@@ -48,6 +48,10 @@
  *   - This file is the single source of truth for tab prop contracts.
  *   - Add new shared types here, not in individual tab files.
  *   - Keep in sync with RightDetailDrawerContent's state shape.
+ *   - Per-parcel reset convention: RightDetailDrawerContent remains mounted across
+ *     parcel switches without a feature.id key. Any new local state added to a
+ *     drawer tab component will NOT reset automatically and MUST add a
+ *     useEffect keyed on feature.id (and AbortController for async fetches).
  * ============================================================
  */
 

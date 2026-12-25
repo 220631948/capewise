@@ -180,7 +180,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           <button
             type="button"
             aria-label="Expand Street View preview"
-            className="absolute inset-0 bg-gradient-to-t from-surface-900/85 via-surface-900/30 to-transparent reveal-on-hover-or-focus flex items-end p-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+            className="absolute inset-0 bg-linear-to-t from-surface-900/85 via-surface-900/30 to-transparent reveal-on-hover-or-focus flex items-end p-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
             onClick={() => setExpanded(true)}
           >
              <span className="flex items-center justify-between w-full">

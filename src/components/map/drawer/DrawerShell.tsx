@@ -27,9 +27,9 @@
  *   Output: close button click, tab change
  * CHANGE NOTES:
  *   - 2026-12-25: Validated activeTab against the rendered tabs list via
- *     resolveValidDrawerTab so Radix Tabs never receives an unavailable tab ID;
- *     added mount-time scroll-to-top and safe focus recovery when remounted on
- *     parcel switch.
+ *     resolveValidDrawerTab so Radix Tabs never receives an unavailable tab ID,
+ *     notifying onTabChange when falling back; added mount-time scroll-to-top
+ *     and safe focus recovery when remounted on parcel switch.
  *   - 2026-11-08: Extracted from RightDetailDrawerContent per P2 drawer
  *     modularization design (docs/planning/2026-11-08-drawer-modularization-design.md).
  *     Replaces raw z-50 scrim with z-[var(--z-drawer)] and surface-950 with
@@ -108,9 +108,16 @@ export const DrawerShell: FC<DrawerShellProps> = ({
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
-
   const resolvedValue = resolveValidDrawerTab(activeTab, tabs);
+  const isTabAvailable = tabs.some((tab) => tab.id === resolvedValue && tab.id === activeTab);
+
+  useEffect(() => {
+    if (isOpen && !isTabAvailable && resolvedValue !== activeTab) {
+      onTabChange(resolvedValue);
+    }
+  }, [isOpen, isTabAvailable, resolvedValue, activeTab, onTabChange]);
+
+  if (!isOpen) return null;
 
   return (
     <div

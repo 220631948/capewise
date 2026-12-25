@@ -88,7 +88,6 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
   const [stream, setStream] = useState<AsyncGenerator<string, void, unknown> | null>(null);
   const [engine, setEngine] = useState<'gemini' | 'local'>('gemini');
   const [aiProvider, setAiProvider] = useState<AiProvider>('proxy');
-
   const activeRequestIdRef = useRef(0);
   const featureRef = useRef(feature);
   const valuationRef = useRef(valuationResult);
