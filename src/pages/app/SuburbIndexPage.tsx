@@ -32,6 +32,10 @@
  *   Output: Rendered suburb dashboard UI + pagination controls
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Unified terms storage key with SuburbTermsOfUseBanner
+ *     (SUBURB_TERMS_ACKNOWLEDGED_KEY), initialized acknowledgement synchronously
+ *     with try/catch, removed unused state and empty #data-status-banner, gated
+ *     /api/suburbs fetching on acknowledgement, and wired cancel navigation.
  *   - 2026-12-24: Initialized searchQuery from URL `search` query parameter so
  *     ParcelDetailPage suburb breadcrumbs filter the roll immediately.
  *   - 2026-11-10: Initial creation per design doc docs/designs/suburb-comparison-dashboard.md
@@ -53,21 +57,41 @@
  * ============================================================
  */
 
-import React, { useState, useEffect } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
   SuburbTable,
   SuburbTermsOfUseBanner,
+  SUBURB_TERMS_ACKNOWLEDGED_KEY,
 } from '@/components/suburb';
 import { Button } from '@/components/ui/Button';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useSuburbDirectory } from '@/hooks/useSuburbDirectory';
 
+function readTermsAcknowledged(): boolean {
+  try {
+    const stored = localStorage.getItem(SUBURB_TERMS_ACKNOWLEDGED_KEY);
+    if (!stored) return false;
+    const parsed: unknown = JSON.parse(stored);
+    return (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      (parsed as { acknowledged?: unknown }).acknowledged === true
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const SuburbIndexPage: React.FC = () => {
   useRouteMeta({ title: 'Suburb Valuation Table — CapeWise GIS' });
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const initialSearchParam = searchParams.get('search')?.trim() ?? '';
+
+  const [isAcknowledged, setIsAcknowledged] = useState<boolean>(readTermsAcknowledged);
+  const [isTermsDismissed, setIsTermsDismissed] = useState(false);
 
   const {
     suburbs,
@@ -87,6 +111,7 @@ export const SuburbIndexPage: React.FC = () => {
     initialSortBy: 'medianValueZar',
     initialSortDir: 'desc',
     pageSize: 20,
+    enabled: isAcknowledged,
   });
 
   useEffect(() => {
@@ -96,27 +121,27 @@ export const SuburbIndexPage: React.FC = () => {
     }
   }, [searchParams, setSearchQuery]);
 
-  const [isAcknowledged, setIsAcknowledged] = useState(false);
-
-  const ACK_KEY = 'suburb-dashboard-acknowledged';
-
-  useEffect(() => {
-    const stored = localStorage.getItem(ACK_KEY);
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        if (parsed.acknowledged === true) {
-          setIsAcknowledged(true);
-        }
-      } catch {
-        // ignore parse errors
-      }
-    }
+  const handleAcknowledge = useCallback(() => {
+    setIsAcknowledged(true);
   }, []);
 
-  const handleAcknowledge = () => {
-    setIsAcknowledged(true);
-  };
+  const handleTermsCancel = useCallback(() => {
+    setIsTermsDismissed(true);
+    const historyState =
+      typeof window !== 'undefined'
+        ? (window.history.state as { idx?: unknown } | null)
+        : null;
+    const hasPriorHistory =
+      typeof historyState?.idx === 'number'
+        ? historyState.idx > 0
+        : location.key !== 'default' ||
+          (typeof window !== 'undefined' && window.history.length > 1);
+    if (hasPriorHistory) {
+      navigate(-1);
+    } else {
+      navigate('/app/map', { replace: true });
+    }
+  }, [location.key, navigate]);
 
   const tableSortBy: 'medianValueZar' | 'zarPerSqm' | 'propertyCount' =
     sortBy === 'zarPerSqm' || sortBy === 'propertyCount' ? sortBy : 'medianValueZar';
@@ -165,13 +190,13 @@ export const SuburbIndexPage: React.FC = () => {
         <div className="max-w-7xl mx-auto space-y-6">
           {!isAcknowledged && (
             <SuburbTermsOfUseBanner
-              isOpen={!isAcknowledged}
+              isOpen={!isTermsDismissed}
               onAcknowledge={handleAcknowledge}
+              onCancel={handleTermsCancel}
             />
           )}
           {isAcknowledged && (
             <>
-              <div id="data-status-banner" />
               <SuburbTable
                 suburbs={suburbs}
                 isLoading={isLoading}

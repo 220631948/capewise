@@ -57,6 +57,7 @@ export interface UseSuburbDirectoryOptions {
   initialSortDir?: SuburbSortDir;
   pageSize?: number;
   debounceMs?: number;
+  enabled?: boolean;
 }
 
 export interface UseSuburbDirectoryResult {
@@ -89,10 +90,11 @@ export function useSuburbDirectory(
     initialSortDir = 'desc',
     pageSize = 20,
     debounceMs = 300,
+    enabled = true,
   } = options;
 
   const [suburbs, setSuburbs] = useState<SuburbListItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
   const [total, setTotal] = useState<number | null>(null);
   const [totalPages, setTotalPages] = useState(1);
@@ -120,6 +122,11 @@ export function useSuburbDirectory(
   }, [searchQuery, debounceMs]);
 
   useEffect(() => {
+    if (!enabled) {
+      setIsLoading(false);
+      return;
+    }
+
     const controller = new AbortController();
 
     const fetchSuburbs = async () => {
@@ -164,7 +171,7 @@ export function useSuburbDirectory(
     return () => {
       controller.abort();
     };
-  }, [debouncedSearch, sortBy, sortDir, currentPage, pageSize, reloadNonce]);
+  }, [enabled, debouncedSearch, sortBy, sortDir, currentPage, pageSize, reloadNonce]);
 
   const setSearchQuery = useCallback((query: string) => {
     setSearchQueryState(query);
