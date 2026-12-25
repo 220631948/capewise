@@ -1135,8 +1135,20 @@ async function main(): Promise<void> {
         path.join(tmp, 'scripts/qa/verify-user-facing-governance-leaks.mjs'),
       );
       fs.copyFileSync(
+        path.resolve(process.cwd(), 'scripts/qa/verify-user-facing-jargon-leaks.mjs'),
+        path.join(tmp, 'scripts/qa/verify-user-facing-jargon-leaks.mjs'),
+      );
+      fs.copyFileSync(
         path.resolve(process.cwd(), 'scripts/qa/verify-no-conflict-markers.mjs'),
         path.join(tmp, 'scripts/qa/verify-no-conflict-markers.mjs'),
+      );
+      fs.copyFileSync(
+        path.resolve(process.cwd(), 'scripts/qa/verify-citation-drift.mjs'),
+        path.join(tmp, 'scripts/qa/verify-citation-drift.mjs'),
+      );
+      fs.copyFileSync(
+        path.resolve(process.cwd(), 'package.json'),
+        path.join(tmp, 'package.json'),
       );
       const stubGitleaks = path.join(tmp, 'bin', 'gitleaks');
       fs.writeFileSync(stubGitleaks, '#!/usr/bin/env bash\nexit 0\n');
