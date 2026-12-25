@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-25 (order status lookup hardening): removed direct commercial_transactions/{reference}
+ *     document lookup from GET /api/commercial/orders/:reference/status and restricted lookups to
+ *     validated high-entropy sessionId queries via isValidOrderLookupToken (blocking sequential
+ *     numeric pf_payment_id enumeration while preserving webhook pspReference idempotency).
  *   - 2026-12-24 (static-thumbnail async deflate + LRU): extracted GET /api/map/static-thumbnail
  *     into src/server/routes/staticThumbnailRoute.ts with direct scanline rasterization,
  *     async zlib.deflate, 64-entry LRU dimension chunk cache, and in-flight miss coalescing.
@@ -482,6 +486,7 @@ import {
   PaymentGatewayService,
   MockPaymentProvider,
   buildPaymentGatewayService,
+  isValidOrderLookupToken,
   resolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
@@ -7347,8 +7352,11 @@ async function startServer() {
   app.get('/api/commercial/orders/:reference/status', planningLimiter, async (req, res) => {
     try {
       const reference = String(req.params.reference || '').trim();
-      if (!reference || reference.length < 6) {
+      if (!reference) {
         return res.status(400).json({ error: 'Valid order reference is required', code: 'INVALID_REFERENCE' });
+      }
+      if (!isValidOrderLookupToken(reference)) {
+        return res.status(404).json({ error: 'Order not found', code: 'ORDER_NOT_FOUND' });
       }
 
       const db = getDb();
@@ -7356,19 +7364,14 @@ async function startServer() {
         return res.status(503).json({ error: 'Order store unavailable', code: 'ORDER_STORE_UNAVAILABLE' });
       }
 
-      const directSnap = await db.collection('commercial_transactions').doc(reference).get();
-      let txData: Record<string, any> | null = directSnap.exists ? (directSnap.data() as Record<string, any>) : null;
-
-      if (!txData) {
-        const bySession = await db
-          .collection('commercial_transactions')
-          .where('sessionId', '==', reference)
-          .limit(1)
-          .get();
-        if (!bySession.empty) {
-          txData = bySession.docs[0].data() as Record<string, any>;
-        }
-      }
+      const bySession = await db
+        .collection('commercial_transactions')
+        .where('sessionId', '==', reference)
+        .limit(1)
+        .get();
+      const txData: Record<string, any> | null = !bySession.empty
+        ? (bySession.docs[0].data() as Record<string, any>)
+        : null;
 
       if (!txData) {
         return res.json({ status: 'PENDING' });

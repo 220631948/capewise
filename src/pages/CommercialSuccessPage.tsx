@@ -33,6 +33,8 @@
  *   Output: Verified sealed PDF download and verification links
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Prioritized high-entropy `session_id` query parameter ahead of
+ *     `ref` and `m_payment_id` when polling GET /api/commercial/orders/:reference/status.
  *   - 2026-12-21: Created to mount /commercial/success return route.
  *
  * AI AGENT NOTES:
@@ -83,8 +85,8 @@ export const CommercialSuccessPage: React.FC = () => {
   const directSealId = searchParams.get('sealId');
   const directShortCode = searchParams.get('shortCode');
   const orderRef =
-    searchParams.get('ref') ||
     searchParams.get('session_id') ||
+    searchParams.get('ref') ||
     searchParams.get('m_payment_id') ||
     '';
 
