@@ -27,6 +27,7 @@
  *   - CADASTRE_PARCELS_STORE (Tier 2 indexed store)
  *   - reprojectLoToWgs84 / normalizeGeoJSON / sanitizeCoordinates
  *   - queryCCTParcelsByCoords, queryCCTZoningByCoords, queryCCTParcelById, searchCCTParcels
+ *   - resolveParcelByErf, normalizeParcelFeature, ResolvedErfParcel
  *   - getLiveErfRecord, getLiveErfRecordById, getDynamicFallbackRecord
  *
  * DEPENDENCIES:
@@ -76,6 +77,10 @@
  *     across all eight ArcGIS query functions, pruned unused polygon geometry on
  *     `queryCctSuburbWards` and `queryAllCctSuburbWards` (`returnGeometry=false`), and
  *     added `maxAllowableOffset=0.0002` simplification on `queryAllCctSuburbWardsGeoJson`.
+ *   - 2026-12-25: added typed `resolveParcelByErf` & `normalizeParcelFeature` helpers
+ *     normalizing both Tier-2 demo fixtures and live CoCT ArcGIS features with validated
+ *     EPSG:4326 centroids, explicit provenance (`live-cadastre` | `demo-fixture`), and
+ *     `valuationZar: null` when live ArcGIS omits valuation fields.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to EPSG:4326 [lng, lat] format
@@ -96,6 +101,10 @@ import cleanCoords from '@turf/clean-coords';
 const turf = { point, buffer, centroid, rewind, cleanCoords };
 import { fetchJson } from '../lib/robustFetch';
 import { getApiBaseUrl } from '../utils/apiConfig';
+import {
+  extractValidLngLat,
+  NULL_ISLAND_EPSILON_1E4,
+} from '../utils/coordinateGuards';
 
 // ============================================================
 // TIER 1: FAST LRU MEMORY CACHE (<10ms)
@@ -871,6 +880,231 @@ export async function searchCCTParcels(searchTerm: string) {
   } catch {
     return { type: "FeatureCollection", features: [] };
   }
+}
+
+export type ResolvedParcelProvenance = 'live-cadastre' | 'demo-fixture';
+
+export interface ResolvedErfParcel {
+  id: string;
+  objectId: number | null;
+  erfNumber: string;
+  suburb: string;
+  address: string;
+  zoningCode: string | null;
+  zoningDescription: string | null;
+  extentM2: number | null;
+  valuationZar: number | null;
+  center: { lng: number; lat: number } | null;
+  lngLat: [number, number] | null;
+  provenance: ResolvedParcelProvenance;
+  provenanceBadge: 'LIVE_COCT_CADASTRE' | typeof CADASTRE_PARCELS_STORE_PROVENANCE;
+  geometry: any | null;
+  rawFeature: any;
+}
+
+function cleanParcelString(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const trimmed = String(value).trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function parsePositiveFiniteNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+function extractCanonicalZoningCode(rawZoning: string | null, explicitCode: string | null): string | null {
+  if (explicitCode) {
+    return explicitCode.toUpperCase();
+  }
+  if (!rawZoning) return null;
+  const parenMatch = rawZoning.match(/\(([A-Za-z]{1,4}\d{0,2}[A-Za-z]?)\)/);
+  if (parenMatch) {
+    return parenMatch[1].toUpperCase();
+  }
+  const directMatch = rawZoning.trim().match(/^([A-Za-z]{1,4}\d{0,2}[A-Za-z]?)$/);
+  if (directMatch) {
+    return directMatch[1].toUpperCase();
+  }
+  return null;
+}
+
+function buildLiveArcGisAddress(props: Record<string, any>, suburb: string): string | null {
+  const streetName = cleanParcelString(props.STR_NAME);
+  if (!streetName) return null;
+  const streetParts = [
+    cleanParcelString(props.ADR_NO),
+    cleanParcelString(props.ADR_NO_SFX),
+    streetName,
+    cleanParcelString(props.LU_STR_NAME_TYPE),
+  ].filter(Boolean);
+  const streetLine = streetParts.join(' ');
+  return suburb ? `${streetLine}, ${suburb}` : streetLine;
+}
+
+function computeValidatedCentroid(feature: any): [number, number] | null {
+  if (!feature || !feature.geometry) return null;
+  try {
+    const geom = feature.geometry;
+    if (geom.type === 'Point' && Array.isArray(geom.coordinates)) {
+      return extractValidLngLat(geom.coordinates, NULL_ISLAND_EPSILON_1E4);
+    }
+    const c = turf.centroid(feature);
+    if (c?.geometry?.coordinates) {
+      return extractValidLngLat(c.geometry.coordinates, NULL_ISLAND_EPSILON_1E4);
+    }
+  } catch {
+    // Fall through to null when geometry cannot produce a valid EPSG:4326 centroid
+  }
+  return null;
+}
+
+/**
+ * Normalizes a single GeoJSON parcel feature returned by `searchCCTParcels`
+ * (either Tier-2 demo fixture or live CoCT ArcGIS FeatureServer) into a typed
+ * `ResolvedErfParcel` with validated EPSG:4326 centroid and explicit provenance.
+ */
+export function normalizeParcelFeature(
+  feature: any,
+  fallbackErfNumber?: string
+): ResolvedErfParcel | null {
+  if (!feature || typeof feature !== 'object') return null;
+  const props = (feature.properties && typeof feature.properties === 'object'
+    ? feature.properties
+    : {}) as Record<string, any>;
+
+  const hasLiveArcGisFields = Boolean(
+    cleanParcelString(props.PRTY_NMBR) ||
+    cleanParcelString(props.OFC_SBRB_NAME) ||
+    cleanParcelString(props.SG26_CODE) ||
+    cleanParcelString(props.SL_LAND_PRCL_KEY) ||
+    cleanParcelString(props.STR_NAME) ||
+    props.Shape__Area !== undefined
+  );
+
+  const rawObjectId = parsePositiveFiniteNumber(props.OBJECTID ?? feature.id);
+  const rawTagValue = cleanParcelString(props.TAG_VALUE);
+  const rawTownName = cleanParcelString(props.Town_name);
+
+  const tier2Match: CadastreParcelRecord | null = !hasLiveArcGisFields
+    ? CADASTRE_PARCELS_STORE.find(
+        (rec) =>
+          (rawObjectId !== null && rec.objectId === rawObjectId) ||
+          (rawTagValue !== null &&
+            rec.erfNumber === rawTagValue &&
+            (!rawTownName || rec.suburb.toLowerCase() === rawTownName.toLowerCase()))
+      ) ?? null
+    : null;
+
+  const isDemoFixture = Boolean(tier2Match);
+  const provenance: ResolvedParcelProvenance = isDemoFixture ? 'demo-fixture' : 'live-cadastre';
+  const provenanceBadge = isDemoFixture
+    ? CADASTRE_PARCELS_STORE_PROVENANCE
+    : ('LIVE_COCT_CADASTRE' as const);
+
+  const erfNumber =
+    cleanParcelString(props.PRTY_NMBR) ??
+    rawTagValue ??
+    cleanParcelString(props.ERF_NMBR) ??
+    tier2Match?.erfNumber ??
+    cleanParcelString(fallbackErfNumber) ??
+    '';
+
+  if (!erfNumber) return null;
+
+  const suburb =
+    cleanParcelString(props.OFC_SBRB_NAME) ??
+    rawTownName ??
+    cleanParcelString(props.ALT_NAME) ??
+    cleanParcelString(props.ALLOTMENT_AREA) ??
+    tier2Match?.suburb ??
+    'Cape Town';
+
+  const address =
+    buildLiveArcGisAddress(props, suburb) ??
+    cleanParcelString(props.ADRS_STRT_NAME) ??
+    cleanParcelString(props.FULL_ADR) ??
+    tier2Match?.address ??
+    `Erf ${erfNumber}, ${suburb}`;
+
+  const zoningDescription =
+    cleanParcelString(props.ZONING) ??
+    tier2Match?.zoningDescription ??
+    null;
+
+  const zoningCode =
+    extractCanonicalZoningCode(zoningDescription, cleanParcelString(props.ZONING_CODE)) ??
+    tier2Match?.zoningCode ??
+    null;
+
+  const rawArea =
+    parsePositiveFiniteNumber(props.Shape__Area) ??
+    parsePositiveFiniteNumber(props.SHAPE_Area) ??
+    parsePositiveFiniteNumber(props.AREA_SQM) ??
+    parsePositiveFiniteNumber(tier2Match?.extentM2);
+  const extentM2 = rawArea !== null ? Math.round(rawArea) : null;
+
+  // CoCT Property FeatureServer omits municipal roll valuation fields; never fabricate a placeholder.
+  const valuationZar =
+    parsePositiveFiniteNumber(props.OFFICIAL_VALUE) ??
+    parsePositiveFiniteNumber(props.MARKET_VALUATION) ??
+    parsePositiveFiniteNumber(props.VALUATION_ZAR) ??
+    (tier2Match ? parsePositiveFiniteNumber(tier2Match.valuationZar) : null);
+
+  let lngLat = computeValidatedCentroid(feature);
+  if (!lngLat && tier2Match) {
+    lngLat = extractValidLngLat(tier2Match.center, NULL_ISLAND_EPSILON_1E4);
+  }
+  const center = lngLat ? { lng: lngLat[0], lat: lngLat[1] } : null;
+
+  const objectId = rawObjectId !== null ? Math.trunc(rawObjectId) : (tier2Match?.objectId ?? null);
+  const id = tier2Match
+    ? tier2Match.id
+    : objectId !== null
+    ? `cct-${objectId}`
+    : `erf-${erfNumber}`;
+
+  return {
+    id,
+    objectId,
+    erfNumber,
+    suburb,
+    address,
+    zoningCode,
+    zoningDescription,
+    extentM2,
+    valuationZar,
+    center,
+    lngLat,
+    provenance,
+    provenanceBadge,
+    geometry: feature.geometry ?? null,
+    rawFeature: feature,
+  };
+}
+
+/**
+ * Shared typed Erf resolver for statutory pages (/app/heritage, /app/planning/wizard, /app/appeals).
+ * Awaits `searchCCTParcels`, reads `features[0]`, normalizes Tier-2 and live ArcGIS properties,
+ * computes a validated EPSG:4326 centroid, and returns explicit provenance.
+ */
+export async function resolveParcelByErf(
+  erfQuery: string,
+  deps?: { searchFn?: (searchTerm: string) => Promise<{ type?: string; features?: any[] } | null | undefined> }
+): Promise<ResolvedErfParcel | null> {
+  const cleanTerm = erfQuery.trim();
+  if (!cleanTerm) return null;
+
+  const searchFn = deps?.searchFn ?? searchCCTParcels;
+  const featureCollection = await searchFn(cleanTerm);
+  const firstFeature =
+    featureCollection && Array.isArray(featureCollection.features)
+      ? featureCollection.features[0]
+      : null;
+
+  if (!firstFeature) return null;
+  return normalizeParcelFeature(firstFeature, cleanTerm);
 }
 
 export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: string) {

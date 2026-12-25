@@ -4,23 +4,29 @@
  * PURPOSE:
  *   Statutory Planning & Land Use Departure Wizard for Cape Town parcels.
  *   Evaluates Municipal Planning By-law (MPBL 2015) departures, Development
- *   Management Scheme (DMS) bulk thresholds, SPLUMA principles, and drafts
- *   bounded, evidence-grounded planning motivations.
+ *   Management Scheme (DMS) bulk thresholds, SPLUMA principles, drafts
+ *   bounded, evidence-grounded planning motivations, persists drafts locally,
+ *   and exports a complete 5-step rezoning pre-screening summary.
  *
  * RESPONSIBILITIES:
- *   - Step 1: Baseline Cadastre & Current Zoning (Erf, suburb, extent, zoning code).
+ *   - Step 1: Baseline Cadastre & Current Zoning via `resolveParcelByErf`.
  *   - Step 2: Proposed Rights & Departure Assessment (Coverage %, FAR, Height, Setbacks).
- *   - Step 3: Parking & Infrastructure Bay Calculations (DMS Chapter 15 requirements).
+ *   - Step 3: Statutory Departure Gap Analysis (DMS 2015 thresholds).
  *   - Step 4: SPLUMA 2013 Section 7 Evaluation (5 core planning principles).
- *   - Step 5: Non-Authoritative AI Motivation Drafting (Labeled ADVISORY, cites DMS clauses).
- *   - Step 6: Departure Schedule Export & Review.
+ *   - Step 5: Non-Authoritative AI Motivation Drafting & real downloadable summary export.
+ *   - Local draft persistence in `localStorage` with an explicit Reset Draft control.
  *
  * ARCHITECTURE ROLE:
  *   Dedicated statutory workflow mounted under /app/rezoning-wizard or /app/planning/wizard.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-25: Switched `handleErfLookup` from broken `searchCCTParcels` array check to
+ *     `resolveParcelByErf`, added `localStorage` draft persistence + Reset Draft control,
+ *     and replaced the no-op completion toast with a real client-side Markdown summary download.
  * ============================================================
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Compass,
   Building,
@@ -30,13 +36,29 @@ import {
   ArrowLeft,
   Sparkles,
   Scale,
+  Download,
+  RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { calculateStatutoryBulk } from '@/services/ZoningEnvelopeMassingService';
-import { searchCCTParcels } from '@/source_connectors/cctOpenDataClient';
+import {
+  resolveParcelByErf,
+  type ResolvedParcelProvenance,
+} from '@/source_connectors/cctOpenDataClient';
 import { geminiService } from '@/services/geminiService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+
+export const REZONING_DRAFT_STORAGE_KEY = 'capewise.rezoningWizard.draft.v1';
+
+const DEFAULT_CURRENT_ZONING_OPTIONS = [
+  { code: 'SR1', label: 'Single Residential 1 (SR1)' },
+  { code: 'SR2', label: 'Single Residential 2 (SR2)' },
+  { code: 'GR1', label: 'General Residential 1 (GR1)' },
+  { code: 'GR2', label: 'General Residential 2 (GR2)' },
+  { code: 'GB1', label: 'General Business 1 (GB1)' },
+  { code: 'MU2', label: 'Mixed Use 2 (MU2)' },
+];
 
 export interface WizardState {
   erfNumber: string;
@@ -58,18 +80,16 @@ export interface WizardState {
     goodAdministration: string;
   };
   aiDraftedMotivation?: string;
+  parcelProvenance?: ResolvedParcelProvenance | null;
+  parcelProvenanceBadge?: string | null;
+  parcelAddress?: string | null;
 }
 
 export const REZONING_STATUTORY_DISCLAIMER =
   'STATUTORY ADVISORY: This tool is an automated spatial planning pre-screening engine. It does NOT constitute a formal Land Use Planning Application under Section 42 of the City of Cape Town Municipal Planning By-law (MPBL 2015). Statutory applications must be compiled and submitted by an accredited SACPLAN Professional Planner.';
 
-export const RezoningWizard: React.FC = () => {
-  useRouteMeta({ title: 'Rezoning Wizard — CapeWise GIS' });
-  const { toast } = useToast();
-  const [currentStep, setCurrentStep] = useState<number>(1);
-  const [loading, setLoading] = useState<boolean>(false);
-
-  const [state, setState] = useState<WizardState>({
+export function createDefaultWizardState(): WizardState {
+  return {
     erfNumber: '2415',
     suburb: 'Claremont',
     extentM2: 650,
@@ -88,7 +108,157 @@ export const RezoningWizard: React.FC = () => {
       resilience: 'Compact building envelope incorporates permeable surfaces and solar orientation.',
       goodAdministration: 'Complies with procedural notice requirements under MPBL Section 82.',
     },
-  });
+    parcelProvenance: null,
+    parcelProvenanceBadge: null,
+    parcelAddress: null,
+  };
+}
+
+interface PersistedRezoningDraft {
+  state: WizardState;
+  currentStep: number;
+  updatedAt: string;
+}
+
+function loadPersistedDraft(): { state: WizardState; currentStep: number } {
+  const defaults = createDefaultWizardState();
+  if (typeof window === 'undefined') {
+    return { state: defaults, currentStep: 1 };
+  }
+  try {
+    const raw = window.localStorage.getItem(REZONING_DRAFT_STORAGE_KEY);
+    if (!raw) return { state: defaults, currentStep: 1 };
+    const parsed = JSON.parse(raw) as Partial<PersistedRezoningDraft>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.state) {
+      return { state: defaults, currentStep: 1 };
+    }
+    const s = parsed.state;
+    const step =
+      typeof parsed.currentStep === 'number' &&
+      parsed.currentStep >= 1 &&
+      parsed.currentStep <= 5
+        ? Math.trunc(parsed.currentStep)
+        : 1;
+    return {
+      currentStep: step,
+      state: {
+        ...defaults,
+        ...s,
+        splumaAlignment: {
+          ...defaults.splumaAlignment,
+          ...(s.splumaAlignment ?? {}),
+        },
+      },
+    };
+  } catch {
+    return { state: defaults, currentStep: 1 };
+  }
+}
+
+type StatutoryBulkSnapshot = ReturnType<typeof calculateStatutoryBulk>;
+
+export function buildRezoningSummaryMarkdown(
+  state: WizardState,
+  currentBulk: StatutoryBulkSnapshot,
+  proposedBulk: StatutoryBulkSnapshot,
+  exportedAtIso: string = new Date().toISOString()
+): string {
+  const heightDeparture = state.proposedHeightMeters > currentBulk.maxPermissibleHeightMeters;
+  const coverageDeparture = state.proposedCoveragePercent > currentBulk.maxCoveragePercent;
+  const farDeparture = state.proposedFar > currentBulk.floorFactor;
+  const requiredCommonSetback = currentBulk.setbacks?.commonBoundaryMeters ?? 3.0;
+  const setbackDeparture = state.commonBoundarySetbackMeters < requiredCommonSetback;
+
+  const lines = [
+    `# CapeWise Rezoning & Statutory Departure Pre-Screening Summary`,
+    ``,
+    `- **Generated At:** ${exportedAtIso}`,
+    `- **Property:** Erf ${state.erfNumber}, ${state.suburb}`,
+    ...(state.parcelAddress ? [`- **Address:** ${state.parcelAddress}`] : []),
+    `- **Cadastre Provenance:** ${state.parcelProvenanceBadge ?? 'User-entered parameters (not resolved from cadastre)'}`,
+    ``,
+    `## Step 1: Cadastre & Baseline Rights`,
+    `- **Erf Number:** ${state.erfNumber}`,
+    `- **Suburb / Planning District:** ${state.suburb}`,
+    `- **Site Extent:** ${state.extentM2} m²`,
+    `- **Current Zoning (DMS 2015):** ${state.currentZoning}`,
+    `- **Current Allowable Max Height:** ${currentBulk.maxPermissibleHeightMeters} m`,
+    `- **Current Allowable Max Coverage:** ${currentBulk.maxCoveragePercent}%`,
+    `- **Current Allowable Floor Factor (FAR):** ${currentBulk.floorFactor}`,
+    ``,
+    `## Step 2: Proposed Rights & Development Scope`,
+    `- **Target / Proposed Zoning:** ${state.proposedZoning}`,
+    `- **Proposed Building Height:** ${state.proposedHeightMeters} m (target zone max: ${proposedBulk.maxPermissibleHeightMeters} m)`,
+    `- **Proposed Ground Coverage:** ${state.proposedCoveragePercent}% (target zone max: ${proposedBulk.maxCoveragePercent}%)`,
+    `- **Proposed Floor Factor (FAR):** ${state.proposedFar} (target zone max: ${proposedBulk.floorFactor})`,
+    `- **Proposed Parking Bays:** ${state.proposedParkingBays}`,
+    `- **Proposed Street Setback:** ${state.streetSetbackMeters} m`,
+    `- **Proposed Common Boundary Setback:** ${state.commonBoundarySetbackMeters} m`,
+    ``,
+    `## Step 3: Statutory Departure Gap Analysis`,
+    `- **Height:** ${heightDeparture ? `Departure Required (+${(state.proposedHeightMeters - currentBulk.maxPermissibleHeightMeters).toFixed(1)} m)` : 'Within Permitted Envelope'}`,
+    `- **Coverage:** ${coverageDeparture ? `Departure Required (+${state.proposedCoveragePercent - currentBulk.maxCoveragePercent}%)` : 'Within Permitted Envelope'}`,
+    `- **Floor Factor (FAR):** ${farDeparture ? `Departure Required (+${(state.proposedFar - currentBulk.floorFactor).toFixed(2)})` : 'Within Permitted Envelope'}`,
+    `- **Common Boundary Setback:** ${setbackDeparture ? `Departure Required (Relaxation from ${requiredCommonSetback} m to ${state.commonBoundarySetbackMeters} m)` : 'Compliant'}`,
+    ``,
+    `## Step 4: SPLUMA Act 16 of 2013 Section 7 Alignment`,
+    `- **Spatial Justice:** ${state.splumaAlignment.spatialJustice}`,
+    `- **Spatial Sustainability:** ${state.splumaAlignment.sustainability}`,
+    `- **Efficiency:** ${state.splumaAlignment.efficiency}`,
+    `- **Spatial Resilience:** ${state.splumaAlignment.resilience}`,
+    `- **Good Administration:** ${state.splumaAlignment.goodAdministration}`,
+    ``,
+    `## Step 5: Non-Authoritative Planning Motivation Draft`,
+    state.aiDraftedMotivation?.trim()
+      ? state.aiDraftedMotivation.trim()
+      : '_No AI/template motivation drafted prior to export._',
+    ``,
+    `---`,
+    `${REZONING_STATUTORY_DISCLAIMER}`,
+    ``,
+  ];
+
+  return lines.join('\n');
+}
+
+function triggerSummaryDownload(markdownContent: string, erfNumber: string): string {
+  const safeErf = erfNumber.replace(/[^A-Za-z0-9_-]/g, '') || 'draft';
+  const filename = `capewise-rezoning-summary-erf-${safeErf}.md`;
+  const blob = new Blob([markdownContent], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return filename;
+}
+
+export const RezoningWizard: React.FC = () => {
+  useRouteMeta({ title: 'Rezoning Wizard — CapeWise GIS' });
+  const { toast } = useToast();
+  const initialDraft = loadPersistedDraft();
+  const [currentStep, setCurrentStep] = useState<number>(initialDraft.currentStep);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [isLookingUp, setIsLookingUp] = useState<boolean>(false);
+  const [state, setState] = useState<WizardState>(initialDraft.state);
+
+  // Persist wizard draft locally across reloads
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const payload: PersistedRezoningDraft = {
+        state,
+        currentStep,
+        updatedAt: new Date().toISOString(),
+      };
+      window.localStorage.setItem(REZONING_DRAFT_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota or privacy-mode errors gracefully
+    }
+  }, [state, currentStep]);
 
   const currentBulk = calculateStatutoryBulk({
     parcelAreaM2: Math.max(state.extentM2, 10),
@@ -104,27 +274,80 @@ export const RezoningWizard: React.FC = () => {
   const coverageDeparture = state.proposedCoveragePercent > currentBulk.maxCoveragePercent;
   const farDeparture = state.proposedFar > currentBulk.floorFactor;
 
+  const zoningOptions = DEFAULT_CURRENT_ZONING_OPTIONS.some(
+    (opt) => opt.code === state.currentZoning
+  )
+    ? DEFAULT_CURRENT_ZONING_OPTIONS
+    : [
+        ...DEFAULT_CURRENT_ZONING_OPTIONS,
+        { code: state.currentZoning, label: `${state.currentZoning} (Resolved from Cadastre)` },
+      ];
+
   const handleErfLookup = async () => {
-    if (!state.erfNumber.trim()) return;
-    const parcels = await searchCCTParcels(state.erfNumber.trim());
-    if (parcels.length > 0) {
-      const p = parcels[0];
-      setState((prev) => ({
-        ...prev,
-        suburb: p.suburb || prev.suburb,
-        extentM2: p.area_sqm || prev.extentM2,
-        currentZoning: p.zoning || prev.currentZoning,
-      }));
+    const query = state.erfNumber.trim();
+    if (!query) return;
+
+    setIsLookingUp(true);
+    try {
+      const parcel = await resolveParcelByErf(query);
+      if (parcel) {
+        setState((prev) => ({
+          ...prev,
+          erfNumber: parcel.erfNumber || prev.erfNumber,
+          suburb: parcel.suburb || prev.suburb,
+          extentM2: parcel.extentM2 ?? prev.extentM2,
+          currentZoning: parcel.zoningCode || prev.currentZoning,
+          parcelProvenance: parcel.provenance,
+          parcelProvenanceBadge: parcel.provenanceBadge,
+          parcelAddress: parcel.address,
+        }));
+        toast({
+          title: 'Cadastral Erf Resolved',
+          description: `Found Erf ${parcel.erfNumber} in ${parcel.suburb}${parcel.extentM2 ? ` (${parcel.extentM2} m²)` : ''} [${parcel.provenanceBadge}].`,
+        });
+      } else {
+        toast({
+          title: 'Erf Not Found',
+          description: `No parcel matching Erf '${query}' was found. Using entered parameters.`,
+          variant: 'destructive',
+        });
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unable to query cadastre.';
       toast({
-        title: 'Cadastral Erf Resolved',
-        description: `Found Erf ${p.erf_no} in ${p.suburb} (${p.area_sqm || 650} m²).`,
+        title: 'Cadastre Lookup Error',
+        description: message,
+        variant: 'destructive',
       });
-    } else {
-      toast({
-        title: 'Erf Not Found',
-        description: 'Using entered parameters.',
-      });
+    } finally {
+      setIsLookingUp(false);
     }
+  };
+
+  const handleResetDraft = () => {
+    const defaults = createDefaultWizardState();
+    setState(defaults);
+    setCurrentStep(1);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(REZONING_DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    toast({
+      title: 'Draft Reset',
+      description: 'Cleared saved rezoning draft and restored default parameters.',
+    });
+  };
+
+  const handleExportSummary = () => {
+    const markdown = buildRezoningSummaryMarkdown(state, currentBulk, proposedBulk);
+    const filename = triggerSummaryDownload(markdown, state.erfNumber);
+    toast({
+      title: 'Rezoning Summary Exported',
+      description: `Downloaded ${filename} and saved draft locally.`,
+    });
   };
 
   const handleGenerateAiMotivation = async () => {
@@ -198,17 +421,30 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
 
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
-      {/* Title */}
-      <div className="border-b border-surface-200 dark:border-surface-800 pb-5">
-        <div className="flex items-center gap-2 mb-1">
-          <Compass className="w-6 h-6 text-primary-600" />
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-100 font-display">
-            Rezoning & Statutory Departure Wizard
-          </h1>
+      {/* Title & Draft Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-surface-200 dark:border-surface-800 pb-5">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <Compass className="w-6 h-6 text-primary-600" aria-hidden="true" />
+            <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-100 font-display">
+              Rezoning &amp; Statutory Departure Wizard
+            </h1>
+          </div>
+          <p className="text-sm text-surface-600 dark:text-surface-400">
+            Guided 5-step departure evaluation under the City of Cape Town MPBL 2015 and SPLUMA Act 16 of 2013. Drafts auto-save in your browser.
+          </p>
         </div>
-        <p className="text-sm text-surface-600 dark:text-surface-400">
-          Guided 5-step departure evaluation under the City of Cape Town MPBL 2015 and SPLUMA Act 16 of 2013.
-        </p>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={handleResetDraft}
+          className="min-h-[44px] text-xs font-semibold cursor-pointer self-start sm:self-auto"
+        >
+          <RotateCcw className="w-4 h-4 mr-1.5" aria-hidden="true" />
+          Reset Draft
+        </Button>
       </div>
 
       {/* Stepper Progress */}
@@ -222,16 +458,17 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
         ].map((s) => (
           <button
             key={s.num}
+            type="button"
             onClick={() => setCurrentStep(s.num)}
             className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[44px] transition-all cursor-pointer ${
               currentStep === s.num
-                ? 'bg-primary-600 text-white shadow-xs'
+                ? 'bg-primary-600 text-surface-50 shadow-xs'
                 : currentStep > s.num
-                ? 'bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300'
+                ? 'bg-primary-50 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300'
                 : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-400'
             }`}
           >
-            <span className="w-5 h-5 rounded-full bg-black/10 flex items-center justify-center text-[10px]">
+            <span className="w-5 h-5 rounded-full bg-surface-900/10 flex items-center justify-center text-[10px]">
               {s.num}
             </span>
             <span>{s.label}</span>
@@ -242,10 +479,23 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
       {/* Step 1: Cadastre & Baseline */}
       {currentStep === 1 && (
         <div className="p-6 rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-5">
-          <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-            <Building className="w-5 h-5 text-primary-600" />
-            Step 1: Baseline Cadastre & Current Zoning
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+              <Building className="w-5 h-5 text-primary-600" aria-hidden="true" />
+              Step 1: Baseline Cadastre &amp; Current Zoning
+            </h2>
+            {state.parcelProvenanceBadge && (
+              <span
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold ${
+                  state.parcelProvenance === 'demo-fixture'
+                    ? 'bg-state-warning/15 text-state-warning'
+                    : 'bg-primary-500/15 text-primary-700 dark:text-primary-300'
+                }`}
+              >
+                {state.parcelProvenanceBadge}
+              </span>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
@@ -260,8 +510,15 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                   onChange={(e) => setState({ ...state, erfNumber: e.target.value })}
                   className="flex-1 px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
                 />
-                <Button size="sm" variant="outline" onClick={handleErfLookup} className="min-h-[44px] text-xs">
-                  Lookup
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleErfLookup}
+                  disabled={isLookingUp || !state.erfNumber.trim()}
+                  className="min-h-[44px] text-xs cursor-pointer"
+                >
+                  {isLookingUp ? 'Looking up...' : 'Lookup Erf'}
                 </Button>
               </div>
             </div>
@@ -302,12 +559,11 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 onChange={(e) => setState({ ...state, currentZoning: e.target.value })}
                 className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
               >
-                <option value="SR1">Single Residential 1 (SR1)</option>
-                <option value="SR2">Single Residential 2 (SR2)</option>
-                <option value="GR1">General Residential 1 (GR1)</option>
-                <option value="GR2">General Residential 2 (GR2)</option>
-                <option value="GB1">General Business 1 (GB1)</option>
-                <option value="MU2">Mixed Use 2 (MU2)</option>
+                {zoningOptions.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -325,8 +581,8 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
       {currentStep === 2 && (
         <div className="p-6 rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-5">
           <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-            <Building className="w-5 h-5 text-primary-600" />
-            Step 2: Proposed Rights & Development Scope
+            <Building className="w-5 h-5 text-primary-600" aria-hidden="true" />
+            Step 2: Proposed Rights &amp; Development Scope
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -396,7 +652,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
       {currentStep === 3 && (
         <div className="p-6 rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-5">
           <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-            <Scale className="w-5 h-5 text-primary-600" />
+            <Scale className="w-5 h-5 text-primary-600" aria-hidden="true" />
             Step 3: Statutory Departure Gap Analysis
           </h2>
 
@@ -410,11 +666,11 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               </div>
               {heightDeparture ? (
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-state-warning">
-                  <AlertTriangle className="w-4 h-4" /> Departure Required (+{(state.proposedHeightMeters - currentBulk.maxPermissibleHeightMeters).toFixed(1)}m)
+                  <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Departure Required (+{(state.proposedHeightMeters - currentBulk.maxPermissibleHeightMeters).toFixed(1)}m)
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-state-success">
-                  <CheckCircle2 className="w-4 h-4" /> Within Permitted Envelope
+                  <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> Within Permitted Envelope
                 </span>
               )}
             </div>
@@ -428,11 +684,29 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               </div>
               {coverageDeparture ? (
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-state-warning">
-                  <AlertTriangle className="w-4 h-4" /> Departure Required (+{(state.proposedCoveragePercent - currentBulk.maxCoveragePercent)}%)
+                  <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Departure Required (+{(state.proposedCoveragePercent - currentBulk.maxCoveragePercent)}%)
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-state-success">
-                  <CheckCircle2 className="w-4 h-4" /> Within Permitted Envelope
+                  <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> Within Permitted Envelope
+                </span>
+              )}
+            </div>
+
+            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between">
+              <div>
+                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 block">Floor Factor (FAR)</span>
+                <span className="text-xs text-surface-500">
+                  Current allowable: {currentBulk.floorFactor} | Proposed: {state.proposedFar}
+                </span>
+              </div>
+              {farDeparture ? (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-state-warning">
+                  <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Departure Required (+{(state.proposedFar - currentBulk.floorFactor).toFixed(2)})
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-state-success">
+                  <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> Within Permitted Envelope
                 </span>
               )}
             </div>
@@ -441,16 +715,16 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               <div>
                 <span className="text-xs font-bold text-surface-900 dark:text-surface-100 block">Common Boundary Setback</span>
                 <span className="text-xs text-surface-500">
-                  Current statutory requirement: 3.0m | Proposed: {state.commonBoundarySetbackMeters}m
+                  Current statutory requirement: {currentBulk.setbacks?.commonBoundaryMeters ?? 3.0}m | Proposed: {state.commonBoundarySetbackMeters}m
                 </span>
               </div>
-              {state.commonBoundarySetbackMeters < 3.0 ? (
+              {state.commonBoundarySetbackMeters < (currentBulk.setbacks?.commonBoundaryMeters ?? 3.0) ? (
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-state-warning">
-                  <AlertTriangle className="w-4 h-4" /> Departure Required (Relaxation to {state.commonBoundarySetbackMeters}m)
+                  <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Departure Required (Relaxation to {state.commonBoundarySetbackMeters}m)
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-state-success">
-                  <CheckCircle2 className="w-4 h-4" /> Compliant
+                  <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> Compliant
                 </span>
               )}
             </div>
@@ -462,7 +736,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
       {currentStep === 4 && (
         <div className="p-6 rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-5">
           <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-            <Scale className="w-5 h-5 text-primary-600" />
+            <Scale className="w-5 h-5 text-primary-600" aria-hidden="true" />
             Step 4: SPLUMA Act 16 of 2013 Alignment Principles
           </h2>
 
@@ -492,12 +766,13 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
       {/* Step 5: AI Motivation Draft */}
       {currentStep === 5 && (
         <div className="p-6 rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-primary-600" />
+              <Sparkles className="w-5 h-5 text-primary-600" aria-hidden="true" />
               Step 5: Non-Authoritative Planning Motivation Draft
             </h2>
             <Button
+              type="button"
               onClick={handleGenerateAiMotivation}
               disabled={loading}
               className="min-h-[44px] text-xs font-semibold cursor-pointer"
@@ -508,11 +783,12 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
 
           {state.aiDraftedMotivation ? (
             <div className="space-y-3">
-              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-950 font-mono text-xs whitespace-pre-wrap max-h-96 overflow-y-auto text-surface-800 dark:text-surface-200">
+              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-900 font-mono text-xs whitespace-pre-wrap max-h-96 overflow-y-auto text-surface-800 dark:text-surface-200">
                 {state.aiDraftedMotivation}
               </div>
               <div className="flex justify-end gap-2">
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => {
@@ -527,7 +803,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
             </div>
           ) : (
             <div className="p-8 text-center text-xs text-surface-500 border border-dashed border-surface-300 dark:border-surface-700 rounded-xl">
-              Click &quot;Draft Motivation with AI&quot; to compile your statutory proposal into a structured SPLUMA & MPBL motivation brief.
+              Click &quot;Draft Motivation with AI&quot; to compile your statutory proposal into a structured SPLUMA &amp; MPBL motivation brief, then export your complete 5-step summary below.
             </div>
           )}
         </div>
@@ -536,29 +812,33 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
       {/* Navigation Buttons */}
       <div className="flex items-center justify-between pt-4 border-t border-surface-200 dark:border-surface-800">
         <Button
+          type="button"
           variant="outline"
           disabled={currentStep === 1}
           onClick={() => setCurrentStep((prev) => Math.max(1, prev - 1))}
           className="min-h-[44px] text-xs font-semibold cursor-pointer"
         >
-          <ArrowLeft className="w-4 h-4 mr-1.5" /> Previous
+          <ArrowLeft className="w-4 h-4 mr-1.5" aria-hidden="true" /> Previous
         </Button>
 
         {currentStep < 5 ? (
           <Button
+            type="button"
             variant="default"
             onClick={() => setCurrentStep((prev) => Math.min(5, prev + 1))}
             className="min-h-[44px] text-xs font-semibold cursor-pointer"
           >
-            Next <ArrowRight className="w-4 h-4 ml-1.5" />
+            Next <ArrowRight className="w-4 h-4 ml-1.5" aria-hidden="true" />
           </Button>
         ) : (
           <Button
+            type="button"
             variant="default"
-            onClick={() => toast({ title: 'Rezoning Dossier Saved', description: 'Application parameters stored in project.' })}
+            onClick={handleExportSummary}
             className="min-h-[44px] text-xs font-semibold cursor-pointer"
           >
-            Complete & Export Summary
+            <Download className="w-4 h-4 mr-1.5" aria-hidden="true" />
+            Complete &amp; Export Summary
           </Button>
         )}
       </div>
