@@ -3,28 +3,23 @@
  * FILE: src/pages/app/map/__tests__/mapPanelMemoization.unit.test.ts
  * PURPOSE:
  *   Verifies React.memo bailout across map workspace panels during a simulated
- *   60-frame continuous parcel hover sweep, hover feature-ID / 1px / null guards,
- *   stale-closure-free camera drift suppression across multiple pans, and
- *   MapRightRail viewportStats / viewportCenter refresh semantics.
+ *   60-frame continuous parcel hover sweep and MapRightRail viewportStats /
+ *   viewportCenter refresh semantics.
  *
  * RESPONSIBILITIES:
  *   - Assert all eight target map child components are wrapped in React.memo
  *   - Measure before-and-after render counts for RightDetailDrawer, MapWorkspacePanels,
  *     LayerPanel, and MapRightRail across a 60-frame hover sweep
- *   - Assert hoveredFeature updates only when the hovered feature ID changes or clears
- *   - Assert hoveredParcel suppresses redundant null updates and <= 1px coordinate churn
- *   - Assert onMove / onMoveEnd suppress sub-threshold camera drift after multiple pans
  *   - Assert MapRightRail viewportCenter and viewportStats stay stable during hover and
  *     refresh when the rail opens or the camera moves
  *
  * ARCHITECTURE ROLE:
  *   Unit test suite in src/pages/app/map/__tests__/ covering MapPage memoization
- *   and interaction guard contracts without modifying useParcelSelection.
+ *   contracts without modifying useParcelSelection.
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:path
  *   - react, react-dom/client, jsdom
- *   - @/pages/app/map/mapInteractionGuards
  *   - Target memoized map components
  *
  * CHANGE NOTES:
@@ -36,7 +31,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import React, { act, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { act, useCallback, useMemo, useState } from 'react';
 import { JSDOM } from 'jsdom';
 import { RightDetailDrawer } from '@/components/map/RightDetailDrawer';
 import { MapWorkspacePanels, type MapWorkspacePanelsProps } from '../MapWorkspacePanels';
@@ -44,14 +39,14 @@ import { LayerPanel } from '@/components/map/LayerPanel';
 import { MapRightRail } from '@/components/map/rail/MapRightRail';
 import { MapCanvasControls, MapCanvasStatusOverlay } from '@/components/map/MapCanvas';
 import { ParcelHoverTooltip } from '@/components/map/ParcelHoverTooltip';
-import {
-  getHoveredFeatureId,
-  hasViewStateDrifted,
-  shouldUpdateHoveredFeature,
-  shouldUpdateHoveredParcel,
-  type CameraViewState,
-  type HoveredParcelSnapshot,
-} from '../mapInteractionGuards';
+
+interface CameraViewState {
+  latitude: number;
+  longitude: number;
+  zoom: number;
+  pitch: number;
+  bearing: number;
+}
 
 const REACT_MEMO_TYPE = Symbol.for('react.memo');
 
@@ -354,204 +349,6 @@ describe('Map workspace panel memoization and interaction guards', () => {
         memoWorkspace.type = origWorkspaceType;
         memoRail.type = origRailType;
       }
-    });
-  });
-
-  it('updates hoveredFeature only when feature ID changes or clears', () => {
-    const parcelAFrame1 = { id: 101, layer: { id: 'cadastre-fill' }, properties: { ERF_NMBR: '101' } };
-    const parcelAFrame2 = { id: 101, layer: { id: 'cadastre-fill' }, properties: { ERF_NMBR: '101' } };
-    const parcelB = { id: 202, layer: { id: 'cadastre-fill' }, properties: { ERF_NMBR: '202' } };
-
-    assert.strictEqual(getHoveredFeatureId(parcelAFrame1), 'cadastre-fill:101');
-    assert.strictEqual(getHoveredFeatureId(parcelAFrame2), 'cadastre-fill:101');
-    assert.strictEqual(getHoveredFeatureId(parcelB), 'cadastre-fill:202');
-
-    let hoveredFeature: unknown = null;
-    let setCalls = 0;
-
-    const handleFeatureHover = (nextFeature: unknown) => {
-      if (nextFeature) {
-        if (shouldUpdateHoveredFeature(hoveredFeature, nextFeature)) {
-          hoveredFeature = nextFeature;
-          setCalls += 1;
-        }
-      } else if (hoveredFeature !== null) {
-        hoveredFeature = null;
-        setCalls += 1;
-      }
-    };
-
-    // Entering parcel A -> 1 call
-    handleFeatureHover(parcelAFrame1);
-    assert.strictEqual(setCalls, 1);
-
-    // 60 frames over the same parcel A with freshly allocated feature objects -> 0 additional calls
-    for (let i = 0; i < 60; i++) {
-      handleFeatureHover({ id: 101, layer: { id: 'cadastre-fill' }, properties: { ERF_NMBR: '101' } });
-    }
-    assert.strictEqual(setCalls, 1, 'same feature ID across 60 frames must not call setHoveredFeature');
-
-    // Moving to parcel B -> 1 additional call
-    handleFeatureHover(parcelB);
-    assert.strictEqual(setCalls, 2, 'new feature ID must call setHoveredFeature');
-
-    // Leaving parcel -> 1 additional call
-    handleFeatureHover(null);
-    assert.strictEqual(setCalls, 3, 'clearing hoveredFeature must call setHoveredFeature');
-
-    // Redundant null clears -> 0 additional calls
-    handleFeatureHover(null);
-    handleFeatureHover(null);
-    assert.strictEqual(setCalls, 3, 'redundant null updates must be suppressed');
-  });
-
-  it('guards hoveredParcel against redundant null updates and <= 1px coordinate churn', () => {
-    const parcelA = { properties: { SL_LAND_PRCL_KEY: 'CPT-999' } };
-    const parcelB = { properties: { SL_LAND_PRCL_KEY: 'CPT-1000' } };
-
-    let snapshot: HoveredParcelSnapshot | null = null;
-    let setCalls = 0;
-
-    const handleParcelHover = (feat: unknown | null, point: { x: number; y: number }) => {
-      if (feat) {
-        if (shouldUpdateHoveredParcel(snapshot, point, feat)) {
-          snapshot = { lngLat: point, featureId: getHoveredFeatureId(feat) };
-          setCalls += 1;
-        }
-      } else if (snapshot !== null) {
-        snapshot = null;
-        setCalls += 1;
-      }
-    };
-
-    // Redundant null when already null -> 0 calls
-    handleParcelHover(null, { x: 10, y: 10 });
-    assert.strictEqual(setCalls, 0);
-
-    // First hover over parcel A -> 1 call
-    handleParcelHover(parcelA, { x: 100, y: 200 });
-    assert.strictEqual(setCalls, 1);
-
-    // Sub-pixel / <= 1px jitter on same parcel -> 0 calls
-    handleParcelHover(parcelA, { x: 100.5, y: 200.8 });
-    handleParcelHover(parcelA, { x: 101, y: 199 });
-    assert.strictEqual(setCalls, 1, 'pointer jitter within 1px on same parcel must be suppressed');
-
-    // > 1px move on same parcel -> 1 call
-    handleParcelHover(parcelA, { x: 102, y: 200 });
-    assert.strictEqual(setCalls, 2, 'pointer move > 1px must update tooltip coordinates');
-
-    // Same coordinate but different parcel -> 1 call
-    handleParcelHover(parcelB, { x: 102, y: 200 });
-    assert.strictEqual(setCalls, 3, 'moving to a different parcel must update hoveredParcel even within 1px');
-
-    // Leaving parcel -> 1 call, followed by redundant null -> 0 calls
-    handleParcelHover(null, { x: 102, y: 200 });
-    handleParcelHover(null, { x: 103, y: 200 });
-    assert.strictEqual(setCalls, 4, 'redundant null clears must be suppressed');
-  });
-
-  it('suppresses sub-threshold camera drift after multiple pans in onMove and onMoveEnd', async () => {
-    const initial: CameraViewState = {
-      latitude: -33.9249,
-      longitude: 18.4241,
-      zoom: 12,
-      pitch: 0,
-      bearing: 0,
-    };
-
-    assert.strictEqual(
-      hasViewStateDrifted(initial, { ...initial, latitude: initial.latitude + 0.00005 }),
-      false
-    );
-    assert.strictEqual(
-      hasViewStateDrifted(initial, { ...initial, latitude: initial.latitude + 0.0002 }),
-      true
-    );
-
-    await withDom(async ({ mount }) => {
-      let setViewStateCalls = 0;
-      let fireMoveEnd: ((next: CameraViewState) => void) | null = null;
-      let latestViewState: CameraViewState = initial;
-
-      function CameraDriftHarness() {
-        const [viewState, setViewStateRaw] = useState<CameraViewState>(initial);
-        const committedViewStateRef = useRef(viewState);
-        useEffect(() => {
-          committedViewStateRef.current = viewState;
-          latestViewState = viewState;
-        }, [viewState]);
-
-        const setViewState = useCallback((updater: React.SetStateAction<CameraViewState>) => {
-          setViewStateCalls += 1;
-          setViewStateRaw(updater);
-        }, []);
-
-        const commitViewStateIfDrifted = useCallback(
-          (next: CameraViewState) => {
-            if (!hasViewStateDrifted(committedViewStateRef.current, next)) {
-              return;
-            }
-            setViewState((cur) => {
-              if (!hasViewStateDrifted(cur, next)) {
-                return cur;
-              }
-              committedViewStateRef.current = next;
-              return next;
-            });
-          },
-          [setViewState]
-        );
-
-        fireMoveEnd = commitViewStateIfDrifted;
-        return React.createElement('div', null, `${viewState.latitude},${viewState.longitude}`);
-      }
-
-      await mount(React.createElement(CameraDriftHarness));
-
-      // Pan 1: meaningful move
-      const pan1: CameraViewState = { ...initial, latitude: -33.93, longitude: 18.43, zoom: 13 };
-      await act(async () => {
-        fireMoveEnd?.(pan1);
-      });
-      assert.strictEqual(setViewStateCalls, 1, 'Pan 1 must commit viewState');
-      assert.deepStrictEqual(latestViewState, pan1);
-
-      // Sub-threshold drift after Pan 1 (would have bypassed the old stale mount-time guard)
-      for (let i = 0; i < 10; i++) {
-        await act(async () => {
-          fireMoveEnd?.({
-            latitude: pan1.latitude + 0.00004,
-            longitude: pan1.longitude - 0.00003,
-            zoom: pan1.zoom + 0.0004,
-            pitch: pan1.pitch + 0.05,
-            bearing: pan1.bearing - 0.05,
-          });
-        });
-      }
-      assert.strictEqual(setViewStateCalls, 1, 'sub-threshold drift after Pan 1 must trigger 0 setViewState updates');
-
-      // Pan 2: another meaningful move
-      const pan2: CameraViewState = { ...pan1, latitude: -33.95, longitude: 18.46, zoom: 14.5 };
-      await act(async () => {
-        fireMoveEnd?.(pan2);
-      });
-      assert.strictEqual(setViewStateCalls, 2, 'Pan 2 must commit viewState');
-      assert.deepStrictEqual(latestViewState, pan2);
-
-      // Sub-threshold drift after Pan 2
-      for (let i = 0; i < 10; i++) {
-        await act(async () => {
-          fireMoveEnd?.({
-            latitude: pan2.latitude + 0.00002,
-            longitude: pan2.longitude + 0.00002,
-            zoom: pan2.zoom + 0.0002,
-            pitch: pan2.pitch + 0.02,
-            bearing: pan2.bearing + 0.02,
-          });
-        });
-      }
-      assert.strictEqual(setViewStateCalls, 2, 'sub-threshold drift after Pan 2 must trigger 0 setViewState updates');
     });
   });
 

@@ -18,10 +18,13 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run dev` — `tsx server.ts`; Vite middleware mounted inside Express (no separate dev server). HMR port follows `PORT`/`CLIENT_PORT`.
 - `npm run build` — `vite build` + esbuild server bundle → `dist/`
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
-- `npm run lint` — `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && tsc --noEmit`
+- `npm run typecheck` — `tsc --noEmit && tsc -p scripts/learning/tsconfig.json --noEmit` (covers `src/`, `server.ts`, `bin/`, and strict `scripts/learning/`)
+- `npm run lint` — `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`
 - `npm run test:quality` — quality regression suite (CI `tests` job)
 - `npm run test:all` — quality + authz + domain + unit suites
 - `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
+- `npm run citations:gate` — verify instruction citations have no dead numbered sections or unresolved heading references (CI `security-compliance` job)
+- `npm run jargon:gate -- --dir .` — verify user-facing copy under `src/` contains no internal engineering jargon leaks (CI `security-compliance` job)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
@@ -103,13 +106,14 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 - Fetch upstream first (`git fetch --all --prune`), work on short-lived `feat/*`/`fix/*`/`chore/*` branches, rebase onto trunk, one branch per task, never mix unrelated work.
 - `git push --force` forbidden without authorization (use `--force-with-lease` on isolated branches only). Never force-push to trunk.
 - Diff hygiene before completing: `git status`, `git diff --stat`, `git diff`. Stage explicit paths, never `git add -A`. Conventional commits `type(scope): subject`.
+- Conflict triage & lockfiles: `.github/workflows/jules-pr-reconcile.yml` labels conflicting PRs with hot-file tags (`conflict:package-json`, `conflict:package-lock`, `conflict:server-ts`, `conflict:ci-yml`, `conflict:pages-app`) and wave priority (`conflict-wave:1`–`4`). Root `.gitattributes` applies `merge=union` only to append-only files (`CHANGELOG.md`) — never structured JSON/YAML/TS/lockfiles. Resolve `package-lock.json` conflicts by regenerating: `git checkout --theirs package-lock.json && npm install --package-lock-only && npm ci` (see `docs/engineering/domains/git-and-ci.md`).
 
 ## Quality gates
 
 Run before push/merge; paste output tails.
 
 ```bash
-npx tsc --noEmit
+npm run typecheck
 npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
 npm run test:quality
 npm run qa:test-scripts
@@ -118,9 +122,11 @@ npm run security:gate
 npm run security:env-names
 npm run compliance:check
 npm run docs:links
+npm run citations:gate
 npm run docs:specs
 npm run docs:mermaid
 npm run governance:gate -- --dir .
+npm run jargon:gate -- --dir .
 ```
 
 Shell scripts additionally: `bash -n` + `shellcheck`.

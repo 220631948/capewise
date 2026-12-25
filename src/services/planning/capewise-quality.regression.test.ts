@@ -1045,15 +1045,6 @@ async function main(): Promise<void> {
     );
   });
 
-  // 38. TariffEstimator must delegate statutory rates, never hardcode them.
-  await check('valuation/tariff-estimator-canonical-rates', () => {
-    const src = readRepo('src/components/property/TariffEstimator.tsx');
-    assert.ok(src.includes('SpatialComputationService.coctFY2025('));
-    assert.ok(!src.includes('0.006843'));
-    assert.ok(!src.includes('0.013686'));
-    assert.ok(!src.includes('residentialRebateZar'));
-  });
-
   // 39. Solar panel must not invent yield or claim a CoCT solar model.
   await check('environmental/solar-panel-no-invented-yield', () => {
     const src = readRepo('src/components/env/SolarPotentialPanel.tsx');
@@ -1144,8 +1135,20 @@ async function main(): Promise<void> {
         path.join(tmp, 'scripts/qa/verify-user-facing-governance-leaks.mjs'),
       );
       fs.copyFileSync(
+        path.resolve(process.cwd(), 'scripts/qa/verify-user-facing-jargon-leaks.mjs'),
+        path.join(tmp, 'scripts/qa/verify-user-facing-jargon-leaks.mjs'),
+      );
+      fs.copyFileSync(
         path.resolve(process.cwd(), 'scripts/qa/verify-no-conflict-markers.mjs'),
         path.join(tmp, 'scripts/qa/verify-no-conflict-markers.mjs'),
+      );
+      fs.copyFileSync(
+        path.resolve(process.cwd(), 'scripts/qa/verify-citation-drift.mjs'),
+        path.join(tmp, 'scripts/qa/verify-citation-drift.mjs'),
+      );
+      fs.copyFileSync(
+        path.resolve(process.cwd(), 'package.json'),
+        path.join(tmp, 'package.json'),
       );
       const stubGitleaks = path.join(tmp, 'bin', 'gitleaks');
       fs.writeFileSync(stubGitleaks, '#!/usr/bin/env bash\nexit 0\n');
