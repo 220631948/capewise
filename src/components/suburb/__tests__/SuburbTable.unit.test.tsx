@@ -84,4 +84,21 @@ if (!html.includes('<button type="button"')) {
   throw new Error('Sortable headers must contain native <button type="button"> triggers');
 }
 
+// Verify profile links and per-row map actions
+if (!html.includes('/app/areas/camps-bay')) {
+  throw new Error('Camps Bay row must link to /app/areas/camps-bay');
+}
+if (!html.includes('/app/areas/green-point')) {
+  throw new Error('Green Point row must link to /app/areas/green-point');
+}
+if (!html.includes('/app/areas/sea-point')) {
+  throw new Error('Sea Point row must link to /app/areas/sea-point');
+}
+if (!html.includes('/app/map?allotmentArea=Camps%20Bay')) {
+  throw new Error('Camps Bay row must include /app/map?allotmentArea=Camps%20Bay map action');
+}
+if (!html.includes('View on map')) {
+  throw new Error('SuburbRow must render visible View on map action label');
+}
+
 export { defaultProps };

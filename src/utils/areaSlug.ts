@@ -2,14 +2,15 @@
  * ============================================================
  * FILE: src/utils/areaSlug.ts
  * PURPOSE:
- *   Shared slug normalization, generation, suburb matching, and route-path
- *   builders for Cape Town areas and suburbs across AreaIndexPage,
- *   SuburbIndexPage, SuburbRow, AreaDetailPage, and OmniSearchPalette.
+ *   Shared slug normalization, generation, suburb matching, hit label
+ *   extraction, and route-path builders for Cape Town areas and suburbs
+ *   across SuburbIndexPage, SuburbRow, AreaDetailPage, and OmniSearchPalette.
  *
  * RESPONSIBILITIES:
  *   - Convert suburb/area display names into stable URL slugs
  *   - Normalize incoming :areaId route parameters for API lookup
  *   - Match an :areaId parameter against CoCT GV2025 SuburbListItem records
+ *   - Extract clean suburb names from Omni-Search parcel and area hits
  *   - Build canonical /app/areas/:slug and /app/map?allotmentArea=... paths
  *
  * ARCHITECTURE ROLE:
@@ -21,18 +22,18 @@
  *   - matchSuburbForAreaId
  *   - buildAreaDetailPath
  *   - buildAreaMapPath
+ *   - extractSuburbLabelFromHit
  *
  * DEPENDENCIES:
  *   - @/types/suburb (SuburbListItem type)
  *
  * DATA FLOW:
- *   Input: suburb/area name strings or route :areaId params and SuburbListItem[]
+ *   Input: suburb/area name strings, search hit objects, or route :areaId params and SuburbListItem[]
  *   Output: normalized slugs, matched SuburbListItem | null, canonical app paths
  *
  * CHANGE NOTES:
- *   - 2026-12-25: Extracted from AreaDetailPage into shared module so
- *     AreaIndexPage, SuburbRow, OmniSearchPalette, and AreaDetailPage share
- *     one canonical slug and matching contract.
+ *   - 2026-12-25: Consolidated shared slug, matching, hit-label extraction,
+ *     and canonical path builders into one module.
  *
  * AI AGENT NOTES:
  *   - Keep normalizeAreaSlug and matchSuburbForAreaId backward compatible with
@@ -101,7 +102,7 @@ export function matchSuburbForAreaId(
  */
 export function buildAreaDetailPath(suburbName: string): string {
   const slug = toAreaSlug(suburbName);
-  return slug ? `/app/areas/${slug}` : '/app/areas';
+  return slug ? `/app/areas/${slug}` : '/app/suburbs';
 }
 
 /**
@@ -110,4 +111,34 @@ export function buildAreaDetailPath(suburbName: string): string {
 export function buildAreaMapPath(suburbName: string): string {
   const trimmed = suburbName.trim();
   return trimmed ? `/app/map?allotmentArea=${encodeURIComponent(trimmed)}` : '/app/map';
+}
+
+/**
+ * Extracts a clean suburb name suitable for `/app/areas/:slug` and
+ * `/app/map?allotmentArea=` navigation from an Omni-Search hit.
+ */
+export function extractSuburbLabelFromHit(hit: {
+  suburb?: string | null;
+  allotmentArea?: string | null;
+  properties?: { Town_name?: string | null; isMunicipalArea?: boolean } | null;
+}): string | null {
+  const raw =
+    hit.suburb ||
+    hit.allotmentArea ||
+    hit.properties?.Town_name ||
+    null;
+
+  if (!raw || typeof raw !== 'string') return null;
+
+  // Strip trailing "(Region)" suffixes on municipal area records such as
+  // "Sea Point & Camps Bay (Atlantic Seaboard)".
+  const withoutRegion = raw.replace(/\s*\([^)]*\)\s*$/, '').trim();
+  if (!withoutRegion) return null;
+
+  // Ignore generic city-wide fallback labels when no specific suburb is known.
+  if (withoutRegion.toLowerCase() === 'cape town' || withoutRegion.toLowerCase() === 'city of cape town') {
+    return null;
+  }
+
+  return withoutRegion;
 }

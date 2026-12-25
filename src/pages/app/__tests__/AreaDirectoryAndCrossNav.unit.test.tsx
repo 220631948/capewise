@@ -50,6 +50,7 @@ import {
   matchSuburbForAreaId,
   buildAreaDetailPath,
   buildAreaMapPath,
+  extractSuburbLabelFromHit,
 } from '@/utils/areaSlug';
 import { getLinkedAreaProjects } from '@/pages/app/AreaDetailPage';
 import { SuburbTable } from '@/components/suburb/SuburbTable';
@@ -71,9 +72,14 @@ test('areaSlug: generates clean slugs and matches hyphenated and multi-word subu
   assert.equal(normalizeAreaSlug('bo-kaap'), 'bo kaap');
 
   assert.equal(buildAreaDetailPath('SEA POINT'), '/app/areas/sea-point');
-  assert.equal(buildAreaDetailPath(''), '/app/areas');
+  assert.equal(buildAreaDetailPath(''), '/app/suburbs');
   assert.equal(buildAreaMapPath('SEA POINT'), '/app/map?allotmentArea=SEA%20POINT');
   assert.equal(buildAreaMapPath(''), '/app/map');
+  assert.equal(
+    extractSuburbLabelFromHit({ allotmentArea: 'Sea Point & Camps Bay (Atlantic Seaboard)' }),
+    'Sea Point & Camps Bay',
+  );
+  assert.equal(extractSuburbLabelFromHit({ suburb: 'Cape Town' }), null);
 
   const suburbs: SuburbListItem[] = [
     {
@@ -225,31 +231,21 @@ test('SuburbTable/SuburbRow renders semantic links to /app/areas/:slug', () => {
   assert.ok(html.includes('min-h-[44px]'), 'Expected WCAG 2.2 AA 44px touch target on suburb link');
 });
 
-test('routeManifest clarifies Area Directory vs Suburb Valuation Table', () => {
+test('routeManifest consolidates /app/areas redirect to /app/suburbs', () => {
   const areasEntry = APP_ROUTE_MANIFEST_BY_PATH['areas'];
   const suburbsEntry = APP_ROUTE_MANIFEST_BY_PATH['suburbs'];
 
-  assert.ok(areasEntry, 'Expected /app/areas entry in manifest');
+  assert.ok(areasEntry, 'Expected /app/areas alias entry in manifest');
   assert.ok(suburbsEntry, 'Expected /app/suburbs entry in manifest');
-  assert.equal(areasEntry.label, 'Area Directory');
-  assert.equal(suburbsEntry.label, 'Suburb Valuation Table');
-  assert.notEqual(areasEntry.description, suburbsEntry.description);
+  assert.equal(areasEntry.disposition, 'redirect');
+  assert.equal(areasEntry.redirectTo, '/app/suburbs');
+  assert.equal(suburbsEntry.label, 'Suburbs & Areas');
 });
 
-test('AreaIndexPage, SuburbIndexPage, AreaDetailPage, and OmniSearchPalette live contracts', () => {
-  const areaIndexSrc = fs.readFileSync(path.join(ROOT, 'src/pages/app/AreaIndexPage.tsx'), 'utf8');
+test('SuburbIndexPage, AreaDetailPage, and OmniSearchPalette live contracts', () => {
   const suburbIndexSrc = fs.readFileSync(path.join(ROOT, 'src/pages/app/SuburbIndexPage.tsx'), 'utf8');
   const areaDetailSrc = fs.readFileSync(path.join(ROOT, 'src/pages/app/AreaDetailPage.tsx'), 'utf8');
   const omniSrc = fs.readFileSync(path.join(ROOT, 'src/components/search/OmniSearchPalette.tsx'), 'utf8');
-
-  // Zero DEMO placeholders or disabled Filters button in AreaIndexPage
-  const areaIndexBody = areaIndexSrc.slice(areaIndexSrc.indexOf('export const AreaIndexPage'));
-  assert.equal(areaIndexBody.includes('DEMO'), false, 'AreaIndexPage must not contain DEMO copy');
-  assert.equal(areaIndexBody.includes('cbd-precinct'), false, 'AreaIndexPage must not link to dummy cbd-precinct');
-  assert.equal(areaIndexBody.includes('No area datasets connected yet'), false);
-  assert.ok(areaIndexBody.includes('useSuburbDirectory'), 'AreaIndexPage must use shared useSuburbDirectory hook');
-  assert.ok(areaIndexBody.includes('buildAreaDetailPath'), 'AreaIndexPage must link to /app/areas/:slug');
-  assert.ok(areaIndexBody.includes('buildAreaMapPath'), 'AreaIndexPage must link to /app/map?allotmentArea=...');
 
   // Shared hook in SuburbIndexPage
   assert.ok(suburbIndexSrc.includes('useSuburbDirectory'), 'SuburbIndexPage must share useSuburbDirectory hook');
@@ -258,9 +254,9 @@ test('AreaIndexPage, SuburbIndexPage, AreaDetailPage, and OmniSearchPalette live
   assert.ok(areaDetailSrc.includes('useBookmarks()'), 'AreaDetailPage must call useBookmarks()');
   assert.ok(areaDetailSrc.includes('useProjects()'), 'AreaDetailPage must call useProjects()');
   assert.ok(areaDetailSrc.includes('/app/projects/'), 'AreaDetailPage must link to /app/projects/:projectId');
-  assert.ok(areaDetailSrc.includes('buildAreaMapPath'), 'AreaDetailPage must link to /app/map?allotmentArea=...');
+  assert.ok(areaDetailSrc.includes('/app/map?allotmentArea='), 'AreaDetailPage must link to /app/map?allotmentArea=...');
 
   // OmniSearchPalette routes suburb/area hits to /app/areas/:slug
   assert.ok(omniSrc.includes('/api/suburbs?'), 'OmniSearchPalette must query live suburbs');
-  assert.ok(omniSrc.includes('buildAreaDetailPath'), 'OmniSearchPalette must navigate to /app/areas/:slug');
+  assert.ok(omniSrc.includes('/app/areas/${toAreaSlug('), 'OmniSearchPalette must navigate to /app/areas/:slug');
 });

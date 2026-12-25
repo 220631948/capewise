@@ -58,7 +58,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
   SuburbTable,
   SuburbTermsOfUseBanner,
@@ -170,9 +170,6 @@ export const SuburbIndexPage: React.FC = () => {
               </h1>
             </div>
             <div className="flex items-center gap-2">
-              <Button asChild variant="outline" className="min-h-[44px]">
-                <Link to="/app/areas">Area Directory</Link>
-              </Button>
               <Button
                 type="button"
                 variant="outline"
