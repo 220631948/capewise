@@ -79,7 +79,7 @@ function relPath(fullPath: string): string {
 }
 
 describe('Drawer, Activity Panel & PDF Lazy-Import Discipline', () => {
-  test('1. RightDetailDrawer.tsx and DrawerShell.tsx bypass the drawer barrel and lazy tab modules', () => {
+  test('2. RightDetailDrawer.tsx and DrawerShell.tsx bypass the drawer barrel and lazy tab modules', () => {
     const shellFiles = [
       'src/components/map/RightDetailDrawer.tsx',
       'src/components/map/drawer/DrawerShell.tsx',

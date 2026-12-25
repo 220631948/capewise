@@ -1,17 +1,29 @@
 /**
- * ============================================================================
- * FILE: src/components/acquisition/__tests__/AcquisitionIntelligencePanel.unit.test.ts
+ * ============================================================
+ * FILE: src/services/__tests__/comparableRanking.unit.test.ts
  * PURPOSE:
- *   Unit tests for live SpatialComputationService.computeComparableRanking
- *   scoring and explainability invariants.
- * ============================================================================
+ *   Unit tests for SpatialComputationService.computeComparableRanking
+ *   transparent comparable scoring and explainability sub-scores.
+ *
+ * RESPONSIBILITIES:
+ *   - Verify closer comparable candidates outscore distant outliers
+ *   - Verify explainable scoreBreakdown sub-scores are returned as numbers
+ *
+ * ARCHITECTURE ROLE:
+ *   Unit test suite in src/services/__tests__/ guarding live comparable
+ *   ranking calculations in SpatialComputationService.
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict
+ *   - @/services/SpatialComputationService
+ * ============================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 
-describe('Acquisition Intelligence Engine Tests', () => {
+describe('SpatialComputationService.computeComparableRanking', () => {
   it('computes transparent comparable ranking with sub-scores', () => {
     const target = {
       lng: 18.4241,

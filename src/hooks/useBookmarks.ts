@@ -25,7 +25,7 @@
  *   - @/lib/safeFirestore (setDoc, updateDoc)
  *   - @/lib/firebase (db), @/contexts/AuthContext
  *   - @/lib/firestoreUtils (sanitizeForFirestore)
- *   - @/hooks/useSafeFirestoreListener
+ *   - @/hooks/useTenantFirestoreCollection
  *
  * DATA FLOW:
  *   Input:
@@ -34,22 +34,19 @@
  *     bookmarks list + CRUD operations writing to the `bookmarks` collection
  *
  * CHANGE NOTES:
- *   - Subscriptions use useSafeFirestoreListener for graceful error handling
- *   - fetchBookmarks is a no-op stub; the listener keeps the list fresh
+ *   - Subscriptions use useTenantFirestoreCollection (backed by useSafeFirestoreListener)
+ *   - Keeps optimistic CRUD updates and rollback semantics local to this hook
  *
  * AI AGENT NOTES:
  *   - Bookmark can embed a serialized mapState for restoring viewports.
  * ============================================================
  */
-import { useState, useCallback, useEffect } from 'react';
-import { getDocs, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
-import { buildTenantCollectionQuery, mapAndSortSnapshotDocs } from '@/lib/firestoreCollectionHelpers';
-import { useSafeFirestoreListener } from '@/hooks/useSafeFirestoreListener';
-import { withFirestoreRetry } from '@/lib/firestoreRetry';
+import { useTenantFirestoreCollection } from '@/hooks/useTenantFirestoreCollection';
 
 export interface Bookmark {
   id: string;
@@ -79,54 +76,18 @@ export interface Bookmark {
 
 export function useBookmarks(projectId?: string) {
   const { user } = useAuth();
-  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const fetchBookmarks = useCallback(async () => {
-    if (!user) return;
-    setIsLoading(true);
-    setError(null);
-    try {
-      const baseQ = buildTenantCollectionQuery(db, 'bookmarks', user.tenantId || user.uid, { projectId });
-      const snap = await withFirestoreRetry(() => getDocs(baseQ));
-      setBookmarks(mapAndSortSnapshotDocs<Bookmark>(snap));
-    } catch (err: any) {
-      setError(err.message || 'Failed to load bookmarks.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [user, projectId]);
-
-  useEffect(() => {
-    if (!user) {
-      setBookmarks([]);
-      setIsLoading(false);
-      setError(null);
-    } else {
-      fetchBookmarks();
-    }
-  }, [user, projectId, fetchBookmarks]);
-
-  const q = user
-    ? buildTenantCollectionQuery(db, 'bookmarks', user.tenantId || user.uid, { projectId })
-    : null;
-
-  const listenerId = user ? `bookmarks-${user.tenantId || user.uid}-${projectId || 'all'}` : '';
-
-  useSafeFirestoreListener(
-    listenerId,
-    q,
-    (snap) => {
-      setBookmarks(mapAndSortSnapshotDocs<Bookmark>(snap));
-      setIsLoading(false);
-    },
-    (err: any) => {
-      setError(err.message || 'Failed to load bookmarks.');
-      setIsLoading(false);
-    },
-    [user?.uid, user?.tenantId, projectId]
-  );
+  const {
+    items: bookmarks,
+    setItems: setBookmarks,
+    isLoading,
+    error,
+    fetchItems: fetchBookmarks,
+  } = useTenantFirestoreCollection<Bookmark>({
+    collectionName: 'bookmarks',
+    listenerPrefix: 'bookmarks',
+    errorFallback: 'Failed to load bookmarks.',
+    filters: [{ field: 'projectId', value: projectId }],
+  });
 
   const createBookmark = async (newBookmark: Omit<Bookmark, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt'>): Promise<string> => {
     if (!user) throw new Error("Must be logged in.");

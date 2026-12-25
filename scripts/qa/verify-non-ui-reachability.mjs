@@ -51,8 +51,8 @@
  *   - 2026-12-24: Extended to scan UI modules (`src/components/`, `src/pages/`,
  *     `src/layouts/`) with the bounded 12-file UI_ALLOWLIST and added
  *     `src/entry-server.tsx` to ENTRY_POINTS after removing 55 dead UI files.
- *   - 2026-12-25: Pruned 10 orphaned UI/map modules across three domain batches
- *     down to the 2 retained static-contract UI files.
+ *   - 2026-12-25: Deleted 10 orphaned UI/map modules and tightened UI_ALLOWLIST
+ *     from 12 entries down to 2 static-contract-read-only UI files.
  *
  * AI AGENT NOTES:
  *   - Never widen ALLOWLIST or UI_ALLOWLIST to silence a newly orphaned module;
