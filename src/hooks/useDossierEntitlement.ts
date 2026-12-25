@@ -43,7 +43,7 @@ import {
   type BillingMockCompleteSession,
   type EntitlementSource,
 } from '@/hooks/useBillingEntitlementCore';
-import { DossierProfile } from '@/services/permitwise/FeasibilityDossierService';
+import type { DossierProfile } from '@/services/permitwise/FeasibilityDossierService';
 
 export interface UseDossierEntitlementProps {
   sg26: string;

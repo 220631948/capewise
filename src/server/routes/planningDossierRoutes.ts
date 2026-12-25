@@ -39,6 +39,9 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Added createPermitwiseDossierCompileHandler for
+ *     POST /api/permitwise/parcels/:sg26/dossier/compile so feasibility dossier
+ *     compilation and SHA-256 sealing run exclusively server-side under Node.js.
  *   - 2026-12-24: Widened PlanningDossierDependencies.verificationLedger to
  *     VerificationLedgerWritable so both DossierVerificationLedger and Map
  *     callers/tests remain compatible without changing runtime behavior.
@@ -62,6 +65,16 @@ import { TenantBrandingStore } from '../../services/branding/TenantBrandingStore
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
+import {
+  FeasibilityDossierService,
+  type DossierProfile,
+} from '../../services/permitwise/FeasibilityDossierService.ts';
+import {
+  isNullIsland,
+  isWithinWgs84Bounds,
+  NULL_ISLAND_EPSILON_EXACT,
+} from '../../utils/coordinateGuards.ts';
+import type { ErfRecord } from '../../types/spatial.ts';
 import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
 
 export interface PlanningDossierDependencies {
@@ -320,6 +333,217 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         suitabilityScore: score,
         pdfBase64
       });
+    } catch (err: any) {
+      planningError(res, err);
+    }
+  };
+}
+
+export interface PermitwiseDossierCompileDependencies {
+  planningError: (res: any, err: any) => void;
+}
+
+const VALID_DOSSIER_PROFILES = new Set<DossierProfile>(['TIER_1_FACTUAL', 'TIER_2_FEASIBILITY']);
+const VALID_SG26_PATTERN = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+function sanitizeOptionalString(value: unknown, maxLen: number): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string' && typeof value !== 'number') return undefined;
+  const trimmed = String(value).trim();
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, maxLen);
+}
+
+export function createPermitwiseDossierCompileHandler(
+  deps: PermitwiseDossierCompileDependencies
+): RequestHandler {
+  const { planningError } = deps;
+
+  return async (req, res) => {
+    try {
+      const sg26 = String(req.params.sg26 || '').trim();
+      if (!sg26 || !VALID_SG26_PATTERN.test(sg26)) {
+        return res.status(400).json({
+          error: 'A valid parcel identifier is required in the route path.',
+          code: 'INVALID_SG26',
+        });
+      }
+
+      const raw = req.body;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return res.status(400).json({
+          error: 'A JSON request body with parcel feature data is required.',
+          code: 'INVALID_REQUEST_BODY',
+        });
+      }
+
+      const rawFeature = raw.feature;
+      if (!rawFeature || typeof rawFeature !== 'object' || Array.isArray(rawFeature)) {
+        return res.status(400).json({
+          error: 'A parcel feature object is required under feature.',
+          code: 'INVALID_FEATURE',
+        });
+      }
+
+      const rawProfile = raw.profile ?? 'TIER_2_FEASIBILITY';
+      if (typeof rawProfile !== 'string' || !VALID_DOSSIER_PROFILES.has(rawProfile as DossierProfile)) {
+        return res.status(400).json({
+          error: 'Dossier profile must be TIER_1_FACTUAL or TIER_2_FEASIBILITY.',
+          code: 'INVALID_PROFILE',
+        });
+      }
+      const profile = rawProfile as DossierProfile;
+
+      const declaredSg26 = sanitizeOptionalString(rawFeature.sg26Code, 64);
+      if (declaredSg26 && declaredSg26.toUpperCase() !== sg26.toUpperCase()) {
+        return res.status(400).json({
+          error: 'Feature SG26 code does not match the parcel route.',
+          code: 'SG26_MISMATCH',
+        });
+      }
+
+      // Validate optional coordinates (EPSG:4326 bounds + Null Island rejection)
+      let validatedCenter: { lng: number; lat: number } | undefined;
+      if (rawFeature.center !== undefined && rawFeature.center !== null) {
+        if (typeof rawFeature.center !== 'object' || Array.isArray(rawFeature.center)) {
+          return res.status(400).json({
+            error: 'Feature center must be an object with finite lng and lat coordinates.',
+            code: 'INVALID_COORDINATES',
+          });
+        }
+        const lng = Number(rawFeature.center.lng);
+        const lat = Number(rawFeature.center.lat);
+        if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+          return res.status(400).json({
+            error: 'Feature center must contain finite lng and lat coordinates.',
+            code: 'INVALID_COORDINATES',
+          });
+        }
+        if (isNullIsland(lng, lat, NULL_ISLAND_EPSILON_EXACT)) {
+          return res.status(400).json({
+            error: 'Spatial operations cannot be anchored on Null Island [0,0].',
+            code: 'NULL_ISLAND',
+          });
+        }
+        if (!isWithinWgs84Bounds(lng, lat)) {
+          return res.status(400).json({
+            error: 'Feature center coordinates must lie within WGS84 bounds.',
+            code: 'INVALID_COORDINATES',
+          });
+        }
+        validatedCenter = { lng, lat };
+      }
+
+      // Validate optional numeric parcel fields
+      let areaSqm: number | undefined;
+      if (rawFeature.areaSqm !== undefined && rawFeature.areaSqm !== null && rawFeature.areaSqm !== '') {
+        const parsedArea = Number(rawFeature.areaSqm);
+        if (!Number.isFinite(parsedArea) || parsedArea < 0 || parsedArea > 50_000_000) {
+          return res.status(400).json({
+            error: 'Feature areaSqm must be a finite number between 0 and 50,000,000.',
+            code: 'INVALID_AREA',
+          });
+        }
+        areaSqm = parsedArea;
+      }
+
+      let lastValuation: number | undefined;
+      if (rawFeature.lastValuation !== undefined && rawFeature.lastValuation !== null && rawFeature.lastValuation !== '') {
+        const parsedValuation = Number(rawFeature.lastValuation);
+        if (!Number.isFinite(parsedValuation) || parsedValuation < 0 || parsedValuation > 50_000_000_000) {
+          return res.status(400).json({
+            error: 'Feature lastValuation must be a finite non-negative number.',
+            code: 'INVALID_VALUATION',
+          });
+        }
+        lastValuation = parsedValuation;
+      }
+
+      let opportunityScore: number | undefined;
+      if (raw.opportunityScore !== undefined && raw.opportunityScore !== null) {
+        const parsedScore = Number(raw.opportunityScore);
+        if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > 100) {
+          return res.status(400).json({
+            error: 'opportunityScore must be a finite number between 0 and 100.',
+            code: 'INVALID_OPPORTUNITY_SCORE',
+          });
+        }
+        opportunityScore = parsedScore;
+      }
+
+      let departuresCount: number | undefined;
+      if (raw.departuresCount !== undefined && raw.departuresCount !== null) {
+        const parsedDepartures = Number(raw.departuresCount);
+        if (!Number.isInteger(parsedDepartures) || parsedDepartures < 0 || parsedDepartures > 1000) {
+          return res.status(400).json({
+            error: 'departuresCount must be an integer between 0 and 1000.',
+            code: 'INVALID_DEPARTURES_COUNT',
+          });
+        }
+        departuresCount = parsedDepartures;
+      }
+
+      let hardBlockers: string[] | undefined;
+      if (raw.hardBlockers !== undefined && raw.hardBlockers !== null) {
+        if (!Array.isArray(raw.hardBlockers) || raw.hardBlockers.length > 50) {
+          return res.status(400).json({
+            error: 'hardBlockers must be an array of up to 50 strings.',
+            code: 'INVALID_HARD_BLOCKERS',
+          });
+        }
+        hardBlockers = [];
+        for (const item of raw.hardBlockers) {
+          if (typeof item !== 'string') {
+            return res.status(400).json({
+              error: 'hardBlockers entries must be strings.',
+              code: 'INVALID_HARD_BLOCKERS',
+            });
+          }
+          const cleaned = item.trim().slice(0, 200);
+          if (cleaned) hardBlockers.push(cleaned);
+        }
+      }
+
+      // Extract only safe numeric fallback fields from rawFeature.properties
+      let safeProperties: Record<string, unknown> | undefined;
+      if (rawFeature.properties && typeof rawFeature.properties === 'object' && !Array.isArray(rawFeature.properties)) {
+        const extracted: Record<string, unknown> = {};
+        const shapeArea = Number((rawFeature.properties as Record<string, unknown>)['SHAPE.STArea()']);
+        if (Number.isFinite(shapeArea) && shapeArea > 0 && shapeArea <= 50_000_000) {
+          extracted['SHAPE.STArea()'] = shapeArea;
+        }
+        const currentValuationZar = Number((rawFeature.properties as Record<string, unknown>).currentValuationZar);
+        if (Number.isFinite(currentValuationZar) && currentValuationZar >= 0 && currentValuationZar <= 50_000_000_000) {
+          extracted.currentValuationZar = currentValuationZar;
+        }
+        if (Object.keys(extracted).length > 0) {
+          safeProperties = extracted;
+        }
+      }
+
+      const sanitizedFeature: ErfRecord & { sg26Code?: string } = {
+        id: sanitizeOptionalString(rawFeature.id, 128) || sg26,
+        propertyId: sanitizeOptionalString(rawFeature.propertyId, 128),
+        sg26Code: declaredSg26 || sanitizeOptionalString(rawFeature.propertyId, 64) || sg26,
+        erfNumber: sanitizeOptionalString(rawFeature.erfNumber, 64),
+        suburb: sanitizeOptionalString(rawFeature.suburb, 120),
+        allotmentArea: sanitizeOptionalString(rawFeature.allotmentArea, 120),
+        address: sanitizeOptionalString(rawFeature.address, 240),
+        zoning: sanitizeOptionalString(rawFeature.zoning, 64),
+        areaSqm,
+        lastValuation,
+        center: validatedCenter,
+        properties: safeProperties as ErfRecord['properties'],
+      };
+
+      const payload = await FeasibilityDossierService.generateDossier(sanitizedFeature, {
+        profile,
+        opportunityScore,
+        departuresCount,
+        hardBlockers,
+      });
+
+      return res.json(payload);
     } catch (err: any) {
       planningError(res, err);
     }

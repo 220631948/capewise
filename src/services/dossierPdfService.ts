@@ -33,6 +33,9 @@
  *   - @/services/permitwise/FeasibilityDossierService (FeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Removed runtime FeasibilityDossierService import so browser
+ *     bundles never pull ReportSealEngine or node:crypto; buildDossierPdfDocument
+ *     now delegates to POST /api/permitwise/parcels/:sg26/dossier/compile in browsers.
  *   - 2026-12-24: Loaded pdf-lib dynamically inside buildDossierPdfFromPayload and
  *     moved rgb() palette creation out of module scope so client chunks do not
  *     statically pull vendor-pdf.
@@ -47,7 +50,10 @@
 
 import type { PDFPage, PDFFont, RGB } from 'pdf-lib';
 import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
-import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
+import { getDmsZoningRules } from '@/services/permitwise/dms2015RulesMatrix';
+import { getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import { coctFY2025 } from '@/services/SpatialComputationService';
+import { resolveApiUrl } from '@/utils/apiConfig';
 
 export interface DossierPdfReportOptions {
   erfNumber: string;
@@ -885,6 +891,142 @@ export async function buildDossierPdfFromPayload(
   return await pdfDoc.save();
 }
 
+async function sha256HexBrowserSafe(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function buildLocalTier1FallbackPayload(
+  options: DossierPdfReportOptions
+): Promise<FeasibilityDossierPayload> {
+  const erf = String(options.erfNumber || '1029');
+  const suburb = options.suburb || 'Cape Town Metro';
+  const zoningCode = String(options.zoningCode ?? 'SR1').toUpperCase().trim();
+  const extentM2 = Number(options.extentM2) || 540;
+  const rawValuation = Number(options.municipalValuationZar ?? 0);
+  const hasValuation = rawValuation > 0;
+  const sg26Code = `ERF-${erf}`;
+  const generatedIso = new Date().toISOString();
+  const dossierId = `DOS-${erf}-${Date.now().toString(36).toUpperCase()}`;
+
+  const isCommercial =
+    zoningCode.includes('GB') ||
+    zoningCode.includes('MU') ||
+    zoningCode.includes('CO') ||
+    zoningCode.includes('IN') ||
+    zoningCode.includes('GI');
+
+  const judicialNotice =
+    'NOTICE: Municipal property rates tariffs for the City of Cape Town remain subject to High Court litigation (SAPOA v City of Cape Town, 30 April 2026) declaring differential value-band sliding tariffs unlawful. Figures are displayed under both the promulgated sliding scale and the post-judgment interim uniform rate.';
+
+  let municipalRates: FeasibilityDossierPayload['municipalRates'];
+  if (hasValuation) {
+    const promulgated = coctFY2025(rawValuation, zoningCode);
+    const promulgatedRateFactor = promulgated.isCommercial
+      ? promulgated.band.commercialRateFactor
+      : promulgated.band.residentialRateFactor;
+    const interimFactor = isCommercial ? 0.01308 : 0.00654;
+    const residentialRebate = isCommercial ? 0 : promulgated.exemptValueZar;
+    const interimTaxable = Math.max(0, rawValuation - residentialRebate);
+    const interimMonthly = (interimTaxable * interimFactor) / 12;
+
+    municipalRates = {
+      valuationStatus: 'VALUED',
+      valuationZar: rawValuation,
+      promulgatedModel: {
+        monthlyRatesZar: promulgated.monthlyPropertyRatesZar,
+        rateFactor: promulgatedRateFactor,
+        annualRatesZar: promulgated.monthlyPropertyRatesZar * 12,
+        description: `City of Cape Town Promulgated Sliding Scale Tariff (coctFY2025 - ${promulgated.band.tier})`,
+      },
+      interimUniformModel: {
+        monthlyRatesZar: interimMonthly,
+        rateFactor: interimFactor,
+        annualRatesZar: interimMonthly * 12,
+        description: isCommercial
+          ? 'Post-Judgment Interim Uniform Rate (1.308% Commercial Base)'
+          : 'Post-Judgment Interim Uniform Rate (0.654% Residential Base)',
+      },
+      judicialNotice,
+    };
+  } else {
+    municipalRates = {
+      valuationStatus: 'UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED',
+      valuationZar: null,
+      promulgatedModel: {
+        monthlyRatesZar: null,
+        rateFactor: 0,
+        annualRatesZar: null,
+        description: 'Not Assessed on General Valuation Roll',
+      },
+      interimUniformModel: {
+        monthlyRatesZar: null,
+        rateFactor: 0,
+        annualRatesZar: null,
+        description: 'Not Assessed on General Valuation Roll',
+      },
+      judicialNotice,
+    };
+  }
+
+  const rules = getDmsZoningRules(zoningCode);
+  const baseParams = getDmsZoningParams(zoningCode);
+  const zoningResolved = zoningCode.length > 0 && rules.category !== 'OTHER';
+
+  const seal = await sha256HexBrowserSafe(
+    JSON.stringify({
+      erf,
+      extentM2,
+      generatedAt: generatedIso,
+      profile: 'TIER_1_FACTUAL',
+      sg26Code,
+      tenantId: 'public',
+      valuationZar: hasValuation ? rawValuation : 0,
+      zoningCode: zoningResolved ? zoningCode : 'ZONING_UNAVAILABLE',
+    })
+  );
+  const shortCode = `CW-${seal.slice(0, 8).toUpperCase()}`;
+
+  return {
+    dossierId,
+    dossierProfile: 'TIER_1_FACTUAL',
+    generatedAt: generatedIso,
+    property: {
+      erfNumber: erf,
+      sg26Code,
+      suburb,
+      municipality: 'City of Cape Town',
+      extentM2,
+      registeredOwner: 'Private Individual (POPIA Protected)',
+    },
+    municipalRates,
+    zoning: {
+      code: zoningResolved ? zoningCode : 'UNAVAILABLE',
+      schemeName: zoningResolved
+        ? rules.name
+        : 'Not confirmed against the CoCT DMS 2015 scheme map',
+      category: zoningResolved ? rules.category || baseParams.category : 'UNAVAILABLE',
+      primaryRights: zoningResolved ? rules.primaryUses.map((u) => u.useName) : [],
+      consentUses: zoningResolved ? rules.consentUses.map((u) => u.useName) : [],
+      prohibitedUses: zoningResolved
+        ? rules.prohibitedUses || ['Prohibited uses per DMS 2015 schedule']
+        : ['Not determined — zoning unavailable'],
+    },
+    legalAndProvenance: {
+      cryptographicSealSha256: seal,
+      shortCode,
+      statutoryDisclaimer:
+        'STATUTORY NOTICE: This dossier provides automated spatial intelligence compiled from City of Cape Town open spatial datasets. It does not constitute statutory land use approval or professional town planning representation under the Planning Profession Act 36 of 2002.',
+      dataLicenseAttribution:
+        'Data derived under City of Cape Town Council Open Data Policy 27781 (Sections 2.1.3, 7.2) and Chief Surveyor-General cadastral feeds under the Spatial Data Infrastructure Act 54 of 2003.',
+      cadastralSource: 'Surveyor-General SG26 Cadastre • CoCT Development Management Scheme (DMS 2015)',
+    },
+  };
+}
+
 /**
  * Legacy backwards-compatible entry point for existing call sites.
  */
@@ -894,23 +1036,46 @@ export async function buildDossierPdfDocument(
   const {
     erfNumber,
     suburb,
+    coordinates,
     zoningCode = 'SR1',
     extentM2 = 540,
     municipalValuationZar = 0,
   } = options;
 
-  const payload = await FeasibilityDossierService.generateDossier(
-    {
-      id: `ERF-${erfNumber}`,
-      erfNumber,
-      suburb,
-      allotmentArea: suburb,
-      areaSqm: extentM2 ?? 540,
-      zoning: zoningCode,
-      lastValuation: municipalValuationZar ?? 0,
-    },
-    { profile: 'TIER_1_FACTUAL' }
-  );
+  let payload: FeasibilityDossierPayload;
+  if (typeof window !== 'undefined' && typeof fetch === 'function') {
+    const parcelId = `ERF-${erfNumber}`;
+    const resp = await fetch(
+      resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(parcelId)}/dossier/compile`),
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          feature: {
+            id: parcelId,
+            erfNumber,
+            suburb,
+            allotmentArea: suburb,
+            areaSqm: extentM2 ?? 540,
+            zoning: zoningCode,
+            lastValuation: municipalValuationZar ?? 0,
+            center: coordinates ? { lng: coordinates[0], lat: coordinates[1] } : undefined,
+          },
+          profile: 'TIER_1_FACTUAL',
+        }),
+      }
+    );
+    const body = await resp.json().catch(() => null as Record<string, unknown> | null);
+    if (!resp.ok || !body || typeof body !== 'object' || !('property' in body)) {
+      const msg =
+        (body && typeof body.error === 'string' && body.error.trim()) ||
+        `Failed to compile feasibility dossier (HTTP ${resp.status}).`;
+      throw new Error(msg);
+    }
+    payload = body as unknown as FeasibilityDossierPayload;
+  } else {
+    payload = await buildLocalTier1FallbackPayload(options);
+  }
 
   return await buildDossierPdfFromPayload(payload);
 }
