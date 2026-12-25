@@ -17,7 +17,7 @@
  * KEY ELEMENTS:
  *   - PropertyComparisonModal (exported React.FC).
  *   - Minimized floating pill state and dual-pane expanded layout.
- *   - formatCurrency local ZAR helper.
+ *   - Shared formatZar ZAR helper from @/utils/formatters.
  *
  * DEPENDENCIES:
  *   - @/contexts/CompareContext (useCompareState).
@@ -49,8 +49,10 @@
 import React, { useState } from 'react';
 import { X, Scale, MapPin, Building2, Tag, Minimize2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useCompareState } from '@/contexts/CompareContext';
 import { ValuationTrendChart } from '@/components/charts/ValuationTrendChart';
+import { formatZar } from '@/utils/formatters';
 
 export const PropertyComparisonModal: React.FC = () => {
   const { compareItems, removeFromCompare, clearCompare } = useCompareState();
@@ -91,8 +93,12 @@ export const PropertyComparisonModal: React.FC = () => {
 
   // Render a dual pane for exactly 2 or more items (up to 4, but we focus on dual for this UX pattern)
   return (
-    <div className="fixed inset-0 bg-surface-900/80 backdrop-blur-md flex items-center justify-center z-modal animate-in fade-in duration-300 p-6">
-      <div className="bg-surface-50 border border-surface-200 rounded-3xl shadow-2xl flex flex-col w-full max-w-6xl max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-300">
+    <Dialog open={true} onOpenChange={(open) => { if (!open) setIsMinimized(true); }}>
+      <DialogContent
+        size="6xl"
+        hideCloseButton
+        className="bg-surface-50 border-surface-200 rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0"
+      >
         
         {/* Header */}
         <div className="p-5 border-b border-surface-200 flex items-center justify-between bg-surface-50 shrink-0">
@@ -101,8 +107,8 @@ export const PropertyComparisonModal: React.FC = () => {
               <Scale className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-bold text-surface-900 text-lg tracking-tight">Property Parity Comparison</h2>
-              <p className="text-xs text-surface-500">Side-by-side analysis of spatial attributes and municipal evaluations</p>
+              <DialogTitle className="font-bold text-surface-900 text-lg tracking-tight">Property Parity Comparison</DialogTitle>
+              <DialogDescription className="text-xs text-surface-500">Side-by-side analysis of spatial attributes and municipal evaluations</DialogDescription>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -123,12 +129,11 @@ export const PropertyComparisonModal: React.FC = () => {
           <div className="flex gap-6 h-full min-w-max">
             {compareItems.map((item, index) => {
               const data = item.data;
-              const formatCurrency = (val: any) => {
-                if (val === null || val === undefined || val === '' || Number.isNaN(Number(val))) {
-                  return 'Not recorded';
-                }
-                return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(Number(val));
-              };
+              const rawValuation = data?.landValue ?? data?.lastValuation ?? data?.valuationZar ?? null;
+              const formattedValuation =
+                rawValuation === null || rawValuation === undefined || rawValuation === ''
+                  ? 'Not recorded'
+                  : formatZar(Number(rawValuation), { fallback: 'Not recorded' });
 
               return (
                 <div key={`${item.id}-${index}`} className="w-[480px] bg-surface-50 rounded-2xl border border-surface-200 shadow-sm flex flex-col h-full overflow-hidden relative">
@@ -166,7 +171,7 @@ export const PropertyComparisonModal: React.FC = () => {
                            <Tag className="w-3.5 h-3.5" />
                            <span className="text-[10px] font-bold uppercase tracking-widest">Rateable Value</span>
                          </div>
-                         <p className="font-mono text-lg font-bold text-surface-900">{formatCurrency(data?.landValue ?? data?.lastValuation ?? data?.valuationZar ?? null)}</p>
+                         <p className="font-mono text-lg font-bold text-surface-900">{formattedValuation}</p>
                        </div>
                        <div className="p-4 bg-surface-50 rounded-xl border border-surface-100">
                          <div className="flex items-center gap-1.5 text-surface-400 mb-1">
@@ -237,7 +242,7 @@ export const PropertyComparisonModal: React.FC = () => {
             )}
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

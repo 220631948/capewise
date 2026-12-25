@@ -50,8 +50,18 @@ import { useApiErrorStore } from '@/lib/apiError';
 
 export const ApiErrorBanner: React.FC = () => {
   const error = useApiErrorStore((s) => s.error);
+  const onRetry = useApiErrorStore((s) => s.onRetry);
   const clearApiError = useApiErrorStore((s) => s.clearApiError);
   const dismiss = React.useCallback(() => clearApiError(), [clearApiError]);
+  const handleRetry = React.useCallback(() => {
+    const retryHandler = onRetry;
+    dismiss();
+    if (retryHandler) {
+      retryHandler();
+    } else {
+      window.location.reload();
+    }
+  }, [dismiss, onRetry]);
 
   if (!error) return null;
 
@@ -151,10 +161,7 @@ export const ApiErrorBanner: React.FC = () => {
         <Button
           size="sm"
           variant="outline"
-          onClick={() => {
-            dismiss();
-            window.location.reload();
-          }}
+          onClick={handleRetry}
           className="min-h-[44px] text-xs text-state-warning border-state-warning/40 hover:bg-state-warning/10"
         >
           Retry

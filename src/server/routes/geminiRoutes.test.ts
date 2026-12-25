@@ -31,6 +31,8 @@
  * CHANGE NOTES:
  *   - 2026-11-17: Created with the S1 extraction, following contextRoutes.test.ts.
  *   - Middleware stays in server.ts; these tests exercise handlers alone.
+ *   - 2026-12-24: Added areaSummary cache hit/stale overwrite, parallel AbortSignal,
+ *     CoCT failure isolation, early quota short-circuit, and latency benchmark tests.
  *
  * AI AGENT NOTES:
  *   - Error strings are contract-bearing; do not reword them to fix a test.
@@ -40,8 +42,11 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
+import { Timestamp } from 'firebase-admin/firestore';
 import { createGeminiHandler, createSpatialAnalyzeHandler } from './geminiRoutes.ts';
 
 const realFetch = globalThis.fetch;
@@ -49,21 +54,19 @@ const originalKey = process.env.GEMINI_API_KEY;
 let server: Server | undefined;
 let baseUrl = '';
 
-const adminApp = {
-  auth: () => ({
-    verifyIdToken: async (token: string) => {
-      if (token !== 'valid-token') throw new Error('invalid token');
-      return { uid: 'test-user' };
-    },
-  }),
-};
+const adminAuth = {
+  verifyIdToken: async (token: string) => {
+    if (token !== 'valid-token') throw new Error('invalid token');
+    return { uid: 'test-user' };
+  },
+} as any;
 
 before(async () => {
   delete process.env.GEMINI_API_KEY;
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ adminApp }));
-  app.post('/api/spatial-analyze', createSpatialAnalyzeHandler({ adminApp }));
+  app.post('/api/gemini', createGeminiHandler({ adminAuth }));
+  app.post('/api/spatial-analyze', createSpatialAnalyzeHandler({ adminAuth }));
   server = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -129,7 +132,7 @@ test('gemini areaSummary uses the deterministic template without a key', async (
     payload: { evidencePacket: { parcel: { erfNumber: '1042', suburb: 'Retreat' }, zoning: { code: 'SR1' }, evidenceHash: 'abc123' } },
   });
   assert.equal(res.status, 200);
-  const json: any = await res.json();
+  const json = await res.json();
   assert.equal(json.fallback, true);
   assert.equal(json.evidenceHash, 'abc123');
   assert.match(json.facts, /Parcel 1042 in Retreat/);
@@ -184,7 +187,7 @@ test('VQ-001: gemini handler scrubs PII fields from payload before processing', 
       capturedBody = req.body;
       next();
     },
-    createGeminiHandler({ getAdminApp: () => adminApp }),
+    createGeminiHandler({ getAdminAuth: () => adminAuth }),
   );
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -241,22 +244,12 @@ async function withAreaSummaryServer(
   const prevFetch = globalThis.fetch;
   process.env.GEMINI_API_KEY = 'offline-test-key';
 
-  const stubAdminApp = {
-    auth: () => ({
-      verifyIdToken: async (token: string) => {
-        if (token !== 'valid-token') throw new Error('invalid token');
-        return { uid: 'test-user', tenantId: 'tenant-1' };
-      },
-    }),
-    firestore: () => ({
-      collection: () => ({
-        doc: () => ({
-          get: async () => ({ exists: false }),
-          set: async () => undefined,
-        }),
-      }),
-    }),
-  };
+  const stubAdminAuth = {
+    verifyIdToken: async (token: string) => {
+      if (token !== 'valid-token') throw new Error('invalid token');
+      return { uid: 'test-user', tenantId: 'tenant-1' };
+    },
+  } as any;
 
   globalThis.fetch = (async (input: any) => {
     const url = typeof input === 'string' ? input : input?.url ?? '';
@@ -268,7 +261,7 @@ async function withAreaSummaryServer(
 
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ getAdminApp: () => stubAdminApp, getDb: opts.getDb }));
+  app.post('/api/gemini', createGeminiHandler({ getAdminAuth: () => stubAdminAuth, getDb: opts.getDb }));
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -426,9 +419,607 @@ test('VQ-004: areaSummary fails closed with 503 when quota increment write fails
         body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
       });
       assert.equal(res.status, 503);
-      const body: any = await res.json();
+      const body = await res.json();
       assert.equal(body.code, 'TENANT_QUOTA_RECORD_FAILED');
       assert.match(body.error, /tenant quota could not be recorded/i);
+    },
+  );
+});
+
+function createValidGeminiAreaSummaryResponse(facts = 'Parcel 1042 verified.') {
+  return new Response(
+    JSON.stringify({
+      candidates: [
+        {
+          content: {
+            role: 'model',
+            parts: [
+              {
+                text: JSON.stringify({
+                  facts,
+                  interpretation: 'Advisory only.',
+                  unavailable: [],
+                  evidenceTable: [
+                    { claim: 'Parcel verified', tier: 1, sourceId: 'parcel', tag: 'verified' },
+                  ],
+                }),
+              },
+            ],
+          },
+          finishReason: 'STOP',
+        },
+      ],
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
+}
+
+function createInMemoryFirestore() {
+  const collections = new Map<string, Map<string, Record<string, any>>>();
+  const updateCalls: Array<{ collection: string; docId: string; data: Record<string, any> }> = [];
+  const getCollection = (name: string) => {
+    let col = collections.get(name);
+    if (!col) {
+      col = new Map();
+      collections.set(name, col);
+    }
+    return col;
+  };
+
+  const db = {
+    collection: (name: string) => ({
+      doc: (id: string) => ({
+        get: async () => {
+          const data = getCollection(name).get(id);
+          return data
+            ? { exists: true, data: () => data }
+            : { exists: false, data: () => undefined };
+        },
+        set: async (data: Record<string, any>, opts?: { merge?: boolean }) => {
+          const col = getCollection(name);
+          if (opts?.merge && col.has(id)) {
+            const existing = col.get(id)!;
+            const merged = { ...existing };
+            for (const [k, v] of Object.entries(data)) {
+              if (v && typeof v === 'object' && typeof (v as any).operand === 'number') {
+                merged[k] = Number(existing[k] ?? 0) + (v as any).operand;
+              } else {
+                merged[k] = v;
+              }
+            }
+            col.set(id, merged);
+          } else {
+            const normalized: Record<string, any> = {};
+            for (const [k, v] of Object.entries(data)) {
+              if (v && typeof v === 'object' && typeof (v as any).operand === 'number') {
+                normalized[k] = (v as any).operand;
+              } else {
+                normalized[k] = v;
+              }
+            }
+            col.set(id, normalized);
+          }
+        },
+        update: async (data: Record<string, any>) => {
+          updateCalls.push({ collection: name, docId: id, data });
+          const col = getCollection(name);
+          const existing = col.get(id);
+          if (!existing) throw new Error(`Document ${name}/${id} not found`);
+          const updated = { ...existing };
+          for (const [k, v] of Object.entries(data)) {
+            if (v && typeof v === 'object' && typeof (v as any).operand === 'number') {
+              updated[k] = Number(existing[k] ?? 0) + (v as any).operand;
+            } else {
+              updated[k] = v;
+            }
+          }
+          col.set(id, updated);
+        },
+      }),
+    }),
+  };
+
+  return { db, collections, getCollection, updateCalls };
+}
+
+async function computeExpectedEvidenceHash(references: {
+  center?: unknown;
+  erfNumber?: unknown;
+  parcelRef?: unknown;
+  include?: unknown;
+}) {
+  const { center, erfNumber, parcelRef, include } = references;
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(JSON.stringify({ center, erfNumber, parcelRef, include })),
+  );
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function withCustomAreaSummaryServer(
+  opts: {
+    getDb?: () => any;
+    adminFirestore?: () => any;
+    fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
+    tokens?: Record<string, { uid: string; tenantId?: string }>;
+  },
+  run: (url: string) => Promise<void>,
+) {
+  const prevKey = process.env.GEMINI_API_KEY;
+  const prevSolarKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.GEMINI_API_KEY = 'offline-test-key';
+  process.env.GOOGLE_MAPS_PLATFORM_KEY = 'offline-solar-key';
+
+  const tokenMap = opts.tokens ?? {
+    'valid-token': { uid: 'test-user', tenantId: 'tenant-1' },
+    'tenant-2-token': { uid: 'test-user-2', tenantId: 'tenant-2' },
+  };
+
+  const stubAdminApp = {
+    auth: () => ({
+      verifyIdToken: async (token: string) => {
+        const claims = tokenMap[token];
+        if (!claims) throw new Error('invalid token');
+        return claims;
+      },
+    }),
+    firestore: opts.adminFirestore ?? (() => {
+      throw new Error('adminApp.firestore() should not be called when getDb() provides Firestore');
+    }),
+  };
+
+  globalThis.fetch = (async (input: any, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input?.url ?? '';
+    return opts.fetchImpl(url, init);
+  }) as typeof fetch;
+
+  const areaSummaryTestLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+  const app = express();
+  app.use(express.json());
+  app.post(
+    '/api/gemini',
+    areaSummaryTestLimiter,
+    createGeminiHandler({
+      getAdminAuth: () => stubAdminApp.auth() as any,
+      getAdminApp: () => stubAdminApp as any,
+      getDb: opts.getDb,
+    }),
+  );
+  const localServer = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = localServer.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    await run(`http://127.0.0.1:${addr.port}/api/gemini`);
+  } finally {
+    localServer.close();
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+    if (prevSolarKey === undefined) delete process.env.GOOGLE_MAPS_PLATFORM_KEY;
+    else process.env.GOOGLE_MAPS_PLATFORM_KEY = prevSolarKey;
+  }
+}
+
+function defaultUpstreamResponse(url: string): Response {
+  if (url.includes('/Property/FeatureServer/0/query')) {
+    return new Response(
+      JSON.stringify({
+        features: [
+          { properties: { PRTY_NMBR: '1042', OFC_SBRB_NAME: 'RETREAT', WARD_NAME: 'Ward 71' } },
+        ],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }
+  if (url.includes('/Zoning/FeatureServer/0/query')) {
+    return new Response(
+      JSON.stringify({
+        features: [{ properties: { INT_ZONE_CODE: 'GR2', INT_ZONE_DESC: 'General Residential 2' } }],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }
+  if (url.includes('overpass-api.de')) {
+    return new Response(
+      JSON.stringify({
+        elements: [{ tags: { amenity: 'school', name: 'Retreat Primary' }, lat: -33.925, lon: 18.424 }],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }
+  if (url.includes('solar.googleapis.com')) {
+    return new Response(
+      JSON.stringify({
+        solarPotential: {
+          maxArrayPanelsCount: 24,
+          maxArrayAreaMeters2: 48,
+          maxSunshineHoursPerYear: 1850,
+          carbonOffsetFactorKgPerMwh: 420,
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }
+  if (url.includes('air-quality-api.open-meteo.com')) {
+    return new Response(
+      JSON.stringify({ current: { us_aqi: 22, pm2_5: 5.1, pm10: 11.4 } }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }
+  if (url.includes('generativelanguage.googleapis.com')) {
+    return createValidGeminiAreaSummaryResponse();
+  }
+  return new Response(JSON.stringify({}), { status: 404, headers: { 'content-type': 'application/json' } });
+}
+
+test('areaSummary cache hit returns cache: true with 0 upstream and 0 Gemini calls, increments accessCount, writes expiresAt, and isolates tenants', async () => {
+  const store = createInMemoryFirestore();
+  let upstreamCalls = 0;
+  let geminiCalls = 0;
+  const expectedHash = await computeExpectedEvidenceHash(VALID_AREA_SUMMARY_BODY.payload.references);
+  const expectedKey = `tenant-1_${expectedHash}`;
+
+  await withCustomAreaSummaryServer(
+    {
+      getDb: () => store.db,
+      fetchImpl: async (url) => {
+        if (url.includes('generativelanguage.googleapis.com')) {
+          geminiCalls++;
+        } else {
+          upstreamCalls++;
+        }
+        return defaultUpstreamResponse(url);
+      },
+    },
+    async (url) => {
+      // 1. Cold request populates cache under `${tenantId}_${evidenceHash}`
+      const firstRes = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(firstRes.status, 200);
+      const firstJson = await firstRes.json();
+      assert.equal(firstJson.cache, undefined);
+      assert.equal(upstreamCalls, 5);
+      assert.equal(geminiCalls, 1);
+
+      const cachedDoc = store.getCollection('areaSummaries').get(expectedKey);
+      assert.ok(cachedDoc, `expected cache doc at ${expectedKey}`);
+      assert.equal(cachedDoc.inputHash, expectedHash);
+      assert.equal(cachedDoc.evidenceHash, firstJson.evidenceHash);
+      assert.notEqual(cachedDoc.inputHash, cachedDoc.evidenceHash);
+      assert.equal(cachedDoc.accessCount, 1);
+      assert.ok(cachedDoc.expiresAt instanceof Timestamp, 'expiresAt must be a Firestore Timestamp');
+      const expectedExpiryMs = new Date(cachedDoc.createdAt).getTime() + 30 * 60 * 1000;
+      assert.equal(cachedDoc.expiresAt.toMillis(), expectedExpiryMs);
+
+      // 2. Second identical request by same tenant hits cache with 0 upstream & 0 Gemini calls
+      const secondRes = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(secondRes.status, 200);
+      const secondJson = await secondRes.json();
+      assert.equal(secondJson.cache, true);
+      assert.equal(secondJson.evidenceHash, firstJson.evidenceHash);
+      assert.equal(secondJson.facts, firstJson.facts);
+      assert.equal(upstreamCalls, 5, 'cache hit must perform 0 upstream fetch calls');
+      assert.equal(geminiCalls, 1, 'cache hit must perform 0 Gemini calls');
+      assert.equal(store.updateCalls.length, 1);
+      assert.equal(store.updateCalls[0].collection, 'areaSummaries');
+      assert.equal(store.updateCalls[0].docId, expectedKey);
+
+      // 3. Different tenant does NOT hit tenant-1's cache
+      const tenant2Res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer tenant-2-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(tenant2Res.status, 200);
+      const tenant2Json = await tenant2Res.json();
+      assert.equal(tenant2Json.cache, undefined);
+      assert.equal(upstreamCalls, 10);
+      assert.equal(geminiCalls, 2);
+      assert.ok(store.getCollection('areaSummaries').has(`tenant-2_${expectedHash}`));
+    },
+  );
+});
+
+test('areaSummary stale cache entry triggers fresh fetch and overwrites same ${tenantId}_${evidenceHash} doc without creating an orphan key', async () => {
+  const store = createInMemoryFirestore();
+  const expectedHash = await computeExpectedEvidenceHash(VALID_AREA_SUMMARY_BODY.payload.references);
+  const expectedKey = `tenant-1_${expectedHash}`;
+  const staleIso = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+
+  store.getCollection('areaSummaries').set(expectedKey, {
+    tenantId: 'tenant-1',
+    parcelRef: '1042',
+    inputHash: expectedHash,
+    evidenceHash: 'old-content-hash',
+    summary: {
+      facts: 'Stale summary',
+      interpretation: 'Stale',
+      unavailable: [],
+      evidenceTable: [],
+      evidenceHash: 'old-content-hash',
+    },
+    createdAt: staleIso,
+    classFreshness: {
+      solar: staleIso,
+      zoning: staleIso,
+      osm: staleIso,
+      environmental: staleIso,
+      valuation: staleIso,
+      demographics: staleIso,
+    },
+    accessCount: 4,
+  });
+
+  let upstreamCalls = 0;
+  await withCustomAreaSummaryServer(
+    {
+      getDb: () => store.db,
+      fetchImpl: async (url) => {
+        if (url.includes('generativelanguage.googleapis.com')) {
+          return createValidGeminiAreaSummaryResponse('Fresh parcel 1042 summary.');
+        }
+        upstreamCalls++;
+        return defaultUpstreamResponse(url);
+      },
+    },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(res.status, 200);
+      const json = await res.json();
+      assert.equal(json.cache, undefined);
+      assert.equal(json.facts, 'Fresh parcel 1042 summary.');
+      assert.equal(upstreamCalls, 5);
+
+      // Must overwrite the exact same key, leaving only 1 document in areaSummaries
+      const docs = store.getCollection('areaSummaries');
+      assert.equal(docs.size, 1);
+      assert.ok(docs.has(expectedKey));
+      const updated = docs.get(expectedKey)!;
+      assert.equal(updated.inputHash, expectedHash);
+      assert.equal(updated.evidenceHash, json.evidenceHash);
+      assert.notEqual(updated.evidenceHash, 'old-content-hash');
+      assert.equal(updated.accessCount, 1);
+    },
+  );
+});
+
+test('areaSummary sends AbortSignal to all 5 upstream fetch calls and starts them concurrently', async () => {
+  const store = createInMemoryFirestore();
+  const startedProviders = new Set<string>();
+  const signalsByProvider = new Map<string, AbortSignal | undefined>();
+
+  let releaseAll!: () => void;
+  const allStarted = new Promise<void>((resolve) => {
+    releaseAll = resolve;
+  });
+
+  const classifyUrl = (url: string): string | null => {
+    if (url.includes('/Property/FeatureServer/0/query')) return 'coctProperty';
+    if (url.includes('/Zoning/FeatureServer/0/query')) return 'coctZoning';
+    if (url.includes('overpass-api.de')) return 'overpass';
+    if (url.includes('solar.googleapis.com')) return 'googleSolar';
+    if (url.includes('air-quality-api.open-meteo.com')) return 'openMeteo';
+    return null;
+  };
+
+  await withCustomAreaSummaryServer(
+    {
+      getDb: () => store.db,
+      fetchImpl: async (url, init) => {
+        const provider = classifyUrl(url);
+        if (provider) {
+          startedProviders.add(provider);
+          signalsByProvider.set(provider, init?.signal ?? undefined);
+          if (startedProviders.size === 5) {
+            releaseAll();
+          }
+          // Wait until all 5 providers have started concurrently; fail fast if sequential
+          await Promise.race([
+            allStarted,
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error(`Only ${startedProviders.size}/5 upstream fetches started concurrently`)), 1000),
+            ),
+          ]);
+        }
+        return defaultUpstreamResponse(url);
+      },
+    },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(startedProviders.size, 5);
+      for (const provider of ['coctProperty', 'coctZoning', 'overpass', 'googleSolar', 'openMeteo']) {
+        const sig = signalsByProvider.get(provider);
+        assert.ok(sig instanceof AbortSignal, `expected AbortSignal for ${provider}`);
+      }
+    },
+  );
+});
+
+test('areaSummary isolates CoCT Property failure so CoCT Zoning and remaining 3 providers still populate evidencePack', async () => {
+  const store = createInMemoryFirestore();
+  const expectedHash = await computeExpectedEvidenceHash(VALID_AREA_SUMMARY_BODY.payload.references);
+  const expectedKey = `tenant-1_${expectedHash}`;
+
+  await withCustomAreaSummaryServer(
+    {
+      getDb: () => store.db,
+      fetchImpl: async (url) => {
+        if (url.includes('/Property/FeatureServer/0/query')) {
+          throw new Error('CoCT Property timeout');
+        }
+        return defaultUpstreamResponse(url);
+      },
+    },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(res.status, 200);
+      const cached = store.getCollection('areaSummaries').get(expectedKey);
+      assert.ok(cached?.evidencePack);
+      assert.equal(cached.evidencePack.parcel.erfNumber, '1042');
+      assert.equal(cached.evidencePack.parcel.suburb, 'unknown');
+      assert.equal(cached.evidencePack.zoning.INT_ZONE_CODE, 'GR2');
+      assert.equal(cached.evidencePack.osm.amenities.length, 1);
+      assert.equal(cached.evidencePack.environmental.solar.status, 'available');
+      assert.equal(cached.evidencePack.environmental.airQuality.status, 'available');
+    },
+  );
+});
+
+test('areaSummary short-circuits 429 and 503 quota responses before executing any upstream fetches', async () => {
+  // 1. 429 quota exceeded
+  let fetchCount429 = 0;
+  const exceededStore = createInMemoryFirestore();
+  const today = new Date().toISOString().split('T')[0];
+  exceededStore.getCollection('tenantQuotas').set(`tenant-1_${today}`, { geminiCalls: 50 });
+
+  await withCustomAreaSummaryServer(
+    {
+      getDb: () => exceededStore.db,
+      fetchImpl: async (url) => {
+        fetchCount429++;
+        return defaultUpstreamResponse(url);
+      },
+    },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(res.status, 429);
+      assert.equal(fetchCount429, 0, '429 quota exceeded must not execute any upstream or Gemini fetch');
+    },
+  );
+
+  // 2. 503 quota lookup unavailable (getDb returns null)
+  let fetchCount503Null = 0;
+  await withCustomAreaSummaryServer(
+    {
+      getDb: () => null,
+      adminFirestore: () => ({
+        collection: () => ({
+          doc: () => ({ get: async () => ({ exists: false }) }),
+        }),
+      }),
+      fetchImpl: async (url) => {
+        fetchCount503Null++;
+        return defaultUpstreamResponse(url);
+      },
+    },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(res.status, 503);
+      assert.equal(fetchCount503Null, 0, '503 quota unavailable must not execute any upstream or Gemini fetch');
+    },
+  );
+
+  // 3. 503 quota lookup throws
+  let fetchCount503Throw = 0;
+  const failingDb = {
+    collection: () => ({
+      doc: () => ({
+        get: async () => {
+          throw new Error('Firestore connection reset');
+        },
+      }),
+    }),
+  };
+  await withCustomAreaSummaryServer(
+    {
+      getDb: () => failingDb,
+      fetchImpl: async (url) => {
+        fetchCount503Throw++;
+        return defaultUpstreamResponse(url);
+      },
+    },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(res.status, 503);
+      assert.equal(fetchCount503Throw, 0, '503 quota lookup error must not execute any upstream or Gemini fetch');
+    },
+  );
+});
+
+test('areaSummary parallel upstream benchmark: cold latency tracks single longest delay rather than sum of 5 delays', async () => {
+  const store = createInMemoryFirestore();
+  const delaysMs: Record<string, number> = {
+    '/Property/FeatureServer/0/query': 60,
+    '/Zoning/FeatureServer/0/query': 80,
+    'overpass-api.de': 100,
+    'solar.googleapis.com': 70,
+    'air-quality-api.open-meteo.com': 50,
+  };
+  const sequentialSumMs = Object.values(delaysMs).reduce((acc, d) => acc + d, 0); // 360ms
+  const longestDelayMs = Math.max(...Object.values(delaysMs)); // 100ms
+
+  await withCustomAreaSummaryServer(
+    {
+      getDb: () => store.db,
+      fetchImpl: async (url) => {
+        for (const [pattern, delay] of Object.entries(delaysMs)) {
+          if (url.includes(pattern)) {
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            break;
+          }
+        }
+        return defaultUpstreamResponse(url);
+      },
+    },
+    async (url) => {
+      const startedAt = performance.now();
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      const elapsedMs = performance.now() - startedAt;
+      assert.equal(res.status, 200);
+      assert.ok(
+        elapsedMs >= longestDelayMs - 10,
+        `expected elapsed (${elapsedMs.toFixed(1)}ms) >= longest delay (${longestDelayMs}ms)`,
+      );
+      assert.ok(
+        elapsedMs < sequentialSumMs - 60,
+        `expected parallel elapsed (${elapsedMs.toFixed(1)}ms) to be significantly below sequential sum (${sequentialSumMs}ms)`,
+      );
     },
   );
 });

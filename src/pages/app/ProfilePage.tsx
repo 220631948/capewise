@@ -52,6 +52,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { FormField } from '@/components/ui/FormField';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { Badge } from '@/components/ui/Badge';
 import { updateProfile } from 'firebase/auth';
@@ -227,7 +228,7 @@ export const ProfilePage = () => {
     }
   };
 
-  const handleSaveIdentity = async (e: React.FormEvent) => {
+  const handleSaveIdentity = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!user) return;
     
@@ -259,7 +260,7 @@ export const ProfilePage = () => {
     }
   };
 
-  const handleSavePrefs = async (e: React.FormEvent) => {
+  const handleSavePrefs = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!user) return;
     
@@ -291,7 +292,7 @@ export const ProfilePage = () => {
     }
   };
 
-  const handleSaveNotifs = async (e: React.FormEvent) => {
+  const handleSaveNotifs = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!user) return;
     
@@ -332,8 +333,8 @@ export const ProfilePage = () => {
         <p className="text-surface-600">Manage your personal information and map workspace defaults.</p>
       </div>
 
-      {error && <div id="profile-error" role="alert" aria-live="assertive" className="p-3 bg-state-error-bg text-state-error text-sm rounded-md border border-state-error-border">{error}</div>}
-      {success && <div className="p-3 bg-state-success-bg text-state-success text-sm rounded-md border border-state-success-border">{success}</div>}
+      {error && <InlineAlert id="profile-error" variant="error" className="text-sm rounded-md">{error}</InlineAlert>}
+      {success && <InlineAlert variant="success" className="text-sm rounded-md">{success}</InlineAlert>}
 
       <Card>
         <CardHeader>

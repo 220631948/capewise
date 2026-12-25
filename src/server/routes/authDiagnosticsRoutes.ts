@@ -60,10 +60,11 @@
 
 import { sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
+import type { Auth } from 'firebase-admin/auth';
 
 export interface AuthDiagnosticsRouteDependencies {
   getDb: () => any;
-  getAdminApp: () => any;
+  getAdminAuth: () => Auth | null;
   parseJsonArrayEnv: <T>(key: string) => T[];
 }
 
@@ -72,8 +73,8 @@ export function createAuthDiagnosticsHandler(
   deps: AuthDiagnosticsRouteDependencies,
 ): RequestHandler {
   return async (req, res) => {
-    const adminApp = deps.getAdminApp();
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const adminAuth = deps.getAdminAuth();
+    if (!adminAuth) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     // Guard enforces Bearer verification via verifyIdToken.
     // Rejection contract: Unauthorized: Missing authorization header.
@@ -87,7 +88,7 @@ export function createAuthDiagnosticsHandler(
 
       const diagnostics = await Promise.all(expectedUsers.map(async (u) => {
         try {
-          const authUser = await adminApp.auth().getUser(u.uid);
+          const authUser = await adminAuth.getUser(u.uid);
           return { email: u.email, uid: u.uid, authExists: true, match: authUser.email === u.email };
         } catch (e) {
           return { email: u.email, uid: u.uid, authExists: false, error: e };

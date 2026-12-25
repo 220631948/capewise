@@ -179,7 +179,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
   }, [tenantId, userId, loadCustomPresets]);
 
   // Save current active layers as a custom map preset
-  const handleSavePreset = async (e: React.FormEvent) => {
+  const handleSavePreset = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!newPresetName.trim() || !auth.currentUser || !tenantId) return;
 

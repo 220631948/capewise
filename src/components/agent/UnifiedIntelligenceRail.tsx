@@ -46,6 +46,8 @@
  *     to enable 1-click parcel due diligence prompt injection from RightDetailDrawer.
  *   - 2026-12-06 (Beyond Limits Cycle 2): Updated preset queries with Town Planner /
  *     Developer due diligence and Heritage HPOZ + Section 34 workflows.
+ *   - 2026-12-24: Scoped useAgentScratchpadStore subscriptions to atomic
+ *     selectors so unrelated querySummary updates do not re-render the rail.
  *
  * AI AGENT NOTES:
  *   - Always use surface-* tokens (surface-50, surface-200, surface-800, etc.)
@@ -159,15 +161,13 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
     window.addEventListener('capewise:gis-agent:query', handleSetQuery);
     return () => window.removeEventListener('capewise:gis-agent:query', handleSetQuery);
   }, []);
-  const {
-    features: scratchpadFeatures,
-    activeEvidenceId,
-    isVisible: isScratchpadVisible,
-    setFeatures: setScratchpadFeatures,
-    clearScratchpad,
-    setActiveEvidenceId,
-    toggleVisibility: toggleScratchpadVisibility,
-  } = useAgentScratchpadStore();
+  const scratchpadFeatures = useAgentScratchpadStore((s) => s.features);
+  const activeEvidenceId = useAgentScratchpadStore((s) => s.activeEvidenceId);
+  const isScratchpadVisible = useAgentScratchpadStore((s) => s.isVisible);
+  const setScratchpadFeatures = useAgentScratchpadStore((s) => s.setFeatures);
+  const clearScratchpad = useAgentScratchpadStore((s) => s.clearScratchpad);
+  const setActiveEvidenceId = useAgentScratchpadStore((s) => s.setActiveEvidenceId);
+  const toggleScratchpadVisibility = useAgentScratchpadStore((s) => s.toggleVisibility);
 
   const activeMajorOverlay = useOverlayRegistry((s) => s.activeMajorOverlay);
   const setActiveMajorOverlay = useOverlayRegistry((s) => s.setActiveMajorOverlay);

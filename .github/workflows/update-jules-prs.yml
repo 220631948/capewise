@@ -1,7 +1,7 @@
 # ============================================================
 # FILE: .github/workflows/update-jules-prs.yml
 # PURPOSE:
-#   Safely update Jules PR branches with the latest master/main
+#   Safely update Jules PR branches with the latest master
 #   when they fall behind. Uses `gh pr update-branch` (merge
 #   update strategy, not rebase) to preserve branch history.
 #
@@ -62,6 +62,7 @@ jobs:
   update-branches:
     name: Update stale PR branches
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       pull-requests: write
@@ -95,8 +96,8 @@ jobs:
             MERGEABLE=$(echo "$pr" | jq -r '.mergeable')
             LABELS=$(echo "$pr" | jq -r '[.labels[].name] | join(",")')
 
-            # Only target master/main PRs
-            if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
+            # Only target master PRs
+            if [[ "$BASE_REF" != "master" ]]; then
               continue
             fi
 

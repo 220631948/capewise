@@ -55,9 +55,17 @@ import React, { useState, useMemo, lazy, Suspense } from 'react';
 import { Popup } from "react-map-gl/maplibre";
 import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useProfile } from '@/contexts/useProfile';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
+import { formatZarCompact } from '@/utils/formatters';
+
+const FEATURE_POPUP_COMPACT_OPTIONS = {
+  millionDecimals: 2,
+  trimTrailingZeros: false,
+  smallValueFormat: 'plain',
+} as const;
 
 const ValuationTrendMiniChart = lazy(() => import('./ValuationTrendMiniChart'));
 
@@ -214,12 +222,6 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
     || props.OFC_VAL
     || (popupInfo.layerId.includes('erf') || popupInfo.layerId.includes('boundaries') ? Math.floor(Math.random() * 4000000) + 1200000 : null);
 
-  const formatCurrency = (val: number) => {
-    if (val >= 1000000) return `R ${(val / 1000000).toFixed(2)}M`;
-    if (val >= 1000) return `R ${(val / 1000).toFixed(0)}k`;
-    return `R ${val}`;
-  };
-
   const trendData = useMemo(() => {
     if (!officialValue) return null;
     return [2020, 2021, 2022, 2023, 2024, 2025].map((year, index) => {
@@ -371,7 +373,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 <div className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-xl border border-surface-200 dark:border-surface-700">
                   <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Official Valuation</span>
                   <span className="block text-xs tabular-nums font-mono font-bold text-state-success">
-                    {officialValue ? formatCurrency(officialValue) : 'N/A'}
+                    {officialValue ? formatZarCompact(officialValue, FEATURE_POPUP_COMPACT_OPTIONS) : 'N/A'}
                   </span>
                 </div>
               </div>
@@ -603,7 +605,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     trendData={trendData}
                     domainMin={domainMin}
                     domainMax={domainMax}
-                    formatCurrency={formatCurrency}
+                    formatCurrency={(val) => formatZarCompact(val, FEATURE_POPUP_COMPACT_OPTIONS)}
                   />
                 </Suspense>
               </div>
@@ -694,24 +696,13 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
       </div>
 
       {/* Full Interactive Google Street View Window Modal */}
-      {showStreetViewModal && (
-        <div
-          className="fixed inset-0 z-modal flex items-center justify-center p-4 sm:p-6 pointer-events-auto"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') setShowStreetViewModal(false);
-          }}
+      <Dialog open={showStreetViewModal} onOpenChange={setShowStreetViewModal}>
+        <DialogContent
+          size="4xl"
+          hideCloseButton
+          aria-label={`Google Street View for ERF ${erfNo}`}
+          className="bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 rounded-2xl overflow-hidden shadow-2xl flex flex-col p-0 gap-0 text-surface-900 dark:text-surface-100"
         >
-          <div
-            aria-hidden="true"
-            className="fixed inset-0 bg-surface-900/80 backdrop-blur-md"
-            onClick={() => setShowStreetViewModal(false)}
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Google Street View for ERF ${erfNo}`}
-            className="relative z-10 max-w-4xl w-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-2xl overflow-hidden shadow-2xl flex flex-col text-surface-900 dark:text-surface-100"
-          >
             {/* Modal Header */}
             <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-700 p-3.5 sm:p-4 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
@@ -719,13 +710,13 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                   <Camera className="w-5 h-5 text-primary-600 dark:text-primary-400" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-surface-900 dark:text-surface-100 text-sm sm:text-base flex items-center gap-2">
+                  <DialogTitle className="font-bold text-surface-900 dark:text-surface-100 text-sm sm:text-base flex items-center gap-2">
                     Google Street View — ERF {erfNo}
                     <span className="text-xs font-normal text-surface-500">({suburb})</span>
-                  </h3>
-                  <p className="text-xs text-surface-500 tabular-nums font-mono mt-0.5">
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-surface-500 tabular-nums font-mono mt-0.5">
                     Parcel Position: Lat {popupInfo.lngLat[1].toFixed(6)}, Lng {popupInfo.lngLat[0].toFixed(6)}
-                  </p>
+                  </DialogDescription>
                 </div>
               </div>
               <IconButton
@@ -821,9 +812,8 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 </a>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
     </Popup>
   );
 };

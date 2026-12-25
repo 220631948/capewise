@@ -44,8 +44,9 @@
  * ============================================================
  */
 
-import React, { useEffect } from 'react';
+import React from 'react';
 import { ShieldCheck, ExternalLink, X, Info, FileText } from 'lucide-react';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 
 interface DataAttributionModalProps {
   isOpen: boolean;
@@ -136,33 +137,14 @@ const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
 ];
 
 export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOpen, onClose }) => {
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div
-        aria-hidden="true"
-        onClick={onClose}
-        className="fixed inset-0 bg-surface-900/75 backdrop-blur-xs"
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="attribution-title"
-        className="relative z-10 flex max-h-[85vh] w-full max-w-3xl flex-col rounded-xl border border-surface-200 bg-surface-50 shadow-2xl dark:border-surface-800 dark:bg-surface-900"
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        size="4xl"
+        hideCloseButton
+        className="flex max-h-[85vh] max-w-3xl flex-col rounded-xl border-surface-200 bg-surface-50 shadow-2xl dark:border-surface-800 dark:bg-surface-900 p-0 gap-0 overflow-hidden"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-surface-200 px-6 py-4 dark:border-surface-800">
@@ -171,12 +153,12 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <h2 id="attribution-title" className="text-base font-semibold text-surface-900 dark:text-surface-50">
+              <DialogTitle id="attribution-title" className="text-base font-semibold text-surface-900 dark:text-surface-50">
                 Data Provenance & Statutory Attribution
-              </h2>
-              <p className="text-xs text-surface-500">
+              </DialogTitle>
+              <DialogDescription className="text-xs text-surface-500">
                 Legal compliance, open-data licensing contracts, and municipal caveats
-              </p>
+              </DialogDescription>
             </div>
           </div>
           <button
@@ -259,7 +241,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
             Close
           </button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

@@ -3,225 +3,250 @@
  * FILE: src/components/valuation/ComparableSalesPanel.tsx
  * PURPOSE:
  *   Canonical Comparable Market Analysis (CMA) panel for CapeWise.
- *   Surfaces market comparable sales, distance-weighted valuation estimates,
- *   and valuation roll variance (% deviation vs CoCT FY2025 roll) inside the
- *   property inspection drawer and parcel analytics pages.
+ *   Surfaces cadastre-backed nearby comparable parcels, median ZAR/m²,
+ *   distance-weighted municipal roll benchmarks, and roll variance
+ *   (% deviation vs CoCT FY2025 roll) inside parcel analytics pages.
  *
  * RESPONSIBILITIES:
- *   - Render interactive radius, recency, and zoning filter controls.
- *   - Display distance-weighted market value estimate vs municipal valuation roll.
- *   - Show valuation variance pill (% green for positive deviation, amber/rose for lower/higher deviation).
- *   - Render sorted list of nearby comparable transactions with unit price and distance.
- *   - Coordinate map navigation via 'map:center-on-feature' on comparable selection.
- *   - Gracefully support both direct prop injection and active parcel resolution via useSiteReport.
+ *   - Consume the shared useCadastreComparables engine (offline cadastre
+ *     index + non-blocking CoCT FeatureServer spatial fallback).
+ *   - Render interactive radius, zoning match, and recency filter controls
+ *     (disabling recency filtering when verified Deeds transfer dates are absent).
+ *   - Display explicit ConfidenceBadge provenance on every comparable row
+ *     (COMPUTED for CoCT FY2025 roll values, UNAVAILABLE for Deeds Office prices).
+ *   - Coordinate map navigation via 'map:center-on-feature' on comparable click.
+ *   - Gracefully support direct prop injection or active parcel via useSiteReport,
+ *     strictly rejecting Null Island coordinates without Retreat demo fallbacks.
  *
  * ARCHITECTURE ROLE:
- *   Canonical CMA engine in src/components/valuation/ consumed by MapPage.tsx inspection drawer
- *   and re-exported by src/components/property/ and src/components/map/ for zero duplication.
- *   Calls filterAndRankComparables in src/services/valuationService.ts.
+ *   Canonical CMA panel in src/components/valuation/ consumed by ParcelDetailPage
+ *   and re-exported by src/components/property/ and src/components/map/.
  *
  * KEY ELEMENTS:
  *   - ComparableSalesPanel React component
  *   - ComparableSalesPanelProps interface
- *   - Filter controls: radius (250m - 2000m), max recency (6m, 12m, 24m, All), same zoning toggle.
+ *   - useCadastreComparables integration
+ *   - ConfidenceBadge provenance display
  *
  * DEPENDENCIES:
- *   - lucide-react (TrendingUp, Filter, AlertCircle, Building2, Calendar, MapPin, Check, X)
- *   - @/services/valuationService (filterAndRankComparables)
+ *   - lucide-react (TrendingUp, Filter, AlertCircle, Building2, MapPin, Check, X)
+ *   - @/hooks/useCadastreComparables (useCadastreComparables, extractParcelLngLat, dispatchCenterOnComparable)
+ *   - @/components/ui/ConfidenceBadge (ConfidenceBadge)
+ *   - @/types/confidence (DataConfidenceTier)
  *   - @/types/valuation (ComparableSale)
  *   - @/hooks/useSiteReport (useSiteReport)
  *   - @/lib/utils (cn)
  *
  * DATA FLOW:
  *   Input:
- *     parcelAreaSqm, zoning, coordinates, municipalValuationZar, sampleSales (or via useSiteReport).
+ *     parcelId, erfNumber, parcelCoordinates, parcelAreaSqm, zoning, suburb,
+ *     municipalValuationZar, optional sampleSales (or active parcel from useSiteReport).
  *   Output:
- *     Interactive UI card with stats, filters, variance badges, ranked transaction items, and map navigation.
+ *     Interactive CMA card with summary metrics, filters, provenance-badged
+ *     comparable parcel rows, empty states, and map:center-on-feature dispatch.
  *
  * CHANGE NOTES:
- *   - 2026-09-22: Consolidated canonical CMA engine unifying 3 duplicate implementations across repo.
- *   - Strict design token compliance: surface-* scales only, no raw hex or white/black.
- *   - WCAG 2.1 AA touch target standards (min 44px touch targets).
- *   - EPSG:4326 coordinate invariants respected.
+ *   - 2026-12-24: Removed MOCK_CBD_SOUTHERN_SUBURBS_SALES, hardcoded Retreat
+ *     coordinates [18.4735, -34.0510], R 3,100,000 default valuation, and static
+ *     Demo badge. Wired shared useCadastreComparables engine and added explicit
+ *     ConfidenceBadge provenance (COMPUTED / UNAVAILABLE) on every row.
+ *   - 2026-09-22: Consolidated canonical CMA engine unifying 3 duplicate implementations.
  *
  * AI AGENT NOTES:
- *   - Do not hardcode raw hex colors; use Tailwind primary-* and surface-* tokens.
- *   - All coordinates in [lng, lat] order per EPSG:4326 mandate.
+ *   - Do not hardcode raw hex colors; use Tailwind primary-*, surface-*, state-* tokens.
+ *   - All coordinates in [lng, lat] order per EPSG:4326 mandate; reject Null Island.
+ *   - Never fabricate Deeds Office sale prices, transfer dates, or street addresses.
  * ============================================================
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   TrendingUp,
   Filter,
   AlertCircle,
   Building2,
-  Calendar,
   MapPin,
   Check,
-  X
+  X,
 } from 'lucide-react';
-import { ComparableSale } from '@/types/valuation';
-import { filterAndRankComparables } from '@/services/valuationService';
+import type { ComparableSale } from '@/types/valuation';
 import { useSiteReport } from '@/hooks/useSiteReport';
+import {
+  useCadastreComparables,
+  extractParcelLngLat,
+  isValidCapeTownCoord,
+  dispatchCenterOnComparable,
+  type CadastreComparable,
+  type ComparableCandidateInput,
+} from '@/hooks/useCadastreComparables';
+import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { cn } from '@/lib/utils';
+import { formatCurrency } from '@/utils/formatters';
 
 export interface ComparableSalesPanelProps {
   className?: string;
+  parcelId?: string;
+  erfNumber?: string;
   parcelCoordinates?: [number, number]; // [lng, lat] EPSG:4326
   parcelAreaSqm?: number;
   zoning?: string;
+  suburb?: string;
   municipalValuationZar?: number | null;
   sampleSales?: ComparableSale[];
   onSelectCandidate?: (candidate: ComparableSale) => void;
   onClose?: () => void;
 }
 
-// Sample Cape Town market sales fixture fallback if no live vector comps provided
-const MOCK_CBD_SOUTHERN_SUBURBS_SALES: ComparableSale[] = [
-  {
-    id: 'comp-1',
-    price: 3450000,
-    areaSqm: 480,
-    date: '2025-11-15',
-    distanceMeter: 180,
-    zoning: 'SR1',
-    address: '12 Main Road, Retreat',
-    erfNumber: '1042',
-    coordinates: [18.4735, -34.0510]
-  },
-  {
-    id: 'comp-2',
-    price: 3800000,
-    areaSqm: 520,
-    date: '2025-08-20',
-    distanceMeter: 340,
-    zoning: 'SR1',
-    address: '8 Station Road, Retreat',
-    erfNumber: '988',
-    coordinates: [18.4740, -34.0530]
-  },
-  {
-    id: 'comp-3',
-    price: 4200000,
-    areaSqm: 550,
-    date: '2024-12-10',
-    distanceMeter: 420,
-    zoning: 'GB1',
-    address: '44 Tokai Road, Retreat',
-    erfNumber: '1105',
-    coordinates: [18.4715, -34.0545]
-  },
-  {
-    id: 'comp-4',
-    price: 2950000,
-    areaSqm: 420,
-    date: '2024-06-05',
-    distanceMeter: 650,
-    zoning: 'SR1',
-    address: '3 Retreat Road, Retreat',
-    erfNumber: '1015',
-    coordinates: [18.4760, -34.0490]
-  },
-  {
-    id: 'comp-5',
-    price: 5100000,
-    areaSqm: 680,
-    date: '2025-05-12',
-    distanceMeter: 890,
-    zoning: 'GR2',
-    address: '99 Keyser River Drive',
-    erfNumber: '1540',
-    coordinates: [18.4690, -34.0560]
+function toExternalCandidates(sales: ComparableSale[]): ComparableCandidateInput[] {
+  const mapped: ComparableCandidateInput[] = [];
+  for (const s of sales) {
+    if (!isValidCapeTownCoord(s.coordinates)) continue;
+    mapped.push({
+      id: s.id,
+      erfNumber: s.erfNumber || s.id,
+      address: s.address?.trim() || null,
+      suburb: null,
+      zoningCode: s.zoning?.trim() || null,
+      zoningDescription: s.zoning?.trim() || null,
+      areaSqm: typeof s.areaSqm === 'number' && s.areaSqm > 0 ? s.areaSqm : null,
+      valuationZar: typeof s.price === 'number' && s.price > 0 ? s.price : null,
+      lastSalePrice: typeof s.price === 'number' && s.price > 0 ? s.price : null,
+      transferDate: s.date?.trim() || null,
+      lng: s.coordinates[0],
+      lat: s.coordinates[1],
+      source: 'external_sales',
+    });
   }
-];
+  return mapped;
+}
 
 export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   className,
+  parcelId: propParcelId,
+  erfNumber: propErfNumber,
   parcelCoordinates: propCoords,
   parcelAreaSqm: propArea,
   zoning: propZoning,
+  suburb: propSuburb,
   municipalValuationZar: propValuation,
-  sampleSales = MOCK_CBD_SOUTHERN_SUBURBS_SALES,
+  sampleSales,
   onSelectCandidate,
-  onClose
+  onClose,
 }) => {
   const { parcel } = useSiteReport();
 
-  // Resolve coordinates from props or hook fallback
-  const resolvedCoords = useMemo<[number, number] | undefined>(() => {
-    if (propCoords && Array.isArray(propCoords) && propCoords.length >= 2) {
-      return propCoords;
+  const resolvedCoords = useMemo<[number, number] | null>(() => {
+    if (propCoords !== undefined) {
+      return isValidCapeTownCoord(propCoords) ? propCoords : null;
     }
-    if (parcel?.center) {
-      if (Array.isArray(parcel.center)) return [parcel.center[0], parcel.center[1]];
-      if (typeof parcel.center.lng === 'number' && typeof parcel.center.lat === 'number') {
-        return [parcel.center.lng, parcel.center.lat];
-      }
-    }
-    if (typeof parcel?.longitude === 'number' && typeof parcel?.latitude === 'number') {
-      return [parcel.longitude, parcel.latitude];
-    }
-    return [18.4735, -34.0510]; // Canonical Retreat default
+    return extractParcelLngLat(parcel);
   }, [propCoords, parcel]);
 
-  const resolvedAreaSqm = propArea ?? Number(parcel?.areaSqm ?? parcel?.properties?.['SHAPE.STArea()'] ?? 500);
-  const resolvedZoning = propZoning ?? String(parcel?.zoning ?? parcel?.zoningCategory ?? 'SR1');
-  const resolvedValuation = propValuation ?? (typeof parcel?.lastValuation === 'number' ? parcel.lastValuation : 3100000);
+  const resolvedAreaSqm = useMemo<number | null>(() => {
+    const raw =
+      propArea ??
+      parcel?.areaSqm ??
+      parcel?.properties?.['SHAPE.STArea()'] ??
+      parcel?.properties?.SHAPE_Area;
+    const num = Number(raw);
+    return Number.isFinite(num) && num > 0 ? num : null;
+  }, [propArea, parcel]);
+
+  const resolvedZoning = useMemo<string | null>(() => {
+    const raw = propZoning ?? parcel?.zoning ?? parcel?.zoningCategory;
+    return raw ? String(raw).trim() : null;
+  }, [propZoning, parcel]);
+
+  const resolvedSuburb = useMemo<string | null>(() => {
+    const raw = propSuburb ?? parcel?.allotmentArea ?? parcel?.suburb;
+    return raw ? String(raw).trim() : null;
+  }, [propSuburb, parcel]);
+
+  const resolvedValuation = useMemo<number | null>(() => {
+    const raw =
+      propValuation !== undefined
+        ? propValuation
+        : typeof parcel?.lastValuation === 'number'
+          ? parcel.lastValuation
+          : typeof parcel?.properties?.OFFICIAL_VALUE === 'number'
+            ? parcel.properties.OFFICIAL_VALUE
+            : null;
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
+  }, [propValuation, parcel]);
 
   const [radiusMeters, setRadiusMeters] = useState<number>(1000);
   const [maxRecencyMonths, setMaxRecencyMonths] = useState<number | null>(24);
   const [sameZoningOnly, setSameZoningOnly] = useState<boolean>(false);
 
-  const analysis = useMemo(() => {
-    return filterAndRankComparables(
+  const externalCandidates = useMemo(
+    () => (Array.isArray(sampleSales) ? toExternalCandidates(sampleSales) : null),
+    [sampleSales]
+  );
+
+  const subjectInput = useMemo(
+    () => ({
+      id: propParcelId ?? parcel?.id ?? null,
+      erfNumber: propErfNumber ?? parcel?.erfNumber ?? null,
+      coordinates: resolvedCoords,
+      areaSqm: resolvedAreaSqm,
+      zoning: resolvedZoning,
+      suburb: resolvedSuburb,
+      municipalValuationZar: resolvedValuation,
+    }),
+    [
+      propParcelId,
+      propErfNumber,
+      parcel?.id,
+      parcel?.erfNumber,
       resolvedCoords,
       resolvedAreaSqm,
       resolvedZoning,
+      resolvedSuburb,
       resolvedValuation,
-      sampleSales,
-      {
-        radiusMeters,
-        maxRecencyMonths,
-        sameZoningOnly
+    ]
+  );
+
+  const {
+    comparables,
+    summary,
+    hasVerifiedTransferDates,
+    isLoadingOffline,
+    isHydratingRemote,
+    hasValidLocation,
+  } = useCadastreComparables({
+    subject: subjectInput,
+    radiusKm: radiusMeters / 1000,
+    zoningMatchOnly: sameZoningOnly,
+    dateWindowMonths: maxRecencyMonths,
+    externalCandidates,
+  });
+
+  const salesFallbackOptions = { fallback: 'R --' } as const;
+
+  const handleSelectComparable = useCallback(
+    (comp: CadastreComparable) => {
+      if (onSelectCandidate) {
+        onSelectCandidate({
+          id: comp.id,
+          price: comp.lastSalePrice ?? comp.valuationZar ?? 0,
+          areaSqm: comp.areaSqm ?? 0,
+          date: comp.transferDate ?? '',
+          distanceMeter: comp.distanceMeter,
+          zoning: comp.zoning,
+          address: comp.displayLabel,
+          erfNumber: comp.erfNumber,
+          coordinates: [comp.lng, comp.lat],
+        });
       }
-    );
-  }, [
-    resolvedCoords,
-    resolvedAreaSqm,
-    resolvedZoning,
-    resolvedValuation,
-    sampleSales,
-    radiusMeters,
-    maxRecencyMonths,
-    sameZoningOnly
-  ]);
+      dispatchCenterOnComparable(comp);
+    },
+    [onSelectCandidate]
+  );
 
-  const formatCurrency = (val: number | null) => {
-    if (val === null || isNaN(val)) return 'R --';
-    return new Intl.NumberFormat('en-ZA', {
-      style: 'currency',
-      currency: 'ZAR',
-      maximumFractionDigits: 0
-    }).format(val);
-  };
-
-  const handleSelectSale = (sale: ComparableSale) => {
-    if (onSelectCandidate) {
-      onSelectCandidate(sale);
-    }
-    // Fly map to selected comparable sale
-    if (typeof window !== 'undefined' && Array.isArray(sale.coordinates)) {
-      window.dispatchEvent(
-        new CustomEvent('map:center-on-feature', {
-          detail: {
-            center: sale.coordinates,
-            zoom: 17
-          }
-        })
-      );
-    }
-  };
+  const handleWidenFilters = useCallback(() => {
+    setRadiusMeters((prev) => (prev < 2000 ? 2000 : 5000));
+    setSameZoningOnly(false);
+  }, []);
 
   return (
     <div
@@ -233,90 +258,102 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
       aria-label="Comparable Market Analysis Studio"
     >
       {/* Header */}
-      <div className="flex items-center justify-between pb-2 border-b border-surface-200 dark:border-surface-800">
+      <div className="flex items-center justify-between pb-2 border-b border-surface-200 dark:border-surface-800 gap-2 flex-wrap">
         <div className="flex items-center gap-2">
-          <div className="p-1.5 rounded-lg bg-primary-500/10 text-primary-500 dark:text-primary-400">
-            <TrendingUp className="w-4 h-4" />
+          <div className="p-1.5 rounded-lg bg-primary-500/10 text-primary-600 dark:text-primary-400">
+            <TrendingUp className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
-                Comparable Market Analysis (CMA)
-              </h3>
-              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/20 uppercase tracking-wider">
-                Demo
-              </span>
-            </div>
+            <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+              Comparable Market Analysis (CMA)
+            </h3>
             <p className="text-xs text-surface-500 dark:text-surface-400">
-              Distance-weighted market comp valuation & roll variance
+              Cadastre-backed nearby parcel benchmark &amp; CoCT FY2025 roll variance
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          {analysis.confidenceCategory && (
+          {summary.comparableCount > 0 && (
             <span
               className={cn(
-                'px-2.5 py-0.5 text-xs font-medium rounded-full',
-                analysis.confidenceCategory === 'High'
+                'px-2.5 py-0.5 text-xs font-medium rounded-full tabular-nums',
+                summary.confidenceCategory === 'High'
                   ? 'bg-state-success/10 text-state-success border border-state-success/20'
-                  : analysis.confidenceCategory === 'Moderate'
-                  ? 'bg-state-warning/10 text-state-warning border border-state-warning/20'
-                  : 'bg-surface-200 text-surface-700 dark:bg-surface-800 dark:text-surface-300'
+                  : summary.confidenceCategory === 'Moderate'
+                    ? 'bg-state-warning/10 text-state-warning border border-state-warning/20'
+                    : 'bg-surface-200 text-surface-700 dark:bg-surface-800 dark:text-surface-300'
               )}
             >
-              {analysis.confidenceCategory} ({analysis.confidenceScore}%)
+              {summary.confidenceCategory} ({summary.confidenceScore}%)
             </span>
           )}
 
           {onClose && (
             <button
+              type="button"
               onClick={onClose}
-              className="p-1 rounded-lg text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+              className="p-1 rounded-lg text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Close comparable sales panel"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
         </div>
       </div>
 
       {/* Interactive Filter Bar */}
-      <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-900/50 space-y-3 text-xs">
+      <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-800/60 space-y-3 text-xs">
         <div className="flex items-center justify-between text-surface-700 dark:text-surface-300 font-medium">
           <span className="flex items-center gap-1">
-            <Filter className="w-3.5 h-3.5 text-primary-500" /> Filter Criteria
+            <Filter className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" /> Filter Criteria
           </span>
-          <span className="text-surface-500">
-            {analysis.filteredCount} of {analysis.totalAvailable} sales matching
+          <span className="text-surface-500 tabular-nums font-mono">
+            {summary.comparableCount} of {summary.totalEvaluated} parcels matching
           </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {/* Radius Selector */}
-          <div>
-            <label className="block text-surface-500 dark:text-surface-400 mb-1">
-              Radius: <span className="font-semibold text-surface-800 dark:text-surface-200">{radiusMeters}m</span>
+          <div className="min-w-0">
+            <label htmlFor="comp-panel-radius" className="block text-surface-500 dark:text-surface-400 mb-1">
+              Radius:{' '}
+              <span className="font-semibold font-mono tabular-nums text-surface-800 dark:text-surface-200">
+                {radiusMeters >= 1000 ? `${(radiusMeters / 1000).toFixed(1)} km` : `${radiusMeters} m`}
+              </span>
             </label>
             <input
+              id="comp-panel-radius"
               type="range"
               min="250"
-              max="2000"
+              max="5000"
               step="250"
               value={radiusMeters}
               onChange={(e) => setRadiusMeters(Number(e.target.value))}
-              className="w-full accent-primary-500 cursor-pointer"
+              className="w-full min-h-[44px] accent-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Search radius in meters"
             />
           </div>
 
           {/* Recency Selector */}
-          <div>
-            <label className="block text-surface-500 dark:text-surface-400 mb-1">Max Recency</label>
+          <div className="min-w-0">
+            <label htmlFor="comp-panel-recency" className="block text-surface-500 dark:text-surface-400 mb-1">
+              Max Recency
+            </label>
             <select
+              id="comp-panel-recency"
               value={maxRecencyMonths ?? 'all'}
               onChange={(e) => setMaxRecencyMonths(e.target.value === 'all' ? null : Number(e.target.value))}
-              className="w-full px-2 py-1.5 rounded bg-surface-50 dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-800 dark:text-surface-200 min-h-[36px]"
+              disabled={!hasVerifiedTransferDates}
+              title={
+                hasVerifiedTransferDates
+                  ? 'Filter comparables by verified transfer recency'
+                  : 'Date filtering disabled: verified Deeds Office transfer dates are not yet available'
+              }
+              className={cn(
+                'w-full px-2.5 py-1.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-800 dark:text-surface-200 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                hasVerifiedTransferDates ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
+              )}
               aria-label="Transaction recency filter"
             >
               <option value="6">Last 6 Months</option>
@@ -327,20 +364,22 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           </div>
 
           {/* Same Zoning Toggle */}
-          <div className="flex items-end pb-0.5">
+          <div className="flex items-end pb-0.5 min-w-0">
             <button
               type="button"
               onClick={() => setSameZoningOnly(!sameZoningOnly)}
               className={cn(
-                'w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors min-h-[44px] cursor-pointer',
+                'w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 sameZoningOnly
-                  ? 'bg-primary-500 text-surface-50 border-primary-600 dark:text-surface-900'
+                  ? 'bg-primary-600 text-surface-50 border-primary-700'
                   : 'bg-surface-50 dark:bg-surface-900 border-surface-300 dark:border-surface-700 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800'
               )}
               aria-pressed={sameZoningOnly}
             >
-              {sameZoningOnly && <Check className="w-3.5 h-3.5" />}
-              Same Zoning ({resolvedZoning})
+              {sameZoningOnly && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
+              <span className="truncate">
+                Same Zoning{resolvedZoning ? ` (${resolvedZoning})` : ''}
+              </span>
             </button>
           </div>
         </div>
@@ -348,119 +387,157 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
 
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {/* Weighted Market Estimate */}
-        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800">
+        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700">
           <div className="text-xs text-surface-500 dark:text-surface-400 font-medium">
-            Weighted Market Estimate
+            Peer Roll Benchmark
           </div>
-          <div className="text-base font-bold text-primary-600 dark:text-primary-400 mt-0.5">
-            {formatCurrency(analysis.distanceWeightedValuationZar)}
+          <div className="text-base font-bold font-mono tabular-nums text-primary-600 dark:text-primary-400 mt-0.5">
+            {formatCurrency(summary.distanceWeightedEstimateZar, salesFallbackOptions)}
           </div>
-          <div className="text-[11px] text-surface-500 mt-0.5">
-            Avg: {formatCurrency(analysis.medianPricePerSqm)}/m²
+          <div className="text-[11px] font-mono tabular-nums text-surface-500 mt-0.5">
+            Median: {summary.medianPricePerSqm != null ? `${formatCurrency(summary.medianPricePerSqm, salesFallbackOptions)}/m²` : '—'}
           </div>
         </div>
 
-        {/* CoCT Statutory Valuation */}
-        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800">
+        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700">
           <div className="text-xs text-surface-500 dark:text-surface-400 font-medium">
             CoCT Statutory Roll (GV2025)
           </div>
-          <div className="text-base font-bold text-surface-900 dark:text-surface-100 mt-0.5">
-            {formatCurrency(analysis.municipalValuationZar)}
+          <div className="text-base font-bold font-mono tabular-nums text-surface-900 dark:text-surface-100 mt-0.5">
+            {formatCurrency(summary.municipalValuationZar, salesFallbackOptions)}
           </div>
           <div className="text-[11px] text-surface-500 mt-0.5">
             Ref: FY2025 Statutory Valuation
           </div>
         </div>
 
-        {/* Valuation Roll Variance */}
-        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800">
+        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700">
           <div className="text-xs text-surface-500 dark:text-surface-400 font-medium">
-            Valuation Variance
+            Roll Variance
           </div>
           <div className="flex items-center gap-1.5 mt-0.5">
-            {analysis.valuationVariancePercent !== null ? (
+            {summary.municipalValuationVariancePct !== null ? (
               <span
                 className={cn(
-                  'text-base font-bold',
-                  analysis.valuationVariancePercent >= 0
+                  'text-base font-bold font-mono tabular-nums',
+                  summary.municipalValuationVariancePct >= 0
                     ? 'text-state-success'
                     : 'text-state-warning'
                 )}
               >
-                {analysis.valuationVariancePercent >= 0 ? '+' : ''}
-                {analysis.valuationVariancePercent}%
+                {summary.municipalValuationVariancePct >= 0 ? '+' : ''}
+                {summary.municipalValuationVariancePct}%
               </span>
             ) : (
-              <span className="text-base font-bold text-surface-400">N/A</span>
+              <span className="text-base font-bold font-mono text-surface-400">N/A</span>
             )}
           </div>
           <div className="text-[11px] text-surface-500 mt-0.5">
-            Market vs Municipal Roll
+            Peer Roll vs Subject Roll
           </div>
         </div>
       </div>
 
-      {/* Comparable Transactions List */}
+      {/* Comparable Parcels List */}
       <div>
         <h4 className="text-xs font-semibold text-surface-700 dark:text-surface-300 mb-2 flex items-center justify-between">
-          <span>Ranked Sales ({analysis.filteredCount})</span>
-          <span className="text-[11px] font-normal text-surface-500">Sorted by proximity</span>
+          <span>Ranked Comparable Parcels ({summary.comparableCount})</span>
+          <span className="text-[11px] font-normal text-surface-500">
+            {isHydratingRemote ? 'Hydrating CoCT neighbors...' : 'Sorted by similarity score'}
+          </span>
         </h4>
 
-        {analysis.comparables.length === 0 ? (
-          <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-900 text-surface-500 text-xs flex flex-col items-center gap-1">
-            <AlertCircle className="w-4 h-4 text-state-warning" />
-            <span>No comparable sales matched current filter options. Try expanding the radius or recency.</span>
+        {!hasValidLocation ? (
+          <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-800/60 text-surface-500 text-xs flex flex-col items-center gap-1.5">
+            <AlertCircle className="w-4 h-4 text-state-warning" aria-hidden="true" />
+            <span>Valid Cape Town parcel coordinates are required to run comparable analysis.</span>
+          </div>
+        ) : comparables.length === 0 ? (
+          <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-800/60 text-surface-500 text-xs flex flex-col items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-state-warning" aria-hidden="true" />
+            <span>
+              {isLoadingOffline || isHydratingRemote
+                ? 'Searching nearby cadastre records...'
+                : 'No comparable parcels matched the current filter options.'}
+            </span>
+            {!isLoadingOffline && (
+              <button
+                type="button"
+                onClick={handleWidenFilters}
+                className="inline-flex items-center justify-center min-h-[44px] px-3 py-1.5 rounded-lg border border-primary-500/30 bg-primary-500/10 text-primary-700 dark:text-primary-300 hover:bg-primary-500/20 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Widen filters ({radiusMeters < 2000 ? '2.0 km' : '5.0 km'}, Any Zoning)
+              </button>
+            )}
           </div>
         ) : (
-          <div className="space-y-2 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
-            {analysis.comparables.map((sale) => {
-              const unitPrice = Math.round(sale.price / sale.areaSqm);
-              return (
-                <button
-                  key={sale.id}
-                  type="button"
-                  onClick={() => handleSelectSale(sale)}
-                  className="w-full p-2.5 rounded-lg bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-between text-left text-xs hover:border-primary-500/50 hover:bg-surface-200/50 dark:hover:bg-surface-900/60 transition-colors cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  <div className="space-y-0.5">
-                    <div className="font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
-                      <span>{sale.address || `Erf ${sale.erfNumber || sale.id}`}</span>
-                      {sale.zoning && (
-                        <span className="px-1.5 py-0.2 text-[10px] font-mono rounded bg-surface-200 dark:bg-surface-800 text-surface-700 dark:text-surface-300">
-                          {sale.zoning}
-                        </span>
-                      )}
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1" role="list" aria-label="Comparable parcels">
+            {comparables.map((comp) => (
+              <button
+                key={comp.id}
+                type="button"
+                role="listitem"
+                onClick={() => handleSelectComparable(comp)}
+                className="w-full p-3 rounded-lg bg-surface-100 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700 flex flex-col gap-2 text-left text-xs hover:border-primary-500/50 hover:bg-surface-200/40 dark:hover:bg-surface-800 transition-colors cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <div className="flex items-start justify-between gap-2 w-full">
+                  <div className="space-y-0.5 min-w-0 flex-1">
+                    <div className="font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5 flex-wrap">
+                      <span className="truncate">{comp.displayLabel}</span>
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-surface-200 dark:bg-surface-700 text-surface-700 dark:text-surface-200">
+                        {comp.zoningCode || comp.zoning}
+                      </span>
+                      <span className="text-[10px] font-mono text-primary-700 dark:text-primary-300 font-semibold">
+                        {comp.score}% match
+                      </span>
                     </div>
-                    <div className="flex items-center gap-3 text-[11px] text-surface-500 dark:text-surface-400">
+                    <div className="flex items-center gap-3 text-[11px] text-surface-500 dark:text-surface-400 flex-wrap font-mono tabular-nums">
+                      <span>ERF {comp.erfNumber}</span>
                       <span className="flex items-center gap-0.5">
                         <MapPin className="w-3 h-3 text-primary-500" aria-hidden="true" />
-                        {sale.distanceMeter}m away
+                        {comp.distanceMeter >= 1000
+                          ? `${(comp.distanceMeter / 1000).toFixed(2)} km`
+                          : `${comp.distanceMeter} m`}
                       </span>
                       <span className="flex items-center gap-0.5">
                         <Building2 className="w-3 h-3" aria-hidden="true" />
-                        {sale.areaSqm} m²
-                      </span>
-                      <span className="flex items-center gap-0.5">
-                        <Calendar className="w-3 h-3" aria-hidden="true" />
-                        {sale.date}
+                        {comp.areaSqm != null ? `${comp.areaSqm.toLocaleString()} m²` : 'Area N/A'}
                       </span>
                     </div>
                   </div>
 
-                  <div className="text-right">
-                    <div className="font-bold text-surface-900 dark:text-surface-100">
-                      {formatCurrency(sale.price)}
+                  <div className="text-right shrink-0 space-y-0.5">
+                    <div className="flex items-center justify-end gap-1">
+                      <span className="font-bold font-mono tabular-nums text-surface-900 dark:text-surface-100 whitespace-nowrap">
+                        {formatCurrency(comp.valuationZar, salesFallbackOptions)}
+                      </span>
+                      <ConfidenceBadge
+                        tier={comp.valuationProvenance.tier}
+                        source={comp.valuationProvenance.source}
+                        size="sm"
+                      />
                     </div>
-                    <div className="text-[11px] text-surface-500">
-                      R {unitPrice.toLocaleString()}/m²
+                    <div className="text-[11px] font-mono tabular-nums text-surface-500">
+                      {comp.pricePerSqm != null ? `R ${comp.pricePerSqm.toLocaleString()}/m²` : 'Rate/m² unavailable'}
                     </div>
                   </div>
-                </button>
-              );
-            })}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-surface-200/70 dark:border-surface-700/70 text-[10px] text-surface-500 dark:text-surface-400 w-full">
+                  <span className="inline-flex items-center gap-1">
+                    <span>Deeds Sale Price:</span>
+                    <ConfidenceBadge
+                      tier={comp.deedsProvenance.tier}
+                      source={comp.deedsProvenance.source}
+                      size="sm"
+                    />
+                  </span>
+                  <span className="font-mono text-surface-500">
+                    {comp.source === 'coct_featureserver' ? 'CoCT FeatureServer' : 'CoCT Cadastre'}
+                  </span>
+                </div>
+              </button>
+            ))}
           </div>
         )}
       </div>
