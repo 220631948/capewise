@@ -180,7 +180,7 @@ export function parseTenantOverlayDescriptor(
     return { ok: false, code: 'UNSUPPORTED_VERSION', message: 'Unsupported tenant overlay schemaVersion.' };
   }
   if (!isValidTenantId(input.tenantId)) {
-    return { ok: false, code: 'INVALID_TENANT_ID', message: 'Invalid tenantId in overlay descriptor.' };
+    return { ok: false, code: 'INVALID_TENANT_ID', message: 'Invalid workspace identifier in overlay descriptor.' };
   }
   if (!isValidOverlayVersion(input.version)) {
     return { ok: false, code: 'INVALID_VERSION', message: 'Invalid version in overlay descriptor.' };
