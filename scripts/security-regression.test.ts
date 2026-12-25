@@ -1027,10 +1027,10 @@ describe('CWE-863 — POST /api/user/permissions enforces parameter validation a
     }
   });
 
-  it('server.ts wires POST /api/user/permissions through createUpdateUserPermissionsHandler', () => {
+  it('server.ts wires POST /api/user/permissions through adminWriteLimiter, requireAuth, and createUpdateUserPermissionsHandler', () => {
     const src = readRepoFile('server.ts');
     const block = routeBlock(src, "app.post(\n    '/api/user/permissions'");
-    assert.match(block, /requireAuth\(\)/);
+    assert.match(block, /adminWriteLimiter,\s*requireAuth\(\)/);
     assert.match(block, /createUpdateUserPermissionsHandler\(/);
     assert.match(block, /getTargetAuthClaims/);
   });

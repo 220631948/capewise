@@ -64,6 +64,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-25 (user permissions hardening): gated POST /api/user/permissions with
+ *     adminWriteLimiter before requireAuth() and createUpdateUserPermissionsHandler.
  *   - 2026-12-25 (order status lookup hardening): removed direct commercial_transactions/{reference}
  *     document lookup from GET /api/commercial/orders/:reference/status and restricted lookups to
  *     validated high-entropy sessionId queries via isValidOrderLookupToken (blocking sequential
@@ -8504,6 +8506,7 @@ async function startServer() {
 
   app.post(
     '/api/user/permissions',
+    adminWriteLimiter,
     requireAuth(),
     createUpdateUserPermissionsHandler({
       isInitialized: () => Boolean(getAdminApp() && getDb()),
