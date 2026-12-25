@@ -122,7 +122,6 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   g.Node = dom.window.Node;
   g.EventTarget = dom.window.EventTarget;
   g.Event = dom.window.Event;
-  g.EventTarget = dom.window.EventTarget;
   g.CustomEvent = dom.window.CustomEvent;
   g.MouseEvent = dom.window.MouseEvent;
   g.KeyboardEvent = dom.window.KeyboardEvent;
@@ -146,6 +145,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   const { act } = ReactMod;
   const { createRoot } = await import('react-dom/client');
   const { MemoryRouter, Route, Routes, useLocation } = await import('react-router');
+  const { DestructiveActionProvider } = await import('@/contexts/DestructiveActionContext');
   const { WatchlistsPage } = await import('@/pages/app/WatchlistsPage');
   const { Toaster } = await import('@/components/ui/Toaster');
   const { useToast } = await import('@/components/ui/useToast');
@@ -177,20 +177,24 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
             { initialEntries: ['/app/watchlists'] },
             ReactMod.createElement(ToastCleaner),
             ReactMod.createElement(
-              Routes,
-              null,
-              ReactMod.createElement(Route, {
-                path: '/app/watchlists',
-                element: ReactMod.createElement(WatchlistsPage, {
-                  watchlistsHook: hook,
-                  deleteDelayMs,
-                  suburbFetcher: options?.suburbFetcher,
+              DestructiveActionProvider,
+              { defaultDelayMs: deleteDelayMs },
+              ReactMod.createElement(
+                Routes,
+                null,
+                ReactMod.createElement(Route, {
+                  path: '/app/watchlists',
+                  element: ReactMod.createElement(WatchlistsPage, {
+                    watchlistsHook: hook,
+                    deleteDelayMs,
+                    suburbFetcher: options?.suburbFetcher,
+                  }),
                 }),
-              }),
-              ReactMod.createElement(Route, {
-                path: '/app/map',
-                element: ReactMod.createElement(MapProbe),
-              })
+                ReactMod.createElement(Route, {
+                  path: '/app/map',
+                  element: ReactMod.createElement(MapProbe),
+                })
+              )
             ),
             ReactMod.createElement(Toaster)
           )

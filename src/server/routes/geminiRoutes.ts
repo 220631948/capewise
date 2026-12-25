@@ -62,7 +62,7 @@
 
 import type { RequestHandler } from 'express';
 import crypto from 'crypto';
-import type { Auth } from 'firebase-admin/auth';
+import { getAuth, type Auth } from 'firebase-admin/auth';
 import { App } from 'firebase-admin/app';
 import { FieldValue, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
@@ -101,7 +101,15 @@ const AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS = {
 } as const;
 
 export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandler {
-  const resolveAdminAuth = () => (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
+  const resolveAdminApp = () => (deps.getAdminApp ? deps.getAdminApp() : (deps.adminApp ?? null));
+  const resolveAdminAuth = (): Auth | null => {
+    if (deps.getAdminAuth) return deps.getAdminAuth();
+    if (deps.adminAuth) return deps.adminAuth;
+    const app = resolveAdminApp();
+    if (!app) return null;
+    const maybeLegacyApp = app as App & { auth?: () => Auth };
+    return typeof maybeLegacyApp.auth === 'function' ? maybeLegacyApp.auth() : getAuth(app);
+  };
   const resolveDb = () => (deps.getDb ? deps.getDb() : null);
   return async (req, res) => {
     const adminAuth = resolveAdminAuth();
@@ -269,7 +277,14 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const now = new Date();
         const cacheKey = `${tenantId}_${evidenceHash}`;
         const quotaDb = resolveDb();
-        const cacheDb = quotaDb ?? (deps.adminApp ? getFirestore(deps.adminApp) : null);
+        const resolvedApp = resolveAdminApp();
+        const maybeLegacyFsApp = resolvedApp as (App & { firestore?: () => Firestore }) | null;
+        const cacheDb = quotaDb
+          ?? (resolvedApp
+            ? (typeof maybeLegacyFsApp?.firestore === 'function'
+              ? maybeLegacyFsApp.firestore()
+              : getFirestore(resolvedApp))
+            : null);
         let cacheHit = false;
         let cachedSummary: any = null;
         if (cacheDb) {

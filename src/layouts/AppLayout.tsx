@@ -162,6 +162,7 @@ import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { useApiErrorStore } from '@/lib/apiError';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
 import { useCommercialCheckoutRouting } from '@/layouts/useCommercialCheckoutRouting';
+import { canManageBilling } from '@/lib/roles';
 
 export type OperationalBannerKind = 'offline' | 'profileError' | 'apiError' | null;
 
@@ -269,8 +270,12 @@ export const AppLayout = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileMenuOpen]);
   // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
-  // to the /pilot intake flow while online payment checkout is unavailable.
-  useCommercialCheckoutRouting(navigate, { isAuthenticated: !!isAuthReady, canManageBilling: false });
+  // to self-serve billing for billing admins, toast for non-admins, or /sign-up for guests.
+  useCommercialCheckoutRouting(navigate, {
+    isAuthenticated: Boolean(user),
+    canManageBilling: canManageBilling(profile?.role) || hasPermission('manage_billing'),
+    toast,
+  });
 
   if (!isAuthReady) {
     return (
