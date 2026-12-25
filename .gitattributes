@@ -1,0 +1,20 @@
+# ============================================================
+# FILE: .gitattributes
+# PURPOSE:
+#   Define safe Git merge drivers for append-only repository
+#   files to reduce low-signal merge conflicts during PR rebases.
+#
+# GUARDRAILS:
+#   - ONLY apply `merge=union` to append-only prose/changelog
+#     files where keeping both sides' lines is structurally valid.
+#   - NEVER apply `merge=union` to structured source, manifest,
+#     lockfile, or workflow files (e.g. package.json,
+#     package-lock.json, server.ts, .github/workflows/ci.yml),
+#     where union merges produce invalid JSON/YAML or duplicate
+#     code blocks.
+#   - For package-lock.json conflicts, regenerate deterministically
+#     per docs/engineering/domains/git-and-ci.md:
+#       git checkout --theirs package-lock.json && npm install --package-lock-only && npm ci
+# ============================================================
+
+CHANGELOG.md merge=union

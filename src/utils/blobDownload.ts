@@ -32,6 +32,8 @@
  * CHANGE NOTES:
  *   - 1000ms deferred revocation prevents interrupted downloads across browsers
  *     and preserves synchronous resolveObjectURL inspection in regression tests.
+ *   - Uses global URL (not window.URL) and tracks append state before removal
+ *     so Node test environments and error paths remain deterministic.
  *
  * AI AGENT NOTES:
  *   - Keep this module free of internal imports (especially src/services/ or
@@ -42,14 +44,19 @@
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url;
-  a.setAttribute('download', filename);
-  a.style.display = 'none';
-  document.body.appendChild(a);
+  let appended = false;
+
   try {
+    a.href = url;
+    a.setAttribute('download', filename);
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    appended = true;
     a.click();
   } finally {
-    document.body.removeChild(a);
+    if (appended) {
+      document.body.removeChild(a);
+    }
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 }
