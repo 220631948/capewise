@@ -18,7 +18,6 @@
 #
 # DEPENDENCIES:
 #   - actions/setup-node@v4 (verified 2026-12-21 against the pin in runs.steps and master #757)
-#   - actions/cache@v4 (caches pinned global npm prefix keyed on OS, Node, and npm version)
 #
 # DATA FLOW:
 #   Input:
@@ -77,9 +76,11 @@ runs:
         REQUIRED_NPM_VERSION: ${{ inputs.npm-version }}
       run: |
         set -euo pipefail
-        CURRENT_NPM_VERSION="$(npm --version)"
-        echo "Active npm version: ${CURRENT_NPM_VERSION} (required: ${REQUIRED_NPM_VERSION})"
-        if [[ "${CURRENT_NPM_VERSION}" != "${REQUIRED_NPM_VERSION}" ]]; then
-          npm install -g "npm@${REQUIRED_NPM_VERSION}"
+        if [ -n "${REQUIRED_NPM_VERSION}" ]; then
+          CURRENT_NPM_VERSION="$(npm --version)"
+          echo "Active npm version: ${CURRENT_NPM_VERSION} (minimum required: ${REQUIRED_NPM_VERSION})"
+          if [ "$(printf '%s\n%s\n' "${REQUIRED_NPM_VERSION}" "${CURRENT_NPM_VERSION}" | sort -V | head -n1)" != "${REQUIRED_NPM_VERSION}" ]; then
+            npm install -g "npm@${REQUIRED_NPM_VERSION}"
+          fi
         fi
         npm ci
