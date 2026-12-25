@@ -18,8 +18,11 @@
  * ARCHITECTURE ROLE:
  *   Handler factories consumed by server.ts, which owns route registration,
  *   inline requireAuth() middleware, and rate limiting. All Firestore access
- *   uses the Admin SDK because /tenants/{tenantId}/api_keys/{keyId} is locked
- *   to allow read, write: if false in firestore.rules.
+ *   uses the Admin SDK because /tenants/{tenantId}/api_keys/{keyId} and
+ *   /api_key_hashes/{tokenHash} are locked to allow read, write: if false in
+ *   firestore.rules. Creation and revocation atomically synchronize both
+ *   collections so newly created keys authenticate immediately and revoked keys
+ *   fail closed across all allowApiKey routes.
  *
  * KEY ELEMENTS:
  *   - ApiKeysRouteDependencies
@@ -73,6 +76,18 @@ interface StoredApiKeyDoc {
   tokenHash: string;
   keyPrefix: string;
   last4: string;
+  status: 'active' | 'revoked';
+  createdBy: string | null;
+  createdAt: string;
+  revokedAt: string | null;
+  revokedBy: string | null;
+}
+
+interface StoredApiKeyHashDoc {
+  keyId: string;
+  tenantId: string;
+  name: string;
+  keyPrefix: string;
   status: 'active' | 'revoked';
   createdBy: string | null;
   createdAt: string;
@@ -207,6 +222,8 @@ export function createCreateApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
     const keyPrefix = plaintextToken.slice(0, Math.min(12, plaintextToken.length));
     const last4 = plaintextToken.slice(-4);
 
+    const createdBy = authz.identity.uid ?? null;
+
     const record: StoredApiKeyDoc = {
       id: keyId,
       tenantId: authz.tenantId,
@@ -215,19 +232,36 @@ export function createCreateApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
       keyPrefix,
       last4,
       status: 'active',
-      createdBy: authz.identity.uid,
+      createdBy,
+      createdAt: nowIso,
+      revokedAt: null,
+      revokedBy: null,
+    };
+
+    const hashRecord: StoredApiKeyHashDoc = {
+      keyId,
+      tenantId: authz.tenantId,
+      name: rawName,
+      keyPrefix,
+      status: 'active',
+      createdBy,
       createdAt: nowIso,
       revokedAt: null,
       revokedBy: null,
     };
 
     try {
-      await db
+      const keyDocRef = db
         .collection('tenants')
         .doc(authz.tenantId)
         .collection('api_keys')
-        .doc(keyId)
-        .set(record);
+        .doc(keyId);
+      const hashDocRef = db.collection('api_key_hashes').doc(tokenHash);
+
+      const batch = db.batch();
+      batch.set(keyDocRef, record);
+      batch.set(hashDocRef, hashRecord);
+      await batch.commit();
 
       const responseKey: CreatedApiKeyResponse = {
         id: keyId,
@@ -269,25 +303,65 @@ export function createRevokeApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
         .collection('api_keys')
         .doc(rawId);
 
-      const snap = await docRef.get();
-      if (!snap.exists) {
-        return res.status(404).json({ error: 'API key not found.' });
+      const nowIso = (deps.now ? deps.now() : new Date()).toISOString();
+      const revokedBy = authz.identity.uid ?? null;
+
+      type RevokeOutcome =
+        | { status: 'revoked' }
+        | { status: 'not_found' }
+        | { status: 'forbidden' };
+
+      interface RevokeTransaction {
+        get: (ref: unknown) => Promise<{ exists: boolean; data?: () => unknown }>;
+        update: (ref: unknown, patch: Record<string, unknown>) => unknown;
+        set: (ref: unknown, data: Record<string, unknown>, options?: { merge?: boolean }) => unknown;
       }
 
-      const data = (snap.data?.() ?? {}) as Record<string, unknown>;
-      if (typeof data.tenantId === 'string' && data.tenantId !== authz.tenantId) {
+      const outcome: RevokeOutcome = await db.runTransaction(async (tx: RevokeTransaction): Promise<RevokeOutcome> => {
+        const snap = await tx.get(docRef);
+        if (!snap.exists) {
+          return { status: 'not_found' };
+        }
+
+        const data = (snap.data?.() ?? {}) as Record<string, unknown>;
+        if (typeof data.tenantId === 'string' && data.tenantId !== authz.tenantId) {
+          return { status: 'forbidden' };
+        }
+        if (data.status === 'revoked') {
+          return { status: 'not_found' };
+        }
+
+        tx.update(docRef, {
+          status: 'revoked',
+          revokedAt: nowIso,
+          revokedBy,
+        });
+
+        const tokenHash = typeof data.tokenHash === 'string' ? data.tokenHash.trim() : '';
+        if (isValidSegment(tokenHash)) {
+          const hashDocRef = db.collection('api_key_hashes').doc(tokenHash);
+          tx.set(
+            hashDocRef,
+            {
+              keyId: rawId,
+              tenantId: authz.tenantId,
+              status: 'revoked',
+              revokedAt: nowIso,
+              revokedBy,
+            },
+            { merge: true },
+          );
+        }
+
+        return { status: 'revoked' };
+      });
+
+      if (outcome.status === 'not_found') {
+        return res.status(404).json({ error: 'API key not found.' });
+      }
+      if (outcome.status === 'forbidden') {
         return res.status(403).json({ error: 'Cross-tenant API key revocation is not permitted.' });
       }
-      if (data.status === 'revoked') {
-        return res.status(404).json({ error: 'API key not found.' });
-      }
-
-      const nowIso = (deps.now ? deps.now() : new Date()).toISOString();
-      await docRef.update({
-        status: 'revoked',
-        revokedAt: nowIso,
-        revokedBy: authz.identity.uid,
-      });
 
       return res.json({ success: true, id: rawId });
     } catch (err: unknown) {

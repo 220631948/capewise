@@ -11,8 +11,9 @@
  * RESPONSIBILITIES:
  *   - Hash raw API keys with SHA-256 (never persist or log plaintext keys)
  *   - Extract API keys from `x-api-key` or `Authorization: Bearer cw_live_*`
- *   - Verify active keys via `/api_key_hashes/{keyHash}` and reject revoked/invalid keys
- *   - Record `lastUsedAt` on `/tenants/{tenantId}/apiKeys/{keyId}` upon valid use
+ *   - Verify active keys via `/api_key_hashes/{keyHash}` and `/tenants/{tenantId}/api_keys/{keyId}`
+ *     and reject revoked/invalid/stale keys
+ *   - Record `lastUsedAt` on `/tenants/{tenantId}/api_keys/{keyId}` upon valid use
  *   - Compose API key authentication with Firebase ID token `createRequireAuth`
  *
  * ARCHITECTURE ROLE:
@@ -135,13 +136,38 @@ export async function verifyTenantApiKey(
   const tenantId = typeof data.tenantId === 'string' ? data.tenantId.trim() : '';
   const keyId = typeof data.keyId === 'string' ? data.keyId.trim() : '';
 
-  if (status !== 'active' || revokedAt !== null || !tenantId || !keyId) {
+  if (
+    status !== 'active' ||
+    revokedAt !== null ||
+    !tenantId ||
+    !keyId ||
+    tenantId.includes('/') ||
+    keyId.includes('/')
+  ) {
     return { valid: false, reason: 'revoked' };
+  }
+
+  const keyDocRef = db.collection('tenants').doc(tenantId).collection('api_keys').doc(keyId);
+  if (typeof keyDocRef.get === 'function') {
+    const keySnap = await keyDocRef.get();
+    if (!keySnap?.exists) {
+      return { valid: false, reason: 'revoked' };
+    }
+    const keyData = keySnap.data?.() as Record<string, unknown> | undefined;
+    const keyStatus = typeof keyData?.status === 'string' ? keyData.status : '';
+    const keyRevokedAt = keyData?.revokedAt ?? null;
+    const keyTenantId = typeof keyData?.tenantId === 'string' ? keyData.tenantId.trim() : '';
+    if (
+      keyStatus !== 'active' ||
+      keyRevokedAt !== null ||
+      (keyTenantId && keyTenantId !== tenantId)
+    ) {
+      return { valid: false, reason: 'revoked' };
+    }
   }
 
   const nowIso = (deps.now ? deps.now() : new Date()).toISOString();
   try {
-    const keyDocRef = db.collection('tenants').doc(tenantId).collection('apiKeys').doc(keyId);
     if (typeof keyDocRef.set === 'function') {
       await keyDocRef.set({ lastUsedAt: nowIso }, { merge: true });
     } else if (typeof keyDocRef.update === 'function') {
