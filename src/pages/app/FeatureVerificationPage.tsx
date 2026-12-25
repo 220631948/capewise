@@ -379,7 +379,7 @@ export const FeatureVerificationPage: React.FC = () => {
   return (
     <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-8 font-sans bg-surface-900/20 rounded-3xl border border-surface-200/50 backdrop-blur-md">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-primary-900 via-primary-950 to-surface-900 text-white rounded-2xl p-6 sm:p-10 border border-primary-500/20 shadow-2xl relative overflow-hidden">
+      <div className="bg-linear-to-r from-primary-900 via-primary-950 to-surface-900 text-white rounded-2xl p-6 sm:p-10 border border-primary-500/20 shadow-2xl relative overflow-hidden">
         <div className="absolute inset-x-0 bottom-0 top-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-10 pointer-events-none" />
         
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
@@ -998,7 +998,7 @@ export const FeatureVerificationPage: React.FC = () => {
           </div>
 
           {/* Proportional Overview card */}
-          <div className="bg-gradient-to-br from-primary-900 to-surface-900 text-primary-50 rounded-2xl p-6 border border-primary-500/10 shadow-xl space-y-3 font-sans">
+          <div className="bg-linear-to-br from-primary-900 to-surface-900 text-primary-50 rounded-2xl p-6 border border-primary-500/10 shadow-xl space-y-3 font-sans">
              <div className="w-8 h-8 bg-primary-500/20 text-primary-300 rounded-lg flex items-center justify-center">
                 <ShieldCheck className="w-4 h-4" />
              </div>
