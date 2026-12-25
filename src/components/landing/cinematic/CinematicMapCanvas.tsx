@@ -26,7 +26,6 @@
  */
 
 import React, {
-  forwardRef,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -50,6 +49,7 @@ export interface CinematicMapCanvasProps {
   initialProgress?: number;
   interactive?: boolean;
   className?: string;
+  ref?: React.Ref<CinematicCanvasBridge>;
 }
 
 const ZONING_COLOR: Record<string, string> = {
@@ -63,8 +63,12 @@ const ZONING_DEFAULT_COLOR = '#94a3b8';
 
 const INITIAL_POSE = CINEMATIC_KEYFRAMES[0].camera;
 
-export const CinematicMapCanvas = forwardRef<CinematicCanvasBridge, CinematicMapCanvasProps>(
-  ({ onReady, interactive = false, className = '' }, ref) => {
+export const CinematicMapCanvas = ({
+  onReady,
+  interactive = false,
+  className = '',
+  ref,
+}: CinematicMapCanvasProps) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const mapRef = useRef<maplibregl.Map | null>(null);
     const isReadyRef = useRef<boolean>(false);
@@ -442,7 +446,6 @@ export const CinematicMapCanvas = forwardRef<CinematicCanvasBridge, CinematicMap
         } ${className}`}
       />
     );
-  }
-);
+  };
 
 CinematicMapCanvas.displayName = 'CinematicMapCanvas';
