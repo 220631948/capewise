@@ -17,7 +17,7 @@
 #   Usage: ./scripts/deploy-firebase.sh [--no-build] [--skip-smoke]
 #
 # DEPENDENCIES:
-#   - firebase-tools (firebase), npm, node >= 20
+#   - firebase-tools (firebase), npm, node >= 24.15.0 (Node 24 LTS, see .nvmrc)
 # ============================================================
 
 set -euo pipefail

@@ -9,6 +9,11 @@
  *   - Assert audit/impersonation log collections deny client create/update/delete
  *   - Assert tenant invite redemption stays server-only
  * CHANGE NOTES:
+ *   - 2026-12-24: Added static contract assertions for isTenantUnchanged() and
+ *     isRequestTenantMatch() on allow update across /saved_projects, /drawings,
+ *     /annotations, /saved_views, /bookmarks, /imported_geojson,
+ *     /imported_geojson/{layerId}/features, /jobs, /participatory_submissions,
+ *     and /gis_reports.
  *   - 2026-12-21: Added static contract assertions for hardened tenant-scoped
  *     write guards on /erfs, /source_catalog, /property_notes,
  *     /field_observations, /property_leads, /propertyEnrichment, /placeCache,
@@ -201,6 +206,29 @@ test('Firestore Rules: /tenants/{tenantId}/system_internal/quotaUsage allows ten
   );
 });
 
+test('Firestore Rules: /tenants/{tenantId}/apiKeys/{keyId} and /api_key_hashes/{keyHash} deny all client reads and writes', () => {
+  const apiKeysMatch = rulesContent.match(/match\s+\/apiKeys\/\{keyId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(apiKeysMatch, 'match /apiKeys/{keyId} rule block must exist in firestore.rules');
+  assert.match(
+    apiKeysMatch[1],
+    /allow read:\s*if\s+false;/,
+    '/tenants/{tenantId}/apiKeys/{keyId} must deny client reads'
+  );
+  assert.match(
+    apiKeysMatch[1],
+    /allow write:\s*if\s+false;/,
+    '/tenants/{tenantId}/apiKeys/{keyId} must deny client writes'
+  );
+
+  const hashMatch = rulesContent.match(/match\s+\/api_key_hashes\/\{keyHash\}\s*\{([\s\S]*?)\}/);
+  assert.ok(hashMatch, 'match /api_key_hashes/{keyHash} rule block must exist in firestore.rules');
+  assert.match(
+    hashMatch[1],
+    /allow read,\s*write:\s*if\s+false;/,
+    '/api_key_hashes/{keyHash} must deny all client reads and writes'
+  );
+});
+
 test('Firestore Rules: /ai_configurations/{docId} restricts writes to isSuperAdmin() only', () => {
   const aiMatch = rulesContent.match(/match\s+\/ai_configurations\/\{docId\}\s*\{([\s\S]*?)\}/);
   assert.ok(aiMatch, 'match /ai_configurations/{docId} rule block must exist in firestore.rules');
@@ -288,5 +316,23 @@ test('Firestore Rules: /property_notes, /field_observations, and /property_leads
       `${col.name} must not fall back to unscoped isRequestOwnerMatch()`
     );
   }
+});
+
+test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant-scoped isolation matching imported_geojson', () => {
+  const blockMatch = rulesContent.match(
+    /match\s+\/import_jobs\/\{jobId\}\s*\{([\s\S]*?)match\s+\/rows\/\{chunkId\}\s*\{([\s\S]*?)\}\s*\}/,
+  );
+  assert.ok(blockMatch, 'match /import_jobs/{jobId} with nested match /rows/{chunkId} must exist in firestore.rules');
+  const parentBody = blockMatch[1];
+  const rowsBody = blockMatch[2];
+
+  assert.match(parentBody, /allow read:\s*if\s+isDocTenantMember\(\);/);
+  assert.match(parentBody, /allow create:\s*if\s+isRequestTenantMatch\(\);/);
+  assert.match(parentBody, /allow update:\s*if\s+isDocTenantMember\(\)/);
+  assert.match(parentBody, /allow delete:\s*if\s+isDocTenantMember\(\)/);
+
+  assert.match(rowsBody, /allow read:\s*if\s+isDocTenantMember\(\);/);
+  assert.match(rowsBody, /allow create:\s*if\s+isRequestTenantMatch\(\);/);
+  assert.match(rowsBody, /allow update, delete:\s*if\s+isDocTenantMember\(\)/);
 });
 

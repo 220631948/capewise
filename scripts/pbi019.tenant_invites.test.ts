@@ -16,6 +16,12 @@ import {
   TenantInviteError,
   type TenantInviteRecord,
 } from '../src/services/tenancy/TenantInviteService.ts';
+import {
+  maskEmailHint,
+  isPersonalTenantIdForUser,
+  isEligiblePersonalWorkspaceUpgrade,
+  buildInvitePreviewResponse,
+} from '../src/services/tenancy/inviteClaimHelpers.ts';
 
 test('TenantInviteService - createInvite generates secure CSPRNG code with role ceiling and tenant confinement', async () => {
   const store = new InMemoryTenantInviteStore();
@@ -386,5 +392,199 @@ test('TenantInviteManager.tsx - attaches the Firebase ID token via fetchWithAuth
     'Each /api/admin/invites call must route through fetchWithAuthRetry for Bearer auth and stale-claim retry'
   );
   assert.ok(content.includes("'/api/admin/invites'"), 'Must call /api/admin/invites endpoint');
+});
+
+test('inviteClaimHelpers - maskEmailHint, personal workspace eligibility, and sanitized preview responses', () => {
+  // Email masking never exposes full local part
+  assert.strictEqual(maskEmailHint('alice.smith@acme.co.za'), 'a***h@acme.co.za');
+  assert.strictEqual(maskEmailHint('ab@acme.co.za'), 'a***@acme.co.za');
+  assert.strictEqual(maskEmailHint('a@acme.co.za'), 'a***@acme.co.za');
+  assert.strictEqual(maskEmailHint(null), null);
+  assert.strictEqual(maskEmailHint('not-an-email'), null);
+
+  // Personal tenant ID matching requires exact uid match
+  assert.strictEqual(isPersonalTenantIdForUser('personal_uid-1', 'uid-1'), true);
+  assert.strictEqual(isPersonalTenantIdForUser('tenant_personal_uid-1', 'uid-1'), true);
+  assert.strictEqual(isPersonalTenantIdForUser('personal_uid-2', 'uid-1'), false);
+  assert.strictEqual(isPersonalTenantIdForUser('tenant-org-1', 'uid-1'), false);
+
+  // Server-side personal workspace upgrade eligibility requires Firestore personal doc
+  assert.strictEqual(
+    isEligiblePersonalWorkspaceUpgrade('uid-1', 'personal_uid-1', {
+      workspaceType: 'personal',
+      ownerId: 'uid-1',
+      maxUsers: 1,
+      currentUsers: 1,
+    }),
+    true
+  );
+  assert.strictEqual(
+    isEligiblePersonalWorkspaceUpgrade('uid-1', 'tenant_personal_uid-1', {
+      workspaceType: 'personal',
+      ownerUid: 'uid-1',
+      ownerId: 'uid-1',
+    }),
+    true
+  );
+  // Rejects org workspaces, mismatched owners, multi-seat tenants, and missing docs
+  assert.strictEqual(
+    isEligiblePersonalWorkspaceUpgrade('uid-1', 'org-tenant-1', {
+      workspaceType: 'organization',
+      ownerId: 'uid-1',
+    }),
+    false
+  );
+  assert.strictEqual(
+    isEligiblePersonalWorkspaceUpgrade('uid-1', 'personal_uid-1', {
+      workspaceType: 'organization',
+      ownerId: 'uid-1',
+    }),
+    false
+  );
+  assert.strictEqual(
+    isEligiblePersonalWorkspaceUpgrade('uid-1', 'personal_uid-1', {
+      workspaceType: 'personal',
+      ownerId: 'other-uid',
+    }),
+    false
+  );
+  assert.strictEqual(
+    isEligiblePersonalWorkspaceUpgrade('uid-1', 'personal_uid-1', {
+      workspaceType: 'personal',
+      ownerId: 'uid-1',
+      currentUsers: 2,
+    }),
+    false
+  );
+  assert.strictEqual(isEligiblePersonalWorkspaceUpgrade('uid-1', 'personal_uid-1', null), false);
+
+  // Preview response sanitizes sensitive fields
+  const validInvite: TenantInviteRecord = {
+    code: 'INV-112233445566',
+    tenantId: 'tenant-secret-id',
+    tenantName: 'Cape Town Surveyors',
+    role: 'standard_user',
+    targetEmail: 'jane.doe@surveyors.co.za',
+    active: true,
+    usedCount: 0,
+    maxUses: 1,
+    claimedBy: [],
+    createdByUid: 'admin-uid',
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+  };
+
+  const validPreview = buildInvitePreviewResponse(validInvite);
+  assert.strictEqual(validPreview.httpStatus, 200);
+  assert.strictEqual(validPreview.body.valid, true);
+  assert.strictEqual(validPreview.body.status, 'valid');
+  assert.strictEqual(validPreview.body.tenantName, 'Cape Town Surveyors');
+  assert.strictEqual(validPreview.body.role, 'standard_user');
+  assert.strictEqual(validPreview.body.emailHint, 'j***e@surveyors.co.za');
+  assert.strictEqual('tenantId' in validPreview.body, false);
+  assert.strictEqual('claimedBy' in validPreview.body, false);
+  assert.strictEqual('createdByUid' in validPreview.body, false);
+
+  // Missing, revoked, expired, exhausted previews
+  assert.strictEqual(buildInvitePreviewResponse(null).httpStatus, 404);
+  assert.strictEqual(
+    buildInvitePreviewResponse({ ...validInvite, revokedAt: new Date().toISOString() }).body.status,
+    'revoked'
+  );
+  assert.strictEqual(
+    buildInvitePreviewResponse({ ...validInvite, expiresAt: new Date(Date.now() - 1000).toISOString() }).body.status,
+    'expired'
+  );
+  assert.strictEqual(
+    buildInvitePreviewResponse({ ...validInvite, usedCount: 1, active: false }).body.status,
+    'exhausted'
+  );
+});
+
+test('TenantInviteService - allows personal workspace upgrade when server-authorized and blocks org rebind', async () => {
+  const store = new InMemoryTenantInviteStore();
+  const service = new TenantInviteService(store);
+  const alphaAdmin = { uid: 'adm-1', role: 'tenant_admin', tenantId: 'tenant-alpha' };
+
+  const invite = await service.createInvite(alphaAdmin, {
+    tenantName: 'Alpha Org',
+    role: 'standard_user',
+    targetEmail: 'solo@alpha.com',
+    maxUses: 2,
+  });
+
+  // 1. Personal workspace WITHOUT allowPersonalWorkspaceUpgrade is blocked
+  await assert.rejects(
+    async () => {
+      await service.redeemInvite(invite.code, {
+        uid: 'user-solo',
+        email: 'solo@alpha.com',
+        existingTenantId: 'personal_user-solo',
+      });
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'CROSS_TENANT_REBIND_FORBIDDEN');
+      assert.strictEqual(err.statusCode, 409);
+      return true;
+    }
+  );
+
+  // 2. Organization workspace EVEN WITH allowPersonalWorkspaceUpgrade: true is STILL blocked (defense in depth)
+  await assert.rejects(
+    async () => {
+      await service.redeemInvite(invite.code, {
+        uid: 'user-solo',
+        email: 'solo@alpha.com',
+        existingTenantId: 'tenant-other-org',
+        allowPersonalWorkspaceUpgrade: true,
+      });
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'CROSS_TENANT_REBIND_FORBIDDEN');
+      assert.strictEqual(err.statusCode, 409);
+      return true;
+    }
+  );
+
+  // 3. Personal workspace WITH allowPersonalWorkspaceUpgrade: true succeeds
+  const upgraded = await service.redeemInvite(invite.code, {
+    uid: 'user-solo',
+    email: 'solo@alpha.com',
+    existingTenantId: 'tenant_personal_user-solo',
+    allowPersonalWorkspaceUpgrade: true,
+  });
+  assert.strictEqual(upgraded.alreadyClaimed, false);
+  assert.strictEqual(upgraded.invite.tenantId, 'tenant-alpha');
+  assert.ok(upgraded.invite.claimedBy.includes('user-solo'));
+});
+
+test('/join route, auth hydration, provisioning deferral, and invite preview endpoint wiring', () => {
+  const appSource = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const authContextSource = fs.readFileSync(path.resolve(process.cwd(), 'src/contexts/AuthContext.tsx'), 'utf8');
+  const signUpSource = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/SignUpPage.tsx'), 'utf8');
+  const joinPageSource = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/JoinPage.tsx'), 'utf8');
+  const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+
+  assert.ok(appSource.includes('path="/join"'), 'src/App.tsx must mount /join route');
+  assert.ok(authContextSource.includes("'/join'"), 'AuthContext IMMEDIATE_AUTH_EXACT_PATHS must include /join');
+  assert.ok(
+    signUpSource.includes('isInviteJoinReturnDestination') &&
+    signUpSource.includes('deferPersonalWorkspaceProvisioning'),
+    'SignUpPage must defer personal workspace provisioning during /join invite claim flows'
+  );
+  assert.ok(joinPageSource.includes('/api/invite/preview'), 'JoinPage must call GET /api/invite/preview');
+  assert.ok(joinPageSource.includes('/api/invite/validate'), 'JoinPage must call POST /api/invite/validate');
+  assert.ok(
+    joinPageSource.includes('confirmPersonalWorkspaceUpgrade'),
+    'JoinPage must pass explicit confirmPersonalWorkspaceUpgrade confirmation'
+  );
+  assert.ok(
+    serverSource.includes("app.get('/api/invite/preview', invitePreviewLimiter"),
+    'server.ts must mount rate-limited GET /api/invite/preview'
+  );
+  assert.ok(
+    serverSource.includes('tenant.workspace.upgraded'),
+    'server.ts must log tenant.workspace.upgraded audit events on personal workspace upgrades'
+  );
 });
 

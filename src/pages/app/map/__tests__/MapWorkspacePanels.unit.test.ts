@@ -2,9 +2,11 @@
  * ============================================================
  * FILE: src/pages/app/map/__tests__/MapWorkspacePanels.unit.test.ts
  * PURPOSE:
- *   Unit tests for MapWorkspacePanels component (Phase 3).
- *   Verifies collapsed vs expanded layout modes, Universal GIS Lookup header,
- *   accordion headers, and quick canvas tool buttons.
+ *   Unit tests for MapWorkspacePanels component.
+ *   Verifies collapsed vs expanded layout modes, pruned Layers & Cadastre
+ *   drawer (Open Data, Active Layers & Stylers with Price Valuation Heatmap,
+ *   conditional SAPS Crime Category), and removal of duplicate filter,
+ *   system, drawing, and table controls.
  * ============================================================
  */
 
@@ -19,11 +21,7 @@ const BASE_PROPS: MapWorkspacePanelsProps = {
   accordionOpen: {
     layers: true,
     algoliaSearch: false,
-    filters: false,
     crime: false,
-    system: false,
-    drawing: false,
-    controls: false,
   },
   setAccordionOpen: () => {},
   activeLayers: ['cadastre', 'zoning'],
@@ -47,21 +45,9 @@ const BASE_PROPS: MapWorkspacePanelsProps = {
   onOpacityChange: () => {},
   crimeCategory: 'burglary',
   setCrimeCategory: () => {},
-  onToggleSpatialBuilder: () => {},
-  showSpatialBuilder: false,
-  onToggleGisAgent: () => {},
-  showGisAgent: false,
-  onCaptureView: () => {},
-  onToggleExportDialog: () => {},
-  onToggleCollaborationPanel: () => {},
-  showCollaborationPanel: false,
-  showMarketChat: false,
-  onToggleMarketChat: () => {},
   showPriceHeatmap: false,
   onTogglePriceHeatmap: () => {},
   setIsOpenDataModalOpen: () => {},
-  setIsSpreadsheetOpen: () => {},
-  setBookmarkDialogOpen: () => {},
   setIsPanelExpanded: () => {},
   setFilterPanelOpen: () => {},
   setFilterAccordion: () => {},
@@ -75,7 +61,6 @@ const BASE_PROPS: MapWorkspacePanelsProps = {
   setEditingNote: (() => {}) as any,
   setShowAnnotationEditor: () => {},
   onSaveAnnotation: () => {},
-  onDeleteAnnotation: () => {},
 };
 
 test('MapWorkspacePanels renders collapsed quick action rail when isExpanded is false', () => {
@@ -90,17 +75,33 @@ test('MapWorkspacePanels renders collapsed quick action rail when isExpanded is 
   assert.strictEqual(html.includes('Universal GIS Lookup'), false);
 });
 
-test('MapWorkspacePanels renders expanded GIS Lookup header and accordions when isExpanded is true', () => {
+test('MapWorkspacePanels renders pruned Layers & Cadastre drawer without duplicate tool accordions', () => {
   const html = renderToStaticMarkup(
     React.createElement(MapWorkspacePanels, { ...BASE_PROPS, isExpanded: true })
   );
 
   assert.ok(html.includes('Universal GIS Lookup'));
   assert.ok(html.includes('Open Data'));
-  assert.ok(html.includes('Table View'));
-  assert.strictEqual(html.includes('Search addresses, erven, layers'), false);
   assert.ok(html.includes('Active Layers &amp; Stylers'));
-  assert.ok(html.includes('Advanced GIS Filters'));
-  assert.ok(html.includes('System &amp; Intelligence'));
-  assert.ok(html.includes('Drawing &amp; Measurement'));
+  assert.ok(html.includes('Price Valuation Heatmap'));
+  // Pruned duplicates must not mount inside Layers & Cadastre
+  assert.strictEqual(html.includes('Table View'), false);
+  assert.strictEqual(html.includes('Search addresses, erven, layers'), false);
+  assert.strictEqual(html.includes('Advanced GIS Filters'), false);
+  assert.strictEqual(html.includes('System &amp; Intelligence'), false);
+  assert.strictEqual(html.includes('Drawing &amp; Measurement'), false);
+  // Crime accordion is conditional on crime_heatmap being active
+  assert.strictEqual(html.includes('SAPS Crime Category'), false);
+});
+
+test('MapWorkspacePanels renders conditional SAPS Crime Category when crime_heatmap layer is active', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(MapWorkspacePanels, {
+      ...BASE_PROPS,
+      isExpanded: true,
+      activeLayers: ['cadastre', 'crime_heatmap'],
+    })
+  );
+
+  assert.ok(html.includes('SAPS Crime Category'));
 });
