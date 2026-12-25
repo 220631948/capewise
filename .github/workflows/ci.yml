@@ -178,6 +178,11 @@ jobs:
       - name: Verify documentation links
         run: node scripts/qa/verify-doc-links.mjs
 
+      # Citation-drift integrity. Fails on dead numbered adapter citations and
+      # unresolved heading-name citations.
+      - name: Verify citation integrity
+        run: npm run citations:gate
+
       - name: Verify specification suite
         run: npm run docs:specs
 
@@ -199,6 +204,12 @@ jobs:
       # inspects user-reachable text.
       - name: Governance-leak gate
         run: npm run governance:gate -- --dir .
+
+      # User-facing jargon-leak containment: backend vendor names, raw role enums,
+      # internal database keys (e.g. `tenantId`), and wire specs must not reach
+      # user-facing JSX text, attributes, toasts, or copy literals.
+      - name: Jargon-leak gate
+        run: npm run jargon:gate -- --dir .
 
       # Second, independent secret scan. Deliberate duplication of the gitleaks action above
       # (decision QDR-007): this step exercises the repository's own .gitleaks.toml and exit

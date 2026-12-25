@@ -18,11 +18,14 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run dev` — `tsx server.ts`; Vite middleware mounted inside Express (no separate dev server). HMR port follows `PORT`/`CLIENT_PORT`.
 - `npm run build` — `vite build` + esbuild server bundle → `dist/`
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
-- `npm run lint` — `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && tsc --noEmit`
+- `npm run typecheck` — `tsc --noEmit && tsc -p scripts/learning/tsconfig.json --noEmit` (covers `src/`, `server.ts`, `bin/`, and strict `scripts/learning/`)
+- `npm run lint` — `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`
 - `npm run test:discover` — deterministic discovery runner for all CI-safe test suites (`scripts/qa/run-discovered-tests.mjs`; CI `tests` job)
 - `npm run test:all` — delegates to `npm run test:discover` (all discovered CI-safe suites)
 - `npm run test:quality`, `npm run test:authz`, `npm run test:domain`, `npm run test:unit` — focused local test lanes (validated by `npm run qa:test-scripts`)
 - `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
+- `npm run citations:gate` — verify instruction citations have no dead numbered sections or unresolved heading references (CI `security-compliance` job)
+- `npm run jargon:gate -- --dir .` — verify user-facing copy under `src/` contains no internal engineering jargon leaks (CI `security-compliance` job)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
@@ -110,7 +113,7 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 Run before push/merge; paste output tails.
 
 ```bash
-npx tsc --noEmit
+npm run typecheck
 npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
 npm run test:discover
 npm run qa:test-scripts
@@ -119,9 +122,11 @@ npm run security:gate
 npm run security:env-names
 npm run compliance:check
 npm run docs:links
+npm run citations:gate
 npm run docs:specs
 npm run docs:mermaid
 npm run governance:gate -- --dir .
+npm run jargon:gate -- --dir .
 ```
 
 Shell scripts additionally: `bash -n` + `shellcheck`.
