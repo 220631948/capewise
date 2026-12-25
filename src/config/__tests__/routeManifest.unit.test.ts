@@ -31,6 +31,9 @@
  *   Output: TAP test assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Updated navigation assertions to verify /app/solar is hidden
+ *     from default sidebar and OmniSearch and surfaces only when solarPreviewEnabled
+ *     is active, while keeping /app/solar mounted and its icon unique.
  *   - 2026-12-21: Initial route manifest parity, orphan coverage, redirect,
  *     role-gating, icon uniqueness, and inventory sync test suite.
  *
@@ -53,14 +56,13 @@ import {
 
 const REPO_ROOT = path.resolve(process.cwd());
 
-const PREVIOUSLY_ORPHANED_ROUTES = [
+const PREVIOUSLY_ORPHANED_DEFAULT_NAV_ROUTES = [
   '/app/tasks',
   '/app/planning/wizard',
   '/app/import',
   '/app/workspaces',
   '/app/heritage',
   '/app/suburbs',
-  '/app/solar',
 ] as const;
 
 describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
@@ -146,7 +148,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.strictEqual(new Set(paths).size, paths.length, 'APP_ROUTE_MANIFEST must not contain duplicate paths');
   });
 
-  it('exposes all 7 previously orphaned routes in CollapsibleSidebar and OmniSearchPalette for authorized roles', () => {
+  it('exposes operational previously orphaned routes by default and gates /app/solar behind the solar preview flag', () => {
     const standardAccess = {
       isAuthenticated: true,
       claims: { role: 'standard_user' },
@@ -167,7 +169,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       searchManifestRoutes('', tenantAdminAccess).map((r) => r.fullPath),
     );
 
-    for (const routePath of PREVIOUSLY_ORPHANED_ROUTES) {
+    for (const routePath of PREVIOUSLY_ORPHANED_DEFAULT_NAV_ROUTES) {
       assert.ok(
         tenantAdminSidebarPaths.has(routePath),
         `Previously orphaned route ${routePath} must appear in sidebar for authorized users`,
@@ -178,14 +180,18 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       );
     }
 
-    // Standard users should reach the 6 non-admin orphaned routes, but NOT /app/workspaces
+    // /app/solar must be hidden from default sidebar and OmniSearch
+    assert.ok(!tenantAdminSidebarPaths.has('/app/solar'), '/app/solar must be hidden from default sidebar');
+    assert.ok(!tenantAdminSearchPaths.has('/app/solar'), '/app/solar must be hidden from default Cmd+K search');
+
+    // Standard users should reach the 5 non-admin operational routes, NOT /app/workspaces or /app/solar
     const standardSidebarPaths = new Set(
       getSidebarGroups(standardAccess, 'general').flatMap((g) => g.items.map((i) => i.fullPath)),
     );
     const standardSearchPaths = new Set(
       searchManifestRoutes('', standardAccess).map((r) => r.fullPath),
     );
-    for (const routePath of PREVIOUSLY_ORPHANED_ROUTES) {
+    for (const routePath of PREVIOUSLY_ORPHANED_DEFAULT_NAV_ROUTES) {
       if (routePath === '/app/workspaces') {
         assert.ok(!standardSidebarPaths.has(routePath), '/app/workspaces must not be exposed to standard_user in sidebar');
         assert.ok(!standardSearchPaths.has(routePath), '/app/workspaces must not be exposed to standard_user in Cmd+K');
@@ -194,12 +200,27 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         assert.ok(standardSearchPaths.has(routePath), `${routePath} must appear in Cmd+K for standard_user`);
       }
     }
+    assert.ok(!standardSidebarPaths.has('/app/solar'), '/app/solar must be hidden from default sidebar for standard_user');
+    assert.ok(!standardSearchPaths.has('/app/solar'), '/app/solar must be hidden from default Cmd+K for standard_user');
+    assert.strictEqual(searchManifestRoutes('Solar', standardAccess).length, 0, 'Solar search must return no results by default');
+
+    // Enabling the solar preview flag surfaces /app/solar in Spatial sidebar and Cmd+K search
+    const solarPreviewAccess = { ...standardAccess, solarPreviewEnabled: true };
+    const previewSpatialGroup = getSidebarGroups(solarPreviewAccess, 'general').find((g) => g.key === 'spatial');
+    assert.ok(
+      previewSpatialGroup?.items.some((item) => item.fullPath === '/app/solar'),
+      '/app/solar must appear in the Spatial sidebar group when solarPreviewEnabled is true',
+    );
+    assert.strictEqual(
+      searchManifestRoutes('Solar', solarPreviewAccess)[0]?.fullPath,
+      '/app/solar',
+      'Solar search must return /app/solar when solarPreviewEnabled is true',
+    );
 
     // Keyword search spot-checks matching user scenarios
     assert.strictEqual(searchManifestRoutes('Heritage', standardAccess)[0]?.fullPath, '/app/heritage');
     assert.strictEqual(searchManifestRoutes('Workspaces', tenantAdminAccess)[0]?.fullPath, '/app/workspaces');
     assert.strictEqual(searchManifestRoutes('Rezoning', standardAccess)[0]?.fullPath, '/app/planning/wizard');
-    assert.strictEqual(searchManifestRoutes('Solar', standardAccess)[0]?.fullPath, '/app/solar');
   });
 
   it('redirects duplicate legacy aliases cleanly to canonical paths', () => {
@@ -241,7 +262,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     const seen = new Map<string, string>();
 
     for (const entry of APP_ROUTE_MANIFEST) {
-      if (!entry.showInSidebar) continue;
+      if (!entry.showInSidebar && !entry.previewFlag) continue;
       const existing = seen.get(entry.iconName);
       assert.strictEqual(
         existing,
