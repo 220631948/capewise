@@ -61,7 +61,6 @@ import {
   isValidLngLat as isValidLngLatGuard,
 } from '../../utils/coordinateGuards.ts';
 import { getOpenCageKey } from './openCageConfig.ts';
-import { withTimeoutSignal } from '../../lib/fetchWithTimeout.ts';
 
 export type CsvRowValue = string | number | boolean | null;
 export type CsvRowRecord = Record<string, CsvRowValue>;
@@ -353,14 +352,12 @@ async function fetchJsonWithTimeout(
   headers: Record<string, string>,
   timeoutMs: number,
 ): Promise<unknown> {
-  return withTimeoutSignal(timeoutMs, async (signal) => {
-    const response = await fetch(url, { headers, signal });
-    const text = await response.text();
-    if (!response.ok) {
-      throw new Error(`Upstream HTTP ${response.status}`);
-    }
-    return JSON.parse(text);
-  });
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`Upstream HTTP ${response.status}`);
+  }
+  return JSON.parse(text);
 }
 
 async function postFormJsonWithTimeout(
@@ -368,23 +365,21 @@ async function postFormJsonWithTimeout(
   params: Record<string, string>,
   timeoutMs: number,
 ): Promise<unknown> {
-  return withTimeoutSignal(timeoutMs, async (signal) => {
-    const body = new URLSearchParams(params).toString();
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body,
-      signal,
-    });
-    const text = await response.text();
-    if (!response.ok) {
-      throw new Error(`Upstream HTTP ${response.status}`);
-    }
-    return JSON.parse(text);
+  const body = new URLSearchParams(params).toString();
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body,
+    signal: AbortSignal.timeout(timeoutMs),
   });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`Upstream HTTP ${response.status}`);
+  }
+  return JSON.parse(text);
 }
 async function defaultGeocodeAddress(query: string, timeoutMs: number): Promise<GeocodeCandidate | null> {
   const cacheKey = normalizeAddressCacheKey(query);

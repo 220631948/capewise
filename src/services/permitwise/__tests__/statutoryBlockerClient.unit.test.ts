@@ -177,4 +177,45 @@ describe('statutoryBlockerClient', () => {
     );
     assert.strictEqual(offline.kind, 'offline');
   });
+
+  test('maps both TimeoutError and AbortError to the timeout error message', async () => {
+    for (const errorName of ['TimeoutError', 'AbortError'] as const) {
+      const outcome = await fetchStatutoryBlockers(
+        'C01600070000102900000',
+        {},
+        {
+          fetchImpl: (async () => {
+            throw new DOMException(`Simulated ${errorName}`, errorName);
+          }) as unknown as typeof fetch,
+          getToken: async () => 'tok',
+          isOnline: () => true,
+        }
+      );
+      assert.strictEqual(outcome.kind, 'error');
+      if (outcome.kind === 'error') {
+        assert.strictEqual(outcome.status, null);
+        assert.strictEqual(outcome.message, 'Statutory blocker screening timed out. Please retry.');
+      }
+    }
+
+    const timedOut = await fetchStatutoryBlockers(
+      'C01600070000102900000',
+      {},
+      {
+        fetchImpl: ((_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(init.signal?.reason ?? new DOMException('Timed out', 'TimeoutError'));
+            });
+          })) as unknown as typeof fetch,
+        getToken: async () => 'tok',
+        isOnline: () => true,
+        timeoutMs: 10,
+      }
+    );
+    assert.strictEqual(timedOut.kind, 'error');
+    if (timedOut.kind === 'error') {
+      assert.strictEqual(timedOut.message, 'Statutory blocker screening timed out. Please retry.');
+    }
+  });
 });

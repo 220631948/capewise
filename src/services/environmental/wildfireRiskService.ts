@@ -37,7 +37,6 @@
  * ============================================================
  */
 
-import { withTimeoutSignal } from '@/lib/fetchWithTimeout';
 import { FirmsFireProvider } from '@/services/geospatialProviders/FirmsFireProvider';
 import type {
   EnvironmentalRiskQuery,
@@ -254,73 +253,76 @@ export async function queryWildfireRisk(
   const endpoint = dependencies.endpoint ?? FIRMS_ENDPOINT;
   const fetchImpl = dependencies.fetchImpl ?? fetch;
   const timeoutMs = dependencies.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  return withTimeoutSignal(timeoutMs, async (signal) => {
-    let response: Response;
-    try {
-      response = await fetchImpl(endpoint, { signal });
-    } catch {
-      if (signal.aborted) {
-        return unavailableResult(query, now, endpoint, 'timeout');
-      }
-      return unavailableResult(query, now, endpoint, 'upstream_error');
+  const signal = AbortSignal.timeout(timeoutMs);
+
+  let response: Response;
+  try {
+    response = await fetchImpl(endpoint, { signal });
+  } catch (error) {
+    if (
+      signal.aborted
+      || (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError'))
+    ) {
+      return unavailableResult(query, now, endpoint, 'timeout');
     }
-    if (!response.ok) return unavailableResult(query, now, endpoint, 'upstream_error');
+    return unavailableResult(query, now, endpoint, 'upstream_error');
+  }
+  if (!response.ok) return unavailableResult(query, now, endpoint, 'upstream_error');
 
-    let hotspots: FirmsHotspot[];
-    try {
-      hotspots = parseResponse(await readBoundedResponse(response), response.headers.get('content-type'));
-    } catch (error) {
-      if (error instanceof EnvironmentalRiskUpstreamError) {
-        return unavailableResult(query, now, endpoint, error.reason);
-      }
-      return unavailableResult(query, now, endpoint, 'invalid_response');
+  let hotspots: FirmsHotspot[];
+  try {
+    hotspots = parseResponse(await readBoundedResponse(response), response.headers.get('content-type'));
+  } catch (error) {
+    if (error instanceof EnvironmentalRiskUpstreamError) {
+      return unavailableResult(query, now, endpoint, error.reason);
     }
+    return unavailableResult(query, now, endpoint, 'invalid_response');
+  }
 
-    const activeSince = now.getTime() - ACTIVE_WINDOW_HOURS * 60 * 60 * 1000;
-    const historicalSince = now.getTime() - HISTORICAL_WINDOW_YEARS * 365 * 24 * 60 * 60 * 1000;
-    const activeHotspots = hotspots.filter((hotspot) => {
-      const acquiredAt = Date.parse(hotspot.acquisitionDate);
-      const distance = haversineKm(query.coordinates, hotspot.coordinates);
-      return Number.isFinite(acquiredAt)
-        && acquiredAt <= now.getTime()
-        && acquiredAt >= activeSince
-        && distance <= PROXIMITY_RADIUS_KM;
-    });
-    const historicalFiresWithin5Km = hotspots.filter((hotspot) => {
-      const acquiredAt = Date.parse(hotspot.acquisitionDate);
-      return Number.isFinite(acquiredAt)
-        && acquiredAt <= now.getTime()
-        && acquiredAt >= historicalSince
-        && haversineKm(query.coordinates, hotspot.coordinates) <= HISTORICAL_RADIUS_KM;
-    }).length;
-    const nearestDistanceKm = activeHotspots.reduce<number | null>((nearest, hotspot) => {
-      const distance = haversineKm(query.coordinates, hotspot.coordinates);
-      return nearest === null || distance < nearest ? distance : nearest;
-    }, null);
-    const score = aggregateWildfireRiskScore(
-      nearestDistanceKm,
-      activeHotspots.length,
-      historicalFiresWithin5Km,
-    );
-
-    return {
-      parcelSg26: query.parcelSg26,
-      wildfireRiskScore: score,
-      riskTier: riskTier(score),
-      nearestFireDistanceMeters: nearestDistanceKm === null ? null : Math.round(nearestDistanceKm * 1000),
-      activeFiresWithin10km: activeHotspots.length,
-      historicalFiresWithin5km: historicalFiresWithin5Km,
-      activeHotspots,
-      wuiDistanceMeters: null,
-      dataAvailability: 'available',
-      provenance: {
-        source: 'NASA FIRMS',
-        evidenceTier: 'Tier 1',
-        attribution: FIRMS_ATTRIBUTION,
-        queriedAt: now.toISOString(),
-        queryWindowHours: ACTIVE_WINDOW_HOURS,
-        endpoint,
-      },
-    };
+  const activeSince = now.getTime() - ACTIVE_WINDOW_HOURS * 60 * 60 * 1000;
+  const historicalSince = now.getTime() - HISTORICAL_WINDOW_YEARS * 365 * 24 * 60 * 60 * 1000;
+  const activeHotspots = hotspots.filter((hotspot) => {
+    const acquiredAt = Date.parse(hotspot.acquisitionDate);
+    const distance = haversineKm(query.coordinates, hotspot.coordinates);
+    return Number.isFinite(acquiredAt)
+      && acquiredAt <= now.getTime()
+      && acquiredAt >= activeSince
+      && distance <= PROXIMITY_RADIUS_KM;
   });
+  const historicalFiresWithin5Km = hotspots.filter((hotspot) => {
+    const acquiredAt = Date.parse(hotspot.acquisitionDate);
+    return Number.isFinite(acquiredAt)
+      && acquiredAt <= now.getTime()
+      && acquiredAt >= historicalSince
+      && haversineKm(query.coordinates, hotspot.coordinates) <= HISTORICAL_RADIUS_KM;
+  }).length;
+  const nearestDistanceKm = activeHotspots.reduce<number | null>((nearest, hotspot) => {
+    const distance = haversineKm(query.coordinates, hotspot.coordinates);
+    return nearest === null || distance < nearest ? distance : nearest;
+  }, null);
+  const score = aggregateWildfireRiskScore(
+    nearestDistanceKm,
+    activeHotspots.length,
+    historicalFiresWithin5Km,
+  );
+
+  return {
+    parcelSg26: query.parcelSg26,
+    wildfireRiskScore: score,
+    riskTier: riskTier(score),
+    nearestFireDistanceMeters: nearestDistanceKm === null ? null : Math.round(nearestDistanceKm * 1000),
+    activeFiresWithin10km: activeHotspots.length,
+    historicalFiresWithin5km: historicalFiresWithin5Km,
+    activeHotspots,
+    wuiDistanceMeters: null,
+    dataAvailability: 'available',
+    provenance: {
+      source: 'NASA FIRMS',
+      evidenceTier: 'Tier 1',
+      attribution: FIRMS_ATTRIBUTION,
+      queriedAt: now.toISOString(),
+      queryWindowHours: ACTIVE_WINDOW_HOURS,
+      endpoint,
+    },
+  };
 }
