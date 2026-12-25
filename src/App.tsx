@@ -98,8 +98,14 @@ import { LandingPage } from '@/pages/Landing';
 import { AuthProvider, ensureAuthInitialized, isAuthRequiredPath } from '@/contexts/AuthContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
-import { Toaster } from '@/components/ui/Toaster';
 import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable';
+
+// Pre-mount Toaster unconditionally at app root so Radix ToastProvider and
+// ToastViewport are in the DOM before any toast is dispatched (WCAG 2.2 SC 4.1.3),
+// while keeping vendor-toast off the landing page's eager modulepreload budget.
+const Toaster = lazy(() =>
+  import('@/components/ui/Toaster').then(m => ({ default: m.Toaster }))
+);
 
 // Route-split (2026-09-05 perf workstream + route-scoped provider shells):
 // the authenticated provider shell (/app/*), the /sources* health shell, and
@@ -359,7 +365,9 @@ export default function App() {
       <AuthProvider>
         <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
           <OverlayRegistryProvider>
-            <Toaster />
+            <Suspense fallback={null}>
+              <Toaster />
+            </Suspense>
             <BrowserRouter>
               {/* Trigger Firebase auth hydration on SPA transitions to /app/* or auth routes */}
               <AuthRouteTrigger />

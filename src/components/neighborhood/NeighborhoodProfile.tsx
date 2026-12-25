@@ -54,7 +54,6 @@ import {
   Compass,
   Search,
   Loader2,
-  AlertTriangle,
   Layers,
   Sparkles,
 } from 'lucide-react';
@@ -73,6 +72,7 @@ import {
   extractRepresentativePoint,
 } from '../../services/neighborhoodProfile';
 import { AccessibilitySummary } from './AccessibilitySummary';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { AmenityCategoryCard } from './AmenityCategory';
 import { PropertyStreetViewFrame } from '../map/PropertyStreetViewFrame';
 
@@ -313,11 +313,11 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
 
       {/* Error / Provider Unavailable Feedback */}
       {errorMessage && (
-        <div className="p-4 rounded-xl border border-state-error/30 bg-state-error/10 text-state-error space-y-2">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <h5 className="text-xs font-bold uppercase tracking-wider">Provider Notice</h5>
-          </div>
+        <InlineAlert
+          variant="error"
+          title={<h5 className="text-xs font-bold uppercase tracking-wider">Provider Notice</h5>}
+          className="p-4 rounded-xl"
+        >
           <p className="text-xs leading-relaxed">{errorMessage}</p>
           {!isFixtureMode && (
             <button
@@ -331,7 +331,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
               Switch to Cape Town Fixture Mode and try again
             </button>
           )}
-        </div>
+        </InlineAlert>
       )}
 
       {/* Profile Results Display */}
