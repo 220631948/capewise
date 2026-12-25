@@ -46,6 +46,35 @@ import {
 import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, increment, deleteDoc } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';;
 
+export interface TenantSettingsValues {
+  name: string;
+  primaryDomain: string;
+  currency: string;
+  language: string;
+  timezone: string;
+  mfaEnabled: boolean;
+  passwordExpiration: string;
+  sessionTimeout: string;
+  auditLogEnabled: boolean;
+  themeAccent: string;
+  whiteLabeling: boolean;
+  defaultZoom: string;
+}
+
+export const DEFAULT_TENANT_SETTINGS: Omit<TenantSettingsValues, 'name'> = {
+  primaryDomain: 'cityanalysts.com',
+  currency: 'ZAR',
+  language: 'English',
+  timezone: 'UTC+2 (SAST)',
+  mfaEnabled: true,
+  passwordExpiration: '90',
+  sessionTimeout: '30',
+  auditLogEnabled: true,
+  themeAccent: 'indigo',
+  whiteLabeling: false,
+  defaultZoom: '11',
+};
+
 export interface Tenant {
   id: string;
   name: string;
@@ -62,6 +91,35 @@ export interface Tenant {
   // neither until an admin sets one. Do not turn this into a required field.
   tier?: 'pilot' | 'standard' | 'enterprise';
   contactEmail?: string;
+  // Optional persisted organization settings (hydrated with DEFAULT_TENANT_SETTINGS when absent)
+  primaryDomain?: string;
+  currency?: string;
+  language?: string;
+  timezone?: string;
+  mfaEnabled?: boolean;
+  passwordExpiration?: string;
+  sessionTimeout?: string;
+  auditLogEnabled?: boolean;
+  themeAccent?: string;
+  whiteLabeling?: boolean;
+  defaultZoom?: string;
+}
+
+export function resolveTenantSettings(tenant?: Partial<Tenant> | null): TenantSettingsValues {
+  return {
+    name: tenant?.name ?? '',
+    primaryDomain: tenant?.primaryDomain ?? DEFAULT_TENANT_SETTINGS.primaryDomain,
+    currency: tenant?.currency ?? DEFAULT_TENANT_SETTINGS.currency,
+    language: tenant?.language ?? DEFAULT_TENANT_SETTINGS.language,
+    timezone: tenant?.timezone ?? DEFAULT_TENANT_SETTINGS.timezone,
+    mfaEnabled: tenant?.mfaEnabled ?? DEFAULT_TENANT_SETTINGS.mfaEnabled,
+    passwordExpiration: tenant?.passwordExpiration ?? DEFAULT_TENANT_SETTINGS.passwordExpiration,
+    sessionTimeout: tenant?.sessionTimeout ?? DEFAULT_TENANT_SETTINGS.sessionTimeout,
+    auditLogEnabled: tenant?.auditLogEnabled ?? DEFAULT_TENANT_SETTINGS.auditLogEnabled,
+    themeAccent: tenant?.themeAccent ?? DEFAULT_TENANT_SETTINGS.themeAccent,
+    whiteLabeling: tenant?.whiteLabeling ?? DEFAULT_TENANT_SETTINGS.whiteLabeling,
+    defaultZoom: tenant?.defaultZoom ?? DEFAULT_TENANT_SETTINGS.defaultZoom,
+  };
 }
 
 export enum PermissionFlags {

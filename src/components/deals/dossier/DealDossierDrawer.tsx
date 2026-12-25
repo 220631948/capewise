@@ -57,16 +57,19 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { useReactToPrint } from 'react-to-print';
 import type { DealRecord, DealStage } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/useToast';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
+
+
 import {
   X,
   Building2,
@@ -85,7 +88,6 @@ import {
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
-import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 
 export interface DealDossierDrawerProps {
   deal: (DealRecord & {
@@ -123,17 +125,6 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     contentRef: reportRef,
     documentTitle: deal ? `CapeWise_IC_Memo_${deal.parcelId}_${deal.projectName.replace(/\s+/g, '_')}` : 'CapeWise_IC_Memo',
   });
-
-  // Handle escape key to close drawer
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   const dossier = deal?.evidenceDossier;
 
@@ -260,33 +251,38 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     if (onLocate) {
       onLocate(deal);
     } else {
+      const rawCoords = dossier?.coordinates as unknown;
+      let targetCoordinates: [number, number] | undefined;
+      if (Array.isArray(rawCoords) && rawCoords.length === 2) {
+        const lng = Number(rawCoords[0]);
+        const lat = Number(rawCoords[1]);
+        if (Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0)) {
+          targetCoordinates = [lng, lat];
+        }
+      } else if (rawCoords && typeof rawCoords === 'object' && 'lng' in rawCoords && 'lat' in rawCoords) {
+        const lng = Number((rawCoords as { lng: unknown }).lng);
+        const lat = Number((rawCoords as { lat: unknown }).lat);
+        if (Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0)) {
+          targetCoordinates = [lng, lat];
+        }
+      }
+
       navigate('/app/map', {
-        state: buildErfLookupHandoff({
-          erfNumber: deal.erfNumber || deal.parcelId,
-          parcelId: deal.parcelId,
-          address: deal.address,
-          fallbackCenter: dossier?.coordinates ?? deal.coordinates,
-        }),
+        state: {
+          queryErfNumber: deal.parcelId,
+          ...(targetCoordinates ? { targetCoordinates } : {}),
+        },
       });
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 overflow-hidden flex justify-end"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="deal-dossier-title"
-    >
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-surface-900/70 backdrop-blur-sm transition-opacity"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Drawer Container */}
-      <div className="relative w-full max-w-2xl bg-surface-900 border-l border-surface-800 shadow-2xl flex flex-col h-full z-10 animate-in slide-in-from-right duration-200">
+    <Sheet open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <SheetContent
+        side="right"
+        hideCloseButton
+        className="w-full max-w-2xl sm:max-w-2xl bg-surface-900 border-l border-surface-800 shadow-2xl flex flex-col h-full p-0 gap-0"
+      >
         {/* Drawer Header */}
         <div className="p-4 sm:p-5 border-b border-surface-800 bg-surface-900/60 flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
@@ -294,9 +290,12 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               <span className="p-1 rounded-md bg-primary-500/10 text-primary-400 border border-primary-500/20">
                 <Building2 className="w-4 h-4" />
               </span>
-              <h2 id="deal-dossier-title" className="text-base sm:text-lg font-bold font-display text-surface-100 truncate">
+              <SheetTitle id="deal-dossier-title" className="text-base sm:text-lg font-bold font-display text-surface-100 truncate">
                 {deal.projectName}
-              </h2>
+              </SheetTitle>
+              <SheetDescription className="sr-only">
+                Deal underwriting dossier, statutory rates breakdown, and IC memo export.
+              </SheetDescription>
               <span className={cn(
                 'text-[9px] font-mono font-bold px-2 py-0.5 rounded uppercase border',
                 deal.priority === 'High'
@@ -697,7 +696,6 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             )}
           </div>
         </div>
-      </div>
 
       {/* Hidden Printable IC Deal Memo Target for react-to-print */}
       <div className="hidden">
@@ -705,7 +703,8 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           <DealMemoPDFReport deal={deal} />
         </div>
       </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 };
 

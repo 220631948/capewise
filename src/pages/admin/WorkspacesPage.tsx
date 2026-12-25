@@ -33,6 +33,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, doc } from 'firebase/firestore';
@@ -330,51 +331,61 @@ export const WorkspacesPage: React.FC = () => {
       </div>
 
       {/* Seat Allocation Dialog */}
-      {selectedWorkspace && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-surface-50 dark:bg-surface-900 rounded-2xl max-w-md w-full p-6 shadow-xl border border-surface-200 dark:border-surface-800 space-y-4">
-            <h2 className="text-lg font-bold text-surface-900 dark:text-surface-100">
-              Adjust Seat Allocation
-            </h2>
-            <p className="text-xs text-surface-600 dark:text-surface-400">
-              Set the maximum licensed user seat count for <strong>{selectedWorkspace.name}</strong>.
-            </p>
+      <Dialog
+        open={Boolean(selectedWorkspace)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedWorkspace(null);
+        }}
+      >
+        <DialogContent
+          size="md"
+          className="bg-surface-50 dark:bg-surface-900 rounded-2xl p-6 shadow-xl border-surface-200 dark:border-surface-800 space-y-4 gap-0"
+        >
+          {selectedWorkspace && (
+            <>
+              <DialogTitle className="text-lg font-bold text-surface-900 dark:text-surface-100">
+                Adjust Seat Allocation
+              </DialogTitle>
+              <DialogDescription className="text-xs text-surface-600 dark:text-surface-400">
+                Set the maximum licensed user seat count for <strong>{selectedWorkspace.name}</strong>.
+              </DialogDescription>
 
-            <div className="space-y-2">
-              <label htmlFor="seat-count-input" className="text-xs font-semibold text-surface-700 dark:text-surface-300 block">
-                Total Allocated Seats (Minimum {selectedWorkspace.seatCount})
-              </label>
-              <input
-                id="seat-count-input"
-                type="number"
-                min={selectedWorkspace.seatCount}
-                max={500}
-                value={editingSeats}
-                onChange={(e) => setEditingSeats(parseInt(e.target.value, 10) || selectedWorkspace.seatCount)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
-              />
-            </div>
+              <div className="space-y-2">
+                <label htmlFor="seat-count-input" className="text-xs font-semibold text-surface-700 dark:text-surface-300 block">
+                  Total Allocated Seats (Minimum {selectedWorkspace.seatCount})
+                </label>
+                <input
+                  id="seat-count-input"
+                  type="number"
+                  min={selectedWorkspace.seatCount}
+                  max={500}
+                  value={editingSeats}
+                  onChange={(e) => setEditingSeats(parseInt(e.target.value, 10) || selectedWorkspace.seatCount)}
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                />
+              </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3">
-              <Button
-                variant="ghost"
-                onClick={() => setSelectedWorkspace(null)}
-                className="min-h-[44px] text-xs font-semibold cursor-pointer"
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="default"
-                disabled={savingSeats}
-                onClick={handleSaveSeatAllocation}
-                className="min-h-[44px] text-xs font-semibold cursor-pointer"
-              >
-                {savingSeats ? 'Saving...' : 'Save Allocation'}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+              <div className="flex items-center justify-end gap-2 pt-3">
+                <Button
+                  variant="ghost"
+                  onClick={() => setSelectedWorkspace(null)}
+                  className="min-h-[44px] text-xs font-semibold cursor-pointer"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="default"
+                  disabled={savingSeats}
+                  onClick={handleSaveSeatAllocation}
+                  className="min-h-[44px] text-xs font-semibold cursor-pointer"
+                >
+                  {savingSeats ? 'Saving...' : 'Save Allocation'}
+                </Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

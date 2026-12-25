@@ -383,7 +383,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                           type="button"
                           onClick={() => onToggleHeatmap(mode)}
                           aria-pressed={activeHeatmap === mode}
-                          aria-label={`Heatmap mode: ${mode === 'none' ? 'Off' : mode === 'valuation' ? 'Valuation' : mode === 'price_sqm' ? 'Price per square meter' : 'Zoning density'}`}
+                          aria-label={mode === 'none' ? 'Off — Heatmap mode' : mode === 'valuation' ? 'Valuation — Heatmap mode' : mode === 'price_sqm' ? 'Price/m² — Heatmap mode' : 'Zoning — Heatmap mode'}
                           className={cn(
                             'min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-medium border text-center truncate cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                             activeHeatmap === mode

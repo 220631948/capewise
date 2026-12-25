@@ -74,6 +74,9 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Support `?importLayer=<layerId>` deep links from `/app/import`:
+ *     activates `imported_geojson`, preserves it across profile defaults without
+ *     overriding viewState, and fits bounds once the target layer loads.
  *   - 2026-11-13 (Phase 4): passes getSelectionFeatures (collectAllVectorFeatures over
  *     imported layers + drawings) into MapToolsZone for the selection workbench.
  *   - 2026-11-06 (refactor slice E, duplicate collapse): the planning-overlay loader
@@ -348,14 +351,6 @@ import {
  export { deferredMapChrome } from "./map/mapLazyChrome";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { createMapRefBridge } from "@/components/map/mapRefBridge";
-import {
-  createParcelHoverController,
-  EMPTY_HOVER_FEATURE_COLLECTION,
-  hasMeaningfulViewStateChange,
-  HOVER_HIGHLIGHT_LAYER_ID,
-  HOVER_HIGHLIGHT_SOURCE_ID,
-  type ParcelHoverController,
-} from "@/components/map/parcelHoverController";
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
@@ -380,9 +375,13 @@ import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useLayerPreferences } from "@/contexts/useLayerPreferences";
 import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
+import { useMapHoverStore } from "@/store/mapHoverStore";
+import { ParcelHoverHighlightLayer } from "@/components/map/ParcelHoverHighlightLayer";
+import { exceedsCameraDriftThreshold, reconcileCameraViewState } from "./map/cameraDriftGuard";
 import { useScenarioEngine } from "@/hooks/useScenarioEngine";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
 import { useCompareState } from "@/contexts/CompareContext";
+import { useDestructiveAction } from "@/contexts/DestructiveActionContext";
 import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
 import { mergeParcelGeometries } from "@/services/siteAssemblyService";
 
@@ -476,25 +475,40 @@ import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegist
 import { getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures, computeRadiusBBox } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat, type ParcelRecord } from "@/types/domain";
 import {
-  resolveMapHandoff,
-  hasMapHandoffIntent,
-  hydrateVerifiedDemoFixture,
+  extractValidLngLat,
 } from "@/lib/mapNavigationState";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
+import type { QueryableMapLike } from "@/utils/liveLayerExport";
+import { extractRenderedLayerSnapshots } from "@/utils/liveLayerExport";
 import { useSpatialSelection } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
-import { buildSaveViewViewport, extractSaveViewExtras, isLegacyCameraOnlySave, legacySaveReason } from "@/components/map/workspace/saveViewPayload";
+import {
+  buildSaveViewActiveFilters,
+  buildSaveViewViewport,
+  extractSaveViewExtras,
+  extractSaveViewFilters,
+  isLegacyCameraOnlySave,
+  legacySaveReason,
+} from "@/components/map/workspace/saveViewPayload";
+import { useMapFilters } from "@/hooks/useMapFilters";
+import {
+  MapFilterEngineBridge,
+  computeFilterFitBounds,
+  getAllKnownFilterableLayerIds,
+  isFilterableMapLayer,
+  type RenderedFeatureLike,
+} from "@/hooks/useMunicipalityFilter";
 import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSync";
 import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
 
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 
 
-import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { CAPE_TOWN_MUNICIPAL_AREAS, searchMunicipalAreas } from "@/utils/capeTownMunicipalSearch";
 import { useDeals } from "@/hooks/useDeals";
 import { resolveApiUrl } from "@/utils/apiConfig";
 
@@ -526,13 +540,19 @@ import { usePlanningOverlays } from './map/usePlanningOverlays';
 import { useDrawingAuthoring } from './map/useDrawingAuthoring';
 import { useMapChromeState } from './map/useMapChromeState';
 import { useParcelSelection } from './map/useParcelSelection';
+import { ParcelLookupErrorAlert, type ParcelLookupError } from './map/ParcelLookupErrorAlert';
+import type { ParcelHoverController } from '@/components/map/parcelHoverController';
 import { useMapRuntime } from './map/useMapRuntime';
 import { useSuburbIntelligence } from './map/useSuburbIntelligence';
 import { useOpenDataRuntime } from './map/useOpenDataRuntime';
 import { useDrawSession } from './map/useDrawSession';
 import { useBufferAnalysis } from './map/useBufferAnalysis';
 import { useGisAgentShell } from './map/useGisAgentShell';
-import { useMapSessionBinding } from './map/useMapSessionBinding';
+import {
+  useMapSessionBinding,
+  applyMapStateToSearchParams,
+  buildMapShareUrl,
+} from './map/useMapSessionBinding';
 import { useMapViewportState, INITIAL_VIEW_STATE } from './map/useMapViewportState';
 
 export {
@@ -556,6 +576,7 @@ import {
 } from './map/mapOverlayRegistry';
 import { MapWorkspaceProvider } from './map/MapWorkspaceContext';
 import { MapSearchZone } from './map/MapSearchZone';
+import { MapWorkbenchActions } from './map/MapWorkbenchActions';
 import { MapToolsZone } from './map/MapToolsZone';
 import { MapStatusZone } from './map/MapStatusZone';
 
@@ -576,6 +597,11 @@ export {
  * one mapping.
  */
 import { applyDrawModeToControl } from './map/mapDrawModeControl';
+import {
+  parseImportLayerParam,
+  mergeImportLayerIntoActiveLayers,
+  computeImportedLayerFitBounds,
+} from './map/importLayerDeepLink';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const DEFAULT_STYLE: DrawingStyle = {
@@ -598,6 +624,59 @@ const CRITICAL_UTILITY_POIS = [
   { name: "Bellville South Waste Management & Solar Array", type: "waste_energy", coordinates: [18.6312, -33.9215] }
 ];
 
+export type FocusErfHandoffResolution =
+  | { kind: 'ignore' }
+  | { kind: 'queryErfNumber'; erfNumber: string }
+  | { kind: 'focusErf'; parcel: ParcelRecord };
+
+export function resolveFocusErfHandoff(focusErf: unknown): FocusErfHandoffResolution {
+  if (typeof focusErf === 'string') {
+    const trimmed = focusErf.trim();
+    return trimmed.length > 0
+      ? { kind: 'queryErfNumber', erfNumber: trimmed }
+      : { kind: 'ignore' };
+  }
+
+  if (!focusErf || typeof focusErf !== 'object' || Array.isArray(focusErf)) {
+    return { kind: 'ignore' };
+  }
+
+  const rawErf = focusErf as ParcelRecord;
+  const rawId = typeof rawErf.id === 'string' ? rawErf.id.trim() : '';
+  const normalizedDemoId = rawId.toLowerCase();
+  const matched =
+    normalizedDemoId.startsWith('wcgp-')
+      ? CADASTRE_PARCELS_STORE.find((p) => p.id.toLowerCase() === normalizedDemoId)
+      : undefined;
+
+  if (!matched) {
+    return { kind: 'focusErf', parcel: rawErf };
+  }
+
+  const enrichedErf: ParcelRecord = {
+    ...rawErf,
+    id: rawErf.id || matched.id,
+    erfNumber: rawErf.erfNumber ?? matched.erfNumber,
+    allotmentArea: rawErf.allotmentArea ?? matched.allotmentArea,
+    suburb: rawErf.suburb ?? matched.suburb,
+    municipality: rawErf.municipality ?? matched.municipality,
+    zoning: rawErf.zoning ?? matched.zoningCode,
+    center: rawErf.center || matched.center,
+    geometry: rawErf.geometry || ({ type: 'Polygon', coordinates: matched.coordinates } as any),
+    areaSqm: rawErf.areaSqm ?? matched.extentM2,
+    properties: {
+      'SHAPE.STArea()': matched.extentM2,
+      extentM2: matched.extentM2,
+      ERF_NO: matched.erfNumber,
+      SUBURB: matched.suburb,
+      ZONING: matched.zoningDescription,
+      ...(rawErf.properties || {}),
+    },
+  };
+
+  return { kind: 'focusErf', parcel: enrichedErf };
+}
+
 export const MapPage = () => {
   useRouteMeta({ title: 'Interactive Map — CapeWise GIS' });
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
@@ -607,6 +686,7 @@ export const MapPage = () => {
   // Task-2 perf: draw mode requested while DrawControl is still loading its
   // deferred chunk — flushed to the control in handleDrawReady (see below).
   const pendingDrawModeRef = useRef<DrawMode | null>(null);
+  const hoverControllerRef = useRef<ParcelHoverController | null>(null);
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -617,17 +697,36 @@ export const MapPage = () => {
     searchParams, setSearchParams,
     initialSession,
     activeLayers, setActiveLayersRaw,
+    urlOverrides,
   } = useMapSessionBinding();
+  const importLayerParam = useMemo(
+    () => parseImportLayerParam(searchParams),
+    [searchParams],
+  );
   const { fetchErfDetails } = useErfSearch();
   const { projects } = useProjects();
   const { activeProject, exportProjectGeoJSON } = useWorkspace();
   const { profile, isSuperAdmin, browseMode } = useProfile();
   const { isImpersonating } = useImpersonation();
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
+
+  // Stable layer toggle — declared here (before first use at the
+  // map:add-custom-source listener) to satisfy exhaustive-deps TDZ.
+  const setActiveLayers = useCallback((updater: React.SetStateAction<string[]>) => {
+    setActiveLayersRaw((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      // Guarantee canonicalized and unique layers to prevent duplicated UI toolbars or repeated data layers
+      const canonicalized = next.map(migrateLegacyLayerId);
+      const unique = Array.from(new Set(canonicalized));
+      return unique;
+    });
+  }, [setActiveLayersRaw]);
+
   // Symbology configs selected in the LayerPanel editor, shared through Zustand so
   // the renderer receives them. Absent key = registry default rendering.
   const layerSymbologyConfigs = useLayerSymbologyStore((state) => state.configs);
   const { compareItems, addToCompare } = useCompareState();
+  const { deferDelete, isPendingDelete } = useDestructiveAction();
   const {
     activeScenario,
     scenarioModeEnabled,
@@ -705,13 +804,6 @@ export const MapPage = () => {
   // Task-2 perf: handleDrawReady lives just above handleModeChange (needs
   // setActiveLayers, declared below) — see there.
 
-  const [confirmDialog, setConfirmDialog] = useState<{
-    open: boolean;
-    title: string;
-    description: string;
-    onConfirm: () => void;
-  }>({ open: false, title: '', description: '', onConfirm: () => {} });
-
   const { createDeal } = useDeals();
   const throttledCoords = useCoordinateThrottling(viewState.latitude, viewState.longitude, 0.00001);
   const [baseMap, setBaseMap] = useState<import('@/types/spatial').UnifiedBaseStyle>(
@@ -739,6 +831,8 @@ export const MapPage = () => {
   const opacityRafRef = useRef<number | null>(null);
 
   // Cleanup map move timer on unmount
+  // Copy ref.current to a local var so the cleanup reads a stable snapshot,
+  // satisfying exhaustive-deps while keeping the unmount behaviour identical.
   useEffect(() => {
     const opacityRafHandle = opacityRafRef;
     return () => {
@@ -749,7 +843,7 @@ export const MapPage = () => {
         cancelAnimationFrame(opacityRafHandle.current);
       }
     };
-  }, []);
+  }, [mapMoveTimerRef, opacityRafRef]);
   const {
     sidebarCollapsed, setSidebarCollapsed,
     isPanelExpanded, setIsPanelExpanded,
@@ -1076,15 +1170,16 @@ export const MapPage = () => {
     };
   }, [isPanelExpanded, setIsOpenDataModalOpen, setIsPanelExpanded, setPendingGisAgentQuery, setRightRailTab, setShowGisAgent, setShowMarketChat]);
 
-  const [accordionOpen, setAccordionOpen] = useState({
-    layers: false,
+  const [accordionOpen, setAccordionOpen] = useState<{
+    layers: boolean;
+    algoliaSearch?: boolean;
+    crime: boolean;
+  }>({
+    layers: true,
     algoliaSearch: false,
-    filters: false,
     crime: false,
-    system: false,
-    drawing: false,
-    controls: false
   });
+  const [openSpreadsheetExportOnMount, setOpenSpreadsheetExportOnMount] = useState(false);
 
   
 
@@ -1138,10 +1233,27 @@ export const MapPage = () => {
   } = useBookmarks(activeProject?.id);
   const { validateAddress } = useAddressValidation();
 
+  const activeDrawings = useMemo(
+    () => drawings.filter((d) => !isPendingDelete(`drawing:${d.id}`)),
+    [drawings, isPendingDelete],
+  );
+  const activeAnnotations = useMemo(
+    () => annotations.filter((a) => !isPendingDelete(`annotation:${a.id}`)),
+    [annotations, isPendingDelete],
+  );
+  const activeBookmarks = useMemo(
+    () => bookmarks.filter((b) => !isPendingDelete(`bookmark:${b.id}`)),
+    [bookmarks, isPendingDelete],
+  );
+  const activeSavedMaps = useMemo(
+    () => savedMaps.filter((m) => !isPendingDelete(`saved-map:${m.id}`)),
+    [savedMaps, isPendingDelete],
+  );
+
   // 4. Client-side Spatial Bounding Box (BBOX) Optimizations to prevent map lag and database streaming bloat
   const visibleDrawings = useMemo(() => {
-    if (!viewportBBox) return drawings;
-    return drawings.filter((d) => {
+    if (!viewportBBox) return activeDrawings;
+    return activeDrawings.filter((d) => {
       try {
         const geom = typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry;
         return isFeatureInBBox(geom, viewportBBox);
@@ -1149,11 +1261,11 @@ export const MapPage = () => {
         return true;
       }
     });
-  }, [drawings, viewportBBox]);
+  }, [activeDrawings, viewportBBox]);
 
   const visibleAnnotations = useMemo(() => {
-    if (!viewportBBox) return annotations;
-    return annotations.filter((a) => {
+    if (!viewportBBox) return activeAnnotations;
+    return activeAnnotations.filter((a) => {
       try {
         if (!a.geometry) return true;
         const geom = typeof a.geometry === 'string' ? JSON.parse(a.geometry) : a.geometry;
@@ -1162,7 +1274,7 @@ export const MapPage = () => {
         return true;
       }
     });
-  }, [annotations, viewportBBox]);
+  }, [activeAnnotations, viewportBBox]);
 
   // 5. Visual Centroid Markers for Annotations Overlay
   // Delegates to the pure, unit-tested buildDrawingAnnotationMarkers (centroid/pointOnFeature
@@ -1204,6 +1316,12 @@ export const MapPage = () => {
     drawerMounted, setDrawerMounted,
     isFetchingFeature, setIsFetchingFeature,
   } = useParcelSelection();
+  const isFetchingFeatureRef = useRef(false);
+
+  const [parcelLookupError, setParcelLookupError] = useState<ParcelLookupError | null>(null);
+  useEffect(() => {
+    setParcelLookupError(null);
+  }, [drawMode, setParcelLookupError]);
 
   // === PBI-015: Sectional Title Unit Disambiguation ===
   // The signing-in tenant's demo scheme was seeded on first sign-in
@@ -1274,6 +1392,11 @@ export const MapPage = () => {
 
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [saveMapDialogOpen, setSaveMapDialogOpen] = useState(false);
+  const {
+    filters: mapFilters,
+    replaceFilters: replaceMapFilters,
+    activeCount: activeFilterCount,
+  } = useMapFilters();
   // Slice 1 Stage 1: buffer + proximity analysis state extracted to
   // src/pages/app/map/useBufferAnalysis.ts (commit 7). Handlers, effects and
   // consumers stay in this host component. NOTE: the showBuffer /
@@ -1349,12 +1472,19 @@ export const MapPage = () => {
   const isPanelExpandedSyncRef = useRef(isPanelExpanded);
   isPanelExpandedSyncRef.current = isPanelExpanded;
 
-  // Synchronize URL search params (?erf, ?tab) with MapPage state
+  // Synchronize URL search params (?erf, ?tab, ?importLayer) with MapPage state
   useEffect(() => {
     const erfParam = searchParams.get('erf');
     const tabParam = searchParams.get('tab');
     const locationParam = searchParams.get('location');
+    const importLayerParam = searchParams.get('importLayer');
     const currentSelectedErf = selectedErfSyncRef.current;
+
+    if (importLayerParam) {
+      setActiveLayersRaw((prev) =>
+        prev.includes('imported_geojson') ? prev : [...prev, 'imported_geojson']
+      );
+    }
 
     // DEF-013: When a location filter is applied while a parcel is selected,
     // clear the parcel selection — the selected parcel may not be in the
@@ -1430,7 +1560,50 @@ export const MapPage = () => {
       cancelled = true;
       abortController.abort();
     };
-  }, [searchParams, setDrawerOpen, setRightDrawerTab, setSearchParams, setSelectedErf, toast]);
+  }, [searchParams, setActiveLayersRaw, setDrawerOpen, setRightDrawerTab, setSearchParams, setSelectedErf, toast]);
+
+  // Synchronize watchlist URL filter params (?allotmentArea, ?zoning) on load and fly to matching suburb bounds
+  const lastWatchlistBoundsKeyRef = useRef<string>('');
+  useEffect(() => {
+    const allotmentAreas = searchParams.getAll('allotmentArea').map((a) => a.trim()).filter(Boolean);
+    const zonings = searchParams.getAll('zoning').map((z) => z.trim()).filter(Boolean);
+    if (allotmentAreas.length === 0 && zonings.length === 0) return;
+
+    const filterKey = `${allotmentAreas.join('|')}::${zonings.join('|')}::${isMapReady ? 'ready' : 'init'}`;
+    if (lastWatchlistBoundsKeyRef.current === filterKey) return;
+
+    const primaryArea = allotmentAreas[0];
+    if (primaryArea) {
+      const matchedAreas = searchMunicipalAreas(primaryArea);
+      const targetArea = matchedAreas[0];
+      if (targetArea) {
+        const [minLng, minLat, maxLng, maxLat] = targetArea.bbox;
+        const isNullIsland =
+          (targetArea.center.lng === 0 && targetArea.center.lat === 0) ||
+          (minLng === 0 && minLat === 0 && maxLng === 0 && maxLat === 0);
+
+        if (!isNullIsland) {
+          if (mapRef.current && isMapReady) {
+            lastWatchlistBoundsKeyRef.current = filterKey;
+            mapRef.current.fitBounds(
+              [[minLng, minLat], [maxLng, maxLat]],
+              { padding: 50, maxZoom: targetArea.zoom, duration: 1200 }
+            );
+          } else {
+            lastWatchlistBoundsKeyRef.current = filterKey;
+            setViewState((prev) => ({
+              ...prev,
+              longitude: targetArea.center.lng,
+              latitude: targetArea.center.lat,
+              zoom: targetArea.zoom,
+            }));
+          }
+        }
+      }
+    } else {
+      lastWatchlistBoundsKeyRef.current = filterKey;
+    }
+  }, [searchParams, isMapReady, setViewState]);
 
   // Synchronize MapPage selection & drawer tab back to URL search params & record activity in telemetry
   useEffect(() => {
@@ -1460,6 +1633,66 @@ export const MapPage = () => {
       setSearchParams(nextParams, { replace: true });
     }
   }, [selectedErf, drawerOpen, rightDrawerTab, setSearchParams]);
+
+  // Debounce-sync camera, active layers, and basemap to URL query params (`lat`, `lng`, `z`, `layers`, `base`)
+  // while preserving `erf`, `tab`, `location`, and any other params.
+  const urlSyncSnapshot = useMemo(
+    () => ({
+      lat: Number(viewState.latitude.toFixed(5)),
+      lng: Number(viewState.longitude.toFixed(5)),
+      zoom: Number(viewState.zoom.toFixed(2)),
+      activeLayers,
+      baseMap: baseMap as string,
+    }),
+    [viewState.latitude, viewState.longitude, viewState.zoom, activeLayers, baseMap]
+  );
+  const debouncedUrlSyncSnapshot = useDebouncedValue(urlSyncSnapshot, 500);
+  const hasSkippedInitialUrlSyncRef = useRef(false);
+
+  useEffect(() => {
+    if (detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined)) return;
+    if (!hasSkippedInitialUrlSyncRef.current) {
+      hasSkippedInitialUrlSyncRef.current = true;
+      return;
+    }
+    setSearchParams(
+      (prev) => {
+        const next = applyMapStateToSearchParams(prev, debouncedUrlSyncSnapshot);
+        return next.toString() === prev.toString() ? prev : next;
+      },
+      { replace: true }
+    );
+  }, [debouncedUrlSyncSnapshot, setSearchParams]);
+
+  const handleShareMapLink = useCallback(async () => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '/app/map';
+    const currentView = viewStateRef.current;
+    const shareUrl = buildMapShareUrl(origin, pathname, searchParams, {
+      lat: currentView.latitude,
+      lng: currentView.longitude,
+      zoom: currentView.zoom,
+      activeLayers,
+      baseMap: baseMap as string,
+    });
+    try {
+      if (!navigator?.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText(shareUrl);
+      toast({
+        title: 'Map link copied',
+        description: 'Share this URL to open the current viewport and active layers.',
+        variant: 'success',
+      });
+    } catch {
+      toast({
+        title: 'Could not copy map link',
+        description: shareUrl,
+        variant: 'destructive',
+      });
+    }
+  }, [searchParams, activeLayers, baseMap, toast]);
 
   // Responsive Layout Mutual Exclusivity: On <1280px viewports, auto-collapse panels
   useEffect(() => {
@@ -1612,12 +1845,102 @@ export const MapPage = () => {
     return { top: 0, bottom: 0, left: 0, right: 0 };
   }, []);
 
+  // Zoom to an ERF's polygon geometry (or center fallback). Stable identity via useCallback
+  // so effect deps that reference it don't change on every render.
+  const zoomToErfPolygon = useCallback((erf: ParcelRecord) => {
+    if (!erf) return;
+    const geom = (erf.geometry || (erf.parcelFeature as any)?.geometry) as any;
+    if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) {
+      try {
+        const bbox = turf.bbox({ type: 'Feature', geometry: geom, properties: {} } as any);
+        if (bbox && bbox.length === 4 && mapRef.current) {
+          mapRef.current.fitBounds(
+            [[bbox[0], bbox[1]], [bbox[2], bbox[3]]],
+            { padding: dynamicCameraPadding, maxZoom: 19.5, duration: 1200 }
+          );
+          return;
+        }
+      } catch (err) {
+        console.warn('Failed to fit bounds for ERF polygon:', err);
+      }
+    }
+    if (erf.center && mapRef.current) {
+      const center = erf.center;
+      let flyCenter: [number, number];
+      if (Array.isArray(center) && center.length === 2) {
+        // Array format: [lng, lat] per EPSG:4326 invariant, or [lat, lng] from legacy API
+        // AGENTS.md mandates [lng, lat] for WGS84; treat array as [lng, lat]
+        flyCenter = [center[0], center[1]];
+      } else if (typeof center === 'object' && center.lat !== undefined && center.lng !== undefined) {
+        // Object format: { lat, lng } per ErfRecord interface
+        flyCenter = [center.lng, center.lat];
+      } else {
+        console.warn('zoomToErfPolygon: unrecognized center format', center);
+        return;
+      }
+      mapRef.current.flyTo({
+        center: flyCenter,
+        zoom: 18.5,
+        duration: 1200,
+        padding: dynamicCameraPadding
+      });
+    }
+  }, [dynamicCameraPadding]);
+
   const { saveVerification } = useOSINTVerification();
   const importedGeoJsonActive = activeLayers.includes("imported_geojson");
   const { importedLayers, layersLoading: importedLayersLoading } = useImportedGeoJsonLayers(
     profile?.tenantId,
     { enabled: importedGeoJsonActive },
   );
+
+  // Deep link from /app/import ("View on Map"): /app/map?importLayer=<layerId>
+  // Fits bounds once when the target imported layer finishes loading, and marks
+  // the ID as handled so subsequent Firestore snapshot updates do not snap back.
+  const handledImportLayerRef = useRef<string | null>(null);
+  const importLayerLoadObservedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!importLayerParam) return;
+    if (handledImportLayerRef.current === importLayerParam) return;
+
+    if (profile?.tenantId && importedGeoJsonActive && importedLayersLoading) {
+      importLayerLoadObservedRef.current = importLayerParam;
+    }
+
+    const targetLayer = importedLayers.find((layer) => layer.id === importLayerParam);
+    if (targetLayer) {
+      if (!isMapReady) return;
+      const bounds = computeImportedLayerFitBounds(targetLayer);
+      if (bounds) {
+        try {
+          mapRef.current?.fitBounds(bounds, { padding: 50, maxZoom: 16 });
+        } catch {
+          // Bounds fit fallback
+        }
+      }
+      handledImportLayerRef.current = importLayerParam;
+      return;
+    }
+
+    // If the subscription ran and finished loading without returning the target
+    // layer (deleted or belongs to another tenant), mark handled and leave default viewport.
+    if (
+      profile?.tenantId &&
+      importedGeoJsonActive &&
+      !importedLayersLoading &&
+      importLayerLoadObservedRef.current === importLayerParam
+    ) {
+      handledImportLayerRef.current = importLayerParam;
+    }
+  }, [
+    importLayerParam,
+    importedGeoJsonActive,
+    importedLayers,
+    importedLayersLoading,
+    isMapReady,
+    profile?.tenantId,
+  ]);
 
 
   
@@ -1767,7 +2090,7 @@ export const MapPage = () => {
   };
 
   // Slice 1 toolbar hierarchy: hover inspect is always-on (no toggle surface);
-  // hover state lives in useParcelSelection (Slice 1) and drives ParcelHoverTooltip.
+  // hover state lives in src/store/mapHoverStore.ts and drives ParcelHoverTooltip.
   const isHoverInspectActive = true;
 
   // === CapeWise Spatial Selection (ArcGIS Pro-inspired) ===
@@ -1960,15 +2283,12 @@ export const MapPage = () => {
     is3D: is3DMap
   });
 
-  const setActiveLayers = useCallback((updater: React.SetStateAction<string[]>) => {
-    setActiveLayersRaw((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      // Guarantee canonicalized and unique layers to prevent duplicated UI toolbars or repeated data layers
-      const canonicalized = next.map(migrateLegacyLayerId);
-      const unique = Array.from(new Set(canonicalized));
-      return unique;
-    });
-  }, [setActiveLayersRaw]);
+  // Activate imported_geojson when navigating via /app/map?importLayer=<layerId>.
+  // Cold-start loads without ?importLayer keep imported_geojson disabled.
+  useEffect(() => {
+    if (!importLayerParam) return;
+    setActiveLayers((prev) => mergeImportLayerIntoActiveLayers(prev, true));
+  }, [importLayerParam, setActiveLayers]);
 
   useEffect(() => {
     const handleAddCustomSource = (e: any) => {
@@ -2046,18 +2366,30 @@ export const MapPage = () => {
 
   useEffect(() => {
     const handleDeleteEvent = (e: any) => {
-      const id = e.detail.id;
+      const id = e.detail?.id;
       if (id) {
-         fetchDrawings();
-         drawRef.current?.delete(id);
-         setSelectedErf(null);
-         setDrawerOpen(false);
-         setSelectedDrawingId(null);
+        const target = drawings.find((d) => d.id === id);
+        const title = target?.title || 'Untitled Drawing';
+        deferDelete({
+          key: `drawing:${id}`,
+          title: 'Drawing deleted',
+          description: `"${title}" has been removed.`,
+          undoAltText: 'Undo drawing deletion',
+          errorTitle: 'Failed to delete drawing',
+          errorDescriptionFallback: 'Failed to delete drawing.',
+          onOptimisticHide: () => {
+            drawRef.current?.delete(id);
+            setSelectedErf(null);
+            setDrawerOpen(false);
+            setSelectedDrawingId((prev) => (prev === id ? null : prev));
+          },
+          onCommit: () => deleteDrawing(id),
+        });
       }
     };
     window.addEventListener('drawing:delete', handleDeleteEvent);
     return () => window.removeEventListener('drawing:delete', handleDeleteEvent);
-  }, [fetchDrawings, setDrawerOpen, setSelectedDrawingId, setSelectedErf]);
+  }, [deferDelete, deleteDrawing, drawings, setDrawerOpen, setSelectedDrawingId, setSelectedErf]);
 
   useEffect(() => {
     const handleBufferEvent = async (e: any) => {
@@ -2109,7 +2441,7 @@ export const MapPage = () => {
     };
     window.addEventListener('drawing:buffer', handleBufferEvent);
     return () => window.removeEventListener('drawing:buffer', handleBufferEvent);
-  }, [drawings, createDrawing, toast]);
+  }, [drawings, createDrawing, toast, activeProject?.id]);
 
   const isLighthouseAudit = useMemo(() => detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined), []);
 
@@ -2279,12 +2611,16 @@ export const MapPage = () => {
   }, [setLayerPanelOpen]);
 
   const handleToggleFilterPanel = useCallback(() => {
-    setLayerPanelOpen(true);
-    setAccordionOpen(prev => ({ ...prev, filters: !prev.filters }));
+    if (leftDiscoveryTool === 'filters' && isPanelExpanded) {
+      setIsPanelExpanded(false);
+    } else {
+      setLeftDiscoveryTool('filters');
+      setIsPanelExpanded(true);
+    }
     setTimeout(() => {
       mapRef.current?.resize();
     }, 100);
-  }, [setLayerPanelOpen]);
+  }, [leftDiscoveryTool, isPanelExpanded, setLeftDiscoveryTool, setIsPanelExpanded]);
 
   // Synchronize MapLibre GL canvas with WorkspacePanelLayout panel expand/collapse/resize events
   useEffect(() => {
@@ -2320,8 +2656,9 @@ export const MapPage = () => {
     if (mapInitRef.current) return;
     if (profile && profile.defaultMapCenter) {
       mapInitRef.current = true;
-      // Only apply defaults if location.state didn't provide a handoff or saved view override
-      if (!hasMapHandoffIntent(location.state)) {
+      // Only apply defaults if location.state or shared URL params didn't override bounds
+      const state = location.state as any;
+      if (!urlOverrides.hasCamera && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId) {
         if (layerPrefs?.viewState) {
           setViewState((prev) => ({
             ...prev,
@@ -2336,7 +2673,7 @@ export const MapPage = () => {
           }));
         }
       }
-      if (layerPrefs?.defaultViews || profile?.preferredLayers) {
+      if (!urlOverrides.hasLayers && (layerPrefs?.defaultViews || profile?.preferredLayers)) {
         const allDesiredLayers = Array.from(
           new Set(layerPrefs?.defaultViews?.length
             ? layerPrefs.defaultViews
@@ -2347,7 +2684,9 @@ export const MapPage = () => {
           // Do not auto-expand to 50+ layers after 3s, which causes network storms and crashes LCP.
           const CRITICAL_LAYER_COUNT = 5;
           const criticalLayers = allDesiredLayers.slice(0, CRITICAL_LAYER_COUNT);
-          setActiveLayers(criticalLayers);
+          setActiveLayers(
+            mergeImportLayerIntoActiveLayers(criticalLayers, Boolean(importLayerParam)),
+          );
         }
       } else {
         // Lean Core Default: Keep initial active layers lean on cold start.
@@ -2359,12 +2698,12 @@ export const MapPage = () => {
       if (layerPrefs?.mapTheme) {
         setMapTheme(layerPrefs.mapTheme);
       }
-      if (layerPrefs?.baseMap) {
+      if (!urlOverrides.hasBaseMap && layerPrefs?.baseMap) {
         setBaseMap(layerPrefs.baseMap as any);
       }
       initialLockRef.current = true;
     }
-  }, [profile, layerPrefs, location.state, setActiveLayers, setLayerOpacities, setMapTheme, setViewState]);
+  }, [profile, layerPrefs, location.state, setActiveLayers, setLayerOpacities, setMapTheme, setViewState, urlOverrides, importLayerParam]);
 
   const handleToggleLayer = useCallback((layerId: string) => {
     setActiveLayers((prev) => {
@@ -2720,6 +3059,10 @@ export const MapPage = () => {
         if (extras.baseMap) setBaseMap(extras.baseMap as any);
         if (extras.mapTheme) setMapTheme(extras.mapTheme);
         if (extras.layerOpacities) setLayerOpacities((prev) => ({ ...prev, ...extras.layerOpacities }));
+        const savedFilters = extractSaveViewFilters(sm as unknown as { activeFilters?: Record<string, unknown> });
+        if (savedFilters) {
+          replaceMapFilters(savedFilters);
+        }
         if (isLegacyCameraOnlySave(sm as unknown as { visibleLayers?: unknown })) {
           console.info(`[SavedView] ${legacySaveReason(sm as unknown as { visibleLayers?: unknown })}`);
         }
@@ -2759,7 +3102,7 @@ export const MapPage = () => {
         });
       }
     },
-    [setViewState, setActiveLayers, setBaseMap, setMapTheme, setLayerOpacities, setSelectedErf, addToCompare, toast],
+    [setViewState, setActiveLayers, setBaseMap, setMapTheme, setLayerOpacities, setSelectedErf, addToCompare, replaceMapFilters, toast],
   );
 
   const handleFocusBookmark = useCallback(
@@ -2804,16 +3147,20 @@ export const MapPage = () => {
   );
 
   const handleDeleteBookmark = useCallback(
-    async (id: string) => {
-      try {
-        await deleteBookmark(id);
-        toast({ title: 'Bookmark deleted', description: 'Removed bookmark from your workspace.' });
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Failed to delete bookmark.';
-        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
-      }
+    (id: string) => {
+      const target = bookmarks.find((b) => b.id === id);
+      const label = target?.label || 'Untitled Bookmark';
+      deferDelete({
+        key: `bookmark:${id}`,
+        title: 'Bookmark deleted',
+        description: `"${label}" has been removed.`,
+        undoAltText: 'Undo bookmark deletion',
+        errorTitle: 'Failed to delete bookmark',
+        errorDescriptionFallback: 'Failed to delete bookmark.',
+        onCommit: () => deleteBookmark(id),
+      });
     },
-    [deleteBookmark, toast],
+    [bookmarks, deferDelete, deleteBookmark],
   );
 
   const handleRenameSavedMap = useCallback(
@@ -2830,16 +3177,20 @@ export const MapPage = () => {
   );
 
   const handleDeleteSavedMap = useCallback(
-    async (id: string) => {
-      try {
-        await deleteSavedMap(id);
-        toast({ title: 'Saved map deleted', description: 'Removed saved map from your workspace.' });
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Failed to delete saved map.';
-        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
-      }
+    (id: string) => {
+      const target = savedMaps.find((m) => m.id === id);
+      const title = target?.title || 'Untitled Map';
+      deferDelete({
+        key: `saved-map:${id}`,
+        title: 'Saved map deleted',
+        description: `"${title}" has been removed.`,
+        undoAltText: 'Undo saved map deletion',
+        errorTitle: 'Failed to delete saved map',
+        errorDescriptionFallback: 'Failed to delete saved map.',
+        onCommit: () => deleteSavedMap(id),
+      });
     },
-    [deleteSavedMap, toast],
+    [deferDelete, deleteSavedMap, savedMaps],
   );
 
   const handleFocusDrawing = useCallback(
@@ -2870,18 +3221,24 @@ export const MapPage = () => {
   );
 
   const handleDeleteRailDrawing = useCallback(
-    async (id: string) => {
-      try {
-        await deleteDrawing(id);
-        drawRef.current?.delete(id);
-        setSelectedDrawingId((prev) => (prev === id ? null : prev));
-        toast({ title: 'Drawing deleted', description: 'Removed drawing from the active project.' });
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Failed to delete drawing.';
-        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
-      }
+    (id: string) => {
+      const target = drawings.find((d) => d.id === id);
+      const title = target?.title || 'Untitled Drawing';
+      deferDelete({
+        key: `drawing:${id}`,
+        title: 'Drawing deleted',
+        description: `"${title}" has been removed.`,
+        undoAltText: 'Undo drawing deletion',
+        errorTitle: 'Failed to delete drawing',
+        errorDescriptionFallback: 'Failed to delete drawing.',
+        onOptimisticHide: () => {
+          drawRef.current?.delete(id);
+          setSelectedDrawingId((prev) => (prev === id ? null : prev));
+        },
+        onCommit: () => deleteDrawing(id),
+      });
     },
-    [deleteDrawing, setSelectedDrawingId, toast],
+    [deferDelete, deleteDrawing, drawings, setSelectedDrawingId],
   );
 
   const handleFocusAnnotation = useCallback(
@@ -2934,21 +3291,34 @@ export const MapPage = () => {
   );
 
   const handleDeleteAnnotation = useCallback(
-    async (id: string) => {
-      try {
-        await deleteAnnotation(id);
-        toast({ title: 'Annotation deleted', description: 'Removed annotation from the active project.' });
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Failed to delete annotation.';
-        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
-      }
+    (id: string) => {
+      const target = annotations.find((a) => a.id === id);
+      const title = target?.title || 'Untitled Annotation';
+      deferDelete({
+        key: `annotation:${id}`,
+        title: 'Annotation deleted',
+        description: `"${title}" has been removed.`,
+        undoAltText: 'Undo annotation deletion',
+        errorTitle: 'Failed to delete annotation',
+        errorDescriptionFallback: 'Failed to delete annotation.',
+        onCommit: () => deleteAnnotation(id),
+      });
     },
-    [deleteAnnotation, toast],
+    [annotations, deferDelete, deleteAnnotation],
   );
 
-  // Typed map handoff handling from Search, Bookmarks, Deals, Watchlists, Planning Studio, or Saved Map
+  // Focus ERF / camera / saved map handoff handling from cross-page callers
   useEffect(() => {
-    const resolved = resolveMapHandoff(location.state);
+    const stateA = location.state as {
+      focusErf?: ParcelRecord | string;
+      focusDrawing?: Drawing;
+      savedMapId?: string;
+      showBuffer?: boolean;
+      queryErfNumber?: string;
+      activateLayers?: string[];
+      targetCoordinates?: [number, number];
+      targetZoom?: number;
+    } | null;
 
     // Guard: prevent reprocessing the same location.state object
     const stateKey = JSON.stringify(location.state || null);
@@ -2957,147 +3327,116 @@ export const MapPage = () => {
 
     // Mount guard: ignore async setState results if the component unmounts while a query is in flight.
     let cancelled = false;
+    const resolved = stateA;
+
 
     if (resolved.showBuffer) {
       setShowBuffer(true);
     }
 
     if (resolved.activateLayers.length > 0) {
-      setActiveLayers(prev => Array.from(new Set([...prev, ...resolved.activateLayers])));
+      setActiveLayers((prev) => Array.from(new Set([...prev, ...resolved.activateLayers])));
     }
 
-    const intent = resolved.intent;
+    const moveCamera = (center: [number, number], zoom: number) => {
+      if (mapRef.current) {
+        mapRef.current.flyTo({
+          center,
+          zoom,
+          duration: 1500,
+          essential: true,
+        });
+      } else {
+        setViewState((prev) => ({
+          ...prev,
+          longitude: center[0],
+          latitude: center[1],
+          zoom,
+        }));
+      }
+    };
 
-    if (intent?.mode === 'camera') {
-      const [lng, lat] = intent.center;
-      const targetZoom = intent.zoom ?? 16;
-      setViewState((prev) => ({
-        ...prev,
-        longitude: lng,
-        latitude: lat,
-        zoom: targetZoom,
-      }));
-      mapRef.current?.flyTo({
-        center: intent.center,
-        zoom: targetZoom,
-        duration: 1500,
-        essential: true,
-      });
-    } else if (intent?.mode === 'lookup_erf') {
+    const focusResolution =
+      !stateA?.queryErfNumber && stateA?.focusErf !== undefined
+        ? resolveFocusErfHandoff(stateA.focusErf)
+        : null;
+
+    const intent = focusResolution?.kind === 'focusErf'
+      ? { mode: 'focus_parcel' as const, parcel: focusResolution.parcel, targetCoordinates: stateA?.targetCoordinates, targetZoom: stateA?.targetZoom }
+      : focusResolution?.kind === 'queryErfNumber'
+        ? { mode: 'query_erf' as const, erfNumber: focusResolution.erfNumber, fallbackCenter: stateA?.targetCoordinates, fallbackZoom: stateA?.targetZoom }
+        : null;
+
+    const effectiveQueryErfNumber =
+      stateA?.queryErfNumber ||
+      (focusResolution?.kind === 'queryErfNumber' ? focusResolution.erfNumber : undefined);
+
+    if (effectiveQueryErfNumber) {
+      // Find the ERF by erfNumber
       const fetchErfByNumber = async () => {
         try {
           const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
           const { db } = await import('@/lib/firebase');
           const q = query(
-            collection(db, 'erfs'),
-            where('erfNumber', '==', intent.erfNumber),
-            limit(intent.allotmentArea ? 5 : 1)
+            collection(db, 'erfs'), 
+            where('erfNumber', '==', effectiveQueryErfNumber),
+            limit(1)
           );
           const snap = await getDocs(q);
           if (cancelled) return;
 
           if (!snap.empty) {
-            const normalizedArea = intent.allotmentArea?.toLowerCase().trim();
-            const matchedDoc = normalizedArea
-              ? snap.docs.find((docSnap) => {
-                  const candidate = docSnap.data() as ParcelRecord;
-                  const areaText = String(candidate.allotmentArea || candidate.suburb || '').toLowerCase().trim();
-                  return areaText === normalizedArea || areaText.includes(normalizedArea);
-                }) ?? snap.docs[0]
-              : snap.docs[0];
-
-            const data = matchedDoc.data() as ParcelRecord;
+            const rawData = snap.docs[0].data() as ParcelRecord;
+            const data: ParcelRecord = { ...rawData, id: rawData.id || snap.docs[0].id };
             setSelectedErf(data);
-            zoomToErfPolygonRef.current(data);
+            const parcelCenter = extractValidLngLat(data.center);
+            if (mapRef.current) {
+              if (data.geometry || (data.parcelFeature as { geometry?: unknown } | undefined)?.geometry) {
+                zoomToErfPolygonRef.current(data);
+              } else if (parcelCenter) {
+                moveCamera(parcelCenter, 17);
+              }
+            } else if (parcelCenter) {
+              moveCamera(parcelCenter, 17);
+            }
             setDrawerOpen(true);
           } else {
-            if (intent.fallbackCenter) {
-              const [lng, lat] = intent.fallbackCenter;
-              const fallbackZoom = intent.fallbackZoom ?? 16;
-              setViewState((prev) => ({
-                ...prev,
-                longitude: lng,
-                latitude: lat,
-                zoom: fallbackZoom,
-              }));
-              mapRef.current?.flyTo({
-                center: intent.fallbackCenter,
-                zoom: fallbackZoom,
-                duration: 1500,
-                essential: true,
-              });
-            }
-            const areaSuffix = intent.allotmentArea ? ` in ${intent.allotmentArea}` : '';
             toast({
-              title: 'Parcel record not found',
-              description: intent.fallbackCenter
-                ? `No live cadastre record matched ERF ${intent.erfNumber}${areaSuffix}. Centered map on saved coordinates.`
-                : `No live cadastre record matched ERF ${intent.erfNumber}${areaSuffix}.`,
+              title: 'Parcel not found',
+              description: `No live parcel record found for ERF ${effectiveQueryErfNumber}.`,
+              variant: 'destructive',
             });
           }
         } catch (e) {
-          console.error("Failed to query ERF by number:", e);
+          console.error('Failed to query ERF by number:', e);
           if (cancelled) return;
           if (intent.fallbackCenter) {
-            const [lng, lat] = intent.fallbackCenter;
-            const fallbackZoom = intent.fallbackZoom ?? 16;
-            setViewState((prev) => ({
-              ...prev,
-              longitude: lng,
-              latitude: lat,
-              zoom: fallbackZoom,
-            }));
-            mapRef.current?.flyTo({
-              center: intent.fallbackCenter,
-              zoom: fallbackZoom,
-              duration: 1500,
-              essential: true,
-            });
+            moveCamera(intent.fallbackCenter, intent.fallbackZoom ?? 17);
           }
           toast({
             title: 'Could not look up parcel',
             description: intent.fallbackCenter
-              ? `Live lookup for ERF ${intent.erfNumber} failed. Centered map on saved coordinates.`
-              : `Live lookup for ERF ${intent.erfNumber} failed. Please try again.`,
+              ? `Live parcel lookup failed for Erf ${intent.erfNumber}. Showing the saved property location instead.`
+              : `Live parcel lookup failed for Erf ${intent.erfNumber}. Please try again.`,
           });
         }
       };
       fetchErfByNumber();
     } else if (intent?.mode === 'focus_parcel') {
-      const hydratedParcel = hydrateVerifiedDemoFixture(
-        intent.parcel,
-        Boolean(intent.allowDemoFixtureHydration),
-        CADASTRE_PARCELS_STORE,
-      );
-
-      const erfKey = hydratedParcel.id || hydratedParcel.erfNumber || JSON.stringify(hydratedParcel.center);
+      const focusedParcel = intent.parcel;
+      const erfKey = focusedParcel.id || focusedParcel.erfNumber || JSON.stringify(focusedParcel.center);
       if (handledFocusErfIdRef.current !== erfKey) {
         handledFocusErfIdRef.current = erfKey;
-        setSelectedErf(hydratedParcel);
-        if (intent.targetCoordinates && !hydratedParcel.geometry) {
-          const [lng, lat] = intent.targetCoordinates;
-          const zoom = intent.targetZoom ?? 16;
-          setViewState((prev) => ({
-            ...prev,
-            longitude: lng,
-            latitude: lat,
-            zoom,
-          }));
-          mapRef.current?.flyTo({
-            center: intent.targetCoordinates,
-            zoom,
-            duration: 1500,
-            essential: true,
-          });
+        setSelectedErf(focusedParcel);
+        if (intent.targetCoordinates) {
+          moveCamera(intent.targetCoordinates, intent.targetZoom ?? 17);
         } else {
-          zoomToErfPolygonRef.current(hydratedParcel);
-          if (intent.targetCoordinates && intent.targetZoom !== undefined) {
-            mapRef.current?.flyTo({
-              center: intent.targetCoordinates,
-              zoom: intent.targetZoom,
-              duration: 1500,
-              essential: true,
-            });
+          zoomToErfPolygonRef.current(focusedParcel);
+          if (!mapRef.current) {
+            const parcelCenter = extractValidLngLat(focusedParcel.center);
+            if (parcelCenter) {
+              moveCamera(parcelCenter, intent.targetZoom ?? 18);
+            }
           }
         }
         setDrawerOpen(true);
@@ -3159,8 +3498,17 @@ export const MapPage = () => {
           }
         }
       }
-    } else if (resolved.focusDrawing) {
-      const drawingKey = resolved.focusDrawing.id || JSON.stringify(resolved.focusDrawing.geometry);
+    } else if (focusResolution?.kind === 'focusErf') {
+      const enrichedErf = focusResolution.parcel;
+      const erfKey = enrichedErf.id || enrichedErf.erfNumber || JSON.stringify(enrichedErf.center);
+      if (handledFocusErfIdRef.current !== erfKey) {
+        handledFocusErfIdRef.current = erfKey;
+        setSelectedErf(enrichedErf);
+        zoomToErfPolygonRef.current(enrichedErf);
+        setDrawerOpen(true);
+      }
+    } else if (stateA?.focusDrawing) {
+      const drawingKey = stateA.focusDrawing.id || JSON.stringify(stateA.focusDrawing.geometry);
       if (handledDrawingIdRef.current !== drawingKey) {
         handledDrawingIdRef.current = drawingKey;
         const drawing = resolved.focusDrawing;
@@ -3176,12 +3524,7 @@ export const MapPage = () => {
               ? drawing.geometry.coordinates[0][0]
               : drawing.geometry.coordinates[0];
         }
-        mapRef.current?.flyTo({
-          center,
-          zoom: 16,
-          duration: 1500,
-          essential: true,
-        });
+        moveCamera(center, 16);
       }
     }
     return () => { cancelled = true; };
@@ -3209,18 +3552,18 @@ export const MapPage = () => {
     };
   }, [setDrawerOpen, setIsToolsOpen, setSelectedErf, setShowGisAgent, setShowMarketChat]);
 
-  // Sync existing drawings with MapboxDraw
+  // Sync existing drawings with MapboxDraw (excluding pending-delete drawings so Undo restores geometry)
   useEffect(() => {
-    if (drawRef.current && drawings) {
+    if (drawRef.current && activeDrawings) {
       const draw = drawRef.current;
       const currentIds = draw.getAll().features.map((f) => f.id);
-      const dbDrawingIds = drawings.map((d) => d.id);
+      const dbDrawingIds = activeDrawings.map((d) => d.id);
 
       const showDrawings = activeLayers.includes("user_drawings");
 
       if (showDrawings) {
         // Add or update existing drawings
-        drawings.forEach((d) => {
+        activeDrawings.forEach((d) => {
           if (!currentIds.includes(d.id)) {
             draw.add({
               id: d.id,
@@ -3245,7 +3588,7 @@ export const MapPage = () => {
           }
         });
 
-        // Remove deleted drawings
+        // Remove deleted or pending-delete drawings
         currentIds.forEach((id) => {
           if (id && !dbDrawingIds.includes(id as string)) {
             draw.delete(id as string);
@@ -3258,20 +3601,7 @@ export const MapPage = () => {
         });
       }
     }
-  }, [drawings, activeLayers, drawEpoch]);
-
-  const commitViewStateIfDrifted = useCallback((next: typeof viewState) => {
-    if (!hasMeaningfulViewStateChange(committedViewStateRef.current, next)) {
-      return;
-    }
-    setViewState((cur) => {
-      if (!hasMeaningfulViewStateChange(cur, next)) {
-        return cur;
-      }
-      committedViewStateRef.current = next;
-      return next;
-    });
-  }, [setViewState]);
+  }, [activeDrawings, activeLayers, drawEpoch]);
 
   const onMove = useCallback((evt: any) => {
     setIsMapMoving(true);
@@ -3281,12 +3611,17 @@ export const MapPage = () => {
     }
     mapMoveTimerRef.current = setTimeout(() => {
       setIsMapMoving(false);
-      // Only update viewState if the camera moved meaningfully against the latest
-      // committed viewState. MapLibre fires move events with sub-pixel coordinate
-      // drift that would otherwise trigger continuous re-renders of the map tree.
-      commitViewStateIfDrifted(viewStateRef.current);
+      // Only update viewState if the camera moved meaningfully beyond the
+      // latest committed viewState. MapLibre fires move events with sub-pixel
+      // coordinate drift that would otherwise trigger continuous re-renders
+      // of the entire map layer tree.
+      const next = viewStateRef.current;
+      if (exceedsCameraDriftThreshold(committedViewStateRef.current, next)) {
+        committedViewStateRef.current = next;
+        setViewState((cur) => reconcileCameraViewState(cur, next));
+      }
     }, 200);
-  }, [commitViewStateIfDrifted, setIsMapMoving]);
+  }, [setIsMapMoving, setViewState]);
 
   const onMoveEnd = useCallback((evt: any) => {
     if (mapMoveTimerRef.current) {
@@ -3294,8 +3629,12 @@ export const MapPage = () => {
     }
     setIsMapMoving(false);
     viewStateRef.current = evt.viewState;
-    commitViewStateIfDrifted(evt.viewState);
-  }, [commitViewStateIfDrifted, setIsMapMoving]);
+    const next = evt.viewState;
+    if (exceedsCameraDriftThreshold(committedViewStateRef.current, next)) {
+      committedViewStateRef.current = next;
+      setViewState((cur) => reconcileCameraViewState(cur, next));
+    }
+  }, [setIsMapMoving, setViewState]);
 
   const handleMiniMapClick = useCallback((lng: number, lat: number) => {
     mapRef.current?.flyTo({ center: [lng, lat], duration: 800 });
@@ -3334,10 +3673,6 @@ export const MapPage = () => {
 
   const mouseMoveRafRef = useRef<number | null>(null);
   const mousePosRef = useRef<{x: number, y: number} | null>(null);
-  const hoverControllerRef = useRef<ParcelHoverController | null>(null);
-  if (!hoverControllerRef.current) {
-    hoverControllerRef.current = createParcelHoverController();
-  }
   const oamHealthRef = useRef<'healthy' | 'degraded' | 'offline'>('healthy');
   const contextMenuRef = useRef<{ x: number; y: number; lng: number; lat: number } | null>(null);
 
@@ -3346,14 +3681,16 @@ export const MapPage = () => {
       cancelAnimationFrame(mouseMoveRafRef.current);
     }
     mouseMoveRafRef.current = requestAnimationFrame(() => {
-      const controller = hoverControllerRef.current;
-      const feat = evt.features && evt.features.length > 0 ? evt.features[0] : null;
-
-      if (isHoverInspectActive && controller) {
-        if (feat) {
-          controller.updateTooltip(feat, evt.point);
+      const hoverStore = useMapHoverStore.getState();
+      if (isHoverInspectActive) {
+        if (evt.features && evt.features.length > 0) {
+          const feat = evt.features[0];
+          hoverStore.setHoveredParcel({
+            lngLat: { x: evt.point.x, y: evt.point.y },
+            properties: feat.properties
+          });
         } else {
-          controller.clearTooltip();
+          hoverStore.setHoveredParcel(null);
         }
       }
 
@@ -3363,56 +3700,37 @@ export const MapPage = () => {
         setMousePos(null);
       }
 
-      if (controller) {
-        const map = mapRef.current?.getMap() as any;
-        if (drawMode === 'select' && feat) {
-          controller.updateHighlight(map, feat);
-        } else {
-          controller.clearHighlight(map);
-        }
+      if (drawMode === 'select' && evt.features && evt.features.length > 0) {
+        hoverStore.setHoveredFeature(evt.features[0]);
+      } else {
+        hoverStore.setHoveredFeature(null);
       }
       mouseMoveRafRef.current = null;
     });
   }, [isHoverInspectActive, drawMode, setMousePos]);
 
+  // Clear hover highlight immediately if user leaves select draw mode
+  useEffect(() => {
+    if (drawMode !== 'select') {
+      useMapHoverStore.getState().setHoveredFeature(null);
+    }
+  }, [drawMode]);
+
+  // Cancel any pending hover rAF and clear ephemeral hover state on unmount
   useEffect(() => {
     return () => {
       if (mouseMoveRafRef.current !== null) {
         cancelAnimationFrame(mouseMoveRafRef.current);
         mouseMoveRafRef.current = null;
       }
+      useMapHoverStore.getState().clearHover();
     };
   }, []);
 
-  useEffect(() => {
-    if (drawMode !== 'select') {
-      hoverControllerRef.current?.clearHighlight(mapRef.current?.getMap() as any);
-    }
-  }, [drawMode]);
-
-  // Re-sync or clear the imperative hover highlight source whenever MapLibre
-  // reloads its style (such as basemap or theme switches).
-  useEffect(() => {
-    if (!isMapReady) return;
-    const map = mapRef.current?.getMap() as any;
-    const controller = hoverControllerRef.current;
-    if (!map || !controller) return;
-
-    controller.handleStyleReload(map);
-
-    if (typeof map.on !== 'function' || typeof map.off !== 'function') return;
-    const onStyleLoad = () => {
-      controller.handleStyleReload(map);
-    };
-    map.on('style.load', onStyleLoad);
-    return () => {
-      map.off('style.load', onStyleLoad);
-    };
-  }, [isMapReady, mapTheme, baseMap]);
-
   // Keep refs in sync with state so event-handler callbacks can drop
-  // mousePos/oamHealth/contextMenu from their dep arrays and keep callback
-  // identity stable across renders.
+  // mousePos/oamHealth/contextMenu from their dep arrays. These were updated by the
+  // very handlers that read them, recreating the callback on every frame and
+  // forcing react-map-gl to re-register MapLibre listeners continuously.
   useEffect(() => { mousePosRef.current = mousePos; }, [mousePos]);
   useEffect(() => { oamHealthRef.current = oamHealth; }, [oamHealth]);
   useEffect(() => { contextMenuRef.current = contextMenu; }, [contextMenu]);
@@ -3421,7 +3739,11 @@ export const MapPage = () => {
   // not re-register MapLibre listeners on every render. State reads use refs
   // synced above to keep callback identity stable.
   const handleViewportMouseLeave = useCallback(() => {
-    hoverControllerRef.current?.clearAll(mapRef.current?.getMap() as any);
+    if (mouseMoveRafRef.current !== null) {
+      cancelAnimationFrame(mouseMoveRafRef.current);
+      mouseMoveRafRef.current = null;
+    }
+    useMapHoverStore.getState().clearHover();
   }, []);
   const handleViewportLoad = useCallback(() => { setIsMapLoading(false); setIsMapReady(true); }, [setIsMapLoading, setIsMapReady]);
   const handleViewportIdle = useCallback(() => setIsMapLoading(false), [setIsMapLoading]);
@@ -3446,6 +3768,31 @@ export const MapPage = () => {
       console.warn('[MapLibre] Handled map event:', msg || err);
     }
   }, [setActiveLayers, setOamHealth]);
+  const fetchParcelAtCoordinates = useCallback(async (lng: number, lat: number) => {
+    if (isFetchingFeatureRef.current) return;
+    isFetchingFeatureRef.current = true;
+    setIsFetchingFeature(true);
+    setParcelLookupError(null);
+    try {
+      const liveFeature = await getLiveErfRecord(lng, lat, null);
+      if (liveFeature) {
+        setSelectedErf(liveFeature);
+        setDrawerOpen(true);
+        // Parcel selection supersedes the Cmd+K command palette (INV-05).
+        window.dispatchEvent(new CustomEvent('omni:close'));
+      }
+    } catch (e) {
+      console.error('Error handling map click:', e);
+      const message =
+        e instanceof Error && e.message
+          ? e.message
+          : 'Unable to load parcel details at this location. Please try again.';
+      setParcelLookupError({ message, lng, lat });
+    } finally {
+      isFetchingFeatureRef.current = false;
+      setIsFetchingFeature(false);
+    }
+  }, [setDrawerOpen, setIsFetchingFeature, setParcelLookupError, setSelectedErf]);
   const handleViewportClick = useCallback(async (evt: any) => {
     if (contextMenuRef.current) {
       setContextMenu(null);
@@ -3464,23 +3811,8 @@ export const MapPage = () => {
     }
     if (drawMode !== "select") return;
     const { lng, lat } = evt.lngLat;
-    try {
-      setIsFetchingFeature(true);
-      const liveFeature = await getLiveErfRecord(lng, lat, null);
-      if (liveFeature) {
-        setSelectedErf(liveFeature);
-        setDrawerOpen(true);
-        // Parcel selection supersedes the Cmd+K command palette (INV-05).
-        window.dispatchEvent(new CustomEvent('omni:close'));
-      }
-    } catch (e) {
-      console.error('Error handling map click:', e);
-      setSelectedErf(null);
-      setDrawerOpen(false);
-    } finally {
-      setIsFetchingFeature(false);
-    }
-  }, [drawMode, isBufferPicking, parametricBuffer, setContextMenu, setDrawerOpen, setIsBufferPicking, setIsFetchingFeature, setSelectedErf]);
+    await fetchParcelAtCoordinates(lng, lat);
+  }, [drawMode, fetchParcelAtCoordinates, isBufferPicking, parametricBuffer, setContextMenu, setIsBufferPicking]);
 
   // Task-2 perf: DrawControl mounts lazily on first draw-tool activation, i.e.
   // AFTER the click that requested the mode — flush any pending mode (+ its
@@ -3523,7 +3855,7 @@ export const MapPage = () => {
   }, [setActiveLayers, setDrawMode, setDrawToolsActivated, setIsBufferPanelOpen]);
 
   // Sync selection mode -> map draw mode for lasso/box
-  const handleSelectionModeChange = (m: import("@/hooks/useSpatialSelection").SelectionMode) => {
+  const handleSelectionModeChange = useCallback((m: import("@/hooks/useSpatialSelection").SelectionMode) => {
     spatialSelection.setMode(m);
     if (m === 'lasso') {
       setDrawMode('polygon');
@@ -3554,7 +3886,7 @@ export const MapPage = () => {
       pendingDrawModeRef.current = null;
       drawRef.current?.changeMode('simple_select');
     }
-  };
+  }, [spatialSelection, setDrawMode, setDrawToolsActivated, setLassoFeedback]);
 
   const onDrawCreate = async (evt: any) => {
     const feature = evt.features[0];
@@ -3704,6 +4036,9 @@ export const MapPage = () => {
       if (e.key === '3') handleSelectionModeChangeRef.current('lasso');
       if (e.key === '4') handleSelectionModeChangeRef.current('box');
       if (e.key === 'Escape') {
+        if (hoverControllerRef.current?.dismissTooltip()) {
+          return;
+        }
         if (contextMenu) {
           setContextMenu(null);
           return;
@@ -3733,29 +4068,9 @@ export const MapPage = () => {
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, [spatialSelection, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf, setContextMenu, setDrawerOpen, setPopupInfo, setSelectedErf]);
-  const { execute: executeDeleteDrawing, isPending: isDeletingDrawing } = useAsyncAction(
-    async (drawingId: string) => {
-      await deleteDrawing(drawingId);
-      drawRef.current?.delete(drawingId);
-      setSelectedDrawingId(null);
-      setConfirmDialog(prev => ({ ...prev, open: false }));
-    },
-    {
-      errorTitle: 'Failed to Delete Drawing',
-    },
-  );
-
-  const handleDeleteDrawing = async () => {
-    if (selectedDrawingId && !isDeletingDrawing) {
-      const targetDrawingId = selectedDrawingId;
-      setConfirmDialog({
-        open: true,
-        title: 'Delete Drawing',
-        description: 'Are you sure you want to delete this drawing? This action cannot be undone.',
-        onConfirm: async () => {
-          await executeDeleteDrawing(targetDrawingId);
-        },
-      });
+  const handleDeleteDrawing = () => {
+    if (selectedDrawingId) {
+      handleDeleteRailDrawing(selectedDrawingId);
     }
   };
 
@@ -3918,7 +4233,7 @@ export const MapPage = () => {
     }
   };
 
-  const zoomToErfPolygon = useCallback((erf: ParcelRecord) => {
+  const zoomToParcelRecordPolygon = useCallback((erf: ParcelRecord) => {
     if (!erf) return;
     const geom = (erf.geometry || (erf.parcelFeature as any)?.geometry) as any;
     if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) {
@@ -3957,7 +4272,7 @@ export const MapPage = () => {
       });
     }
   }, [dynamicCameraPadding]);
-  zoomToErfPolygonRef.current = zoomToErfPolygon;
+  zoomToErfPolygonRef.current = zoomToParcelRecordPolygon;
 
   const handleSearchResultSelect = async (result: any) => {
     try {
@@ -3976,7 +4291,7 @@ export const MapPage = () => {
         
         if (targetErf) {
           setSelectedErf(targetErf);
-          zoomToErfPolygon(targetErf);
+          zoomToParcelRecordPolygon(targetErf);
           setDrawerOpen(true);
         }
         setIsFetchingFeature(false);
@@ -4081,7 +4396,7 @@ export const MapPage = () => {
         setDrawerOpen(true);
 
         if (resolvedErf.geometry && resolvedErf.geometry.type !== 'Point') {
-          zoomToErfPolygon(resolvedErf);
+          zoomToParcelRecordPolygon(resolvedErf);
         } else if (mapRef.current && location?.lng && location?.lat) {
           mapRef.current.flyTo({
             center: [location.lng, location.lat],
@@ -4202,13 +4517,32 @@ export const MapPage = () => {
   };
 
   const handleZoomToFitFilters = useCallback(() => {
-    if (mapRef.current) {
-       mapRef.current.fitBounds([
-         [18.3, -34.4],
-         [19.0, -33.5]
-       ], { padding: 40, duration: 1000 });
+    const mapInstance = mapRef.current?.getMap?.();
+    let matchingFeatures: RenderedFeatureLike[] = [];
+
+    if (mapInstance) {
+      try {
+        const style = mapInstance.getStyle();
+        const allLayerIds = getAllKnownFilterableLayerIds();
+        const filterableLayerIds = (style?.layers ?? [])
+          .filter((l) => isFilterableMapLayer(l.id, allLayerIds) && Boolean(mapInstance.getLayer(l.id)))
+          .map((l) => l.id);
+
+        if (filterableLayerIds.length > 0) {
+          matchingFeatures = mapInstance.queryRenderedFeatures(undefined, {
+            layers: filterableLayerIds,
+          }) as unknown as RenderedFeatureLike[];
+        }
+      } catch {
+        matchingFeatures = [];
+      }
     }
-  }, []);
+
+    const { bounds } = computeFilterFitBounds(matchingFeatures, mapFilters.locations);
+    if (mapRef.current) {
+      mapRef.current.fitBounds(bounds, { padding: 48, duration: 1000, maxZoom: 17 });
+    }
+  }, [mapFilters.locations]);
 
   const captureMapSnapshotDataUrl = useCallback((): string | null => {
     try {
@@ -4385,34 +4719,44 @@ export const MapPage = () => {
       setLeftDiscoveryTool('filters');
       setIsPanelExpanded(true);
     } else {
-      setAccordionOpen((prev) => ({ ...prev, filters: false }));
+      setIsPanelExpanded(false);
     }
-  }, [setLeftDiscoveryTool, setIsPanelExpanded, setAccordionOpen]);
+  }, [setLeftDiscoveryTool, setIsPanelExpanded]);
 
-  const handleToggleFilterAccordion = useCallback(() => {
-    setAccordionOpen((prev) => ({ ...prev, filters: !prev.filters }));
-  }, [setAccordionOpen]);
+  const handleOpenParcelTableExport = useCallback(() => {
+    setOpenSpreadsheetExportOnMount(true);
+    setIsSpreadsheetOpen(true);
+  }, [setIsSpreadsheetOpen]);
+
+  const handleEditDrawingAnnotation = useCallback((anno: Annotation) => {
+    setEditingNote(anno);
+    setShowAnnotationEditor(true);
+  }, [setEditingNote, setShowAnnotationEditor]);
+
+  const handleOpenAnnotationEditor = useCallback(() => {
+    setShowAnnotationEditor(true);
+  }, [setShowAnnotationEditor]);
+
+  const handleToggleFilterAccordion = useCallback((open: boolean) => {
+    setLeftDiscoveryTool('filters');
+    setIsPanelExpanded(open);
+  }, [setLeftDiscoveryTool, setIsPanelExpanded]);
 
   const handleSelectDistance = useCallback(() => {
-    setDrawMode("line");
-    setIsToolsOpen(true);
-  }, [setDrawMode, setIsToolsOpen]);
+    
+  }, []);
 
   const handleSelectArea = useCallback(() => {
-    setDrawMode("polygon");
-    setIsMeasuringMode(true);
-    setIsToolsOpen(true);
-  }, [setDrawMode, setIsMeasuringMode, setIsToolsOpen]);
+    
+  }, []);
 
   const handleSelectRadius = useCallback(() => {
-    handleModeChange("radius");
-    setIsToolsOpen(true);
-  }, [handleModeChange, setIsToolsOpen]);
+    
+  }, []);
 
   const handleSelectPoint = useCallback(() => {
-    setDrawMode("point");
-    setIsToolsOpen(true);
-  }, [setDrawMode, setIsToolsOpen]);
+    
+  }, []);
 
   const handleRightRailTabChange = useCallback((tab: RightRailTab) => {
     setRightRailTab(tab);
@@ -4467,6 +4811,15 @@ export const MapPage = () => {
       .filter((p: Record<string, unknown>) => Object.keys(p).length > 2);
   }, []);
 
+  const handleExtractRenderedLayers = useCallback((layerIds: string[]) => {
+    const map = mapRef.current?.getMap() as unknown as QueryableMapLike | undefined;
+    const currentZoom = mapRef.current?.getZoom();
+    return extractRenderedLayerSnapshots(map, {
+      activeLayerIds: layerIds,
+      currentZoom,
+    });
+  }, []);
+
   const {
     clear: clearSpatialSelection,
     selectedFeatures: spatialSelectedFeatures,
@@ -4479,8 +4832,8 @@ export const MapPage = () => {
 
   const handleSelectSingleParcel = useCallback((p: ParcelRecord) => {
     setSelectedErf(p);
-    zoomToErfPolygon(p);
-  }, [setSelectedErf, zoomToErfPolygon]);
+    zoomToParcelRecordPolygon(p);
+  }, [setSelectedErf, zoomToParcelRecordPolygon]);
 
   const handleRemoveSelectedParcel = useCallback((idOrErf: string) => {
     const match = spatialSelectedFeatures.find(
@@ -4549,7 +4902,6 @@ export const MapPage = () => {
     <MapWorkspaceProvider>
       <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden">
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
-      <GuestMapTip />
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
         leftPanelContent={
@@ -4562,14 +4914,14 @@ export const MapPage = () => {
             filterContent={
               <div className="p-3 bg-surface-50 dark:bg-surface-100">
                 <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
-                  <FilterPanel onClose={() => setIsPanelExpanded(false)} onZoomToFit={handleZoomToFitFilters} />
+                  <FilterPanel onClose={() => handleSetFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
                 </Suspense>
               </div>
             }
             bookmarksContent={
               <RailBookmarksPanel
-                bookmarks={bookmarks}
-                savedMaps={savedMaps}
+                bookmarks={activeBookmarks}
+                savedMaps={activeSavedMaps}
                 isLoadingBookmarks={isLoadingBookmarks}
                 isLoadingSavedMaps={isLoadingSavedMaps}
                 bookmarksError={bookmarksError}
@@ -4587,8 +4939,8 @@ export const MapPage = () => {
             }
             projectsContent={
               <RailProjectsPanel
-                drawings={drawings}
-                annotations={annotations}
+                drawings={activeDrawings}
+                annotations={activeAnnotations}
                 isLoadingDrawings={isLoadingDrawings}
                 isLoadingAnnotations={isLoadingAnnotations}
                 drawingsError={drawingsError}
@@ -4599,6 +4951,11 @@ export const MapPage = () => {
                 onDeleteAnnotation={handleDeleteAnnotation}
                 onRetryDrawings={fetchDrawings}
                 onRetryAnnotations={fetchAnnotations}
+                selectedDrawingId={selectedDrawingId}
+                drawingAnnotations={drawingAnnotations}
+                editingNote={editingNote}
+                onEditAnnotation={handleEditDrawingAnnotation}
+                onOpenAnnotationEditor={handleOpenAnnotationEditor}
               />
             }
             layerPanelContent={
@@ -4632,21 +4989,9 @@ export const MapPage = () => {
                 onOpacityChange={handleOpacityChange}
                 crimeCategory={crimeCategory}
                 setCrimeCategory={setCrimeCategory}
-                onToggleSpatialBuilder={handleToggleSpatialBuilder}
-                showSpatialBuilder={showSpatialBuilder}
-                onToggleGisAgent={handleToggleGisAgent}
-                showGisAgent={showGisAgent && activeMajorOverlay === 'gis-agent'}
-                onCaptureView={handleCaptureView}
-                onToggleExportDialog={handleToggleExportDialog}
-                onToggleCollaborationPanel={handleToggleCollaborationPanel}
-                showCollaborationPanel={showCollaborationPanel}
-                showMarketChat={showMarketChat && activeMajorOverlay === 'market-chat'}
-                onToggleMarketChat={handleToggleMarketChat}
                 showPriceHeatmap={showPriceHeatmap}
                 onTogglePriceHeatmap={handleTogglePriceHeatmap}
                 setIsOpenDataModalOpen={setIsOpenDataModalOpen}
-                setIsSpreadsheetOpen={setIsSpreadsheetOpen}
-                setBookmarkDialogOpen={setBookmarkDialogOpen}
                 setIsPanelExpanded={setIsPanelExpanded}
                 setFilterPanelOpen={handleSetFilterPanelOpen}
                 setFilterAccordion={handleToggleFilterAccordion}
@@ -4657,14 +5002,13 @@ export const MapPage = () => {
                 onSelectRadius={handleSelectRadius}
                 onSelectPoint={handleSelectPoint}
                 projects={projects}
-                annotations={annotations}
+                annotations={activeAnnotations}
                 selectedDrawingId={selectedDrawingId}
                 editingNote={editingNote}
                 drawingAnnotations={drawingAnnotations}
                 setEditingNote={setEditingNote}
                 setShowAnnotationEditor={setShowAnnotationEditor}
                 onSaveAnnotation={handleSaveAnnotation}
-                onDeleteAnnotation={deleteAnnotation}
                 onOpenRatesCalculator={openRatesCalculator}
               />
             }
@@ -4693,11 +5037,25 @@ export const MapPage = () => {
                 </span>
               </div>
 
-              {/* Top Dynamic Morphing Search Zone (idle command bar + tool parameter morphing) */}
+              {/* Top Dynamic Morphing Search Zone (AI Command trigger + tool parameter morphing) */}
               <MapSearchZone
                 showSpatialBuilder={showSpatialBuilder}
                 setShowSpatialBuilder={setShowSpatialBuilder}
                 onSpatialFiltersApplied={handleSpatialFiltersApplied}
+              />
+
+              {/* Top-Right Workbench Action Bar (Unified Export Hub, Right-Rail Toggle, Utilities) */}
+              <MapWorkbenchActions
+                onOpenExportData={handleToggleExportDialog}
+                onCaptureView={handleCaptureView}
+                onOpenParcelTableExport={handleOpenParcelTableExport}
+                showGisAgent={showGisAgent && activeMajorOverlay === 'gis-agent'}
+                onToggleGisAgent={handleToggleGisAgent}
+                showMarketChat={showMarketChat && activeMajorOverlay === 'market-chat'}
+                onToggleMarketChat={handleToggleMarketChat}
+                showCollaborationPanel={showCollaborationPanel}
+                onToggleCollaborationPanel={handleToggleCollaborationPanel}
+                onOpenRatesCalculator={openRatesCalculator}
               />
 
               {/* Spatial GIS Action Pill & Tool Parameter Zone */}
@@ -4752,6 +5110,7 @@ export const MapPage = () => {
                   }
                 }}
                 getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
+                onShareLinkClick={handleShareMapLink}
               />
             
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
@@ -5039,19 +5398,8 @@ export const MapPage = () => {
           </Source>
         )}
 
-        {/* Hover Highlight — persistent empty GeoJSON source updated imperatively via setData */}
-        <Source id={HOVER_HIGHLIGHT_SOURCE_ID} type="geojson" data={EMPTY_HOVER_FEATURE_COLLECTION}>
-          <Layer
-            id={HOVER_HIGHLIGHT_LAYER_ID}
-            type="line"
-            paint={{
-              'line-color': '#f59e0b',
-              'line-width': 3,
-              'line-opacity': 1,
-              'line-dasharray': [2, 2]
-            }}
-          />
-        </Source>
+        {/* Hover Highlight (isolated leaf subscriber to mapHoverStore) */}
+        <ParcelHoverHighlightLayer SourceComponent={Source} LayerComponent={Layer} />
 
         {/* Selection Highlight */}
         {selectedErf?.geometry && (
@@ -5764,6 +6112,8 @@ export const MapPage = () => {
                 </Source>
               )}
 
+              <MapFilterEngineBridge />
+
               {VECTOR_LAYERS.map(layer => (
                 activeLayers.includes(layer.id) ? (
                   <Suspense key={layer.id} fallback={null}>
@@ -6323,6 +6673,7 @@ export const MapPage = () => {
               onLocateUser={handleLocateUser}
             />
 
+            <GuestMapTip />
 
             {/* MapController + FloatingMapFAB consolidated into UnifiedMapControlStack (below) */}
 
@@ -6332,9 +6683,11 @@ export const MapPage = () => {
                   isOpen={showExportDialog}
                   onClose={() => setShowExportDialog(false)}
                   selectedErf={selectedErf}
+                  selectedFeatures={spatialSelection.selectedFeatures}
                   drawings={drawings}
                   annotations={annotations}
                   activeLayers={activeLayers}
+                  extractRenderedLayers={handleExtractRenderedLayers}
                 />
               </Suspense>
             )}
@@ -6343,9 +6696,11 @@ export const MapPage = () => {
               <Suspense fallback={null}>
                 <CadastreDataTableModal
                   isOpen={isSpreadsheetOpen}
+                  initialExportDialogOpen={openSpreadsheetExportOnMount}
                   onCaptureMapSnapshot={captureMapSnapshotDataUrl}
                   onClose={() => {
                     setIsSpreadsheetOpen(false);
+                    setOpenSpreadsheetExportOnMount(false);
                     setSpreadsheetParcels(undefined);
                   }}
                   parcels={
@@ -6541,7 +6896,7 @@ export const MapPage = () => {
                 fetch still starts at mount — hover feedback is not made to wait for an
                 interaction. */}
             <Suspense fallback={null}>
-              <ParcelHoverTooltip controller={hoverControllerRef.current} record={selectedErf} />
+              <ParcelHoverTooltip record={selectedErf} />
             </Suspense>
 
             {/* Time-Series Slider Overlay for property transactions and historical urban layers */}
@@ -6675,6 +7030,22 @@ export const MapPage = () => {
                   <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.4s]"></span>
                 </div>
                 <span>Querying Cadastre Source...</span>
+              </motion.div>
+            )}
+
+            {!isFetchingFeature && parcelLookupError && (
+              <motion.div
+                key="parcel-lookup-error"
+                initial={{ y: -12, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: -12, opacity: 0 }}
+              >
+                <ParcelLookupErrorAlert
+                  error={parcelLookupError}
+                  isRetrying={isFetchingFeature}
+                  onRetry={() => void fetchParcelAtCoordinates(parcelLookupError.lng, parcelLookupError.lat)}
+                  onDismiss={() => setParcelLookupError(null)}
+                />
               </motion.div>
             )}
 
@@ -6831,6 +7202,13 @@ export const MapPage = () => {
             onClose={() => setSaveMapDialogOpen(false)}
             viewport={buildSaveViewViewport(viewState, { baseMap: baseMap as string, mapTheme, layerOpacities })}
             visibleLayers={activeLayers}
+            activeFilters={buildSaveViewActiveFilters({
+              baseMap: baseMap as string,
+              mapTheme,
+              layerOpacities,
+              parcelFilters: mapFilters,
+            })}
+            activeFilterCount={activeFilterCount}
             selectedParcelId={selectedErf ? String(selectedErf.id) : null}
             compareTrayIds={compareItems.map(ci => ci.id)}
           />
@@ -7004,18 +7382,6 @@ export const MapPage = () => {
           lng={viewState.longitude}
         />
       </Suspense>
-      <ConfirmDialog
-        open={confirmDialog.open}
-        onOpenChange={(open) => {
-          if (!isDeletingDrawing) setConfirmDialog(prev => ({ ...prev, open }));
-        }}
-        title={confirmDialog.title}
-        description={confirmDialog.description}
-        confirmText="Delete"
-        variant="destructive"
-        isLoading={isDeletingDrawing}
-        onConfirm={confirmDialog.onConfirm}
-      />
       </div>
     </MapWorkspaceProvider>
   );

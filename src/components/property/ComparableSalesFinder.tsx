@@ -93,6 +93,7 @@ import {
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { DataConfidenceTier } from '@/types/confidence';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
+import { formatZar } from '@/utils/formatters';
 
 // PERF OPTIMIZATION (⚡ Bolt): Zero-allocation Haversine distance calculator.
 // Replaces turf.point feature creation and turf.distance in loops to prevent GC pauses.
@@ -522,14 +523,6 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
       onSelectCandidate(candidate);
     }
   }, [onFlyTo, onSelectCandidate]);
-
-  const formatZar = (val: number) => {
-    return new Intl.NumberFormat('en-ZA', {
-      style: 'currency',
-      currency: 'ZAR',
-      maximumFractionDigits: 0
-    }).format(val);
-  };
 
   if (isLoading) {
     return (

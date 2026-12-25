@@ -49,6 +49,7 @@ import {
   useBillingEntitlementCore,
   type BillingCheckoutUrls,
   type BillingMockCompleteSession,
+  type EntitlementSource,
 } from '@/hooks/useBillingEntitlementCore';
 
 export interface UseEntitlementProps {
@@ -59,8 +60,13 @@ export interface UseEntitlementProps {
 
 export interface EntitlementState {
   isEntitled: boolean;
+  entitlementSource: EntitlementSource | null;
   entitlementToken: string | null;
   expiresAt: string | null;
+  planId: string | null;
+  exportsUsed: number | null;
+  exportQuota: number | null;
+  quotaExhausted: boolean;
   isLoading: boolean;
   isCheckingOut: boolean;
   checkoutError: string | null;
