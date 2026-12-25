@@ -279,7 +279,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       {!isTableDrawerOpen && (
         <div
           style={{ right: rightOffset ? `calc(7rem + ${rightOffset}px)` : '7rem' }}
-          className="absolute bottom-[calc(var(--hud-bottom-inset)+1rem)] pointer-events-auto hidden lg:block transition-[right] duration-300"
+          className="absolute bottom-[var(--hud-attribution-clearance)] pointer-events-auto hidden lg:block transition-[right] duration-300"
         >
           {isMapReady && (
             <Suspense fallback={null}>
@@ -298,7 +298,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       {/* Unified Map Control Stack (Bottom-Right: camera/nav/layers only — Slice 1) */}
       <div
         style={{ right: rightOffset ? `calc(var(--hud-side-inset) + ${rightOffset}px)` : 'var(--hud-side-inset)' }}
-        className="absolute bottom-[calc(var(--hud-bottom-inset)+2rem)] sm:bottom-[calc(var(--hud-bottom-inset)+1rem)] flex flex-col items-end gap-2 pointer-events-auto transition-[right] duration-300"
+        className="absolute bottom-[var(--hud-attribution-clearance)] flex flex-col items-end gap-2 pointer-events-auto transition-[right] duration-300"
       >
         <Suspense fallback={null}>
           <UnifiedMapControlStack

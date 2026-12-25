@@ -17,7 +17,10 @@
  *   - Flag any UI TypeScript module (`src/components/`, `src/pages/`,
  *     `src/layouts/`) not reachable from production entry points and not
  *     explicitly listed in the bounded UI_ALLOWLIST
- *   - Exit 0 when clean, exit 1 when unreachable non-UI or UI modules are detected
+ *   - Flag any stale ALLOWLIST or UI_ALLOWLIST entry that points to a missing
+ *     file on disk or a module already reachable from production entry points
+ *   - Exit 0 when clean, exit 1 when unreachable modules or stale allowlist
+ *     entries are detected
  *
  * ARCHITECTURE ROLE:
  *   Repository-integrity quality gate invoked by `npm run qa:reachability`,
@@ -42,6 +45,9 @@
  * CHANGE NOTES:
  *   - 2026-12-21: Created alongside four-batch removal of orphaned non-UI
  *     modules to block future dead-code regressions.
+ *   - 2026-12-24: Pruned 18 dead/stale ALLOWLIST entries down to 6 verified
+ *     CLI/contract exceptions and hardened checkReachability() to fail on
+ *     missing or already-reachable ALLOWLIST entries.
  *   - 2026-12-24: Extended to scan UI modules (`src/components/`, `src/pages/`,
  *     `src/layouts/`) with the bounded 12-file UI_ALLOWLIST and added
  *     `src/entry-server.tsx` to ENTRY_POINTS after removing 55 dead UI files.
@@ -77,29 +83,10 @@ const RESOLVE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cj
  */
 export const ALLOWLIST = new Map([
   ['src/db/drizzle.config.ts', 'Drizzle CLI configuration and scripts/pbi043.energySchema.test.ts'],
-  ['src/db/schema_sectional_title.ts', 'Tested by scripts/pbi015.sectional_title_schema.test.ts'],
-  ['src/lib/agentSkills.ts', 'Retained static AI persona registry outside initial dead-module cleanup scope'],
-  ['src/lib/suburb-headroom-store.ts', 'CLI-invoked via scripts/build-suburb-headroom.ts'],
-  ['src/server/claimsMutation.ts', 'Tested by scripts/claims-mutation.test.ts'],
-  ['src/server/contentSecurityPolicy.ts', 'Tested by scripts/qa/verify-csp-contract.test.mjs'],
   ['src/server/functions/seedDatabase.ts', 'CLI-invoked via scripts/seed.ts and scripts/db/run_seed.ts'],
-  ['src/server/middleware/llmPayloadScrubber.ts', 'Imported by geminiRoutes.ts and tested by scripts/security-regression.test.ts'],
-  ['src/server/routes/earthEngineRoutes.ts', 'Unit-tested route module (src/server/routes/earthEngineRoutes.test.ts)'],
-  ['src/server/routes/geminiRoutes.ts', 'Unit-tested route module (src/server/routes/geminiRoutes.test.ts)'],
-  ['src/server/routes/planningDossierRoutes.ts', 'Unit-tested route module (src/server/routes/planningDossierRoutes.test.ts)'],
-  ['src/server/routes/valuationAppealPacket.ts', 'Unit-tested route module (src/server/routes/valuationAppealPacket.test.ts)'],
-  ['src/server/text/sanitizeAgentText.ts', 'Imported by planningDossierRoutes.ts and valuationAppealPacket.test.ts'],
-  ['src/services/EvidenceEngine.ts', 'Tested by scripts/test_evidence_engine.ts and capewise-quality.regression.test.ts'],
-  ['src/services/EvidenceFindingService.ts', 'Tested by scripts/test_evidence_finding_preflight.ts and capewise-quality.regression.test.ts'],
-  ['src/services/ReportPreflightService.ts', 'Tested by scripts/test_evidence_finding_preflight.ts'],
   ['src/services/solar/pvgisAdapter.ts', 'Tested by scripts/pbi047.pvgisAdapter.test.ts and screeningTileService.ts'],
   ['src/services/solar/pvgisCache.ts', 'CLI/test-covered via scripts/generate-screening-tiles.ts and pbi047.pvgisAdapter.test.ts'],
   ['src/services/solar/screeningTileService.ts', 'CLI-invoked via scripts/generate-screening-tiles.ts'],
-  ['src/services/solarSimulationService.ts', 'Tested by src/services/__tests__/astronomyCore.test.ts'],
-  ['src/store/index.ts', 'Preserved per separate deprecation tracking and tested by scripts/test-p0-security-fixes.ts'],
-  ['src/types/simulation3d.ts', 'Imported by solarSimulationService.ts and tested by astronomyCore.test.ts'],
-  ['src/utils/cryptoUtils.ts', 'Imported by ReportPreflightService.ts and tested by scripts/test_evidence_finding_preflight.ts'],
-  ['src/utils/memoSpatial.ts', 'Tested by src/utils/__tests__/memoSpatial.test.ts'],
 ]);
 
 /**
@@ -330,7 +317,7 @@ function extractSpecifiers(absPath) {
   return specifiers;
 }
 
-export function checkReachability(rootDir = process.cwd()) {
+export function checkReachability(rootDir = process.cwd(), allowlist = ALLOWLIST) {
   const reachable = new Set();
   const queue = [];
 
@@ -367,10 +354,11 @@ export function checkReachability(rootDir = process.cwd()) {
   const allowlisted = [];
   const uiUnreachable = [];
   const uiAllowlisted = [];
+  const staleAllowlisted = [];
 
   for (const rel of nonUiCandidates) {
     if (reachable.has(rel)) continue;
-    if (ALLOWLIST.has(rel)) {
+    if (allowlist.has(rel)) {
       allowlisted.push(rel);
     } else {
       unreachable.push(rel);
@@ -386,6 +374,26 @@ export function checkReachability(rootDir = process.cwd()) {
     }
   }
 
+  for (const rel of allowlist.keys()) {
+    const absPath = path.resolve(rootDir, rel);
+    if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
+      staleAllowlisted.push({ file: rel, reason: 'missing' });
+    } else if (reachable.has(rel)) {
+      staleAllowlisted.push({ file: rel, reason: 'already-reachable' });
+    }
+  }
+
+  for (const rel of UI_ALLOWLIST.keys()) {
+    const absPath = path.resolve(rootDir, rel);
+    if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
+      staleAllowlisted.push({ file: rel, reason: 'missing' });
+    } else if (reachable.has(rel)) {
+      staleAllowlisted.push({ file: rel, reason: 'already-reachable' });
+    }
+  }
+
+  staleAllowlisted.sort((a, b) => a.file.localeCompare(b.file));
+
   return {
     entryPoints: ENTRY_POINTS,
     reachableCount: reachable.size,
@@ -395,6 +403,7 @@ export function checkReachability(rootDir = process.cwd()) {
     uiCandidateCount: uiCandidates.length,
     uiAllowlisted,
     uiUnreachable,
+    staleAllowlisted,
   };
 }
 
@@ -403,7 +412,10 @@ const isMain =
 
 if (isMain) {
   const result = checkReachability(process.cwd());
+  let hasFailures = false;
+
   if (result.unreachable.length > 0 || result.uiUnreachable.length > 0) {
+    hasFailures = true;
     if (result.unreachable.length > 0) {
       console.error(
         `FAIL — found ${result.unreachable.length} unreachable non-UI module(s) not in ALLOWLIST:`,
@@ -423,10 +435,30 @@ if (isMain) {
     console.error(
       '\nWire each module into a production entry point or delete it if unused. Do not widen ALLOWLIST/UI_ALLOWLIST to silence newly orphaned files.',
     );
+  }
+
+  if (result.staleAllowlisted.length > 0) {
+    hasFailures = true;
+    console.error(
+      `FAIL — found ${result.staleAllowlisted.length} stale ALLOWLIST entr${result.staleAllowlisted.length === 1 ? 'y' : 'ies'}:`,
+    );
+    for (const { file, reason } of result.staleAllowlisted) {
+      const detail =
+        reason === 'missing'
+          ? 'file does not exist on disk'
+          : 'module is already reachable from ENTRY_POINTS';
+      console.error(`  - ${file} (${detail})`);
+    }
+    console.error(
+      '\nRemove stale entries from ALLOWLIST in scripts/qa/verify-non-ui-reachability.mjs.',
+    );
+  }
+
+  if (hasFailures) {
     process.exit(1);
   }
 
   console.log(
-    `PASS — reachability check (${result.candidateCount} non-UI modules checked, ${result.allowlisted.length} allowlisted; ${result.uiCandidateCount} UI modules checked, ${result.uiAllowlisted.length} allowlisted; ${result.reachableCount} total reachable files).`,
+    `PASS — reachability check (${result.candidateCount} non-UI modules checked, ${result.allowlisted.length} allowlisted; ${result.uiCandidateCount} UI modules checked, ${result.uiAllowlisted.length} allowlisted; ${result.reachableCount} total reachable files, ${result.staleAllowlisted.length} stale).`,
   );
 }

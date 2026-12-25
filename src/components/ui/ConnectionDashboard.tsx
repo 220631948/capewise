@@ -85,9 +85,9 @@ export const ConnectionDashboard: React.FC = () => {
                   <div className="text-right flex flex-col items-end gap-1">
                      <span className={cn(
                         "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full inline-flex",
-                        service.status === 'operational' ? "bg-state-success-bg text-state-success" :
-                        service.status === 'offline' ? "bg-state-error-bg text-state-error" :
-                        "bg-state-warning-bg text-state-warning"
+                        service.status === 'operational' ? "bg-state-success-solid text-white" :
+                        service.status === 'offline' ? "bg-state-error-solid text-white" :
+                        "bg-state-warning-solid text-white"
                      )}>
                         {service.status === 'offline' && service.errorMessage ? `OFFLINE (${service.errorMessage})` : service.status}
                      </span>
