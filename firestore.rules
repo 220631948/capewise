@@ -32,6 +32,12 @@ rules_version = '2';
  *     allow/deny per match path
  *
  * CHANGE NOTES:
+ *   - 2026-12-25 SECURITY: Split allow update on /tenants/{tenantId} so
+ *     isSuperAdmin() retains full update access while isTenantAdmin(tenantId)
+ *     is constrained via request.resource.data.diff(resource.data).affectedKeys().hasOnly(...)
+ *     to safe profile/settings fields only, blocking client writes to
+ *     server-managed fields (maxUsers, maxSeats, currentUsers, ownerId,
+ *     ownerUid, workspaceType, status, tier, tenantId, id, createdAt).
  *   - 2026-12-24 SECURITY: Added isTenantUnchanged() helper and enforced
  *     isRequestTenantMatch() + isTenantUnchanged() on allow update across ten
  *     tenant-scoped collections (saved_projects, drawings, annotations,
@@ -319,7 +325,24 @@ service cloud.firestore {
     match /tenants/{tenantId} {
       allow read: if isTenantMember(tenantId);
       allow create: if isSuperAdmin();
-      allow update: if isTenantAdmin(tenantId) || isSuperAdmin();
+      allow update: if isSuperAdmin() || (
+        isTenantAdmin(tenantId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name',
+          'primaryDomain',
+          'currency',
+          'language',
+          'timezone',
+          'mfaEnabled',
+          'passwordExpiration',
+          'sessionTimeout',
+          'auditLogEnabled',
+          'themeAccent',
+          'whiteLabeling',
+          'defaultZoom',
+          'updatedAt'
+        ])
+      );
       allow delete: if isSuperAdmin();
 
       match /roles/{roleId} {

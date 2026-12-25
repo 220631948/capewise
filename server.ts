@@ -498,6 +498,10 @@ import { SubscriptionWebhookProcessor } from './src/services/billing/Subscriptio
 import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
 import {
+  resolveAuthoritativeMaxUsers,
+  countActiveTenantSeats,
+} from './src/services/tenancy/seatEnforcement.ts';
+import {
   CommercialRecoveryEmailService,
   RecoveryEmailRateLimiter,
   UNIFORM_RECOVERY_RESPONSE_MESSAGE,
@@ -2158,10 +2162,11 @@ async function startServer() {
       }
       const tenantData = tenantSnap.data() || {};
       const subStore = new SubscriptionStore({ db });
-      const subscription = await subStore.getSubscription(resolvedTenantId);
-      const planMaxUsers = subscription?.maxUsers ?? (subscription?.planId ? PLAN_CATALOG[subscription.planId]?.maxUsers : undefined);
-      const maxUsers = Number(tenantData.maxUsers ?? planMaxUsers ?? PLAN_CATALOG.free.maxUsers);
-      const currentUsers = Number(tenantData.currentUsers ?? 1);
+      const [subscription, currentUsers] = await Promise.all([
+        subStore.getSubscription(resolvedTenantId),
+        countActiveTenantSeats(db, resolvedTenantId),
+      ]);
+      const maxUsers = resolveAuthoritativeMaxUsers(subscription);
 
       if (currentUsers >= maxUsers) {
         return res.status(409).json({
@@ -2246,6 +2251,148 @@ async function startServer() {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
       return sendSafeError(res, err, { message: 'Failed to create member invitation' });
+    }
+  });
+
+  /**
+   * DELETE /api/tenants/:tenantId/members/:userId
+   * Server-managed member removal. Clears membership on /users and /user_profiles,
+   * updates Firebase Auth custom claims best-effort, and reconciles /tenants/{tenantId}.currentUsers
+   * via the Admin SDK so clients never mutate protected tenant counters directly.
+   */
+  app.delete('/api/tenants/:tenantId/members/:userId', adminRequireRole(['tenant_admin', 'owner', 'super_admin']), adminWriteLimiter, async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ error: 'Database unavailable', code: 'DB_UNAVAILABLE' });
+
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    const requestedTenantId = typeof req.params.tenantId === 'string' ? req.params.tenantId.trim() : '';
+    const targetUserId = typeof req.params.userId === 'string' ? req.params.userId.trim() : '';
+
+    if (!requestedTenantId || !targetUserId) {
+      return res.status(400).json({ error: 'Tenant ID and user ID are required.', code: 'INVALID_PARAMS' });
+    }
+
+    const resolvedTenantId = identity.isSuperAdmin
+      ? requestedTenantId
+      : (identity.tenantId || '');
+
+    if (!resolvedTenantId) {
+      return res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
+    }
+
+    if (!identity.isSuperAdmin && requestedTenantId !== resolvedTenantId) {
+      return res.status(403).json({ error: 'Cross-tenant member removal denied', code: 'TENANT_MISMATCH' });
+    }
+
+    if (targetUserId === decodedToken.uid) {
+      return res.status(400).json({ error: 'You cannot remove yourself from the workspace.', code: 'CANNOT_REMOVE_SELF' });
+    }
+
+    try {
+      const tenantRef = db.collection('tenants').doc(resolvedTenantId);
+      const userRef = db.collection('users').doc(targetUserId);
+      const profileRef = db.collection('user_profiles').doc(targetUserId);
+
+      const [tenantSnap, userSnap, profileSnap] = await Promise.all([
+        tenantRef.get(),
+        userRef.get(),
+        profileRef.get(),
+      ]);
+
+      if (!tenantSnap.exists) {
+        return res.status(404).json({ error: 'Tenant not found', code: 'TENANT_NOT_FOUND' });
+      }
+
+      const tenantData = tenantSnap.data() || {};
+      const userData = userSnap.exists ? (userSnap.data() || {}) : null;
+      const profileData = profileSnap.exists ? (profileSnap.data() || {}) : null;
+      const memberTenantId = userData?.tenantId ?? profileData?.tenantId ?? null;
+
+      if (!userData && !profileData) {
+        return res.status(404).json({ error: 'Member not found', code: 'MEMBER_NOT_FOUND' });
+      }
+
+      if (memberTenantId !== resolvedTenantId) {
+        return res.status(404).json({ error: 'Member does not belong to this workspace', code: 'MEMBER_NOT_FOUND' });
+      }
+
+      const targetRole = normalizeRole(String(userData?.role ?? profileData?.role ?? 'standard_user'));
+      if (targetRole === 'super_admin' && !identity.isSuperAdmin) {
+        return res.status(403).json({ error: 'Cannot remove a super_admin user', code: 'ROLE_ESCALATION_FORBIDDEN' });
+      }
+
+      const isOwner = tenantData.ownerId === targetUserId || tenantData.ownerUid === targetUserId;
+      if (isOwner && !identity.isSuperAdmin) {
+        return res.status(403).json({ error: 'Cannot remove the workspace owner', code: 'CANNOT_REMOVE_OWNER' });
+      }
+
+      const nowIso = new Date().toISOString();
+      const batch = db.batch();
+      if (userSnap.exists) {
+        batch.update(userRef, {
+          tenantId: null,
+          role: null,
+          updatedAt: nowIso,
+        });
+      }
+      if (profileSnap.exists) {
+        batch.update(profileRef, {
+          tenantId: null,
+          role: null,
+          updatedAt: nowIso,
+        });
+      }
+      await batch.commit();
+
+      const activeSeats = await countActiveTenantSeats(db, resolvedTenantId);
+      await tenantRef.update({
+        currentUsers: activeSeats,
+        updatedAt: nowIso,
+      });
+
+      const adminAuth = getAdminAuth();
+      if (adminAuth) {
+        try {
+          const authUser = await adminAuth.getUser(targetUserId);
+          const existingClaims = authUser.customClaims || {};
+          await adminAuth.setCustomUserClaims(targetUserId, {
+            ...existingClaims,
+            tenantId: null,
+            role: 'standard_user',
+          });
+        } catch (claimErr) {
+          console.warn('[Tenant Members] Best-effort custom claim clear failed:', claimErr);
+        }
+      }
+
+      try {
+        await getAuditLogService().logEvent({
+          tenantId: resolvedTenantId,
+          action: 'tenant.member.removed',
+          outcome: 'success',
+          actor: {
+            uid: decodedToken.uid,
+            email: decodedToken.email,
+            role: identity.role || undefined,
+            rawIp: req.ip,
+          },
+          resourceType: 'user',
+          resourceId: targetUserId,
+          metadata: {
+            remainingSeats: activeSeats,
+          },
+        });
+      } catch (auditErr) {
+        console.warn('[Tenant Members] Failed to record audit log:', auditErr);
+      }
+
+      return res.status(200).json({
+        success: true,
+        removedUserId: targetUserId,
+        currentUsers: activeSeats,
+      });
+    } catch (err) {
+      return sendSafeError(res, err, { message: 'Failed to remove workspace member' });
     }
   });
 
@@ -3123,12 +3270,11 @@ async function startServer() {
 
     try {
       const subStore = new SubscriptionStore({ db });
-      const [storedSub, tenantSnap] = await Promise.all([
+      const [storedSub, activeSeats] = await Promise.all([
         subStore.getSubscription(tenantId),
-        db.collection('tenants').doc(tenantId).get(),
+        countActiveTenantSeats(db, tenantId),
       ]);
 
-      const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
       const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
       const plan = PLAN_CATALOG[planId];
 
@@ -3144,10 +3290,12 @@ async function startServer() {
         };
       };
 
+      const authoritativeMaxUsers = resolveAuthoritativeMaxUsers(storedSub);
+
       const subscription = storedSub
         ? sanitizeSubscription({
             ...storedSub,
-            maxUsers: storedSub.maxUsers ?? plan.maxUsers,
+            maxUsers: authoritativeMaxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
           })
@@ -3159,7 +3307,7 @@ async function startServer() {
             currentPeriodEnd: null,
             exportQuota: PLAN_CATALOG.free.exportQuota,
             exportsUsed: 0,
-            maxUsers: Number(tenantData.maxUsers ?? PLAN_CATALOG.free.maxUsers),
+            maxUsers: authoritativeMaxUsers,
             monthlyPriceZar: 0,
             cancelAtPeriodEnd: false,
             canceledAt: null,
@@ -3168,8 +3316,8 @@ async function startServer() {
           };
 
       const seatUsage = {
-        currentUsers: Number(tenantData.currentUsers ?? 1),
-        maxUsers: Number(tenantData.maxUsers ?? (subscription as { maxUsers?: number })?.maxUsers ?? plan?.maxUsers),
+        currentUsers: activeSeats,
+        maxUsers: authoritativeMaxUsers,
       };
 
       res.json({
@@ -3458,9 +3606,9 @@ async function startServer() {
 
       try {
         const subStore = new SubscriptionStore({ db });
-        const [existing, tenantSnap] = await Promise.all([
+        const [existing, currentUsers] = await Promise.all([
           subStore.getSubscription(tenantId),
-          db.collection('tenants').doc(tenantId).get(),
+          countActiveTenantSeats(db, tenantId),
         ]);
 
         const currentPlanId = existing?.planId && isPlanTier(existing.planId) ? existing.planId : 'free';
@@ -3475,9 +3623,7 @@ async function startServer() {
         const direction: 'upgrade' | 'downgrade' =
           targetPlan.monthlyPriceZar < currentPlan.monthlyPriceZar ? 'downgrade' : 'upgrade';
 
-        // Enforce active workspace seat limit before downgrading
-        const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
-        const currentUsers = Number(tenantData.currentUsers ?? 1);
+        // Enforce active workspace seat limit before downgrading using server-managed memberships
         if (currentUsers > targetPlan.maxUsers) {
           const seatsToFree = currentUsers - targetPlan.maxUsers;
           return res.status(409).json({

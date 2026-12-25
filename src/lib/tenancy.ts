@@ -34,6 +34,9 @@
  *   - Replaced the previous leading comment block with this header
  *   - 2026-11-29 ADM-011: Tenant gained OPTIONAL `tier` and `contactEmail`.
  *     Both are absent-by-default and must never be synthesised by a caller.
+ *   - 2026-12-25 SECURITY: Narrowed updateTenant to safe profile/settings fields
+ *     only and routed removeMemberFromTenant through the server API instead of
+ *     writing directly to /users and decrementing /tenants.currentUsers.
  *
  * AI AGENT NOTES:
  *   - Permission names must stay in sync with backend role definitions
@@ -43,8 +46,8 @@ import {
   db, 
   auth 
 } from './firebase';
-import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, increment, deleteDoc } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';;
+import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, deleteDoc } from 'firebase/firestore';
+import { setDoc, updateDoc } from '@/lib/safeFirestore';
 
 export interface TenantSettingsValues {
   name: string;
@@ -268,9 +271,44 @@ export const getTenantUsers = async (tenantId?: string | null): Promise<any[]> =
     .filter(u => Boolean(u.email || u.fullName || u.displayName));
 };
 
-export const updateTenant = async (tenantId: string, data: Partial<Tenant>) => {
+export const SAFE_TENANT_PROFILE_FIELDS = [
+  'name',
+  'primaryDomain',
+  'currency',
+  'language',
+  'timezone',
+  'mfaEnabled',
+  'passwordExpiration',
+  'sessionTimeout',
+  'auditLogEnabled',
+  'themeAccent',
+  'whiteLabeling',
+  'defaultZoom',
+] as const;
+
+export type SafeTenantProfileField = (typeof SAFE_TENANT_PROFILE_FIELDS)[number];
+export type TenantProfileUpdate = Partial<Pick<TenantSettingsValues, SafeTenantProfileField>>;
+
+export function pickSafeTenantProfileUpdate(
+  data: Partial<Tenant> | TenantProfileUpdate
+): TenantProfileUpdate {
+  const safePatch: Record<string, unknown> = {};
+  const input = data as Record<string, unknown>;
+  for (const field of SAFE_TENANT_PROFILE_FIELDS) {
+    if (input[field] !== undefined) {
+      safePatch[field] = input[field];
+    }
+  }
+  return safePatch as TenantProfileUpdate;
+}
+
+export const updateTenant = async (tenantId: string, data: TenantProfileUpdate) => {
+  const safePatch = pickSafeTenantProfileUpdate(data);
+  if (Object.keys(safePatch).length === 0) {
+    return;
+  }
   const docRef = doc(db, 'tenants', tenantId);
-  await updateDoc(docRef, { ...data, updatedAt: serverTimestamp() });
+  await updateDoc(docRef, { ...safePatch, updatedAt: serverTimestamp() });
 };
 
 export class SeatLimitReachedError extends Error {
@@ -363,17 +401,25 @@ export const updateMemberRole = async (userId: string, newRole: string, crudPerm
   await updateDoc(userRef, data);
 };
 
-export const removeMemberFromTenant = async (tenantId: string, userId: string) => {
-  const userRef = doc(db, 'users', userId);
-  await updateDoc(userRef, {
-    tenantId: null,
-    role: null,
-    updatedAt: serverTimestamp()
-  });
+export const removeMemberFromTenant = async (tenantId: string, userId: string): Promise<void> => {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('You must be signed in to remove team members.');
+  }
 
-  // Decrement tenant user count
-  const tenantRef = doc(db, 'tenants', tenantId);
-  await updateDoc(tenantRef, {
-    currentUsers: increment(-1)
-  });
+  const idToken = await currentUser.getIdToken();
+  const response = await fetch(
+    `/api/tenants/${encodeURIComponent(tenantId)}/members/${encodeURIComponent(userId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+    }
+  );
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to remove team member.');
+  }
 };

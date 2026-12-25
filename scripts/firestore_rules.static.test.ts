@@ -9,6 +9,9 @@
  *   - Assert audit/impersonation log collections deny client create/update/delete
  *   - Assert tenant invite redemption stays server-only
  * CHANGE NOTES:
+ *   - 2026-12-25: Added static contract assertions verifying match /tenants/{tenantId}
+ *     splits isSuperAdmin() from isTenantAdmin(tenantId) and restricts tenant_admin
+ *     updates via affectedKeys().hasOnly(...) to safe profile fields only.
  *   - 2026-12-24: Added static contract assertions for isTenantUnchanged() and
  *     isRequestTenantMatch() on allow update across /saved_projects, /drawings,
  *     /annotations, /saved_views, /bookmarks, /imported_geojson,
@@ -334,5 +337,50 @@ test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant
   assert.match(rowsBody, /allow read:\s*if\s+isDocTenantMember\(\);/);
   assert.match(rowsBody, /allow create:\s*if\s+isRequestTenantMatch\(\);/);
   assert.match(rowsBody, /allow update, delete:\s*if\s+isDocTenantMember\(\)/);
+});
+
+test('Firestore Rules: /tenants/{tenantId} restricts isTenantAdmin updates to safe profile fields via affectedKeys().hasOnly(...)', () => {
+  const tenantMatch = rulesContent.match(
+    /match\s+\/tenants\/\{tenantId\}\s*\{([\s\S]*?)match\s+\/roles\/\{roleId\}/,
+  );
+  assert.ok(tenantMatch, 'match /tenants/{tenantId} rule block must exist in firestore.rules');
+  const body = tenantMatch[1];
+
+  assert.ok(
+    !body.includes('allow update: if isTenantAdmin(tenantId) || isSuperAdmin();'),
+    '/tenants/{tenantId} must NOT grant unrestricted update access to isTenantAdmin(tenantId)'
+  );
+  assert.match(
+    body,
+    /allow update:\s*if\s+isSuperAdmin\(\)\s*\|\|\s*\(\s*isTenantAdmin\(tenantId\)\s*&&\s*request\.resource\.data\.diff\(resource\.data\)\.affectedKeys\(\)\.hasOnly\(\[([\s\S]*?)\]\)\s*\);/,
+    '/tenants/{tenantId} allow update must preserve isSuperAdmin() and restrict isTenantAdmin(tenantId) with request.resource.data.diff(resource.data).affectedKeys().hasOnly([...])'
+  );
+
+  const allowlistMatch = body.match(/affectedKeys\(\)\.hasOnly\(\[([\s\S]*?)\]\)/);
+  assert.ok(allowlistMatch, 'affectedKeys().hasOnly([...]) allowlist must exist');
+  const allowlist = [...allowlistMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+
+  assert.ok(allowlist.includes('name'), 'tenant_admin allowlist must include name');
+  assert.ok(allowlist.includes('updatedAt'), 'tenant_admin allowlist must include updatedAt');
+
+  const protectedFields = [
+    'maxUsers',
+    'maxSeats',
+    'currentUsers',
+    'ownerId',
+    'ownerUid',
+    'workspaceType',
+    'status',
+    'tier',
+    'tenantId',
+    'id',
+    'createdAt',
+  ];
+  for (const field of protectedFields) {
+    assert.ok(
+      !allowlist.includes(field),
+      `Protected server-managed field "${field}" must NOT appear in tenant_admin update allowlist`
+    );
+  }
 });
 

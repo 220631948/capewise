@@ -429,24 +429,21 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     setErrorMsg(null);
     setProfileSyncWarning(null);
     try {
-      const nextMaxUsers = Math.max(tenant?.maxUsers || 1, 50);
-      const upgradePatch: Partial<Tenant> = {
+      const safeUpgradePatch = {
         name: trimmedName,
-        workspaceType: 'organization',
-        maxUsers: nextMaxUsers,
       };
-      await saveTenant(profile.tenantId, upgradePatch);
+      await saveTenant(profile.tenantId, safeUpgradePatch);
       setTenant((prev) => ({
         ...(prev || {
           id: profile.tenantId!,
           name: trimmedName,
           ownerId: profile.uid,
           createdAt: null,
-          maxUsers: nextMaxUsers,
+          maxUsers: 1,
           currentUsers: 1,
           status: 'active',
         }),
-        ...upgradePatch,
+        ...safeUpgradePatch,
       }));
       setSuccessMsg(`Workspace upgraded to organization "${trimmedName}". You can now invite team members.`);
       try {

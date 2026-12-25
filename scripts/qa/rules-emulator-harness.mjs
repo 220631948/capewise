@@ -34,6 +34,10 @@
  *   Input:  firestore.rules + fake principals + REST requests to the emulator
  *   Output: ALLOW|DENY lines with firestore.rules:NNN citations, SUMMARY tail
  * CHANGE NOTES:
+ *   - 2026-12-25: Added SCOPE 10 (/tenants/{tenantId} affectedKeys allowlist
+ *     denying tenant_admin writes to maxUsers, maxSeats, currentUsers, ownerId,
+ *     ownerUid, workspaceType, status, tier while allowing name/profile edits
+ *     and preserving unrestricted super_admin updates).
  *   - 2026-12-24: Added SCOPE 9 (update request tenant validation and tenantId
  *     immutability across saved_projects, drawings, annotations, saved_views,
  *     bookmarks, imported_geojson, imported_geojson/features, jobs,
@@ -195,8 +199,19 @@ async function runInner() {
       // the reserved `__platform__` collection id from any write path (Admin SDK or
       // REST), so its get/update assertions cannot be exercised offline. See skips.
       'audit_logs/log-1': { actorUid: 'u-super' },
-      'tenants/tenant-A': { name: 'Tenant A' },
-      'tenants/tenant-B': { name: 'Tenant B' },
+      'tenants/tenant-A': {
+        id: 'tenant-A',
+        name: 'Tenant A',
+        ownerId: 'u-ta-a',
+        ownerUid: 'u-ta-a',
+        workspaceType: 'personal',
+        maxUsers: 1,
+        maxSeats: 1,
+        currentUsers: 1,
+        status: 'active',
+        tier: 'pilot',
+      },
+      'tenants/tenant-B': { id: 'tenant-B', name: 'Tenant B', maxUsers: 2, currentUsers: 1, status: 'active' },
       'tenants/tenant-A/auditLogs/log-1': { actorUid: 'u-su-a' },
       'tenants/tenant-A/config/cfg-1': { k: 'v' },
       'tenants/tenant-A/system_internal/quotaUsage': {
@@ -634,6 +649,45 @@ async function runInner() {
     WRITE('gis_reports/rep-solo-null', P.SOLO, { ownerUid: 'u-solo', tenantId: 'tenant-B', title: 'Injected' }, 'update'));
   await assert('ALLOW', 'gis_reports/rep-A cross-tenant migration by super_admin', 'firestore.rules:gis_reports',
     WRITE('gis_reports/rep-A', P.SUPER, { ownerUid: 'u-su-a', tenantId: 'tenant-B', title: 'Migrated' }, 'update'));
+
+  // ═══ SCOPE 10 — /tenants/{tenantId} safe profile allowlist for tenant_admin ═══
+  const tenantABase = {
+    id: 'tenant-A',
+    name: 'Tenant A',
+    ownerId: 'u-ta-a',
+    ownerUid: 'u-ta-a',
+    workspaceType: 'personal',
+    maxUsers: 1,
+    maxSeats: 1,
+    currentUsers: 1,
+    status: 'active',
+    tier: 'pilot',
+  };
+  await assert('ALLOW', 'tenants/tenant-A name update by same-tenant tenant_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.TA_A, { ...tenantABase, name: 'Tenant A Renamed' }, 'update'));
+  const tenantAAfterRename = { ...tenantABase, name: 'Tenant A Renamed' };
+  await assert('DENY', 'tenants/tenant-A maxUsers escalation by tenant_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.TA_A, { ...tenantAAfterRename, maxUsers: 999 }, 'update'));
+  await assert('DENY', 'tenants/tenant-A maxSeats escalation by tenant_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.TA_A, { ...tenantAAfterRename, maxSeats: 999 }, 'update'));
+  await assert('DENY', 'tenants/tenant-A currentUsers spoof by tenant_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.TA_A, { ...tenantAAfterRename, currentUsers: 0 }, 'update'));
+  await assert('DENY', 'tenants/tenant-A ownerUid takeover by tenant_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.TA_A, { ...tenantAAfterRename, ownerUid: 'u-attacker' }, 'update'));
+  await assert('DENY', 'tenants/tenant-A ownerId takeover by tenant_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.TA_A, { ...tenantAAfterRename, ownerId: 'u-attacker' }, 'update'));
+  await assert('DENY', 'tenants/tenant-A workspaceType upgrade by tenant_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.TA_A, { ...tenantAAfterRename, workspaceType: 'organization' }, 'update'));
+  await assert('DENY', 'tenants/tenant-A status mutation by tenant_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.TA_A, { ...tenantAAfterRename, status: 'suspended' }, 'update'));
+  await assert('DENY', 'tenants/tenant-A tier mutation by tenant_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.TA_A, { ...tenantAAfterRename, tier: 'enterprise' }, 'update'));
+  await assert('DENY', 'tenants/tenant-A name update by standard_user', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.SU_A, { ...tenantAAfterRename, name: 'Hijacked' }, 'update'));
+  await assert('DENY', 'tenants/tenant-A name update by cross-tenant tenant_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.TA_B, { ...tenantAAfterRename, name: 'CrossTenant' }, 'update'));
+  await assert('ALLOW', 'tenants/tenant-A protected fields update by super_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.SUPER, { ...tenantAAfterRename, maxUsers: 50, maxSeats: 50, tier: 'enterprise', workspaceType: 'organization' }, 'update'));
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));
