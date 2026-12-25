@@ -32,9 +32,12 @@
  *   - ./dms2015RulesMatrix (getDmsZoningRules)
  *   - @/services/ZoningEnvelopeMassingService (calculateStatutoryBulk, getDmsZoningParams)
  *   - @/services/SpatialComputationService (coctFY2025)
- *   - @/services/reports/ReportSealEngine (canonicalizeObject, computeCanonicalPayloadDigest, deriveShortCode)
+ *   - @/services/reports/browserSealDigest (computeCanonicalPayloadDigestAsync, computeArtifactDigestAsync, deriveShortCode)
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Switched SHA-256 sealing from Node-only ReportSealEngine.ts to
+ *     browser-safe Web Crypto helpers in browserSealDigest.ts so Vite client bundles
+ *     do not import node:crypto.
  *   - 2026-10-27: Zoning fail-closed. An absent code, or one the DMS schedule does not carry
  *     (`category === 'OTHER'`), is sealed as ZONING_UNAVAILABLE with no rights and no statutory
  *     envelope; previously both cases fabricated `SR1` and sealed a real entitlement onto a
@@ -52,10 +55,10 @@ import { getDmsZoningRules } from './dms2015RulesMatrix';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import {
-  computeCanonicalPayloadDigest,
-  computeArtifactDigest,
+  computeCanonicalPayloadDigestAsync,
+  computeArtifactDigestAsync,
   deriveShortCode,
-} from '@/services/reports/ReportSealEngine';
+} from '@/services/reports/browserSealDigest';
 import type { CanonicalSealPayload } from '@/services/reports/types';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
@@ -275,7 +278,9 @@ export class FeasibilityDossierService {
       tenantId: options?.tenantId || 'public',
     };
 
-    const seal = computeCanonicalPayloadDigest(canonicalPayload as unknown as CanonicalSealPayload);
+    const seal = await computeCanonicalPayloadDigestAsync(
+      canonicalPayload as unknown as CanonicalSealPayload
+    );
     const shortCode = deriveShortCode(seal);
 
     // PBI-042: When PDF artefact bytes are provided, compute pdfBinarySha256 over
@@ -283,7 +288,7 @@ export class FeasibilityDossierService {
     // payload digest is used as before (backward compatible).
     let pdfBinarySha256: string | undefined;
     if (options?.pdfBytes) {
-      pdfBinarySha256 = computeArtifactDigest(options.pdfBytes);
+      pdfBinarySha256 = await computeArtifactDigestAsync(options.pdfBytes);
     }
 
     // 4. Assemble Dossier Base
