@@ -35,6 +35,8 @@
  *   Output: TAP assertions; non-zero exit if any /app/* route lacks a title
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Updated minimum non-redirect /app/* route count from 43 to 42
+ *     after /app/areas was consolidated into a redirect alias to /app/suburbs.
  *   - 2026-12-24: Updated /app route block start matcher to accept AppRouteShell
  *     (which wraps AppLayout) in addition to AppLayout after route-scoped
  *     provider shell split.
@@ -133,8 +135,8 @@ test('Every non-redirect /app/* route in src/App.tsx is registered in APP_ROUTE_
   const mountedPatterns = extractMountedAppRoutePatterns(appSource);
 
   assert.ok(
-    mountedPatterns.length >= 43,
-    `Expected at least 43 non-redirect /app/* routes in src/App.tsx, found ${mountedPatterns.length}`,
+    mountedPatterns.length >= 42,
+    `Expected at least 42 non-redirect /app/* routes in src/App.tsx, found ${mountedPatterns.length}`,
   );
 
   const registeredPatterns = new Set(APP_ROUTE_TITLES.map((entry) => entry.pattern));
