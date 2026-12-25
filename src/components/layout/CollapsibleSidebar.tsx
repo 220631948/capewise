@@ -334,7 +334,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                             >
                               {/* Inner soft glow */}
                               {isActive && (
-                                <div className="absolute inset-0 bg-gradient-to-r from-primary-500/10 to-primary-400/5 pointer-events-none" />
+                                <div className="absolute inset-0 bg-linear-to-r from-primary-500/10 to-primary-400/5 pointer-events-none" />
                               )}
 
                               <item.icon className={cn(
