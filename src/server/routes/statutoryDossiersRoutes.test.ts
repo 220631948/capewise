@@ -20,7 +20,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Request, Response } from 'express';
+import type { Request, Response as ExpressResponse } from 'express';
 import {
   createListStatutoryDossiersHandler,
   createGetStatutoryDossierHandler,
@@ -91,7 +91,7 @@ function makeMockRes() {
       body = payload;
       return res;
     },
-  } as unknown as Response;
+  } as unknown as ExpressResponse;
   return {
     res,
     getStatus: () => statusCode,
@@ -432,7 +432,7 @@ describe('statutoryDossiersRoutes auth isolation & persistence', () => {
             getToken: async () => 'valid-token',
             apiBaseUrl: 'http://localhost:3000',
             fetchImpl: async () =>
-              new Response(JSON.stringify({ error: 'Database unavailable' }), {
+              new globalThis.Response(JSON.stringify({ error: 'Database unavailable' }), {
                 status: 500,
                 headers: { 'Content-Type': 'application/json' },
               }),

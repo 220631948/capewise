@@ -102,6 +102,8 @@ async function verifyProjectAccess(
   return { allowed, projectTenantId: resolvedTenant };
 }
 
+const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function sanitizeJsonForFirestore(value: unknown): unknown {
   if (value === undefined) return null;
   if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
@@ -111,13 +113,13 @@ function sanitizeJsonForFirestore(value: unknown): unknown {
     return value.map((item) => sanitizeJsonForFirestore(item));
   }
   if (typeof value === 'object') {
-    const out: Record<string, unknown> = {};
+    const entries: Array<[string, unknown]> = [];
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (v !== undefined) {
-        out[k] = sanitizeJsonForFirestore(v);
+      if (v !== undefined && !FORBIDDEN_OBJECT_KEYS.has(k)) {
+        entries.push([k, sanitizeJsonForFirestore(v)]);
       }
     }
-    return out;
+    return Object.fromEntries(entries);
   }
   return null;
 }
@@ -163,7 +165,7 @@ function parseProvenance(raw: unknown, nowIso: string): StatutoryDossierProvenan
 export function createListStatutoryDossiersHandler(
   deps: StatutoryDossiersRouteDependencies
 ): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
       return res.status(500).json({
@@ -217,7 +219,7 @@ export function createListStatutoryDossiersHandler(
 export function createGetStatutoryDossierHandler(
   deps: StatutoryDossiersRouteDependencies
 ): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
       return res.status(500).json({
@@ -274,7 +276,7 @@ export function createGetStatutoryDossierHandler(
 export function createSaveStatutoryDossierHandler(
   deps: StatutoryDossiersRouteDependencies
 ): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
       return res.status(500).json({
