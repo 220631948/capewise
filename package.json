@@ -137,7 +137,6 @@
     "react-router": "^8.5.5",
     "react-to-print": "^3.3.0",
     "recharts": "^3.11.3",
-    "suncalc": "^2.1.4",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.23.16",
