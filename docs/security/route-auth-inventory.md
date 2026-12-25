@@ -130,7 +130,7 @@ STATUS: Draft audit report only — no production code was modified.
 | 78 | USE | `/api/accessibility/scorecard` | requireAuth() (mapsLimiter) | Accessibility scorecard | No | Low | OK. |
 | 79 | USE | `/api/raster/stac` | none (mapsLimiter) | NDVI STAC scenes + tiles | Yes | Low | Public raster data. OK. |
 | 80 | POST | `/api/register-tenant` | requireAuth() + registerTenantLimiter | Tenant registration + customToken | No | Low | OK. |
-| 81 | POST | `/api/provision-personal-workspace` | requireAuth() + registerTenantLimiter | Personal tenant + customToken | No | Low | OK — identity only from verified token. |
+| 81 | POST | `/api/workspace/auto-provision` | requireAuth() + autoProvisionLimiter | Personal tenant + customToken | No | Low | OK — identity only from verified token. |
 | 82 | GET | `/api/workspaces` | requireAuth() | Tenant list (non-super scoped to own tenant) | No | Low | OK. |
 | 83 | POST | `/api/leads/interest` | none (planningLimiter) | Lead intake record (email, intent, source) | **Yes** | Medium | **Guest-reachable by design** (landing CTA). Confirm intended; add CAPTCHA/rate-limit and avoid returning whether an email already exists (enumeration). |
 | 84 | POST | `/api/planning/parcel/:id/pre-screen` | requireAuth() | Pre-screen result | No | Low | OK. |
@@ -225,7 +225,7 @@ STATUS: Draft audit report only — no production code was modified.
 | `surveyRoutes.ts` | POST/GET/POST | `/api/survey/import-package\|inspections/:parcelId\|inspections/:id/qa-review` | `requireAuth()` (+ role for QA) | yes | Survey packages/inspections/QA evidence | No | Low | OK — tenant isolation via `resolveAuthorizedTenant`; Null-Island + Western Cape bounds validated. |
 | `syncUserRoutes.ts` | POST | `/api/db/sync-user` | `requireAuth()` | yes | Synced profile | No | Low | OK. |
 | `valuationAppealPacket.ts` | POST | `/api/valuation/appeal/generate-packet` | `requireAuth()` + `objectionPackEntitlementMiddleware` | yes | MPRA objection PDF + seal | No | Low | OK — tenantId from `x-tenant-id` header (pre-existing contract; flagged for tenancy review). |
-| `workspaceProvisioningRoutes.ts` | POST | `/api/provision-personal-workspace` | `requireAuth()` + `registerTenantLimiter` | yes | Personal tenant + customToken | No | Low | OK — identity only from verified token; never downgrades super_admin. |
+| `workspaceProvisioningRoutes.ts` | POST | `/api/workspace/auto-provision` | `requireAuth()` + `autoProvisionLimiter` | yes | Personal tenant + customToken | No | Low | OK — identity only from verified token; never downgrades super_admin or promotes existing organization members. |
 
 ## 4. Unauthenticated / weakly-guarded endpoints requiring attention
 

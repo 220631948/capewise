@@ -594,7 +594,6 @@ import {
   createRevokeApiKeyHandler,
   type ApiKeysRouteDependencies,
 } from './src/server/routes/apiKeysRoutes.ts';
-import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 import { warmChoroplethCache } from './src/server/routes/suburbRoutes.ts';
@@ -5687,16 +5686,6 @@ async function startServer() {
       sendSafeError(res, err);
     }
   });
-
-  app.post(
-    '/api/provision-personal-workspace',
-    requireAuth(),
-    registerTenantLimiter,
-    createProvisionPersonalWorkspaceHandler({
-      getDb,
-      getAdminAuth,
-    }),
-  );
 
   app.post(
     '/api/workspace/auto-provision',
