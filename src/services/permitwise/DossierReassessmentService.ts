@@ -7,8 +7,14 @@
  *
  * INVARIANTS:
  *   - Verifies original seal existence before authorizing discounted reassessment.
+ *   - Enforces tenant ownership (caller verified identity tenantId === seal.tenantId)
+ *     or verified super_admin privileges before reading supersession state or enqueuing jobs.
  *   - Links supersedesSealId immutably in job queue metadata.
- *   - Supports dual-path entitlement (purchasing tenant or third-party viewers).
+ *   - Never falls back to historicalSeal.tenantId or 'tenant_default' for non-super-admin callers.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-25: Enforced verified identity resolution (req.auth.identity) and fail-closed
+ *     tenant ownership checks on dossier reassessment to prevent cross-tenant IDOR.
  * ============================================================
  */
 
@@ -32,11 +38,17 @@ export class DossierReassessmentService {
    */
   static async handleReassessment(
     sealId: string,
-    user: { uid: string; tenantId?: string },
+    user: { uid: string; tenantId?: string; isSuperAdmin?: boolean },
     deps?: { sealStore?: ReportSealStore },
   ): Promise<ReassessmentResult> {
     const store = deps?.sealStore || new ReportSealStore({ db: db as any });
     const cleanSealId = sealId.trim();
+    const isSuperAdmin = user.isSuperAdmin === true;
+    const callerTenantId = typeof user.tenantId === 'string' ? user.tenantId.trim() : '';
+
+    if (!isSuperAdmin && !callerTenantId) {
+      throw new Error('TENANT_REQUIRED: Tenant context is required to trigger dossier reassessment.');
+    }
 
     // 1. Resolve historical seal
     const historicalSeal = await store.getSealByIdOrShortCode(cleanSealId);
@@ -44,7 +56,15 @@ export class DossierReassessmentService {
       throw new Error(`NOT_FOUND: Historical report seal "${cleanSealId}" was not found.`);
     }
 
-    // 2. Check if already superseded
+    // 2. Enforce tenant ownership before inspecting supersession state or enqueuing jobs
+    const sealTenantId = typeof historicalSeal.tenantId === 'string' ? historicalSeal.tenantId.trim() : '';
+    const isAuthorizedOwner =
+      isSuperAdmin || (Boolean(callerTenantId) && Boolean(sealTenantId) && sealTenantId === callerTenantId);
+    if (!isAuthorizedOwner) {
+      throw new Error(`FORBIDDEN: Caller is not authorized to reassess report seal "${cleanSealId}".`);
+    }
+
+    // 3. Check if already superseded
     const alreadySuperseded = await store.getSupersedingSeal(historicalSeal.id);
     if (alreadySuperseded) {
       return {
@@ -56,10 +76,13 @@ export class DossierReassessmentService {
       };
     }
 
-    // 3. Resolve tenant context (prefer caller tenantId, fallback to seal tenantId or default)
-    const effectiveTenantId = user.tenantId || historicalSeal.tenantId || 'tenant_default';
+    // 4. Resolve tenant context (caller's verified tenantId, or seal's tenantId strictly for super admin)
+    const effectiveTenantId = isSuperAdmin ? (callerTenantId || sealTenantId) : callerTenantId;
+    if (!effectiveTenantId) {
+      throw new Error('TENANT_REQUIRED: A valid tenant context is required to enqueue dossier reassessment.');
+    }
 
-    // 4. Enqueue assessment job with supersedesSealId metadata
+    // 5. Enqueue assessment job with supersedesSealId metadata
     const jobResult = await PermitwiseJobService.enqueueJob({
       tenantId: effectiveTenantId,
       userId: user.uid,
@@ -93,7 +116,14 @@ export interface DossierReassessmentRouteDeps {
 export async function handleDossierReassessmentRequest(
   req: {
     params: { sealId?: string };
-    auth?: { decodedToken?: { uid?: unknown; tenantId?: unknown } };
+    auth?: {
+      decodedToken?: { uid?: unknown; tenantId?: unknown };
+      identity?: {
+        uid?: unknown;
+        tenantId?: unknown;
+        isSuperAdmin?: unknown;
+      };
+    };
   },
   res: {
     status: (code: number) => { json: (body: unknown) => unknown };
@@ -102,12 +132,26 @@ export async function handleDossierReassessmentRequest(
   deps?: DossierReassessmentRouteDeps | ReportSealStore,
 ): Promise<void> {
   const sealStore = deps && 'sealStore' in deps ? deps.sealStore : (deps as ReportSealStore | undefined);
-  const uid = req.auth?.decodedToken?.uid;
-  if (typeof uid !== 'string' || uid.trim() === '') {
+  const identityUid = typeof req.auth?.identity?.uid === 'string' ? req.auth.identity.uid.trim() : '';
+  const tokenUid = typeof req.auth?.decodedToken?.uid === 'string' ? req.auth.decodedToken.uid.trim() : '';
+  const uid = identityUid || tokenUid;
+  if (!uid) {
     res.status(401).json({
       success: false,
       code: 'UNAUTHENTICATED',
       error: 'Authentication is required to trigger dossier reassessment.',
+    });
+    return;
+  }
+
+  const isSuperAdmin = req.auth?.identity?.isSuperAdmin === true;
+  const rawTenantId = req.auth?.identity?.tenantId;
+  const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
+  if (!isSuperAdmin && !tenantId) {
+    res.status(403).json({
+      success: false,
+      code: 'TENANT_REQUIRED',
+      error: 'Tenant context is required to trigger dossier reassessment.',
     });
     return;
   }
@@ -122,14 +166,10 @@ export async function handleDossierReassessmentRequest(
     return;
   }
 
-  const tenantId = typeof req.auth?.decodedToken?.tenantId === 'string'
-    ? req.auth.decodedToken.tenantId
-    : undefined;
-
   try {
     const result = await DossierReassessmentService.handleReassessment(
       sealId,
-      { uid, tenantId },
+      { uid, tenantId: tenantId || undefined, isSuperAdmin },
       { sealStore },
     );
 
@@ -151,6 +191,22 @@ export async function handleDossierReassessmentRequest(
       res.status(404).json({
         success: false,
         code: 'SEAL_NOT_FOUND',
+        error: message,
+      });
+      return;
+    }
+    if (message.startsWith('FORBIDDEN')) {
+      res.status(403).json({
+        success: false,
+        code: 'FORBIDDEN',
+        error: message,
+      });
+      return;
+    }
+    if (message.startsWith('TENANT_REQUIRED')) {
+      res.status(403).json({
+        success: false,
+        code: 'TENANT_REQUIRED',
         error: message,
       });
       return;
