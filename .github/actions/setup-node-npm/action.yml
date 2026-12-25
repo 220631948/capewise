@@ -18,7 +18,6 @@
 #
 # DEPENDENCIES:
 #   - actions/setup-node@v4 (verified 2026-12-21 against the pin in runs.steps and master #757)
-#   - actions/cache@v4 (caches pinned global npm prefix keyed on OS, Node, and npm version)
 #
 # DATA FLOW:
 #   Input:

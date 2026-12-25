@@ -52,7 +52,7 @@ LTS (via `.nvmrc`) cached on `functions/package-lock.json`:
 | Action | Version (verified 2026-12-24) |
 | ------ | ----------------------------- |
 | `actions/checkout` | `@v4` |
-| `actions/setup-node` | `@v4` (Node 24 LTS via `.nvmrc`, in `./.github/actions/setup-node-npm` and `functions-build`) |
+| `actions/setup-node` | `@v4` (Node 24 LTS via `.nvmrc`, via `./.github/actions/setup-node-npm` and `functions-build`) |
 | `gitleaks/gitleaks-action` | `@v2` |
 
 Steps that must be green across the four parallel jobs:
@@ -104,12 +104,14 @@ gated anything. The previous line on this page asserted that CI gated on the
 defect class AGENTS.md §11 records as the standing cautionary case, and it survived because
 the phantom-script guard scanned only six files.
 
-CI reality (re-verified 2026-12-21): `.github/workflows/ci.yml` executes on trunk pushes and
-pull requests. Four parallel jobs run `lint-typecheck-build` (ESLint, `tsc --noEmit`, `ui:tokens`,
-build), `tests` (`npm run test:discover`), `security-compliance` (Gitleaks, `compliance:check`,
-conflict-marker, doc-link, `docs:specs`, `docs:mermaid`, `security:env-names`, governance,
-security, and `actionlint` + `zizmor` gates), and `functions-build` (`npm --prefix functions ci`
-and `npm --prefix functions run build`), aggregated by `jobs.gate` (`CI & Security Checks`).
+CI reality (re-verified 2026-12-24): `.github/workflows/ci.yml` executes on trunk pushes and
+pull requests. Parallel jobs run `lint-typecheck-build` (ESLint, `tsc --noEmit`, `ui:tokens`,
+build, `qa:lazy-chunks`), `tests` (4-leg matrix: `test:quality`, `test:authz`, `test:domain`,
+`test:unit`), `security-compliance` (Gitleaks, `compliance:check`, conflict-marker,
+`qa:test-scripts`, doc-link, `docs:specs`, `docs:mermaid`, `security:env-names`, governance,
+security, and `actionlint` + `zizmor` gates), `a11y-audit` (Playwright + axe), and
+`functions-build` (`npm --prefix functions ci` and `npm --prefix functions run build`),
+aggregated by `jobs.gate` (`CI & Security Checks`).
 Integration suites requiring external host infrastructure (`test:rules` with Firebase CLI + JDK
 emulator, and the GDAL field survey pipeline test) are excluded from the GitHub runner merge gate
 and run separately. `npm run gates` remains the local check set, but it is no longer the only

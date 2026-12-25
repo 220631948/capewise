@@ -311,7 +311,7 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: '.nvmrc'
-          cache: 'npm'
+          cache: npm
           cache-dependency-path: functions/package-lock.json
 
       - name: Install functions dependencies
