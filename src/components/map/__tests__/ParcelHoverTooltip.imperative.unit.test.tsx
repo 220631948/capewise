@@ -521,55 +521,98 @@ describe('Imperative MapLibre highlight and DOM tooltip positioning', () => {
     assert.strictEqual(imperativeSiblingRenders, 1, 'Imperative path has 0 extra sibling renders across 60 frames');
   });
 
-  it('dismissTooltip() hides an open ParcelHoverTooltip on Escape, suppresses same-parcel jitter, and re-opens on parcel change', async () => {
+  it('dismisses active tooltip via dismissTooltip() until pointer enters a new parcel', async () => {
     await withDom(async ({ container, mount }) => {
       const controller = createParcelHoverController();
+      const parcelA = makeParcelFeature(301, '3010', 'Newlands', 6100000, 'SR1');
+      const parcelB = makeParcelFeature(302, '3020', 'Rondebosch', 5400000, 'SR1');
+
       await mount(React.createElement(ParcelHoverTooltip, { controller }));
 
-      // Dismissing when no tooltip is open returns false
+      // Nothing visible yet -> dismissTooltip returns false
       assert.strictEqual(controller.dismissTooltip(), false);
 
-      const parcelA = makeParcelFeature(701, '7010', 'Newlands', 6400000, 'SR1');
-      const parcelB = makeParcelFeature(702, '7020', 'Claremont', 5800000, 'GR2');
-
-      // Show tooltip for Parcel A
+      // Enter Parcel A
       await act(async () => {
-        controller.updateTooltip(parcelA, { x: 300, y: 240 });
+        controller.updateTooltip(parcelA, { x: 240, y: 260 });
       });
-      assert.ok(controller.getContentSnapshot() !== null);
-      assert.ok(container.textContent?.includes('Erf 7010'));
+      assert.ok(container.textContent?.includes('Erf 3010'));
 
-      // Dismiss tooltip (e.g., on Escape in MapPage.tsx)
-      let dismissed = false;
+      // Escape calls dismissTooltip -> returns true and hides card
       await act(async () => {
-        dismissed = controller.dismissTooltip();
+        assert.strictEqual(controller.dismissTooltip(), true);
       });
-      assert.strictEqual(dismissed, true, 'dismissTooltip() returns true when hiding an open tooltip');
-      assert.strictEqual(controller.getContentSnapshot(), null, 'contentSnapshot clears on dismiss');
-
-      // Second dismiss while hidden returns false
+      assert.strictEqual(controller.getContentSnapshot(), null);
       assert.strictEqual(controller.dismissTooltip(), false);
 
-      // Intra-parcel pointer jitter on the dismissed parcel must not re-open the tooltip
+      // Continued intra-parcel mousemove on Parcel A stays dismissed
       await act(async () => {
-        controller.updateTooltip(parcelA, { x: 302, y: 241 });
+        controller.updateTooltip(parcelA, { x: 255, y: 270 });
       });
-      assert.strictEqual(controller.getContentSnapshot(), null, 'same-parcel pointer jitter stays dismissed');
+      assert.strictEqual(controller.getContentSnapshot(), null);
 
-      // Moving onto a different parcel re-opens the tooltip
+      // Moving to Parcel B clears dismissedId and shows Parcel B
       await act(async () => {
-        controller.updateTooltip(parcelB, { x: 420, y: 280 });
+        controller.updateTooltip(parcelB, { x: 320, y: 290 });
       });
-      assert.strictEqual(controller.getContentSnapshot()?.properties.ERF_NMBR, '7020');
-      assert.ok(container.textContent?.includes('Erf 7020'));
+      assert.ok(container.textContent?.includes('Erf 3020'));
+      assert.strictEqual(controller.getContentSnapshot()?.id, 'cadastre-parcels:302');
 
-      // Dismissing and then leaving all parcels (clearTooltip) allows re-entering Parcel B later
+      // Dismissing and then calling clearTooltip() resets dismissedId so re-entering Parcel B re-opens the tooltip
       await act(async () => {
         assert.strictEqual(controller.dismissTooltip(), true);
         controller.clearTooltip();
-        controller.updateTooltip(parcelB, { x: 425, y: 285 });
+        controller.updateTooltip(parcelB, { x: 325, y: 295 });
       });
-      assert.strictEqual(controller.getContentSnapshot()?.properties.ERF_NMBR, '7020');
+      assert.strictEqual(controller.getContentSnapshot()?.id, 'cadastre-parcels:302');
+    });
+  });
+
+  it('pauses cursor repositioning when hovering inner parcel card and clears on wheel', async () => {
+    await withDom(async ({ dom, container, mount }) => {
+      const controller = createParcelHoverController();
+      const parcelA = makeParcelFeature(401, '4010', 'Observatory', 3200000, 'GR2');
+
+      let renders = 0;
+      const Tracked = () => {
+        renders += 1;
+        return React.createElement(ParcelHoverTooltip, { controller });
+      };
+
+      await mount(React.createElement(Tracked));
+
+      await act(async () => {
+        controller.updateTooltip(parcelA, { x: 200, y: 260 });
+      });
+
+      const positioner = container.querySelector('[data-testid="parcel-hover-tooltip-positioner"]') as HTMLElement;
+      const card = container.querySelector('[data-testid="parcel-hover-card"]') as HTMLElement;
+      assert.ok(positioner.className.includes('pointer-events-none'));
+      assert.ok(card, 'Inner parcel card must exist');
+      assert.ok(card.className.includes('pointer-events-auto'), 'Inner parcel card must accept pointer hover');
+      assert.match(positioner.style.transform, /^translate3d\(215px,\s*150px,\s*0(?:px)?\)$/);
+
+      const rendersBeforeHover = renders;
+
+      // Hover onto card -> pauses repositioning without React re-render
+      await act(async () => {
+        card.dispatchEvent(new dom.window.MouseEvent('mouseover', { bubbles: true }));
+      });
+      assert.strictEqual(controller.isCardHovered(), true);
+      assert.strictEqual(renders, rendersBeforeHover);
+
+      // Map mousemove while hovering card does not reposition
+      await act(async () => {
+        controller.updateTooltip(parcelA, { x: 500, y: 400 });
+      });
+      assert.match(positioner.style.transform, /^translate3d\(215px,\s*150px,\s*0(?:px)?\)$/);
+
+      // Wheel over card immediately clears tooltip so map panning/zooming is unobstructed
+      await act(async () => {
+        card.dispatchEvent(new dom.window.Event('wheel', { bubbles: true }));
+      });
+      assert.strictEqual(controller.getContentSnapshot(), null);
+      assert.strictEqual(controller.isCardHovered(), false);
     });
   });
 });
