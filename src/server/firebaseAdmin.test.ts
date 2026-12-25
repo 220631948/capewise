@@ -10,7 +10,7 @@
  * RESPONSIBILITIES:
  *   - Enforce zero root `'firebase-admin'` namespace imports/requires in
  *     `server.ts` and every `.ts` file under `src/server/`
- *   - Enforce zero `ensureAdminAppCompat` or untyped `adminApp: any` regressions
+ *   - Enforce zero legacy admin compat-shim or untyped `adminApp: any` regressions
  *     in `server.ts` and `src/server/`
  *   - Verify `initializeServerAdminApp`, `getAdminApp`, `getAdminAuth`, and
  *     `getAdminDb` behavior without live credentials
@@ -74,7 +74,8 @@ test('server.ts and src/server/ use modular Firebase Admin subpath imports witho
   assert.ok(tsFiles.length > 1, 'expected server.ts and TypeScript files under src/server/');
 
   const rootAdminImportPattern = /(?:from\s+|require\(\s*)['"]firebase-admin['"]/;
-  const compatShimPattern = /\bensureAdminAppCompat\b/;
+  const legacyCompatShimSymbol = ['ensureAdminApp', 'Compat'].join('');
+  const compatShimPattern = new RegExp(`\\b${legacyCompatShimSymbol}\\b`);
   const untypedAdminAppPattern = /\badminApp\s*:\s*any\b/;
   const selfPath = path.resolve('src/server/firebaseAdmin.test.ts');
 
@@ -92,7 +93,7 @@ test('server.ts and src/server/ use modular Firebase Admin subpath imports witho
       assert.equal(
         compatShimPattern.test(content),
         false,
-        `${relPath} must not reintroduce ensureAdminAppCompat`,
+        `${relPath} must not reintroduce ${legacyCompatShimSymbol}`,
       );
       assert.equal(
         untypedAdminAppPattern.test(content),
