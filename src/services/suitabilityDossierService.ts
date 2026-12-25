@@ -56,6 +56,7 @@ import type {
 import type { HousingSuitabilityScore, HousingSuitabilityWeights } from '@/types/planning';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from '@/services/planning/HousingSuitabilityService';
 import { ErfRecord } from '@/types/spatial';
+import { downloadBlob } from '@/utils/blobDownload';
 
 export class SuitabilityDossierService {
   private static readonly API_BASE = '/api/planning';
@@ -188,13 +189,6 @@ export class SuitabilityDossierService {
       bytes[i] = binaryString.charCodeAt(i);
     }
     const blob = new Blob([bytes], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, filename);
   }
 }

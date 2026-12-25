@@ -53,6 +53,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ArrowLeft, Trash2, Map, LayoutDashboard, Component, Bookmark, Building2, MapPin, Tag, MessageSquare, Plus, ShieldCheck, Info, Link2 } from 'lucide-react';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { Button, EmptyState } from '@/components/ui';
+import { downloadBlob } from '@/utils/blobDownload';
 import { useToast } from '@/components/ui/useToast';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useProjects } from '@/hooks/useProjects';
@@ -274,14 +275,7 @@ export const ComparePage = () => {
     const header = 'rank,label,total,extent,affordability,evidence,missing\n';
     const rows = scores.map((s) => [s.rank, `"${s.label.replace(/"/g, '""')}"`, s.total ?? '', s.extent ?? '', s.affordability ?? '', s.evidence ?? '', `"${s.missing.join(';')}"`].join(',')).join('\n');
     const blob = new Blob([header + rows], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'capewise-scenario-scores.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, 'capewise-scenario-scores.csv');
   };
 
 

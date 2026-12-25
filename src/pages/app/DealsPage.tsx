@@ -106,6 +106,7 @@
 import React, { useState, useEffect, useMemo, useRef, useId } from 'react';
 import { useDeals } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
+import { downloadBlob } from '@/utils/blobDownload';
 import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { Button } from '@/components/ui/Button';
@@ -663,14 +664,7 @@ export default function DealsPage() {
         const suffix = mode === 'full' ? '' : `_${mode}`;
         filename = `capewise_deals_${dateStr}${suffix}.dxf`;
         const blob = new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        downloadBlob(blob, filename);
       }
       else if (format === 'json') filename = exportDealsJson(rows as unknown as never, mode);
       else if (format === 'pdf') {
