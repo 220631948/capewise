@@ -54,12 +54,17 @@ import { useCompareState } from '@/contexts/CompareContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface SavedMapsPageProps {
+  savedMapsHook?: typeof useSavedMaps;
   useSavedMapsHook?: typeof useSavedMaps;
 }
 
-export const SavedMapsPage = ({ useSavedMapsHook = useSavedMaps }: SavedMapsPageProps = {}) => {
+export const SavedMapsPage = ({
+  savedMapsHook,
+  useSavedMapsHook,
+}: SavedMapsPageProps = {}) => {
   useRouteMeta({ title: 'Saved Maps — CapeWise GIS' });
-  const { savedMaps, isLoading, error, deleteSavedMap, fetchSavedMaps } = useSavedMaps();
+  const resolvedUseSavedMaps = savedMapsHook ?? useSavedMapsHook ?? useSavedMaps;
+  const { savedMaps, isLoading, error, deleteSavedMap, fetchSavedMaps } = resolvedUseSavedMaps();
   const { deferDelete, isPendingDelete } = useDestructiveAction();
   const [searchQuery, setSearchQuery] = useState('');
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
@@ -206,8 +211,7 @@ export const SavedMapsPage = ({ useSavedMapsHook = useSavedMaps }: SavedMapsPage
                </div>
             ))}
          </div>
-   </CollectionStateView>
-      )
+      </CollectionStateView>
     </div>
   );
 };

@@ -81,7 +81,7 @@ export const TenantAddUserPage: React.FC = () => {
     loadRoles();
   }, [profile]);
 
-  const handleInvite = async (e: React.FormEvent) => {
+  const handleInvite = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!inviteEmail) return;
     

@@ -54,6 +54,8 @@
  *     functions/src/ blocks, and ignored functions/lib.
  *   - 2026-12-21: added eslint-plugin-jsx-a11y flatConfigs.recommended for
  *     src TS/TSX files with warning-to-error ratcheting for legacy debt files.
+ *   - 2026-12-24: blocked deprecated React 19 types (ElementRef, FormEvent) and
+ *     their named imports via no-restricted-syntax for src/ TS/TSX files.
  *
  * AI AGENT NOTES:
  *   - Keep custom-rules registration intact; do not re-enable no-unused-vars.
@@ -128,6 +130,27 @@ export default defineConfig(
               message: 'Use safeFirestore wrapper to prevent undefined writes.',
             },
           ],
+        },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "TSQualifiedName[left.name='React'][right.name='ElementRef']",
+          message: 'React.ElementRef is deprecated in React 19. Use React.ComponentRef instead.',
+        },
+        {
+          selector: "TSQualifiedName[left.name='React'][right.name='FormEvent']",
+          message:
+            'React.FormEvent is deprecated in React 19. Use React.SubmitEvent, React.ChangeEvent, React.InputEvent, or React.SyntheticEvent instead.',
+        },
+        {
+          selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='ElementRef']",
+          message: 'ElementRef is deprecated in React 19. Import ComponentRef from "react" instead.',
+        },
+        {
+          selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='FormEvent']",
+          message:
+            'FormEvent is deprecated in React 19. Import SubmitEvent, ChangeEvent, InputEvent, or SyntheticEvent from "react" instead.',
         },
       ],
       'custom-rules/no-raw-firestore-writes': 'error',
