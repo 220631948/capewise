@@ -23,7 +23,7 @@
  *   - Additive evidence minting upon QA approval
  *
  * DEPENDENCIES:
- *   - express, adm-zip, crypto, child_process (async execFile), fs.promises, path, util
+ *   - express, express-rate-limit, adm-zip, crypto, child_process (async execFile), fs.promises, path, util
  *   - ../../db/surveyOperations (createFieldImportBatch, insertFieldInspections, etc.)
  *   - ../authGuard (AuthedRequest)
  *
@@ -35,6 +35,7 @@
  */
 
 import { Router, Request, Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -61,6 +62,16 @@ const MAX_PHOTO_UNCOMPRESSED_BYTES = 10 * 1024 * 1024;
 const ROOT_DIR = process.cwd();
 const EXTRACTOR_SCRIPT = path.join(ROOT_DIR, 'scripts', 'field', 'extract_survey_gpkg.py');
 const UPLOADS_DIR = path.join(ROOT_DIR, 'uploads', 'survey');
+const UPLOADS_ROOT = path.resolve(UPLOADS_DIR);
+
+const surveyImportLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many survey import requests, please try again later.' },
+  validate: { trustProxy: false, forwardedHeader: false },
+});
 
 // Ensure uploads directory exists
 if (!fs.existsSync(UPLOADS_DIR)) {
@@ -149,7 +160,7 @@ export function createSurveyRouter(
    * Ingests a synchronized QField survey package (ZIP containing survey_data.gpkg,
    * manifest.json, and optional DCIM/ photo directory).
    */
-  router.post('/api/survey/import-package', requireAuthMiddleware, async (req: Request, res: Response) => {
+  router.post('/api/survey/import-package', surveyImportLimiter, requireAuthMiddleware, async (req: Request, res: Response) => {
     const tenantResolution = resolveAuthorizedTenant(req);
     if ('error' in tenantResolution) {
       return res.status(tenantResolution.status).json({ error: tenantResolution.error });
@@ -343,7 +354,10 @@ export function createSurveyRouter(
       }
 
       const validatedPhotos: InspectionPhotoInput[] = [];
-      const tenantPhotoDir = path.join(UPLOADS_DIR, tenantId);
+      const tenantPhotoDir = path.resolve(UPLOADS_ROOT, tenantId);
+      if (!tenantPhotoDir.startsWith(`${UPLOADS_ROOT}${path.sep}`)) {
+        return res.status(400).json({ error: 'Invalid tenant storage path.' });
+      }
       if (rawPhotos.length > 0) {
         await fs.promises.mkdir(tenantPhotoDir, { recursive: true });
       }
@@ -386,7 +400,10 @@ export function createSurveyRouter(
 
           photoSha = crypto.createHash('sha256').update(photoBytes).digest('hex');
           const photoFileName = `${serverPhotoId}.jpg`;
-          destPath = path.join(tenantPhotoDir, photoFileName);
+          destPath = path.resolve(tenantPhotoDir, photoFileName);
+          if (!destPath.startsWith(`${tenantPhotoDir}${path.sep}`)) {
+            return res.status(400).json({ error: 'Invalid photo storage path.' });
+          }
 
           // Write photo to persistent tenant storage
           await fs.promises.writeFile(destPath, photoBytes);
@@ -444,7 +461,13 @@ export function createSurveyRouter(
       // Clean up any written photos if the request failed before persistence completed
       if (!persisted && writtenPhotoPaths.length > 0) {
         await Promise.allSettled(
-          writtenPhotoPaths.map((photoPath) => fs.promises.rm(photoPath, { force: true }))
+          writtenPhotoPaths.map((photoPath) => {
+            const resolvedPhotoPath = path.resolve(photoPath);
+            if (!resolvedPhotoPath.startsWith(`${UPLOADS_ROOT}${path.sep}`)) {
+              return Promise.resolve();
+            }
+            return fs.promises.rm(resolvedPhotoPath, { force: true });
+          })
         );
       }
       // Clean up temporary files
