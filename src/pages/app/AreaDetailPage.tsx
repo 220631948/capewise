@@ -199,7 +199,7 @@ export const AreaDetailPage = () => {
           try {
             decodedRaw = decodeURIComponent(areaId);
           } catch {
-            decodedRaw = areaId;
+            // Keep raw areaId if percent-decoding fails
           }
           if (decodedRaw.toLowerCase() !== normalizedArea.toLowerCase()) {
             const fallbackData = await querySuburbs(decodedRaw);
