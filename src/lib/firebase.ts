@@ -4,33 +4,28 @@
  * FILE: src/lib/firebase.ts
  * PURPOSE:
  *   Central Firebase bootstrap for CapeWise. Initializes the Firebase app,
- *   auth (multi-persistence), a Firestore singleton (with emulator support),
- *   storage, and the Google sign-in provider with broad Google Workspace
- *   scopes, plus user/profile/layer-preference document helpers and
- *   resetFirestorePersistence utility for b815/ca9 recovery.
+ *   auth (browserLocalPersistence / inMemoryPersistence), a Firestore singleton
+ *   (with memoryLocalCache and emulator support), storage, and the Google
+ *   sign-in provider with Google Workspace scopes, plus user bootstrap
+ *   document helpers and token accessors.
  *
  * RESPONSIBILITIES:
  *   - Initialize Firebase app, auth, Firestore (singleton), and storage
- *   - Configure GoogleAuthProvider scopes and cached token helpers
- *   - Provide sign-in/out, profile, and layer-preference document CRUD
- *   - Define AppUserProfile / AppUserMirror / LayerPreferences types
- *   - Expose resetFirestorePersistence / clearFirestoreCache for IndexedDB recovery
+ *   - Configure GoogleAuthProvider scopes and cached token accessors
+ *   - Provide Google sign-in/out, initial user document provisioning, and doc read helper
  *
  * ARCHITECTURE ROLE:
  *   Core platform initialization module; most other lib/context modules import
  *   db, auth, and storage from this single source of truth.
  *
  * KEY ELEMENTS:
- *   - app, auth, db, storage, googleProvider
- *   - signInWithGoogle, signOutUser, onAuthUserChanged, ensureUserDocuments
- *   - getCurrentUserProfile, updateCurrentUserProfile, getCurrentLayerPreferences, updateCurrentLayerPreferences
- *   - resetFirestorePersistence, clearFirestoreCache
- *   - getCurrentIdToken, setCurrentIdToken, getCachedGoogleAccessToken
- *   - AppUserProfile, AppUserMirror, LayerPreferences (types)
+ *   - app, auth, db, storage
+ *   - signInWithGoogle, signOutUser, ensureUserDocuments, getDocWithRetry
+ *   - getCurrentIdToken, getCachedGoogleAccessToken
  *
  * DEPENDENCIES:
  *   - firebase/app, firebase/auth, firebase/firestore, firebase/storage
- *   - @/lib/safeFirestore (setDoc), firebase-applet-config.json
+ *   - @/lib/safeFirestore (setDoc, getDoc), firebase-applet-config.json
  *   - Env vars: VITE_FIREBASE_*
  *
  * DATA FLOW:
@@ -46,9 +41,7 @@
  *   - /// <reference types="vite/client" /> directive preserved at line 1
  *   - Connects to Firestore/Auth emulators on localhost
  *   - Uses memoryLocalCache singleton to avoid HMR stream failures
- *   - Added resetFirestorePersistence / clearFirestoreCache for b815/ca9 IndexedDB mitigation
- *   - 2026-09-05: Implemented lazy Firebase app initialization to defer auth on public routes
- *     - Uses getFirebaseApp() factory and appPromise for backward compatibility
+ *   - 2026-09-05: Implemented lazy Firebase app initialization helper (getFirebaseApp)
  *     - Protected routes (/app/*) initialize auth immediately
  *     - Public routes defer auth initialization to improve LCP
  *   - 2026-09-06: Enabled experimentalForceLongPolling to eliminate 10s WebSocket
@@ -57,14 +50,16 @@
  *     multi-persistence array silently dropped sign-in writes (empty
  *     firebaseLocalStorageDb after reload), logging users out on refresh.
  *   - 2026-09-07: Updated defaultProfileFor defaultZoom from 11 to 14 for cadastral resolution.
+ *   - 2026-12-24: Removed dead exports, unused __FIREBASE_AUTH_SINGLETON__ global,
+ *     dead-only SDK imports, and restricted internal-only symbols to module-private scope.
  *
  * AI AGENT NOTES:
  *   - Super-admin status is derived from a hardcoded email allow-list
  * ============================================================
  */
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { initializeAuth, browserLocalPersistence, inMemoryPersistence, browserPopupRedirectResolver, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, connectAuthEmulator, type User, type Auth } from 'firebase/auth';
-import { initializeFirestore, getFirestore, doc, serverTimestamp, type Firestore, memoryLocalCache, connectFirestoreEmulator, terminate, clearIndexedDbPersistence } from 'firebase/firestore';
+import { initializeAuth, browserLocalPersistence, inMemoryPersistence, browserPopupRedirectResolver, GoogleAuthProvider, signInWithPopup, signOut, connectAuthEmulator, type User } from 'firebase/auth';
+import { initializeFirestore, getFirestore, doc, serverTimestamp, type Firestore, memoryLocalCache, connectFirestoreEmulator } from 'firebase/firestore';
 import { getStorage, connectStorageEmulator } from 'firebase/storage';
 import { setDoc } from '@/lib/safeFirestore';
 import { getDoc } from '@/lib/safeFirestore';
@@ -87,15 +82,12 @@ const firebaseConfig = {
 // Initialize Firebase app lazily to defer auth on public routes
 let appInstance: ReturnType<typeof initializeApp> | null = null;
 
-export function getFirebaseApp() {
+function getFirebaseApp() {
   if (!appInstance) {
     appInstance = getApps().length ? getApp() : initializeApp(firebaseConfig);
   }
   return appInstance;
 }
-
-// For backward compatibility, export a promise that resolves to the app
-export const appPromise = Promise.resolve().then(() => getFirebaseApp());
 
 const isBrowser = typeof window !== 'undefined';
 
@@ -125,7 +117,6 @@ if (isStoredInIframe) {
 }
 
 declare global {
-  var __FIREBASE_AUTH_SINGLETON__: Auth | undefined;
   var __FIREBASE_DB_SINGLETON__: Firestore | undefined;
 }
 
@@ -170,7 +161,7 @@ try {
   }
 }
 
-export const googleProvider = new GoogleAuthProvider();
+const googleProvider = new GoogleAuthProvider();
 googleProvider.addScope('profile');
 googleProvider.addScope('email');
 googleProvider.addScope('https://www.googleapis.com/auth/spreadsheets');
@@ -199,16 +190,8 @@ export function getCachedGoogleAccessToken() {
   return cachedGoogleAccessToken;
 }
 
-export function setCachedGoogleAccessToken(token: string | null) {
-  cachedGoogleAccessToken = token;
-}
-
 export function getCurrentIdToken(): string | null {
   return cachedFirebaseIdToken;
-}
-
-export function setCurrentIdToken(token: string | null) {
-  cachedFirebaseIdToken = token;
 }
 
 if (isBrowser) {
@@ -231,7 +214,7 @@ if (isBrowser) {
 
 auth.useDeviceLanguage();
 
-export type AppUserProfile = {
+type AppUserProfile = {
   uid: string;
   fullName: string;
   role?: 'user' | 'analyst' | 'admin' | 'super_admin' | 'tenant_admin' | 'standard_user' | 'viewer' | 'editor';
@@ -246,7 +229,7 @@ export type AppUserProfile = {
   updatedAt?: unknown;
 };
 
-export type AppUserMirror = {
+type AppUserMirror = {
   uid: string;
   email: string | null;
   displayName: string | null;
@@ -258,7 +241,7 @@ export type AppUserMirror = {
   status: 'active' | 'disabled';
 };
 
-export type LayerPreferences = {
+type LayerPreferences = {
   ownerUid: string;
   lastBasemap: string;
   opacityOverrides: Record<string, number>;
@@ -323,10 +306,6 @@ export async function signOutUser() {
   cachedGoogleAccessToken = null;
 }
 
-export function onAuthUserChanged(callback: (user: User | null) => void) {
-  return onAuthStateChanged(auth, callback);
-}
-
 export async function ensureUserDocuments(user: User) {
   const userRef = doc(db, 'users', user.uid);
   const profileRef = doc(db, 'user_profiles', user.uid);
@@ -389,70 +368,4 @@ export async function getDocWithRetry(docRef: any): Promise<any> {
   return await getDoc(docRef);
 }
 
-export async function getCurrentUserProfile(uid: string) {
-  const profileRef = doc(db, 'user_profiles', uid);
-  const snapshot = await getDocWithRetry(profileRef);
-  if (!snapshot.exists()) return null;
-  return snapshot.data() as AppUserProfile;
-}
-
-export async function updateCurrentUserProfile(uid: string, partial: Partial<AppUserProfile>) {
-  const profileRef = doc(db, 'user_profiles', uid);
-  await setDoc(
-    profileRef,
-    {
-      ...partial,
-      uid,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true },
-  );
-}
-
-export async function getCurrentLayerPreferences(uid: string) {
-  const prefRef = doc(db, 'layer_preferences', uid);
-  const snapshot = await getDocWithRetry(prefRef);
-  if (!snapshot.exists()) return null;
-  return snapshot.data() as LayerPreferences;
-}
-
-export async function updateCurrentLayerPreferences(
-  uid: string,
-  partial: Partial<LayerPreferences>,
-) {
-  const prefRef = doc(db, 'layer_preferences', uid);
-  await setDoc(
-    prefRef,
-    {
-      ...partial,
-      ownerUid: uid,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true },
-  );
-}
-
 export const app = getFirebaseApp();
-
-export async function resetFirestorePersistence(): Promise<void> {
-  try {
-    await terminate(db);
-    await clearIndexedDbPersistence(db);
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('capewise_cached_claims');
-      localStorage.removeItem('capewise_last_token_refresh');
-      window.location.reload();
-    }
-  } catch (err) {
-    console.error('[Firebase] resetFirestorePersistence failed:', err);
-    throw err;
-  }
-}
-
-export async function clearFirestoreCache(): Promise<void> {
-  try {
-    await clearIndexedDbPersistence(db);
-  } catch (err) {
-    console.warn('[Firebase] clearFirestoreCache:', err);
-  }
-}

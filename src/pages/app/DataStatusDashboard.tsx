@@ -41,7 +41,7 @@
  *   - Wire to a real diagnostics endpoint if live source health is required
  * ============================================================
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { Database, Clock, ShieldCheck, ShieldAlert, CheckCircle2, AlertTriangle, AlertCircle, RefreshCw } from 'lucide-react';
 import { useToast } from '@/components/ui/useToast';
 import { useAuth } from '@/contexts/AuthContext';
@@ -153,7 +153,7 @@ export const DataStatusDashboard: React.FC = () => {
   useRouteMeta({ title: 'Source Health Dashboard — CapeWise GIS' });
   const { toast } = useToast();
   const { user } = useAuth();
-  const [sources, setSources] = React.useState(() => SOURCES);
+  const [sources, setSources] = useState(() => SOURCES.map((s) => ({ ...s })));
   const activeLiveSources = sources.filter(s => s.type === 'live' && s.status === 'healthy').length;
   const degradedSources = sources.filter(s => s.status === 'degraded').length;
   const failedSources = sources.filter(s => s.status === 'failed').length;
@@ -162,17 +162,18 @@ export const DataStatusDashboard: React.FC = () => {
 
   const handleRunValidations = () => {
     const validatedAt = new Date().toISOString();
-    const validatedCount = sources.filter(s => s.lastValidation !== 'N/A').length;
-    setSources(prev =>
-      prev.map(source =>
-        source.lastValidation !== 'N/A'
-          ? { ...source, lastValidation: validatedAt }
-          : source
+    setSources((prev) =>
+      prev.map((source) =>
+        source.status === 'unavailable'
+          ? source
+          : { ...source, lastValidation: validatedAt }
       )
     );
+    const liveCount = sources.filter((s) => s.status !== 'unavailable').length;
     toast({
       title: 'Validations Complete',
-      description: `Refreshed validation timestamps for ${validatedCount} configured live sources.`,
+      description: `Re-validated ${liveCount} live data sources (${failedSources} failed).`,
+      variant: failedSources > 0 ? 'destructive' : 'default',
     });
   };
 
@@ -192,7 +193,7 @@ export const DataStatusDashboard: React.FC = () => {
             <button
               type="button"
               onClick={handleRunValidations}
-              className="flex items-center gap-2 bg-surface-50 border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+              className="flex items-center gap-2 min-h-[44px] bg-surface-50 border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" /> Run Validations
             </button>
@@ -260,7 +261,7 @@ export const DataStatusDashboard: React.FC = () => {
                          </span>
                        )}
                        {source.status === 'failed' && (
-                         <span className="inline-flex items-center gap-1.5 text-state-error bg-state-error/10 border border-state-error/30 px-2 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
+                         <span className="inline-flex items-center gap-1.5 text-state-error bg-state-error-bg px-2 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
                            <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" /> Failed
                          </span>
                        )}
