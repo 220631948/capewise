@@ -40,6 +40,8 @@
  *     showSpatialBuilder now reads from the canonical overlayRegistryStore;
  *     DockedHUDToolbar writes the store (setSpatialBuilderOpen), this hook
  *     reads it. Single writer, single source of truth.
+ *   - 2026-12-24: Scoped useOverlayRegistry subscriptions to atomic selectors
+ *     so unrelated overlay mutations do not re-render MapPage consumers.
  *
  * AI AGENT NOTES:
  *   - The dual-state defect (design doc §12.3 finding 1) is FIXED:
@@ -56,10 +58,8 @@ import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import type { RightRailTab } from '@/components/map/rail/MapRightRail';
 
 export function useGisAgentShell() {
-  const {
-    showSpatialBuilder,
-    setSpatialBuilderOpen,
-  } = useOverlayRegistry();
+  const showSpatialBuilder = useOverlayRegistry((s) => s.showSpatialBuilder);
+  const setSpatialBuilderOpen = useOverlayRegistry((s) => s.setSpatialBuilderOpen);
 
   const [pendingGisAgentQuery, setPendingGisAgentQuery] = useState<string | null>(null);
   const [showGisAgent, setShowGisAgent] = useState(false);

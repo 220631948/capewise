@@ -115,4 +115,30 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(res.stdout, /Exempted files: 1/);
     });
   });
+
+  test('verifies .public-editorial and .dark status contrast pairs and blocks bg-state-*/[3-9]0 paired with text-state-*', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'BadBadge.tsx'),
+        `export const BadBadge = () => <span className="bg-state-success/60 border border-state-success/80 text-state-success">Verified</span>;\n`
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for bg-state-*/[3-9]0 + text-state-*');
+      assert.match(failRes.stdout, /PASS Public Editorial: Success text on subtle bg/);
+      assert.match(failRes.stdout, /High-opacity bg-state-\*\/\[3-9\]0 paired with text-state-\* .*:\s*1/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'BadBadge.tsx'),
+        `export const GoodBadge = () => <span className="bg-state-success-bg border border-state-success-border text-state-success">Verified</span>;\n`
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic bg-state-*-bg pairing to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /High-opacity bg-state-\*\/\[3-9\]0 paired with text-state-\* .*:\s*0/);
+    });
+  });
 });

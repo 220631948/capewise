@@ -45,6 +45,9 @@
  *   - 2026-09-09: Added safeParseJson and Accept headers in proxiedFetch to eliminate SyntaxError crashes on upstream HTML error responses.
  *   - 2026-12-13: 429 from /api/proxy stops the whole chunk/pagination loop
  *     instead of retrying; retries only burn more limiter tokens.
+ *   - 2026-12-24: Append incoming chunks in place, deduplicate and sanitize
+ *     Point coordinates incrementally per chunk with a shared seenIds set, and
+ *     deliver only newly arrived delta features to onBatch (eliminates O(B^2 * C) copies).
  *
  * AI AGENT NOTES:
  *   - Geometry repair assumes South African extent (lon 16-33, lat -35..-22)
@@ -81,6 +84,74 @@ async function safeParseJson(response: Response): Promise<any> {
   } catch {
     return { fallback: true, features: [], error: 'Failed to parse JSON response' };
   }
+}
+
+function appendInPlace(target: any[], items: readonly any[]) {
+  for (let i = 0; i < items.length; i++) {
+    target.push(items[i]);
+  }
+}
+
+/**
+ * Deduplicate features by OBJECTID/id against a shared seenIds set and sanitize
+ * Point coordinates to South African bounds (lon 16..33, lat -35..-22).
+ */
+function sanitizeAndDeduplicateChunk(features: readonly any[], seenIds: Set<unknown>): any[] {
+  const cleaned: any[] = [];
+  for (let i = 0; i < features.length; i++) {
+    const feature = features[i];
+    if (!feature) continue;
+
+    const id = feature.properties?.OBJECTID || feature.properties?.id;
+    if (id !== undefined) {
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+    }
+
+    if (!feature.geometry) continue;
+
+    // Check if Point type and sanitize
+    if (feature.geometry.type === 'Point') {
+      if (!Array.isArray(feature.geometry.coordinates) || feature.geometry.coordinates.length < 2) {
+        continue;
+      }
+      let [lon, lat] = feature.geometry.coordinates;
+
+      // Handle flipped coordinates (assuming SA bounds)
+      if (lat > 0 && lon < 0) {
+        // Both signs flipped
+        feature.geometry.coordinates = [-lon, -lat];
+        lon = feature.geometry.coordinates[0];
+        lat = feature.geometry.coordinates[1];
+      } else if (lat > 16 && lon < -22) {
+        // Swapped lon and lat
+        feature.geometry.coordinates = [lat, lon];
+        lon = feature.geometry.coordinates[0];
+        lat = feature.geometry.coordinates[1];
+      } else if (lon >= 16 && lon <= 33 && lat >= 22 && lat <= 35) {
+        // Missing negative sign on latitude
+        feature.geometry.coordinates = [lon, -lat];
+        lon = feature.geometry.coordinates[0];
+        lat = feature.geometry.coordinates[1];
+      } else if (lat >= 16 && lat <= 33 && lon >= 22 && lon <= 35) {
+        // Swapped and missing negative sign
+        feature.geometry.coordinates = [lat, -lon];
+        lon = feature.geometry.coordinates[0];
+        lat = feature.geometry.coordinates[1];
+      }
+
+      // Final bounds check for South Africa to avoid ocean placements (0,0 etc)
+      if (lon >= 16 && lon <= 33 && lat >= -35 && lat <= -22) {
+        cleaned.push(feature);
+      }
+      continue;
+    }
+
+    // Allow Polygons/Lines to pass through for now, or could check centroid
+    cleaned.push(feature);
+  }
+
+  return cleaned;
 }
 
 export async function fetchArcGISLayerAsGeoJSON(
@@ -152,7 +223,8 @@ export async function fetchArcGISLayerAsGeoJSON(
   const maxRecordCount = bbox ? 500 : 1000;
   // Viewport-bounded queries are capped to 2500 features to prevent browser freezing on metro-scale datasets
   const effectiveMaxFeatures = bbox ? 2500 : 100000;
-  let allFeatures: any[] = [];
+  const allFeatures: any[] = [];
+  const seenIds = new Set<unknown>();
   const maxRetries = 3;
 
   if (objectIds.length > 0) {
@@ -198,8 +270,11 @@ export async function fetchArcGISLayerAsGeoJSON(
            
            if (data.fallback) {
              if (data.features && Array.isArray(data.features)) {
-               allFeatures = allFeatures.concat(data.features);
-               if (onBatch) onBatch([...allFeatures]);
+               const cleanedChunk = sanitizeAndDeduplicateChunk(data.features, seenIds);
+               if (cleanedChunk.length > 0) {
+                 appendInPlace(allFeatures, cleanedChunk);
+                 if (onBatch) onBatch(cleanedChunk);
+               }
              }
              success = true;
              break;
@@ -217,12 +292,15 @@ export async function fetchArcGISLayerAsGeoJSON(
            }
 
            if (data.features && Array.isArray(data.features)) {
-             allFeatures = allFeatures.concat(data.features);
+             const cleanedChunk = sanitizeAndDeduplicateChunk(data.features, seenIds);
+             if (cleanedChunk.length > 0) {
+               appendInPlace(allFeatures, cleanedChunk);
+             }
              if (onProgress) {
                onProgress(allFeatures.length, totalCount);
              }
-             if (onBatch) {
-               onBatch([...allFeatures]);
+             if (onBatch && cleanedChunk.length > 0) {
+               onBatch(cleanedChunk);
              }
            }
            success = true;
@@ -284,8 +362,11 @@ export async function fetchArcGISLayerAsGeoJSON(
         
         if (data.fallback) {
           if (data.features && Array.isArray(data.features)) {
-            allFeatures = allFeatures.concat(data.features);
-            if (onBatch) onBatch([...allFeatures]);
+            const cleanedChunk = sanitizeAndDeduplicateChunk(data.features, seenIds);
+            if (cleanedChunk.length > 0) {
+              appendInPlace(allFeatures, cleanedChunk);
+              if (onBatch) onBatch(cleanedChunk);
+            }
           }
           hasMore = false;
           break;
@@ -305,14 +386,17 @@ export async function fetchArcGISLayerAsGeoJSON(
           break;
         }
 
-        allFeatures = allFeatures.concat(data.features);
+        const cleanedChunk = sanitizeAndDeduplicateChunk(data.features, seenIds);
+        if (cleanedChunk.length > 0) {
+          appendInPlace(allFeatures, cleanedChunk);
+        }
         retryCount = 0; // Reset retries on successful fetch
 
         if (onProgress) {
           onProgress(allFeatures.length, totalCount);
         }
-        if (onBatch) {
-          onBatch([...allFeatures]);
+        if (onBatch && cleanedChunk.length > 0) {
+          onBatch(cleanedChunk);
         }
 
         if (data.exceededTransferLimit) {
@@ -343,64 +427,9 @@ export async function fetchArcGISLayerAsGeoJSON(
     }
   }
 
-  // Sanitize Geometries
-  // Cape Town roughly: Lon 18.0 to 19.5, Lat -34.5 to -33.0
-  // South Africa: Lon 16 to 33, Lat -35 to -22
-  // Deduplicate before geometry check
-  const seenIds = new Set();
-  const deduplicatedFeatures = allFeatures.filter(f => {
-      const id = f.properties?.OBJECTID || f.properties?.id;
-      if (id !== undefined) {
-         if (seenIds.has(id)) return false;
-         seenIds.add(id);
-      }
-      return true;
-  });
-
-  const cleanedFeatures = deduplicatedFeatures.filter(feature => {
-    if (!feature.geometry) return false;
-    
-    // Check if Point type and sanitize
-    if (feature.geometry.type === 'Point') {
-       let [lon, lat] = feature.geometry.coordinates;
-       
-       // Handle flipped coordinates (assuming SA bounds)
-       if (lat > 0 && lon < 0) {
-          // Both signs flipped
-          feature.geometry.coordinates = [-lon, -lat];
-          lon = feature.geometry.coordinates[0];
-          lat = feature.geometry.coordinates[1];
-       } else if (lat > 16 && lon < -22) {
-          // Swapped lon and lat
-          feature.geometry.coordinates = [lat, lon];
-          lon = feature.geometry.coordinates[0];
-          lat = feature.geometry.coordinates[1];
-       } else if (lon >= 16 && lon <= 33 && lat >= 22 && lat <= 35) {
-          // Missing negative sign on latitude
-          feature.geometry.coordinates = [lon, -lat];
-          lon = feature.geometry.coordinates[0];
-          lat = feature.geometry.coordinates[1];
-       } else if (lat >= 16 && lat <= 33 && lon >= 22 && lon <= 35) {
-          // Swapped and missing negative sign
-          feature.geometry.coordinates = [lat, -lon];
-          lon = feature.geometry.coordinates[0];
-          lat = feature.geometry.coordinates[1];
-       }
-
-       // Final bounds check for South Africa to avoid ocean placements (0,0 etc)
-       if (lon >= 16 && lon <= 33 && lat >= -35 && lat <= -22) {
-          return true;
-       }
-       return false;
-    }
-    
-    // Allow Polygons/Lines to pass through for now, or could check centroid
-    return true;
-  });
-
   return {
     type: 'FeatureCollection',
-    features: cleanedFeatures,
+    features: allFeatures,
     totalCount
   };
 }

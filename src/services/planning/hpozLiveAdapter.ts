@@ -49,6 +49,10 @@ import pointToPolygonDistance from '@turf/point-to-polygon-distance';
 import { multiPolygon, point, polygon } from '@turf/helpers';
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from 'geojson';
 import { COCT_HERITAGE_BOUNDARIES } from '../../data/coctHeritageBoundaries';
+import {
+  NULL_ISLAND_EPSILON_1E4,
+  extractValidLngLat,
+} from '../../utils/coordinateGuards';
 
 export const ODP_SPLIT_3_HPOZ_URL =
   'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query';
@@ -388,36 +392,7 @@ function pointInsideFeature(
 function extractCoordinates(
   lngLat: [number, number] | { lat: number; lng: number } | null | undefined
 ): [number, number] | null {
-  let lng: number | null = null;
-  let lat: number | null = null;
-
-  if (Array.isArray(lngLat) && lngLat.length >= 2) {
-    lng = Number(lngLat[0]);
-    lat = Number(lngLat[1]);
-  } else if (
-    typeof lngLat === 'object' &&
-    lngLat !== null &&
-    'lng' in lngLat &&
-    'lat' in lngLat
-  ) {
-    lng = Number((lngLat as { lng: number; lat: number }).lng);
-    lat = Number((lngLat as { lng: number; lat: number }).lat);
-  }
-
-  if (
-    lng === null ||
-    lat === null ||
-    !Number.isFinite(lng) ||
-    !Number.isFinite(lat) ||
-    lng < -180 ||
-    lng > 180 ||
-    lat < -90 ||
-    lat > 90 ||
-    (Math.abs(lng) < 1e-4 && Math.abs(lat) < 1e-4)
-  ) {
-    return null;
-  }
-  return [lng, lat];
+  return extractValidLngLat(lngLat, NULL_ISLAND_EPSILON_1E4);
 }
 
 function buildInsideResult(

@@ -25,6 +25,8 @@
  *   - DISCOVERY_PATTERNS: tracked `src/**\/*.test.{ts,tsx}` and `scripts/**\/*.test.{ts,mjs}`
  *   - LEGACY_INCLUDED_TESTS: 4 CI-safe `scripts/test-*.ts` suites from `test:quality`
  *   - EXCLUDED_TESTS: Map<path, reason> for suites that cannot run in stateless CI
+ *   - ISOLATED_TIMING_TESTS: Set<path> of microbenchmark suites executed in a
+ *     dedicated sequential phase after the parallel batch to prevent CPU contention flakes
  *   - discoverTestFiles(): exported helper for unit verification
  *
  * DEPENDENCIES:
@@ -38,6 +40,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Created to eliminate manual test registration drift in CI.
+ *   - 2026-12-24: Run ISOLATED_TIMING_TESTS (`offlineCadastreService.test.ts`) in
+ *     an isolated sequential phase after the parallel batch so strict <5ms latency
+ *     assertions do not flake under concurrent Vite build / worker CPU contention.
  *
  * AI AGENT NOTES:
  *   - Never add a test to EXCLUDED_TESTS without a concrete, verifiable reason
@@ -100,6 +105,17 @@ export const EXCLUDED_TESTS = new Map([
   ],
 ]);
 
+/**
+ * Microbenchmark suites that assert strict wall-clock latency budgets (e.g. <5ms
+ * on 10,000 parcels). They remain fully included in `discoverTestFiles()` and
+ * run fail-closed on every `npm run test:discover`, but execute in a dedicated
+ * sequential phase after the parallel batch so concurrent workers and on-demand
+ * Vite builds do not cause OS scheduler preemption flakes.
+ */
+export const ISOLATED_TIMING_TESTS = new Set([
+  'src/services/__tests__/offlineCadastreService.test.ts',
+]);
+
 const SRC_TEST_RE = /^src\/.*\.test\.tsx?$/;
 const SCRIPTS_TEST_RE = /^scripts\/.*\.test\.(ts|mjs)$/;
 
@@ -155,6 +171,30 @@ function resolveTsxBin(repoRoot = REPO_ROOT) {
   return process.platform === 'win32' ? 'npx.cmd' : 'npx';
 }
 
+function runTsxTestBatch(tsxBin, files, extraArgs = []) {
+  const isNpx = tsxBin.endsWith('npx') || tsxBin.endsWith('npx.cmd');
+  const cmdArgs = isNpx
+    ? ['tsx', '--test', ...extraArgs, ...files]
+    : ['--test', ...extraArgs, ...files];
+
+  const result = spawnSync(tsxBin, cmdArgs, {
+    cwd: REPO_ROOT,
+    stdio: 'inherit',
+  });
+
+  if (result.error) {
+    console.error(`[test:discover] Failed to spawn ${tsxBin}:`, result.error.message);
+    return 1;
+  }
+
+  if (result.signal) {
+    console.error(`[test:discover] Terminated by signal ${result.signal}`);
+    return 1;
+  }
+
+  return result.status ?? 1;
+}
+
 function main() {
   const args = process.argv.slice(2);
   const listOnly = args.includes('--list');
@@ -186,25 +226,29 @@ function main() {
   }
 
   const tsxBin = resolveTsxBin(REPO_ROOT);
-  const isNpx = tsxBin.endsWith('npx') || tsxBin.endsWith('npx.cmd');
-  const cmdArgs = isNpx ? ['tsx', '--test', ...included] : ['--test', ...included];
+  const parallelBatch = included.filter((file) => !ISOLATED_TIMING_TESTS.has(file));
+  const isolatedBatch = included.filter((file) => ISOLATED_TIMING_TESTS.has(file));
 
-  const result = spawnSync(tsxBin, cmdArgs, {
-    cwd: REPO_ROOT,
-    stdio: 'inherit',
-  });
-
-  if (result.error) {
-    console.error(`[test:discover] Failed to spawn ${tsxBin}:`, result.error.message);
-    process.exit(1);
+  if (parallelBatch.length > 0) {
+    const status = runTsxTestBatch(tsxBin, parallelBatch);
+    if (status !== 0) {
+      process.exit(status);
+    }
   }
 
-  if (result.signal) {
-    console.error(`[test:discover] Terminated by signal ${result.signal}`);
-    process.exit(1);
+  if (isolatedBatch.length > 0) {
+    console.log(
+      `[test:discover] Running ${isolatedBatch.length} timing-sensitive microbenchmark suite(s) in isolation.`,
+    );
+    for (const file of isolatedBatch) {
+      const status = runTsxTestBatch(tsxBin, [file], ['--test-concurrency=1']);
+      if (status !== 0) {
+        process.exit(status);
+      }
+    }
   }
 
-  process.exit(result.status ?? 1);
+  process.exit(0);
 }
 
 const isDirectRun =

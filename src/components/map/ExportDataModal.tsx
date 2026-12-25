@@ -2,20 +2,29 @@
  * ============================================================
  * FILE: src/components/map/ExportDataModal.tsx
  * PURPOSE:
- *   Modal that exports the user's drawings, parcels, and map layers to common
- *   geo and CAD formats (GeoJSON, KML, CSV, AutoCAD DXF). Prepares export
- *   payloads, drives the download, and confirms completion to the user.
+ *   Modal that exports the user's drawings, selected property parcels
+ *   (single or multi-parcel spatial selection), and live rendered MapLibre
+ *   vector layers to common GIS and CAD formats (GeoJSON, KML, CSV,
+ *   AutoCAD DXF). Prepares validated payloads client-side, drives the
+ *   download, and reports completion or actionable guidance to the user.
  *
  * RESPONSIBILITIES:
- *   - Select export scope (drawings / parcels / layers), format, and DXF CRS
- *   - Serialize geometry + attributes via the geo export utility
- *   - Trigger file download and report success/failure
+ *   - Select export scope (drawings / selected parcels / active map layers),
+ *     file format, and DXF coordinate reference system
+ *   - Inspect live rendered vector features per active registry layer via a
+ *     read-only viewport extraction callback (zero network calls)
+ *   - Display per-layer checklist with name, category, feature count,
+ *     attribution notice, zoom/raster diagnostics, and restricted-rights lock
+ *   - Export multi-parcel spatialSelection collections with fallback to
+ *     single selectedErf
+ *   - Serialize validated EPSG:4326 features via geoExport serializers
  *
  * ARCHITECTURE ROLE:
  *   Data egress point converting in-app spatial data into shareable formats.
  *
  * KEY ELEMENTS:
  *   - ExportDataModal component
+ *   - utils/liveLayerExport (viewport extraction, deduplication, rights guard)
  *   - utils/geoExport (GeoJSON/KML/CSV/DXF serializers)
  *   - Export scope/format/CRS selection state
  *   - useToast (feedback)
@@ -23,87 +32,169 @@
  * DEPENDENCIES:
  *   - React
  *   - Radix Dialog primitive
+ *   - utils/liveLayerExport
  *   - utils/geoExport
  *   - useToast
  *
  * DATA FLOW:
  *   Input:
- *     Drawings, parcels, and layer collections to export.
+ *     Drawings, annotations, selectedErf, spatialSelection.selectedFeatures,
+ *     activeLayers, and read-only extractRenderedLayers callback.
  *   Output:
- *     Downloaded file; toast feedback.
+ *     Downloaded GeoJSON/KML/CSV/DXF file; toast feedback.
  *
  * CHANGE NOTES:
- *   - Coordinates are serialized in EPSG:4326 (WGS84).
- *   - Requires at least one data source to be selected.
- *   - 2026-09-05 integrity: geometry-less annotations are skipped on export
- *     (former [0,0] fallback violated the Null-Island guard).
- *   - 2026-11-29 (Wave 3 defect): the footer CTA moved from raw bg-emerald-600 /
- *     hover:bg-emerald-700 / text-white to the app's established affirmative-CTA
- *     idiom bg-state-success hover:bg-state-success/90 text-surface-50 (same
- *     pairing as ui/Button.tsx destructive, and as the export CTA in
- *     FeasibilityDossierExportModal). Raw emerald-600 (#059669) under white text
- *     measured 3.77:1 and failed AA in BOTH themes because raw Tailwind hues do
- *     not flip. Simply darkening the raw ramp does not work either: emerald-700
- *     fixes the text (5.48:1) and its rest-state boundary passes (5.24:1 light,
- *     3.26:1 dark), but its HOVER fill emerald-800 collapses the button boundary
- *     to 1.84:1 against the dark footer's inverted surface-50 (#0F172A), below
- *     the 3:1 non-text minimum - so hovering the CTA would fail 1.4.11. The
- *     emerald-700 to emerald-800 hover delta is 1.77:1, so the hover itself is
- *     plainly visible; the hover-state boundary is what disqualifies the ramp.
- *     state-success/text-surface-50 passes both the 4.5:1 text test and the 3:1
- *     boundary test in each theme: 4.79:1 light, 12.71:1 dark. The remaining
- *     emerald-* uses in this modal are the export feature's CATEGORICAL identity
- *     (selection borders, format icons, success banner) and are intentionally NOT
- *     status tokens - do not flatten them onto state-*.
- *   - 2026-11-29 (Wave 3 defect): the success banner's 10px status line moved
- *     from text-emerald-600 to text-emerald-700. The banner fills emerald-50
- *     (#ecfdf5), and emerald-600 (#059669) measured 3.58:1 against it, which
- *     fails 1.4.3 - at 10px this is normal text, so the 4.5:1 bar applies, not
- *     the 3:1 large-text bar. emerald-700 (#047857) measures 5.21:1 and stays
- *     inside the export feature's categorical emerald family. The 16px
- *     CheckCircle2 icon beside it keeps emerald-600 at 3.58:1: that is a
- *     non-text element, so the 3:1 bar applies and it passes.
+ *   - Coordinates are serialized in EPSG:4326 (WGS84) for GeoJSON/KML/CSV and
+ *     projected to Lo19, Local [0,0], or WGS84 for AutoCAD DXF.
+ *   - Null-Island [0,0] and non-finite coordinates are filtered before
+ *     serialization across all scopes and formats.
+ *   - 2026-12-24: Removed hardcoded active-layer stub; wired live rendered
+ *     MapLibre feature extraction, per-layer checklist with restricted-rights
+ *     lock, viewport clipping notice, and multi-parcel export from
+ *     spatialSelection.selectedFeatures.
+ *   - Uses semantic design tokens (surface-*, primary-*, state-*, focus-ring)
+ *     for WCAG 2.2 AA compliance across light and dark themes.
  *
  * AI AGENT NOTES:
- *   - Large exports should be chunked to avoid blocking the UI thread.
+ *   - Never issue network requests during export generation; extraction is
+ *     strictly client-side from rendered MapLibre layers.
  * ============================================================
  */
-import React, { useState } from 'react';
-import { Download, FileJson, FileSpreadsheet, FileCode, Layers, Info, CheckCircle2, MapPin, Compass } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Download,
+  FileJson,
+  FileSpreadsheet,
+  FileCode,
+  Layers,
+  Info,
+  CheckCircle2,
+  MapPin,
+  Compass,
+  Lock,
+  AlertTriangle,
+} from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { Drawing } from '@/hooks/useDrawings';
 import { Annotation } from '@/hooks/useAnnotations';
+import type { SelectedFeature } from '@/hooks/useSpatialSelection';
 import { convertGeoJsonToCsv, convertGeoJsonToKml, convertGeoJsonToDxf } from '@/utils/geoExport';
 import type { DxfCoordinateMode } from '@/utils/geoExport';
+import { downloadBlob } from '@/utils/blobDownload';
+import {
+  buildActiveLayersExportCollection,
+  buildDrawingsExportCollection,
+  buildParcelExportCollection,
+  extractRenderedLayerSnapshots,
+  type RenderedLayerSnapshot,
+} from '@/utils/liveLayerExport';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
 
-interface ExportDataModalProps {
+export interface ExportDataModalProps {
   isOpen: boolean;
   onClose: () => void;
-  selectedErf?: any;
+  selectedErf?: Record<string, unknown> | null;
+  selectedFeatures?: SelectedFeature[];
   drawings: Drawing[];
   annotations: Annotation[];
   activeLayers: string[];
+  extractRenderedLayers?: (activeLayerIds: string[]) => RenderedLayerSnapshot[];
 }
 
 export const ExportDataModal: React.FC<ExportDataModalProps> = ({
   isOpen,
   onClose,
   selectedErf,
+  selectedFeatures,
   drawings,
   annotations,
-  activeLayers
+  activeLayers,
+  extractRenderedLayers,
 }) => {
   const [exportScope, setExportScope] = useState<'drawings' | 'selected-parcel' | 'active-layers'>('drawings');
   const [exportFormat, setExportFormat] = useState<'geojson' | 'kml' | 'csv' | 'dxf'>('geojson');
   const [dxfCrs, setDxfCrs] = useState<DxfCoordinateMode>('lo19');
   const [isExporting, setIsExporting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>([]);
+  const [allowRestrictedOverride, setAllowRestrictedOverride] = useState(false);
   const { toast } = useToast();
 
+  const layerSnapshots = useMemo<RenderedLayerSnapshot[]>(() => {
+    if (!isOpen) return [];
+    if (typeof extractRenderedLayers === 'function') {
+      return extractRenderedLayers(activeLayers);
+    }
+    return extractRenderedLayerSnapshots(null, { activeLayerIds: activeLayers });
+  }, [isOpen, extractRenderedLayers, activeLayers]);
+
+  const parcelPreview = useMemo(
+    () => buildParcelExportCollection(selectedFeatures, selectedErf),
+    [selectedFeatures, selectedErf],
+  );
+
+  // Reset per-layer selection and rights override whenever modal opens or active layer snapshots refresh
+  useEffect(() => {
+    if (!isOpen) return;
+    setAllowRestrictedOverride(false);
+    setSelectedLayerIds(
+      layerSnapshots
+        .filter((snap) => !snap.isRasterOnly && !snap.isRestricted && snap.featureCount > 0)
+        .map((snap) => snap.id),
+    );
+  }, [isOpen, layerSnapshots]);
+
+  const restrictedSnapshots = useMemo(
+    () => layerSnapshots.filter((snap) => snap.isRestricted),
+    [layerSnapshots],
+  );
+
+  const totalRenderedVectorFeatures = useMemo(
+    () => layerSnapshots.reduce((sum, snap) => sum + (snap.isRasterOnly ? 0 : snap.featureCount), 0),
+    [layerSnapshots],
+  );
+
+  const zoomGatedMinZoom = useMemo(() => {
+    const mins = layerSnapshots
+      .filter((snap) => !snap.isRasterOnly && snap.isBelowMinZoom && typeof snap.minZoom === 'number')
+      .map((snap) => snap.minZoom as number);
+    return mins.length > 0 ? Math.min(...mins) : null;
+  }, [layerSnapshots]);
+
+  const allActiveAreRasterOnly = useMemo(
+    () => layerSnapshots.length > 0 && layerSnapshots.every((snap) => snap.isRasterOnly),
+    [layerSnapshots],
+  );
+
+  const hasActiveVectorTileLayer = useMemo(
+    () => layerSnapshots.some((snap) => snap.isVectorTileLayer),
+    [layerSnapshots],
+  );
+
   if (!isOpen) return null;
+
+  const handleToggleLayerSelection = (layerId: string) => {
+    setSuccessMsg(null);
+    setSelectedLayerIds((prev) =>
+      prev.includes(layerId) ? prev.filter((id) => id !== layerId) : [...prev, layerId],
+    );
+  };
+
+  const handleToggleRestrictedOverride = (checked: boolean) => {
+    setSuccessMsg(null);
+    setAllowRestrictedOverride(checked);
+    if (checked) {
+      const restrictedWithFeatures = restrictedSnapshots
+        .filter((snap) => !snap.isRasterOnly && snap.featureCount > 0)
+        .map((snap) => snap.id);
+      setSelectedLayerIds((prev) => Array.from(new Set([...prev, ...restrictedWithFeatures])));
+    } else {
+      const restrictedIdSet = new Set(restrictedSnapshots.map((snap) => snap.id));
+      setSelectedLayerIds((prev) => prev.filter((id) => !restrictedIdSet.has(id)));
+    }
+  };
 
   const handleStartExport = () => {
     setIsExporting(true);
@@ -111,138 +202,74 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
 
     setTimeout(() => {
       try {
-        let exportData: any = null;
+        let exportData: GeoJSON.FeatureCollection | null = null;
         let filename = 'export';
 
         if (exportScope === 'drawings') {
-          // Compile all custom user draw designs (polygons, line, etc) or annotations
           filename = 'map_drawings_annotations';
-          const features = [
-            ...drawings
-              .filter(d => Boolean(d.geometry))
-              .map(d => ({
-                type: 'Feature',
-                id: d.id,
-                properties: {
-                  dxfLayer: 'DRAWINGS',
-                  title: d.title || 'Untitled Drawing',
-                  type: d.geometryType,
-                  color: d.style?.fillColor || d.style?.strokeColor || '#3b82f6',
-                  exportedAt: new Date().toISOString()
-                },
-                geometry: typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry
-              })),
-            // Null-Island guard: annotations without geometry are skipped — never synthesize [0,0].
-            ...annotations.filter(a => Boolean(a.geometry)).map(a => ({
-              type: 'Feature',
-              id: a.id,
-              properties: {
-                dxfLayer: 'ANNOTATIONS',
-                title: a.title || 'Annotation Marker',
-                text: a.body || '',
-                color: '#ec4899'
-              },
-              geometry: a.geometry
-            }))
-          ];
-          exportData = {
-            type: 'FeatureCollection',
-            features
-          };
+          const built = buildDrawingsExportCollection(drawings, annotations);
+          if (built.featureCount === 0) {
+            toast({
+              title: 'No Drawings Available',
+              description: 'Draw a polygon, line, or place an annotation with valid coordinates before exporting.',
+              variant: 'warning',
+            });
+            setIsExporting(false);
+            return;
+          }
+          exportData = built.featureCollection;
         } else if (exportScope === 'selected-parcel') {
-          if (!selectedErf) {
-            toast({ title: 'No Parcel Selected', description: 'Please click an Erf on the map first.', variant: 'warning' });
+          const built = buildParcelExportCollection(selectedFeatures, selectedErf);
+          if (built.parcelCount === 0) {
+            toast({
+              title: 'No Parcel Selected',
+              description: 'Please select one or more erven on the map before exporting.',
+              variant: 'warning',
+            });
             setIsExporting(false);
             return;
           }
-          filename = `erf_${selectedErf.erfNumber || selectedErf.id || 'parcel'}`;
-          const resolvedGeometry =
-            selectedErf.geometry ??
-            (Array.isArray(selectedErf.coordinates) && selectedErf.coordinates.length > 0
-              ? typeof selectedErf.coordinates[0] === 'number'
-                ? { type: 'Point', coordinates: selectedErf.coordinates }
-                : { type: 'Polygon', coordinates: selectedErf.coordinates }
-              : selectedErf.center && typeof selectedErf.center.lng === 'number' && typeof selectedErf.center.lat === 'number'
-                ? { type: 'Point', coordinates: [selectedErf.center.lng, selectedErf.center.lat] }
-                : null);
-
-          exportData = {
-            type: 'FeatureCollection',
-            features: [
-              {
-                type: 'Feature',
-                id: selectedErf.id,
-                properties: {
-                  dxfLayer: 'ERF_BOUNDARY',
-                  erfNumber: selectedErf.erfNumber || '',
-                  sg26Code: selectedErf.sg26Code || selectedErf.SG26_CODE || selectedErf.properties?.SG26_CODE || '',
-                  areaSqm: selectedErf.areaSqm || selectedErf.extent || selectedErf.extentM2 || 0,
-                  suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Suburb',
-                  zoningCode: selectedErf.zoningCode || selectedErf.zoning || 'Single Residential 1',
-                  municipalValuation: selectedErf.valuationZar || selectedErf.municipalValuation || 0,
-                  ratesEstimateMonthly: selectedErf.ratesEstimateMonthly || 0,
-                  marketValuation: selectedErf.marketValuation || 0,
-                  coordinates: selectedErf.coordinates || []
-                },
-                geometry: resolvedGeometry
-              }
-            ]
-          };
+          filename = built.suggestedFilename;
+          exportData = built.featureCollection;
         } else if (exportScope === 'active-layers') {
-          filename = `active_map_layers`;
-          const features: any[] = [];
-          
-          // Assemble simulated spatial records based on active filters
-          if (activeLayers.includes('land_use_overlay')) {
-            features.push(
-              {
-                type: 'Feature',
-                properties: { dxfLayer: 'ZONING_OVERLAY', layer: 'Land Use', class: 'High Density Residential', color: '#13a18a' },
-                geometry: {
-                  type: 'Polygon',
-                  coordinates: [[
-                    [18.455, -33.985], [18.475, -33.985], [18.475, -33.975], [18.455, -33.975], [18.455, -33.985]
-                  ]]
-                }
-              },
-              {
-                type: 'Feature',
-                properties: { dxfLayer: 'ZONING_OVERLAY', layer: 'Land Use', class: 'Green Point Commercial', color: '#ec4899' },
-                geometry: {
-                  type: 'Polygon',
-                  coordinates: [[
-                    [18.395, -33.912], [18.415, -33.912], [18.415, -33.902], [18.395, -33.902], [18.395, -33.912]
-                  ]]
-                }
-              }
-            );
-          }
-          if (activeLayers.includes('infrastructure_overlay')) {
-            features.push(
-              {
-                type: 'Feature',
-                properties: { dxfLayer: 'ZONING_OVERLAY', layer: 'Infrastructure', assetClass: 'Transmission Line' },
-                geometry: {
-                  type: 'LineString',
-                  coordinates: [[18.4231, -33.9184], [18.4410, -33.9350], [18.4682, -33.9812]]
-                }
-              },
-              {
-                type: 'Feature',
-                properties: { dxfLayer: 'ZONING_OVERLAY', layer: 'Infrastructure', assetClass: 'Substation Gate', name: 'Roggebaai Station' },
-                geometry: { type: 'Point', coordinates: [18.4231, -33.9184] }
-              }
-            );
-          }
-          if (features.length === 0) {
-            toast({ title: 'No Active Layers', description: 'No active statutory GIS layers toggled on. Overlay is empty.', variant: 'warning' });
+          filename = 'active_map_layers';
+          const built = buildActiveLayersExportCollection(
+            layerSnapshots,
+            selectedLayerIds,
+            allowRestrictedOverride,
+          );
+
+          if (built.totalFeatureCount === 0) {
+            let description = 'No rendered vector features are selected for export.';
+            if (layerSnapshots.length === 0) {
+              description = 'No active map layers are toggled on. Enable a vector layer from the Layers panel first.';
+            } else if (allActiveAreRasterOnly) {
+              description = 'Active layers are raster-only overlays. Toggle a vector layer to export GIS geometry.';
+            } else if (totalRenderedVectorFeatures === 0 && zoomGatedMinZoom !== null) {
+              description = `Zoom in to level ${zoomGatedMinZoom}+ so active vector layers render in the viewport before exporting.`;
+            } else if (totalRenderedVectorFeatures === 0) {
+              description = 'Active vector layers have zero rendered features in the current viewport. Zoom in or pan to layer coverage.';
+            } else if (built.skippedRestrictedLayers.length > 0 || (restrictedSnapshots.length > 0 && !allowRestrictedOverride)) {
+              description = 'Selected layer has restricted redistribution rights. Confirm written publisher permission override or choose an approved vector layer.';
+            } else if (selectedLayerIds.length === 0) {
+              description = 'Select at least one active vector layer with rendered features from the checklist above.';
+            }
+
+            toast({
+              title: 'Nothing to Export',
+              description,
+              variant: 'warning',
+            });
             setIsExporting(false);
             return;
           }
-          exportData = {
-            type: 'FeatureCollection',
-            features
-          };
+
+          exportData = built.featureCollection;
+        }
+
+        if (!exportData) {
+          setIsExporting(false);
+          return;
         }
 
         let outputString = '';
@@ -272,44 +299,56 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
         }
 
         const blob = new Blob([outputString], { type: `${mimeType};charset=utf-8` });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${filename}_${Date.now()}.${extension}`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        downloadBlob(blob, `${filename}_${Date.now()}.${extension}`);
 
-        setSuccessMsg(`Successfully exported ${exportScope.replace('-', ' ')} as ${exportFormat.toUpperCase()}`);
-      } catch (err: any) {
+        const exportedCount = exportData.features.length;
+        setSuccessMsg(
+          `Successfully exported ${exportedCount} ${exportedCount === 1 ? 'feature' : 'features'} (${exportScope.replace('-', ' ')}) as ${exportFormat.toUpperCase()}`,
+        );
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Unexpected export error';
         console.error('Export Error:', err);
-        toast({ title: 'Export Failed', description: `Failed to complete compilation of file: ${err.message}`, variant: 'destructive' });
+        toast({
+          title: 'Export Failed',
+          description: `Failed to complete compilation of file: ${message}`,
+          variant: 'destructive',
+        });
       } finally {
         setIsExporting(false);
       }
-    }, 800);
+    }, 150);
   };
+
+  const singleSelectedParcelLabel =
+    (selectedErf?.erfNumber as string | undefined) ||
+    (selectedErf?.id as string | undefined) ||
+    String(
+      (parcelPreview.featureCollection.features[0]?.properties as Record<string, unknown> | undefined)?.erfNumber ||
+        parcelPreview.featureCollection.features[0]?.id ||
+        '',
+    );
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-w-[440px] p-0 gap-0 overflow-hidden">
+      <DialogContent className="max-w-[500px] max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden">
         {/* Header */}
-        <DialogHeader className="p-5 border-b border-surface-100 bg-surface-50">
+        <DialogHeader className="p-5 border-b border-surface-100 bg-surface-50 shrink-0">
           <DialogTitle className="flex items-center gap-2.5">
-            <Download className="h-5 w-5 text-state-success" />
+            <Download className="h-5 w-5 text-state-success shrink-0" aria-hidden="true" />
             <div>
               <span className="font-bold text-surface-900 text-sm">Spatial Data Export</span>
-              <span className="block text-[10px] text-surface-500 font-normal">CapeWise GIS intelligence package generator</span>
+              <span className="block text-[10px] text-surface-500 font-normal">
+                CapeWise GIS intelligence package generator
+              </span>
             </div>
           </DialogTitle>
         </DialogHeader>
 
         {/* Content */}
-        <div className="p-6 space-y-5 overflow-y-auto">
+        <div className="p-6 space-y-5 overflow-y-auto flex-1">
           {successMsg && (
             <div className="bg-state-success-bg border border-state-success-border text-state-success text-xs rounded-2xl p-4 flex gap-3 items-start animate-in slide-in-from-top-2">
-              <CheckCircle2 className="h-4 w-4 text-state-success shrink-0 mt-0.5" />
+              <CheckCircle2 className="h-4 w-4 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <p className="font-bold">System Export Generated</p>
                 <p className="text-[10px] mt-0.5 text-state-success">{successMsg}</p>
@@ -319,76 +358,237 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
 
           {/* Step 1: Select Scope */}
           <div className="space-y-2">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 block">1. Select Target scope</label>
+            <label className="text-[10px] font-bold uppercase tracking-widest text-surface-500 block">
+              1. Select Target scope
+            </label>
             <div className="grid grid-cols-1 gap-2">
               <button
+                type="button"
                 onClick={() => { setExportScope('drawings'); setSuccessMsg(null); }}
+                aria-pressed={exportScope === 'drawings'}
                 className={cn(
-                  "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]",
+                  'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportScope === 'drawings'
-                    ? "border-state-success bg-state-success/20 text-surface-900 shadow-sm"
-                    : "border-surface-200 hover:border-state-success"
+                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-sm'
+                    : 'border-surface-200 hover:border-state-success',
                 )}
               >
-                <Layers className="h-5 w-5 text-surface-400" />
+                <Layers className="h-5 w-5 text-surface-500 shrink-0" aria-hidden="true" />
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-[11px]">Map Drawings & Annotations</p>
-                  <p className="text-[9px] text-surface-500 mt-0.5">Exports all customized polygons, pins, and label cards currently created.</p>
-                </div>
-              </button>
-
-              <button
-                onClick={() => { setExportScope('selected-parcel'); setSuccessMsg(null); }}
-                className={cn(
-                  "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]",
-                  exportScope === 'selected-parcel'
-                    ? "border-state-success bg-state-success/20 text-surface-900 shadow-sm"
-                    : "border-surface-200 hover:border-state-success"
-                )}
-              >
-                <MapPin className="h-5 w-5 text-surface-400" />
-                <div className="flex-1 min-w-0">
-                  <p className="font-bold text-[11px]">Selected Property Parcel</p>
-                  <p className="text-[9px] text-surface-500 mt-0.5">
-                    {selectedErf ? `Export Erf Number ${selectedErf.erfNumber || selectedErf.id}` : 'No active parcel selected on the map.'}
+                  <p className="text-[9px] text-surface-600 mt-0.5">
+                    Exports all customized polygons, pins, and label cards currently created.
                   </p>
                 </div>
               </button>
 
               <button
-                onClick={() => { setExportScope('active-layers'); setSuccessMsg(null); }}
+                type="button"
+                onClick={() => { setExportScope('selected-parcel'); setSuccessMsg(null); }}
+                aria-pressed={exportScope === 'selected-parcel'}
                 className={cn(
-                  "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]",
-                  exportScope === 'active-layers'
-                    ? "border-state-success bg-state-success/20 text-surface-900 shadow-sm"
-                    : "border-surface-200 hover:border-state-success"
+                  'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  exportScope === 'selected-parcel'
+                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-sm'
+                    : 'border-surface-200 hover:border-state-success',
                 )}
               >
-                <Layers className="h-5 w-5 text-surface-400" />
+                <MapPin className="h-5 w-5 text-surface-500 shrink-0" aria-hidden="true" />
                 <div className="flex-1 min-w-0">
-                  <p className="font-bold text-[11px]">Statutory GIS Layers</p>
-                  <p className="text-[9px] text-surface-500 mt-0.5">Exports active Land Use elements or Power sub-grid pipelines on screen.</p>
+                  <p className="font-bold text-[11px]">
+                    {parcelPreview.parcelCount > 1
+                      ? `Selected Property Parcels (${parcelPreview.parcelCount})`
+                      : 'Selected Property Parcel'}
+                  </p>
+                  <p className="text-[9px] text-surface-600 mt-0.5">
+                    {parcelPreview.parcelCount > 1
+                      ? `Export all ${parcelPreview.parcelCount} selected parcels from the map in one file.`
+                      : parcelPreview.parcelCount === 1
+                        ? `Export Erf Number ${singleSelectedParcelLabel || 'Selected Parcel'}`
+                        : 'No active parcel selected on the map.'}
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setExportScope('active-layers'); setSuccessMsg(null); }}
+                aria-pressed={exportScope === 'active-layers'}
+                className={cn(
+                  'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  exportScope === 'active-layers'
+                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-sm'
+                    : 'border-surface-200 hover:border-state-success',
+                )}
+              >
+                <Layers className="h-5 w-5 text-surface-500 shrink-0" aria-hidden="true" />
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-[11px]">Active GIS Layers</p>
+                  <p className="text-[9px] text-surface-600 mt-0.5">
+                    {layerSnapshots.length === 0
+                      ? 'No active layers toggled on in the map workspace.'
+                      : `${layerSnapshots.length} active ${layerSnapshots.length === 1 ? 'layer' : 'layers'} · ${totalRenderedVectorFeatures} rendered ${totalRenderedVectorFeatures === 1 ? 'feature' : 'features'} in viewport`}
+                  </p>
                 </div>
               </button>
             </div>
           </div>
 
+          {/* Per-layer checklist for active-layers scope */}
+          {exportScope === 'active-layers' && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-surface-600">
+                  Active layers in viewport
+                </span>
+                <span className="text-[10px] text-surface-500">
+                  {selectedLayerIds.length} selected
+                </span>
+              </div>
+
+              {layerSnapshots.length === 0 ? (
+                <div className="bg-state-warning-bg border border-state-warning-border rounded-xl p-3 flex gap-2.5 items-start">
+                  <AlertTriangle className="h-4 w-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                  <p className="text-[10px] text-surface-800 leading-normal">
+                    No active map layers are toggled on. Open the Layers panel and enable at least one vector layer before exporting.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                  {layerSnapshots.map((snap) => {
+                    const isLocked = snap.isRestricted && !allowRestrictedOverride;
+                    const isDisabled = snap.isRasterOnly || snap.featureCount === 0 || isLocked;
+                    const isChecked = selectedLayerIds.includes(snap.id) && !isDisabled;
+
+                    return (
+                      <label
+                        key={snap.id}
+                        className={cn(
+                          'flex items-start gap-2.5 p-2.5 rounded-xl border text-left transition-colors',
+                          isDisabled
+                            ? 'border-surface-200 bg-surface-50 opacity-80 cursor-not-allowed'
+                            : isChecked
+                              ? 'border-state-success bg-state-success/10 cursor-pointer'
+                              : 'border-surface-200 bg-surface-50 hover:border-surface-300 cursor-pointer',
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          disabled={isDisabled}
+                          onChange={() => handleToggleLayerSelection(snap.id)}
+                          aria-label={`Export layer ${snap.name}`}
+                          className="mt-0.5 h-3.5 w-3.5 accent-primary-600 focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-surface-900 truncate flex items-center gap-1.5">
+                              {snap.isRestricted && (
+                                <Lock className="h-3 w-3 text-state-warning shrink-0" aria-hidden="true" />
+                              )}
+                              {snap.name}
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-[9px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-surface-100 text-surface-700 font-medium">
+                                {snap.category}
+                              </span>
+                              <span className="text-[10px] font-mono text-surface-700">
+                                {snap.isRasterOnly ? 'Raster' : `${snap.featureCount}`}
+                              </span>
+                            </div>
+                          </div>
+
+                          {snap.attribution && (
+                            <p className="text-[9px] text-surface-500 mt-0.5 truncate">
+                              Attribution: {snap.attribution}
+                            </p>
+                          )}
+
+                          {snap.isRestricted && (
+                            <p className="text-[9px] text-state-warning mt-0.5 leading-snug">
+                              {isLocked
+                                ? `Locked (restricted rights): ${snap.license || 'Written publisher permission required before export.'}`
+                                : 'Restricted rights override enabled for this export.'}
+                            </p>
+                          )}
+
+                          {snap.isRasterOnly && (
+                            <p className="text-[9px] text-surface-500 mt-0.5">
+                              Raster overlay — no vector geometry available to export.
+                            </p>
+                          )}
+
+                          {!snap.isRasterOnly && snap.featureCount === 0 && (
+                            <p className="text-[9px] text-state-warning mt-0.5">
+                              {snap.isBelowMinZoom && typeof snap.minZoom === 'number'
+                                ? `0 rendered features — zoom in to level ${snap.minZoom}+ to load this layer.`
+                                : '0 rendered features in current viewport — zoom in or pan to layer coverage.'}
+                            </p>
+                          )}
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+
+              {layerSnapshots.length > 0 && totalRenderedVectorFeatures === 0 && (
+                <div className="bg-state-warning-bg border border-state-warning-border rounded-xl p-3 flex gap-2.5 items-start">
+                  <AlertTriangle className="h-4 w-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                  <p className="text-[10px] text-surface-800 leading-normal">
+                    {allActiveAreRasterOnly
+                      ? 'Only raster overlays are currently active. Toggle a vector layer in the Layers panel before exporting.'
+                      : zoomGatedMinZoom !== null
+                        ? `No vector features are rendered at the current zoom level. Zoom in to level ${zoomGatedMinZoom}+ or toggle a visible vector layer before exporting.`
+                        : 'No rendered vector features are visible in the current viewport. Zoom in or pan to layer coverage before exporting.'}
+                  </p>
+                </div>
+              )}
+
+              {restrictedSnapshots.length > 0 && (
+                <label className="flex items-start gap-2.5 p-2.5 rounded-xl border border-state-warning-border bg-state-warning-bg cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allowRestrictedOverride}
+                    onChange={(e) => handleToggleRestrictedOverride(e.target.checked)}
+                    className="mt-0.5 h-3.5 w-3.5 accent-primary-600 focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  />
+                  <span className="text-[10px] text-surface-800 leading-snug">
+                    <strong>Rights override:</strong> Include restricted layers ({restrictedSnapshots.map((s) => s.name).join(', ')}). I confirm written publisher permission is on file.
+                  </span>
+                </label>
+              )}
+
+              <div className="bg-surface-50 border border-surface-200 p-3 rounded-xl flex gap-2 items-start">
+                <Info className="h-3.5 w-3.5 text-surface-500 shrink-0 mt-0.5" aria-hidden="true" />
+                <p className="text-[9.5px] text-surface-600 leading-normal">
+                  Viewport extraction exports vector features currently visible at the active zoom level.
+                  {hasActiveVectorTileLayer
+                    ? ' Vector-tile layers (erf_boundaries, wcg-provincial-cadastre, cct-udz-boundary) may clip polygons at tile edges.'
+                    : ' Vector-tile layers may clip polygons at tile boundaries.'}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Step 2: Format Choice */}
           <div className="space-y-2">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-surface-600 block">2. Select file format</label>
+            <label className="text-[10px] font-bold uppercase tracking-widest text-surface-600 block">
+              2. Select file format
+            </label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 type="button"
                 onClick={() => { setExportFormat('geojson'); setSuccessMsg(null); }}
                 aria-pressed={exportFormat === 'geojson'}
                 className={cn(
-                  "min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                  'min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportFormat === 'geojson'
-                    ? "border-state-success bg-state-success/20 text-state-success font-bold"
-                    : "border-surface-200 hover:border-state-success text-surface-500"
+                    ? 'border-state-success bg-state-success/20 text-state-success font-bold'
+                    : 'border-surface-200 hover:border-state-success text-surface-600',
                 )}
               >
-                <FileJson className="h-4 w-4 text-state-success shrink-0" />
+                <FileJson className="h-4 w-4 text-state-success shrink-0" aria-hidden="true" />
                 <span className="text-[10px]">GeoJSON (.geojson)</span>
               </button>
 
@@ -397,10 +597,10 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 onClick={() => { setExportFormat('dxf'); setSuccessMsg(null); }}
                 aria-pressed={exportFormat === 'dxf'}
                 className={cn(
-                  "min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                  'min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportFormat === 'dxf'
-                    ? "border-state-success bg-state-success/20 text-state-success font-bold"
-                    : "border-surface-200 hover:border-state-success text-surface-500"
+                    ? 'border-state-success bg-state-success/20 text-state-success font-bold'
+                    : 'border-surface-200 hover:border-state-success text-surface-600',
                 )}
               >
                 <Compass className="h-4 w-4 text-state-success shrink-0" aria-hidden="true" />
@@ -412,13 +612,13 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 onClick={() => { setExportFormat('kml'); setSuccessMsg(null); }}
                 aria-pressed={exportFormat === 'kml'}
                 className={cn(
-                  "min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                  'min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportFormat === 'kml'
-                    ? "border-state-success bg-state-success/20 text-state-success font-bold"
-                    : "border-surface-200 hover:border-state-success text-surface-500"
+                    ? 'border-state-success bg-state-success/20 text-state-success font-bold'
+                    : 'border-surface-200 hover:border-state-success text-surface-600',
                 )}
               >
-                <FileCode className="h-4 w-4 text-state-success shrink-0" />
+                <FileCode className="h-4 w-4 text-state-success shrink-0" aria-hidden="true" />
                 <span className="text-[10px]">Google KML (.kml)</span>
               </button>
 
@@ -427,13 +627,13 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 onClick={() => { setExportFormat('csv'); setSuccessMsg(null); }}
                 aria-pressed={exportFormat === 'csv'}
                 className={cn(
-                  "min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                  'min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportFormat === 'csv'
-                    ? "border-state-success bg-state-success/20 text-state-success font-bold"
-                    : "border-surface-200 hover:border-state-success text-surface-500"
+                    ? 'border-state-success bg-state-success/20 text-state-success font-bold'
+                    : 'border-surface-200 hover:border-state-success text-surface-600',
                 )}
               >
-                <FileSpreadsheet className="h-4 w-4 text-state-success shrink-0" />
+                <FileSpreadsheet className="h-4 w-4 text-state-success shrink-0" aria-hidden="true" />
                 <span className="text-[10px]">CSV (.csv)</span>
               </button>
             </div>
@@ -458,10 +658,10 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                     aria-checked={dxfCrs === opt.id}
                     onClick={() => { setDxfCrs(opt.id); setSuccessMsg(null); }}
                     className={cn(
-                      "min-h-[44px] flex flex-col items-center justify-center px-2 py-2 border rounded-xl text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                      'min-h-[44px] flex flex-col items-center justify-center px-2 py-2 border rounded-xl text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       dxfCrs === opt.id
-                        ? "border-primary-600 bg-primary-500/10 text-surface-900 font-bold"
-                        : "border-surface-200 bg-surface-50 hover:border-surface-400 text-surface-700"
+                        ? 'border-primary-600 bg-primary-500/10 text-surface-900 font-bold'
+                        : 'border-surface-200 bg-surface-50 hover:border-surface-400 text-surface-700',
                     )}
                   >
                     <span className="text-[10px] font-bold leading-tight">{opt.label}</span>
@@ -477,7 +677,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
             <p className="text-[10px] text-surface-600 leading-normal">
               {exportFormat === 'dxf' ? (
                 <>
-                  AutoCAD R2000 ASCII DXF runs client-side with named layers (<code>ERF_BOUNDARY</code>, <code>DRAWINGS</code>, <code>ANNOTATIONS</code>, <code>LABELS</code>, <code>ZONING_OVERLAY</code>) in{' '}
+                  AutoCAD R2000 ASCII DXF runs client-side with category-separated CAD layers (<code>ERF_BOUNDARY</code>, <code>ZONING_OVERLAY</code>, <code>INFRASTRUCTURE</code>, <code>ENVIRONMENT</code>, <code>RISK_HAZARD</code>, <code>LAND_USE</code>, <code>TRANSPORT</code>, <code>DRAWINGS</code>, <code>ANNOTATIONS</code>, <code>LABELS</code>) in{' '}
                   <strong>
                     {dxfCrs === 'lo19'
                       ? 'Hartebeesthoek94 Lo19 (EPSG:2048 metres)'
@@ -488,7 +688,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 </>
               ) : (
                 <>
-                  Exports run client-side to preserve corporate spatial secrecy. Values conform precisely to <strong>WGS84 (EPSG:4326)</strong> coordinate projection specifications.
+                  Exports run client-side with zero external network calls. Coordinates conform to <strong>WGS84 (EPSG:4326)</strong> with Null Island validation.
                 </>
               )}
             </p>
@@ -496,7 +696,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
         </div>
 
         {/* Footer */}
-        <DialogFooter className="p-5 border-t border-surface-100 bg-surface-50">
+        <DialogFooter className="p-5 border-t border-surface-100 bg-surface-50 shrink-0">
           <Button variant="outline" className="flex-1 text-[11px]" onClick={onClose}>
             Cancel
           </Button>

@@ -922,9 +922,7 @@ const durbanvilleString1952 = buildPlanningSection(
 assert(durbanvilleString1952.heritage?.section34.yearBuilt === 1952, 'Numeric string yearBuilt "1952" parses to integer 1952');
 assert(durbanvilleString1952.heritage?.section34.section34Triggered === true, 'Numeric string yearBuilt "1952" triggers Section 34 permit prompt');
 
-// 4.7 PropertyPlanningTab Alias Verification
-const { PropertyPlanningTab } = await import('../src/components/planning/PropertyPlanningTab.tsx');
-assert(typeof PropertyPlanningTab === 'function', 'PropertyPlanningTab is exported as a React FC');
+// 4.7 DevelopmentRightsCard Export Verification
 const { DevelopmentRightsCard } = await import('../src/components/planning/DevelopmentRightsCard.tsx');
 assert(typeof DevelopmentRightsCard === 'function', 'DevelopmentRightsCard is exported as a React FC');
 

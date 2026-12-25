@@ -32,6 +32,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import express from 'express';
 import { registerSuburbRoutes } from '../src/server/routes/suburbRoutes.ts';
+import { resetSuburbListCache } from '../src/services/suburbRegistryService.ts';
 
 const REPO_ROOT = resolve(new URL(import.meta.url).pathname, '..', '..');
 
@@ -107,10 +108,12 @@ describe('suburbRoutes mount and HTTP contract', () => {
 
   beforeEach(() => {
     originalFetch = globalThis.fetch;
+    resetSuburbListCache();
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    resetSuburbListCache();
   });
 
   it('server.ts imports and mounts registerSuburbRoutes(app) before /api 404 and SPA fallback', () => {
@@ -179,6 +182,32 @@ describe('suburbRoutes mount and HTTP contract', () => {
     assert.equal(res.body.suburbs[0].medianValueZar, 3400000);
     assert.ok(typeof res.body.source === 'string' && res.body.source.length > 0);
     assert.ok(typeof res.body.lastUpdated === 'string');
+  });
+
+  it('GET /api/suburbs serves repeated search, sort, and page requests from the valuation cache', async () => {
+    let upstreamCalls = 0;
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = String(input?.url ?? input);
+      if (url.startsWith('http://127.0.0.1:')) {
+        return originalFetch(input, init);
+      }
+      upstreamCalls += 1;
+      return new Response(JSON.stringify(MOCK_ROLL_RESPONSE), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const app = buildTestApp();
+    const first = await requestJson(app, '/api/suburbs?search=sea&sort=medianValueZar&dir=desc&page=1');
+    const second = await requestJson(app, '/api/suburbs?search=ath&sort=suburb&dir=asc&page=1');
+    const third = await requestJson(app, '/api/suburbs?sort=propertyCount&dir=desc&page=1&pageSize=2');
+
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.equal(third.status, 200);
+    assert.equal(second.body.suburbs[0].suburb, 'Athlone');
+    assert.equal(upstreamCalls, 1, 'repeated /api/suburbs queries within TTL must hit cache');
   });
 
   it('GET /api/suburbs maps upstream failures to 502/504 (never 404)', async () => {

@@ -44,6 +44,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
 import { Timestamp } from 'firebase-admin/firestore';
 import { createGeminiHandler, createSpatialAnalyzeHandler } from './geminiRoutes.ts';
@@ -53,21 +54,19 @@ const originalKey = process.env.GEMINI_API_KEY;
 let server: Server | undefined;
 let baseUrl = '';
 
-const adminApp = {
-  auth: () => ({
-    verifyIdToken: async (token: string) => {
-      if (token !== 'valid-token') throw new Error('invalid token');
-      return { uid: 'test-user' };
-    },
-  }),
-};
+const adminAuth = {
+  verifyIdToken: async (token: string) => {
+    if (token !== 'valid-token') throw new Error('invalid token');
+    return { uid: 'test-user' };
+  },
+} as any;
 
 before(async () => {
   delete process.env.GEMINI_API_KEY;
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ adminApp }));
-  app.post('/api/spatial-analyze', createSpatialAnalyzeHandler({ adminApp }));
+  app.post('/api/gemini', createGeminiHandler({ adminAuth }));
+  app.post('/api/spatial-analyze', createSpatialAnalyzeHandler({ adminAuth }));
   server = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -133,7 +132,7 @@ test('gemini areaSummary uses the deterministic template without a key', async (
     payload: { evidencePacket: { parcel: { erfNumber: '1042', suburb: 'Retreat' }, zoning: { code: 'SR1' }, evidenceHash: 'abc123' } },
   });
   assert.equal(res.status, 200);
-  const json: any = await res.json();
+  const json = await res.json();
   assert.equal(json.fallback, true);
   assert.equal(json.evidenceHash, 'abc123');
   assert.match(json.facts, /Parcel 1042 in Retreat/);
@@ -188,7 +187,7 @@ test('VQ-001: gemini handler scrubs PII fields from payload before processing', 
       capturedBody = req.body;
       next();
     },
-    createGeminiHandler({ getAdminApp: () => adminApp }),
+    createGeminiHandler({ getAdminAuth: () => adminAuth }),
   );
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -245,22 +244,12 @@ async function withAreaSummaryServer(
   const prevFetch = globalThis.fetch;
   process.env.GEMINI_API_KEY = 'offline-test-key';
 
-  const stubAdminApp = {
-    auth: () => ({
-      verifyIdToken: async (token: string) => {
-        if (token !== 'valid-token') throw new Error('invalid token');
-        return { uid: 'test-user', tenantId: 'tenant-1' };
-      },
-    }),
-    firestore: () => ({
-      collection: () => ({
-        doc: () => ({
-          get: async () => ({ exists: false }),
-          set: async () => undefined,
-        }),
-      }),
-    }),
-  };
+  const stubAdminAuth = {
+    verifyIdToken: async (token: string) => {
+      if (token !== 'valid-token') throw new Error('invalid token');
+      return { uid: 'test-user', tenantId: 'tenant-1' };
+    },
+  } as any;
 
   globalThis.fetch = (async (input: any) => {
     const url = typeof input === 'string' ? input : input?.url ?? '';
@@ -272,7 +261,7 @@ async function withAreaSummaryServer(
 
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ getAdminApp: () => stubAdminApp, getDb: opts.getDb }));
+  app.post('/api/gemini', createGeminiHandler({ getAdminAuth: () => stubAdminAuth, getDb: opts.getDb }));
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -430,7 +419,7 @@ test('VQ-004: areaSummary fails closed with 503 when quota increment write fails
         body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
       });
       assert.equal(res.status, 503);
-      const body: any = await res.json();
+      const body = await res.json();
       assert.equal(body.code, 'TENANT_QUOTA_RECORD_FAILED');
       assert.match(body.error, /tenant quota could not be recorded/i);
     },
@@ -585,9 +574,24 @@ async function withCustomAreaSummaryServer(
     return opts.fetchImpl(url, init);
   }) as typeof fetch;
 
+  const areaSummaryTestLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ getAdminApp: () => stubAdminApp, getDb: opts.getDb }));
+  app.post(
+    '/api/gemini',
+    areaSummaryTestLimiter,
+    createGeminiHandler({
+      getAdminAuth: () => stubAdminApp.auth() as any,
+      getAdminApp: () => stubAdminApp as any,
+      getDb: opts.getDb,
+    }),
+  );
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -685,7 +689,7 @@ test('areaSummary cache hit returns cache: true with 0 upstream and 0 Gemini cal
         body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
       });
       assert.equal(firstRes.status, 200);
-      const firstJson: any = await firstRes.json();
+      const firstJson = await firstRes.json();
       assert.equal(firstJson.cache, undefined);
       assert.equal(upstreamCalls, 5);
       assert.equal(geminiCalls, 1);
@@ -707,7 +711,7 @@ test('areaSummary cache hit returns cache: true with 0 upstream and 0 Gemini cal
         body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
       });
       assert.equal(secondRes.status, 200);
-      const secondJson: any = await secondRes.json();
+      const secondJson = await secondRes.json();
       assert.equal(secondJson.cache, true);
       assert.equal(secondJson.evidenceHash, firstJson.evidenceHash);
       assert.equal(secondJson.facts, firstJson.facts);
@@ -724,7 +728,7 @@ test('areaSummary cache hit returns cache: true with 0 upstream and 0 Gemini cal
         body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
       });
       assert.equal(tenant2Res.status, 200);
-      const tenant2Json: any = await tenant2Res.json();
+      const tenant2Json = await tenant2Res.json();
       assert.equal(tenant2Json.cache, undefined);
       assert.equal(upstreamCalls, 10);
       assert.equal(geminiCalls, 2);
@@ -782,7 +786,7 @@ test('areaSummary stale cache entry triggers fresh fetch and overwrites same ${t
         body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
       });
       assert.equal(res.status, 200);
-      const json: any = await res.json();
+      const json = await res.json();
       assert.equal(json.cache, undefined);
       assert.equal(json.facts, 'Fresh parcel 1042 summary.');
       assert.equal(upstreamCalls, 5);

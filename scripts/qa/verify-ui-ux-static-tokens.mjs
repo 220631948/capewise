@@ -29,6 +29,9 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added .dark and .public-editorial status token contrast checks
+ *     (with rgba compositing over bg-elevated) and AST guard failing when a JSX
+ *     element combines bg-state-<role>/[3-9]0 with text-state-<role>.
  *   - 2026-12-21: Added --src-dir CLI flag for isolated regression testing of
  *     the strict zero-tolerance raw neutral and chromatic Tailwind palette gate.
  *   - 2026-10-28 (B2): the icon-only-button check now parses with the TypeScript
@@ -80,9 +83,29 @@ function luminance([r, g, b]) {
   return 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2];
 }
 
-function contrast(hex1, hex2) {
-  const l1 = luminance(hexToRgb(hex1));
-  const l2 = luminance(hexToRgb(hex2));
+function parseColor(value, backdropHex) {
+  if (!value) return null;
+  if (value.startsWith('#')) return hexToRgb(value);
+  const rgba = value.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)$/i);
+  if (!rgba) return null;
+  const [r, g, b] = [Number(rgba[1]), Number(rgba[2]), Number(rgba[3])];
+  const alpha = rgba[4] !== undefined ? Number(rgba[4]) : 1;
+  if (alpha >= 1) return [r, g, b];
+  if (!backdropHex) return null;
+  const [br, bg, bb] = hexToRgb(backdropHex);
+  return [
+    Math.round(r * alpha + br * (1 - alpha)),
+    Math.round(g * alpha + bg * (1 - alpha)),
+    Math.round(b * alpha + bb * (1 - alpha)),
+  ];
+}
+
+function contrast(fg, bg, backdropHex) {
+  const rgb1 = parseColor(fg, backdropHex);
+  const rgb2 = parseColor(bg, backdropHex);
+  if (!rgb1 || !rgb2) return NaN;
+  const l1 = luminance(rgb1);
+  const l2 = luminance(rgb2);
   const [hi, lo] = l1 > l2 ? [l1, l2] : [l2, l1];
   return (hi + 0.05) / (lo + 0.05);
 }
@@ -99,13 +122,18 @@ function readBlock(css, selector) {
 
 function declarations(block) {
   const out = {};
-  for (const m of block.matchAll(/--([a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{3,8})\s*;/g)) out[m[1]] = m[2];
+  for (const m of block.matchAll(
+    /--([a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{3,8}|rgba?\([^;)]+\))\s*;/g
+  )) {
+    out[m[1]] = m[2].trim();
+  }
   return out;
 }
 
 const css = fs.readFileSync(CSS_PATH, 'utf8');
 const rootTokens = declarations(readBlock(css, ':root'));
 const darkTokens = declarations(readBlock(css, '\\.dark'));
+const editorialTokens = declarations(readBlock(css, '\\.public-editorial'));
 // Palette primaries live in the Tailwind @theme block, not in :root.
 const themeTokens = declarations(readBlock(css, '@theme'));
 
@@ -140,20 +168,30 @@ const pairs = [
   ['Dark Mode: Tertiary meta (surface-600 on surface-50)', dark['600'], dark['50'], 4.5],
   ['Dark Mode: Dimmed meta (surface-500 on surface-50)', dark['500'], dark['50'], 4.5],
   ['Dark Mode: Action link (primary-400 on surface-50)', primaryDark, dark['50'], 4.5],
+  ['Dark Mode: Success text on subtle bg (state-success on state-success-bg over bg-elevated)', darkTokens['state-success'], darkTokens['state-success-bg'], 4.5, darkTokens['bg-elevated']],
+  ['Dark Mode: Warning text on subtle bg (state-warning on state-warning-bg over bg-elevated)', darkTokens['state-warning'], darkTokens['state-warning-bg'], 4.5, darkTokens['bg-elevated']],
+  ['Dark Mode: Error text on subtle bg (state-error on state-error-bg over bg-elevated)', darkTokens['state-error'], darkTokens['state-error-bg'], 4.5, darkTokens['bg-elevated']],
+  ['Dark Mode: Info text on subtle bg (state-info on state-info-bg over bg-elevated)', darkTokens['state-info'], darkTokens['state-info-bg'], 4.5, darkTokens['bg-elevated']],
+  ['Public Editorial: Primary text (fg-primary on bg-elevated)', editorialTokens['fg-primary'], editorialTokens['bg-elevated'], 4.5],
+  ['Public Editorial: Secondary text (fg-secondary on bg-elevated)', editorialTokens['fg-secondary'], editorialTokens['bg-elevated'], 4.5],
+  ['Public Editorial: Success text on subtle bg (color-state-success on color-state-success-bg over bg-elevated)', editorialTokens['color-state-success'], editorialTokens['color-state-success-bg'], 4.5, editorialTokens['bg-elevated']],
+  ['Public Editorial: Warning text on subtle bg (color-state-warning on color-state-warning-bg over bg-elevated)', editorialTokens['color-state-warning'], editorialTokens['color-state-warning-bg'], 4.5, editorialTokens['bg-elevated']],
+  ['Public Editorial: Error text on subtle bg (color-state-error on color-state-error-bg over bg-elevated)', editorialTokens['color-state-error'], editorialTokens['color-state-error-bg'], 4.5, editorialTokens['bg-elevated']],
+  ['Public Editorial: Info text on subtle bg (color-state-info on color-state-info-bg over bg-elevated)', editorialTokens['color-state-info'], editorialTokens['color-state-info-bg'], 4.5, editorialTokens['bg-elevated']],
 ];
 
 console.log('\n1. Contrast of the documented token pairs (WCAG 2.2 AA):');
 let contrastFails = 0;
-for (const [label, fg, bg, min] of pairs) {
+for (const [label, fg, bg, min, backdrop] of pairs) {
   if (!fg || !bg) {
     console.log(`  ✖ UNRESOLVED ${label}: token missing from src/index.css`);
     contrastFails++;
     continue;
   }
-  const ratio = contrast(fg, bg);
-  const pass = ratio >= min;
+  const ratio = contrast(fg, bg, backdrop);
+  const pass = Number.isFinite(ratio) && ratio >= min;
   if (!pass) contrastFails++;
-  console.log(`  ${pass ? '✔ PASS' : '✖ FAIL'} ${label}: ${ratio.toFixed(2)}:1 (min ${min}:1)`);
+  console.log(`  ${pass ? '✔ PASS' : '✖ FAIL'} ${label}: ${Number.isFinite(ratio) ? ratio.toFixed(2) : 'NaN'}:1 (min ${min}:1)`);
 }
 
 // ------------------------------------------------------------------ scan ---
@@ -190,6 +228,7 @@ const findings = {
   rawHex: [],
   overflowRisk: [],
   iconA11y: [],
+  stateOpacityContrast: [],
   surface950: [],
   whiteBlack: [],
 };
@@ -234,7 +273,12 @@ function containsJsx(node) {
   return found;
 }
 
-function scanButtons(rel, raw, filePath) {
+const STATE_HIGH_OPACITY_BG_RE =
+  /(?<![a-zA-Z0-9_-])(?!selection:)(?:[a-z-]+:)*bg-state-(?:success|warning|error|info)\/[3-9]0\b/;
+const STATE_TEXT_RE =
+  /(?<![a-zA-Z0-9_-])(?:[a-z-]+:)*text-state-(?:success|warning|error|info)(?:\/\d{2,3})?\b/;
+
+function scanAst(rel, raw, filePath) {
   const sourceFile = ts.createSourceFile(
     rel,
     raw,
@@ -242,16 +286,34 @@ function scanButtons(rel, raw, filePath) {
     true,
     /\.(tsx|jsx)$/.test(filePath) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   );
+  const checkClassNameStateOpacity = (openingNode) => {
+    const classAttr = openingNode.attributes.properties.find(
+      (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
+    );
+    if (!classAttr || !ts.isJsxAttribute(classAttr) || !classAttr.initializer) return;
+    const text = stripComments(classAttr.initializer.getText(sourceFile));
+    if (STATE_HIGH_OPACITY_BG_RE.test(text) && STATE_TEXT_RE.test(text)) {
+      const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
+      const bgMatch = text.match(STATE_HIGH_OPACITY_BG_RE)?.[0] ?? 'bg-state-*/[3-9]0';
+      const fgMatch = text.match(STATE_TEXT_RE)?.[0] ?? 'text-state-*';
+      findings.stateOpacityContrast.push(`${rel}:${line} (${bgMatch} + ${fgMatch})`);
+    }
+  };
   const visit = (node) => {
-    if (ts.isJsxElement(node) && node.openingElement.tagName.getText(sourceFile) === 'button') {
-      const labelled = node.openingElement.attributes.properties.some(
-        (attr) =>
-          ts.isJsxAttribute(attr) && ['aria-label', 'aria-labelledby', 'title'].includes(attr.name.getText(sourceFile))
-      );
-      if (!labelled && !node.children.some(childrenNameTheButton)) {
-        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
-        findings.iconA11y.push(`${rel}:${line}`);
+    if (ts.isJsxElement(node)) {
+      checkClassNameStateOpacity(node.openingElement);
+      if (node.openingElement.tagName.getText(sourceFile) === 'button') {
+        const labelled = node.openingElement.attributes.properties.some(
+          (attr) =>
+            ts.isJsxAttribute(attr) && ['aria-label', 'aria-labelledby', 'title'].includes(attr.name.getText(sourceFile))
+        );
+        if (!labelled && !node.children.some(childrenNameTheButton)) {
+          const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+          findings.iconA11y.push(`${rel}:${line}`);
+        }
       }
+    } else if (ts.isJsxSelfClosingElement(node)) {
+      checkClassNameStateOpacity(node);
     }
     ts.forEachChild(node, visit);
   };
@@ -298,7 +360,7 @@ for (const filePath of files) {
     }
   }
 
-  scanButtons(rel, raw, filePath);
+  scanAst(rel, raw, filePath);
 }
 
 let failClassCount = 0;
@@ -324,6 +386,7 @@ gatesFailed += report('Nonexistent surface shade', findings.invalidShade);
 gatesFailed += report('Raw hex arbitrary value', findings.rawHex);
 gatesFailed += report('Unguarded w-screen', findings.overflowRisk);
 gatesFailed += report('Icon-only button without accessible name', findings.iconA11y, { show: 50 });
+gatesFailed += report('High-opacity bg-state-*/[3-9]0 paired with text-state-* (use bg-state-*-bg)', findings.stateOpacityContrast, { show: 50 });
 gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: false, show: 3 });
 gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: false, show: 3 });
 

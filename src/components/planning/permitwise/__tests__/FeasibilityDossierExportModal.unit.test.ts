@@ -20,6 +20,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { FeasibilityDossierExportModal } from '../FeasibilityDossierExportModal';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
 import { buildDossierPdfFromPayload } from '@/services/dossierPdfService';
@@ -143,4 +146,66 @@ test('6. POPIA Separable Identity: owner name is excluded from canonical seal ma
 
 test('7. Commercial Wall: FeasibilityDossierExportModal enforces authenticated ledger/PDF access with guest print fallback', () => {
   assert.ok(typeof FeasibilityDossierExportModal === 'function', 'Modal must export valid React component');
+});
+
+test('8. Bundle Hygiene: dossierPdfService, FeasibilityDossierExportModal, and ParcelPlanningTab avoid eager static imports of pdf-lib and export modals', () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const stripComments = (src: string) =>
+    src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+
+  const dossierPdfSrc = stripComments(
+    fs.readFileSync(path.resolve(here, '../../../../services/dossierPdfService.ts'), 'utf8')
+  );
+  const modalSrc = stripComments(
+    fs.readFileSync(path.resolve(here, '../FeasibilityDossierExportModal.tsx'), 'utf8')
+  );
+  const tabSrc = stripComments(
+    fs.readFileSync(path.resolve(here, '../../ParcelPlanningTab.tsx'), 'utf8')
+  );
+
+  // 1. dossierPdfService.ts must not have a static runtime import of pdf-lib
+  assert.doesNotMatch(
+    dossierPdfSrc,
+    /^\s*import\s+(?!type\b)[\s\S]*?from\s+['"]pdf-lib['"]/m,
+    'dossierPdfService.ts must only import pdf-lib via import type or dynamic import()'
+  );
+  assert.match(
+    dossierPdfSrc,
+    /await\s+import\(\s*['"]pdf-lib['"]\s*\)/,
+    'dossierPdfService.ts must load pdf-lib dynamically inside buildDossierPdfFromPayload'
+  );
+
+  // 2. FeasibilityDossierExportModal.tsx must not statically import dossierPdfService or CommercialSnapshotCheckoutModal
+  assert.doesNotMatch(
+    modalSrc,
+    /^\s*import\s+(?!type\b)[\s\S]*?from\s+['"][^'"]*dossierPdfService['"]/m,
+    'FeasibilityDossierExportModal.tsx must not statically import dossierPdfService'
+  );
+  assert.match(
+    modalSrc,
+    /await\s+import\(\s*['"]@\/services\/dossierPdfService['"]\s*\)/,
+    'FeasibilityDossierExportModal.tsx must dynamically import dossierPdfService on PDF download'
+  );
+  assert.doesNotMatch(
+    modalSrc,
+    /^\s*import\s+(?!type\b)[\s\S]*?from\s+['"][^'"]*CommercialSnapshotCheckoutModal['"]/m,
+    'FeasibilityDossierExportModal.tsx must lazy-load CommercialSnapshotCheckoutModal instead of static import'
+  );
+
+  // 3. ParcelPlanningTab.tsx must not statically import FeasibilityDossierExportModal and must gate rendering on isExportModalOpen
+  assert.doesNotMatch(
+    tabSrc,
+    /^\s*import\s+(?!type\b)[\s\S]*?from\s+['"][^'"]*FeasibilityDossierExportModal['"]/m,
+    'ParcelPlanningTab.tsx must lazy-load FeasibilityDossierExportModal instead of static import'
+  );
+  assert.match(
+    tabSrc,
+    /lazy\(\s*\(\)\s*=>[\s\S]*?import\(\s*['"]\.\/permitwise\/FeasibilityDossierExportModal['"]\s*\)/,
+    'ParcelPlanningTab.tsx must use React.lazy for FeasibilityDossierExportModal'
+  );
+  assert.match(
+    tabSrc,
+    /\{isExportModalOpen\s*&&\s*\([\s\S]*?<Suspense[\s\S]*?<FeasibilityDossierExportModal/,
+    'ParcelPlanningTab.tsx must gate FeasibilityDossierExportModal rendering behind isExportModalOpen inside Suspense'
+  );
 });

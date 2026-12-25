@@ -28,6 +28,7 @@
  *   - react (useEffect, useCallback, useRef)
  *   - ./useDebouncedValue (useDebouncedValue)
  *   - @/registry/mapLayerRegistry (resolveCanonicalId)
+ *   - @/lib/mapLocalStateCleanup (MAP_SESSION_STORAGE_KEY, clearAllMapLocalState re-export)
  *
  * DATA FLOW:
  *   Input:

@@ -84,7 +84,7 @@ export const ImpersonationBanner = () => {
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-xs min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="bg-state-warning/60 text-state-warning border border-state-warning/30 px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase flex items-center gap-1 shrink-0">
+              <span className="bg-state-warning-bg text-state-warning border border-state-warning-border px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase flex items-center gap-1 shrink-0">
                 <span className="h-1.5 w-1.5 rounded-full bg-state-warning" aria-hidden="true" />
                 Impersonating Session
               </span>

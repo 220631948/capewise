@@ -62,7 +62,9 @@
 
 import type { RequestHandler } from 'express';
 import crypto from 'crypto';
-import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import type { Auth } from 'firebase-admin/auth';
+import { App } from 'firebase-admin/app';
+import { FieldValue, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
 import { resolveSolarProviderKey, buildSolarInsightsUrl } from '../../services/solar/solarProviderKey.ts';
 import { resolveWardDemographics } from '../../data/wardDemographics.ts';
@@ -74,9 +76,11 @@ import {
 } from '../quota/tenantQuotaGuard.ts';
 
 export interface GeminiRouteDependencies {
-  adminApp?: any;
-  getAdminApp?: () => any;
-  getDb?: () => any;
+  adminAuth?: Auth | null;
+  getAdminAuth?: () => Auth | null;
+  getAdminApp?: () => App | null;
+  adminApp?: App | null;
+  getDb?: () => Firestore | null;
 }
 
 const AREA_SUMMARY_CLASS_TTL_MS: Record<string, number> = {
@@ -97,10 +101,10 @@ const AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS = {
 } as const;
 
 export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandler {
-  const resolveAdminApp = () => (deps.getAdminApp ? deps.getAdminApp() : deps.adminApp);
+  const resolveAdminAuth = () => (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
   const resolveDb = () => (deps.getDb ? deps.getDb() : null);
   return async (req, res) => {
-    const adminApp = resolveAdminApp();
+    const adminAuth = resolveAdminAuth();
     const { action, payload } = req.body;
     // VQ-001 / BL-01: authoritative server-side PII scrub. Runs BEFORE any
     // value from the request can reach the Gemini SDK, for every action
@@ -145,7 +149,8 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         return res.status(401).json({ error: 'Unauthorized: Missing ID token for Gemini chat/insights.' });
       }
       try {
-        await adminApp.auth().verifyIdToken(idToken);
+        if (!adminAuth) throw new Error('Firebase Admin Auth not initialized');
+        await adminAuth.verifyIdToken(idToken);
       } catch {
         return res.status(401).json({ error: 'Invalid or expired ID token.' });
       }
@@ -249,7 +254,8 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         }
         let decoded: { uid: string; tenantId?: string; email?: string } | null = null;
         try {
-          decoded = await adminApp.auth().verifyIdToken(idToken);
+          if (!adminAuth) throw new Error('Firebase Admin Auth not initialized');
+          decoded = await adminAuth.verifyIdToken(idToken);
         } catch {
           return res.status(401).json({ error: 'Invalid or expired ID token.' });
         }
@@ -263,7 +269,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const now = new Date();
         const cacheKey = `${tenantId}_${evidenceHash}`;
         const quotaDb = resolveDb();
-        const cacheDb = quotaDb ?? (typeof adminApp?.firestore === 'function' ? adminApp.firestore() : null);
+        const cacheDb = quotaDb ?? (deps.adminApp ? getFirestore(deps.adminApp) : null);
         let cacheHit = false;
         let cachedSummary: any = null;
         if (cacheDb) {
@@ -697,10 +703,11 @@ Return JSON only.`;
 }
 
 export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): RequestHandler {
-  const resolveAdminApp = () => (deps.getAdminApp ? deps.getAdminApp() : deps.adminApp);
+  const resolveAdminReady = () =>
+    (deps.getAdminApp ? deps.getAdminApp() : null) ??
+    (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
   return async (req, res) => {
-    const adminApp = resolveAdminApp();
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!resolveAdminReady()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     const { boundingBox, activeLayerIds = [], userPrompt } = req.body;
     const apiKey = process.env.GEMINI_API_KEY;

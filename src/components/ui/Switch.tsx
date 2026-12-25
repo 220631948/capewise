@@ -13,7 +13,7 @@
  *   Standard boolean-toggle primitive of the UI kit.
  *
  * KEY ELEMENTS:
- *   - Switch component (forwardRef wrapper of SwitchPrimitive.Root)
+ *   - Switch component (wrapper of SwitchPrimitive.Root)
  *
  * DEPENDENCIES:
  *   - @radix-ui/react-switch
@@ -42,10 +42,11 @@ import * as React from "react";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 import { cn } from "@/lib/utils";
 
-const Switch = React.forwardRef<
-  React.ElementRef<typeof SwitchPrimitive.Root>,
-  React.ComponentPropsWithoutRef<typeof SwitchPrimitive.Root>
->(({ className, ...props }, ref) => (
+const Switch = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<typeof SwitchPrimitive.Root>) => (
   <SwitchPrimitive.Root
     className={cn(
       "peer inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary-600 data-[state=unchecked]:bg-surface-300 dark:data-[state=unchecked]:bg-surface-600",
@@ -60,7 +61,7 @@ const Switch = React.forwardRef<
       )}
     />
   </SwitchPrimitive.Root>
-));
+);
 Switch.displayName = SwitchPrimitive.Root.displayName;
 
 export { Switch };

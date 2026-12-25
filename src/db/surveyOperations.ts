@@ -37,7 +37,7 @@
 
 import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, inArray } from 'drizzle-orm';
 import type { VerifiedEvidenceItem, EvidenceProvenance } from '../types/evidence.ts';
 
 const isSqlActive = (): boolean => {
@@ -86,7 +86,48 @@ export interface InspectionPhotoInput {
 // In-memory fallback stores for non-SQL / dev environments
 const memBatches = new Map<string, FieldImportBatchInput & { importedAt: Date }>();
 const memInspections = new Map<string, FieldInspectionInput & { qaStatus: string; qaNotes?: string; evidenceId?: string; createdAt: Date; updatedAt: Date }>();
-const memPhotos = new Map<string, InspectionPhotoInput & { createdAt: Date }>();
+const memPhotos = new Map<string, InspectionPhotoInput & { tenantId: string; createdAt: Date }>();
+
+/**
+ * Return the subset of inspectionIds that exist and belong to tenantId.
+ */
+export async function getOwnedInspectionIds(
+  inspectionIds: string[],
+  tenantId: string
+): Promise<Set<string>> {
+  const uniqueIds = [...new Set(inspectionIds.filter((id) => typeof id === 'string' && id.length > 0))];
+  if (uniqueIds.length === 0 || !tenantId) {
+    return new Set();
+  }
+
+  if (isSqlActive()) {
+    try {
+      const rows = await sqlDb
+        .select({ id: sqlSchema.fieldInspections.id })
+        .from(sqlSchema.fieldInspections)
+        .where(
+          and(
+            inArray(sqlSchema.fieldInspections.id, uniqueIds),
+            eq(sqlSchema.fieldInspections.tenantId, tenantId)
+          )
+        )
+        .limit(uniqueIds.length);
+      return new Set(rows.map((r) => r.id));
+    } catch (err) {
+      console.error('[SURVEY-DB] Error verifying inspection ownership in PostgreSQL:', err);
+      throw err;
+    }
+  }
+
+  const owned = new Set<string>();
+  for (const id of uniqueIds) {
+    const existing = memInspections.get(id);
+    if (existing && existing.tenantId === tenantId) {
+      owned.add(id);
+    }
+  }
+  return owned;
+}
 
 /**
  * Persist a new field import batch record.
@@ -151,10 +192,24 @@ export async function insertFieldInspections(inspections: FieldInspectionInput[]
       return records.length;
     } catch (err) {
       console.error('[SURVEY-DB] Error bulk inserting inspections into PostgreSQL:', err);
+      throw err;
     }
   }
 
-  // In-memory fallback
+  // In-memory fallback: validate entire batch before mutating state
+  const seenTenants = new Map<string, string>();
+  for (const insp of inspections) {
+    const existing = memInspections.get(insp.id);
+    if (existing && existing.tenantId !== insp.tenantId) {
+      throw new Error(`Tenant ownership violation: inspection ${insp.id} belongs to another tenant`);
+    }
+    const batchTenant = seenTenants.get(insp.id);
+    if (batchTenant && batchTenant !== insp.tenantId) {
+      throw new Error(`Tenant ownership violation: conflicting tenantId for inspection ${insp.id}`);
+    }
+    seenTenants.set(insp.id, insp.tenantId);
+  }
+
   for (const insp of inspections) {
     memInspections.set(insp.id, {
       ...insp,
@@ -167,11 +222,27 @@ export async function insertFieldInspections(inspections: FieldInspectionInput[]
 }
 
 /**
- * Bulk persist inspection photo records.
+ * Bulk persist inspection photo records, verifying that every referenced
+ * inspection belongs to tenantId and rejecting cross-tenant photo ID collisions.
  */
-export async function insertInspectionPhotos(photos: InspectionPhotoInput[]): Promise<number> {
+export async function insertInspectionPhotos(
+  photos: InspectionPhotoInput[],
+  tenantId: string
+): Promise<number> {
   const now = new Date();
   if (!photos.length) return 0;
+
+  if (!tenantId) {
+    throw new Error('tenantId is required to persist inspection photos');
+  }
+
+  const referencedIds = [...new Set(photos.map((p) => p.inspectionId))];
+  const ownedIds = await getOwnedInspectionIds(referencedIds, tenantId);
+  for (const inspId of referencedIds) {
+    if (!ownedIds.has(inspId)) {
+      throw new Error(`Tenant ownership violation: inspection ${inspId} is not owned by tenant ${tenantId}`);
+    }
+  }
 
   if (isSqlActive()) {
     try {
@@ -190,12 +261,20 @@ export async function insertInspectionPhotos(photos: InspectionPhotoInput[]): Pr
       return records.length;
     } catch (err) {
       console.error('[SURVEY-DB] Error bulk inserting photos into PostgreSQL:', err);
+      throw err;
     }
   }
 
-  // In-memory fallback
+  // In-memory fallback: reject cross-tenant photo ID collisions before writing
   for (const p of photos) {
-    memPhotos.set(p.id, { ...p, createdAt: now });
+    const existingPhoto = memPhotos.get(p.id);
+    if (existingPhoto && existingPhoto.tenantId !== tenantId) {
+      throw new Error(`Tenant ownership violation: photo ${p.id} belongs to another tenant`);
+    }
+  }
+
+  for (const p of photos) {
+    memPhotos.set(p.id, { ...p, tenantId, createdAt: now });
   }
   return photos.length;
 }

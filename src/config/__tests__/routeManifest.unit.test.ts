@@ -1,0 +1,313 @@
+/**
+ * ============================================================
+ * FILE: src/config/__tests__/routeManifest.unit.test.ts
+ * PURPOSE:
+ *   Automated verification suite ensuring src/App.tsx, CollapsibleSidebar,
+ *   OmniSearchPalette, and route_inventory.json stay strictly synchronized
+ *   with src/config/routeManifest.ts.
+ *
+ * RESPONSIBILITIES:
+ *   - Verify every mounted /app/* route in src/App.tsx exists in APP_ROUTE_MANIFEST
+ *   - Verify all 7 previously orphaned routes are reachable in sidebar & Cmd+K
+ *   - Verify duplicate aliases redirect cleanly to canonical targets
+ *   - Verify strict role-based filtering in sidebar and Cmd+K search
+ *   - Verify zero duplicate icons across all sidebar and utility nav items
+ *   - Verify route_inventory.json matches APP_ROUTE_MANIFEST with zero drift
+ *
+ * ARCHITECTURE ROLE:
+ *   Regression gate preventing orphaned workspace pages, icon collisions,
+ *   and route manifest/inventory drift on every build.
+ *
+ * KEY ELEMENTS:
+ *   - APP_ROUTE_MANIFEST, BOTTOM_UTILITY_NAV_ITEMS
+ *   - getSidebarGroups, searchManifestRoutes, canAccessManifestRoute
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict, node:fs, node:path
+ *   - @/config/routeManifest
+ *
+ * DATA FLOW:
+ *   Input: route manifest exports, src/App.tsx source, route_inventory.json
+ *   Output: TAP test assertions
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-25: Updated navigation assertions to verify /app/solar is hidden
+ *     from default sidebar and OmniSearch and surfaces only when solarPreviewEnabled
+ *     is active, while keeping /app/solar mounted and its icon unique.
+ *   - 2026-12-21: Initial route manifest parity, orphan coverage, redirect,
+ *     role-gating, icon uniqueness, and inventory sync test suite.
+ *
+ * AI AGENT NOTES:
+ *   - Do not weaken assertions to hide missing routes or duplicate icons.
+ * ============================================================
+ */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { APP_ROUTE_TABLE } from '../appRouteTable';
+import {
+  APP_ROUTE_MANIFEST,
+  APP_ROUTE_MANIFEST_BY_PATH,
+  BOTTOM_UTILITY_NAV_ITEMS,
+  getSidebarGroups,
+  searchManifestRoutes,
+} from '../routeManifest';
+
+const REPO_ROOT = path.resolve(process.cwd());
+
+const PREVIOUSLY_ORPHANED_DEFAULT_NAV_ROUTES = [
+  '/app/tasks',
+  '/app/planning/wizard',
+  '/app/import',
+  '/app/workspaces',
+  '/app/heritage',
+  '/app/suburbs',
+] as const;
+
+describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
+  it('mounts every non-redirect manifest route in src/App.tsx and keeps App.tsx driven by APP_ROUTE_MANIFEST', () => {
+    const appSource = fs.readFileSync(path.join(REPO_ROOT, 'src/App.tsx'), 'utf8');
+
+    assert.ok(
+      appSource.includes("from '@/config/appRouteTable'"),
+      'src/App.tsx must import APP_ROUTE_TABLE from @/config/appRouteTable to keep workspace icons out of the landing bundle',
+    );
+    assert.ok(
+      !appSource.includes("from '@/config/routeManifest'"),
+      'src/App.tsx must not statically import @/config/routeManifest (keeps 40+ Lucide icons out of eager landing chunk)',
+    );
+    assert.ok(
+      appSource.includes('PUBLIC_APP_ROUTES.map') && appSource.includes('PROTECTED_APP_ROUTES.map'),
+      'src/App.tsx must render /app/* routes from APP_ROUTE_TABLE',
+    );
+
+    // Enforce strict 1:1 parity between lightweight APP_ROUTE_TABLE and full APP_ROUTE_MANIFEST
+    assert.deepStrictEqual(
+      APP_ROUTE_TABLE.map((r) => ({
+        path: r.path,
+        fullPath: r.fullPath,
+        canonicalTarget: r.canonicalTarget,
+        disposition: r.disposition,
+        guard: r.guard,
+        allowedRoles: r.allowedRoles ? [...r.allowedRoles] : undefined,
+        redirectTo: r.redirectTo,
+      })),
+      APP_ROUTE_MANIFEST.map((r) => ({
+        path: r.path,
+        fullPath: r.fullPath,
+        canonicalTarget: r.canonicalTarget,
+        disposition: r.disposition,
+        guard: r.guard,
+        allowedRoles: r.allowedRoles ? [...r.allowedRoles] : undefined,
+        redirectTo: r.redirectTo,
+      })),
+      'APP_ROUTE_TABLE and APP_ROUTE_MANIFEST must stay strictly synchronized',
+    );
+
+    // Extract keys in APP_ROUTE_COMPONENTS from src/App.tsx
+    const componentsBlockMatch = appSource.match(
+      /const APP_ROUTE_COMPONENTS:[\s\S]*?=\s*\{([\s\S]*?)\};/,
+    );
+    assert.ok(componentsBlockMatch, 'APP_ROUTE_COMPONENTS map must exist in src/App.tsx');
+    const componentKeys = new Set<string>();
+    for (const m of componentsBlockMatch[1].matchAll(/(?:['"]([^'"]+)['"]|([a-zA-Z0-9_]+))\s*:/g)) {
+      const key = m[1] || m[2];
+      if (key) componentKeys.add(key);
+    }
+
+    // Every non-redirect entry in APP_ROUTE_MANIFEST must have a component binding
+    for (const entry of APP_ROUTE_MANIFEST) {
+      assert.ok(
+        entry.disposition === 'nav' || entry.disposition === 'subroute' || entry.disposition === 'redirect',
+        `Route ${entry.fullPath} must have a valid disposition`,
+      );
+      if (entry.disposition === 'redirect') {
+        assert.ok(
+          entry.redirectTo && entry.redirectTo.startsWith('/app/'),
+          `Redirect route ${entry.fullPath} must declare an absolute /app/* redirectTo target`,
+        );
+      } else {
+        assert.ok(
+          componentKeys.has(entry.path),
+          `Non-redirect manifest route "${entry.path}" (${entry.fullPath}) is missing from APP_ROUTE_COMPONENTS in src/App.tsx`,
+        );
+      }
+    }
+
+    // Every component key in src/App.tsx must exist in APP_ROUTE_MANIFEST
+    for (const key of componentKeys) {
+      assert.ok(
+        Boolean(APP_ROUTE_MANIFEST_BY_PATH[key]),
+        `Mounted route key "${key}" in src/App.tsx is missing from APP_ROUTE_MANIFEST`,
+      );
+    }
+
+    // Verify no duplicate paths in manifest
+    const paths = APP_ROUTE_MANIFEST.map((r) => r.path);
+    assert.strictEqual(new Set(paths).size, paths.length, 'APP_ROUTE_MANIFEST must not contain duplicate paths');
+  });
+
+  it('exposes operational previously orphaned routes by default and gates /app/solar behind the solar preview flag', () => {
+    const standardAccess = {
+      isAuthenticated: true,
+      claims: { role: 'standard_user' },
+      isSuperAdmin: false,
+      isTenantAdmin: false,
+    };
+    const tenantAdminAccess = {
+      isAuthenticated: true,
+      claims: { role: 'tenant_admin' },
+      isSuperAdmin: false,
+      isTenantAdmin: true,
+    };
+
+    const tenantAdminSidebarPaths = new Set(
+      getSidebarGroups(tenantAdminAccess, 'general').flatMap((g) => g.items.map((i) => i.fullPath)),
+    );
+    const tenantAdminSearchPaths = new Set(
+      searchManifestRoutes('', tenantAdminAccess).map((r) => r.fullPath),
+    );
+
+    for (const routePath of PREVIOUSLY_ORPHANED_DEFAULT_NAV_ROUTES) {
+      assert.ok(
+        tenantAdminSidebarPaths.has(routePath),
+        `Previously orphaned route ${routePath} must appear in sidebar for authorized users`,
+      );
+      assert.ok(
+        tenantAdminSearchPaths.has(routePath),
+        `Previously orphaned route ${routePath} must appear in Cmd+K search for authorized users`,
+      );
+    }
+
+    // /app/solar must be hidden from default sidebar and OmniSearch
+    assert.ok(!tenantAdminSidebarPaths.has('/app/solar'), '/app/solar must be hidden from default sidebar');
+    assert.ok(!tenantAdminSearchPaths.has('/app/solar'), '/app/solar must be hidden from default Cmd+K search');
+
+    // Standard users should reach the 5 non-admin operational routes, NOT /app/workspaces or /app/solar
+    const standardSidebarPaths = new Set(
+      getSidebarGroups(standardAccess, 'general').flatMap((g) => g.items.map((i) => i.fullPath)),
+    );
+    const standardSearchPaths = new Set(
+      searchManifestRoutes('', standardAccess).map((r) => r.fullPath),
+    );
+    for (const routePath of PREVIOUSLY_ORPHANED_DEFAULT_NAV_ROUTES) {
+      if (routePath === '/app/workspaces') {
+        assert.ok(!standardSidebarPaths.has(routePath), '/app/workspaces must not be exposed to standard_user in sidebar');
+        assert.ok(!standardSearchPaths.has(routePath), '/app/workspaces must not be exposed to standard_user in Cmd+K');
+      } else {
+        assert.ok(standardSidebarPaths.has(routePath), `${routePath} must appear in sidebar for standard_user`);
+        assert.ok(standardSearchPaths.has(routePath), `${routePath} must appear in Cmd+K for standard_user`);
+      }
+    }
+    assert.ok(!standardSidebarPaths.has('/app/solar'), '/app/solar must be hidden from default sidebar for standard_user');
+    assert.ok(!standardSearchPaths.has('/app/solar'), '/app/solar must be hidden from default Cmd+K for standard_user');
+    assert.strictEqual(searchManifestRoutes('Solar', standardAccess).length, 0, 'Solar search must return no results by default');
+
+    // Enabling the solar preview flag surfaces /app/solar in Spatial sidebar and Cmd+K search
+    const solarPreviewAccess = { ...standardAccess, solarPreviewEnabled: true };
+    const previewSpatialGroup = getSidebarGroups(solarPreviewAccess, 'general').find((g) => g.key === 'spatial');
+    assert.ok(
+      previewSpatialGroup?.items.some((item) => item.fullPath === '/app/solar'),
+      '/app/solar must appear in the Spatial sidebar group when solarPreviewEnabled is true',
+    );
+    assert.strictEqual(
+      searchManifestRoutes('Solar', solarPreviewAccess)[0]?.fullPath,
+      '/app/solar',
+      'Solar search must return /app/solar when solarPreviewEnabled is true',
+    );
+
+    // Keyword search spot-checks matching user scenarios
+    assert.strictEqual(searchManifestRoutes('Heritage', standardAccess)[0]?.fullPath, '/app/heritage');
+    assert.strictEqual(searchManifestRoutes('Workspaces', tenantAdminAccess)[0]?.fullPath, '/app/workspaces');
+    assert.strictEqual(searchManifestRoutes('Rezoning', standardAccess)[0]?.fullPath, '/app/planning/wizard');
+  });
+
+  it('redirects duplicate legacy aliases cleanly to canonical paths', () => {
+    const rezoningAlias = APP_ROUTE_MANIFEST_BY_PATH['rezoning-wizard'];
+    assert.ok(rezoningAlias, 'rezoning-wizard alias must exist in manifest');
+    assert.strictEqual(rezoningAlias.disposition, 'redirect');
+    assert.strictEqual(rezoningAlias.canonicalTarget, '/app/planning/wizard');
+    assert.strictEqual(rezoningAlias.redirectTo, '/app/planning/wizard');
+
+    const adminWorkspacesAlias = APP_ROUTE_MANIFEST_BY_PATH['admin-workspaces'];
+    assert.ok(adminWorkspacesAlias, 'admin-workspaces alias must exist in manifest');
+    assert.strictEqual(adminWorkspacesAlias.disposition, 'redirect');
+    assert.strictEqual(adminWorkspacesAlias.canonicalTarget, '/app/workspaces');
+    assert.strictEqual(adminWorkspacesAlias.redirectTo, '/app/workspaces');
+  });
+
+  it('guarantees every sidebar item and bottom utility link uses a unique icon', () => {
+    const seen = new Map<string, string>();
+
+    for (const entry of APP_ROUTE_MANIFEST) {
+      if (!entry.showInSidebar && !entry.previewFlag) continue;
+      const existing = seen.get(entry.iconName);
+      assert.strictEqual(
+        existing,
+        undefined,
+        `Duplicate sidebar icon "${entry.iconName}" shared by ${existing} and ${entry.fullPath}`,
+      );
+      seen.set(entry.iconName, entry.fullPath);
+    }
+
+    for (const util of BOTTOM_UTILITY_NAV_ITEMS) {
+      const existing = seen.get(util.iconName);
+      assert.strictEqual(
+        existing,
+        undefined,
+        `Duplicate bottom utility icon "${util.iconName}" shared by ${existing} and ${util.to}`,
+      );
+      seen.set(util.iconName, util.to);
+    }
+  });
+
+  it('keeps workspace sections visible inline alongside permitted admin sections when browseMode === admin', () => {
+    const superAdminAccess = {
+      isAuthenticated: true,
+      claims: { role: 'super_admin' },
+      isSuperAdmin: true,
+      isTenantAdmin: false,
+    };
+
+    const adminModeGroups = getSidebarGroups(superAdminAccess, 'admin');
+    const groupKeys = new Set(adminModeGroups.map((g) => g.key));
+
+    assert.ok(groupKeys.has('superadmin'), 'Super Admin Suite must be visible for super_admin');
+    assert.ok(groupKeys.has('tenantadmin'), 'Tenant Admin Suite must be visible for super_admin');
+    assert.ok(groupKeys.has('spatial'), 'Spatial & Planning must remain visible in admin browseMode');
+    assert.ok(groupKeys.has('pipelines'), 'Pipelines & Work must remain visible in admin browseMode');
+    assert.ok(groupKeys.has('studio'), 'Workspace Library must remain visible in admin browseMode');
+
+    // Guests only see public routes in Cmd+K search
+    const guestSearch = searchManifestRoutes('', { isAuthenticated: false });
+    assert.deepStrictEqual(
+      guestSearch.map((r) => r.fullPath).sort(),
+      ['/app/map', '/app/map3d'],
+      'Guest Cmd+K search must only expose public-first map routes',
+    );
+  });
+
+  it('keeps route_inventory.json synchronized with APP_ROUTE_MANIFEST', () => {
+    const inventory = JSON.parse(
+      fs.readFileSync(path.join(REPO_ROOT, 'route_inventory.json'), 'utf8'),
+    );
+
+    const appChildren: Array<{ path: string }> = inventory.routes.app[0].children;
+    const publicAppPaths = appChildren
+      .map((c) => c.path)
+      .filter((p) => p.startsWith('/app/') && !p.includes('*') && p !== '/app/');
+    const protectedAppPaths: string[] = inventory.routes.app_protected.map(
+      (r: { path: string }) => r.path,
+    );
+
+    const inventoryAppPaths = new Set([...publicAppPaths, ...protectedAppPaths]);
+    const manifestPaths = new Set(APP_ROUTE_MANIFEST.map((r) => r.fullPath));
+
+    assert.deepStrictEqual(
+      [...inventoryAppPaths].sort(),
+      [...manifestPaths].sort(),
+      'route_inventory.json /app/* routes must match APP_ROUTE_MANIFEST exactly',
+    );
+  });
+});

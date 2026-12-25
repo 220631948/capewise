@@ -4,41 +4,45 @@
  * PURPOSE:
  *   Ownership-safe save-view payload helpers for the MapPage save-dialog
  *   wiring. Enriches the loosely-typed SaveMapDialog viewport with the
- *   live baseMap, mapTheme and per-layer opacities, and labels legacy
- *   camera-only saves whose visibleLayers round-trip would be empty.
+ *   live baseMap, mapTheme and per-layer opacities, serializes and restores
+ *   zero-PII active parcel filters, and labels legacy camera-only saves
+ *   whose visibleLayers round-trip would be empty.
  *
  * RESPONSIBILITIES:
  *   - Validate EPSG:4326 viewport coordinates with Null-Island guards
  *   - Build enriched viewport + activeFilters payloads for createSavedMap
+ *   - Serialize and extract zero-PII parcel filter state (municipalities,
+ *     zoning, parcel types, site area bounds, optional valuation bounds)
  *   - Extract baseMap/mapTheme/opacities back out when restoring a view
  *   - Detect legacy camera-only saves (empty layers, no style extras)
  *
  * ARCHITECTURE ROLE:
  *   Pure helper module consumed by MapPage save/restore wiring. Persists
  *   through the existing useSavedMaps.createSavedMap path (saved_views
- *   collection); no new collections, no edits to SaveMapDialog itself.
+ *   collection); no new collections.
  *
  * KEY ELEMENTS:
- *   - SaveViewExtras interface
+ *   - SaveViewExtras, SavedParcelFilters interfaces
  *   - buildSaveViewViewport / buildSaveViewActiveFilters
- *   - extractSaveViewExtras / isLegacyCameraOnlySave / legacySaveReason
- *   - LEGACY_SAVE_LABEL constant
+ *   - extractSaveViewExtras / extractSaveViewFilters
+ *   - isLegacyCameraOnlySave / legacySaveReason / LEGACY_SAVE_LABEL
  *
  * DEPENDENCIES:
- *   - None (pure TypeScript; coordinates validated inline per AGENTS.md S2)
+ *   - None (pure TypeScript; coordinates validated inline)
  *
  * DATA FLOW:
  *   Input:
  *     viewState { latitude/longitude/zoom/pitch/bearing }, activeLayers,
- *     baseMap, mapTheme, layerOpacities; stored SavedMap records
+ *     baseMap, mapTheme, layerOpacities, parcelFilters; stored SavedMap records
  *   Output:
  *     Enriched viewport object + activeFilters bucket for Firestore;
- *     extracted extras + legacy verdicts for restore-time labeling
+ *     extracted extras, restored parcelFilters, and legacy verdicts
  *
  * CHANGE NOTES:
- *   - Viewport extras ride inside the persisted viewport object because
- *     SavedMap has no dedicated baseMap/mapTheme/opacity columns; the
- *     activeFilters bucket mirrors them for forward compatibility.
+ *   - 2026-12-24: Added zero-PII parcelFilters serialization/extraction in
+ *     buildSaveViewActiveFilters and extractSaveViewFilters while keeping
+ *     full backward compatibility with legacy saved views that have empty
+ *     or style-only activeFilters.
  *   - Null-Island [0,0] and out-of-range coordinates throw structured
  *     errors instead of persisting a corrupt camera position.
  *   - Legacy saves are never deleted; they restore camera only and keep
@@ -46,18 +50,31 @@
  *
  * AI AGENT NOTES:
  *   - All coordinates are EPSG:4326 [longitude, latitude]; MapLibre
- *     reprojects to EPSG:3857 at render time (AGENTS.md S2).
+ *     reprojects to EPSG:3857 at render time.
  *   - Keep the SavedMap read path tolerant: viewport extras and
  *     activeFilters are both optional on old documents.
- *   - Do not add secrets or tenant routing here; tenancy is enforced
- *     by useSavedMaps via the authenticated user's tenantId.
+ *   - Zero-PII: never persist ownerName, owner, idNumber, email, or phone.
  * ============================================================
  */
+
+export interface SavedParcelFilters {
+  locations: string[];
+  zoning: string[];
+  propertyTypes: string[];
+  areaMin: number | null;
+  areaMax: number | null;
+  priceMin: number | null;
+  priceMax: number | null;
+  bedrooms?: string | null;
+  features?: string[];
+  listingStatus?: string;
+}
 
 export interface SaveViewExtras {
   baseMap?: string;
   mapTheme?: string;
   layerOpacities?: Record<string, number>;
+  parcelFilters?: SavedParcelFilters;
 }
 
 export interface SaveViewViewportInput {
@@ -69,6 +86,72 @@ export interface SaveViewViewportInput {
 }
 
 export const LEGACY_SAVE_LABEL = 'Legacy camera-only save';
+
+function sanitizeStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+function sanitizeNullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const num = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+function sanitizeParcelFilters(raw: unknown): SavedParcelFilters | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const locations = sanitizeStringList(obj.locations);
+  const zoning = sanitizeStringList(obj.zoning);
+  const propertyTypes = sanitizeStringList(obj.propertyTypes);
+  const areaMin = sanitizeNullableNumber(obj.areaMin);
+  const areaMax = sanitizeNullableNumber(obj.areaMax);
+  const priceMin = sanitizeNullableNumber(obj.priceMin);
+  const priceMax = sanitizeNullableNumber(obj.priceMax);
+  const bedrooms =
+    typeof obj.bedrooms === 'string' && obj.bedrooms.trim() ? obj.bedrooms.trim() : null;
+  const features = sanitizeStringList(obj.features);
+  const listingStatus =
+    typeof obj.listingStatus === 'string' && obj.listingStatus.trim()
+      ? obj.listingStatus.trim()
+      : 'All';
+
+  const hasAny =
+    locations.length > 0 ||
+    zoning.length > 0 ||
+    propertyTypes.length > 0 ||
+    areaMin !== null ||
+    areaMax !== null ||
+    priceMin !== null ||
+    priceMax !== null ||
+    bedrooms !== null ||
+    features.length > 0 ||
+    listingStatus !== 'All';
+
+  if (!hasAny) return null;
+
+  return {
+    locations,
+    zoning,
+    propertyTypes,
+    areaMin,
+    areaMax,
+    priceMin,
+    priceMax,
+    ...(bedrooms ? { bedrooms } : {}),
+    ...(features.length > 0 ? { features } : {}),
+    ...(listingStatus !== 'All' ? { listingStatus } : {}),
+  };
+}
 
 /**
  * EPSG:4326 guard shared by save/restore. Rejects Null Island [0, 0]
@@ -115,20 +198,39 @@ export function buildSaveViewViewport(
 }
 
 /**
- * Mirrors style extras into the SavedMap.activeFilters bucket (typed any)
- * so future readers can restore them without parsing viewport extras.
+ * Builds the SavedMap.activeFilters payload carrying both style extras and
+ * sanitized zero-PII parcel filter selections.
  */
 export function buildSaveViewActiveFilters(extras: SaveViewExtras): Record<string, unknown> {
+  const sanitizedFilters = sanitizeParcelFilters(extras.parcelFilters);
   return {
     ...(extras.baseMap ? { baseMap: extras.baseMap } : {}),
     ...(extras.mapTheme ? { mapTheme: extras.mapTheme } : {}),
     ...(extras.layerOpacities ? { layerOpacities: { ...extras.layerOpacities } } : {}),
+    ...(sanitizedFilters ? { parcelFilters: sanitizedFilters } : {}),
   };
 }
 
 /**
- * Reads style extras back from a stored saved-view record, checking the
- * viewport extras first and falling back to the activeFilters mirror.
+ * Extracts persisted parcel filter selections from a stored saved-view record.
+ * Tolerates legacy views with missing, empty, or style-only activeFilters by
+ * returning null.
+ */
+export function extractSaveViewFilters(savedView: {
+  activeFilters?: Record<string, unknown> | null;
+}): SavedParcelFilters | null {
+  const filters = savedView.activeFilters;
+  if (!filters || typeof filters !== 'object') return null;
+  if (filters.parcelFilters && typeof filters.parcelFilters === 'object') {
+    return sanitizeParcelFilters(filters.parcelFilters);
+  }
+  // Forward/backward tolerance if filter fields were stored directly on activeFilters
+  return sanitizeParcelFilters(filters);
+}
+
+/**
+ * Reads style extras and parcel filters back from a stored saved-view record,
+ * checking the viewport extras first and falling back to the activeFilters mirror.
  */
 export function extractSaveViewExtras(savedView: {
   viewport?: Record<string, unknown> | null;
@@ -140,12 +242,14 @@ export function extractSaveViewExtras(savedView: {
   const baseMap = pick('baseMap');
   const mapTheme = pick('mapTheme');
   const layerOpacities = pick('layerOpacities');
+  const parcelFilters = extractSaveViewFilters(savedView);
   return {
     ...(typeof baseMap === 'string' && baseMap ? { baseMap } : {}),
     ...(typeof mapTheme === 'string' && mapTheme ? { mapTheme } : {}),
     ...(layerOpacities && typeof layerOpacities === 'object'
       ? { layerOpacities: { ...(layerOpacities as Record<string, number>) } }
       : {}),
+    ...(parcelFilters ? { parcelFilters } : {}),
   };
 }
 

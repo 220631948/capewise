@@ -88,7 +88,7 @@ function makeFixture(opts: FixtureOpts = {}) {
 
   const deps: FieldObservationsRouteDependencies = {
     getDb: () => db,
-    getAdminApp: () => (opts.admin === undefined ? { auth: {} } : opts.admin),
+    getAdminApp: () => (opts.admin === undefined ? ({ name: 'test', options: {} } as any) : (opts.admin as any)),
     getFieldObservations: (async (id: any, _d: any, scope: any) => {
       calls.getFieldObservations.push([id, scope]);
       return opts.getFieldObservations

@@ -9,18 +9,21 @@
  *
  * RESPONSIBILITIES:
  *   - Hold searchParams/setSearchParams (react-router), the one-shot
- *     initialSession seed read (lazy, per OPT-034) and the active-layer
- *     list with its raw setter, each identical to the inline declarations
+ *     initialSession seed read (lazy, per OPT-034) merged with valid URL
+ *     query overrides (lat, lng, z, layers, base), and the active-layer
+ *     list with its raw setter
+ *   - Export pure URL parsing and serialization helpers for MapPage and tests
  *   - Keep all handlers, effects and URL-synchronisation in MapPage (the
- *     host): this hook returns state + setters only, matching the pattern
- *     proven by the eight extractions before it
+ *     host): this hook returns state + setters + urlOverrides metadata
  *
  * ARCHITECTURE ROLE:
- *   React hook consumed by MapPage (src/pages/app/MapPage.tsx). No inputs;
- *   returns exactly the five members MapPage declared inline.
+ *   React hook consumed by MapPage (src/pages/app/MapPage.tsx).
  *
  * KEY ELEMENTS:
  *   - useMapSessionBinding()
+ *   - parseMapUrlState(searchParams)
+ *   - applyMapStateToSearchParams(baseParams, state)
+ *   - buildMapShareUrl(origin, pathname, currentParams, state)
  *
  * DEPENDENCIES:
  *   - react (useState), react-router (useSearchParams)
@@ -30,11 +33,14 @@
  *   - migrateLegacyLayerId from @/hooks/useMapSessionPersistence
  *
  * DATA FLOW:
- *   Input: none (the route and localStorage are the inputs).
+ *   Input: none (the route query params and localStorage are the inputs).
  *   Output: { searchParams, setSearchParams, initialSession,
- *   activeLayers, setActiveLayersRaw }.
+ *   activeLayers, setActiveLayersRaw, urlOverrides }.
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Added shareable URL query hydration (lat, lng, z, layers,
+ *     base) with coordinate/Null-Island validation, legacy layer migration,
+ *     and 5-layer Lean Core Default cap.
  *   - 2026-11-30: Extracted from MapPage.tsx (Slice 1, Stage 1 commit 9).
  *     Defaults preserved verbatim, including the Lean-Core-Default cap
  *     (>5 persisted layers collapses cold start to erf_boundaries +
@@ -54,23 +60,210 @@ import { useSearchParams } from 'react-router';
 import { getSavedMapSessionState, migrateLegacyLayerId, type MapSessionState } from '@/hooks/useMapSessionPersistence';
 import { detectLighthouseAudit } from './isLighthouseAudit';
 
+const MAX_URL_LAYERS = 5;
+const MAX_MERCATOR_LAT = 85.0511;
+const MIN_ZOOM = 0;
+const MAX_ZOOM = 22;
+
+const ALLOWED_BASE_MAPS = new Set<string>([
+  'satellite',
+  'roadmap',
+  'hybrid',
+  'terrain',
+  'none',
+  'dark',
+  'streets',
+  'outdoor',
+  'navigation',
+  'mapbox',
+]);
+
+export interface ParsedMapUrlState {
+  center?: { lat: number; lng: number };
+  zoom?: number;
+  activeLayers?: string[];
+  baseMap?: string;
+}
+
+export interface MapUrlOverrides {
+  hasCamera: boolean;
+  hasLayers: boolean;
+  hasBaseMap: boolean;
+}
+
+export interface SerializableMapUrlState {
+  lat: number;
+  lng: number;
+  zoom: number;
+  activeLayers: string[];
+  baseMap?: string;
+}
+
+function parseFiniteNumber(raw: string | null): number | null {
+  if (raw === null || raw.trim() === '') return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * Parses and validates map viewport/layer/basemap query parameters from a
+ * URLSearchParams instance. Rejects NaN, out-of-range coordinates, Null Island
+ * `[0, 0]`, out-of-range zoom, and unknown basemaps; normalizes and caps
+ * layers to five canonical IDs.
+ */
+export function parseMapUrlState(searchParams: URLSearchParams): ParsedMapUrlState {
+  const result: ParsedMapUrlState = {};
+
+  const lat = parseFiniteNumber(searchParams.get('lat'));
+  const lng = parseFiniteNumber(searchParams.get('lng'));
+  if (
+    lat !== null &&
+    lng !== null &&
+    Math.abs(lat) <= MAX_MERCATOR_LAT &&
+    Math.abs(lng) <= 180 &&
+    !(lat === 0 && lng === 0)
+  ) {
+    result.center = { lat, lng };
+  }
+
+  const z = parseFiniteNumber(searchParams.get('z'));
+  if (z !== null && z >= MIN_ZOOM && z <= MAX_ZOOM) {
+    result.zoom = z;
+  }
+
+  const layersRaw = searchParams.get('layers');
+  if (layersRaw !== null) {
+    const seen = new Set<string>();
+    const canonical: string[] = [];
+    for (const part of layersRaw.split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      const migrated = migrateLegacyLayerId(trimmed);
+      if (!migrated || seen.has(migrated)) continue;
+      seen.add(migrated);
+      canonical.push(migrated);
+      if (canonical.length >= MAX_URL_LAYERS) break;
+    }
+    if (canonical.length > 0) {
+      result.activeLayers = canonical;
+    }
+  }
+
+  const baseRaw = searchParams.get('base');
+  if (baseRaw !== null) {
+    const normalizedBase = baseRaw.trim().toLowerCase();
+    if (ALLOWED_BASE_MAPS.has(normalizedBase)) {
+      result.baseMap = normalizedBase;
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Returns a new URLSearchParams with map camera, layers, and basemap written
+ * while preserving unrelated parameters such as `erf`, `tab`, and `location`.
+ */
+export function applyMapStateToSearchParams(
+  currentParams: URLSearchParams,
+  state: SerializableMapUrlState
+): URLSearchParams {
+  const next = new URLSearchParams(currentParams);
+
+  if (
+    Number.isFinite(state.lat) &&
+    Number.isFinite(state.lng) &&
+    Math.abs(state.lat) <= MAX_MERCATOR_LAT &&
+    Math.abs(state.lng) <= 180 &&
+    !(state.lat === 0 && state.lng === 0)
+  ) {
+    next.set('lat', state.lat.toFixed(5));
+    next.set('lng', state.lng.toFixed(5));
+  }
+
+  if (Number.isFinite(state.zoom) && state.zoom >= MIN_ZOOM && state.zoom <= MAX_ZOOM) {
+    next.set('z', state.zoom.toFixed(2));
+  }
+
+  const canonicalLayers = Array.from(
+    new Set(
+      (state.activeLayers || [])
+        .map((id) => migrateLegacyLayerId(id.trim()))
+        .filter(Boolean)
+    )
+  ).slice(0, MAX_URL_LAYERS);
+
+  if (canonicalLayers.length > 0) {
+    next.set('layers', canonicalLayers.join(','));
+  } else {
+    next.delete('layers');
+  }
+
+  const normalizedBase = state.baseMap?.trim().toLowerCase();
+  if (normalizedBase && ALLOWED_BASE_MAPS.has(normalizedBase)) {
+    next.set('base', normalizedBase);
+  }
+
+  return next;
+}
+
+/**
+ * Builds the canonical shareable map URL for the current viewport, layers,
+ * basemap, and preserved query parameters (`erf`, `tab`, `location`).
+ */
+export function buildMapShareUrl(
+  origin: string,
+  pathname: string,
+  currentParams: URLSearchParams,
+  state: SerializableMapUrlState
+): string {
+  const next = applyMapStateToSearchParams(currentParams, state);
+  const qs = next.toString();
+  return `${origin}${pathname}${qs ? `?${qs}` : ''}`;
+}
+
 export function useMapSessionBinding() {
   const [searchParams, setSearchParams] = useSearchParams();
   // OPT-034 / PERF-005: lazy initialiser, not useRef(expr). `useRef(getSaved…())`
   // re-evaluates the argument on EVERY render (only the value is discarded), so each
   // re-render paid a localStorage read + JSON.parse + legacy layer-key remap.
-  const [initialSession] = useState(getSavedMapSessionState);
+  const [{ initialSession, urlOverrides }] = useState<{
+    initialSession: MapSessionState;
+    urlOverrides: MapUrlOverrides;
+  }>(() => {
+    const saved = getSavedMapSessionState();
+    const fromUrl = parseMapUrlState(searchParams);
+    const merged: MapSessionState = {
+      ...saved,
+      ...(fromUrl.center ? { center: fromUrl.center } : {}),
+      ...(fromUrl.zoom !== undefined ? { zoom: fromUrl.zoom } : {}),
+      ...(fromUrl.activeLayers ? { activeLayers: fromUrl.activeLayers } : {}),
+      ...(fromUrl.baseMap ? { baseMap: fromUrl.baseMap } : {}),
+    };
+    return {
+      initialSession: merged,
+      urlOverrides: {
+        hasCamera: Boolean(fromUrl.center) || fromUrl.zoom !== undefined,
+        hasLayers: Boolean(fromUrl.activeLayers),
+        hasBaseMap: Boolean(fromUrl.baseMap),
+      },
+    };
+  });
+
   const [activeLayers, setActiveLayersRaw] = useState<string[]>(
     () => {
       if (detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined)) {
         return [];
+      }
+      if (urlOverrides.hasLayers && initialSession.activeLayers.length > 0) {
+        return initialSession.activeLayers;
       }
       const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0
         ? initialSession.activeLayers
         : ['erf_boundaries', 'zoning_dms', 'suburb_boundaries'];
       // Lean Core Default: Initialize cold-start viewports with only primary Land Parcels + Zoning
       // (~2-3MB payload, ~400 DOM nodes) to eliminate 45MB network storms and main-thread blocking.
-      const cappedLayers = rawLayers.length <= 5 ? rawLayers : ['erf_boundaries', 'zoning_dms'];
+      const cappedLayers = rawLayers.length <= MAX_URL_LAYERS ? rawLayers : ['erf_boundaries', 'zoning_dms'];
       return Array.from(new Set(cappedLayers.map(migrateLegacyLayerId)));
     }
   );
@@ -79,6 +272,7 @@ export function useMapSessionBinding() {
     searchParams, setSearchParams,
     initialSession,
     activeLayers, setActiveLayersRaw,
+    urlOverrides,
   };
 }
 

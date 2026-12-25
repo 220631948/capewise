@@ -233,7 +233,7 @@ export const SuperAdminAuditDashboard = () => {
                   <div className="flex flex-col gap-1 shrink-0 w-full sm:w-1/3">
                     <span className="text-[10px] uppercase font-mono text-surface-500">Target ID: {log.targetId || 'N/A'}</span>
                     {log.justification && (
-                      <span className="text-[10px] font-mono text-state-warning/80 bg-state-warning/30 px-2 py-1 rounded truncate">
+                      <span className="text-[10px] font-mono text-state-warning bg-state-warning-bg border border-state-warning-border px-2 py-1 rounded truncate">
                         Note: {log.justification}
                       </span>
                     )}
