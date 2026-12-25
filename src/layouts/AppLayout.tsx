@@ -161,6 +161,7 @@ import { useRouteTitleFallback } from '@/hooks/useRouteMeta';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { useApiErrorStore } from '@/lib/apiError';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
+import { canManageBilling } from '@/lib/roles';
 import { useCommercialCheckoutRouting } from '@/layouts/useCommercialCheckoutRouting';
 
 export type OperationalBannerKind = 'offline' | 'profileError' | 'apiError' | null;
@@ -268,9 +269,19 @@ export const AppLayout = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileMenuOpen]);
-  // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
-  // to the /pilot intake flow while online payment checkout is unavailable.
-  useCommercialCheckoutRouting(navigate, { isAuthenticated: !!isAuthReady, canManageBilling: false });
+  // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA,
+  // solar sealed-report CTA) to self-serve billing for billing admins, show a
+  // workspace-admin toast for non-admin members, and route guests to /sign-up.
+  const hasBillingAccess =
+    canManageBilling(profile?.role) &&
+    typeof hasPermission === 'function' &&
+    hasPermission('manage_billing');
+
+  useCommercialCheckoutRouting(navigate, {
+    isAuthenticated: Boolean(user),
+    canManageBilling: hasBillingAccess,
+    toast,
+  });
 
   if (!isAuthReady) {
     return (

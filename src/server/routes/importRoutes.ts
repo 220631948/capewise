@@ -604,7 +604,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     }
 
     const db = deps.getDb();
-    if (deps.adminApp && db) {
+    if ((deps.adminApp ?? deps.getAdminApp?.()) && db) {
       try {
         const colRef = db.collection('import_jobs');
         if (typeof colRef.where === 'function') {
@@ -672,7 +672,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     }
 
     const db = deps.getDb();
-    if (deps.adminApp && db) {
+    if ((deps.adminApp ?? deps.getAdminApp?.()) && db) {
       try {
         const persistedJob = await loadImportJobFromFirestore(db, normalizedId, callerTenantId);
         if (persistedJob) {
