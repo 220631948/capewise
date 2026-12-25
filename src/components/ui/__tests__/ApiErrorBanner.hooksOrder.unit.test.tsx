@@ -2,14 +2,14 @@
  * ============================================================
  * FILE: src/components/ui/__tests__/ApiErrorBanner.hooksOrder.unit.test.tsx
  * PURPOSE:
- *   Regression gate for React hook-order crashes ("Rendered more hooks than
- *   during the previous render") in ApiErrorBanner (Sentry CAPEWISE-D).
+ *   Regression gate for React error #310 ("Rendered more hooks than during
+ *   the previous render") in ApiErrorBanner (Sentry CAPEWISE-D).
  *   ApiErrorBanner previously called React.useCallback after `if (!error)
  *   return null`, crashing AppLayout on the first API error.
  *
  * RESPONSIBILITIES:
  *   - Render ApiErrorBanner with error = null, then transition useApiErrorStore
- *     to 401 (Unauthorized), 403 (Forbidden), and 503 (Partial failure) states.
+ *     to 401 (Unauthorized), 403 (Forbidden), and 5xx (Partial failure) states.
  *   - Assert each banner renders its expected actionable UI without throwing
  *     a React hooks-order error.
  *   - Assert dismissing each banner clears the store and returns to empty
@@ -101,7 +101,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   }
 }
 
-describe('ApiErrorBanner hook order (CAPEWISE-D regression)', () => {
+describe('ApiErrorBanner hook order (React #310 / CAPEWISE-D regression)', () => {
   beforeEach(() => {
     useApiErrorStore.getState().clearApiError();
   });
@@ -166,6 +166,15 @@ describe('ApiErrorBanner hook order (CAPEWISE-D regression)', () => {
           container.textContent?.includes('Retry'),
           'partial failure banner should render Retry action'
         );
+
+        // Click the dismiss (X) button — the second button in the partial-failure banner
+        const buttons = Array.from(container.querySelectorAll('button'));
+        assert.strictEqual(buttons.length, 2, 'expected Retry and Dismiss buttons');
+        await act(async () => {
+          buttons[1].click();
+        });
+        assert.strictEqual(useApiErrorStore.getState().error, null);
+        assert.strictEqual(container.innerHTML, '', 'clicking dismiss clears partial-failure banner');
       } catch (err) {
         thrown = err;
       }

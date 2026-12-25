@@ -219,7 +219,7 @@ Text outline (every page links back to Home — no dead ends):
 ## Getting Started
 
 ### Prerequisites
-- Node.js 22 LTS recommended (`>= 20.x` minimum; CI pins 22)
+- Node.js 24 LTS (`>= 24.15.0 < 25.0.0`, pinned via `.nvmrc`)
 - npm (lockfile-driven; no pnpm/yarn workspaces in this repo)
 - Git + GitHub CLI (`gh`, authenticated) for PR workflows
 - Google Cloud Platform account (for Maps API key in development)
@@ -605,7 +605,7 @@ flowchart TB
 
 | Piece | Lives in | What it does |
 |---|---|---|
-| Reusable setup + gates | `.github/actions/setup-node-npm`, `run-gates` | Node 22 + `npm ci`; eslint + `tsc` |
+| Reusable setup + gates | `.github/actions/setup-node-npm`, `run-gates` | Node 24 LTS (`.nvmrc`) + `npm ci`; eslint + `tsc` |
 | PR hygiene | `pr-labeler.yml`, `pr-title-lint.yml`, `labeler.yml` | Path labels; Conventional Commits titles |
 | Security | `security-scan.yml`, `codeql.yml` | Dependency review, weekly `npm audit`, SAST |
 | Releases | `deploy-production.yml`, `release.yml`, `release.yml` | Gated prod deploy; manual tag + release |
