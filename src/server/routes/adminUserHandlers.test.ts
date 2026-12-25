@@ -633,15 +633,15 @@ describe('Admin user routes — transactional seat-limit enforcement', () => {
     }
   });
 
-  it('server.ts wires adminWriteLimiter and transactional seat-enforcing handlers on both admin user routes', () => {
+  it('server.ts wires adminWriteLimiter before adminRequireRole and transactional seat-enforcing handlers on both admin user routes', () => {
     const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
     assert.match(
       serverSrc,
-      /app\.post\(\s*'\/api\/admin\/create-user'\s*,\s*adminRequireRole\(\['tenant_admin',\s*'owner'\]\)\s*,\s*adminWriteLimiter\s*,/
+      /app\.post\(\s*'\/api\/admin\/create-user'\s*,\s*adminWriteLimiter\s*,\s*adminRequireRole\(\['tenant_admin',\s*'owner'\]\)\s*,/
     );
     assert.match(
       serverSrc,
-      /app\.post\(\s*'\/api\/admin\/invite'\s*,\s*adminRequireRole\(\['tenant_admin',\s*'owner'\]\)\s*,\s*adminWriteLimiter\s*,/
+      /app\.post\(\s*'\/api\/admin\/invite'\s*,\s*adminWriteLimiter\s*,\s*adminRequireRole\(\['tenant_admin',\s*'owner'\]\)\s*,/
     );
     assert.match(serverSrc, /createAdminCreateUserHandler/);
     assert.match(serverSrc, /createAdminInviteHandler/);

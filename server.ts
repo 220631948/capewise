@@ -2579,7 +2579,7 @@ async function startServer() {
   };
 
   const adminCreateUserHandler = createAdminCreateUserHandler(adminUserHandlerDeps);
-  app.post('/api/admin/create-user', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res, next) => {
+  app.post('/api/admin/create-user', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), async (req, res, next) => {
     const { identity } = (req as AuthedRequest).auth;
     const isSuper = identity.isSuperAdmin;
     const callerTenantId = identity.tenantId ?? null;
@@ -2601,7 +2601,7 @@ async function startServer() {
   });
 
   const adminInviteHandler = createAdminInviteHandler(adminUserHandlerDeps);
-  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res, next) => {
+  app.post('/api/admin/invite', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), async (req, res, next) => {
     const { identity } = (req as AuthedRequest).auth;
     const isSuper = identity.isSuperAdmin;
     const callerTenantId = identity.tenantId ?? null;
