@@ -151,7 +151,13 @@ jobs:
             fi
 
             risk_exit=0
-            risk_reason=$(printf '%s\n' "$changed_files" | bash .github/scripts/check-sensitive-paths.sh) || risk_exit=$?
+            if [[ -f .github/scripts/check-sensitive-paths.sh ]]; then
+              risk_reason=$(printf '%s\n' "$changed_files" | bash .github/scripts/check-sensitive-paths.sh 2>&1) || risk_exit=$?
+            else
+              echo "::warning::.github/scripts/check-sensitive-paths.sh not found on default branch; failing closed to manual-review."
+              risk_reason=".github/scripts/check-sensitive-paths.sh not yet present on default branch (fail-closed)"
+              risk_exit=1
+            fi
 
             if [[ $risk_exit -eq 1 ]]; then
               echo "PR #$pr_num matches sensitive path: $risk_reason"
