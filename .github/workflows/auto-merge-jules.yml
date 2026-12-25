@@ -30,14 +30,9 @@
 #   - The workflow never bypasses required status checks
 #
 # SECURITY-SENSITIVE PATHS (require manual-review label):
-#   - .github/workflows/**, .github/actions/**, .github/zizmor.yml
-#   - .githooks/**
-#   - firebase.json, firestore.rules, firestore.indexes.json
-#   - src/server.ts, server.ts, functions/**
-#   - **/.env*, **/secrets*, **/credentials*
-#   - **/auth/**, **/middleware/**, **/rbac/**
-#   - scripts/seed.ts, scripts/deploy-*.sh, scripts/quality/**, scripts/package-azure-artifact.sh
-#   - vite.config*, eslint.config.js, package.json, package-lock.json
+#   Defined canonically in .github/sensitive-paths.txt and
+#   evaluated via .github/scripts/check-sensitive-paths.sh
+#   (shared with .github/workflows/pr-labeler.yml).
 #
 # MERGE STRATEGY: squash (clean linear history on master)
 #
@@ -68,6 +63,14 @@
 #   - Eligibility checks consolidated into a single fail-closed
 #     step (`eligibility`) using exact JSON label membership and
 #     step env variables; concurrency keyed by PR number.
+#   - 2026-12-25: mint short-lived GitHub App installation token
+#     (contents:write, pull-requests:write, current repo only) for
+#     draft promotion and auto-merge enablement so merges trigger
+#     downstream push/pull_request workflows; falls back to
+#     secrets.GITHUB_TOKEN with a warning if App secrets are unset.
+#   - 2026-12-25: delegated sensitive-path classification to shared
+#     .github/sensitive-paths.txt and .github/scripts/check-sensitive-paths.sh
+#     checked out from the default branch, and paginated PR file lookup.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -130,7 +133,7 @@ jobs:
 
           PR_JSON=$(gh pr view "$PR_NUMBER" \
             --repo "${{ github.repository }}" \
-            --json number,title,state,isDraft,labels,headRefName,baseRefName,mergeable,reviewDecision,headRefOid,files \
+            --json number,title,state,isDraft,labels,headRefName,baseRefName,mergeable,reviewDecision,headRefOid \
             2>&1)
 
           if ! echo "$PR_JSON" | jq -e '.number' > /dev/null 2>&1; then
@@ -146,8 +149,10 @@ jobs:
           MERGEABLE=$(echo "$PR_JSON" | jq -r '.mergeable')
           LABELS_JSON=$(echo "$PR_JSON" | jq -c '[.labels[].name]')
 
-          # Changed file paths for security classification
-          CHANGED_FILES=$(echo "$PR_JSON" | jq -r '[.files[].path] | join("\n")')
+          # Changed file paths for security classification (paginated to cover >100 files)
+          CHANGED_FILES=$(gh api --paginate \
+            "repos/${{ github.repository }}/pulls/$PR_NUMBER/files" \
+            --jq '.[].filename')
           CHANGED_FILES_EOF="EOF_$(openssl rand -hex 16)"
           {
             echo "state=$STATE"
@@ -220,6 +225,15 @@ jobs:
 
           echo "eligible=true" >> "$GITHUB_OUTPUT"
 
+      - name: Checkout default branch for shared security rules
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.eligibility.outputs.eligible == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
       - name: Security classification — detect sensitive path changes
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
@@ -233,45 +247,21 @@ jobs:
         run: |
           HIGH_RISK=false
           RISK_REASON=""
+          RISK_EXIT=0
 
-          # Security-sensitive path patterns
-          SENSITIVE_PATTERNS=(
-            ".github/workflows/"
-            ".github/actions/"
-            ".github/zizmor.yml"
-            ".githooks/"
-            "firebase.json"
-            "firestore.rules"
-            "firestore.indexes.json"
-            "server.ts"
-            "src/server"
-            "functions/"
-            ".env"
-            "secrets"
-            "credentials"
-            "/auth/"
-            "/middleware/"
-            "/rbac/"
-            "scripts/seed"
-            "scripts/deploy"
-            "scripts/quality/"
-            "scripts/package-azure-artifact.sh"
-            "vite.config"
-            "eslint.config.js"
-            "package.json"
-            "package-lock.json"
-          )
-
-          while IFS= read -r file; do
-            [[ -z "$file" ]] && continue
-            for pattern in "${SENSITIVE_PATTERNS[@]}"; do
-              if printf '%s\n' "$file" | grep -qiF -- "$pattern"; then
-                HIGH_RISK=true
-                RISK_REASON="File matches sensitive pattern '$pattern': $file"
-                break 2
-              fi
-            done
-          done <<< "$CHANGED_FILES"
+          if [[ -f .github/scripts/check-sensitive-paths.sh ]]; then
+            RISK_REASON=$(printf '%s\n' "$CHANGED_FILES" | bash .github/scripts/check-sensitive-paths.sh 2>&1) || RISK_EXIT=$?
+          else
+            echo "::warning::.github/scripts/check-sensitive-paths.sh not found on default branch; failing closed to manual-review."
+            RISK_REASON=".github/scripts/check-sensitive-paths.sh not yet present on default branch (fail-closed)"
+            RISK_EXIT=1
+          fi
+          if [[ $RISK_EXIT -eq 1 ]]; then
+            HIGH_RISK=true
+          elif [[ $RISK_EXIT -ne 0 ]]; then
+            echo "::error::Sensitive-path check failed (exit $RISK_EXIT): $RISK_REASON"
+            exit 1
+          fi
 
           if [[ "$HIGH_RISK" == "true" ]]; then
             echo "::warning::HIGH RISK change detected: $RISK_REASON"
@@ -293,6 +283,50 @@ jobs:
           echo "✓ No security-sensitive paths detected"
           echo "high_risk=false" >> "$GITHUB_OUTPUT"
 
+      - name: Check GitHub App token configuration
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.eligibility.outputs.eligible == 'true' &&
+          steps.security_gate.outputs.high_risk == 'false'
+        id: check_app_token
+        shell: bash
+        env:
+          AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
+          AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+        run: |
+          if [[ -n "$AUTOMATION_APP_ID" && -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; falling back to GITHUB_TOKEN (downstream push/pull_request workflows may not trigger)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint GitHub App installation token
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.eligibility.outputs.eligible == 'true' &&
+          steps.security_gate.outputs.high_risk == 'false' &&
+          steps.check_app_token.outputs.configured == 'true'
+        id: app_token
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Warn on GitHub App token minting failure
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.eligibility.outputs.eligible == 'true' &&
+          steps.security_gate.outputs.high_risk == 'false' &&
+          steps.check_app_token.outputs.configured == 'true' &&
+          steps.app_token.outputs.token == ''
+        shell: bash
+        run: |
+          echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (downstream push/pull_request workflows may not trigger)."
+
       - name: Promote draft to ready-for-review
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
@@ -301,7 +335,7 @@ jobs:
           steps.pr_meta.outputs.is_draft == 'true'
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
         run: |
           echo "PR is draft and has auto-merge label. Promoting to ready-for-review."
@@ -393,7 +427,7 @@ jobs:
           steps.ci_status.outputs.ci_passed == 'true'
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
           HEAD_SHA: ${{ steps.pr_meta.outputs.head_sha }}
         run: |

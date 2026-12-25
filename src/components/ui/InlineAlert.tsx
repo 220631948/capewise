@@ -78,27 +78,35 @@ export interface InlineAlertProps extends Omit<React.HTMLAttributes<HTMLDivEleme
   title?: React.ReactNode;
   /** Custom decorative icon element, or `false` to omit the icon. */
   icon?: React.ReactNode | false;
+  ref?: React.Ref<HTMLDivElement>;
 }
 
-export const InlineAlert = React.forwardRef<HTMLDivElement, InlineAlertProps>(
-  ({ className, variant = 'error', title, icon, role, children, ...props }, ref) => {
-    const resolvedRole = role ?? (variant === 'error' ? 'alert' : 'status');
-    const resolvedIcon = icon === false ? null : (icon ?? defaultIconMap[variant]);
+export const InlineAlert = ({
+  className,
+  variant = 'error',
+  title,
+  icon,
+  role,
+  children,
+  ref,
+  ...props
+}: InlineAlertProps) => {
+  const resolvedRole = role ?? (variant === 'error' ? 'alert' : 'status');
+  const resolvedIcon = icon === false ? null : (icon ?? defaultIconMap[variant]);
 
-    return (
-      <div
-        ref={ref}
-        role={resolvedRole}
-        className={cn(inlineAlertVariants({ variant }), className)}
-        {...props}
-      >
-        {resolvedIcon}
-        <div className="min-w-0 flex-1 space-y-1">
-          {title && <div className="font-semibold">{title}</div>}
-          {children}
-        </div>
+  return (
+    <div
+      ref={ref}
+      role={resolvedRole}
+      className={cn(inlineAlertVariants({ variant }), className)}
+      {...props}
+    >
+      {resolvedIcon}
+      <div className="min-w-0 flex-1 space-y-1">
+        {title && <div className="font-semibold">{title}</div>}
+        {children}
       </div>
-    );
-  }
-);
+    </div>
+  );
+};
 InlineAlert.displayName = 'InlineAlert';

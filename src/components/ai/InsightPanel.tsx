@@ -40,7 +40,10 @@
  *     Three map-API fetches; streamed insight text; engine/provider state.
  *
  * CHANGE NOTES:
- *   - Insight regeneration is keyed on `[feature.id, engine]`.
+ *   - 2026-12-25: Adopted shared useParcelAsyncFetch hook for abortable
+ *     `/api/maps/*` context fetches, included `aiProvider` in regeneration
+ *     dependencies, guarded `setStream` with abort and request-sequence checks,
+ *     and wired `onRetry` to `AIStreamingText`.
  *   - Nearby places are capped to the top 5 to bound prompt context.
  *   - 2026-10-04 (app-map QA F2): engine `<select>` carries
  *     `id="insight-engine-select"` + `name="engine"` (a11y form-field gate).
@@ -52,12 +55,13 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import { Sparkles, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import type { ParcelRecord } from '@/types/domain';
 import { geminiService } from '@/services/geminiService';
+import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
 import { AIStreamingText } from './AIStreamingText';
 import { AiProviderBadge } from './AiProviderBadge';
 import type { AiProvider } from '@/lib/firebaseAi';
@@ -68,107 +72,169 @@ interface InsightPanelProps {
   riskAssessment?: any;
 }
 
+interface MapsInsightContext {
+  elevation: number | null;
+  solarPotential: {
+    maxArrayPanelsCount: number;
+    maxArrayAreaMeters2: number;
+  } | null;
+  nearbyPlaces: Array<{
+    displayName: string | undefined;
+    type: string | undefined;
+  }>;
+}
+
 export const InsightPanel: React.FC<InsightPanelProps> = ({
   feature,
   valuationResult,
   riskAssessment,
 }) => {
   const [stream, setStream] = useState<AsyncGenerator<string, void, unknown> | null>(null);
-  const [loadingContext, setLoadingContext] = useState(false);
   const [engine, setEngine] = useState<'gemini' | 'local'>('gemini');
   const [aiProvider, setAiProvider] = useState<AiProvider>('proxy');
-  const isMounted = useRef(true);
+  const activeRequestIdRef = useRef(0);
+  const featureRef = useRef(feature);
+  const valuationRef = useRef(valuationResult);
+  const riskRef = useRef(riskAssessment);
+  const engineRef = useRef(engine);
+  const aiProviderRef = useRef(aiProvider);
 
-  useEffect(() => {
-    isMounted.current = true;
-    return () => {
-      isMounted.current = false;
-    };
-  }, []);
+  featureRef.current = feature;
+  valuationRef.current = valuationResult;
+  riskRef.current = riskAssessment;
+  engineRef.current = engine;
+  aiProviderRef.current = aiProvider;
 
-  const generateInsight = async () => {
-    setStream(null); // Reset
-    setLoadingContext(true);
+  const centerLat = feature?.center
+    ? Array.isArray(feature.center)
+      ? feature.center[1]
+      : feature.center.lat
+    : undefined;
+  const centerLng = feature?.center
+    ? Array.isArray(feature.center)
+      ? feature.center[0]
+      : feature.center.lng
+    : undefined;
+  const hasValidCenter =
+    typeof centerLat === 'number' &&
+    typeof centerLng === 'number' &&
+    Number.isFinite(centerLat) &&
+    Number.isFinite(centerLng) &&
+    !(centerLat === 0 && centerLng === 0);
 
-    let solarData = null;
-    let placesData = null;
-    let elevationData = null;
+  const parcelKey = String(feature?.id ?? feature?.erfNumber ?? '');
 
-    if (
-      feature.center &&
-      typeof feature.center.lat === 'number' &&
-      typeof feature.center.lng === 'number' &&
-      !isNaN(feature.center.lat) &&
-      !isNaN(feature.center.lng)
-    ) {
-      try {
+  const { isLoading: loadingContext, refetch } = useParcelAsyncFetch<MapsInsightContext>({
+    parcelKey,
+    enabled: Boolean(parcelKey),
+    deps: [engine, aiProvider, centerLat, centerLng],
+    onStart: (requestId) => {
+      activeRequestIdRef.current = requestId;
+      setStream(null);
+    },
+    fetcher: async (signal) => {
+      let solarData: {
+        solarPotential?: {
+          maxArrayPanelsCount: number;
+          maxArrayAreaMeters2: number;
+        };
+      } | null = null;
+      let placesData: {
+        places?: Array<{
+          displayName?: { text?: string };
+          primaryType?: string;
+        }>;
+      } | null = null;
+      let elevationData: {
+        results?: Array<{ elevation?: number }>;
+      } | null = null;
+
+      if (hasValidCenter && centerLat !== undefined && centerLng !== undefined) {
+        const centerPayload = { lat: centerLat, lng: centerLng };
+        const safeFetch = async (url: string, body: unknown) => {
+          try {
+            return await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+              signal,
+            });
+          } catch (err) {
+            if (signal.aborted) throw err;
+            return null;
+          }
+        };
+
         const [solarRes, placesRes, eleRes] = await Promise.all([
-          fetch('/api/maps/solar', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(feature.center),
-          }).catch(() => null),
-          fetch('/api/maps/placesNearby', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              locationRestriction: {
-                circle: {
-                  center: { latitude: feature.center.lat, longitude: feature.center.lng },
-                  radius: 500,
-                },
+          safeFetch('/api/maps/solar', centerPayload),
+          safeFetch('/api/maps/placesNearby', {
+            locationRestriction: {
+              circle: {
+                center: { latitude: centerLat, longitude: centerLng },
+                radius: 500,
               },
-            }),
-          }).catch(() => null),
-          fetch('/api/maps/elevation', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(feature.center),
-          }).catch(() => null),
+            },
+          }),
+          safeFetch('/api/maps/elevation', centerPayload),
         ]);
 
-        if (solarRes?.ok) solarData = await solarRes.json();
-        if (placesRes?.ok) placesData = await placesRes.json();
-        if (eleRes?.ok) elevationData = await eleRes.json();
-      } catch (e) {
-        console.error('Failed to gather Google Maps context', e);
+        if (signal.aborted) return null;
+
+        if (solarRes?.ok) {
+          solarData = await solarRes.json().catch(() => null);
+        }
+        if (placesRes?.ok) {
+          placesData = await placesRes.json().catch(() => null);
+        }
+        if (eleRes?.ok) {
+          elevationData = await eleRes.json().catch(() => null);
+        }
       }
-    }
 
-    if (!isMounted.current) return;
-    setLoadingContext(false);
+      if (signal.aborted) return null;
 
-    // We only need basic overview
-    const context = {
-      valuationResult,
-      riskAssessment,
-      elevation: elevationData?.results?.[0]?.elevation || null,
-      solarPotential: solarData?.solarPotential
-        ? {
-            maxArrayPanelsCount: solarData.solarPotential.maxArrayPanelsCount,
-            maxArrayAreaMeters2: solarData.solarPotential.maxArrayAreaMeters2,
-          }
-        : null,
-      nearbyPlaces: (placesData?.places || []).slice(0, 5).map((p: any) => ({
-        displayName: p.displayName?.text,
-        type: p.primaryType,
-      })),
-    };
+      return {
+        elevation: elevationData?.results?.[0]?.elevation ?? null,
+        solarPotential: solarData?.solarPotential
+          ? {
+              maxArrayPanelsCount: solarData.solarPotential.maxArrayPanelsCount,
+              maxArrayAreaMeters2: solarData.solarPotential.maxArrayAreaMeters2,
+            }
+          : null,
+        nearbyPlaces: (placesData?.places || []).slice(0, 5).map((p) => ({
+          displayName: p.displayName?.text,
+          type: p.primaryType,
+        })),
+      };
+    },
+    onSettled: ({ data, requestId, signal }) => {
+      if (signal.aborted || requestId !== activeRequestIdRef.current) {
+        return;
+      }
 
-    const insightStream =
-      engine === 'gemini'
-        ? geminiService.streamParcelInsights(feature, context, { provider: aiProvider })
-        : geminiService.streamLocalParcelInsights(feature, context);
+      const context = {
+        valuationResult: valuationRef.current,
+        riskAssessment: riskRef.current,
+        elevation: data?.elevation ?? null,
+        solarPotential: data?.solarPotential ?? null,
+        nearbyPlaces: data?.nearbyPlaces ?? [],
+      };
 
-    setStream(insightStream);
-  };
+      const insightStream =
+        engineRef.current === 'gemini'
+          ? geminiService.streamParcelInsights(featureRef.current, context, {
+              provider: aiProviderRef.current,
+            })
+          : geminiService.streamLocalParcelInsights(featureRef.current, context);
 
-  const generateInsightRef = React.useRef(generateInsight);
-  generateInsightRef.current = generateInsight;
+      setStream(insightStream);
+    },
+  });
 
-  useEffect(() => {
-    generateInsightRef.current();
-  }, [feature.id, engine]); // Regenerate when a new parcel is selected or engine changes
+  const generateInsight = useCallback(() => {
+    setStream(null);
+    refetch();
+  }, [refetch]);
 
   return (
     <Card className="shadow-none border border-surface-200 bg-surface-50 overflow-hidden">
@@ -209,7 +275,7 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({
       </div>
       <div className="p-4">
         {stream ? (
-          <AIStreamingText streamGenerator={stream} />
+          <AIStreamingText streamGenerator={stream} onRetry={generateInsight} />
         ) : (
           <div className="text-xs text-surface-400 italic">
             {loadingContext

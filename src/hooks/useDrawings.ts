@@ -26,6 +26,7 @@
  *   - @/lib/safeFirestore (setDoc, updateDoc, getDocs)
  *   - @/lib/firebase (db), @/contexts/AuthContext
  *   - @/lib/firestoreRetry (withFirestoreRetry)
+ *   - @/lib/firestoreUtils (compareByUpdatedAtDesc)
  *
  * DATA FLOW:
  *   Input:
@@ -48,6 +49,7 @@ import { setDoc, updateDoc, getDocs } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { withFirestoreRetry } from '@/lib/firestoreRetry';
+import { compareByUpdatedAtDesc } from '@/lib/firestoreUtils';
 
 export interface DrawingStyle {
   strokeColor: string;
@@ -123,17 +125,7 @@ export function useDrawings(projectId?: string) {
         const orderA = a.order ?? Number.MAX_SAFE_INTEGER;
         const orderB = b.order ?? Number.MAX_SAFE_INTEGER;
         if (orderA !== orderB) return orderA - orderB;
-        const timeA = a.updatedAt?.toMillis
-          ? a.updatedAt.toMillis()
-          : a.updatedAt?.seconds
-            ? a.updatedAt.seconds * 1000
-            : 0;
-        const timeB = b.updatedAt?.toMillis
-          ? b.updatedAt.toMillis()
-          : b.updatedAt?.seconds
-            ? b.updatedAt.seconds * 1000
-            : 0;
-        return timeB - timeA;
+        return compareByUpdatedAtDesc(a, b);
       });
 
       setDrawings(data);

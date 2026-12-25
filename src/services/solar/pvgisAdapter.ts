@@ -450,18 +450,11 @@ export async function fetchPvgisTmy(options: PvgisFetchOptions): Promise<TmyData
   let response: Response;
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-      response = await fetchFn(url, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timer);
-    }
+    response = await fetchFn(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
 
     if (!response.ok) {
       throw new Error(`PVGIS API returned HTTP ${response.status}: ${response.statusText}`);

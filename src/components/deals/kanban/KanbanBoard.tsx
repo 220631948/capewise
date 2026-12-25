@@ -87,12 +87,15 @@ interface KanbanBoardProps {
   stages: PipelineStageConfig[];
   deals: EnrichedDeal[];
   filteredDeals?: EnrichedDeal[];
-  onStageChange: (dealId: string, newStage: DealStage) => Promise<void> | void;
+  onStageChange: (dealId: string, newStage: DealStage) => Promise<boolean | void> | boolean | void;
   onLocate: (deal: DealRecord) => void;
   onAdvance: (dealId: string, stage: DealStage) => void;
   onPrev: (dealId: string, stage: DealStage) => void;
   onSelect?: (deal: DealRecord) => void;
   onBulkMove?: (fromStage: DealStage, toStage: DealStage, dealIds: string[]) => void;
+  pendingDealIds?: Set<string>;
+  isSyncingPending?: boolean;
+  onRetrySync?: (dealId: string) => void;
   className?: string;
 }
 
@@ -106,6 +109,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   onPrev,
   onSelect,
   onBulkMove,
+  pendingDealIds,
+  isSyncingPending = false,
+  onRetrySync,
 }) => {
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
 
@@ -175,6 +181,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     key={deal.id}
                     deal={deal}
                     stageConfig={stg}
+                    isUnsynced={pendingDealIds?.has(deal.id) ?? false}
+                    isSyncing={isSyncingPending}
+                    onRetrySync={onRetrySync ? () => onRetrySync(deal.id) : undefined}
                     onLocate={() => onLocate(deal)}
                     onAdvance={() => onAdvance(deal.id, deal.stage as DealStage)}
                     onPrev={() => onPrev(deal.id, deal.stage as DealStage)}

@@ -59,6 +59,7 @@ export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonEl
   size?: 'sm' | 'md' | 'lg';
   variant?: 'ghost' | 'surface';
   asChild?: boolean;
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
 const sizes = {
@@ -74,48 +75,44 @@ const variants = {
   surface: 'bg-muted text-fg-primary hover:bg-muted/80 border border-border-default',
 } as const;
 
-const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
-  (
-    {
-      icon: Icon,
-      iconClassName,
-      label,
-      size = 'md',
-      variant = 'ghost',
-      asChild = false,
-      className = '',
-      children,
-      ...props
-    },
-    ref
-  ) => {
-    const Comp = asChild ? Slot : 'button';
-    return (
-      <Comp
-        ref={ref}
-        aria-label={label}
-        className={cn(
-          'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
-          'disabled:pointer-events-none disabled:opacity-50 active:scale-[0.97]',
-          sizes[size],
-          variants[variant],
-          className
-        )}
-        {...props}
-      >
-        {asChild ? (
-          children
-        ) : (
-          <Icon
-            className={cn(iconSizes[size], 'pointer-events-none', iconClassName)}
-            aria-hidden="true"
-          />
-        )}
-      </Comp>
-    );
-  }
-);
+const IconButton = ({
+  icon: Icon,
+  iconClassName,
+  label,
+  size = 'md',
+  variant = 'ghost',
+  asChild = false,
+  className = '',
+  children,
+  ref,
+  ...props
+}: IconButtonProps) => {
+  const Comp = asChild ? Slot : 'button';
+  return (
+    <Comp
+      ref={ref}
+      aria-label={label}
+      className={cn(
+        'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
+        'disabled:pointer-events-none disabled:opacity-50 active:scale-[0.97]',
+        sizes[size],
+        variants[variant],
+        className
+      )}
+      {...props}
+    >
+      {asChild ? (
+        children
+      ) : (
+        <Icon
+          className={cn(iconSizes[size], 'pointer-events-none', iconClassName)}
+          aria-hidden="true"
+        />
+      )}
+    </Comp>
+  );
+};
 IconButton.displayName = 'IconButton';
 
 export { IconButton };

@@ -204,7 +204,7 @@ describe('PBI-015: Live Sandbox Wiring Contract (static source checks)', () => {
     assert.ok(src.includes('feature={drawerFeature}'), 'drawer must receive the enriched feature');
     assert.ok(src.includes('<SectionalUnitsLayer'), 'MapPage must mount the sectional units layer');
     assert.ok(
-      src.includes("setRightDrawerTab('scheme-units'"),
+      /setRightDrawerTab\(\s*['"]scheme-units['"]/.test(src),
       'marker click must open the drawer on the Scheme Units tab'
     );
   });

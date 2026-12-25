@@ -68,6 +68,7 @@ import {
 } from 'lucide-react';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { Button, EmptyState } from '@/components/ui';
+import { downloadBlob } from '@/utils/blobDownload';
 import { useToast } from '@/components/ui/useToast';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useProjects } from '@/hooks/useProjects';
@@ -316,14 +317,7 @@ export const ComparePage = () => {
       )
       .join('\n');
     const blob = new Blob([header + rows], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'capewise-scenario-scores.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, 'capewise-scenario-scores.csv');
   };
 
   const getIcon = (type: CompareItemType) => {

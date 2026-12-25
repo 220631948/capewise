@@ -572,7 +572,7 @@ export const Map3DPage: React.FC = () => {
                 {hasMoreHotspotsBelow && (
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none hidden sm:flex items-end justify-center absolute inset-x-0 bottom-0 h-8 rounded-b-xl bg-gradient-to-t from-surface-50/95 dark:from-surface-100/95 to-transparent pb-0.5"
+                    className="pointer-events-none hidden sm:flex items-end justify-center absolute inset-x-0 bottom-0 h-8 rounded-b-xl bg-linear-to-t from-surface-50/95 dark:from-surface-100/95 to-transparent pb-0.5"
                   >
                     <ChevronDown className="h-3.5 w-3.5 text-surface-500" />
                   </div>

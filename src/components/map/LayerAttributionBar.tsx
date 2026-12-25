@@ -198,7 +198,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                   className="flex items-center gap-1.5 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <span
-                    className="w-2 h-2 rounded-full flex-shrink-0"
+                    className="w-2 h-2 rounded-full shrink-0"
                     style={{ backgroundColor: layer.color || '#0e98d9' }}
                     aria-hidden="true"
                   />

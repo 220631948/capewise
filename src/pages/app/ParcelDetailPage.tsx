@@ -88,6 +88,7 @@ import {
 } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import { useToast } from '@/components/ui/useToast';
+import { downloadBlob } from '@/utils/blobDownload';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
@@ -346,14 +347,10 @@ export const ParcelDetailPage = ({
       });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `capewise-feasibility-dossier-erf-${erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      downloadBlob(
+        blob,
+        `capewise-feasibility-dossier-erf-${erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`
+      );
 
       toast({
         title: 'Feasibility Dossier Downloaded',

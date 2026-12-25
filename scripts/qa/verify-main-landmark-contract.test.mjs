@@ -301,7 +301,7 @@ test('MapShell renders top-level <main> without wrapping it inside role="region"
 });
 
 function lintWithMainLandmarkRule(code, filename) {
-  const linter = new Linter({ configType: 'flat' });
+  const linter = new Linter({ configType: 'flat', cwd: ROOT });
   return linter.verify(
     code,
     [
@@ -382,7 +382,7 @@ test('no-nested-main-landmark allows <main>, role="main", and id="main-content" 
     'src/layouts/PublicLayout.tsx',
     'src/layouts/AppLayout.tsx',
     'src/components/map/MapShell.tsx',
-    '/app/capewise/src/layouts/AppLayout.tsx',
+    resolve(ROOT, 'src/layouts/AppLayout.tsx'),
     'src/components/layout/__tests__/ShellFixture.unit.test.tsx',
   ];
 

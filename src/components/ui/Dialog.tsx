@@ -65,10 +65,11 @@ export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogPortal = DialogPrimitive.Portal;
 export const DialogClose = DialogPrimitive.Close;
 
-export const DialogOverlay = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Overlay>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
+export const DialogOverlay = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Overlay>) => (
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
@@ -77,7 +78,7 @@ export const DialogOverlay = React.forwardRef<
     )}
     {...props}
   />
-));
+);
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const DIALOG_SIZE_CLASSES = {
@@ -98,52 +99,43 @@ const DIALOG_ALIGN_CLASSES = {
 export type DialogSize = keyof typeof DIALOG_SIZE_CLASSES;
 export type DialogAlign = keyof typeof DIALOG_ALIGN_CLASSES;
 
-export interface DialogContentProps extends React.ComponentPropsWithoutRef<
-  typeof DialogPrimitive.Content
-> {
+export interface DialogContentProps extends React.ComponentProps<typeof DialogPrimitive.Content> {
   size?: DialogSize;
   align?: DialogAlign;
   hideCloseButton?: boolean;
   overlayClassName?: string;
 }
 
-export const DialogContent = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Content>,
-  DialogContentProps
->(
-  (
-    {
-      className,
-      children,
-      size = 'lg',
-      align = 'center',
-      hideCloseButton = false,
-      overlayClassName,
-      ...props
-    },
-    ref
-  ) => (
-    <DialogPortal>
-      <DialogOverlay className={overlayClassName} />
-      <DialogPrimitive.Content
-        ref={ref}
-        className={cn(
-          'fixed z-dialog grid w-[calc(100%-1.5rem)] gap-4 border border-border-default bg-elevated p-4 sm:p-6 text-fg-primary shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:rounded-xl max-h-[calc(100vh-2rem)] overflow-y-auto',
-          DIALOG_SIZE_CLASSES[size],
-          DIALOG_ALIGN_CLASSES[align],
-          className
-        )}
-        {...props}
-      >
-        {children}
-        {!hideCloseButton && (
-          <DialogPrimitive.Close asChild>
-            <IconButton icon={X} label="Close dialog" className="absolute right-3 top-3" />
-          </DialogPrimitive.Close>
-        )}
-      </DialogPrimitive.Content>
-    </DialogPortal>
-  )
+export const DialogContent = ({
+  className,
+  children,
+  size = 'lg',
+  align = 'center',
+  hideCloseButton = false,
+  overlayClassName,
+  ref,
+  ...props
+}: DialogContentProps) => (
+  <DialogPortal>
+    <DialogOverlay className={overlayClassName} />
+    <DialogPrimitive.Content
+      ref={ref}
+      className={cn(
+        'fixed z-dialog grid w-[calc(100%-1.5rem)] gap-4 border border-border-default bg-elevated p-4 sm:p-6 text-fg-primary shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:rounded-xl max-h-[calc(100vh-2rem)] overflow-y-auto',
+        DIALOG_SIZE_CLASSES[size],
+        DIALOG_ALIGN_CLASSES[align],
+        className
+      )}
+      {...props}
+    >
+      {children}
+      {!hideCloseButton && (
+        <DialogPrimitive.Close asChild>
+          <IconButton icon={X} label="Close dialog" className="absolute right-3 top-3" />
+        </DialogPrimitive.Close>
+      )}
+    </DialogPrimitive.Content>
+  </DialogPortal>
 );
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
@@ -160,26 +152,28 @@ export const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLD
 );
 DialogFooter.displayName = 'DialogFooter';
 
-export const DialogTitle = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Title>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
->(({ className, ...props }, ref) => (
+export const DialogTitle = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Title>) => (
   <DialogPrimitive.Title
     ref={ref}
     className={cn('text-lg font-bold leading-none tracking-tight text-fg-primary', className)}
     {...props}
   />
-));
+);
 DialogTitle.displayName = DialogPrimitive.Title.displayName;
 
-export const DialogDescription = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Description>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
->(({ className, ...props }, ref) => (
+export const DialogDescription = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Description>) => (
   <DialogPrimitive.Description
     ref={ref}
     className={cn('text-sm text-fg-secondary', className)}
     {...props}
   />
-));
+);
 DialogDescription.displayName = DialogPrimitive.Description.displayName;

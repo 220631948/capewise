@@ -31,6 +31,11 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
+ *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
+ *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
+ *     signing so /commercial/success polls with the high-entropy sessionId, and exported
+ *     isValidOrderLookupToken to reject sequential numeric pf_payment_id lookups.
  *   - 2026-12-21 (entitlement token binding): added `doesProfileCover` and
  *     `doesEntitlementTokenMatchRequest` helpers to bind verified entitlement tokens
  *     to the active requester (uid or buyerEmail), parcel (sg26), and dossier tier (profile).
@@ -288,13 +293,50 @@ export interface IPaymentProvider {
   unpauseSubscription?(params: { token: string }): Promise<PayFastSubscriptionActionResult>;
 }
 
+const ORDER_LOOKUP_TOKEN_PATTERNS: readonly RegExp[] = [
+  // PayFast commercial order sessions: 128-bit (32 hex) plus temporary 64-bit (16 hex) rollout compatibility
+  /^pf_ord_(?:[0-9a-f]{32}|[0-9a-f]{16})$/i,
+  // Local/dev mock checkout sessions: 128-bit (32 hex) plus temporary 64-bit (16 hex) rollout compatibility
+  /^sess_(?:[0-9a-f]{32}|[0-9a-f]{16})$/i,
+  // Stripe checkout session IDs
+  /^cs_(?:live|test)_[A-Za-z0-9]{16,}$/,
+];
+
+/**
+ * Validate that an order status lookup parameter is a high-entropy checkout session
+ * token rather than a sequential gateway payment ID (such as PayFast's numeric
+ * pf_payment_id) or an arbitrary Firestore document ID.
+ */
+export function isValidOrderLookupToken(reference: string): boolean {
+  if (typeof reference !== 'string') return false;
+  const trimmed = reference.trim();
+  if (!trimmed) return false;
+  return ORDER_LOOKUP_TOKEN_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+function appendReturnSessionId(returnUrl: string, sessionId: string): string {
+  try {
+    const parsed = new URL(returnUrl);
+    if (!parsed.searchParams.has('session_id')) {
+      parsed.searchParams.set('session_id', sessionId);
+    }
+    return parsed.toString();
+  } catch {
+    if (/[?&]session_id=/.test(returnUrl)) {
+      return returnUrl;
+    }
+    const separator = returnUrl.includes('?') ? '&' : '?';
+    return `${returnUrl}${separator}session_id=${encodeURIComponent(sessionId)}`;
+  }
+}
+
 export class MockPaymentProvider implements IPaymentProvider {
   name = 'mock';
 
   async createSession(
     params: CreateProviderSessionParams
   ): Promise<{ sessionId: string; checkoutUrl: string }> {
-    const sessionId = `sess_${crypto.randomBytes(8).toString('hex')}`;
+    const sessionId = `sess_${crypto.randomBytes(16).toString('hex')}`;
     const separator = params.returnUrl.includes('?') ? '&' : '?';
     const checkoutUrl = `${params.returnUrl}${separator}session_id=${sessionId}&ref=${params.reference}`;
     return { sessionId, checkoutUrl };
@@ -540,10 +582,11 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       : 'https://www.payfast.co.za/eng/process';
 
     const sessionId = `pf_${params.reference}`;
+    const returnUrlWithSession = appendReturnSessionId(params.returnUrl, sessionId);
     const orderedParams: Record<string, string> = {
       merchant_id: this.config.merchantId,
       merchant_key: this.config.merchantKey,
-      return_url: params.returnUrl,
+      return_url: returnUrlWithSession,
       cancel_url: params.cancelUrl,
     };
 
@@ -946,7 +989,7 @@ export class PaymentGatewayService {
       params.profile,
       params.priorPaidAmountZar
     );
-    const reference = `ord_${crypto.randomBytes(8).toString('hex')}`;
+    const reference = `ord_${crypto.randomBytes(16).toString('hex')}`;
     const itemName =
       params.profile === 'TIER_1_FACTUAL'
         ? `CapeWise Factual Snapshot (Erf ${params.erfNumber} ${params.suburb})`

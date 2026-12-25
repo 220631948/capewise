@@ -146,8 +146,8 @@ describe('PBI-052 wildfire environmental risk', () => {
     );
   });
 
-  test('returns explicit unavailable data on timeout', async () => {
-    const result = await queryWildfireRisk(
+  test('returns explicit unavailable data on timeout (TimeoutError and AbortError)', async () => {
+    const abortErrorResult = await queryWildfireRisk(
       { parcelSg26: 'SG26-1', coordinates: [18.4, -33.925] },
       {
         now: () => NOW,
@@ -160,10 +160,28 @@ describe('PBI-052 wildfire environmental risk', () => {
           }),
       }
     );
-    assert.equal(result.dataAvailability, 'unavailable');
-    assert.equal(result.unavailableReason, 'timeout');
-    assert.equal(result.wildfireRiskScore, null);
-    assert.equal(result.activeFiresWithin10km, null);
+    assert.equal(abortErrorResult.dataAvailability, 'unavailable');
+    assert.equal(abortErrorResult.unavailableReason, 'timeout');
+    assert.equal(abortErrorResult.wildfireRiskScore, null);
+    assert.equal(abortErrorResult.activeFiresWithin10km, null);
+
+    const timeoutErrorResult = await queryWildfireRisk(
+      { parcelSg26: 'SG26-1', coordinates: [18.4, -33.925] },
+      {
+        now: () => NOW,
+        timeoutMs: 5,
+        fetchImpl: (_input, options) =>
+          new Promise((_resolve, reject) => {
+            options?.signal?.addEventListener('abort', () => {
+              reject(options.signal?.reason ?? new DOMException('Timed out', 'TimeoutError'));
+            });
+          }),
+      }
+    );
+    assert.equal(timeoutErrorResult.dataAvailability, 'unavailable');
+    assert.equal(timeoutErrorResult.unavailableReason, 'timeout');
+    assert.equal(timeoutErrorResult.wildfireRiskScore, null);
+    assert.equal(timeoutErrorResult.activeFiresWithin10km, null);
   });
 
   test('returns explicit upstream error semantics', async () => {

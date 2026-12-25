@@ -191,7 +191,7 @@ export const SpatialMetric: React.FC<SpatialMetricProps> = ({
       className={`text-center ${className}`}
     >
       <div
-        className={`font-mono text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-br ${
+        className={`font-mono text-4xl font-extrabold text-transparent bg-clip-text bg-linear-to-br ${
           METRIC_ACCENT_CLASSES[accent] ?? METRIC_ACCENT_CLASSES.primary
         } sm:text-5xl`}
       >
@@ -224,15 +224,15 @@ export const GeoConnection: React.FC<GeoConnectionProps> = ({
       className={`relative overflow-hidden ${vertical ? 'h-full w-px' : 'h-px w-full'} ${className}`}
     >
       <div
-        className={`absolute inset-0 ${vertical ? 'w-px' : 'h-px'} bg-gradient-to-${
-          vertical ? 'b' : 'r'
+        className={`absolute inset-0 ${vertical ? 'w-px' : 'h-px'} ${
+          vertical ? 'bg-linear-to-b' : 'bg-linear-to-r'
         } from-transparent via-primary-500/40 to-transparent`}
       />
       {!reduceMotion && (
         <motion.div
           className={`absolute ${
             vertical ? 'top-0 h-8 w-px' : 'left-0 h-px w-8'
-          } bg-gradient-to-${vertical ? 'b' : 'r'} from-transparent via-primary-400 to-transparent`}
+          } ${vertical ? 'bg-linear-to-b' : 'bg-linear-to-r'} from-transparent via-primary-400 to-transparent`}
           animate={vertical ? { top: ['0%', '100%'] } : { left: ['0%', '100%'] }}
           transition={{ duration: 3, repeat: Infinity, ease: 'linear' }}
         />
@@ -253,14 +253,14 @@ export const SectionDivider: React.FC<SectionDividerProps> = ({
   coord = 'EPSG:4326 · Cape Town',
 }) => (
   <div className="relative flex items-center gap-4 py-2" aria-hidden="true">
-    <div className="h-px flex-1 bg-gradient-to-r from-transparent via-surface-700/60 to-surface-700/60" />
+    <div className="h-px flex-1 bg-linear-to-r from-transparent via-surface-700/60 to-surface-700/60" />
     <div className="flex shrink-0 items-center gap-2 rounded-full border border-surface-700/50 bg-surface-900/70 px-3 py-1 backdrop-blur-sm">
       <MapPin className="h-3 w-3 text-primary-500" />
       <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-surface-200">
         {label ?? coord}
       </span>
     </div>
-    <div className="h-px flex-1 bg-gradient-to-l from-transparent via-surface-700/60 to-surface-700/60" />
+    <div className="h-px flex-1 bg-linear-to-l from-transparent via-surface-700/60 to-surface-700/60" />
   </div>
 );
 

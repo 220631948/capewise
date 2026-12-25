@@ -105,93 +105,90 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   loading?: boolean;
   /** Optional supplemental screen-reader context wired via aria-describedby (WCAG ARIA1) without overriding the visible label. */
   accessibleDescription?: string;
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
-const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  (
-    {
-      className = '',
-      variant = 'primary',
-      size = 'default',
-      asChild = false,
-      loading = false,
-      accessibleDescription,
-      'aria-describedby': ariaDescribedBy,
-      children,
-      disabled,
-      ...props
-    },
-    ref
-  ) => {
-    const generatedDescriptionId = React.useId();
-    const descriptionId = accessibleDescription ? `${generatedDescriptionId}-desc` : undefined;
-    const describedBy = [ariaDescribedBy, descriptionId].filter(Boolean).join(' ') || undefined;
+const Button = ({
+  className = '',
+  variant = 'primary',
+  size = 'default',
+  asChild = false,
+  loading = false,
+  accessibleDescription,
+  'aria-describedby': ariaDescribedBy,
+  children,
+  disabled,
+  ref,
+  ...props
+}: ButtonProps) => {
+  const generatedDescriptionId = React.useId();
+  const descriptionId = accessibleDescription ? `${generatedDescriptionId}-desc` : undefined;
+  const describedBy = [ariaDescribedBy, descriptionId].filter(Boolean).join(' ') || undefined;
 
-    const baseStyles =
-      'inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98]';
+  const baseStyles =
+    'inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98]';
 
-    const variants = {
-      primary:
-        'bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover shadow-md transition-colors',
-      secondary:
-        'bg-muted text-fg-primary hover:bg-muted/80 border border-border-default transition-colors',
-      ghost: 'text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors',
-      outline:
-        'border border-border-default bg-transparent hover:bg-muted text-fg-secondary hover:text-fg-primary transition-colors',
-      default: 'bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover shadow-md',
-      destructive: 'bg-state-error text-fg-on-primary hover:bg-state-error/90 shadow-sm',
-      link: 'text-primary-600 dark:text-primary-400 underline-offset-4 hover:underline',
-    };
+  const variants = {
+    primary:
+      'bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover shadow-md transition-colors',
+    secondary:
+      'bg-muted text-fg-primary hover:bg-muted/80 border border-border-default transition-colors',
+    ghost: 'text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors',
+    outline:
+      'border border-border-default bg-transparent hover:bg-muted text-fg-secondary hover:text-fg-primary transition-colors',
+    default: 'bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover shadow-md',
+    destructive: 'bg-state-error text-fg-on-primary hover:bg-state-error/90 shadow-sm',
+    link: 'text-primary-600 dark:text-primary-400 underline-offset-4 hover:underline',
+  };
 
-    const sizes = {
-      default: 'min-h-[44px] px-4 py-2',
-      sm: 'min-h-[44px] sm:min-h-[36px] rounded-md px-3',
-      lg: 'min-h-[48px] px-8',
-      icon: 'min-h-[44px] min-w-[44px]',
-    };
+  const sizes = {
+    default: 'min-h-[44px] px-4 py-2',
+    sm: 'min-h-[44px] sm:min-h-[36px] rounded-md px-3',
+    lg: 'min-h-[48px] px-8',
+    icon: 'min-h-[44px] min-w-[44px]',
+  };
 
-    const Comp = asChild ? Slot : 'button';
+  const Comp = asChild ? Slot : 'button';
 
-    const buttonEl = (
-      <Comp
-        className={cn(
-          baseStyles,
-          variants[variant],
-          sizes[size],
-          loading && 'opacity-70 cursor-wait pointer-events-none',
-          className
-        )}
-        ref={ref}
-        disabled={disabled || loading}
-        aria-busy={loading || undefined}
-        aria-describedby={describedBy}
-        {...props}
-      >
-        {asChild ? (
-          children
-        ) : (
-          <>
-            {loading && <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />}
-            {children}
-          </>
-        )}
-      </Comp>
-    );
+  const buttonEl = (
+    <Comp
+      className={cn(
+        baseStyles,
+        variants[variant],
+        sizes[size],
+        loading && 'opacity-70 cursor-wait pointer-events-none',
+        className
+      )}
+      ref={ref}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      aria-describedby={describedBy}
+      {...props}
+    >
+      {asChild ? (
+        children
+      ) : (
+        <>
+          {loading && <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />}
+          {children}
+        </>
+      )}
+    </Comp>
+  );
 
-    if (!accessibleDescription || !descriptionId) {
-      return buttonEl;
-    }
-
-    return (
-      <>
-        {buttonEl}
-        <span id={descriptionId} className="sr-only">
-          {accessibleDescription}
-        </span>
-      </>
-    );
+  if (!accessibleDescription || !descriptionId) {
+    return buttonEl;
   }
-);
+
+  return (
+    <>
+      {buttonEl}
+      <span id={descriptionId} className="sr-only">
+        {accessibleDescription}
+      </span>
+    </>
+  );
+};
 Button.displayName = 'Button';
 
 export { Button };

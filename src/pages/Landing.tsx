@@ -305,13 +305,13 @@ export const LandingPage: React.FC = () => {
       {/* ── 2. Cinematic Atmosphere & Vignette Gradient Overlays ────────────── */}
       <div className="pointer-events-none fixed inset-0 z-[1]" aria-hidden="true">
         {/* Left edge fade for typography legibility */}
-        <div className="absolute inset-y-0 left-0 w-full bg-gradient-to-r from-surface-950/95 via-surface-950/70 to-transparent sm:w-2/3 lg:w-1/2" />
+        <div className="absolute inset-y-0 left-0 w-full bg-linear-to-r from-surface-950/95 via-surface-950/70 to-transparent sm:w-2/3 lg:w-1/2" />
         {/* Bottom vignette */}
-        <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-surface-950/90 to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 h-44 bg-linear-to-t from-surface-950/90 to-transparent" />
         {/* Top vignette — starts below header + mobile nav via --hud-top-inset */}
         <div
           style={{ top: 'var(--hud-top-inset)' }}
-          className="absolute inset-x-0 h-28 bg-gradient-to-b from-surface-950/70 to-transparent"
+          className="absolute inset-x-0 h-28 bg-linear-to-b from-surface-950/70 to-transparent"
         />
       </div>
 

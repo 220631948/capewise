@@ -233,176 +233,171 @@ export interface AccessibleResizeHandleProps {
   className?: string;
   /** Optional visual indicator children inside the separator (must be non-interactive). */
   children?: React.ReactNode;
+  /** Optional ref forwarded to the underlying separator element. */
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
-export const AccessibleResizeHandle = React.forwardRef<
-  HTMLButtonElement,
-  AccessibleResizeHandleProps
->(
-  (
-    {
-      label,
-      orientation = 'vertical',
-      value,
-      min,
-      max,
-      valueText,
-      unit = 'pixels',
-      step = 16,
-      largeStep = 48,
-      invertDirection = false,
-      onResize,
-      onSecondaryResize,
-      onPointerDown: externalPointerDown,
-      onDragStateChange,
-      title,
-      className,
-      children,
-    },
-    ref
-  ) => {
-    const dragStateRef = React.useRef<{
-      pointerId: number;
-      startPos: number;
-      startValue: number;
-    } | null>(null);
+export const AccessibleResizeHandle = ({
+  label,
+  orientation = 'vertical',
+  value,
+  min,
+  max,
+  valueText,
+  unit = 'pixels',
+  step = 16,
+  largeStep = 48,
+  invertDirection = false,
+  onResize,
+  onSecondaryResize,
+  onPointerDown: externalPointerDown,
+  onDragStateChange,
+  title,
+  className,
+  children,
+  ref,
+}: AccessibleResizeHandleProps) => {
+  const dragStateRef = React.useRef<{
+    pointerId: number;
+    startPos: number;
+    startValue: number;
+  } | null>(null);
 
-    const clamp = React.useCallback(
-      (next: number) => Math.max(min, Math.min(max, Math.round(next))),
-      [min, max]
-    );
+  const clamp = React.useCallback(
+    (next: number) => Math.max(min, Math.min(max, Math.round(next))),
+    [min, max]
+  );
 
-    const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
-      const deltaSize = event.shiftKey ? largeStep : step;
-      const dir = invertDirection ? -1 : 1;
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    const deltaSize = event.shiftKey ? largeStep : step;
+    const dir = invertDirection ? -1 : 1;
 
-      if (event.key === 'Home') {
-        event.preventDefault();
-        onResize(min);
-        return;
-      }
-      if (event.key === 'End') {
-        event.preventDefault();
-        onResize(max);
-        return;
-      }
-
-      if (orientation === 'vertical') {
-        if (event.key === 'ArrowRight') {
-          event.preventDefault();
-          onResize(clamp(value + deltaSize * dir));
-          return;
-        }
-        if (event.key === 'ArrowLeft') {
-          event.preventDefault();
-          onResize(clamp(value - deltaSize * dir));
-          return;
-        }
-        if (onSecondaryResize && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
-          event.preventDefault();
-          const secondaryDelta = event.key === 'ArrowDown' ? deltaSize * dir : -deltaSize * dir;
-          onSecondaryResize(secondaryDelta);
-          return;
-        }
-      } else {
-        if (event.key === 'ArrowDown') {
-          event.preventDefault();
-          onResize(clamp(value + deltaSize * dir));
-          return;
-        }
-        if (event.key === 'ArrowUp') {
-          event.preventDefault();
-          onResize(clamp(value - deltaSize * dir));
-          return;
-        }
-        if (onSecondaryResize && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-          event.preventDefault();
-          const secondaryDelta = event.key === 'ArrowRight' ? deltaSize * dir : -deltaSize * dir;
-          onSecondaryResize(secondaryDelta);
-          return;
-        }
-      }
-    };
-
-    const handlePointerDown: React.PointerEventHandler<HTMLButtonElement> = (event) => {
-      if (externalPointerDown) {
-        externalPointerDown(event as unknown as React.PointerEvent<HTMLDivElement>);
-        return;
-      }
-      if (event.button !== 0) return;
-
+    if (event.key === 'Home') {
       event.preventDefault();
-      event.stopPropagation();
+      onResize(min);
+      return;
+    }
+    if (event.key === 'End') {
+      event.preventDefault();
+      onResize(max);
+      return;
+    }
 
-      const target = event.currentTarget;
-      try {
-        target.setPointerCapture?.(event.pointerId);
-      } catch {
-        // Ignore if pointerId is not an active hardware pointer (e.g., synthetic events).
+    if (orientation === 'vertical') {
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        onResize(clamp(value + deltaSize * dir));
+        return;
       }
-      const startPos = orientation === 'vertical' ? event.clientX : event.clientY;
-      dragStateRef.current = {
-        pointerId: event.pointerId,
-        startPos,
-        startValue: value,
-      };
-      onDragStateChange?.(true);
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        onResize(clamp(value - deltaSize * dir));
+        return;
+      }
+      if (onSecondaryResize && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+        event.preventDefault();
+        const secondaryDelta = event.key === 'ArrowDown' ? deltaSize * dir : -deltaSize * dir;
+        onSecondaryResize(secondaryDelta);
+        return;
+      }
+    } else {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        onResize(clamp(value + deltaSize * dir));
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        onResize(clamp(value - deltaSize * dir));
+        return;
+      }
+      if (onSecondaryResize && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        event.preventDefault();
+        const secondaryDelta = event.key === 'ArrowRight' ? deltaSize * dir : -deltaSize * dir;
+        onSecondaryResize(secondaryDelta);
+        return;
+      }
+    }
+  };
 
-      const dir = invertDirection ? -1 : 1;
+  const handlePointerDown: React.PointerEventHandler<HTMLButtonElement> = (event) => {
+    if (externalPointerDown) {
+      externalPointerDown(event as unknown as React.PointerEvent<HTMLDivElement>);
+      return;
+    }
+    if (event.button !== 0) return;
 
-      const handlePointerMove = (moveEvent: PointerEvent) => {
-        if (!dragStateRef.current) return;
-        const currentPos = orientation === 'vertical' ? moveEvent.clientX : moveEvent.clientY;
-        const delta = (currentPos - dragStateRef.current.startPos) * dir;
-        onResize(clamp(dragStateRef.current.startValue + delta));
-      };
+    event.preventDefault();
+    event.stopPropagation();
 
-      const finishDrag = () => {
-        if (!dragStateRef.current) return;
-        const { pointerId } = dragStateRef.current;
-        dragStateRef.current = null;
-        try {
-          target.releasePointerCapture?.(pointerId);
-        } catch {
-          // Ignore if capture was already released.
-        }
-        window.removeEventListener('pointermove', handlePointerMove);
-        window.removeEventListener('pointerup', finishDrag);
-        window.removeEventListener('pointercancel', finishDrag);
-        onDragStateChange?.(false);
-      };
+    const target = event.currentTarget;
+    try {
+      target.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Ignore if pointerId is not an active hardware pointer (e.g., synthetic events).
+    }
+    const startPos = orientation === 'vertical' ? event.clientX : event.clientY;
+    dragStateRef.current = {
+      pointerId: event.pointerId,
+      startPos,
+      startValue: value,
+    };
+    onDragStateChange?.(true);
 
-      window.addEventListener('pointermove', handlePointerMove);
-      window.addEventListener('pointerup', finishDrag);
-      window.addEventListener('pointercancel', finishDrag);
+    const dir = invertDirection ? -1 : 1;
+
+    const handlePointerMove = (moveEvent: PointerEvent) => {
+      if (!dragStateRef.current) return;
+      const currentPos = orientation === 'vertical' ? moveEvent.clientX : moveEvent.clientY;
+      const delta = (currentPos - dragStateRef.current.startPos) * dir;
+      onResize(clamp(dragStateRef.current.startValue + delta));
     };
 
-    const computedValueText = valueText ?? `${Math.round(value)} ${unit}`;
+    const finishDrag = () => {
+      if (!dragStateRef.current) return;
+      const { pointerId } = dragStateRef.current;
+      dragStateRef.current = null;
+      try {
+        target.releasePointerCapture?.(pointerId);
+      } catch {
+        // Ignore if capture was already released.
+      }
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+      onDragStateChange?.(false);
+    };
 
-    return (
-      <button
-        ref={ref}
-        role="separator"
-        tabIndex={0}
-        aria-orientation={orientation}
-        aria-label={label}
-        aria-valuenow={Math.round(value)}
-        aria-valuemin={min}
-        aria-valuemax={max}
-        aria-valuetext={computedValueText}
-        title={title ?? label}
-        onKeyDown={handleKeyDown}
-        onPointerDown={handlePointerDown}
-        className={cn(
-          'select-none touch-none outline-none transition-colors',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:ring-offset-canvas',
-          orientation === 'vertical' ? 'cursor-col-resize' : 'cursor-row-resize',
-          className
-        )}
-      >
-        {children}
-      </button>
-    );
-  }
-);
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+  };
+
+  const computedValueText = valueText ?? `${Math.round(value)} ${unit}`;
+
+  return (
+    <button
+      ref={ref}
+      role="separator"
+      tabIndex={0}
+      aria-orientation={orientation}
+      aria-label={label}
+      aria-valuenow={Math.round(value)}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuetext={computedValueText}
+      title={title ?? label}
+      onKeyDown={handleKeyDown}
+      onPointerDown={handlePointerDown}
+      className={cn(
+        'select-none touch-none outline-none transition-colors',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:ring-offset-canvas',
+        orientation === 'vertical' ? 'cursor-col-resize' : 'cursor-row-resize',
+        className
+      )}
+    >
+      {children}
+    </button>
+  );
+};
 AccessibleResizeHandle.displayName = 'AccessibleResizeHandle';

@@ -51,6 +51,7 @@ import type {
   OpenDatasetCategory,
 } from '@/types/openData';
 import type { Feature } from 'geojson';
+import { downloadBlob } from '@/utils/blobDownload';
 
 export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
   {
@@ -586,14 +587,7 @@ export function exportDatasetToGeoJson(payload: OpenDatasetFeaturePayload): void
   const blob = new Blob([JSON.stringify(payload.featureCollection, null, 2)], {
     type: 'application/geo+json;charset=utf-8',
   });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${payload.datasetId}_${new Date().toISOString().split('T')[0]}.geojson`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  downloadBlob(blob, `${payload.datasetId}_${new Date().toISOString().split('T')[0]}.geojson`);
 }
 
 /**
@@ -626,12 +620,5 @@ export function exportDatasetToCsv(payload: OpenDatasetFeaturePayload): void {
 
   const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${payload.datasetId}_${new Date().toISOString().split('T')[0]}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  downloadBlob(blob, `${payload.datasetId}_${new Date().toISOString().split('T')[0]}.csv`);
 }

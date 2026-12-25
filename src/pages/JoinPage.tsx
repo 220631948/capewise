@@ -41,6 +41,8 @@
  *     POST /api/invite/validate -> signInWithCustomToken -> refreshCustomClaims -> /app/map
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Handle INVITE_EMAIL_UNVERIFIED with clear verification guidance,
+ *     resend verification email, and token-refresh retry actions.
  *   - 2026-12-24: Created to implement the /join invite claim flow and personal
  *     workspace upgrade confirmation.
  *
@@ -53,7 +55,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { signInWithCustomToken } from 'firebase/auth';
+import { sendEmailVerification, signInWithCustomToken } from 'firebase/auth';
 import {
   AlertCircle,
   ArrowRight,
@@ -161,6 +163,16 @@ export function resolveJoinErrorCopy(
         recoveryHint:
           'If you already accepted it, sign in to open your workspace. Otherwise, ask your administrator for a new invite.',
       };
+    case 'INVITE_EMAIL_UNVERIFIED':
+      return {
+        code,
+        title: 'Verify your email address',
+        description: options?.signedInEmail
+          ? `Your email address (${options.signedInEmail}) must be verified before you can accept this invitation.`
+          : 'Please verify your email address before accepting this invitation.',
+        recoveryHint:
+          'Check your inbox for a verification email, verify your address, and then retry accepting this invitation.',
+      };
     case 'INVITE_EMAIL_MISMATCH':
       return {
         code,
@@ -229,6 +241,8 @@ export const JoinPage: React.FC = () => {
     role?: string;
   } | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [isSendingVerification, setIsSendingVerification] = useState(false);
+  const [verificationSentMessage, setVerificationSentMessage] = useState<string | null>(null);
 
   const autoRedeemAttemptedRef = useRef<string | null>(null);
 
@@ -289,15 +303,19 @@ export const JoinPage: React.FC = () => {
   }, [loadPreview]);
 
   const redeemInvite = useCallback(
-    async (confirmPersonalWorkspaceUpgrade: boolean) => {
+    async (confirmPersonalWorkspaceUpgrade: boolean, forceTokenRefresh = false) => {
       const activeUser = auth.currentUser || user;
       if (!activeUser || !inviteCode) return;
 
       setIsRedeeming(true);
       setClaimError(null);
+      setVerificationSentMessage(null);
 
       try {
-        const idToken = await activeUser.getIdToken();
+        if (forceTokenRefresh) {
+          await activeUser.reload();
+        }
+        const idToken = await activeUser.getIdToken(forceTokenRefresh);
         const response = await fetch('/api/invite/validate', {
           method: 'POST',
           headers: {
@@ -402,6 +420,23 @@ export const JoinPage: React.FC = () => {
     user,
   ]);
 
+  const handleResendVerification = async () => {
+    const activeUser = auth.currentUser || user;
+    if (!activeUser) return;
+    setIsSendingVerification(true);
+    setVerificationSentMessage(null);
+    try {
+      await sendEmailVerification(activeUser);
+      setVerificationSentMessage('Verification email sent. Check your inbox and then retry.');
+    } catch {
+      setVerificationSentMessage(
+        'Could not send verification email right now. Please wait a moment and try again.'
+      );
+    } finally {
+      setIsSendingVerification(false);
+    }
+  };
+
   const handleSwitchAccount = async () => {
     setIsSigningOut(true);
     try {
@@ -476,6 +511,11 @@ export const JoinPage: React.FC = () => {
                         aria-hidden="true"
                         className="h-5 w-5 text-state-error shrink-0 mt-0.5"
                       />
+                    ) : currentError.code === 'INVITE_EMAIL_UNVERIFIED' ? (
+                      <Mail
+                        aria-hidden="true"
+                        className="h-5 w-5 text-state-error shrink-0 mt-0.5"
+                      />
                     ) : currentError.code === 'CROSS_TENANT_REBIND_FORBIDDEN' ? (
                       <ShieldAlert
                         aria-hidden="true"
@@ -502,6 +542,53 @@ export const JoinPage: React.FC = () => {
                 </div>
 
                 <div className="flex flex-col gap-3">
+                  {currentError.code === 'INVITE_EMAIL_UNVERIFIED' && user ? (
+                    <>
+                      {verificationSentMessage ? (
+                        <p
+                          role="status"
+                          aria-live="polite"
+                          className="text-xs text-primary-300 bg-primary-500/10 border border-primary-500/30 rounded-xl px-3.5 py-2.5"
+                        >
+                          {verificationSentMessage}
+                        </p>
+                      ) : null}
+                      <Button
+                        type="button"
+                        onClick={() => void redeemInvite(false, true)}
+                        disabled={isRedeeming}
+                        className="w-full min-h-[48px] font-semibold rounded-xl"
+                      >
+                        <RefreshCw aria-hidden="true" className="h-4 w-4 mr-2" />
+                        {isRedeeming
+                          ? 'Checking verification...'
+                          : "I've verified my email — try again"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleResendVerification}
+                        disabled={isSendingVerification || isRedeeming}
+                        className="w-full min-h-[48px] rounded-xl border-surface-700/60 bg-surface-800/50 text-surface-100 hover:bg-surface-800"
+                      >
+                        <Mail aria-hidden="true" className="h-4 w-4 mr-2" />
+                        {isSendingVerification
+                          ? 'Sending verification email...'
+                          : 'Resend verification email'}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={handleSwitchAccount}
+                        disabled={isSigningOut || isRedeeming}
+                        className="w-full min-h-[44px] text-xs text-surface-200 hover:text-surface-50"
+                      >
+                        <LogOut aria-hidden="true" className="h-3.5 w-3.5 mr-2" />
+                        {isSigningOut ? 'Signing out...' : 'Sign out and switch account'}
+                      </Button>
+                    </>
+                  ) : null}
+
                   {currentError.code === 'INVITE_EMAIL_MISMATCH' && user ? (
                     <Button
                       type="button"
@@ -553,7 +640,8 @@ export const JoinPage: React.FC = () => {
                   ) : null}
 
                   {currentError.code !== 'CROSS_TENANT_REBIND_FORBIDDEN' &&
-                  currentError.code !== 'INVITE_EMAIL_MISMATCH' ? (
+                  currentError.code !== 'INVITE_EMAIL_MISMATCH' &&
+                  !(currentError.code === 'INVITE_EMAIL_UNVERIFIED' && user) ? (
                     <div className="flex flex-col gap-2.5">
                       <Button asChild className="w-full min-h-[48px] font-semibold rounded-xl">
                         <Link to="/sign-in">Go to sign in</Link>

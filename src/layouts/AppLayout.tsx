@@ -430,7 +430,7 @@ export const AppLayout = () => {
           {/* Top Global Command Navigation Header (Jakob's Law) */}
           <header
             className={cn(
-              'flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden',
+              'shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden',
               showFullscreenElements ? 'hidden' : 'flex h-14 sm:h-16'
             )}
           >

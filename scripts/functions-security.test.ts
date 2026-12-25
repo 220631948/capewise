@@ -40,7 +40,7 @@ import {
   type WatchlistDbAdapter,
   type WatchlistUserDoc,
 } from '../functions/src/watchlistAlerts.js';
-import { mergeInviteCustomClaims } from '../functions/src/invite.js';
+import { assertInviteEmailLock, mergeInviteCustomClaims } from '../functions/src/invite.js';
 
 function createMockResponse() {
   const state: {
@@ -890,6 +890,38 @@ test('invite.ts mergeInviteCustomClaims handles empty customClaims and defaults 
     role: 'standard_user',
   });
   assert.deepEqual(writtenClaims, merged);
+});
+
+test('invite.ts assertInviteEmailLock enforces email_verified and redacts raw target email', () => {
+  // 1. Open invite (null/empty/whitespace) allows unverified callers
+  assert.doesNotThrow(() => assertInviteEmailLock(null, undefined, false));
+  assert.doesNotThrow(() => assertInviteEmailLock('', 'user@example.test', false));
+  assert.doesNotThrow(() => assertInviteEmailLock('   ', 'user@example.test', false));
+
+  // 2. Unverified matching email throws permission-denied and omits raw target email
+  assert.throws(
+    () => assertInviteEmailLock('invitee@example.test', 'invitee@example.test', false),
+    (err: any) => {
+      assert.equal(err.code, 'permission-denied');
+      assert.equal(err.message.includes('invitee@example.test'), false);
+      return true;
+    }
+  );
+
+  // 3. Mismatched verified email throws permission-denied and omits raw target email
+  assert.throws(
+    () => assertInviteEmailLock('invitee@example.test', 'other@example.test', true),
+    (err: any) => {
+      assert.equal(err.code, 'permission-denied');
+      assert.equal(err.message.includes('invitee@example.test'), false);
+      return true;
+    }
+  );
+
+  // 4. Verified matching email (case-insensitive) succeeds
+  assert.doesNotThrow(() =>
+    assertInviteEmailLock('invitee@example.test', 'INVITEE@example.test', true)
+  );
 });
 
 test('functions/src/ uses modular Firebase SDK subpath imports without root namespace imports', () => {

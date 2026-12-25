@@ -106,26 +106,20 @@ async function overpassFetch(
   query: string,
   timeoutMs: number
 ): Promise<OverpassResponse> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetcher(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        Accept: 'application/json',
-        'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
-      },
-      body: new URLSearchParams({ data: query }).toString(),
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`Overpass HTTP ${res.status} from ${endpoint}`);
-    }
-    return (await res.json()) as OverpassResponse;
-  } finally {
-    clearTimeout(timer);
+  const res = await fetcher(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+      'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
+    },
+    body: new URLSearchParams({ data: query }).toString(),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) {
+    throw new Error(`Overpass HTTP ${res.status} from ${endpoint}`);
   }
+  return (await res.json()) as OverpassResponse;
 }
 
 export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQueryInput> {

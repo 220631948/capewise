@@ -46,6 +46,7 @@
 
 import type { RequestHandler } from 'express';
 import type { AuthedRequest, RequesterIdentity } from '../authGuard';
+import { resolveTenantAccess } from '../tenantAuthorization';
 import {
   TENANT_OVERLAY_SCHEMA_VERSION,
   assertTenantOverlayBlobPath,
@@ -89,20 +90,23 @@ export function resolveAuthorizedTenantId(
   identity: RequesterIdentity,
   requestedTenantId: unknown
 ): TenantResolution {
-  const callerTenant = identity.tenantId ?? null;
-  const hasRequested = typeof requestedTenantId === 'string' && requestedTenantId.trim().length > 0;
+  const resolution = resolveTenantAccess(identity, requestedTenantId, {
+    validator: isValidTenantId,
+    trimClaimTenant: false,
+    trimRequestedTenant: true,
+    validateRequestedBeforeCrossTenant: true,
+  });
 
-  if (hasRequested) {
-    const trimmed = requestedTenantId.trim();
-    if (!isValidTenantId(trimmed)) {
+  if (resolution.ok === false) {
+    if (resolution.reason === 'invalid_requested_tenant') {
       return {
         ok: false,
         status: 400,
         code: 'INVALID_TENANT_ID',
-        message: 'Requested tenantId is invalid.',
+        message: 'Requested workspace identifier is invalid.',
       };
     }
-    if (!identity.isSuperAdmin && trimmed !== callerTenant) {
+    if (resolution.reason === 'cross_tenant') {
       return {
         ok: false,
         status: 403,
@@ -110,10 +114,6 @@ export function resolveAuthorizedTenantId(
         message: 'Access denied for requested tenant overlay.',
       };
     }
-    return { ok: true, tenantId: trimmed };
-  }
-
-  if (!callerTenant || !isValidTenantId(callerTenant)) {
     return {
       ok: false,
       status: 403,
@@ -122,7 +122,7 @@ export function resolveAuthorizedTenantId(
     };
   }
 
-  return { ok: true, tenantId: callerTenant };
+  return { ok: true, tenantId: resolution.tenantId };
 }
 
 /**

@@ -80,7 +80,7 @@ export const ImpersonationBanner = () => {
   return (
     <div
       id="impersonation-notification-bar"
-      className="w-full shrink-0 z-50 bg-gradient-to-r from-state-warning via-state-error to-state-warning text-white shadow-lg border-b border-state-error/60 font-sans transition-all duration-300"
+      className="w-full shrink-0 z-50 bg-linear-to-r from-state-warning via-state-error to-state-warning text-white shadow-lg border-b border-state-error/60 font-sans transition-all duration-300"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-col sm:flex-row items-center justify-between gap-2.5">
         <div className="flex items-center gap-3 min-w-0">

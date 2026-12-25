@@ -15,6 +15,9 @@
  *     writes run
  *   - Assert corrupt or empty ZIP entries reject cleanly and clean up
  *     temporary /tmp/capewise_import_* directories
+ *   - Assert cross-tenant isolation on survey inspection and photo imports
+ *     (server-side UUID generation, photo remapping, ownership validation,
+ *     uncompressed photo size cap, and DB-layer tenant guards)
  *
  * ARCHITECTURE ROLE:
  *   Regression safety net for non-blocking survey package ingestion.
@@ -53,6 +56,7 @@ import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import express from 'express';
 import AdmZip from 'adm-zip';
 import { createSurveyRouter } from './surveyRoutes.ts';
+import { insertFieldInspections, insertInspectionPhotos } from '../../db/surveyOperations.ts';
 
 const ROOT_DIR = process.cwd();
 const TEST_TENANT = 'tenant_survey_concurrency_test';
@@ -329,6 +333,515 @@ describe('POST /api/survey/import-package async I/O & concurrency', () => {
       leakedDirs,
       [],
       `Temp directories leaked after empty ZIP entry error: ${leakedDirs.join(', ')}`
+    );
+  });
+});
+
+const DYNAMIC_EXTRACTOR_PY = `
+import json
+import os
+import sys
+
+gpkg_path = sys.argv[1] if len(sys.argv) > 1 else ""
+if not gpkg_path or not os.path.exists(gpkg_path) or os.path.getsize(gpkg_path) == 0:
+    print(json.dumps({"error": f"GeoPackage missing or empty: {gpkg_path}"}))
+    sys.exit(0)
+
+with open(gpkg_path, "r", encoding="utf-8") as fh:
+    print(fh.read())
+`.trimStart();
+
+function buildSurveyPackageBase64(
+  payload: { inspections: Record<string, unknown>[]; photos: Record<string, unknown>[] },
+  extraFiles: Record<string, Buffer> = {}
+): string {
+  const gpkgBytes = Buffer.from(JSON.stringify(payload), 'utf8');
+  const gpkgSha = crypto.createHash('sha256').update(gpkgBytes).digest('hex');
+  const manifest = {
+    package_uuid: `pkg-${crypto.randomUUID()}`,
+    checksums: { 'survey_data.gpkg': gpkgSha },
+  };
+  const zip = new AdmZip();
+  zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest), 'utf8'));
+  zip.addFile('survey_data.gpkg', gpkgBytes);
+  for (const [entryPath, content] of Object.entries(extraFiles)) {
+    zip.addFile(entryPath, content);
+  }
+  return zip.toBuffer().toString('base64');
+}
+
+describe('POST /api/survey/import-package tenant ownership isolation', () => {
+  const TENANT_A = 'tenant_a_isolation_test';
+  const TENANT_B = 'tenant_b_isolation_test';
+  const SAMPLE_JPEG = Buffer.from([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9,
+  ]);
+
+  let srv: http.Server;
+  let baseUrl: string;
+  let stubDir: string;
+
+  before(async () => {
+    stubDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'capewise_survey_tenant_stub_'));
+    const stubExtractorPath = path.join(stubDir, 'dynamic_extract_gpkg.py');
+    await fs.promises.writeFile(stubExtractorPath, DYNAMIC_EXTRACTOR_PY, 'utf8');
+
+    const app = express();
+    app.use(express.json({ limit: '50mb' }));
+
+    // Standard-user mock auth driven by x-test-tenant / x-test-uid headers
+    const mockAuth = (req: any, _res: any, next: any) => {
+      const tenantHeader = String(req.headers['x-test-tenant'] || TENANT_A);
+      const uidHeader = String(req.headers['x-test-uid'] || `user_${tenantHeader}`);
+      req.auth = {
+        decodedToken: { uid: uidHeader },
+        identity: {
+          uid: uidHeader,
+          role: 'standard_user',
+          tenantId: tenantHeader,
+          isSuperAdmin: false,
+        },
+      };
+      next();
+    };
+    const mockRole = () => (_req: any, _res: any, next: any) => next();
+
+    app.use(createSurveyRouter(mockAuth, mockRole, { extractorScript: stubExtractorPath }));
+
+    srv = http.createServer(app);
+    await new Promise<void>((resolve) => srv.listen(0, resolve));
+    const port = (srv.address() as { port: number }).port;
+    baseUrl = `http://127.0.0.1:${port}`;
+  });
+
+  after(async () => {
+    if (srv) {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+    if (stubDir) {
+      await fs.promises.rm(stubDir, { recursive: true, force: true });
+    }
+    await fs.promises.rm(path.join(ROOT_DIR, 'uploads', 'survey', TENANT_A), {
+      recursive: true,
+      force: true,
+    });
+    await fs.promises.rm(path.join(ROOT_DIR, 'uploads', 'survey', TENANT_B), {
+      recursive: true,
+      force: true,
+    });
+  });
+
+  it('prevents cross-tenant photo attachment and cross-tenant inspection overwrite', async () => {
+    const canaryId = 'insp-cross-tenant-canary-001';
+    const parcelA = 'PARCEL_TENANT_A_CANARY';
+    const parcelB = 'PARCEL_TENANT_B_CANARY';
+
+    // Step 1: tenant_a imports an inspection with client ID insp-cross-tenant-canary-001
+    const pkgTenantA = buildSurveyPackageBase64({
+      inspections: [
+        {
+          id: canaryId,
+          parcel_id: parcelA,
+          access_status: 'full_access',
+          lat: '-33.9249',
+          lng: '18.4241',
+          notes: 'Tenant A original inspection',
+        },
+      ],
+      photos: [],
+    });
+
+    const importARes = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-tenant': TENANT_A,
+      },
+      body: JSON.stringify({ packageBase64: pkgTenantA }),
+    });
+    assert.equal(importARes.status, 200);
+    const importABody = (await importARes.json()) as Record<string, unknown>;
+    assert.equal(importABody.importedInspections, 1);
+
+    const getARes = await fetch(`${baseUrl}/api/survey/inspections/${parcelA}`, {
+      headers: { 'x-test-tenant': TENANT_A },
+    });
+    assert.equal(getARes.status, 200);
+    const getABody = (await getARes.json()) as {
+      count: number;
+      inspections: Array<Record<string, unknown>>;
+    };
+    assert.equal(getABody.count, 1);
+    const tenantAInspection = getABody.inspections[0];
+    const tenantAServerId = String(tenantAInspection.id);
+    assert.notEqual(
+      tenantAServerId,
+      canaryId,
+      'Server must mint a fresh UUID rather than trusting caller-supplied insp.id'
+    );
+    assert.equal(tenantAInspection.tenantId, TENANT_A);
+
+    // Step 2a: tenant_b attempts photo-only import targeting tenant_a's client canary ID
+    const pkgPhotoClientId = buildSurveyPackageBase64(
+      {
+        inspections: [],
+        photos: [
+          {
+            id: 'attacker-photo-001',
+            inspection_id: canaryId,
+            file_path: 'DCIM/attacker.jpg',
+            caption: 'Unauthorized cross-tenant photo',
+          },
+        ],
+      },
+      { 'DCIM/attacker.jpg': SAMPLE_JPEG }
+    );
+    const attackClientIdRes = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-tenant': TENANT_B,
+      },
+      body: JSON.stringify({ packageBase64: pkgPhotoClientId }),
+    });
+    assert.equal(attackClientIdRes.status, 400);
+
+    // Step 2b: tenant_b attempts photo-only import targeting tenant_a's actual server UUID
+    const pkgPhotoServerId = buildSurveyPackageBase64(
+      {
+        inspections: [],
+        photos: [
+          {
+            id: 'attacker-photo-002',
+            inspection_id: tenantAServerId,
+            file_path: 'DCIM/attacker2.jpg',
+            caption: 'Unauthorized cross-tenant photo via server UUID',
+          },
+        ],
+      },
+      { 'DCIM/attacker2.jpg': SAMPLE_JPEG }
+    );
+    const attackServerIdRes = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-tenant': TENANT_B,
+      },
+      body: JSON.stringify({ packageBase64: pkgPhotoServerId }),
+    });
+    assert.equal(attackServerIdRes.status, 400);
+
+    // Step 3: tenant_b imports its own inspection reusing the same client GeoPackage ID
+    const pkgTenantB = buildSurveyPackageBase64({
+      inspections: [
+        {
+          id: canaryId,
+          parcel_id: parcelB,
+          access_status: 'full_access',
+          lat: '-33.9300',
+          lng: '18.4300',
+          notes: 'Tenant B inspection reusing client ID',
+        },
+      ],
+      photos: [],
+    });
+    const importBRes = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-tenant': TENANT_B,
+      },
+      body: JSON.stringify({ packageBase64: pkgTenantB }),
+    });
+    assert.equal(importBRes.status, 200);
+
+    // Verify tenant_a's original inspection is completely intact
+    const getAAfterRes = await fetch(`${baseUrl}/api/survey/inspections/${parcelA}`, {
+      headers: { 'x-test-tenant': TENANT_A },
+    });
+    assert.equal(getAAfterRes.status, 200);
+    const getAAfterBody = (await getAAfterRes.json()) as {
+      count: number;
+      inspections: Array<Record<string, unknown>>;
+    };
+    assert.equal(getAAfterBody.count, 1);
+    assert.equal(getAAfterBody.inspections[0].id, tenantAServerId);
+    assert.equal(getAAfterBody.inspections[0].notes, 'Tenant A original inspection');
+    assert.equal(getAAfterBody.inspections[0].tenantId, TENANT_A);
+
+    // Verify tenant_b got its own distinct server UUID
+    const getBRes = await fetch(`${baseUrl}/api/survey/inspections/${parcelB}`, {
+      headers: { 'x-test-tenant': TENANT_B },
+    });
+    assert.equal(getBRes.status, 200);
+    const getBBody = (await getBRes.json()) as {
+      count: number;
+      inspections: Array<Record<string, unknown>>;
+    };
+    assert.equal(getBBody.count, 1);
+    assert.notEqual(getBBody.inspections[0].id, tenantAServerId);
+    assert.notEqual(getBBody.inspections[0].id, canaryId);
+
+    // Step 4: Verify owning tenant_a CAN perform a legitimate incremental photo-only import
+    const pkgIncrementalA = buildSurveyPackageBase64(
+      {
+        inspections: [],
+        photos: [
+          {
+            id: 'legit-incremental-photo',
+            inspection_id: tenantAServerId,
+            file_path: 'DCIM/incremental.jpg',
+            caption: 'Follow-up facade photo',
+          },
+        ],
+      },
+      { 'DCIM/incremental.jpg': SAMPLE_JPEG }
+    );
+    const incrementalRes = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-tenant': TENANT_A,
+      },
+      body: JSON.stringify({ packageBase64: pkgIncrementalA }),
+    });
+    assert.equal(incrementalRes.status, 200);
+    const incrementalBody = (await incrementalRes.json()) as Record<string, unknown>;
+    assert.equal(incrementalBody.importedPhotos, 1);
+  });
+
+  it('remaps in-batch photos to server UUIDs and uses server-generated photo filenames', async () => {
+    const parcelId = 'PARCEL_TENANT_A_REMAP';
+    const tenantPhotoDir = path.join(ROOT_DIR, 'uploads', 'survey', TENANT_A);
+    const beforeFiles = fs.existsSync(tenantPhotoDir)
+      ? new Set(fs.readdirSync(tenantPhotoDir))
+      : new Set<string>();
+
+    const pkg = buildSurveyPackageBase64(
+      {
+        inspections: [
+          {
+            id: 'client-insp-remap-001',
+            parcel_id: parcelId,
+            access_status: 'full_access',
+            lat: '-33.9255',
+            lng: '18.4255',
+            notes: 'Remap test',
+          },
+        ],
+        photos: [
+          {
+            id: 'caller-supplied-photo-name',
+            inspection_id: 'client-insp-remap-001',
+            file_path: 'DCIM/original_name.jpg',
+            caption: 'Valid remapped photo',
+          },
+        ],
+      },
+      { 'DCIM/original_name.jpg': SAMPLE_JPEG }
+    );
+
+    const res = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-tenant': TENANT_A,
+      },
+      body: JSON.stringify({ packageBase64: pkg }),
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.equal(body.importedInspections, 1);
+    assert.equal(body.importedPhotos, 1);
+
+    const newFiles = fs.readdirSync(tenantPhotoDir).filter((f) => !beforeFiles.has(f));
+    assert.equal(newFiles.length, 1);
+    assert.notEqual(newFiles[0], 'caller-supplied-photo-name.jpg');
+    assert.match(
+      newFiles[0],
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/i
+    );
+  });
+
+  it('rejects partial batch without persisting inspections when a photo references an unknown inspection ID', async () => {
+    const parcelId = 'PARCEL_TENANT_A_ATOMIC';
+    const pkg = buildSurveyPackageBase64(
+      {
+        inspections: [
+          {
+            id: 'client-insp-atomic-001',
+            parcel_id: parcelId,
+            access_status: 'full_access',
+            lat: '-33.9260',
+            lng: '18.4260',
+            notes: 'Should not be persisted',
+          },
+        ],
+        photos: [
+          {
+            id: 'bad-photo-001',
+            inspection_id: 'nonexistent-foreign-inspection',
+            file_path: 'DCIM/bad.jpg',
+          },
+        ],
+      },
+      { 'DCIM/bad.jpg': SAMPLE_JPEG }
+    );
+
+    const res = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-tenant': TENANT_A,
+      },
+      body: JSON.stringify({ packageBase64: pkg }),
+    });
+    assert.equal(res.status, 400);
+
+    const getRes = await fetch(`${baseUrl}/api/survey/inspections/${parcelId}`, {
+      headers: { 'x-test-tenant': TENANT_A },
+    });
+    const getBody = (await getRes.json()) as { count: number };
+    assert.equal(getBody.count, 0, 'No partial inspection records should be persisted on 400');
+  });
+
+  it('rejects photo ZIP entries exceeding the per-entry uncompressed size cap', async () => {
+    const parcelId = 'PARCEL_TENANT_A_OVERSIZE';
+    // Highly compressible 11 MiB buffer (tiny in ZIP, > 10 MiB uncompressed)
+    const oversizedPhoto = Buffer.alloc(11 * 1024 * 1024, 0x41);
+    const pkg = buildSurveyPackageBase64(
+      {
+        inspections: [
+          {
+            id: 'client-insp-oversize-001',
+            parcel_id: parcelId,
+            access_status: 'full_access',
+            lat: '-33.9265',
+            lng: '18.4265',
+          },
+        ],
+        photos: [
+          {
+            id: 'oversize-photo-001',
+            inspection_id: 'client-insp-oversize-001',
+            file_path: 'DCIM/oversize.jpg',
+          },
+        ],
+      },
+      { 'DCIM/oversize.jpg': oversizedPhoto }
+    );
+
+    const res = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-tenant': TENANT_A,
+      },
+      body: JSON.stringify({ packageBase64: pkg }),
+    });
+    assert.equal(res.status, 400);
+
+    const getRes = await fetch(`${baseUrl}/api/survey/inspections/${parcelId}`, {
+      headers: { 'x-test-tenant': TENANT_A },
+    });
+    const getBody = (await getRes.json()) as { count: number };
+    assert.equal(getBody.count, 0, 'Oversized photo rejection must not persist inspections');
+  });
+
+  it('enforces tenant ownership guards directly in surveyOperations', async () => {
+    const sharedInspId = `direct-insp-${crypto.randomUUID()}`;
+    const sharedPhotoId = `direct-photo-${crypto.randomUUID()}`;
+    const tenantBInspId = `direct-insp-b-${crypto.randomUUID()}`;
+
+    await insertFieldInspections([
+      {
+        id: sharedInspId,
+        batchId: crypto.randomUUID(),
+        tenantId: TENANT_A,
+        parcelId: 'PARCEL_DIRECT_A',
+        surveyorUserId: 'user_a',
+        accessStatus: 'full_access',
+        lat: '-33.9200',
+        lng: '18.4200',
+      },
+    ]);
+
+    // Cross-tenant inspection overwrite must throw
+    await assert.rejects(
+      () =>
+        insertFieldInspections([
+          {
+            id: sharedInspId,
+            batchId: crypto.randomUUID(),
+            tenantId: TENANT_B,
+            parcelId: 'PARCEL_DIRECT_B',
+            surveyorUserId: 'user_b',
+            accessStatus: 'full_access',
+            lat: '-33.9210',
+            lng: '18.4210',
+          },
+        ]),
+      /Tenant ownership violation/
+    );
+
+    // Cross-tenant photo attachment to tenant_a's inspection must throw
+    await assert.rejects(
+      () =>
+        insertInspectionPhotos(
+          [
+            {
+              id: crypto.randomUUID(),
+              inspectionId: sharedInspId,
+              blobPath: '/uploads/survey/tenant_b/p.jpg',
+              sha256Hash: 'abc',
+            },
+          ],
+          TENANT_B
+        ),
+      /Tenant ownership violation/
+    );
+
+    // Valid photo insert for tenant_a succeeds
+    await insertInspectionPhotos(
+      [
+        {
+          id: sharedPhotoId,
+          inspectionId: sharedInspId,
+          blobPath: '/uploads/survey/tenant_a/p.jpg',
+          sha256Hash: 'abc',
+        },
+      ],
+      TENANT_A
+    );
+
+    // Create a valid inspection for tenant_b and attempt to collide on tenant_a's photo ID
+    await insertFieldInspections([
+      {
+        id: tenantBInspId,
+        batchId: crypto.randomUUID(),
+        tenantId: TENANT_B,
+        parcelId: 'PARCEL_DIRECT_B',
+        surveyorUserId: 'user_b',
+        accessStatus: 'full_access',
+        lat: '-33.9220',
+        lng: '18.4220',
+      },
+    ]);
+
+    await assert.rejects(
+      () =>
+        insertInspectionPhotos(
+          [
+            {
+              id: sharedPhotoId,
+              inspectionId: tenantBInspId,
+              blobPath: '/uploads/survey/tenant_b/collide.jpg',
+              sha256Hash: 'def',
+            },
+          ],
+          TENANT_B
+        ),
+      /Tenant ownership violation/
     );
   });
 });

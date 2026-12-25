@@ -35,6 +35,8 @@
  *   Output: Exported types consumed by tab components and RightDetailDrawer
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Added resolveValidDrawerTab to validate activeTab against the
+ *     rendered tabs list synchronously and fall back to 'overview'.
  *   - 2026-11-11 (Drawer tabs): Added optional short label to DrawerTab so the tab bar
  *     can share width across all five tabs at narrow viewports.
  *   - 2026-11-11 (Priority 1A): Added optional onOpenCommercialCheckout(initialProfile?: DossierProfile)
@@ -46,6 +48,10 @@
  *   - This file is the single source of truth for tab prop contracts.
  *   - Add new shared types here, not in individual tab files.
  *   - Keep in sync with RightDetailDrawerContent's state shape.
+ *   - Per-parcel reset convention: RightDetailDrawerContent remains mounted across
+ *     parcel switches without a feature.id key. Any new local state added to a
+ *     drawer tab component will NOT reset automatically and MUST add a
+ *     useEffect keyed on feature.id (and AbortController for async fetches).
  * ============================================================
  */
 
@@ -123,6 +129,29 @@ export interface DrawerTab {
   /** Short label used when tabs share drawer width; ellipsizes to `title` tooltip on hover. */
   short?: string;
   badge?: string | number;
+}
+
+/**
+ * Resolves the active tab against the rendered tabs list synchronously.
+ * Preserves 'scheme-units' when present in `tabs`, normalizes legacy tab IDs,
+ * and falls back to 'overview' (or the first available tab) when unavailable.
+ */
+export function resolveValidDrawerTab(
+  activeTab: string | null | undefined,
+  tabs: readonly DrawerTab[]
+): CanonicalDrawerTab {
+  const candidate =
+    String(activeTab) === 'scheme-units'
+      ? ('scheme-units' as CanonicalDrawerTab)
+      : normalizeDrawerTab(activeTab);
+
+  if (tabs.some((tab) => String(tab.id) === String(candidate))) {
+    return candidate;
+  }
+  if (tabs.some((tab) => tab.id === 'overview')) {
+    return 'overview';
+  }
+  return (tabs[0]?.id ?? 'overview') as CanonicalDrawerTab;
 }
 
 /**

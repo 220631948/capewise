@@ -210,9 +210,6 @@ export async function fetchStatutoryBlockers(
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const url = resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(cleanSg26)}/blockers`);
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
   let response: Response;
   try {
     response = await fetchImpl(url, {
@@ -226,13 +223,14 @@ export async function fetchStatutoryBlockers(
         spatialContext: options.spatialContext ?? {},
         proposal: options.proposal ?? {},
       }),
-      signal: controller.signal,
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
     if (!isOnline()) {
       return { kind: 'offline' };
     }
-    const isAbort = err instanceof Error && err.name === 'AbortError';
+    const isAbort =
+      err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
     return {
       kind: 'error',
       status: null,
@@ -240,8 +238,6 @@ export async function fetchStatutoryBlockers(
         ? 'Statutory blocker screening timed out. Please retry.'
         : 'Unable to reach statutory blocker screening service. Please retry.',
     };
-  } finally {
-    clearTimeout(timer);
   }
 
   let body: any;

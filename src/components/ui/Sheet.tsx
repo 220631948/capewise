@@ -58,10 +58,11 @@ export const SheetTrigger = DialogPrimitive.Trigger;
 export const SheetClose = DialogPrimitive.Close;
 export const SheetPortal = DialogPrimitive.Portal;
 
-export const SheetOverlay = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Overlay>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
+export const SheetOverlay = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Overlay>) => (
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
@@ -70,18 +71,22 @@ export const SheetOverlay = React.forwardRef<
     )}
     {...props}
   />
-));
+);
 SheetOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
-interface SheetContentProps extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
+interface SheetContentProps extends React.ComponentProps<typeof DialogPrimitive.Content> {
   side?: 'top' | 'bottom' | 'left' | 'right';
   hideCloseButton?: boolean;
 }
 
-export const SheetContent = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Content>,
-  SheetContentProps
->(({ className, children, side = 'right', hideCloseButton = false, ...props }, ref) => {
+export const SheetContent = ({
+  className,
+  children,
+  side = 'right',
+  hideCloseButton = false,
+  ref,
+  ...props
+}: SheetContentProps) => {
   const sideClasses = {
     top: 'inset-x-0 top-0 border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top',
     bottom:
@@ -112,7 +117,7 @@ export const SheetContent = React.forwardRef<
       </DialogPrimitive.Content>
     </SheetPortal>
   );
-});
+};
 SheetContent.displayName = DialogPrimitive.Content.displayName;
 
 export const SheetHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
@@ -128,26 +133,28 @@ export const SheetFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDi
 );
 SheetFooter.displayName = 'SheetFooter';
 
-export const SheetTitle = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Title>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
->(({ className, ...props }, ref) => (
+export const SheetTitle = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Title>) => (
   <DialogPrimitive.Title
     ref={ref}
     className={cn('text-lg font-semibold text-fg-primary', className)}
     {...props}
   />
-));
+);
 SheetTitle.displayName = DialogPrimitive.Title.displayName;
 
-export const SheetDescription = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Description>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
->(({ className, ...props }, ref) => (
+export const SheetDescription = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Description>) => (
   <DialogPrimitive.Description
     ref={ref}
     className={cn('text-sm text-fg-secondary', className)}
     {...props}
   />
-));
+);
 SheetDescription.displayName = DialogPrimitive.Description.displayName;

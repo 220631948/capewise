@@ -210,9 +210,6 @@ const ProjectDetailPage = lazy(() =>
 const ParcelDetailPage = lazy(() =>
   import('@/pages/app/ParcelDetailPage').then((m) => ({ default: m.ParcelDetailPage }))
 );
-const AreaIndexPage = lazy(() =>
-  import('@/pages/app/AreaIndexPage').then((m) => ({ default: m.AreaIndexPage }))
-);
 const SuburbIndexPage = lazy(() =>
   import('@/pages/app/SuburbIndexPage').then((m) => ({ default: m.SuburbIndexPage }))
 );
@@ -333,7 +330,6 @@ const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   'saved-maps': SavedMapsPage,
   'parcel/:parcelId': ParcelDetailPage,
   deals: DealsPage,
-  areas: AreaIndexPage,
   suburbs: SuburbIndexPage,
   'areas/:areaId': AreaDetailPage,
   compare: ComparePage,

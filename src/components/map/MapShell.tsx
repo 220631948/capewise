@@ -52,7 +52,7 @@ function MapShell(): React.ReactNode {
       <aside
         className={cn(
           'hidden lg:flex flex-col w-64 bg-surface-50 dark:bg-surface-100 border-r border-surface-200 dark:border-surface-300',
-          'flex-shrink-0'
+          'shrink-0'
         )}
       >
         <div className="p-4 text-xs text-surface-400 animate-pulse">
@@ -88,7 +88,7 @@ function MapShell(): React.ReactNode {
       <section
         className={cn(
           'hidden lg:block w-64 bg-surface-50 dark:bg-surface-100 border-l border-surface-200 dark:border-surface-300',
-          'flex-shrink-0'
+          'shrink-0'
         )}
       >
         <div className="px-4 py-1 border-b border-surface-100 dark:border-surface-300 bg-surface-50 dark:bg-surface-100 shrink-0 h-14 flex items-center justify-between">

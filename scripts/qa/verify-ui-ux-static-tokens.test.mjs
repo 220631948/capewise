@@ -167,4 +167,55 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       );
     });
   });
+
+  test('fails on deprecated Tailwind v3 utilities (bg-gradient-to-*, flex-shrink-*, flex-grow*) and passes on canonical v4 utilities', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'DeprecatedTailwindWidget.tsx'),
+        [
+          'export const DeprecatedTailwindWidget = ({ vertical }: { vertical?: boolean }) => (',
+          '  <div className={`bg-gradient-to-r before:bg-gradient-to-b bg-gradient-to-${vertical ? "b" : "r"} flex-shrink-0 flex-grow flex-grow-0`}>',
+          '    Legacy',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(
+        failRes.status,
+        0,
+        'Expected non-zero exit for deprecated Tailwind v3 utilities'
+      );
+      assert.match(failRes.stdout, /Deprecated Tailwind v3 utility .*:\s*6/);
+      assert.match(failRes.stdout, /DeprecatedTailwindWidget\.tsx: bg-gradient-to-r/);
+      assert.match(failRes.stdout, /DeprecatedTailwindWidget\.tsx: bg-gradient-to-b/);
+      assert.match(failRes.stdout, /DeprecatedTailwindWidget\.tsx: flex-shrink-0/);
+      assert.match(failRes.stdout, /DeprecatedTailwindWidget\.tsx: flex-grow/);
+      assert.match(failRes.stdout, /DeprecatedTailwindWidget\.tsx: flex-grow-0/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'DeprecatedTailwindWidget.tsx'),
+        [
+          '// Comments mentioning bg-gradient-to-r, flex-shrink-0, or flex-grow are ignored',
+          'export const CanonicalTailwindWidget = ({ vertical }: { vertical?: boolean }) => (',
+          '  <div className={`bg-linear-to-r before:bg-linear-to-b ${vertical ? "bg-linear-to-b" : "bg-linear-to-r"} shrink-0 grow grow-0`}>',
+          '    Canonical',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(
+        passRes.status,
+        0,
+        `Expected canonical Tailwind v4 utilities to pass, got:\n${passRes.stdout}\n${passRes.stderr}`
+      );
+      assert.match(passRes.stdout, /Deprecated Tailwind v3 utility .*:\s*0/);
+    });
+  });
 });

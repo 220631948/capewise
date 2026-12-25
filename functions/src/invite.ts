@@ -47,6 +47,9 @@
  *     `users`, `user_profiles`, and `layer_preferences` are mutated.
  *
  * CHANGE NOTES:
+ *   - 2026-12-25 (Email verification & redaction): Require
+ *     `request.auth.token.email_verified === true` on email-locked invites and
+ *     redact raw target email addresses from `permission-denied` errors.
  *   - 2026-12-11 (Claims merge): Read `admin.auth().getUser(callerUid)` and
  *     merge `user.customClaims ?? {}` before `setCustomUserClaims` so
  *     pre-existing `isSuperAdmin`/`plan` claims are never stripped.
@@ -69,6 +72,35 @@ import { getAdminAuth, getAdminDb } from './admin';
 export interface InviteClaimsDeps {
   getUser: (uid: string) => Promise<{ customClaims?: Record<string, unknown> }>;
   setCustomUserClaims: (uid: string, claims: Record<string, unknown>) => Promise<void>;
+}
+
+/**
+ * Enforces email verification and case-insensitive email matching on email-locked
+ * invitations without exposing the raw invited email address in error messages.
+ */
+export function assertInviteEmailLock(
+  lockEmail: unknown,
+  callerEmail: string | undefined,
+  callerEmailVerified: boolean
+): void {
+  const normalizedLockEmail = typeof lockEmail === 'string' ? lockEmail.trim() : '';
+  if (!normalizedLockEmail) {
+    return;
+  }
+
+  if (callerEmailVerified !== true) {
+    throw new HttpsError(
+      'permission-denied',
+      'Please verify your email address before redeeming this invitation.'
+    );
+  }
+
+  if (!callerEmail || normalizedLockEmail.toLowerCase() !== callerEmail.toLowerCase()) {
+    throw new HttpsError(
+      'permission-denied',
+      'This invite is restricted to a different email address.'
+    );
+  }
 }
 
 /**
@@ -108,6 +140,7 @@ export const validateInviteCode = onCall(async (request) => {
   const cleanCode = inviteCode.trim().toUpperCase();
   const callerUid = request.auth.uid;
   const callerEmail = request.auth.token.email;
+  const callerEmailVerified = request.auth.token.email_verified === true;
 
   try {
     const inviteDocRef = db.collection('tenant_invites').doc(cleanCode);
@@ -167,14 +200,7 @@ export const validateInviteCode = onCall(async (request) => {
 
       // Check email lock
       const lockEmail = targetEmail || email;
-      if (lockEmail) {
-        if (!callerEmail || lockEmail.toLowerCase() !== callerEmail.toLowerCase()) {
-          throw new HttpsError(
-            'permission-denied',
-            `This invite is restricted to email: ${lockEmail}`
-          );
-        }
-      }
+      assertInviteEmailLock(lockEmail, callerEmail, callerEmailVerified);
 
       // Check caller's existing tenant in both users/{uid} and user_profiles/{uid} to prevent silent cross-tenant rebinding
       const existingUserTenant = userSnap.exists ? userSnap.data()?.tenantId : undefined;

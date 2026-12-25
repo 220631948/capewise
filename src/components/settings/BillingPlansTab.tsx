@@ -61,6 +61,7 @@ import {
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { Button } from '@/components/ui/Button';
+import { downloadBlob } from '@/utils/blobDownload';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
@@ -151,14 +152,7 @@ function downloadVatReceipt(invoice: InvoiceRecord, tenantName: string): void {
   ].join('\n');
 
   const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${invoice.invoiceNumber}.txt`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  downloadBlob(blob, `${invoice.invoiceNumber}.txt`);
 }
 
 export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
@@ -947,7 +941,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         }
         description={
           pendingPlanChange
-            ? `Switch from ${activePlan.name} (${formatZar(activePlan.monthlyPriceZar)}/mo) to ${pendingPlanChange.name} (${formatZar(pendingPlanChange.monthlyPriceZar)}/mo). Workspace seats will change from ${activePlan.maxUsers} to ${pendingPlanChange.maxUsers} and monthly dossier export quota will change from ${activePlan.exportQuota.toLocaleString()} to ${pendingPlanChange.exportQuota.toLocaleString()}.`
+            ? `Switch from ${activePlan.name} (${formatZar(activePlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)}/mo) to ${pendingPlanChange.name} (${formatZar(pendingPlanChange.monthlyPriceZar, BILLING_ZAR_OPTIONS)}/mo). Workspace seats will change from ${activePlan.maxUsers} to ${pendingPlanChange.maxUsers} and monthly dossier export quota will change from ${activePlan.exportQuota.toLocaleString()} to ${pendingPlanChange.exportQuota.toLocaleString()}.`
             : ''
         }
         confirmText={

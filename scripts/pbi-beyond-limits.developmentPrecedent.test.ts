@@ -223,6 +223,37 @@ test('a thrown transport error yields UPSTREAM_UNAVAILABLE, never a throw', asyn
   assert.equal(result.unavailableReason, 'upstream_error');
 });
 
+test('TimeoutError and AbortError both yield UPSTREAM_UNAVAILABLE with timeout reason', async () => {
+  for (const errorName of ['TimeoutError', 'AbortError'] as const) {
+    const abortingFetch = (async () => {
+      throw new DOMException(`Simulated ${errorName}`, errorName);
+    }) as unknown as typeof fetch;
+
+    const result = await queryDevelopmentPrecedent(
+      { parcelSg26: 'C0670020000012930000000000', erfNumber: 1293, suburb: 'SCOTTSDENE' },
+      { fetchImpl: abortingFetch, endpoint: ENDPOINT }
+    );
+
+    assert.equal(result.evidenceTier, 'UPSTREAM_UNAVAILABLE');
+    assert.equal(result.unavailableReason, 'timeout');
+  }
+
+  const slowFetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(init.signal?.reason ?? new DOMException('Timed out', 'TimeoutError'));
+      });
+    })) as unknown as typeof fetch;
+
+  const timedOut = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670020000012930000000000', erfNumber: 1293, suburb: 'SCOTTSDENE' },
+    { fetchImpl: slowFetch, endpoint: ENDPOINT, timeoutMs: 10 }
+  );
+
+  assert.equal(timedOut.evidenceTier, 'UPSTREAM_UNAVAILABLE');
+  assert.equal(timedOut.unavailableReason, 'timeout');
+});
+
 test('a non-JSON upstream body is treated as an unusable response', async () => {
   const htmlFetch = (async () =>
     new Response('<html>gateway error</html>', {

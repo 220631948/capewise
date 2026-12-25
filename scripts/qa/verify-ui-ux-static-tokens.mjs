@@ -29,6 +29,8 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Added fail-closed check for deprecated Tailwind CSS v3
+ *     utility aliases (bg-gradient-to-*, flex-shrink-*, flex-grow*).
  *   - 2026-12-24: Added .dark and .public-editorial status token contrast checks
  *     (with rgba compositing over bg-elevated) and AST guard failing when a JSX
  *     element combines bg-state-<role>/[3-9]0 with text-state-<role>.
@@ -305,6 +307,8 @@ const UTILITY =
 const RAW_NEUTRAL_PALETTES = 'slate|gray|zinc|neutral|stone';
 const RAW_CHROMATIC_PALETTES =
   'red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|violet|purple|fuchsia|pink|rose';
+const DEPRECATED_TAILWIND_V3_RE =
+  /(?<![a-zA-Z0-9_-])(?:bg-gradient-to-[a-z0-9-]*|flex-shrink-[a-z0-9[\]._-]*|flex-grow(?:-[a-z0-9[\]._-]+)?(?![a-zA-Z0-9_:-]))/g;
 const findings = {
   forbiddenPalette: [],
   rawChromaticPalette: [],
@@ -313,6 +317,7 @@ const findings = {
   overflowRisk: [],
   iconA11y: [],
   stateOpacityContrast: [],
+  deprecatedTailwindV3: [],
   surface950: [],
   whiteBlack: [],
 };
@@ -455,6 +460,10 @@ for (const filePath of files) {
     }
   }
 
+  for (const m of content.matchAll(DEPRECATED_TAILWIND_V3_RE)) {
+    findings.deprecatedTailwindV3.push(`${rel}: ${m[0]}`);
+  }
+
   scanAst(rel, raw, filePath);
 }
 
@@ -490,6 +499,11 @@ gatesFailed += report('Icon-only button without accessible name', findings.iconA
 gatesFailed += report(
   'High-opacity bg-state-*/[3-9]0 paired with text-state-* (use bg-state-*-bg)',
   findings.stateOpacityContrast,
+  { show: 50 }
+);
+gatesFailed += report(
+  'Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)',
+  findings.deprecatedTailwindV3,
   { show: 50 }
 );
 gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, {

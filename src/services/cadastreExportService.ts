@@ -27,7 +27,7 @@
  *   - exportCadastreCsv, exportCadastreGeoJson, exportCadastreDxf, exportCadastreJson, generateCadastreGisPdf
  *   - buildCadastreDxfContent, buildCadastreGisPdfBytes
  *   - exportDealsCsv, exportDealsGeoJson, buildDealCsvContent
- *   - getExportFilename, triggerDownload, formatZarPlain, resolveLngLat
+ *   - getExportFilename, formatZarPlain, resolveLngLat
  *
  * DEPENDENCIES:
  *   - pdf-lib (PDFDocument, rgb, StandardFonts) dynamic/static
@@ -68,6 +68,7 @@ import {
 } from '@/services/SpatialComputationService';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
 import type { DxfCoordinateMode } from '@/utils/geoExport';
+import { downloadBlob } from '@/utils/blobDownload';
 import { wgs84ToLo19, formatLoDisplay } from '@/services/coordinateTransformService';
 import {
   NULL_ISLAND_EPSILON_EXACT,
@@ -237,18 +238,6 @@ export function getDealExportFilename(
   return `capewise_deals_${dateStr}${suffix}.${ext}`;
 }
 
-function triggerDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.setAttribute('download', filename);
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 // ---------------------------------------------------------------------------
 // CSV — cadastre
 // ---------------------------------------------------------------------------
@@ -292,7 +281,7 @@ export function exportCadastreCsv(
   const content = buildCadastreCsvContent(records);
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
   const filename = getExportFilename('csv', mode, opts?.dateStr ?? isoDate());
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -404,7 +393,7 @@ export function exportEnrichedImportCsv(
   const dateStr = opts?.dateStr ?? isoDate();
   const suffix = opts?.errorsOnly ? 'errors' : 'enriched';
   const filename = `capewise_import_${dateStr}_${suffix}.csv`;
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -496,7 +485,7 @@ export function exportCadastreGeoJson(
     type: 'application/geo+json;charset=utf-8;',
   });
   const filename = getExportFilename('geojson', opts.mode, opts.dateStr ?? isoDate());
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -574,7 +563,7 @@ export function exportCadastreDxf(
   const dxfText = buildCadastreDxfContent(records, { crs: opts.crs, mode: opts.mode });
   const blob = new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' });
   const filename = getExportFilename('dxf', opts.mode, opts.dateStr ?? isoDate());
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -601,12 +590,12 @@ export function exportCadastreJson(
     type: 'application/json;charset=utf-8;',
   });
   const filename = getExportFilename('json', mode, opts?.dateStr ?? isoDate());
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
 // ---------------------------------------------------------------------------
-// Deals — CSV / GeoJSON (reuse triggerDownload, ZAR, filename)
+// Deals — CSV / GeoJSON (reuse downloadBlob, ZAR, filename)
 // ---------------------------------------------------------------------------
 
 function toCsvCellDeals(v: unknown, quoted = false): string {
@@ -652,7 +641,7 @@ export function exportDealsCsv(
   const content = buildDealsCsvContent(records);
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
   const filename = getDealExportFilename('csv', mode, opts?.dateStr ?? isoDate());
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -713,7 +702,7 @@ export function exportDealsGeoJson(
     type: 'application/geo+json;charset=utf-8;',
   });
   const filename = getDealExportFilename('geojson', mode, opts?.dateStr ?? isoDate());
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -733,7 +722,7 @@ export function exportDealsJson(
     { type: 'application/json;charset=utf-8;' }
   );
   const filename = getDealExportFilename('json', mode, opts?.dateStr ?? isoDate());
-  triggerDownload(blob, filename);
+  downloadBlob(blob, filename);
   return filename;
 }
 
@@ -1217,7 +1206,7 @@ export async function generateCadastreGisPdf(
   try {
     const bytes = await buildCadastreGisPdfBytes(records, { ...opts, dateStr });
     const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
-    triggerDownload(blob, filename);
+    downloadBlob(blob, filename);
     return filename;
   } catch (err) {
     // Graceful fallback: attempt print

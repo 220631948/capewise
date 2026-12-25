@@ -856,7 +856,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
           {/* Quick Metrics Widget - persistent underneath tab navigation */}
           {tenant && (
-            <div className="bg-gradient-to-tr from-surface-900 to-primary-950 text-white rounded-2xl shadow-xl p-5 border border-white/5 space-y-4">
+            <div className="bg-linear-to-tr from-surface-900 to-primary-950 text-white rounded-2xl shadow-xl p-5 border border-white/5 space-y-4">
               <div className="flex items-center gap-2 text-primary-400">
                 <CreditCard className="w-4 h-4" />
                 <span className="text-[10px] font-bold uppercase tracking-wider">

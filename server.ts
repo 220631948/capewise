@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-25 (order status lookup hardening): removed direct commercial_transactions/{reference}
+ *     document lookup from GET /api/commercial/orders/:reference/status and restricted lookups to
+ *     validated high-entropy sessionId queries via isValidOrderLookupToken (blocking sequential
+ *     numeric pf_payment_id enumeration while preserving webhook pspReference idempotency).
  *   - 2026-12-24 (static-thumbnail async deflate + LRU): extracted GET /api/map/static-thumbnail
  *     into src/server/routes/staticThumbnailRoute.ts with direct scanline rasterization,
  *     async zlib.deflate, 64-entry LRU dimension chunk cache, and in-flight miss coalescing.
@@ -288,6 +292,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { resolveTenantAccess } from './src/server/tenantAuthorization.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -482,6 +487,7 @@ import {
   PaymentGatewayService,
   MockPaymentProvider,
   buildPaymentGatewayService,
+  isValidOrderLookupToken,
   resolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
@@ -2126,7 +2132,6 @@ async function startServer() {
     }
 
     const { decodedToken, identity } = (req as AuthedRequest).auth;
-    const requestedTenantId = typeof req.body?.tenantId === 'string' ? req.body.tenantId.trim() : '';
     const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const requestedRoleRaw = typeof req.body?.role === 'string' ? req.body.role.trim() : 'standard_user';
 
@@ -2134,17 +2139,17 @@ async function startServer() {
       return res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
     }
 
-    const resolvedTenantId = identity.isSuperAdmin
-      ? (requestedTenantId || identity.tenantId || '')
-      : (identity.tenantId || '');
-
-    if (!resolvedTenantId) {
+    const tenantResolution = resolveTenantAccess(identity, req.body?.tenantId, {
+      trimClaimTenant: false,
+      trimRequestedTenant: true,
+    });
+    if (tenantResolution.ok === false) {
+      if (tenantResolution.reason === 'cross_tenant') {
+        return res.status(403).json({ error: 'Cross-tenant invite access denied', code: 'TENANT_MISMATCH' });
+      }
       return res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
     }
-
-    if (!identity.isSuperAdmin && requestedTenantId && requestedTenantId !== resolvedTenantId) {
-      return res.status(403).json({ error: 'Cross-tenant invite access denied', code: 'TENANT_MISMATCH' });
-    }
+    const resolvedTenantId = tenantResolution.tenantId;
 
     const normalizedRequestedRole = normalizeRole(requestedRoleRaw);
     if (normalizedRequestedRole === 'super_admin' && !identity.isSuperAdmin) {
@@ -2716,26 +2721,25 @@ async function startServer() {
   }
 
   function resolveMemberBillingTenant(req: AuthedRequest, res: express.Response): string | null {
-    const identity = req.auth?.identity;
     const requestedTenantId =
       (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
       (typeof req.query?.tenantId === 'string' && req.query.tenantId.trim()) ||
-      '';
-    const tenantId = identity?.isSuperAdmin
-      ? (requestedTenantId || identity?.tenantId || '')
-      : (identity?.tenantId || '');
+      undefined;
+    const resolution = resolveTenantAccess(req.auth?.identity, requestedTenantId, {
+      trimClaimTenant: false,
+      trimRequestedTenant: true,
+    });
 
-    if (!tenantId) {
+    if (resolution.ok === false) {
+      if (resolution.reason === 'cross_tenant') {
+        res.status(403).json({ error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' });
+        return null;
+      }
       res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
       return null;
     }
 
-    if (!identity?.isSuperAdmin && requestedTenantId && requestedTenantId !== tenantId) {
-      res.status(403).json({ error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' });
-      return null;
-    }
-
-    return tenantId;
+    return resolution.tenantId;
   }
 
   function resolveAuthorizedBillingTenant(req: AuthedRequest, res: express.Response): string | null {
@@ -2750,25 +2754,7 @@ async function startServer() {
       return null;
     }
 
-    const requestedTenantId =
-      (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
-      (typeof req.query?.tenantId === 'string' && req.query.tenantId.trim()) ||
-      '';
-    const tenantId = identity?.isSuperAdmin
-      ? (requestedTenantId || identity?.tenantId || '')
-      : (identity?.tenantId || '');
-
-    if (!tenantId) {
-      res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
-      return null;
-    }
-
-    if (!identity?.isSuperAdmin && requestedTenantId && requestedTenantId !== tenantId) {
-      res.status(403).json({ error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' });
-      return null;
-    }
-
-    return tenantId;
+    return resolveMemberBillingTenant(req, res);
   }
 
   // 1. Checkout session initialization (Recurring SaaS subscriptions + Single-parcel dossiers)
@@ -7347,8 +7333,11 @@ async function startServer() {
   app.get('/api/commercial/orders/:reference/status', planningLimiter, async (req, res) => {
     try {
       const reference = String(req.params.reference || '').trim();
-      if (!reference || reference.length < 6) {
+      if (!reference) {
         return res.status(400).json({ error: 'Valid order reference is required', code: 'INVALID_REFERENCE' });
+      }
+      if (!isValidOrderLookupToken(reference)) {
+        return res.status(404).json({ error: 'Order not found', code: 'ORDER_NOT_FOUND' });
       }
 
       const db = getDb();
@@ -7356,19 +7345,14 @@ async function startServer() {
         return res.status(503).json({ error: 'Order store unavailable', code: 'ORDER_STORE_UNAVAILABLE' });
       }
 
-      const directSnap = await db.collection('commercial_transactions').doc(reference).get();
-      let txData: Record<string, any> | null = directSnap.exists ? (directSnap.data() as Record<string, any>) : null;
-
-      if (!txData) {
-        const bySession = await db
-          .collection('commercial_transactions')
-          .where('sessionId', '==', reference)
-          .limit(1)
-          .get();
-        if (!bySession.empty) {
-          txData = bySession.docs[0].data() as Record<string, any>;
-        }
-      }
+      const bySession = await db
+        .collection('commercial_transactions')
+        .where('sessionId', '==', reference)
+        .limit(1)
+        .get();
+      const txData: Record<string, any> | null = !bySession.empty
+        ? (bySession.docs[0].data() as Record<string, any>)
+        : null;
 
       if (!txData) {
         return res.json({ status: 'PENDING' });
@@ -8206,6 +8190,7 @@ async function startServer() {
       const { invite, alreadyClaimed } = await inviteService.redeemInvite(cleanCode, {
         uid,
         email: decodedToken.email,
+        emailVerified: decodedToken.email_verified === true,
         existingTenantId,
         allowPersonalWorkspaceUpgrade: isPersonalWorkspaceUpgrade,
       });
@@ -9112,8 +9097,12 @@ async function startServer() {
 // Guard against detached async rejections (e.g. google-gax GrpcClient.createStub
 // emitting NO_ADC_FOUND when running without GCP Application Default Credentials)
 // crashing the Express process in Node 22.
-process.on('unhandledRejection', (reason) => {
+process.on('unhandledRejection', (reason: unknown) => {
   const message = reason instanceof Error ? reason.message : String(reason);
+  if (message.includes('Could not load the default credentials')) {
+    console.warn('[INIT] Suppressed background GoogleAuth ADC rejection (no GCP credentials configured):', message);
+    return;
+  }
   console.error('[UNHANDLED REJECTION]', message);
 });
 

@@ -13,6 +13,7 @@ import path from 'node:path';
 import {
   TenantInviteService,
   InMemoryTenantInviteStore,
+  FirestoreTenantInviteStore,
   TenantInviteError,
   type TenantInviteRecord,
 } from '../src/services/tenancy/TenantInviteService.ts';
@@ -116,27 +117,55 @@ test('TenantInviteService - redeemInvite enforces email lock, expiry, and anti-r
     }
   );
 
-  // 2. Email mismatch fails with 403 INVITE_EMAIL_MISMATCH
+  // 2. Unverified email fails with 403 INVITE_EMAIL_UNVERIFIED (both false and undefined)
+  for (const emailVerified of [false, undefined] as const) {
+    await assert.rejects(
+      async () => {
+        await service.redeemInvite(lockedInvite.code, {
+          uid: 'user-alice',
+          email: 'alice@alpha.com',
+          emailVerified,
+        });
+      },
+      (err: any) => {
+        assert.strictEqual(err.code, 'INVITE_EMAIL_UNVERIFIED');
+        assert.strictEqual(err.statusCode, 403);
+        assert.ok(
+          !err.message.includes('alice@alpha.com'),
+          'INVITE_EMAIL_UNVERIFIED message must not expose raw targetEmail'
+        );
+        return true;
+      }
+    );
+  }
+
+  // 3. Email mismatch with verified email fails with 403 INVITE_EMAIL_MISMATCH and never leaks raw targetEmail
   await assert.rejects(
     async () => {
       await service.redeemInvite(lockedInvite.code, {
         uid: 'user-bob',
         email: 'bob@other.com',
+        emailVerified: true,
       });
     },
     (err: any) => {
       assert.strictEqual(err.code, 'INVITE_EMAIL_MISMATCH');
       assert.strictEqual(err.statusCode, 403);
+      assert.ok(
+        !err.message.includes('alice@alpha.com'),
+        'INVITE_EMAIL_MISMATCH message must not contain raw targetEmail'
+      );
       return true;
     }
   );
 
-  // 3. Cross-tenant rebinding fails with 409 CROSS_TENANT_REBIND_FORBIDDEN
+  // 4. Cross-tenant rebinding fails with 409 CROSS_TENANT_REBIND_FORBIDDEN
   await assert.rejects(
     async () => {
       await service.redeemInvite(lockedInvite.code, {
         uid: 'user-alice',
         email: 'alice@alpha.com',
+        emailVerified: true,
         existingTenantId: 'tenant-gamma',
       });
     },
@@ -147,22 +176,150 @@ test('TenantInviteService - redeemInvite enforces email lock, expiry, and anti-r
     }
   );
 
-  // 4. Successful redemption
+  // 5. Successful redemption with verified email (case-insensitive)
   const result = await service.redeemInvite(lockedInvite.code, {
     uid: 'user-alice',
     email: 'ALICE@alpha.com', // Case-insensitive match
+    emailVerified: true,
   });
   assert.strictEqual(result.alreadyClaimed, false);
   assert.strictEqual(result.invite.usedCount, 1);
   assert.ok(result.invite.claimedBy.includes('user-alice'));
 
-  // 5. Idempotent repeat redemption by same user
+  // 6. Idempotent repeat redemption by same user succeeds when verified
   const repeat = await service.redeemInvite(lockedInvite.code, {
     uid: 'user-alice',
     email: 'alice@alpha.com',
+    emailVerified: true,
   });
   assert.strictEqual(repeat.alreadyClaimed, true);
   assert.strictEqual(repeat.invite.usedCount, 1); // Not incremented again
+
+  // 7. Idempotent repeat redemption is still rejected if emailVerified is false
+  await assert.rejects(
+    async () => {
+      await service.redeemInvite(lockedInvite.code, {
+        uid: 'user-alice',
+        email: 'alice@alpha.com',
+        emailVerified: false,
+      });
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'INVITE_EMAIL_UNVERIFIED');
+      assert.strictEqual(err.statusCode, 403);
+      return true;
+    }
+  );
+});
+
+test('FirestoreTenantInviteStore - enforces emailVerified on email-locked invites, redacts targetEmail, and allows open invites', async () => {
+  const docs = new Map<string, TenantInviteRecord>();
+  const mockDb = {
+    collection: (name: string) => {
+      assert.strictEqual(name, 'tenant_invites');
+      return {
+        doc: (id: string) => ({
+          id,
+          get: async () => ({
+            exists: docs.has(id),
+            data: () => docs.get(id),
+          }),
+          create: async (data: TenantInviteRecord) => {
+            docs.set(id, { ...data, claimedBy: [...data.claimedBy] });
+          },
+        }),
+      };
+    },
+    runTransaction: async (fn: (tx: any) => Promise<any>) => {
+      const tx = {
+        get: async (docRef: { id: string }) => ({
+          exists: docs.has(docRef.id),
+          data: () => {
+            const d = docs.get(docRef.id);
+            return d ? { ...d, claimedBy: [...d.claimedBy] } : undefined;
+          },
+        }),
+        update: (docRef: { id: string }, patch: Partial<TenantInviteRecord>) => {
+          const existing = docs.get(docRef.id);
+          if (existing) {
+            docs.set(docRef.id, { ...existing, ...patch });
+          }
+        },
+      };
+      return fn(tx);
+    },
+  };
+
+  const store = new FirestoreTenantInviteStore(mockDb);
+  const service = new TenantInviteService(store);
+  const alphaAdmin = { uid: 'adm-1', role: 'tenant_admin', tenantId: 'tenant-alpha' };
+
+  const locked = await service.createInvite(alphaAdmin, {
+    role: 'tenant_admin',
+    targetEmail: 'invitee@example.test',
+    maxUses: 1,
+  });
+
+  // 1. Unverified matching email -> 403 INVITE_EMAIL_UNVERIFIED
+  for (const emailVerified of [false, undefined] as const) {
+    await assert.rejects(
+      async () => {
+        await service.redeemInvite(locked.code, {
+          uid: 'user-invitee',
+          email: 'invitee@example.test',
+          emailVerified,
+        });
+      },
+      (err: any) => {
+        assert.strictEqual(err.code, 'INVITE_EMAIL_UNVERIFIED');
+        assert.strictEqual(err.statusCode, 403);
+        assert.ok(!err.message.includes('invitee@example.test'));
+        return true;
+      }
+    );
+  }
+
+  // 2. Mismatched verified email -> 403 INVITE_EMAIL_MISMATCH without raw targetEmail
+  await assert.rejects(
+    async () => {
+      await service.redeemInvite(locked.code, {
+        uid: 'user-other',
+        email: 'other@example.test',
+        emailVerified: true,
+      });
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'INVITE_EMAIL_MISMATCH');
+      assert.strictEqual(err.statusCode, 403);
+      assert.ok(!err.message.includes('invitee@example.test'));
+      return true;
+    }
+  );
+
+  // 3. Verified matching email succeeds
+  const redeemed = await service.redeemInvite(locked.code, {
+    uid: 'user-invitee',
+    email: 'INVITEE@example.test',
+    emailVerified: true,
+  });
+  assert.strictEqual(redeemed.alreadyClaimed, false);
+  assert.strictEqual(redeemed.invite.role, 'tenant_admin');
+
+  // 4. Open (non-email-locked) invite still succeeds when emailVerified is false or undefined
+  const openInvite = await service.createInvite(alphaAdmin, {
+    role: 'standard_user',
+    maxUses: 2,
+  });
+  const openRedeem1 = await service.redeemInvite(openInvite.code, {
+    uid: 'user-open-1',
+    email: 'unverified@example.test',
+    emailVerified: false,
+  });
+  assert.strictEqual(openRedeem1.alreadyClaimed, false);
+  const openRedeem2 = await service.redeemInvite(openInvite.code, {
+    uid: 'user-open-2',
+  });
+  assert.strictEqual(openRedeem2.alreadyClaimed, false);
 });
 
 test('TenantInviteService - atomic concurrency guarantees exact seat quota under race conditions', async () => {
@@ -538,6 +695,7 @@ test('TenantInviteService - allows personal workspace upgrade when server-author
       await service.redeemInvite(invite.code, {
         uid: 'user-solo',
         email: 'solo@alpha.com',
+        emailVerified: true,
         existingTenantId: 'personal_user-solo',
       });
     },
@@ -554,6 +712,7 @@ test('TenantInviteService - allows personal workspace upgrade when server-author
       await service.redeemInvite(invite.code, {
         uid: 'user-solo',
         email: 'solo@alpha.com',
+        emailVerified: true,
         existingTenantId: 'tenant-other-org',
         allowPersonalWorkspaceUpgrade: true,
       });
@@ -569,6 +728,7 @@ test('TenantInviteService - allows personal workspace upgrade when server-author
   const upgraded = await service.redeemInvite(invite.code, {
     uid: 'user-solo',
     email: 'solo@alpha.com',
+    emailVerified: true,
     existingTenantId: 'tenant_personal_user-solo',
     allowPersonalWorkspaceUpgrade: true,
   });
@@ -618,6 +778,14 @@ test('/join route, auth hydration, provisioning deferral, and invite preview end
   assert.ok(
     serverSource.includes("app.get('/api/invite/preview', invitePreviewLimiter"),
     'server.ts must mount rate-limited GET /api/invite/preview'
+  );
+  assert.ok(
+    serverSource.includes('emailVerified: decodedToken.email_verified === true'),
+    'server.ts must forward decodedToken.email_verified === true into inviteService.redeemInvite'
+  );
+  assert.ok(
+    joinPageSource.includes("case 'INVITE_EMAIL_UNVERIFIED':"),
+    'JoinPage must handle INVITE_EMAIL_UNVERIFIED error code cleanly'
   );
   assert.ok(
     serverSource.includes('tenant.workspace.upgraded'),

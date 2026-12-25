@@ -26,6 +26,10 @@
  *           annotationCount, assembledParcelsCount, children
  *   Output: close button click, tab change
  * CHANGE NOTES:
+ *   - 2026-12-25: Validated activeTab against the rendered tabs list via
+ *     resolveValidDrawerTab so Radix Tabs never receives an unavailable tab ID,
+ *     notifying onTabChange when falling back; added mount-time scroll-to-top
+ *     and safe focus recovery when remounted on parcel switch.
  *   - 2026-11-08: Extracted from RightDetailDrawerContent per P2 drawer
  *     modularization design (docs/planning/2026-11-08-drawer-modularization-design.md).
  *     Replaces raw z-50 scrim with z-[var(--z-drawer)] and surface-950 with
@@ -39,13 +43,15 @@
  *     RightDetailDrawer was removed so the drawer never shows two scrollbars.
  * ============================================================
  */
-import { useCallback, type FC, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type FC, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Tabs } from '@/components/ui/Tabs';
 import { cn } from '@/lib/utils';
 import { DrawerTabBar } from './DrawerTabBar';
-import { normalizeDrawerTab, type CanonicalDrawerTab, type DrawerTab } from './types';
+import { resolveValidDrawerTab, type CanonicalDrawerTab, type DrawerTab } from './types';
+
+const OPEN_MODAL_SELECTOR = '[role="dialog"],[role="alertdialog"],[aria-modal="true"]';
 
 export interface DrawerShellProps {
   /** Whether the drawer is open (parent controls conditional render). */
@@ -85,11 +91,33 @@ export const DrawerShell: FC<DrawerShellProps> = ({
   children,
 }) => {
   const handleClose = useCallback(() => setIsOpen(false), [setIsOpen]);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+    if (
+      typeof document !== 'undefined' &&
+      document.activeElement === document.body &&
+      !document.querySelector(OPEN_MODAL_SELECTOR)
+    ) {
+      headingRef.current?.focus({ preventScroll: true });
+    }
+  }, [isOpen]);
+
+  const resolvedValue = resolveValidDrawerTab(activeTab, tabs);
+  const isTabAvailable = tabs.some((tab) => tab.id === resolvedValue && tab.id === activeTab);
+
+  useEffect(() => {
+    if (isOpen && !isTabAvailable && resolvedValue !== activeTab) {
+      onTabChange(resolvedValue);
+    }
+  }, [isOpen, isTabAvailable, resolvedValue, activeTab, onTabChange]);
 
   if (!isOpen) return null;
-
-  const normalizedValue =
-    String(activeTab) === 'scheme-units' ? 'scheme-units' : normalizeDrawerTab(activeTab);
 
   return (
     <div
@@ -110,7 +138,11 @@ export const DrawerShell: FC<DrawerShellProps> = ({
 
       {/* Header Action Bar */}
       <div className="min-h-14 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 border-b border-surface-200/80 dark:border-surface-800 shrink-0 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md min-w-0">
-        <h2 className="font-semibold text-surface-900 dark:text-surface-100 text-sm flex items-center gap-2 min-w-0 pr-2 flex-1">
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="font-semibold text-surface-900 dark:text-surface-100 text-sm flex items-center gap-2 min-w-0 pr-2 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+        >
           <span className="tabular-nums font-mono font-bold break-words">{title}</span>
         </h2>
 
@@ -130,7 +162,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
 
       {/* Controlled Radix Tabs Root wrapping sticky Tab Bar + scrollable Content Area */}
       <Tabs
-        value={normalizedValue}
+        value={resolvedValue}
         onValueChange={(value) => onTabChange(value as CanonicalDrawerTab)}
         className="flex flex-col flex-1 min-h-0"
       >
@@ -138,7 +170,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
         <div className="shrink-0 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-b border-surface-200/80 dark:border-surface-800 min-w-0">
           <DrawerTabBar
             tabs={tabs}
-            activeTab={activeTab}
+            activeTab={resolvedValue}
             onTabChange={onTabChange}
             annotationCount={annotationCount}
             assembledParcelsCount={assembledParcelsCount}
@@ -146,7 +178,10 @@ export const DrawerShell: FC<DrawerShellProps> = ({
         </div>
 
         {/* Main Tab Content Area (sole vertical scroll owner) */}
-        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-4 flex flex-col gap-4 scroll-p-6">
+        <div
+          ref={scrollContainerRef}
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-4 flex flex-col gap-4 scroll-p-6"
+        >
           {children}
         </div>
       </Tabs>

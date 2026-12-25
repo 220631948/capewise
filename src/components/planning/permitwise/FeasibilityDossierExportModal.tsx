@@ -33,6 +33,10 @@
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Added generationError state, retryNonce recovery via ErrorState,
+ *     DialogDescription failure subtitle, and effect cleanup cancellation guards
+ *     so failed generations and rapid profile switches never trap users in a spinner
+ *     or display stale dossiers.
  *   - 2026-12-24: Deferred dossierPdfService import to handleDownloadVectorPdf and
  *     lazy-loaded CommercialSnapshotCheckoutModal via React.lazy + Suspense.
  *   - 2026-11-11 (Priority 1A): Aligned tier labels/prices with DOSSIER_TIERS from
@@ -59,8 +63,10 @@ import {
 } from '@/services/permitwise/FeasibilityDossierService';
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
+import { downloadBlob } from '@/utils/blobDownload';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ui/ErrorState';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
@@ -113,6 +119,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
   const [dossier, setDossier] = useState<FeasibilityDossierPayload | null>(null);
   const [isGenerating, setIsGenerating] = useState(true);
+  const [generationError, setGenerationError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [copiedSeal, setCopiedSeal] = useState(false);
@@ -161,10 +169,14 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setSelectedProfile(initialProfile);
   }, [initialProfile, isOpen]);
 
-  // Generate / refresh dossier when parcel or profile changes
+  // Generate / refresh dossier when parcel, profile, or retry changes
   useEffect(() => {
     if (!isOpen) return;
 
+    let cancelled = false;
+
+    setDossier(null);
+    setGenerationError(null);
     setIsGenerating(true);
     setSealState('idle');
     setSealInfo(null);
@@ -178,14 +190,29 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       hardBlockers,
     })
       .then((res) => {
+        if (cancelled) return;
         setDossier(res);
         setIsGenerating(false);
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
+        if (cancelled) return;
         console.error('Failed to generate feasibility dossier:', err);
+        const message =
+          err instanceof Error && err.message.trim().length > 0
+            ? err.message
+            : 'Unable to compile the feasibility dossier snapshot. Please try again.';
+        setGenerationError(message);
         setIsGenerating(false);
       });
-  }, [isOpen, feature, selectedProfile, opportunityScore, departuresCount, hardBlockers]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, feature, selectedProfile, opportunityScore, departuresCount, hardBlockers, retryNonce]);
+
+  const handleRetryGeneration = () => {
+    setRetryNonce((prev) => prev + 1);
+  };
 
   if (!isOpen) return null;
 
@@ -295,16 +322,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
       // Trigger browser download
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-      const downloadUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = downloadUrl;
       const erf = dossier.property.erfNumber || 'Parcel';
       const suburb = dossier.property.suburb.replace(/\s+/g, '-') || 'CapeTown';
-      link.download = `CapeWise-Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(downloadUrl);
+      downloadBlob(blob, `CapeWise-Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`);
     } catch (err) {
       console.error('Failed to generate vector PDF:', err);
       setPdfError(err instanceof Error ? err.message : 'Vector PDF generation failed.');
@@ -334,7 +354,11 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 Statutory Feasibility Dossier
               </DialogTitle>
               <DialogDescription className="text-[11px] text-surface-500 font-mono">
-                {dossier ? dossier.dossierId : 'Generating report snapshot…'}
+                {generationError
+                  ? 'Snapshot generation failed'
+                  : dossier
+                  ? dossier.dossierId
+                  : 'Generating report snapshot…'}
               </DialogDescription>
             </div>
           </div>
@@ -384,7 +408,13 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             </button>
           </div>
 
-          {isGenerating || !dossier ? (
+          {generationError ? (
+            <ErrorState
+              title="Failed to compile feasibility dossier"
+              error={generationError}
+              onRetry={handleRetryGeneration}
+            />
+          ) : isGenerating || !dossier ? (
             <div className="py-12 text-center space-y-3">
               <div className="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin mx-auto" />
               <p className="text-xs text-surface-600">

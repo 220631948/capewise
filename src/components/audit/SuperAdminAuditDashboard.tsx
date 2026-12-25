@@ -40,6 +40,7 @@
  *   - Chart keys off the audit entry 'action' field; unknown actions fall
  *     into an 'Other' bucket.
  *   - 100-doc cap means the chart reflects only recent activity.
+ *   - 2026-12-25: Migrated deprecated Recharts Cell usage to Rectangle shape prop.
  *
  * AI AGENT NOTES:
  *   - This is a domain-global surface; keep it locked to super_admin.
@@ -62,8 +63,15 @@ import {
   YAxis,
   Tooltip as RechartsTooltip,
   ResponsiveContainer,
-  Cell,
+  Rectangle,
+  type BarShapeProps,
 } from 'recharts';
+
+export const renderAuditEventBarShape = (props: BarShapeProps) => {
+  const eventName = typeof props.payload?.name === 'string' ? props.payload.name : '';
+  const fill = eventName.includes('delete') || eventName.includes('quota') ? '#ef4444' : '#6366f1';
+  return <Rectangle {...props} fill={fill} />;
+};
 
 export const SuperAdminAuditDashboard = () => {
   const { isSuperAdmin } = useProfile();
@@ -166,18 +174,7 @@ export const SuperAdminAuditDashboard = () => {
                         color: '#fff',
                       }}
                     />
-                    <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                      {chartData.map((entry, index) => (
-                        <Cell
-                          key={`cell-${index}`}
-                          fill={
-                            entry.name.includes('delete') || entry.name.includes('quota')
-                              ? '#ef4444'
-                              : '#6366f1'
-                          }
-                        />
-                      ))}
-                    </Bar>
+                    <Bar dataKey="count" radius={[4, 4, 0, 0]} shape={renderAuditEventBarShape} />
                   </BarChart>
                 </ResponsiveContainer>
               </AccessibleChartContainer>

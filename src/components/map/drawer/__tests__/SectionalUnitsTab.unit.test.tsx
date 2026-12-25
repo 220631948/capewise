@@ -186,4 +186,120 @@ describe('SectionalUnitsTab', () => {
       dom.window.close();
     }
   });
+
+  it('Pro tier: resets selectedUnitId and searchQuery when feature.id changes', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/map',
+    });
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevCustomEvent = globalThis.CustomEvent;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const schemeB = {
+      ...scheme,
+      id: 'scheme-2',
+      schemeNumber: 'SS 456/2021',
+      name: 'Camps Bay Terraces',
+      parentErfId: '2048',
+      sections: [
+        {
+          ...scheme.sections[0],
+          id: 'sec-b1',
+          schemeId: 'scheme-2',
+          sectionNumber: 9,
+          doorNumber: '901',
+        },
+      ],
+    };
+
+    const featureA = featureWithScheme();
+    const featureB = {
+      ...featureWithScheme(),
+      id: 'erf-2048',
+      erfNumber: '2048',
+      sectionalScheme: schemeB,
+    } as unknown as ParcelRecord;
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as any },
+            React.createElement(SectionalUnitsTab, { feature: featureA } as any)
+          )
+        );
+      });
+
+      const searchInput = container.querySelector('#sectional-units-search') as HTMLInputElement;
+      assert.ok(searchInput, 'search input must render in Pro tier');
+
+      // Enter search query
+      await act(async () => {
+        const nativeSetter = Object.getOwnPropertyDescriptor(
+          dom.window.HTMLInputElement.prototype,
+          'value'
+        )?.set;
+        nativeSetter?.call(searchInput, '101');
+        searchInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+      });
+      assert.strictEqual(searchInput.value, '101');
+
+      // Select section 1 to enter unit detail view
+      const selectBtn = container.querySelector(
+        'button[aria-label="Select section 1"]'
+      ) as HTMLButtonElement;
+      assert.ok(selectBtn, 'select section button must render');
+      await act(async () => {
+        selectBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.ok(
+        container.textContent?.includes('Back to roster'),
+        'must show unit detail view after selecting a section'
+      );
+
+      // Switch to a different sectional-scheme parcel
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as any },
+            React.createElement(SectionalUnitsTab, { feature: featureB } as any)
+          )
+        );
+      });
+
+      assert.ok(
+        !container.textContent?.includes('Back to roster'),
+        'must exit unit detail view when feature.id changes'
+      );
+      assert.ok(
+        container.textContent?.includes('Camps Bay Terraces'),
+        'must render the new scheme roster'
+      );
+      const resetInput = container.querySelector('#sectional-units-search') as HTMLInputElement;
+      assert.ok(resetInput, 'search input must be visible on roster after parcel switch');
+      assert.strictEqual(resetInput.value, '', 'searchQuery must reset on feature.id change');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
 });

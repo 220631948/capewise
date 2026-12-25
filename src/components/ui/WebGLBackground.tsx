@@ -70,7 +70,7 @@ export const WebGLBackground = ({ className }: WebGLBackgroundProps) => {
       <div
         aria-hidden="true"
         className={cn(
-          'fixed inset-0 pointer-events-none overflow-hidden bg-gradient-to-b from-surface-900 via-surface-800 to-surface-900 z-[-1]',
+          'fixed inset-0 pointer-events-none overflow-hidden bg-linear-to-b from-surface-900 via-surface-800 to-surface-900 z-[-1]',
           className
         )}
       >

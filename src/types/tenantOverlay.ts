@@ -195,7 +195,7 @@ export function parseTenantOverlayDescriptor(
     return {
       ok: false,
       code: 'INVALID_TENANT_ID',
-      message: 'Invalid tenantId in overlay descriptor.',
+      message: 'Invalid workspace identifier in overlay descriptor.',
     };
   }
   if (!isValidOverlayVersion(input.version)) {

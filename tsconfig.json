@@ -18,6 +18,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src/**/*", "server.ts"],
-  "exclude": ["node_modules", "dist", "scripts/**/*", "bin/**/*"]
+  "include": ["src/**/*", "server.ts", "bin/**/*"],
+  "exclude": ["node_modules", "dist", "scripts/**/*"]
 }

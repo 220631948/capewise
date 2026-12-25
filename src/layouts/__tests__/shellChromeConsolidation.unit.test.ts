@@ -161,7 +161,7 @@ describe('Shell chrome consolidation, banner priority, and public dark theme', (
     assert.ok(appLayoutCode.includes('<MapPin'), 'AppLayout must use MapPin brand icon');
     assert.ok(appLayoutCode.includes('CapeWise GIS'), 'AppLayout must display CapeWise GIS');
     assert.ok(
-      appLayoutCode.includes('showDesktopSidebar ? "flex md:hidden" : "flex"'),
+      /showDesktopSidebar\s*\?\s*['"]flex md:hidden['"]\s*:\s*['"]flex['"]/.test(appLayoutCode),
       'AppLayout header brand link must hide on desktop when CollapsibleSidebar is mounted'
     );
   });

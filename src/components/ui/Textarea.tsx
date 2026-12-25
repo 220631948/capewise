@@ -5,14 +5,14 @@
  *   Styled multi-line text input primitive with theme-aware styling.
  *
  * RESPONSIBILITIES:
- *   - Render a forwardRef <textarea> with consistent border/focus styling
+ *   - Render a <textarea> with consistent border/focus styling and ref forwarding
  *
  * ARCHITECTURE ROLE:
  *   Standard form-control primitive of the UI kit.
  *
  * KEY ELEMENTS:
  *   - Textarea component
- *   - TextareaProps type (React.TextareaHTMLAttributes<HTMLTextAreaElement>)
+ *   - TextareaProps type (React.ComponentProps<"textarea">)
  *
  * DEPENDENCIES:
  *   - cn from @/lib/utils
@@ -32,12 +32,12 @@
  *   - 80px min-h ensures touch + content; focus ring uses --focus-ring
  * ============================================================
  */
-import React, { forwardRef } from 'react';
+import * as React from 'react';
 import { cn } from '@/lib/utils';
 
-export type TextareaProps = React.TextareaHTMLAttributes<HTMLTextAreaElement>;
+export type TextareaProps = React.ComponentProps<'textarea'>;
 
-const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(({ className, ...props }, ref) => {
+const Textarea = ({ className, ref, ...props }: TextareaProps) => {
   return (
     <textarea
       className={cn(
@@ -48,7 +48,7 @@ const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(({ className, ..
       {...props}
     />
   );
-});
+};
 Textarea.displayName = 'Textarea';
 
 export { Textarea };

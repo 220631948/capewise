@@ -112,13 +112,6 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
     guard: 'auth',
   },
   {
-    path: 'areas',
-    fullPath: '/app/areas',
-    canonicalTarget: '/app/areas',
-    disposition: 'nav',
-    guard: 'auth',
-  },
-  {
     path: 'suburbs',
     fullPath: '/app/suburbs',
     canonicalTarget: '/app/suburbs',
@@ -398,6 +391,14 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   },
 
   // Legacy redirect aliases
+  {
+    path: 'areas',
+    fullPath: '/app/areas',
+    canonicalTarget: '/app/suburbs',
+    disposition: 'redirect',
+    guard: 'auth',
+    redirectTo: '/app/suburbs',
+  },
   {
     path: 'workspace',
     fullPath: '/app/workspace',

@@ -41,6 +41,8 @@
  *   - Feature list is sliced to 50 items to bound prompt size.
  *   - The file opens with a leading blank line (line 1) — keep it intact.
  *   - Streaming failure appends a fallback apology message.
+ *   - 2026-12-25: Added AbortController and stream generation guard so clearing
+ *     or closing the panel aborts active requests and ignores late chunks.
  *
  * AI AGENT NOTES:
  *   - Keep the 50-feature cap; unbounded context will bloat the prompt.
@@ -86,6 +88,8 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({
   const [isTyping, setIsTyping] = useState(false);
   const [engine, setEngine] = useState<'gemini' | 'local'>('gemini');
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const streamGenerationRef = useRef(0);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -95,7 +99,27 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({
     scrollToBottom();
   }, [messages]);
 
+  const cancelActiveStream = () => {
+    streamGenerationRef.current += 1;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setIsTyping(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      streamGenerationRef.current += 1;
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+    };
+  }, []);
+
   const handleClearChat = () => {
+    cancelActiveStream();
     setMessages([
       {
         id: Date.now().toString(),
@@ -105,9 +129,19 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({
     ]);
   };
 
+  const handleClose = () => {
+    cancelActiveStream();
+    onClose();
+  };
+
   const handleSend = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!input.trim() || isTyping) return;
+
+    const generation = streamGenerationRef.current + 1;
+    streamGenerationRef.current = generation;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     const userMessage: ChatMessage = { id: Date.now().toString(), role: 'user', content: input };
     setMessages((prev) => [...prev, userMessage]);
@@ -132,10 +166,17 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({
       };
       const stream =
         engine === 'gemini'
-          ? geminiService.streamMarketChat(userMessage.content, currentContext)
-          : geminiService.streamLocalMarketChat(userMessage.content, currentContext);
+          ? geminiService.streamMarketChat(userMessage.content, currentContext, controller.signal)
+          : geminiService.streamLocalMarketChat(
+              userMessage.content,
+              currentContext,
+              controller.signal
+            );
 
       for await (const chunk of stream) {
+        if (streamGenerationRef.current !== generation || controller.signal.aborted) {
+          break;
+        }
         setMessages((prev) =>
           prev.map((msg) =>
             msg.id === aiMessageId ? { ...msg, content: msg.content + chunk } : msg
@@ -143,6 +184,13 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({
         );
       }
     } catch (error) {
+      if (
+        streamGenerationRef.current !== generation ||
+        controller.signal.aborted ||
+        (error instanceof Error && error.name === 'AbortError')
+      ) {
+        return;
+      }
       console.error(error);
       setMessages((prev) =>
         prev.map((msg) =>
@@ -156,10 +204,15 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({
         )
       );
     } finally {
-      setMessages((prev) =>
-        prev.map((msg) => (msg.id === aiMessageId ? { ...msg, isStreaming: false } : msg))
-      );
-      setIsTyping(false);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      if (streamGenerationRef.current === generation) {
+        setMessages((prev) =>
+          prev.map((msg) => (msg.id === aiMessageId ? { ...msg, isStreaming: false } : msg))
+        );
+        setIsTyping(false);
+      }
     }
   };
 
@@ -195,7 +248,7 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({
           <Button
             variant="ghost"
             size="icon"
-            onClick={onClose}
+            onClick={handleClose}
             className="h-6 w-6 text-primary-400 hover:text-primary-600"
             title="Close Market Analyst AI panel"
             aria-label="Close Market Analyst AI panel"

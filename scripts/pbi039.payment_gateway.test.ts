@@ -21,6 +21,7 @@ import {
   buildPaymentGatewayService,
   doesEntitlementTokenMatchRequest,
   doesProfileCover,
+  isValidOrderLookupToken,
   resolvePaymentProvider,
   type CreateCheckoutParams,
   type WebhookPayload,
@@ -768,6 +769,100 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         }),
         false
       );
+    });
+  });
+
+  describe('High-entropy order status lookup tokens', () => {
+    test('24. createCheckoutSession uses 128-bit ord_ reference and PayFast embeds session_id in return_url', async () => {
+      const passphrase = 'test_passphrase_secret';
+      const pfProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase,
+        isSandbox: true,
+      });
+      const pfGateway = new PaymentGatewayService({
+        provider: pfProvider,
+        db: mockDb as any,
+        secretKey,
+      });
+
+      const session = await pfGateway.createCheckoutSession({
+        profile: 'TIER_1_FACTUAL',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        buyerEmail: 'investor@example.com',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+
+      assert.match(session.sessionId, /^pf_ord_[0-9a-f]{32}$/);
+      assert.equal(isValidOrderLookupToken(session.sessionId), true);
+
+      const checkoutUrl = new URL(session.checkoutUrl);
+      assert.match(checkoutUrl.searchParams.get('m_payment_id') || '', /^ord_[0-9a-f]{32}$/);
+      assert.equal(
+        checkoutUrl.searchParams.get('m_payment_id'),
+        session.sessionId.replace(/^pf_/, '')
+      );
+
+      const returnUrl = new URL(checkoutUrl.searchParams.get('return_url') || '');
+      assert.equal(returnUrl.pathname, '/commercial/success');
+      assert.equal(returnUrl.searchParams.get('session_id'), session.sessionId);
+
+      // Verify PayFast signature is a 32-hex digest that covers the updated return_url
+      const providedSig = checkoutUrl.searchParams.get('signature');
+      assert.ok(providedSig && /^[0-9a-f]{32}$/.test(providedSig));
+      const sameParamsSession = await pfProvider.createSession({
+        amountZar: session.amountZar,
+        reference: checkoutUrl.searchParams.get('m_payment_id') || '',
+        buyerEmail: 'investor@example.com',
+        itemName: checkoutUrl.searchParams.get('item_name') || '',
+        returnUrl: returnUrl.toString(),
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        customFields: {
+          erfNumber: '55443',
+          suburb: 'Claremont',
+          profile: 'TIER_1_FACTUAL',
+        },
+      });
+      assert.equal(
+        new URL(sameParamsSession.checkoutUrl).searchParams.get('signature'),
+        providedSig
+      );
+
+      const differentReturnSession = await pfProvider.createSession({
+        amountZar: session.amountZar,
+        reference: checkoutUrl.searchParams.get('m_payment_id') || '',
+        buyerEmail: 'investor@example.com',
+        itemName: checkoutUrl.searchParams.get('item_name') || '',
+        returnUrl: 'https://capewise.co.za/commercial/other',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        customFields: {
+          erfNumber: '55443',
+          suburb: 'Claremont',
+          profile: 'TIER_1_FACTUAL',
+        },
+      });
+      assert.notEqual(
+        new URL(differentReturnSession.checkoutUrl).searchParams.get('signature'),
+        providedSig
+      );
+    });
+
+    test('25. isValidOrderLookupToken accepts high-entropy session tokens and rejects numeric pf_payment_id', () => {
+      assert.equal(isValidOrderLookupToken(`pf_ord_${'a'.repeat(32)}`), true);
+      assert.equal(isValidOrderLookupToken(`pf_ord_${'0123456789abcdef'}`), true);
+      assert.equal(isValidOrderLookupToken(`sess_${'b'.repeat(32)}`), true);
+      assert.equal(isValidOrderLookupToken(`cs_live_${'a'.repeat(20)}`), true);
+
+      // Sequential numeric PayFast payment IDs and arbitrary doc IDs must be rejected
+      assert.equal(isValidOrderLookupToken('1000001'), false);
+      assert.equal(isValidOrderLookupToken('12345678901234567890'), false);
+      assert.equal(isValidOrderLookupToken('ord_concierge_12345678'), false);
+      assert.equal(isValidOrderLookupToken('pf_ord_1234'), false);
+      assert.equal(isValidOrderLookupToken('pf_ord_' + 'g'.repeat(32)), false);
+      assert.equal(isValidOrderLookupToken(''), false);
     });
   });
 });

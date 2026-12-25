@@ -33,6 +33,8 @@
  *   Output: Verified sealed PDF download and verification links
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Prioritized high-entropy `session_id` query parameter ahead of
+ *     `ref` and `m_payment_id` when polling GET /api/commercial/orders/:reference/status.
  *   - 2026-12-21: Created to mount /commercial/success return route.
  *
  * AI AGENT NOTES:
@@ -54,6 +56,7 @@ import {
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import { downloadBlob } from '@/utils/blobDownload';
 
 interface OrderEntitlement {
   sealId: string;
@@ -83,8 +86,8 @@ export const CommercialSuccessPage: React.FC = () => {
   const directSealId = searchParams.get('sealId');
   const directShortCode = searchParams.get('shortCode');
   const orderRef =
-    searchParams.get('ref') ||
     searchParams.get('session_id') ||
+    searchParams.get('ref') ||
     searchParams.get('m_payment_id') ||
     '';
 
@@ -180,14 +183,7 @@ export const CommercialSuccessPage: React.FC = () => {
       }
 
       const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `capewise-dossier-${entitlement.shortCode}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
+      downloadBlob(blob, `capewise-dossier-${entitlement.shortCode}.pdf`);
       setStatus('downloaded');
     } catch (err: any) {
       setStatus('error');

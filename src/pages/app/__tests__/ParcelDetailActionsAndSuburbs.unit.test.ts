@@ -48,6 +48,7 @@ import {
   extractNearestProximity,
 } from '@/utils/parcelProximity';
 import { normalizeAreaSlug, matchSuburbForAreaId } from '@/pages/app/AreaDetailPage';
+import { toAreaSlug, extractSuburbLabelFromHit } from '@/utils/areaSlug';
 import { buildDossierPdfDocument } from '@/services/dossierPdfService';
 import type { SuburbListItem } from '@/types/suburb';
 
@@ -149,6 +150,26 @@ test('AreaDetailPage: normalizes slugs and matches live suburbs case-insensitive
 
   const missing = matchSuburbForAreaId('nonexistent-suburb', sampleSuburbs);
   assert.equal(missing, null);
+
+  // Round-trip via toAreaSlug including hyphenated suburbs
+  assert.equal(toAreaSlug('SEA POINT'), 'sea-point');
+  assert.equal(toAreaSlug('BO-KAAP'), 'bo-kaap');
+  const hyphenSuburbs: SuburbListItem[] = [
+    {
+      suburb: 'BO-KAAP',
+      medianValueZar: 4500000,
+      zarPerSqm: 39000,
+      propertyCount: 520,
+      valueChangePct: 9.8,
+      provenanceBadge: 'GV2025',
+    },
+  ];
+  assert.equal(matchSuburbForAreaId(toAreaSlug('BO-KAAP'), hyphenSuburbs)?.suburb, 'BO-KAAP');
+  assert.equal(
+    extractSuburbLabelFromHit({ allotmentArea: 'Sea Point & Camps Bay (Atlantic Seaboard)' }),
+    'Sea Point & Camps Bay'
+  );
+  assert.equal(extractSuburbLabelFromHit({ suburb: 'Cape Town' }), null);
 });
 
 test('dossierPdfService: buildDossierPdfDocument generates valid PDF bytes', async () => {
@@ -196,9 +217,23 @@ test('ParcelDetailPage, AreaDetailPage, App, SuburbIndexPage, ValuationAppealsPa
   assert.ok(parcelSrc.includes('/app/suburbs?search='));
   assert.ok(parcelSrc.includes('/api/maps/placesNearby'));
 
-  // AreaDetailPage hydrates from /api/suburbs and wires LinkToProjectDialog
+  // AreaDetailPage hydrates from /api/suburbs, points breadcrumb to /app/suburbs,
+  // links to /app/map?allotmentArea=, and wires useBookmarks + useProjects + LinkToProjectDialog
   assert.ok(areaSrc.includes('/api/suburbs?'));
   assert.ok(areaSrc.includes('LinkToProjectDialog'));
+  assert.ok(areaSrc.includes('to="/app/suburbs"'));
+  assert.ok(areaSrc.includes('/app/map?allotmentArea='));
+  assert.ok(areaSrc.includes('useBookmarks'));
+  assert.ok(areaSrc.includes('useProjects'));
+  assert.ok(areaSrc.includes('/app/projects/'));
+
+  // OmniSearchPalette offers direct /app/areas/:slug navigation alongside map focus
+  const omniSrc = fs.readFileSync(
+    path.join(ROOT, 'src/components/search/OmniSearchPalette.tsx'),
+    'utf8'
+  );
+  assert.ok(omniSrc.includes('/app/areas/${toAreaSlug('));
+  assert.ok(omniSrc.includes('/app/map?allotmentArea='));
 
   // /app/projects/new registered before projects/:projectId
   const newRouteIdx = appSrc.indexOf('path="projects/new"');

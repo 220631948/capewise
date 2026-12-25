@@ -26,7 +26,7 @@
  *   - @/lib/safeFirestore (setDoc, updateDoc)
  *   - @/lib/firebase (db), @/contexts/AuthContext
  *   - @/lib/firestoreUtils (sanitizeForFirestore)
- *   - @/hooks/useSafeFirestoreListener
+ *   - @/hooks/useTenantFirestoreCollection
  *
  * DATA FLOW:
  *   Input:
@@ -35,30 +35,20 @@
  *     annotations list + CRUD operations writing to the `annotations` collection
  *
  * CHANGE NOTES:
- *   - Uses useSafeFirestoreListener so subscription errors are handled gracefully
+ *   - Uses useTenantFirestoreCollection (backed by useSafeFirestoreListener)
  *   - Removed blanket eslint-disable directive and remediated hook/lint violations
  *
  * AI AGENT NOTES:
- *   - createAnnotation/updateAnnotation await fetchAnnotations (a no-op stub)
- *     after writes; listener keeps the list fresh.
+ *   - Keeps useCallback CRUD handlers and sanitizeForFirestore on create/update local.
  * ============================================================
  */
-import { useState, useCallback, useEffect } from 'react';
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  doc,
-  deleteDoc,
-  serverTimestamp,
-} from 'firebase/firestore';
+import { useCallback } from 'react';
+import { doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
-import { useSafeFirestoreListener } from '@/hooks/useSafeFirestoreListener';
-import { withFirestoreRetry } from '@/lib/firestoreRetry';
+import { useTenantFirestoreCollection } from '@/hooks/useTenantFirestoreCollection';
 
 export interface Annotation {
   id: string;
@@ -95,105 +85,20 @@ export interface Annotation {
 
 export function useAnnotations(projectId?: string, targetId?: string) {
   const { user } = useAuth();
-  const [annotations, setAnnotations] = useState<Annotation[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const fetchAnnotations = useCallback(async () => {
-    if (!user) return;
-    setIsLoading(true);
-    setError(null);
-    try {
-      let baseQ = query(
-        collection(db, 'annotations'),
-        where('tenantId', '==', user.tenantId || user.uid)
-      );
-      if (projectId) {
-        baseQ = query(baseQ, where('projectId', '==', projectId));
-      }
-      if (targetId) {
-        baseQ = query(baseQ, where('targetId', '==', targetId));
-      }
-      const snap = await withFirestoreRetry(() => getDocs(baseQ));
-      const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as Annotation);
-      data.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis
-          ? a.updatedAt.toMillis()
-          : a.updatedAt?.seconds
-            ? a.updatedAt.seconds * 1000
-            : 0;
-        const timeB = b.updatedAt?.toMillis
-          ? b.updatedAt.toMillis()
-          : b.updatedAt?.seconds
-            ? b.updatedAt.seconds * 1000
-            : 0;
-        return timeB - timeA;
-      });
-      setAnnotations(data);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load annotations.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [user, projectId, targetId]);
-
-  useEffect(() => {
-    if (!user) {
-      setAnnotations([]);
-      setIsLoading(false);
-      setError(null);
-    } else {
-      fetchAnnotations();
-    }
-  }, [user, projectId, targetId, fetchAnnotations]);
-
-  const q = user
-    ? (() => {
-        let baseQ = query(
-          collection(db, 'annotations'),
-          where('tenantId', '==', user.tenantId || user.uid)
-        );
-        if (projectId) {
-          baseQ = query(baseQ, where('projectId', '==', projectId));
-        }
-        if (targetId) {
-          baseQ = query(baseQ, where('targetId', '==', targetId));
-        }
-        return baseQ;
-      })()
-    : null;
-
-  const listenerId = user
-    ? `annotations-${user.tenantId || user.uid}-${projectId || 'all'}-${targetId || 'all'}`
-    : '';
-
-  useSafeFirestoreListener(
-    listenerId,
-    q,
-    (snap) => {
-      const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as Annotation);
-      data.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis
-          ? a.updatedAt.toMillis()
-          : a.updatedAt?.seconds
-            ? a.updatedAt.seconds * 1000
-            : 0;
-        const timeB = b.updatedAt?.toMillis
-          ? b.updatedAt.toMillis()
-          : b.updatedAt?.seconds
-            ? b.updatedAt.seconds * 1000
-            : 0;
-        return timeB - timeA;
-      });
-      setAnnotations(data);
-      setIsLoading(false);
-    },
-    (err: any) => {
-      setError(err.message || 'Failed to load annotations.');
-      setIsLoading(false);
-    },
-    [user?.uid, user?.tenantId, projectId, targetId]
-  );
+  const {
+    items: annotations,
+    isLoading,
+    error,
+    fetchItems: fetchAnnotations,
+  } = useTenantFirestoreCollection<Annotation>({
+    collectionName: 'annotations',
+    listenerPrefix: 'annotations',
+    errorFallback: 'Failed to load annotations.',
+    filters: [
+      { field: 'projectId', value: projectId },
+      { field: 'targetId', value: targetId },
+    ],
+  });
 
   const createAnnotation = useCallback(
     async (

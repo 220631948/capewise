@@ -82,6 +82,9 @@ export const RightDetailDrawer = lazy(() =>
 export const AddBookmarkDialog = lazy(() =>
   import('@/components/map/AddBookmarkDialog').then((m) => ({ default: m.AddBookmarkDialog }))
 );
+export const AddDealDialog = lazy(() =>
+  import('@/components/deals/AddDealDialog').then((m) => ({ default: m.AddDealDialog }))
+);
 export const SaveMapDialog = lazy(() =>
   import('@/components/map/SaveMapDialog').then((m) => ({ default: m.SaveMapDialog }))
 );

@@ -76,6 +76,7 @@
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { formatZar } from '@/utils/formatters';
+import { downloadBlob } from '@/utils/blobDownload';
 import {
   Compass,
   Layers,
@@ -522,14 +523,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     const blob = new Blob([JSON.stringify(featureCollection, null, 2)], {
       type: 'application/geo+json',
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `arcgis-geoprocessing-parcels-${new Date().toISOString().slice(0, 10)}.geojson`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlob(
+      blob,
+      `arcgis-geoprocessing-parcels-${new Date().toISOString().slice(0, 10)}.geojson`
+    );
     toast({
       title: 'GeoJSON Exported',
       description: `Exported ${active.length} parcels + buffer geometry.`,
@@ -562,14 +559,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
 
     const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `arcgis-geoprocessing-parcels-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `arcgis-geoprocessing-parcels-${new Date().toISOString().slice(0, 10)}.csv`);
     toast({
       title: 'CSV Exported',
       description: `Exported ${active.length} records in RFC 4180 format.`,
@@ -606,10 +596,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     if (onCreateDeal) {
       onCreateDeal(dealPayload);
     } else {
-      window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealPayload }));
       toast({
-        title: 'Acquisition Deal Dispatched',
-        description: `Created deal listing "${dealPayload.projectName}" in CRM pipeline.`,
+        title: 'Deal Creation Unavailable',
+        description: 'Unable to connect to the deal pipeline from this view.',
+        variant: 'destructive',
       });
     }
   };

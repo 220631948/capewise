@@ -7,7 +7,7 @@
  *
  * RESPONSIBILITIES:
  *   - Verify the live repository passes with zero unreachable non-UI and UI files
- *   - Verify UI_ALLOWLIST stays strictly bounded to the 12 documented files
+ *   - Verify UI_ALLOWLIST stays strictly bounded to the 2 documented files
  *   - Verify synthetic unreachable UI and non-UI modules fail closed (both
  *     programmatically and via CLI exit code)
  *   - Verify static and dynamic imports from canonical entry points (`src/main.tsx`,
@@ -85,11 +85,11 @@ describe('verify-non-ui-reachability (non-UI + UI gate)', () => {
       `Unexpected unreachable UI modules: ${result.uiUnreachable.join(', ')}`
     );
     assert.ok(result.uiCandidateCount > 0, 'Expected UI modules to be scanned');
-    assert.equal(result.uiAllowlisted.length, 12, 'Expected exactly 12 allowlisted UI files');
+    assert.equal(result.uiAllowlisted.length, 2, 'Expected exactly 2 allowlisted UI files');
   });
 
-  test('UI_ALLOWLIST is strictly bounded to 12 existing files with documented reasons', () => {
-    assert.equal(UI_ALLOWLIST.size, 12, 'UI_ALLOWLIST must stay strictly bounded to 12 files');
+  test('UI_ALLOWLIST is strictly bounded to 2 existing files with documented reasons', () => {
+    assert.equal(UI_ALLOWLIST.size, 2, 'UI_ALLOWLIST must stay strictly bounded to 2 files');
     for (const [relPath, reason] of UI_ALLOWLIST.entries()) {
       assert.ok(
         typeof reason === 'string' && reason.trim().length > 0,

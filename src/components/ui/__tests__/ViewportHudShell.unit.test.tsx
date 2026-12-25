@@ -47,7 +47,7 @@ describe('ViewportHudShell & shared HUD safe-area tokens', () => {
     const css = fs.readFileSync(path.join(REPO_ROOT, 'src/index.css'), 'utf8');
     assert.match(css, /--hud-top-inset:\s*calc\(env\(safe-area-inset-top/);
     assert.match(css, /--hud-bottom-inset:\s*calc\(env\(safe-area-inset-bottom/);
-    assert.match(css, /--hud-side-inset:\s*calc\(max\(env\(safe-area-inset-left/);
+    assert.match(css, /--hud-side-inset:\s*calc\(\s*max\(env\(safe-area-inset-left/);
     assert.match(
       css,
       /\.maplibregl-ctrl-attrib-button\s*\{[^}]*background-repeat:\s*no-repeat\s*!important;[^}]*background-position:\s*center\s*!important;/s

@@ -24,7 +24,10 @@ import path from 'node:path';
 import React, { act, useCallback, useEffect, useRef, useState } from 'react';
 import { JSDOM } from 'jsdom';
 import { getHoveredFeatureId, useMapHoverStore } from '@/store/mapHoverStore';
-import { ParcelHoverTooltip } from '@/components/map/ParcelHoverTooltip';
+import {
+  computeClampedTooltipPosition,
+  ParcelHoverTooltip,
+} from '@/components/map/ParcelHoverTooltip';
 import {
   HOVER_HIGHLIGHT_PAINT,
   ParcelHoverHighlightLayer,
@@ -437,6 +440,96 @@ describe('hover leaf isolation & 60-frame pointer sweep render counts', () => {
       assert.ok(
         fallbackText.includes('R 6.00M'),
         'tooltip falls back to selectedErf.lastValuation'
+      );
+    });
+  });
+
+  it('clamps tooltip coordinates at right/top viewport edges and falls back to 1280px without window', () => {
+    // Normal in-bounds coordinates: +15x, -110y
+    assert.deepStrictEqual(computeClampedTooltipPosition(400, 310, 1280), {
+      x: 415,
+      y: 200,
+    });
+
+    // Right-edge clamping: viewportWidth - 250 (1280 - 250 = 1030) and top floor 20
+    assert.deepStrictEqual(computeClampedTooltipPosition(1380, 0, 1280), {
+      x: 1030,
+      y: 20,
+    });
+
+    // Custom viewport width clamping
+    assert.deepStrictEqual(computeClampedTooltipPosition(800, 90, 900), {
+      x: 650,
+      y: 20,
+    });
+
+    // Non-DOM fallback when window is undefined uses 1280px default width
+    const prevWindow = (globalThis as Record<string, unknown>).window;
+    delete (globalThis as Record<string, unknown>).window;
+    try {
+      assert.deepStrictEqual(computeClampedTooltipPosition(1200, 150), {
+        x: 1030,
+        y: 40,
+      });
+    } finally {
+      if (prevWindow !== undefined) {
+        (globalThis as Record<string, unknown>).window = prevWindow;
+      }
+    }
+  });
+
+  it('supports explicit feature override prop on ParcelHoverTooltip with clamped positioning', async () => {
+    await withDom(async ({ container, mount }) => {
+      Object.defineProperty(globalThis.window, 'innerWidth', {
+        value: 1280,
+        configurable: true,
+      });
+
+      // Populate store with a different parcel to verify explicit `feature` prop takes precedence
+      useMapHoverStore.getState().setHoveredParcel({
+        lngLat: { x: 100, y: 200 },
+        properties: {
+          ERF_NMBR: '1111',
+          ALLOTMENT_AREA: 'Store Suburb',
+          ZONING: 'SR1',
+          VALUATION: 2_500_000,
+        },
+      });
+
+      await mount(
+        React.createElement(ParcelHoverTooltip, {
+          feature: {
+            lngLat: { x: 1380, y: 0 },
+            properties: {
+              ERF_NMBR: '7777',
+              ALLOTMENT_AREA: 'Oranjezicht',
+              ZONING: 'GR2',
+              VALUATION: 6_200_000,
+              SHAPE_AREA: 480,
+            },
+          },
+        })
+      );
+
+      const positioner = container.querySelector(
+        '[data-testid="parcel-hover-tooltip-positioner"]'
+      ) as HTMLElement | null;
+      assert.ok(positioner, 'positioner mounts when explicit feature prop is provided');
+      assert.match(positioner.style.transform, /^translate3d\(1030px,\s*20px,\s*0(?:px)?\)$/);
+      const text = container.textContent || '';
+      assert.ok(text.includes('Erf 7777'), 'tooltip displays override feature erf number');
+      assert.ok(text.includes('Oranjezicht'), 'tooltip displays override feature suburb');
+      assert.ok(
+        !text.includes('Erf 1111'),
+        'tooltip does not render store parcel when feature prop is supplied'
+      );
+
+      // Explicit feature={null} returns null even when store has an active hovered parcel
+      await mount(React.createElement(ParcelHoverTooltip, { feature: null }));
+      assert.strictEqual(
+        container.querySelector('[data-testid="parcel-hover-tooltip-positioner"]'),
+        null,
+        'explicit feature={null} unmounts positioner wrapper'
       );
     });
   });

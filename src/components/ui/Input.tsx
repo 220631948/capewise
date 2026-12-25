@@ -6,14 +6,14 @@
  *   touch-friendly 44px minimum height.
  *
  * RESPONSIBILITIES:
- *   - Render a forwardRef <input> with consistent border/focus styling
+ *   - Render an <input> with consistent border/focus styling and ref forwarding
  *
  * ARCHITECTURE ROLE:
  *   Standard form-control primitive of the UI kit.
  *
  * KEY ELEMENTS:
  *   - Input component
- *   - InputProps type (React.InputHTMLAttributes<HTMLInputElement>)
+ *   - InputProps type (React.ComponentProps<"input">)
  *
  * DEPENDENCIES:
  *   - cn from @/lib/utils
@@ -38,23 +38,21 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 
-export type InputProps = React.InputHTMLAttributes<HTMLInputElement>;
+export type InputProps = React.ComponentProps<'input'>;
 
-const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, type, ...props }, ref) => {
-    return (
-      <input
-        type={type}
-        className={cn(
-          'flex min-h-[44px] w-full rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 text-sm text-surface-900 placeholder:text-surface-400 disabled:cursor-not-allowed disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 focus-visible:border-primary-500',
-          className
-        )}
-        ref={ref}
-        {...props}
-      />
-    );
-  }
-);
+const Input = ({ className, type, ref, ...props }: InputProps) => {
+  return (
+    <input
+      type={type}
+      className={cn(
+        'flex min-h-[44px] w-full rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 text-sm text-surface-900 placeholder:text-surface-400 disabled:cursor-not-allowed disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 focus-visible:border-primary-500',
+        className
+      )}
+      ref={ref}
+      {...props}
+    />
+  );
+};
 Input.displayName = 'Input';
 
 export { Input };

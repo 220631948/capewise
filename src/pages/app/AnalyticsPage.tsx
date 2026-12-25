@@ -38,6 +38,7 @@
  *   - Accessibility: added aria-labels, id, and name attributes to all select/input elements.
  *   - TRACK R7: header badge relabeled SEED DATA — DEMO; seed banner + live parcel-comps CTA added (copy-only)
  *   - 2026-09-04 UI/UX: BigQuery results table gains caption/scope/tabular-nums.
+ *   - 2026-12-25: Migrated deprecated Recharts Cell usages to Sector/Rectangle shape props.
  *
  * AI AGENT NOTES:
  *   - When wiring live data, preserve the AnalyticsData shape used by chart components
@@ -45,19 +46,23 @@
  */
 import React, { useState, useEffect } from 'react';
 import { useProfile } from '@/contexts/useProfile';
+import { downloadBlob } from '@/utils/blobDownload';
 import {
   BarChart,
   Bar,
   XAxis,
   YAxis,
   Tooltip,
-  Cell,
   CartesianGrid,
   PieChart,
   Pie,
+  Sector,
+  Rectangle,
   AreaChart,
   Area,
   ResponsiveContainer,
+  type PieSectorShapeProps,
+  type BarShapeProps,
 } from 'recharts';
 import {
   TrendingUp,
@@ -86,6 +91,18 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatZar } from '@/utils/formatters';
 
 // Custom Type Definitions for Market Analytics
+export const renderZoningPieShape = (props: PieSectorShapeProps) => (
+  <Sector {...props} fill={props.payload?.color ?? props.fill} />
+);
+
+export const renderPropertyTypeBarShape = (props: BarShapeProps) => (
+  <Rectangle {...props} fill={props.payload?.color ?? props.fill} />
+);
+
+export const renderSubAreaPriceBarShape = (props: BarShapeProps) => (
+  <Rectangle {...props} fill={props.index === 0 ? '#10B981' : '#0e98d9'} />
+);
+
 interface AnalyticsData {
   regionName: string;
   metrics: {
@@ -767,27 +784,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     };
 
     const blob = new Blob([JSON.stringify(jupyterJson, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `parcel_spatial_analysis_${tmpl}.ipynb`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `parcel_spatial_analysis_${tmpl}.ipynb`);
   };
 
   const handleDownloadPyScript = (tmpl: string) => {
     const pythonCode = getGeneratedPythonCode(tmpl, bufferRadius, zoningCode, priceLimit);
     const blob = new Blob([pythonCode], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `parcel_spatial_analysis_${tmpl}.py`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `parcel_spatial_analysis_${tmpl}.py`);
   };
 
   const runTerminalSimulation = (tmpl: string) => {
@@ -1349,7 +1352,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                  turns near-white in dark mode and this panel's text-white /
                  text-primary-300 text becomes invisible (measured 1.59). primary-900/950
                  are @theme literals and identical in both themes. */}
-            <div className="bg-gradient-to-r from-primary-900 to-primary-950 text-white rounded-xl p-5 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className="bg-linear-to-r from-primary-900 to-primary-950 text-white rounded-xl p-5 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
               <div className="space-y-1">
                 <span className="text-primary-300 font-semibold font-mono text-[10px] tracking-widest uppercase">
                   Currently Analyzing
@@ -1593,11 +1596,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                             outerRadius={80}
                             paddingAngle={4}
                             dataKey="percentage"
-                          >
-                            {currentData.zoningDistribution.map((entry, index) => (
-                              <Cell key={`zoning-cell-${index}`} fill={entry.color} />
-                            ))}
-                          </Pie>
+                            shape={renderZoningPieShape}
+                          />
                           <Tooltip
                             formatter={(val) => [`${val}%`, 'Of Total Area']}
                             contentStyle={{
@@ -1690,11 +1690,11 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                             fontFamily: 'sans-serif',
                           }}
                         />
-                        <Bar dataKey="value" radius={[0, 6, 6, 0]}>
-                          {currentData.propertyTypeDistribution.map((entry, index) => (
-                            <Cell key={`prop-type-cell-${index}`} fill={entry.color} />
-                          ))}
-                        </Bar>
+                        <Bar
+                          dataKey="value"
+                          radius={[0, 6, 6, 0]}
+                          shape={renderPropertyTypeBarShape}
+                        />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -1748,14 +1748,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                             fontFamily: 'sans-serif',
                           }}
                         />
-                        <Bar dataKey="value" fill="#0e98d9" radius={[6, 6, 0, 0]} barSize={28}>
-                          {currentData.averagePriceBySubArea.map((entry, index) => (
-                            <Cell
-                              key={`avg-price-cell-${index}`}
-                              fill={index === 0 ? '#10B981' : '#0e98d9'}
-                            />
-                          ))}
-                        </Bar>
+                        <Bar
+                          dataKey="value"
+                          fill="#0e98d9"
+                          radius={[6, 6, 0, 0]}
+                          barSize={28}
+                          shape={renderSubAreaPriceBarShape}
+                        />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -1828,7 +1827,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             {/* AI-Assisted Market Outlook Section (Embedded Gemini AI Specialist) */}
             <div className="bg-surface-50 border border-primary-100 rounded-xl shadow-md p-6 relative overflow-hidden ring-1 ring-primary-50/50">
               {/* Decorative background grid */}
-              <div className="absolute inset-0 bg-gradient-to-br from-primary-500/[0.015] via-transparent to-transparent pointer-events-none" />
+              <div className="absolute inset-0 bg-linear-to-br from-primary-500/[0.015] via-transparent to-transparent pointer-events-none" />
 
               <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-surface-100 pb-4 mb-4 relative z-10">
                 <div className="flex items-center gap-3">
@@ -1944,7 +1943,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
 
                 {/* API Access Indicator */}
-                <div className="bg-gradient-to-br from-primary-900 to-surface-900 text-white rounded-xl p-5 shadow-lg border border-primary-800 space-y-3">
+                <div className="bg-linear-to-br from-primary-900 to-surface-900 text-white rounded-xl p-5 shadow-lg border border-primary-800 space-y-3">
                   <div className="flex items-center gap-2 text-primary-300">
                     <svg
                       xmlns="http://www.w3.org/2000/svg"
@@ -2346,7 +2345,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
 
                 {/* API Access Indicator */}
-                <div className="bg-gradient-to-br from-surface-900 to-primary-950 text-white rounded-xl p-5 shadow-lg border border-primary-950 space-y-3">
+                <div className="bg-linear-to-br from-surface-900 to-primary-950 text-white rounded-xl p-5 shadow-lg border border-primary-950 space-y-3">
                   <div className="flex items-center gap-2 text-primary-300">
                     <Activity className="h-4 w-4" />
                     <span className="text-[10px] font-bold tracking-wider uppercase font-mono">

@@ -152,30 +152,22 @@ export function createOsmGeocoderTool(deps: AgentEngineDeps): CapeWiseTool<OsmGe
       mode = 'reverse';
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    let raw: NominatimResult | NominatimResult[] | { error: string };
-    try {
-      const res = await deps.fetch(endpoint, {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
-          Referer: 'https://capewise-fd-dev.web.app',
-        },
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        throw new Error(`Nominatim HTTP ${res.status} (${mode} geocode)`);
-      }
-      if (mode === 'forward') {
-        raw = (await res.json()) as NominatimResult[];
-      } else {
-        raw = (await res.json()) as NominatimResult | { error: string };
-      }
-    } finally {
-      clearTimeout(timer);
+    const res = await deps.fetch(endpoint, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
+        Referer: 'https://capewise-fd-dev.web.app',
+      },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      throw new Error(`Nominatim HTTP ${res.status} (${mode} geocode)`);
     }
+    const raw: NominatimResult | NominatimResult[] | { error: string } =
+      mode === 'forward'
+        ? ((await res.json()) as NominatimResult[])
+        : ((await res.json()) as NominatimResult | { error: string });
 
     const results =
       mode === 'forward'

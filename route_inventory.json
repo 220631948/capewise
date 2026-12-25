@@ -233,10 +233,10 @@
       },
       {
         "path": "/app/areas",
-        "element": "AreaIndexPage",
-        "protection": "RequireAuth",
-        "disposition": "nav",
-        "lazy": true
+        "element": "Navigate(/app/suburbs, replace)",
+        "protection": "redirect",
+        "disposition": "redirect",
+        "redirectTo": "/app/suburbs"
       },
       {
         "path": "/app/suburbs",

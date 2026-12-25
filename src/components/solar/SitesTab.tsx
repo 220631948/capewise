@@ -2,19 +2,21 @@
  * ============================================================
  * FILE: src/components/solar/SitesTab.tsx
  * PURPOSE:
- *   Authenticated site creation and roof capture inspector. Tenant-scoped
- *   site list, roof polygon editor (desktop) and photo-to-polygon flow
- *   (mobile). All geometry writes USER_AUTHORED provenance per D-10.
+ *   Preview inspector for authenticated solar site creation and roof capture.
+ *   Displays clearly badged sample rooftop geometry until live /api/solar/sites
+ *   persistence and polygon capture are wired.
  *
  * RESPONSIBILITIES:
- *   - Display site header with tenant isolation and active CRS indicator
- *   - Display rooftop capture details: estimated area, pitch, azimuth, provenance
- *   - Mobile photo-to-polygon roof capture (camera + GPS + vertex overlay)
- *   - Desktop polygon editor for refinement
- *   - Cross-tenant isolation: each site bound to caller's tenantId
+ *   - Display sample site header with active CRS indicator and explicit sample-data notice
+ *   - Display sample rooftop capture details: estimated area, pitch, azimuth, provenance
+ *   - Present an honest preview dialog for upcoming mobile rooftop photo capture
  *
  * ARCHITECTURE ROLE:
- *   Sites tab of /app/solar. Consumes SolarSiteService for CRUD + tenant isolation.
+ *   Sites tab of /app/solar authenticated preview shell.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-25: Labeled fixture site explicitly as sample data, removed PBI-046
+ *     internal tag, and removed the unwired Save Polygon button from MobileCaptureDialog.
  * ============================================================
  */
 
@@ -123,24 +125,22 @@ export const MobileCaptureDialog: React.FC<MobileCaptureDialogProps> = ({ open, 
         </div>
         <div className="space-y-3">
           <DialogDescription className="text-sm text-surface-600">
-            Take a photo of the rooftop, place 4–8 vertices on the roof outline, and confirm. GPS
-            coordinates are captured automatically. Result writes
-            <span className="font-semibold text-surface-900">USER_AUTHORED</span> provenance.
+            Mobile photo-to-polygon rooftop capture is currently in development. Once enabled, you
+            will be able to capture a rooftop photo, place vertices on the roof outline, and save
+            polygons with <span className="font-semibold text-surface-900">USER_AUTHORED</span>{' '}
+            provenance.
           </DialogDescription>
           <div className="flex items-center gap-2">
-            <Camera className="h-5 w-5 text-state-warning" />
-            <span className="text-sm font-medium text-surface-800">
-              Tap camera to capture roof photo
-            </span>
+            <Camera className="h-5 w-5 text-state-warning" aria-hidden="true" />
+            <span className="text-sm font-medium text-surface-800">Mobile capture preview</span>
           </div>
-          <div className="h-32 bg-surface-200 rounded-lg border border-surface-300 flex items-center justify-center text-surface-500 text-xs">
-            Photo preview (vertex overlay not yet available)
+          <div className="h-32 bg-surface-200 rounded-lg border border-surface-300 flex items-center justify-center text-surface-600 text-xs text-center px-4">
+            Camera capture and vertex overlay are not yet active in preview mode.
           </div>
-          <div className="flex gap-2">
+          <div className="flex justify-end gap-2">
             <Button variant="outline" size="sm" onClick={onClose}>
-              Cancel
+              Close
             </Button>
-            <Button size="sm">Save Polygon →</Button>
           </div>
         </div>
       </DialogContent>
@@ -156,30 +156,28 @@ export const SitesTab: React.FC = () => {
   const activeRoof: RoofCapture | undefined =
     selectedSite.roofCaptures.find((r) => r.id === activeRoofId) || selectedSite.roofCaptures[0];
 
-  const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
-
   return (
     <div className="flex flex-col gap-6 h-full">
       {/* Site Header */}
       <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-surface-200">
         <div>
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex flex-wrap items-center gap-2 mb-1">
             <span className="p-1.5 rounded-lg bg-state-warning/10 text-state-warning">
               <Sun className="h-5 w-5" aria-hidden="true" />
             </span>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900">
-              Solar Sites & Rooftop Digitizer
-            </h1>
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900">
+              Solar Sites &amp; Rooftop Digitizer
+            </h2>
             <Badge
               variant="outline"
-              className="text-xs bg-state-warning/10 text-state-warning border-state-warning-border"
+              className="text-xs bg-state-warning-bg text-state-warning border-state-warning-border"
             >
-              PBI-046 · Authenticated
+              Sample Data · Preview
             </Badge>
           </div>
           <p className="text-sm text-surface-600">
-            Authenticated site creation, rooftop polygon capture, and metric area projection in UTM
-            Zone 34S.
+            Illustrative sample rooftop site projected in UTM Zone 34S. Live site creation and
+            polygon saving are not yet connected.
           </p>
         </div>
 
@@ -193,14 +191,14 @@ export const SitesTab: React.FC = () => {
 
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-state-success/10 border border-state-success/20 text-xs font-semibold text-state-success">
             <CheckCircle2 className="h-4 w-4 text-state-success" aria-hidden="true" />
-            <span>Cape Town Bounds Validated</span>
+            <span>Sample Bounds Validated</span>
           </div>
 
           <div className="ml-auto">
             <Button variant="outline" size="sm" onClick={() => setMobileCaptureOpen(true)}>
-              <Camera className="h-3 w-3 mr-1" />
-              <span className="hidden sm:inline">Mobile Capture</span>
-              <span className="sm:hidden">Photo</span>
+              <Camera className="h-3 w-3 mr-1" aria-hidden="true" />
+              <span className="hidden sm:inline">Mobile Capture Preview</span>
+              <span className="sm:hidden">Preview</span>
             </Button>
           </div>
         </div>
@@ -212,9 +210,17 @@ export const SitesTab: React.FC = () => {
           <CardHeader className="pb-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <CardTitle className="text-lg text-surface-900 font-bold">
-                  {selectedSite.name}
-                </CardTitle>
+                <div className="flex flex-wrap items-center gap-2">
+                  <CardTitle className="text-lg text-surface-900 font-bold">
+                    {selectedSite.name}
+                  </CardTitle>
+                  <Badge
+                    variant="outline"
+                    className="text-[11px] bg-surface-50 text-surface-600 border-surface-300"
+                  >
+                    Sample Site Data
+                  </Badge>
+                </div>
                 <CardDescription className="text-xs text-surface-600 flex items-center gap-2 mt-1">
                   <span className="flex items-center gap-1">
                     <MapPinIcon className="h-3.5 w-3.5 text-surface-500" aria-hidden="true" />
@@ -248,8 +254,8 @@ export const SitesTab: React.FC = () => {
               className="h-7 text-xs gap-1 border-surface-300"
               onClick={() => setMobileCaptureOpen(true)}
             >
-              <Sparkles className="h-3.5 w-3.5 text-state-warning" />
-              Add Plane
+              <Sparkles className="h-3.5 w-3.5 text-state-warning" aria-hidden="true" />
+              Capture Preview
             </Button>
           </div>
 

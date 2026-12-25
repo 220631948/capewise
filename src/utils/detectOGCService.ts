@@ -75,10 +75,7 @@ export async function detectOGCService(url: string): Promise<OGCServiceInfo | nu
   }
 
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
-    const response = await fetch(capabilitiesUrl, { signal: controller.signal });
-    clearTimeout(timeoutId);
+    const response = await fetch(capabilitiesUrl, { signal: AbortSignal.timeout(10000) });
 
     if (!response.ok) {
       // try WMTS

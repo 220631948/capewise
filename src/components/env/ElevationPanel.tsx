@@ -119,7 +119,7 @@ export const ElevationPanel: React.FC<ElevationPanelProps> = ({ center }) => {
   if (!data) return null;
 
   return (
-    <Card className="p-3 bg-gradient-to-br from-primary-50 to-primary-50 border border-primary-100 shadow-sm flex items-center justify-between">
+    <Card className="p-3 bg-linear-to-br from-primary-50 to-primary-50 border border-primary-100 shadow-sm flex items-center justify-between">
       <div className="flex items-center gap-2 text-primary-700">
         <Mountain className="h-4 w-4" />
         <span className="text-sm font-semibold">Elevation</span>

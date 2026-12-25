@@ -69,6 +69,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import { downloadBlob } from '@/utils/blobDownload';
 import {
   DOSSIER_TIERS,
   DossierTierComparisonTable,
@@ -350,14 +351,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       }
 
       const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `capewise-dossier-${entitlement.shortCode}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
+      downloadBlob(blob, `capewise-dossier-${entitlement.shortCode}.pdf`);
 
       setState('success');
       setIsLoading(false);
