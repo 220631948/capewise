@@ -90,6 +90,13 @@ function createTestTileApp(options: {
 }) {
   const app = express();
   const tileCache = createLayerTileCache({ now: options.now });
+  const docsByLayerId = new Map(Object.entries(options.docs));
+  const allowedLayerNames = new Map<string, string>([
+    ...Array.from(docsByLayerId.keys(), (id) => [id, id] as const),
+    ...PROVINCIAL_CADASTRE_LAYER_IDS.map((id) => [id, id] as const),
+    ['cct-udz-boundary', 'cct-udz-boundary'],
+    ['udz', 'udz'],
+  ]);
   let firestoreReads = 0;
 
   app.get('/api/tiles/:layerId/:z/:x/:y.pbf', async (req, res) => {
@@ -112,7 +119,7 @@ function createTestTileApp(options: {
     if (!tileIndex) {
       let geojson: ReturnType<typeof makeCapeTownFeatureCollection> | null = null;
       firestoreReads += 1;
-      const doc = options.docs[layerId];
+      const doc = docsByLayerId.get(layerId);
       if (doc) {
         if (!isSuper && doc.tenantId && doc.tenantId !== callerTenant) {
           return res.status(403).json({
@@ -149,9 +156,15 @@ function createTestTileApp(options: {
       return res.status(204).end();
     }
 
-    const pbfBuffer = Buffer.from(
-      vtpbf.fromGeojsonVt({ [layerId]: tile as Parameters<typeof vtpbf.fromGeojsonVt>[0][string] }),
-    );
+    const resolvedLayerName = allowedLayerNames.get(layerId);
+    if (!resolvedLayerName) {
+      return res.status(204).end();
+    }
+
+    const tileLayers: Record<string, Parameters<typeof vtpbf.fromGeojsonVt>[0][string]> =
+      Object.create(null);
+    tileLayers[resolvedLayerName] = tile as Parameters<typeof vtpbf.fromGeojsonVt>[0][string];
+    const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt(tileLayers));
     return res.send(pbfBuffer);
   });
 
