@@ -52,6 +52,9 @@
 #   - 2026-12-25: added master HEAD CI coverage health check that
 #     dispatches ci.yml via workflow_dispatch (at most once per SHA)
 #     when master HEAD has zero CI & Security Checks runs.
+#   - 2026-12-25: scoped concurrency by event_name and PR number so
+#     burst pull_request events never cancel unrelated PR runs or
+#     active schedule/workflow_dispatch sweeps.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata, does not
@@ -82,8 +85,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   reconcile:
