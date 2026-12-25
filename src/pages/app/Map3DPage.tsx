@@ -431,6 +431,7 @@ export const Map3DPage: React.FC = () => {
             summary={`${mapMode === 'HYBRID' ? 'Hybrid' : 'Satellite'} · ${CAPE_TOWN_VIEWPOINTS.length} Hotspots`}
             icon={<Globe className="h-4 w-4 text-primary-500" />}
             desktopZone="top-left"
+            className="bottom-[calc(var(--hud-attribution-clearance)+0.5rem)] sm:bottom-auto"
             defaultMobileOpen={false}
             mobileOpen={isMobileSheetOpen}
             onMobileOpenChange={setIsMobileSheetOpen}
@@ -452,8 +453,8 @@ export const Map3DPage: React.FC = () => {
               </button>
               <Link
                 to="/app/map"
-                aria-label="Return to 2D Interactive Map"
-                title="Return to 2D Interactive Map"
+                aria-label="Return to 2D Map"
+                title="Return to 2D Map"
                 className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-3 rounded-xl bg-primary-600 hover:bg-primary-700 text-surface-50 dark:text-surface-900 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >
                 <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />

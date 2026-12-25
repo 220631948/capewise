@@ -950,12 +950,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          aria-label="Search pages, address, erf, AI spatial query, layers"
-          className="flex items-center flex-1 min-w-0 min-h-[36px] overflow-hidden text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          aria-label="Search address, erf, AI spatial query, layers"
+          className="flex items-center justify-center sm:justify-start flex-1 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-[36px] shrink-0 overflow-hidden text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
-          <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 mr-2" />
-          <span className="text-xs text-surface-700 select-none truncate pr-2 flex-1 font-medium">
-            Search pages, address, erf, AI spatial query, layers
+          <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 sm:mr-2" />
+          <span className="hidden sm:inline text-xs text-surface-700 select-none truncate pr-2 flex-1 font-medium">
+            Search address, erf, AI spatial query, layers
           </span>
         </button>
         <div className="hidden sm:flex items-center gap-1.5 shrink-0 ml-2 pointer-events-none">

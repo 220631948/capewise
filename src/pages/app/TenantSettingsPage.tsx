@@ -1330,27 +1330,35 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                             <span className="text-[9px] px-1.5 py-0.5 bg-surface-100 rounded text-surface-500 font-mono">Issued {issuedDate}</span>
                           </div>
                           
-                          {/* Masked Password Style field */}
+                          {/* Masked Password Style field (plaintext only shown once on creation) */}
                           <div className="flex items-center gap-2 mt-2 bg-surface-100 p-2 rounded-lg border border-surface-200 w-full">
-                            <label htmlFor={`api-token-${key.id}`} className="sr-only">{`API Token value for ${key.name}`}</label>
-                            <input
-                              id={`api-token-${key.id}`}
-                              name={`apiToken_${key.id}`}
-                              type={key.isVisible ? "text" : "password"}
-                              readOnly
-                              value={key.token}
-                              aria-label={`API Token value for ${key.name}`}
-                              className="bg-transparent text-xs font-mono text-surface-700 w-full border-none leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1 select-all select-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => toggleKeyVisibility(key.id)}
-                              aria-label={key.isVisible ? `Hide API Key ${key.name}` : `Reveal API Key ${key.name}`}
-                              className="text-surface-400 hover:text-primary-600 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer"
-                              title={key.isVisible ? "Hide API Key" : "Reveal API Key"}
-                            >
-                              {key.isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                            </button>
+                            {key.token ? (
+                              <>
+                                <label htmlFor={`api-token-${key.id}`} className="sr-only">{`API Token value for ${key.name}`}</label>
+                                <input
+                                  id={`api-token-${key.id}`}
+                                  name={`apiToken_${key.id}`}
+                                  type={key.isVisible ? "text" : "password"}
+                                  readOnly
+                                  value={key.token}
+                                  aria-label={`API Token value for ${key.name}`}
+                                  className="bg-transparent text-xs font-mono text-surface-700 w-full border-none leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1 select-all"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => toggleKeyVisibility(key.id)}
+                                  aria-label={key.isVisible ? `Hide API Key ${key.name}` : `Reveal API Key ${key.name}`}
+                                  className="text-surface-400 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer"
+                                  title={key.isVisible ? "Hide API Key" : "Reveal API Key"}
+                                >
+                                  {key.isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                </button>
+                              </>
+                            ) : (
+                              <code className="text-xs font-mono text-surface-700 px-1 select-none">
+                                {maskedDisplay}
+                              </code>
+                            )}
                           </div>
                         </div>
 
