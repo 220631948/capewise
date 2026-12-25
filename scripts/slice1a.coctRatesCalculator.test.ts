@@ -197,3 +197,38 @@ describe('Slice 1A CoCT Post-SAPOA Rates Calculator', () => {
     assert.throws(() => checkValuationSanityZar(-100), RangeError);
   });
 });
+
+describe('SpatialComputationService.coctFY2025 canonical rates', () => {
+  const expected = SpatialComputationService.coctFY2025(1000000, 'Single Residential 1');
+
+  it('coctFY2025(1000000, "Single Residential 1") returns positive finite monthly rates', () => {
+    assert.ok(expected.monthlyPropertyRatesZar > 0, 'monthlyPropertyRatesZar must be positive');
+    assert.ok(Number.isFinite(expected.monthlyPropertyRatesZar), 'monthlyPropertyRatesZar must be finite');
+  });
+
+  it('monthlyPropertyRatesZar follows computeValuationMatrix: R300k exclusion, then band rebate', () => {
+    const band = expected.band;
+    const annualRates = expected.taxableValueZar * band.residentialRateFactor;
+    const expectedMonthly = Math.round((annualRates / 12) * (1 - band.rebatePercent / 100));
+    assert.strictEqual(
+      expected.monthlyPropertyRatesZar,
+      expectedMonthly,
+      `monthlyPropertyRatesZar (${expected.monthlyPropertyRatesZar}) must equal R300k-excluded, rebate-applied computation (${expectedMonthly})`
+    );
+  });
+
+  it('expected exemptValueZar is the statutory R300 000 residential exclusion', () => {
+    assert.ok(expected.exemptValueZar > 0, 'exemptValueZar must be positive for R1M residential');
+    assert.ok(Number.isFinite(expected.exemptValueZar), 'exemptValueZar must be finite');
+    assert.strictEqual(
+      expected.exemptValueZar,
+      300000,
+      `exemptValueZar (${expected.exemptValueZar}) must be the R300 000 statutory residential exclusion`
+    );
+    assert.strictEqual(
+      expected.taxableValueZar,
+      expected.valuationZar - 300000,
+      'taxableValueZar must be valuation minus the R300 000 exclusion'
+    );
+  });
+});

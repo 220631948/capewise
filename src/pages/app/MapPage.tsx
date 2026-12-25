@@ -5092,17 +5092,24 @@ export const MapPage = () => {
                   setIsSpreadsheetOpen(true);
                 }}
                 onCreateDeal={async (dealData) => {
-                  try {
-                    await createDeal(dealData as any);
+                  const result = await createDeal(dealData as any);
+                  if (result.status === 'persisted') {
                     toast({
-                      title: "Deal Saved to Pipeline",
-                      description: `Successfully registered "${dealData.projectName}" in acquisition CRM.`
+                      title: 'Persisted',
+                      description: `Successfully saved "${dealData.projectName}" to your acquisition pipeline.`,
+                      variant: 'success',
                     });
-                  } catch {
-                    window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealData }));
+                  } else if (result.status === 'staged_locally') {
                     toast({
-                      title: "Deal Created From Intersect",
-                      description: `Dispatched "${dealData.projectName}" to CRM pipeline.`
+                      title: 'Saved Locally (Pending Sync)',
+                      description: `"${dealData.projectName}" was queued locally because cloud sync could not be reached. Open Deals to retry sync.`,
+                      variant: 'warning',
+                    });
+                  } else {
+                    toast({
+                      title: 'Save Failed',
+                      description: result.error || `Unable to save "${dealData.projectName}".`,
+                      variant: 'destructive',
                     });
                   }
                 }}

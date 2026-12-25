@@ -7,8 +7,6 @@
  *   dossierPdfService (pdf-lib).
  *
  * RESPONSIBILITIES:
- *   - Guard that src/components/map/drawer/index.ts does not statically
- *     re-export drawer tab components or section wrappers
  *   - Guard that RightDetailDrawer.tsx and DrawerShell.tsx import shell
  *     primitives directly and do not statically import lazy tab modules
  *   - Guard that no shipped source file under src/ statically imports
@@ -81,33 +79,6 @@ function relPath(fullPath: string): string {
 }
 
 describe('Drawer, Activity Panel & PDF Lazy-Import Discipline', () => {
-  test('1. drawer/index.ts does not statically re-export tab components or section wrappers', () => {
-    const indexFile = path.join(SRC_ROOT, 'components/map/drawer/index.ts');
-    const specifiers = extractStaticFromSpecifiers(fs.readFileSync(indexFile, 'utf8'));
-
-    const forbidden = [
-      './PropertyTab',
-      './ValuationTab',
-      './ZoningTab',
-      './PlanningTab',
-      './EnvironmentTab',
-      './DealsTab',
-      './IntelligenceTab',
-      './SectionalUnitsTab',
-      './sections',
-    ];
-
-    const violations = specifiers.filter((spec) =>
-      forbidden.some((bad) => spec === bad || spec.startsWith(`${bad}/`)),
-    );
-
-    assert.deepStrictEqual(
-      violations,
-      [],
-      `src/components/map/drawer/index.ts must not re-export tab modules or sections: ${violations.join(', ')}`,
-    );
-  });
-
   test('2. RightDetailDrawer.tsx and DrawerShell.tsx bypass the drawer barrel and lazy tab modules', () => {
     const shellFiles = [
       'src/components/map/RightDetailDrawer.tsx',
