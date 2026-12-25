@@ -41,10 +41,11 @@
  *     JSON provisioning result with tenantId and customToken when minted.
  *
  * CHANGE NOTES:
- *   - 2026-12-24: Consolidated workspace provisioning onto the single canonical
- *     createAutoProvisionWorkspaceHandler (POST /api/workspace/auto-provision)
- *     with compatibility checks for existing personal_{uid} and
- *     tenant_personal_{uid} tenant documents.
+ *   - 2026-12-21: Unified personal workspace provisioning handlers across
+ *     POST /api/provision-personal-workspace and POST /api/workspace/auto-provision.
+ *   - 2026-12-24: Preserve existing tenant roles (defaulting to standard_user when
+ *     missing) whenever existingTenantId is set so organization members cannot
+ *     self-promote to tenant_admin via POST /api/provision-personal-workspace.
  *
  * AI AGENT NOTES:
  *   - Do not drop requireAuth() or autoProvisionLimiter at the registration site.
@@ -54,12 +55,13 @@
  */
 
 import type { RequestHandler } from 'express';
+import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 
 export interface WorkspaceProvisioningDependencies {
   getDb: () => any;
-  getAdminApp: () => any;
+  getAdminAuth: () => Auth | null;
 }
 
 function nonEmptyString(value: unknown): string | null {
@@ -81,6 +83,175 @@ function derivePersonalWorkspaceName(displayName: string | null | undefined, ema
 }
 
 /**
+ * POST /api/provision-personal-workspace — idempotently provision a personal
+ * tenant workspace for the authenticated caller and return a customToken with
+ * refreshed custom claims.
+ */
+export function createProvisionPersonalWorkspaceHandler(
+  deps: WorkspaceProvisioningDependencies,
+): RequestHandler {
+  return async (req, res) => {
+    const db = deps.getDb();
+    const adminAuth = deps.getAdminAuth();
+    if (!adminAuth || !db) {
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    }
+
+    try {
+      const { decodedToken } = (req as AuthedRequest).auth;
+      const uid = decodedToken.uid;
+      const email = decodedToken.email || '';
+      const displayName = typeof decodedToken.name === 'string' ? decodedToken.name : '';
+
+      const userRef = db.collection('users').doc(uid);
+      const profileRef = db.collection('user_profiles').doc(uid);
+
+      const [userSnap, profileSnap] = await Promise.all([
+        userRef.get(),
+        profileRef.get(),
+      ]);
+
+      const userData = userSnap?.exists ? (userSnap.data() || {}) : {};
+      const profileData = profileSnap?.exists ? (profileSnap.data() || {}) : {};
+
+      let existingClaims: Record<string, unknown> = {};
+      try {
+        const authUser = await adminAuth.getUser(uid);
+        if (authUser?.customClaims && typeof authUser.customClaims === 'object') {
+          existingClaims = { ...authUser.customClaims };
+        }
+      } catch {
+        // If getUser is unavailable in a minimal environment, fall back to token claims.
+        if (decodedToken.role) existingClaims.role = decodedToken.role;
+        if (decodedToken.tenantId) existingClaims.tenantId = decodedToken.tenantId;
+        if (decodedToken.superadmin) existingClaims.superadmin = decodedToken.superadmin;
+      }
+
+      const existingTenantId =
+        (typeof userData.tenantId === 'string' && userData.tenantId.trim()) ||
+        (typeof profileData.tenantId === 'string' && profileData.tenantId.trim()) ||
+        (typeof existingClaims.tenantId === 'string' && existingClaims.tenantId.trim()) ||
+        (typeof decodedToken.tenantId === 'string' && decodedToken.tenantId.trim()) ||
+        '';
+
+      const existingRole =
+        (typeof existingClaims.role === 'string' && existingClaims.role.trim()) ||
+        (typeof decodedToken.role === 'string' && decodedToken.role.trim()) ||
+        (typeof userData.role === 'string' && userData.role.trim()) ||
+        (typeof profileData.role === 'string' && profileData.role.trim()) ||
+        '';
+
+      const isSuperAdmin =
+        existingClaims.superadmin === true ||
+        decodedToken.superadmin === true ||
+        existingRole === 'super_admin' ||
+        userData.isSuperAdmin === true;
+
+      // Preserve super_admin and any existing tenant-scoped role (defaulting missing roles to standard_user);
+      // grant tenant_admin only when provisioning a new personal workspace for a tenantless caller.
+      const resolvedRole = isSuperAdmin
+        ? 'super_admin'
+        : existingTenantId
+          ? existingRole || 'standard_user'
+          : 'tenant_admin';
+
+      // Deterministic tenant ID keyed by uid guarantees concurrent retries never create duplicate tenant docs.
+      const tenantId = existingTenantId || `personal_${uid}`;
+      const tenantRef = db.collection('tenants').doc(tenantId);
+      const tenantSnap = await tenantRef.get();
+      const tenantData = tenantSnap?.exists ? (tenantSnap.data() || {}) : null;
+
+      const alreadyExisted = Boolean(existingTenantId || tenantSnap?.exists);
+      const workspaceType: 'personal' | 'organization' =
+        tenantData?.workspaceType === 'organization' ||
+        profileData.workspaceType === 'organization' ||
+        userData.workspaceType === 'organization'
+          ? 'organization'
+          : 'personal';
+
+      const tenantName =
+        (typeof tenantData?.name === 'string' && tenantData.name.trim()) ||
+        (typeof profileData.tenantName === 'string' && profileData.tenantName.trim()) ||
+        derivePersonalWorkspaceName(displayName, email);
+
+      const nowIso = new Date().toISOString();
+
+      if (!tenantSnap?.exists) {
+        await tenantRef.set({
+          id: tenantId,
+          tenantId,
+          name: tenantName,
+          ownerId: uid,
+          workspaceType,
+          status: 'active',
+          maxUsers: workspaceType === 'personal' ? 1 : 50,
+          currentUsers: 1,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      }
+
+      await Promise.all([
+        userRef.set(
+          {
+            uid,
+            email,
+            role: resolvedRole,
+            tenantId,
+            workspaceType,
+            isSuperAdmin,
+            updatedAt: nowIso,
+          },
+          { merge: true },
+        ),
+        profileRef.set(
+          {
+            uid,
+            fullName:
+              (typeof profileData.fullName === 'string' && profileData.fullName.trim()) ||
+              displayName ||
+              email.split('@')[0] ||
+              'User Profile',
+            role: resolvedRole,
+            tenantId,
+            tenantName,
+            workspaceType,
+            updatedAt: nowIso,
+          },
+          { merge: true },
+        ),
+      ]);
+
+      const nextClaims: Record<string, unknown> = {
+        ...existingClaims,
+        role: resolvedRole,
+        tenantId,
+      };
+      if (isSuperAdmin) {
+        nextClaims.superadmin = true;
+      }
+
+      await adminAuth.setCustomUserClaims(uid, nextClaims);
+      const customToken = await adminAuth.createCustomToken(uid, nextClaims);
+
+      return res.json({
+        message: alreadyExisted
+          ? 'Personal workspace already provisioned'
+          : 'Personal workspace provisioned successfully',
+        tenantId,
+        tenantName,
+        workspaceType,
+        customToken,
+        alreadyExisted,
+      });
+    } catch (err: any) {
+      console.error('PROVISION_PERSONAL_WORKSPACE_ERROR', err?.stack || err);
+      sendSafeError(res, err, { message: 'Failed to provision personal workspace.' });
+    }
+  };
+}
+
+/**
  * POST /api/workspace/auto-provision
  * Idempotently provisions a personal workspace for an authenticated caller who
  * does not yet belong to a tenant.
@@ -90,8 +261,8 @@ export function createAutoProvisionWorkspaceHandler(
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    const adminApp = deps.getAdminApp();
-    if (!adminApp || !db) {
+    const adminAuth = deps.getAdminAuth();
+    if (!adminAuth || !db) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }
 
@@ -101,7 +272,7 @@ export function createAutoProvisionWorkspaceHandler(
       const email = decodedToken.email || '';
       const displayName = nonEmptyString((decodedToken as Record<string, unknown>).name);
 
-      const authService = adminApp.auth();
+      const authService = adminAuth;
       let authUser: { customClaims?: Record<string, unknown> } | null = null;
       if (typeof authService.getUser === 'function') {
         try {

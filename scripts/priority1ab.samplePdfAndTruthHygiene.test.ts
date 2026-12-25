@@ -140,10 +140,28 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
     const prevWindow = globalThis.window;
     const prevDocument = globalThis.document;
     const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+    const prevEventTarget = globalThis.EventTarget;
+    const prevMutationObserver = (globalThis as Record<string, unknown>).MutationObserver;
+    const prevNodeFilter = (globalThis as Record<string, unknown>).NodeFilter;
+    const prevCustomEvent = (globalThis as Record<string, unknown>).CustomEvent;
+    const prevHTMLElement = (globalThis as Record<string, unknown>).HTMLElement;
+    const prevNode = (globalThis as Record<string, unknown>).Node;
+    const prevElement = (globalThis as Record<string, unknown>).Element;
+    const prevEvent = (globalThis as Record<string, unknown>).Event;
+    const prevGetComputedStyle = (globalThis as Record<string, unknown>).getComputedStyle;
 
     (globalThis as Record<string, unknown>).window = dom.window;
     (globalThis as Record<string, unknown>).document = dom.window.document;
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    (globalThis as Record<string, unknown>).EventTarget = dom.window.EventTarget;
+    (globalThis as Record<string, unknown>).MutationObserver = dom.window.MutationObserver;
+    (globalThis as Record<string, unknown>).NodeFilter = dom.window.NodeFilter;
+    (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+    (globalThis as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
+    (globalThis as Record<string, unknown>).Node = dom.window.Node;
+    (globalThis as Record<string, unknown>).Element = dom.window.Element;
+    (globalThis as Record<string, unknown>).Event = dom.window.Event;
+    (globalThis as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle;
 
     const { createRoot } = await import('react-dom/client');
     const container = dom.window.document.getElementById('root')!;
@@ -162,14 +180,15 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
         );
       });
 
-      const modalHtml = container.innerHTML;
+      const portalRoot = dom.window.document.body;
+      const modalHtml = portalRoot.innerHTML;
       assert.ok(modalHtml.includes('/samples/capewise-sample-sea-point.pdf'));
       assert.ok(modalHtml.includes('R199') && modalHtml.includes('R450'));
       assert.ok(modalHtml.includes('dark:text-primary-'), 'Primary text tokens must include dark contrast overrides');
       assert.ok(!modalHtml.includes('§'), 'Modal copy must not emit § markers');
       assert.ok(!/\b(bg-white|bg-black|slate-|zinc-|indigo-)\b/.test(modalHtml));
 
-      const tier2Button = Array.from(container.querySelectorAll('button')).find((b) =>
+      const tier2Button = Array.from(portalRoot.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Tier 2') || b.textContent?.includes('R450')
       );
       assert.ok(tier2Button, 'Tier 2 selection button must exist inside checkout modal table');
@@ -207,7 +226,7 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
       }) as typeof fetch;
 
       try {
-        const submitButton = Array.from(container.querySelectorAll('button')).find((b) =>
+        const submitButton = Array.from(portalRoot.querySelectorAll('button')).find((b) =>
           b.textContent?.includes('Create Checkout Session')
         );
         assert.ok(submitButton, 'Create Checkout Session button must exist');
@@ -217,7 +236,7 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
           'Checkout must stay disabled until the acknowledgement is ticked'
         );
 
-        const ackCheckbox = container.querySelector('#checkout-acknowledge') as HTMLInputElement | null;
+        const ackCheckbox = portalRoot.querySelector('#checkout-acknowledge') as HTMLInputElement | null;
         assert.ok(ackCheckbox, 'Acknowledgement checkbox must render before payment');
         await act(async () => {
           ackCheckbox.click();
@@ -230,7 +249,7 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
           'Checkout must stay disabled until a valid buyer email is present'
         );
 
-        const emailInput = container.querySelector('#checkout-buyer-email') as HTMLInputElement | null;
+        const emailInput = portalRoot.querySelector('#checkout-buyer-email') as HTMLInputElement | null;
         assert.ok(emailInput, 'Buyer email input must render before payment');
         const setNativeValue = Object.getOwnPropertyDescriptor(
           dom.window.HTMLInputElement.prototype,
@@ -267,6 +286,15 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
       (globalThis as Record<string, unknown>).window = prevWindow;
       (globalThis as Record<string, unknown>).document = prevDocument;
       (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      (globalThis as Record<string, unknown>).EventTarget = prevEventTarget;
+      (globalThis as Record<string, unknown>).MutationObserver = prevMutationObserver;
+      (globalThis as Record<string, unknown>).NodeFilter = prevNodeFilter;
+      (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
+      (globalThis as Record<string, unknown>).Node = prevNode;
+      (globalThis as Record<string, unknown>).Element = prevElement;
+      (globalThis as Record<string, unknown>).Event = prevEvent;
+      (globalThis as Record<string, unknown>).getComputedStyle = prevGetComputedStyle;
     }
 
     // Verify Drawer, PropertyTab, and FeasibilityDossierExportModal wire the sample PDF & tier catalog cleanly

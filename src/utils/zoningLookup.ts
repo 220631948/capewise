@@ -15,8 +15,8 @@
  *   and the PDF report generator.
  *
  * KEY ELEMENTS:
- *   - ZoningRestrictionDetails interface
- *   - ZONING_DATABASE record
+ *   - ZoningRestrictionDetails, ZoningCodeOption interfaces
+ *   - ZONING_DATABASE record, COCT_DMS_ZONING_OPTIONS list
  *   - getZoningDetails()
  *
  * DEPENDENCIES:
@@ -29,6 +29,7 @@
  *     ZoningRestrictionDetails (code, name, category, uses, setbacks, FAR, etc.)
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Exported COCT_DMS_ZONING_OPTIONS and ZoningCodeOption for structured zoning pickers.
  *   - Unknown codes fall back to SR1 defaults with the raw name preserved.
  *   - Each entry includes a developmentOpportunityScore (0-100).
  *
@@ -312,6 +313,21 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
 
 // Pre-allocated zoning key array to prevent O(N) Object.keys allocations on every resolution
 const ZONING_KEYS = Object.keys(ZONING_DATABASE);
+
+export interface ZoningCodeOption {
+  code: string;
+  name: string;
+  category: ZoningRestrictionDetails['category'];
+}
+
+export const COCT_DMS_ZONING_OPTIONS: readonly ZoningCodeOption[] = ZONING_KEYS.map((key) => {
+  const entry = ZONING_DATABASE[key];
+  return {
+    code: entry.code,
+    name: entry.name,
+    category: entry.category,
+  };
+});
 
 // Bounded Map cache for O(1) zoning detail lookup during repeated spatial/property evaluations
 const CACHE_LIMIT = 500;

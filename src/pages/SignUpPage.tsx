@@ -64,7 +64,10 @@ import { motion } from 'motion/react';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { resolveInternalReturnDestination } from '@/utils/returnPath';
+import {
+  isInviteJoinReturnDestination,
+  resolveInternalReturnDestination,
+} from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -106,6 +109,7 @@ export const SignUpPage = () => {
     () => resolveInternalReturnDestination(location.state?.from),
     [location.state],
   );
+  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
@@ -171,10 +175,15 @@ export const SignUpPage = () => {
       isProvisioningRef.current = true;
       setIsLoading(true);
       setIsProvisioning(true);
-      await signUpWithEmail(email, password);
+      await signUpWithEmail(email, password, {
+        deferPersonalWorkspaceProvisioning: isInviteClaimFlow,
+      });
       const activeUser = auth.currentUser;
       if (!activeUser) {
         throw new Error('Account created, but session could not be verified.');
+      }
+      if (!isInviteClaimFlow) {
+        await provisionPersonalWorkspace(activeUser);
       }
       isProvisioningRef.current = false;
       setIsProvisioning(false);
@@ -203,10 +212,15 @@ export const SignUpPage = () => {
     setIsGoogleLoading(true);
     setIsProvisioning(true);
     try {
-      const signedInUser = await signInWithGoogle();
+      const signedInUser = await signInWithGoogle({
+        deferPersonalWorkspaceProvisioning: isInviteClaimFlow,
+      });
       const activeUser = signedInUser || auth.currentUser;
       if (!activeUser) {
         throw new Error('Google sign-up completed, but session could not be verified.');
+      }
+      if (!isInviteClaimFlow) {
+        await provisionPersonalWorkspace(activeUser);
       }
       isProvisioningRef.current = false;
       setIsProvisioning(false);
