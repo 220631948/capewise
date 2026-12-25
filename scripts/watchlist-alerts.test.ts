@@ -17,6 +17,9 @@
  *     sequential `match_logs` queries regress
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added unit tests for `matchesPropertyFilters` covering
+ *     `allotmentAreas`, `municipalities`, `propertyTypes`, `zonings`, and
+ *     backward-compatible legacy single-value filters.
  *   - 2026-12-21: Created to verify tenant-scoped watchlist queries, batched
  *     deduplication, and watched-field diff guard.
  * ============================================================
@@ -28,6 +31,7 @@ import {
   createFirestoreAdapter,
   handlePropertyUpdated,
   hasWatchedFieldsChanged,
+  matchesPropertyFilters,
   FIRESTORE_IN_QUERY_LIMIT,
   MAX_CONCURRENT_CHUNK_QUERIES,
   WATCHED_PROPERTY_FIELDS,
@@ -590,4 +594,74 @@ test('tenant-scoped path fails closed if adapter returns a watchlist for an unau
   assert.equal(created[0].ownerUid, 'user-a1');
   assert.equal(created[0].tenantId, 'tenant-a');
   assert.equal(committed.length, 1);
+});
+
+test('matchesPropertyFilters evaluates allotmentAreas, municipalities, propertyTypes, and zonings with backward compatibility', () => {
+  const sampleProperty = {
+    allotmentArea: 'Camps Bay',
+    municipality: 'City of Cape Town',
+    zoning: 'SR1 - Single Residential 1',
+    propertyType: 'Erf',
+    askingPrice: 6_500_000,
+  };
+
+  // Multi-value array matching
+  assert.equal(
+    matchesPropertyFilters(
+      {
+        allotmentAreas: ['SEA POINT', 'CAMPS BAY'],
+        municipalities: ['Stellenbosch', 'City of Cape Town'],
+        propertyTypes: ['Farm', 'Erf'],
+        zonings: ['GR4', 'SR1'],
+        minPrice: 5_000_000,
+        maxPrice: 10_000_000,
+      },
+      sampleProperty
+    ),
+    true
+  );
+
+  // Fails when municipality does not match
+  assert.equal(
+    matchesPropertyFilters({ municipalities: ['Stellenbosch', 'George'] }, sampleProperty),
+    false
+  );
+
+  // Fails when propertyType does not match
+  assert.equal(
+    matchesPropertyFilters({ propertyTypes: ['Farm', 'Agricultural'] }, sampleProperty),
+    false
+  );
+
+  // Matches parcelType fallback when propertyType is absent
+  assert.equal(
+    matchesPropertyFilters(
+      { municipalities: ['City of Cape Town'], propertyTypes: ['Farm'] },
+      { municipality: 'City of Cape Town', parcelType: 'Farm', askingPrice: 4_000_000 }
+    ),
+    true
+  );
+
+  // Fails when allotmentAreas does not include property allotmentArea
+  assert.equal(
+    matchesPropertyFilters({ allotmentAreas: ['CLAREMONT', 'CONSTANTIA'] }, sampleProperty),
+    false
+  );
+
+  // Legacy single-value allotmentArea + zoning + price still work identically
+  assert.equal(
+    matchesPropertyFilters(
+      { allotmentArea: 'camps bay', zoning: 'sr1', minPrice: 6_000_000, maxPrice: 7_000_000 },
+      sampleProperty
+    ),
+    true
+  );
+  assert.equal(
+    matchesPropertyFilters({ allotmentArea: 'camps bay', zoning: 'GB1' }, sampleProperty),
+    false
+  );
+  assert.equal(
+    matchesPropertyFilters({ minPrice: 7_000_000 }, sampleProperty),
+    false
+  );
 });

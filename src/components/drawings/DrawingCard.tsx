@@ -41,6 +41,7 @@ import React from 'react';
 import { Drawing } from '@/hooks/useDrawings';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { ReorderControls } from '@/components/ui/ReorderControls';
 import { 
   Square, 
   Spline, 
@@ -50,7 +51,8 @@ import {
   Trash2, 
   FolderOpen,
   Map as MapIcon,
-  Pencil
+  Pencil,
+  GripVertical
 } from 'lucide-react';
 import { format } from 'date-fns';
 
@@ -60,6 +62,13 @@ interface DrawingCardProps {
   onEdit: (drawing: Drawing) => void;
   onDelete: (id: string) => void;
   projectName?: string;
+  position?: number;
+  total?: number;
+  canMovePrev?: boolean;
+  canMoveNext?: boolean;
+  onMovePrev?: () => void;
+  onMoveNext?: () => void;
+  dragHandleProps?: React.HTMLAttributes<HTMLButtonElement>;
 }
 
 export const DrawingCard: React.FC<DrawingCardProps> = ({ 
@@ -67,8 +76,16 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
   onView, 
   onEdit,
   onDelete,
-  projectName 
+  projectName,
+  position,
+  total,
+  canMovePrev,
+  canMoveNext,
+  onMovePrev,
+  onMoveNext,
+  dragHandleProps,
 }) => {
+  const drawingLabel = drawing.title || 'Untitled Drawing';
   const Icon = drawing.geometryType === 'Polygon' 
     ? Square 
     : drawing.geometryType === 'LineString' 
@@ -90,6 +107,17 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
               strokeWidth: drawing.style.strokeWidth 
             }} 
           />
+          {dragHandleProps && (
+            <button
+              type="button"
+              {...dragHandleProps}
+              aria-label={`Drag to reorder ${drawingLabel}`}
+              title={`Drag to reorder ${drawingLabel}`}
+              className="absolute top-1 left-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg bg-surface-50/85 hover:bg-surface-100 border border-surface-200/80 text-surface-500 hover:text-surface-900 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <GripVertical className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
           <div className="absolute top-2 right-2">
              <div className="px-1.5 py-0.5 rounded bg-surface-50/80 border border-surface-200 text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 text-surface-500">
                 <Lock className="h-2 w-2" /> {drawing.privacy}
@@ -131,7 +159,20 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
              )}
           </div>
 
-          <div className="mt-auto flex items-center gap-2 pt-3 border-t border-surface-100">
+          <div className="mt-auto flex flex-wrap items-center gap-2 pt-3 border-t border-surface-100">
+             {typeof position === 'number' && typeof total === 'number' && onMovePrev && onMoveNext && (
+               <ReorderControls
+                 itemLabel={drawingLabel}
+                 orientation="grid"
+                 density="default"
+                 position={position}
+                 total={total}
+                 canMovePrev={canMovePrev}
+                 canMoveNext={canMoveNext}
+                 onMovePrev={onMovePrev}
+                 onMoveNext={onMoveNext}
+               />
+             )}
              <Button 
                variant="outline" 
                size="sm" 
