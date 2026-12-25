@@ -61,6 +61,7 @@ import { Tag } from 'lucide-react';
 import type { PipelineStageConfig } from '@/pages/app/DealsPage';
 import type { DealStage } from '@/types/domain';
 import { PIPELINE_STAGES } from '@/pages/app/DealsPage';
+import { formatZar } from '@/utils/formatters';
 
 interface KanbanColumnProps {
   id: DealStage;
@@ -70,10 +71,6 @@ interface KanbanColumnProps {
   stageValueZar?: number;
   onBulkMove?: (target: DealStage) => void;
   className?: string;
-}
-
-function formatZar(val: number) {
-  return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
 }
 
 export const KanbanColumn: React.FC<KanbanColumnProps> = ({ id, stageConfig, deals, children, stageValueZar = 0, onBulkMove, className }) => {

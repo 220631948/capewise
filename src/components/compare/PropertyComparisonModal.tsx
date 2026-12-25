@@ -17,7 +17,7 @@
  * KEY ELEMENTS:
  *   - PropertyComparisonModal (exported React.FC).
  *   - Minimized floating pill state and dual-pane expanded layout.
- *   - formatCurrency local ZAR helper.
+ *   - Shared formatZar ZAR helper from @/utils/formatters.
  *
  * DEPENDENCIES:
  *   - @/contexts/CompareContext (useCompareState).
@@ -52,6 +52,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useCompareState } from '@/contexts/CompareContext';
 import { ValuationTrendChart } from '@/components/charts/ValuationTrendChart';
+import { formatZar } from '@/utils/formatters';
 
 export const PropertyComparisonModal: React.FC = () => {
   const { compareItems, removeFromCompare, clearCompare } = useCompareState();
@@ -92,11 +93,11 @@ export const PropertyComparisonModal: React.FC = () => {
 
   // Render a dual pane for exactly 2 or more items (up to 4, but we focus on dual for this UX pattern)
   return (
-    <Dialog open={!isMinimized} onOpenChange={(next) => { if (!next) setIsMinimized(true); }}>
+    <Dialog open={true} onOpenChange={(open) => { if (!open) setIsMinimized(true); }}>
       <DialogContent
+        size="6xl"
         hideCloseButton
-        overlayClassName="z-modal bg-surface-900/80 backdrop-blur-md"
-        className="z-modal bg-surface-50 border border-surface-200 rounded-3xl shadow-2xl flex flex-col w-[calc(100%-3rem)] max-w-6xl max-h-[90vh] p-0 gap-0 overflow-hidden"
+        className="bg-surface-50 border-surface-200 rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0"
       >
         
         {/* Header */}
@@ -117,7 +118,7 @@ export const PropertyComparisonModal: React.FC = () => {
             <Button variant="outline" size="sm" onClick={clearCompare} className="text-xs h-8">
               Clear All
             </Button>
-            <button onClick={() => setIsMinimized(true)} aria-label="Close comparison" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 hover:bg-surface-200/50 rounded-xl text-surface-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+            <button onClick={() => setIsMinimized(true)} aria-label="Close comparison" className="p-2 hover:bg-surface-200/50 rounded-xl text-surface-400 transition-colors">
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -128,12 +129,11 @@ export const PropertyComparisonModal: React.FC = () => {
           <div className="flex gap-6 h-full min-w-max">
             {compareItems.map((item, index) => {
               const data = item.data;
-              const formatCurrency = (val: any) => {
-                if (val === null || val === undefined || val === '' || Number.isNaN(Number(val))) {
-                  return 'Not recorded';
-                }
-                return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(Number(val));
-              };
+              const rawValuation = data?.landValue ?? data?.lastValuation ?? data?.valuationZar ?? null;
+              const formattedValuation =
+                rawValuation === null || rawValuation === undefined || rawValuation === ''
+                  ? 'Not recorded'
+                  : formatZar(Number(rawValuation), { fallback: 'Not recorded' });
 
               return (
                 <div key={`${item.id}-${index}`} className="w-[480px] bg-surface-50 rounded-2xl border border-surface-200 shadow-sm flex flex-col h-full overflow-hidden relative">
@@ -148,7 +148,7 @@ export const PropertyComparisonModal: React.FC = () => {
                   </div>
                   
                   {/* Item Header */}
-                  <div className="p-6 border-b border-surface-100 bg-gradient-to-br from-surface-50 to-white">
+                  <div className="p-6 border-b border-surface-100 bg-linear-to-br from-surface-50 to-white">
                     <div className="flex items-center gap-2 mb-2">
                        <span className="px-2.5 py-1 bg-primary-50 text-primary-700 font-bold text-[10px] tracking-widest uppercase rounded-full border border-primary-100">
                          Option {index + 1}
@@ -171,7 +171,7 @@ export const PropertyComparisonModal: React.FC = () => {
                            <Tag className="w-3.5 h-3.5" />
                            <span className="text-[10px] font-bold uppercase tracking-widest">Rateable Value</span>
                          </div>
-                         <p className="font-mono text-lg font-bold text-surface-900">{formatCurrency(data?.landValue ?? data?.lastValuation ?? data?.valuationZar ?? null)}</p>
+                         <p className="font-mono text-lg font-bold text-surface-900">{formattedValuation}</p>
                        </div>
                        <div className="p-4 bg-surface-50 rounded-xl border border-surface-100">
                          <div className="flex items-center gap-1.5 text-surface-400 mb-1">

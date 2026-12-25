@@ -57,7 +57,7 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard } from 'lucide-react';
+import { X, LayoutDashboard } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
@@ -71,11 +71,22 @@ interface SaveMapDialogProps {
   onClose: () => void;
   viewport: any;
   visibleLayers: string[];
+  activeFilters?: Record<string, unknown>;
+  activeFilterCount?: number;
   selectedParcelId: string | null;
   compareTrayIds: string[];
 }
 
-export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, viewport, visibleLayers, selectedParcelId, compareTrayIds }) => {
+export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
+  isOpen,
+  onClose,
+  viewport,
+  visibleLayers,
+  activeFilters,
+  activeFilterCount = 0,
+  selectedParcelId,
+  compareTrayIds,
+}) => {
   const { activeProject } = useWorkspace();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -92,6 +103,8 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
     }
   }, [activeProject, projectId]);
 
+  if (!isOpen) return null;
+
   const handleSave = async () => {
     if (!title.trim()) return;
     setIsSaving(true);
@@ -102,7 +115,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
         projectId: projectId || undefined,
         viewport,
         visibleLayers,
-        activeFilters: {},
+        activeFilters: activeFilters ?? {},
         selectedParcelId,
         compareTrayIds,
       });
@@ -136,19 +149,28 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
-        overlayClassName="z-[var(--z-dialog,100)] bg-surface-900/40 backdrop-blur-sm"
-        className="z-[var(--z-dialog,100)] bg-surface-50 rounded-xl shadow-xl w-full max-w-md p-0 gap-0 overflow-hidden"
-        closeButtonLabel="Close Save Map Dialog"
+        size="md"
+        hideCloseButton
+        className="bg-surface-50 rounded-xl shadow-xl p-0 gap-0 overflow-hidden border-surface-200"
       >
-        <div className="flex items-center justify-between px-6 py-4 pr-14 border-b border-surface-200">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200">
           <DialogTitle className="text-lg font-semibold text-surface-900 flex items-center gap-2">
             <LayoutDashboard className="w-5 h-5 text-surface-400" /> Save Map View
           </DialogTitle>
           <DialogDescription className="sr-only">
-            Save the current map viewport, active layers, and town planning filters.
+            Save the current map viewport and active layers as a named snapshot.
           </DialogDescription>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onClose}
+            aria-label="Close Save Map Dialog"
+            className="rounded-full min-h-[44px] min-w-[44px] -mr-2 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
+          >
+             <X className="w-4 h-4" />
+          </Button>
         </div>
 
         <div className="p-6 space-y-4">
@@ -194,7 +216,11 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
              <ul className="list-disc pl-4 space-y-0.5 text-surface-500">
                <li>Current map coordinates and zoom: Z{Math.round(viewport.zoom)}</li>
                <li>{visibleLayers.length === 0 ? 'No active layers' : `${visibleLayers.length} active layers`}</li>
-               <li>Active town planning filters</li>
+               <li>
+                 {activeFilterCount === 0
+                   ? 'No active parcel filters'
+                   : `${activeFilterCount} active parcel ${activeFilterCount === 1 ? 'filter' : 'filters'}`}
+               </li>
              </ul>
           </div>
         </div>

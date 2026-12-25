@@ -64,7 +64,7 @@ import {
 import { sanitizeForFirestore } from './firestoreUtils';
 import { auth } from './firebase';
 import { isAdminEmail } from './adminEmails';
-import { authReadyPromise } from '../contexts/AuthContext';
+import { authReadyPromise, ensureAuthInitialized } from '../contexts/AuthContext';
 import { useAppStore } from '@/store/appStore';
 
 export enum OperationType {
@@ -106,6 +106,7 @@ export function getEffectiveUser(): any {
  * Transient nulls coalesce here so downstream guards rarely see unauthenticated.
  */
 export async function waitForAuthToBeReady(timeoutMs = 7000) {
+  void ensureAuthInitialized();
   await authReadyPromise;
   const start = Date.now();
   let attempts = 0;

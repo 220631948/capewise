@@ -18,17 +18,17 @@
  *   - Provide formal sign-off approval lines for credit/investment committee
  *
  * ARCHITECTURE ROLE:
- *   Printable document component referenced via React forwardRef by
+ *   Printable document component accepting a React ref prop from
  *   DealDossierDrawer and rendered with react-to-print. Consumes
  *   DealRecord and DealEvidenceDossier data contracts.
  *
  * KEY ELEMENTS:
- *   - DealMemoPDFReport (exported React.forwardRef<HTMLDivElement, DealMemoPDFReportProps>)
+ *   - DealMemoPDFReport (exported function component with ref?: React.Ref<HTMLDivElement>)
  *   - Format helpers for currency, percentages, and dates
  *   - Printable styling using standard CSS print media queries
  *
  * DEPENDENCIES:
- *   - React (forwardRef, useMemo)
+ *   - React (useMemo)
  *   - @/types/domain (DealRecord, DEAL_STAGE_LABELS, DealStage)
  *   - @/types/confidence (DataConfidenceTier)
  *   - @/components/ui/ConfidenceBadge (ConfidenceBadge)
@@ -57,11 +57,12 @@
  * ============================================================
  */
 
-import React, { forwardRef } from 'react';
+import React from 'react';
 import type { DealRecord } from '@/types/domain';
 import { DEAL_STAGE_LABELS } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import { formatZar } from '@/utils/formatters';
 import { Building2, ShieldCheck, MapPin, CheckCircle2, AlertTriangle } from 'lucide-react';
 
 interface DealMemoPDFReportProps {
@@ -72,16 +73,10 @@ interface DealMemoPDFReportProps {
     monthlyRatesZar?: number;
     netAnnualYield?: number;
   };
+  ref?: React.Ref<HTMLDivElement>;
 }
 
-function formatZar(val: number | undefined | null): string {
-  if (val === undefined || val === null || isNaN(val)) return 'R 0';
-  return new Intl.NumberFormat('en-ZA', {
-    style: 'currency',
-    currency: 'ZAR',
-    maximumFractionDigits: 0,
-  }).format(val);
-}
+const DEAL_MEMO_ZAR_OPTIONS = { fallback: 'R 0' } as const;
 
 function formatDate(isoString: string | undefined | null): string {
   if (!isoString) return new Date().toLocaleDateString('en-ZA', { year: 'numeric', month: 'short', day: 'numeric' });
@@ -92,7 +87,7 @@ function formatDate(isoString: string | undefined | null): string {
   }
 }
 
-export const DealMemoPDFReport = forwardRef<HTMLDivElement, DealMemoPDFReportProps>(({ deal }, ref) => {
+export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
   const dossier = deal.evidenceDossier;
 
   // Resolve statutory rates math: either from frozen dossier or canonical coctFY2025()
@@ -245,7 +240,7 @@ export const DealMemoPDFReport = forwardRef<HTMLDivElement, DealMemoPDFReportPro
           <div className="grid grid-cols-2 gap-2 text-right">
             <div className="bg-white p-2 rounded border border-slate-200">
               <span className="text-[9px] text-slate-500 uppercase font-mono block">Acquisition Value</span>
-              <span className="text-sm font-bold text-emerald-700 font-mono">{formatZar(deal.value)}</span>
+              <span className="text-sm font-bold text-emerald-700 font-mono">{formatZar(deal.value, DEAL_MEMO_ZAR_OPTIONS)}</span>
             </div>
             <div className="bg-white p-2 rounded border border-slate-200">
               <span className="text-[9px] text-slate-500 uppercase font-mono block">Target Net Yield</span>
@@ -283,28 +278,28 @@ export const DealMemoPDFReport = forwardRef<HTMLDivElement, DealMemoPDFReportPro
               <tr>
                 <td className="p-2 font-semibold">Municipal Property Rates</td>
                 <td className="p-2 text-slate-600 font-sans text-[10px]">
-                  Taxable Valuation: {formatZar(ratesData.taxableValuationZar)} (after {formatZar(ratesData.rebateDeductionZar)} statutory rebate)
+                  Taxable Valuation: {formatZar(ratesData.taxableValuationZar, DEAL_MEMO_ZAR_OPTIONS)} (after {formatZar(ratesData.rebateDeductionZar, DEAL_MEMO_ZAR_OPTIONS)} statutory rebate)
                 </td>
                 <td className="p-2 text-right font-mono">{(ratesData.rateFactor * 100).toFixed(2)}% p.a.</td>
-                <td className="p-2 text-right font-bold text-slate-900">{formatZar(ratesData.monthlyRatesZar)}</td>
+                <td className="p-2 text-right font-bold text-slate-900">{formatZar(ratesData.monthlyRatesZar, DEAL_MEMO_ZAR_OPTIONS)}</td>
               </tr>
               <tr>
                 <td className="p-2 font-semibold">Water Base Service Access</td>
                 <td className="p-2 text-slate-600 font-sans text-[10px]">City of Cape Town bulk infrastructure access tariff</td>
                 <td className="p-2 text-right text-slate-500">Fixed</td>
-                <td className="p-2 text-right text-slate-800">{formatZar(ratesData.waterCharge)}</td>
+                <td className="p-2 text-right text-slate-800">{formatZar(ratesData.waterCharge, DEAL_MEMO_ZAR_OPTIONS)}</td>
               </tr>
               <tr>
                 <td className="p-2 font-semibold">Electricity Infrastructure Access</td>
                 <td className="p-2 text-slate-600 font-sans text-[10px]">Standard domestic/business grid connection availability fee</td>
                 <td className="p-2 text-right text-slate-500">Fixed</td>
-                <td className="p-2 text-right text-slate-800">{formatZar(ratesData.electricityCharge)}</td>
+                <td className="p-2 text-right text-slate-800">{formatZar(ratesData.electricityCharge, DEAL_MEMO_ZAR_OPTIONS)}</td>
               </tr>
               <tr>
                 <td className="p-2 font-semibold">Refuse & Waste Disposal</td>
                 <td className="p-2 text-slate-600 font-sans text-[10px]">City solid waste domestic container removal tariff</td>
                 <td className="p-2 text-right text-slate-500">Fixed</td>
-                <td className="p-2 text-right text-slate-800">{formatZar(ratesData.refuseCharge)}</td>
+                <td className="p-2 text-right text-slate-800">{formatZar(ratesData.refuseCharge, DEAL_MEMO_ZAR_OPTIONS)}</td>
               </tr>
               <tr className="bg-slate-50 font-bold border-t border-slate-300">
                 <td className="p-2 text-slate-950 uppercase" colSpan={2}>
@@ -314,7 +309,7 @@ export const DealMemoPDFReport = forwardRef<HTMLDivElement, DealMemoPDFReportPro
                   {ratesData.formulaRef}
                 </td>
                 <td className="p-2 text-right text-sm text-emerald-800 font-mono">
-                  {formatZar(ratesData.totalMonthlyOverhead)} / mo
+                  {formatZar(ratesData.totalMonthlyOverhead, DEAL_MEMO_ZAR_OPTIONS)} / mo
                 </td>
               </tr>
             </tbody>
@@ -475,6 +470,6 @@ export const DealMemoPDFReport = forwardRef<HTMLDivElement, DealMemoPDFReportPro
       </div>
     </div>
   );
-});
+};
 
 DealMemoPDFReport.displayName = 'DealMemoPDFReport';

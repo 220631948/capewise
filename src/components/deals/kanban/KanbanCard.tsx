@@ -60,12 +60,13 @@
 
 import React from 'react';
 import { Link } from 'react-router';
-import { GripVertical, MapPin, Calendar, Clock3, User, Building2, Map as MapIcon, FileText, ChevronLeft, ChevronRight, FileCheck } from 'lucide-react';
+import { GripVertical, MapPin, Calendar, Clock3, User, Building2, Map as MapIcon, FileText, ChevronLeft, ChevronRight, FileCheck, RefreshCw, CloudOff } from 'lucide-react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
 import type { DealPriority, DealRecord } from '@/types/domain';
 import type { PipelineStageConfig } from '@/pages/app/DealsPage';
+import { formatZar } from '@/utils/formatters';
 
 function nextActionForStage(stage: string): string {
   const map: Record<string, string> = {
@@ -83,20 +84,19 @@ function nextActionForStage(stage: string): string {
   return map[stage] ?? 'Update stage';
 }
 
-function formatZar(val: number) {
-  return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
-}
-
 interface KanbanCardProps {
   deal: DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority };
   stageConfig: PipelineStageConfig;
+  isUnsynced?: boolean;
+  isSyncing?: boolean;
+  onRetrySync?: () => void;
   onLocate: () => void;
   onAdvance: () => void;
   onPrev: () => void;
   onSelect?: () => void;
 }
 
-export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLocate, onAdvance, onPrev, onSelect }) => {
+export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUnsynced = false, isSyncing = false, onRetrySync, onLocate, onAdvance, onPrev, onSelect }) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: deal.id, data: { stage: deal.stage } });
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -142,19 +142,44 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
               )}
             </h3>
           </div>
-          <span
-            className={cn(
-              'text-[9px] font-mono font-bold px-1.5 py-0.5 rounded shrink-0 uppercase border min-h-[20px] flex items-center',
-              deal.priority === 'High'
-                ? 'bg-state-error/20 text-state-error border-state-error/30'
-                : deal.priority === 'Medium'
-                  ? 'bg-state-warning/20 text-state-warning border-state-warning/30'
-                  : 'bg-surface-700 text-surface-300 border-surface-600'
+          <div className="flex items-center gap-1 shrink-0">
+            {isUnsynced && (
+              <span
+                className="inline-flex items-center gap-1 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border bg-state-warning/20 text-state-warning border-state-warning/40 min-h-[20px]"
+                title="Saved locally — pending cloud sync"
+              >
+                <CloudOff className="h-2.5 w-2.5" aria-hidden="true" />
+                Unsynced
+              </span>
             )}
-          >
-            {deal.priority}
-          </span>
+            <span
+              className={cn(
+                'text-[9px] font-mono font-bold px-1.5 py-0.5 rounded shrink-0 uppercase border min-h-[20px] flex items-center',
+                deal.priority === 'High'
+                  ? 'bg-state-error/20 text-state-error border-state-error/30'
+                  : deal.priority === 'Medium'
+                    ? 'bg-state-warning/20 text-state-warning border-state-warning/30'
+                    : 'bg-surface-700 text-surface-300 border-surface-600'
+              )}
+            >
+              {deal.priority}
+            </span>
+          </div>
         </div>
+        {isUnsynced && onRetrySync && (
+          <div className="flex items-center justify-between gap-2 mb-2 px-2 py-1.5 rounded-lg bg-state-warning/10 border border-state-warning/30 text-[10px] font-mono text-state-warning">
+            <span>Pending cloud sync</span>
+            <button
+              type="button"
+              disabled={isSyncing}
+              onClick={onRetrySync}
+              className="inline-flex items-center gap-1 rounded px-2 py-1 font-bold bg-state-warning-bg hover:bg-state-warning/20 text-state-warning cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <RefreshCw className={cn('h-3 w-3', isSyncing && 'animate-spin')} aria-hidden="true" />
+              Retry Sync
+            </button>
+          </div>
+        )}
         <div className="text-[11px] text-surface-300 font-sans flex items-center gap-1 mb-2 line-clamp-1">
           <MapPin className="h-3 w-3 text-surface-500 shrink-0" aria-hidden />
           <span className="font-mono text-surface-400">[{deal.parcelId}]</span>

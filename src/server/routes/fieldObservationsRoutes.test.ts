@@ -88,7 +88,7 @@ function makeFixture(opts: FixtureOpts = {}) {
 
   const deps: FieldObservationsRouteDependencies = {
     getDb: () => db,
-    getAdminApp: () => (opts.admin === undefined ? { auth: {} } : opts.admin),
+    getAdminApp: () => (opts.admin === undefined ? ({ name: 'test', options: {} } as any) : (opts.admin as any)),
     getFieldObservations: (async (id: any, _d: any, scope: any) => {
       calls.getFieldObservations.push([id, scope]);
       return opts.getFieldObservations
@@ -257,7 +257,7 @@ test('GET surfaces a service failure as 500 with its message', async () => {
 
   const res = await get('/api/db/field-observations/ERP123');
   assert.equal(res.status, 500);
-  assert.deepEqual(await res.json(), { error: 'permission denied on field_observations' });
+  assert.deepEqual(await res.json(), { error: 'permission denied on field_observations', code: 'INTERNAL_ERROR' });
 });
 
 test('GET falls back to static text when the thrown error has no message', async () => {
@@ -270,7 +270,7 @@ test('GET falls back to static text when the thrown error has no message', async
 
   const res = await get('/api/db/field-observations/ERP123');
   assert.equal(res.status, 500);
-  assert.deepEqual(await res.json(), { error: 'Failed to fetch field observations.' });
+  assert.deepEqual(await res.json(), { error: 'Failed to fetch field observations.', code: 'INTERNAL_ERROR' });
 });
 
 // ------------------------------------------------------------ POST / create
@@ -392,7 +392,7 @@ test('POST surfaces a service failure as 500 with its message', async () => {
 
   const res = await post('/api/db/field-observations/ERP123', { observationText: 'x' });
   assert.equal(res.status, 500);
-  assert.deepEqual(await res.json(), { error: 'write rejected' });
+  assert.deepEqual(await res.json(), { error: 'write rejected', code: 'INTERNAL_ERROR' });
 });
 
 test('POST falls back to static text when the thrown error has no message', async () => {
@@ -405,7 +405,7 @@ test('POST falls back to static text when the thrown error has no message', asyn
 
   const res = await post('/api/db/field-observations/ERP123', { observationText: 'x' });
   assert.equal(res.status, 500);
-  assert.deepEqual(await res.json(), { error: 'Failed to record field observation.' });
+  assert.deepEqual(await res.json(), { error: 'Failed to record field observation.', code: 'INTERNAL_ERROR' });
 });
 
 // ------------------------------------------------------- positive controls

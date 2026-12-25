@@ -55,23 +55,24 @@ export const DrawerTrigger = DialogPrimitive.Trigger;
 export const DrawerClose = DialogPrimitive.Close;
 export const DrawerPortal = DialogPrimitive.Portal;
 
-export const DrawerOverlay = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Overlay>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
+export const DrawerOverlay = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Overlay>) => (
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-inverse/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-drawer bg-inverse/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className
     )}
     {...props}
   />
-));
+);
 DrawerOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 export interface DrawerContentProps
-  extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
+  extends React.ComponentProps<typeof DialogPrimitive.Content> {
   hideCloseButton?: boolean;
   hideHandle?: boolean;
   overlayClassName?: string;
@@ -80,10 +81,7 @@ export interface DrawerContentProps
   rawChildren?: boolean;
 }
 
-export const DrawerContent = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Content>,
-  DrawerContentProps
->(({
+export const DrawerContent = ({
   className,
   children,
   hideCloseButton = false,
@@ -92,15 +90,16 @@ export const DrawerContent = React.forwardRef<
   showOverlay = true,
   closeButtonLabel = "Close drawer",
   rawChildren = false,
+  ref,
   ...props
-}, ref) => (
+}: DrawerContentProps) => (
   <DrawerPortal>
     {showOverlay && <DrawerOverlay className={overlayClassName} />}
     <DialogPrimitive.Content
       ref={ref}
       aria-modal={showOverlay ? "true" : undefined}
       className={cn(
-        "fixed inset-x-0 bottom-0 z-50 max-h-[96%] flex flex-col rounded-t-2xl border border-border-default bg-elevated text-fg-primary shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
+        "fixed inset-x-0 bottom-0 z-drawer max-h-[96%] flex flex-col rounded-t-2xl border border-border-default bg-elevated text-fg-primary shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
         className
       )}
       {...props}
@@ -122,7 +121,7 @@ export const DrawerContent = React.forwardRef<
       )}
     </DialogPrimitive.Content>
   </DrawerPortal>
-));
+);
 DrawerContent.displayName = DialogPrimitive.Content.displayName;
 
 export const DrawerHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
@@ -135,18 +134,20 @@ export const DrawerFooter = ({ className, ...props }: React.HTMLAttributes<HTMLD
 );
 DrawerFooter.displayName = "DrawerFooter";
 
-export const DrawerTitle = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Title>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
->(({ className, ...props }, ref) => (
+export const DrawerTitle = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Title>) => (
   <DialogPrimitive.Title ref={ref} className={cn("text-lg font-bold leading-none tracking-tight text-fg-primary", className)} {...props} />
-));
+);
 DrawerTitle.displayName = DialogPrimitive.Title.displayName;
 
-export const DrawerDescription = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Description>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
->(({ className, ...props }, ref) => (
+export const DrawerDescription = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Description>) => (
   <DialogPrimitive.Description ref={ref} className={cn("text-sm text-fg-secondary", className)} {...props} />
-));
+);
 DrawerDescription.displayName = DialogPrimitive.Description.displayName;

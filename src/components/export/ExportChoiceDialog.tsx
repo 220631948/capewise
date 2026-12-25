@@ -78,10 +78,10 @@ import {
   CADASTRE_COLUMN_PREVIEW,
   CADASTRE_GEOJSON_COLUMN_PREVIEW,
   getExportFilename,
-  formatZar,
 } from '@/services/cadastreExportService';
 import type { ExportMode, ExportFormat, DxfCoordinateMode } from '@/services/cadastreExportService';
 import { EXPORT_FORMAT_COPY, formatWorkspaceLabel } from '@/utils/displayCopy';
+import { formatZar } from '@/utils/formatters';
 
 export type { ExportMode, ExportFormat, DxfCoordinateMode } from '@/services/cadastreExportService';
 
@@ -447,7 +447,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               type="button"
               onClick={() => handleFormatClick('csv')}
               disabled={!hasRows || isBusy}
-              aria-label={`Export ${activeCount} records as CSV to ${exampleFilename('csv')}`}
+              accessibleDescription={`Export ${activeCount} records as CSV to ${exampleFilename('csv')}`}
               className={cn(
                 'min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5',
                 !hasRows && 'opacity-50 cursor-not-allowed',
@@ -464,7 +464,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               variant="secondary"
               onClick={() => handleFormatClick('geojson')}
               disabled={!hasRows || isBusy}
-              aria-label={`Export ${activeCount} records as GeoJSON to ${exampleFilename('geojson')}`}
+              accessibleDescription={`Export ${activeCount} records as GeoJSON to ${exampleFilename('geojson')}`}
               className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
             >
               <MapPin className="h-4 w-4 shrink-0" aria-hidden />
@@ -478,7 +478,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               variant="secondary"
               onClick={() => handleFormatClick('dxf')}
               disabled={!hasRows || isBusy}
-              aria-label={`Export ${activeCount} records as AutoCAD DXF to ${exampleFilename('dxf')}`}
+              accessibleDescription={`Export ${activeCount} records as AutoCAD DXF to ${exampleFilename('dxf')}`}
               className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
             >
               <Compass className="h-4 w-4 shrink-0" aria-hidden />
@@ -492,7 +492,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               variant="secondary"
               onClick={() => handleFormatClick('pdf')}
               disabled={!hasRows || isBusy}
-              aria-label={`Export ${activeCount} records as PDF GIS dossier`}
+              accessibleDescription={`Export ${activeCount} records as PDF GIS dossier`}
               className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
             >
               <FileText className="h-4 w-4 shrink-0" aria-hidden />
@@ -506,7 +506,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               variant="outline"
               onClick={() => handleFormatClick('json')}
               disabled={!hasRows || isBusy}
-              aria-label={`Export ${activeCount} records as JSON dataset`}
+              accessibleDescription={`Export ${activeCount} records as JSON dataset`}
               className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
             >
               <FileJson className="h-4 w-4 shrink-0" aria-hidden />

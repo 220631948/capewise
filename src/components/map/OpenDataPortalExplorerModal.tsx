@@ -145,18 +145,6 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   const [validatedCustomLayer, setValidatedCustomLayer] = useState<DiscoveredGeospatialLayer | null>(null);
   const [validatedCustomPayload, setValidatedCustomPayload] = useState<OpenDatasetFeaturePayload | null>(null);
 
-  // Keyboard accessibility: Escape key dismisses open modal
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
   // Filter curated datasets
   const filteredCurated = useMemo(() => {
     return CURATED_OPEN_DATASETS.filter(item => {
@@ -390,12 +378,14 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
     }
   };
 
+  if (!isOpen) return null;
+
   return (
-    <Dialog open={isOpen} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
+        size="6xl"
         hideCloseButton
-        overlayClassName="z-[var(--z-modal,100)] bg-surface-50/80 dark:bg-surface-100/80 backdrop-blur-md"
-        className="z-[var(--z-modal,100)] w-[calc(100%-1.5rem)] sm:w-[calc(100%-3rem)] max-w-6xl max-h-[92vh] p-0 gap-0 flex flex-col bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl shadow-2xl overflow-hidden"
+        className="max-h-[92vh] flex flex-col bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 rounded-2xl shadow-2xl overflow-hidden p-0 gap-0"
       >
         <Tabs
           value={activeTab}
@@ -411,7 +401,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <DialogTitle className="text-lg sm:text-xl font-bold text-surface-900 font-display">
+                <DialogTitle id="open-data-modal-title" className="text-lg sm:text-xl font-bold text-surface-900 font-display">
                   CapeWise Open Geospatial Hub
                 </DialogTitle>
                 <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold font-mono bg-state-success/10 text-state-success border border-state-success/20">

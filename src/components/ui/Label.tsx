@@ -12,7 +12,7 @@
  *   Standard form-label primitive of the UI kit.
  *
  * KEY ELEMENTS:
- *   - Label component (forwardRef wrapper of LabelPrimitive.Root)
+ *   - Label component (wrapper of LabelPrimitive.Root)
  *
  * DEPENDENCIES:
  *   - @radix-ui/react-label
@@ -37,10 +37,11 @@ import * as React from "react";
 import * as LabelPrimitive from "@radix-ui/react-label";
 import { cn } from "@/lib/utils";
 
-const Label = React.forwardRef<
-  React.ElementRef<typeof LabelPrimitive.Root>,
-  React.ComponentPropsWithoutRef<typeof LabelPrimitive.Root>
->(({ className, ...props }, ref) => (
+const Label = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<typeof LabelPrimitive.Root>) => (
   <LabelPrimitive.Root
     ref={ref}
     className={cn(
@@ -49,7 +50,7 @@ const Label = React.forwardRef<
     )}
     {...props}
   />
-));
+);
 Label.displayName = LabelPrimitive.Root.displayName;
 
 export { Label };

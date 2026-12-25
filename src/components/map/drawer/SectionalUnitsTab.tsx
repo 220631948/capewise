@@ -45,6 +45,8 @@
  *   Output: roster view / unit detail view; upgrade CTA click
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Reset selectedUnitId and searchQuery whenever feature.id changes
+ *     and documented the per-parcel reset convention for drawer tabs.
  *   - 2026-11-30: Created SectionalUnitsTab as the 'Scheme Units' tab.
  *     Free/Pro roster split, blurred teaser, PQ% derived valuation,
  *     coctFY2025() rates, rates-unavailable advisory badge, unit detail
@@ -63,6 +65,7 @@ import type { DrawerTabComponentProps } from './types';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import { formatZar } from '@/utils/formatters';
 
 export interface SectionalScheme {
   id: string;
@@ -128,13 +131,6 @@ function parentValuationZar(feature: ParcelRecord): number | null {
   return Number.isFinite(val) && val > 0 ? val : null;
 }
 
-function formatCurrencyZar(value: number | null): string {
-  if (value == null || !Number.isFinite(value) || value <= 0) return '—';
-  return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(
-    value,
-  );
-}
-
 function formatAreaM2(value: number): string {
   return `${Number(value).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })} m²`;
 }
@@ -153,6 +149,14 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
 }) => {
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Per-parcel reset convention: drawer tabs remain mounted across parcel
+  // switches (RightDetailDrawerContent has no feature.id key), so any local
+  // tab state must reset explicitly in a useEffect keyed on feature.id.
+  useEffect(() => {
+    setSelectedUnitId(null);
+    setSearchQuery('');
+  }, [feature.id]);
 
   // Map integration: SectionalUnitsLayer dispatches 'capewise:unit-selected'
   // on marker click. Mirror the selected unit so the map click opens this
@@ -390,7 +394,9 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                     <td
                       className="p-3 align-middle tabular-nums font-mono text-surface-900 dark:text-surface-100 border-b border-surface-100/60 dark:border-surface-800/60"
                     >
-                      {formatCurrencyZar(unit.valuationZar)}
+                      {unit.valuationZar != null && Number.isFinite(unit.valuationZar) && unit.valuationZar > 0
+                        ? formatZar(unit.valuationZar, { fallback: '—' })
+                        : '—'}
                     </td>
                     <td
                       className="p-3 align-middle text-surface-700 dark:text-surface-300 border-b border-surface-100/60 dark:border-surface-800/60"
@@ -452,7 +458,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             type="button"
             onClick={() => setSelectedUnitId(null)}
             className="-mr-2 inline-flex items-center justify-center p-1.5 text-xs font-bold uppercase tracking-wider text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            aria-label="Back to unit roster"
+            aria-label="Back to roster — sectional units"
           >
             <span className="flex items-center gap-1">
               <ChevronRight className="h-3 w-3 rotate-180" /> Back to roster
@@ -496,7 +502,9 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
           <div className="flex justify-between text-xs border-b border-surface-100/60 dark:border-surface-700 pb-1">
             <dt className="text-surface-500">Est. value</dt>
             <dd className="tabular-nums font-mono text-surface-900 dark:text-surface-100">
-              {formatCurrencyZar(unit.valuationZar)}
+              {unit.valuationZar != null && Number.isFinite(unit.valuationZar) && unit.valuationZar > 0
+                ? formatZar(unit.valuationZar, { fallback: '—' })
+                : '—'}
             </dd>
           </div>
           <div className="flex justify-between text-xs border-b border-surface-100/60 dark:border-surface-700 pb-1">
@@ -504,7 +512,9 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             <dd className="tabular-nums font-mono text-surface-900 dark:text-surface-100">
               {ratesUnavailable
                 ? 'Rates unavailable (no municipal roll value)'
-                : formatCurrencyZar(rates.monthlyPropertyRatesZar)}
+                : Number.isFinite(rates.monthlyPropertyRatesZar) && rates.monthlyPropertyRatesZar > 0
+                  ? formatZar(rates.monthlyPropertyRatesZar, { fallback: '—' })
+                  : '—'}
             </dd>
           </div>
           <div className="flex justify-between text-xs pb-1">

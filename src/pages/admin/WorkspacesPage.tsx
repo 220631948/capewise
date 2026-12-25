@@ -331,15 +331,19 @@ export const WorkspacesPage: React.FC = () => {
       </div>
 
       {/* Seat Allocation Dialog */}
-      <Dialog open={Boolean(selectedWorkspace)} onOpenChange={(next) => { if (!next) setSelectedWorkspace(null); }}>
+      <Dialog
+        open={Boolean(selectedWorkspace)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedWorkspace(null);
+        }}
+      >
         <DialogContent
-          overlayClassName="bg-surface-900/60"
-          className="bg-surface-50 dark:bg-surface-900 rounded-2xl max-w-md w-full p-6 shadow-xl border border-surface-200 dark:border-surface-800 space-y-4 gap-0"
-          closeButtonLabel="Close seat allocation dialog"
+          size="md"
+          className="bg-surface-50 dark:bg-surface-900 rounded-2xl p-6 shadow-xl border-surface-200 dark:border-surface-800 space-y-4 gap-0"
         >
           {selectedWorkspace && (
             <>
-              <DialogTitle className="text-lg font-bold text-surface-900 dark:text-surface-100 pr-10">
+              <DialogTitle className="text-lg font-bold text-surface-900 dark:text-surface-100">
                 Adjust Seat Allocation
               </DialogTitle>
               <DialogDescription className="text-xs text-surface-600 dark:text-surface-400">

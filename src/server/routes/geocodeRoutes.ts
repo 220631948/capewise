@@ -50,6 +50,11 @@
 
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  isValidLngLat as isValidLngLatGuard,
+} from '../../utils/coordinateGuards';
+import { getOpenCageKey, isOpenCageKeyValid } from '../services/openCageConfig';
 
 const MAX_RESULTS = 5;
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -70,12 +75,6 @@ export interface GeocodeResult {
   confidence?: number;
 }
 
-const isNullIsland = ([lng, lat]: [number, number]): boolean => lng === 0 && lat === 0;
-
-const isValidLngLat = ([lng, lat]: [number, number]): boolean =>
-  Number.isFinite(lng) && Number.isFinite(lat) && !Number.isNaN(lng) && !Number.isNaN(lat) &&
-  lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90 && !isNullIsland([lng, lat]);
-
 const cacheKey = (kind: 'forward' | 'reverse', payload: string): string => `${kind}:${payload}`;
 
 const cacheGet = (key: string): GeocodeResult[] | null => {
@@ -95,32 +94,13 @@ const cacheSet = (key: string, results: GeocodeResult[]): void => {
   }
 };
 
-const isOpenCageKeyValid = (): boolean => {
-  const key = process.env.OPENCAGE_API_KEY || process.env.GEOCODING_API_KEY;
-  if (!key) return false;
-  const k = key.trim().toLowerCase();
-  return k.length > 10 && !k.includes('your_') && !k.includes('placeholder') && !k.includes('dummy');
-};
-
-const getOpenCageKey = (): string | null => {
-  const key = process.env.OPENCAGE_API_KEY || process.env.GEOCODING_API_KEY;
-  return isOpenCageKeyValid() ? key : null;
-};
-
 const upstreamFetchJson = async (url: string, headers: Record<string, string>): Promise<any> => {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-  try {
-    const response = await fetch(url, { headers, signal: controller.signal });
-    const text = await response.text();
-    clearTimeout(timeoutId);
-    if (!response.ok) {
-      throw new Error(`Upstream status ${response.status}`);
-    }
-    return JSON.parse(text);
-  } finally {
-    clearTimeout(timeoutId);
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`Upstream status ${response.status}`);
   }
+  return JSON.parse(text);
 };
 
 const normalizeOpenCage = (data: any): GeocodeResult[] => {
@@ -129,7 +109,7 @@ const normalizeOpenCage = (data: any): GeocodeResult[] => {
   for (const r of components.slice(0, MAX_RESULTS)) {
     const lat = r?.geometry?.lat;
     const lng = r?.geometry?.lng;
-    if (!isValidLngLat([lng, lat])) continue;
+    if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) continue;
     results.push({
       address: r.formatted || r.address || '',
       lat,
@@ -147,7 +127,7 @@ const normalizeNominatim = (data: any): GeocodeResult[] => {
   for (const r of items.slice(0, MAX_RESULTS)) {
     const lat = Number(r?.lat);
     const lng = Number(r?.lon);
-    if (!isValidLngLat([lng, lat])) continue;
+    if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) continue;
     results.push({
       address: r.display_name || r.address?.formatted || '',
       lat,
@@ -161,7 +141,7 @@ const normalizeNominatim = (data: any): GeocodeResult[] => {
 
 export interface GeocodeRouteDependencies {
   getDb: () => import('firebase-admin/firestore').Firestore | null;
-  adminApp: { auth: () => { verifyIdToken: (token: string) => Promise<any> } };
+  getAdminApp: () => import('firebase-admin/app').App | null;
 }
 
 export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
@@ -251,7 +231,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
     }
 
     const { lat, lng } = parse.data;
-    if (!isValidLngLat([lng, lat])) {
+    if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) {
       return res.status(400).json({
         error: { code: 'VALIDATION_ERROR', message: 'Null Island [0,0] or out-of-range coordinate rejected' },
       });

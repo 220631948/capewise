@@ -50,8 +50,9 @@ import React, { useState, useRef } from 'react';
 import { useOGCAutoDetection } from '../../hooks/useOGCAutoDetection';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/Dialog';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useTenantData } from '../../hooks/useTenantData';
 import { useProfile } from '../../contexts/useProfile';
 import { FolderUp, Link as LinkIcon, X, CheckCircle2, AlertTriangle } from 'lucide-react';
@@ -131,18 +132,24 @@ export const AddLayerDialog: React.FC<{ open?: boolean; onClose: () => void; onA
     }
   };
 
-  const onCloseRef = React.useRef(onClose);
-  onCloseRef.current = onClose;
-
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
       <DialogContent
-        overlayClassName="z-[var(--z-dialog,100)] bg-surface-900/50"
-        className="z-[var(--z-dialog,100)] bg-surface-50 rounded-2xl shadow-2xl max-w-sm w-full p-6 gap-0 text-surface-900 border-none overflow-hidden"
-        closeButtonLabel="Close Add Layer Dialog"
+        size="sm"
+        hideCloseButton
+        className="bg-surface-50 rounded-2xl shadow-2xl p-6 gap-0 text-surface-900 border-none overflow-hidden"
       >
-        <div className="flex items-start justify-between mb-1 pr-10">
+        <div className="flex items-start justify-between mb-1">
           <DialogTitle className="text-xl font-bold tracking-tight">Add Map Layer</DialogTitle>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onClose}
+            aria-label="Close Add Layer Dialog"
+            className="rounded-full min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 -mr-2 -mt-2"
+          >
+            <X className="h-4 w-4" />
+          </Button>
         </div>
         <DialogDescription className="text-[11px] text-surface-500 mb-4 font-medium leading-relaxed">
           Import data via URL or upload a GeoJSON file.
@@ -200,7 +207,7 @@ export const AddLayerDialog: React.FC<{ open?: boolean; onClose: () => void; onA
               </div>
             )}
 
-            {ogcError && <div className="text-[10px] text-state-error bg-state-error-bg p-3 rounded-lg border border-state-error-border font-medium animate-in shake-in-1">{ogcError}</div>}
+            {ogcError && <InlineAlert variant="error" className="text-[10px] font-medium animate-in shake-in-1">{ogcError}</InlineAlert>}
           </TabsContent>
 
           <TabsContent value="upload" className="mt-0 space-y-4 animate-in fade-in-50 slide-in-from-right-2">
@@ -284,7 +291,7 @@ export const AddLayerDialog: React.FC<{ open?: boolean; onClose: () => void; onA
               </div>
             )}
 
-            {uploadError && <div className="text-[10px] text-state-error bg-state-error-bg p-3 rounded-lg border border-state-error-border font-medium animate-in shake-in-1">{uploadError}</div>}
+            {uploadError && <InlineAlert variant="error" className="text-[10px] font-medium animate-in shake-in-1">{uploadError}</InlineAlert>}
             
             {!profile?.tenantId && (
               <div className="text-[10px] text-state-warning bg-state-warning-bg p-3 rounded-lg border border-state-warning-border font-medium">

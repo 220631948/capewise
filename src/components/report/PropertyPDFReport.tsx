@@ -23,7 +23,7 @@
  *   Consumes src/services/dossierModel.ts; props unchanged.
  *
  * KEY ELEMENTS:
- *   - PropertyPDFReport component (forwardRef<HTMLDivElement>, props: properties, lngLat, layerId)
+ *   - PropertyPDFReport component (ref?: React.Ref<HTMLDivElement>, props: properties, lngLat, layerId)
  *   - historicalTrends: official-anchored series only, else empty (unknown)
  *   - riskScore / riskTrend from the flood-flag signal only, else unknown
  *   - taxSection: real UdzTaxService eligibility + R10m illustrative amortization
@@ -72,17 +72,19 @@
 import React from 'react';
 import { ShieldAlert, CheckCircle, Info, Landmark, ShieldCheck } from 'lucide-react';
 import { buildDossierModel, buildTaxSection, buildPlanningSection } from '@/services/dossierModel';
+import { formatCurrency } from '@/utils/formatters';
 
 interface PropertyPDFReportProps {
   properties: any;
   lngLat: [number, number];
   layerId: string;
   constructionYear?: number | null;
+  ref?: React.Ref<HTMLDivElement>;
 }
 
 const UNKNOWN_LABEL = 'Unknown — insufficient data';
 
-export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFReportProps>(({ properties, lngLat, layerId, constructionYear }, ref) => {
+export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYear, ref }: PropertyPDFReportProps) => {
   void layerId;
   const model = React.useMemo(
     () => buildDossierModel(properties, lngLat),
@@ -116,10 +118,6 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
   const zoningKnown = zoningCode !== 'N/A';
   const hasHistory = historicalTrends.length > 0;
   const historyAllEstimated = hasHistory && historicalTrends.every((t) => t.estimated);
-
-  const formatCurrency = (val: number) => {
-    return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
-  };
 
   // SVG Chart points (official-anchored series only; empty when unknown)
   const chartPoints = React.useMemo(() => {
@@ -613,6 +611,6 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
       </div>
     </div>
   );
-});
+};
 
 PropertyPDFReport.displayName = 'PropertyPDFReport';

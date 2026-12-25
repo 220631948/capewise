@@ -45,7 +45,7 @@
  */
 
 import React from 'react';
-import { ShieldCheck, ExternalLink, Info, FileText } from 'lucide-react';
+import { ShieldCheck, ExternalLink, X, Info, FileText } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 
 interface DataAttributionModalProps {
@@ -137,21 +137,23 @@ const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
 ];
 
 export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOpen, onClose }) => {
+  if (!isOpen) return null;
+
   return (
-    <Dialog open={isOpen} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
-        overlayClassName="bg-surface-900/75 backdrop-blur-xs"
-        className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-xl border border-surface-200 bg-surface-50 p-0 gap-0 shadow-2xl dark:border-surface-800 dark:bg-surface-900 overflow-hidden"
-        closeButtonLabel="Close attribution dialog"
+        size="4xl"
+        hideCloseButton
+        className="flex max-h-[85vh] max-w-3xl flex-col rounded-xl border-surface-200 bg-surface-50 shadow-2xl dark:border-surface-800 dark:bg-surface-900 p-0 gap-0 overflow-hidden"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-surface-200 px-6 py-4 pr-14 dark:border-surface-800">
+        <div className="flex items-center justify-between border-b border-surface-200 px-6 py-4 dark:border-surface-800">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-500/10 text-primary-500">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <DialogTitle className="text-base font-semibold text-surface-900 dark:text-surface-50">
+              <DialogTitle id="attribution-title" className="text-base font-semibold text-surface-900 dark:text-surface-50">
                 Data Provenance & Statutory Attribution
               </DialogTitle>
               <DialogDescription className="text-xs text-surface-500">
@@ -159,6 +161,14 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
               </DialogDescription>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-200/60 hover:text-surface-700 dark:hover:bg-surface-800 dark:hover:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            aria-label="Close attribution dialog"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
 
         {/* Scrollable Content */}

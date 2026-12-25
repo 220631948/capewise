@@ -22,10 +22,10 @@
  *   - linkSavedMap / unlinkSavedMap
  *
  * DEPENDENCIES:
- *   - firebase/firestore
- *   - @/lib/safeFirestore (setDoc, updateDoc, getDocs, waitForAuthToBeReady)
- *   - @/lib/firebase (db), @/contexts/AuthContext
+ *   - @/lib/firebaseLazy (lazy firebase/firestore + safeFirestore loaders)
+ *   - @/contexts/AuthContext
  *   - @/lib/firestoreRetry (withFirestoreRetry)
+ *   - @/lib/firestoreUtils (compareByUpdatedAtDesc)
  *
  * DATA FLOW:
  *   Input:
@@ -49,6 +49,7 @@ import { useState, useCallback, useEffect } from 'react';
 import { loadFirebaseModule, loadFirestore, loadSafeFirestore } from '@/lib/firebaseLazy';
 import { useAuth } from '@/contexts/AuthContext';
 import { withFirestoreRetry } from '@/lib/firestoreRetry';
+import { compareByUpdatedAtDesc } from '@/lib/firestoreUtils';
 
 export interface SavedProject {
   id: string;
@@ -99,11 +100,7 @@ export function useProjects() {
       const deduped = Array.from(
         new Map(data.map(p => [p.id, p])).values()
       );
-      deduped.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
-        return timeB - timeA;
-      });
+      deduped.sort(compareByUpdatedAtDesc);
       if (isMounted) {
         // Must be `deduped`, not `data`: this array is deduped by document id AND
         // sorted by updatedAt (desc) above. Setting `data` discarded both, leaving
@@ -164,12 +161,8 @@ export function useProjects() {
       updatedAt: serverTimestamp(),
     };
     
-    try {
-      await setDoc(doc(db, 'saved_projects', id), newProject);
-      await fetchProjects();
-    } catch {
-      setProjects(prev => [newProject, ...prev]);
-    }
+    await setDoc(doc(db, 'saved_projects', id), newProject);
+    await fetchProjects();
     return id;
   }, [user, fetchProjects]);
 

@@ -47,6 +47,7 @@ import { useProjects } from '@/hooks/useProjects';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { AnnotationEditor } from '@/components/annotations/AnnotationEditor';
 import { EmptyState, Skeleton, Button, CollectionStateView, Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { MessageSquare, Search, Map as MapIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
@@ -58,6 +59,7 @@ export const AnnotationsPage = () => {
   const navigate = useNavigate();
   const { annotations, isLoading, error, fetchAnnotations, deleteAnnotation, updateAnnotation } = useAnnotations();
   const { projects } = useProjects();
+  const { deferDelete, isPendingDelete } = useDestructiveAction();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<string>('all');
   const [editingAnnotation, setEditingAnnotation] = useState<Annotation | null>(null);
@@ -67,10 +69,26 @@ export const AnnotationsPage = () => {
     return projects.find(p => p.id === projectId)?.title;
   };
 
+  const visibleAnnotations = annotations.filter((a) => !isPendingDelete(`annotation:${a.id}`));
+
+  const handleDeleteAnnotation = (id: string) => {
+    const target = annotations.find((a) => a.id === id);
+    const title = target?.title || 'Untitled Annotation';
+    deferDelete({
+      key: `annotation:${id}`,
+      title: 'Annotation deleted',
+      description: `"${title}" has been removed.`,
+      undoAltText: 'Undo annotation deletion',
+      errorTitle: 'Failed to delete annotation',
+      errorDescriptionFallback: 'Failed to delete annotation.',
+      onCommit: () => deleteAnnotation(id),
+    });
+  };
+
   // getProjectName must be declared before this filter: it is a `const`, so calling it
   // above its declaration throws a TDZ ReferenceError that unmounts AppLayout whenever
   // the user has at least one annotation (annotations.filter callback runs at render).
-  const filteredAnnotations = annotations.filter(a => {
+  const filteredAnnotations = visibleAnnotations.filter(a => {
     const projName = getProjectName(a.projectId)?.toLowerCase() || '';
     const matchesSearch =
       a.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -157,7 +175,7 @@ export const AnnotationsPage = () => {
       <CollectionStateView
         isLoading={isLoading}
         error={error}
-        isEmpty={annotations.length === 0}
+        isEmpty={visibleAnnotations.length === 0}
         onRetry={fetchAnnotations}
         errorTitle="Failed to load annotations"
         loadingFallback={loadingFallback}
@@ -191,7 +209,7 @@ export const AnnotationsPage = () => {
                 key={annotation.id} 
                 annotation={annotation} 
                 onEdit={setEditingAnnotation}
-                onDelete={deleteAnnotation}
+                onDelete={handleDeleteAnnotation}
                 onView={handleView}
                 projectName={getProjectName(annotation.projectId)}
               />
@@ -200,18 +218,23 @@ export const AnnotationsPage = () => {
         )}
       </CollectionStateView>
 
-      <Dialog open={Boolean(editingAnnotation)} onOpenChange={(next) => { if (!next && !isSavingAnnotation) setEditingAnnotation(null); }}>
+      <Dialog
+        open={Boolean(editingAnnotation)}
+        onOpenChange={(open) => {
+          if (!open && !isSavingAnnotation) setEditingAnnotation(null);
+        }}
+      >
         <DialogContent
+          size="lg"
           hideCloseButton
-          overlayClassName="bg-surface-900/60 backdrop-blur-sm"
-          className="max-w-2xl p-0 gap-0 border-none bg-transparent shadow-none"
+          className="p-0 gap-0 bg-transparent border-none shadow-none"
         >
           <DialogTitle className="sr-only">Edit Annotation</DialogTitle>
           <DialogDescription className="sr-only">
-            Edit annotation title, notes, project linkage, and spatial reference.
+            Update annotation title, notes, project association, or attached image.
           </DialogDescription>
           {editingAnnotation && (
-            <AnnotationEditor 
+            <AnnotationEditor
               targetType={editingAnnotation.targetType}
               targetId={editingAnnotation.targetId}
               initialTitle={editingAnnotation.title}

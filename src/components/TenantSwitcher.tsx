@@ -100,7 +100,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
@@ -156,6 +156,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listboxRef = useRef<HTMLDivElement>(null);
+  const switcherDescId = useId();
   const { toast } = useToast();
 
   useEffect(() => {
@@ -462,7 +463,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         disabled={isSwitching !== null}
-        aria-label={`Switch municipal tenant. Current: ${activeTenant.name}`}
+        aria-describedby={switcherDescId}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         className={cn(
@@ -491,6 +492,9 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         </div>
         <ChevronDown className={cn("w-4 h-4 text-surface-500 group-hover:text-surface-900 transition-transform shrink-0", isOpen ? "rotate-180" : "")} />
       </button>
+      <span id={switcherDescId} className="sr-only">
+        Switch municipal tenant
+      </span>
 
       <AnimatePresence>
         {isOpen && (

@@ -72,6 +72,7 @@ import { KanbanColumn } from './KanbanColumn';
 import { KanbanCard } from './KanbanCard';
 import type { PipelineStageConfig } from '@/pages/app/DealsPage';
 import type { DealPriority, DealRecord, DealStage } from '@/types/domain';
+import { formatZar } from '@/utils/formatters';
 
 type EnrichedDeal = DealRecord & {
   zoning: string;
@@ -86,20 +87,19 @@ interface KanbanBoardProps {
   stages: PipelineStageConfig[];
   deals: EnrichedDeal[];
   filteredDeals?: EnrichedDeal[];
-  onStageChange: (dealId: string, newStage: DealStage) => Promise<void> | void;
+  onStageChange: (dealId: string, newStage: DealStage) => Promise<boolean | void> | boolean | void;
   onLocate: (deal: DealRecord) => void;
   onAdvance: (dealId: string, stage: DealStage) => void;
   onPrev: (dealId: string, stage: DealStage) => void;
   onSelect?: (deal: DealRecord) => void;
   onBulkMove?: (fromStage: DealStage, toStage: DealStage, dealIds: string[]) => void;
+  pendingDealIds?: Set<string>;
+  isSyncingPending?: boolean;
+  onRetrySync?: (dealId: string) => void;
   className?: string;
 }
 
-function formatZar(val: number) {
-  return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
-}
-
-export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filteredDeals, onStageChange, onLocate, onAdvance, onPrev, onSelect, onBulkMove }) => {
+export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filteredDeals, onStageChange, onLocate, onAdvance, onPrev, onSelect, onBulkMove, pendingDealIds, isSyncingPending = false, onRetrySync }) => {
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
 
   const sensors = useSensors(
@@ -158,6 +158,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filtere
                     key={deal.id}
                     deal={deal}
                     stageConfig={stg}
+                    isUnsynced={pendingDealIds?.has(deal.id) ?? false}
+                    isSyncing={isSyncingPending}
+                    onRetrySync={onRetrySync ? () => onRetrySync(deal.id) : undefined}
                     onLocate={() => onLocate(deal)}
                     onAdvance={() => onAdvance(deal.id, deal.stage as DealStage)}
                     onPrev={() => onPrev(deal.id, deal.stage as DealStage)}

@@ -45,7 +45,7 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { Bookmark, ShieldCheck } from 'lucide-react';
+import { Bookmark, X, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useBookmarks } from '@/hooks/useBookmarks';
@@ -88,7 +88,9 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
     String(currentFeatureId).startsWith(s.id) || (s.id === 'erf_boundaries' && String(currentFeatureId).startsWith('cct-'))
   ) : null;
 
-  const handleSave = async (e: React.FormEvent) => {
+  if (!isOpen) return null;
+
+  const handleSave = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!label.trim()) return;
 
@@ -116,20 +118,29 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
-        overlayClassName="z-[var(--z-dialog,100)] bg-surface-900/40 backdrop-blur-sm"
-        className="z-[var(--z-dialog,100)] bg-surface-50 rounded-xl shadow-xl w-full max-w-md p-0 gap-0 overflow-hidden"
-        closeButtonLabel="Close Save Bookmark Dialog"
+        size="md"
+        hideCloseButton
+        className="bg-surface-50 rounded-xl shadow-xl p-0 gap-0 overflow-hidden border-surface-200"
       >
-        <div className="flex items-center justify-between px-6 py-4 pr-14 border-b border-surface-200 shrink-0">
-          <DialogTitle className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200 shrink-0">
+          <DialogTitle id="save-bookmark-dialog-title" className="text-lg font-semibold text-surface-900 flex items-center gap-2">
              <Bookmark className="h-5 w-5 text-state-error" />
              Save Bookmark
           </DialogTitle>
           <DialogDescription className="sr-only">
-            Save a bookmark for the current parcel or map viewport state.
+            Save the current map view or selected feature as a named bookmark.
           </DialogDescription>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onClose}
+            aria-label="Close Save Bookmark Dialog"
+            className="rounded-full min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 -mr-2"
+          >
+            <X className="h-5 w-5" />
+          </Button>
         </div>
 
         <form onSubmit={handleSave} className="p-6 space-y-5">

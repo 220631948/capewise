@@ -43,7 +43,7 @@
  * Shows whether Firebase AI Logic SDK (PATH A) or the Gemini proxy
  * (PATH B) is currently selected.  Designed to embed in any AI panel.
  */
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import { Cpu, Cloud, Zap, ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { AiProvider } from '@/lib/firebaseAi';
@@ -82,6 +82,7 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
   const [onDeviceCapable, setOnDeviceCapable] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const badgeDescId = useId();
 
   useEffect(() => {
     const meta = firebaseAi.getMetadata();
@@ -113,37 +114,42 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
   const isFirebaseAi = provider === 'firebase-ai';
 
   const badge = (
-    <button
-      ref={triggerRef}
-      type="button"
-      onClick={() => interactive && setOpen((v) => !v)}
-      className={cn(
-        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors',
-        isFirebaseAi
-          ? 'bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300'
-          : 'bg-surface-200 text-surface-600 dark:bg-surface-700 dark:text-surface-300',
-        interactive && 'cursor-pointer hover:bg-primary-200 dark:hover:bg-primary-800/60',
-        className,
-      )}
-      aria-label={`AI provider: ${current.label}${interactive ? '. Click to change' : ''}`}
-      aria-haspopup={interactive ? 'listbox' : undefined}
-      aria-expanded={interactive ? open : undefined}
-    >
-      {isFirebaseAi ? (
-        onDeviceCapable ? (
-          <Cpu className="h-3 w-3" aria-hidden />
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => interactive && setOpen((v) => !v)}
+        className={cn(
+          'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors',
+          isFirebaseAi
+            ? 'bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300'
+            : 'bg-surface-200 text-surface-600 dark:bg-surface-700 dark:text-surface-300',
+          interactive && 'cursor-pointer hover:bg-primary-200 dark:hover:bg-primary-800/60',
+          className,
+        )}
+        aria-describedby={badgeDescId}
+        aria-haspopup={interactive ? 'listbox' : undefined}
+        aria-expanded={interactive ? open : undefined}
+      >
+        {isFirebaseAi ? (
+          onDeviceCapable ? (
+            <Cpu className="h-3 w-3" aria-hidden />
+          ) : (
+            <Zap className="h-3 w-3" aria-hidden />
+          )
         ) : (
-          <Zap className="h-3 w-3" aria-hidden />
-        )
-      ) : (
-        <Cloud className="h-3 w-3" aria-hidden />
-      )}
-      <span>{current.label}</span>
-      {onDeviceCapable && isFirebaseAi && (
-        <span className="text-[10px] font-normal opacity-70">· on-device</span>
-      )}
-      {interactive && <ChevronDown className="h-3 w-3 opacity-60" aria-hidden />}
-    </button>
+          <Cloud className="h-3 w-3" aria-hidden />
+        )}
+        <span>{current.label}</span>
+        {onDeviceCapable && isFirebaseAi && (
+          <span className="text-[10px] font-normal opacity-70">· on-device</span>
+        )}
+        {interactive && <ChevronDown className="h-3 w-3 opacity-60" aria-hidden />}
+      </button>
+      <span id={badgeDescId} className="sr-only">
+        {`AI provider${interactive ? '. Click to change' : ''}`}
+      </span>
+    </>
   );
 
   if (!interactive) return badge;

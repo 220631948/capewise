@@ -115,7 +115,7 @@ const MAX_EVIDENCE_ITEMS = 50;
 const DENIED_TOOL_PATTERN = /shell|exec|sql|query_raw|fetch|http|write_unrestricted|role|approve|enforce|private/i;
 
 function sanitizeEvidenceText(s: string, max = 2000): string {
-  // eslint-disable-next-line no-control-regex -- strips C0 control chars from untrusted evidence text
+   
   return String(s || '')
     // eslint-disable-next-line no-control-regex -- strips C0 control chars from untrusted evidence text
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')

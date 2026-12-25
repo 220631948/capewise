@@ -64,6 +64,13 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-25 (order status lookup hardening): removed direct commercial_transactions/{reference}
+ *     document lookup from GET /api/commercial/orders/:reference/status and restricted lookups to
+ *     validated high-entropy sessionId queries via isValidOrderLookupToken (blocking sequential
+ *     numeric pf_payment_id enumeration while preserving webhook pspReference idempotency).
+ *   - 2026-12-24 (static-thumbnail async deflate + LRU): extracted GET /api/map/static-thumbnail
+ *     into src/server/routes/staticThumbnailRoute.ts with direct scanline rasterization,
+ *     async zlib.deflate, 64-entry LRU dimension chunk cache, and in-flight miss coalescing.
  *   - 2026-12-21 (proxy coalescing + LRU): extracted byte-bounded UTF-8 Buffer
  *     ProxyLruCache (64 MiB cap, true LRU recency refresh) and single-flight
  *     GET coordinator into src/server/http/proxyCoordinator.ts; concurrent GET
@@ -158,7 +165,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - 2026-09-09 (GEV Spatial Intelligence): Mounted /api/context/property-dossier, /api/context/weather, /api/context/fires, /api/context/seismic with SSRF allowlisting, LRU caching, and Null-Island [0,0] rejection.
  *   - 2026-09-09: Eliminated synthetic mock polygons in getProvincialCadastreGeoJson; replaced with authoritative 200-feature WCG Surveyor General seed data + live background sync from /server2/. Hardened /api/places/nearby and /api/property/streetview-availability with EPSG:4326 bounds and Null-Island guards.
  *   - 2026-09-10 (Sentinel-2 Earth Observation): Mounted /api/context/earth-observation (GET/POST) with STAC NDVI, canopy health, urban heat resilience, DataGovernor coalescing, and Null-Island [0,0] guardrails.
- *   - 2026-09-10 (Outbound MCP Server D19): Mounted official SSEServerTransport endpoints (GET /api/mcp/sse, POST /api/mcp/messages, POST /api/mcp/message) connecting createCapewiseMcpServer with 6-tool spatial intelligence suite.
+ *   - 2026-09-10 (Outbound MCP Server D19): Mounted initial MCP HTTP endpoints connecting createCapewiseMcpServer with 6-tool spatial intelligence suite (later migrated on 2026-12-24 to StreamableHTTPServerTransport at /api/mcp for POST, GET, DELETE).
  *   - 2026-09-12 (Phase 3 env): /api/maps/solar hardened to structured 503 unavailable (no invented panels) with EPSG:4326 + Null-Island guards; added GET /api/context/air-quality (Open-Meteo current + CoCT PM10 historical note); allowlisted air-quality-api.open-meteo.com.
  *   - 2026-09-13 (Phase 3 ts-fixes): Fixed TS2769 (Object.entries freshness tsStr unknown cast
  *     in areaSummary cache stale check); removed broken dynamic import of client-only
@@ -261,6 +268,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     earthEngineRoutes.ts, planningDossierRoutes.ts, valuationAppealPacket.ts)
  *     into server.ts and removed duplicated inline handler bodies while
  *     preserving inline middleware chains and registration order.
+ *   - 2026-12-24 (CSP hardening): Wired contentSecurityPolicyForMode() from
+ *     src/server/contentSecurityPolicy.ts into startServer() to enforce
+ *     PRODUCTION_CONTENT_SECURITY_POLICY in production and a per-process
+ *     nonce (also passed to Vite html.cspNonce) in development, removing the
+ *     hardcoded 'unsafe-inline' script-src/style-src header.
  *   - 2026-12-21 (MCP SSE ownership): Bound every MCP SSE session in
  *     mcpSseTransports to its opening caller (authMode, ownerUid, tenantId, TTL)
  *     and enforced strict same-principal validation in handleMcpPost (HTTP 403
@@ -280,7 +292,13 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { resolveTenantAccess } from './src/server/tenantAuthorization.ts';
+import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
+import {
+  createMockPaymentCompleteHandler,
+  isMockPaymentCompleteEnabled,
+} from './src/server/routes/billingMockCompleteRoute.ts';
 import {
   createProxyHandlers,
   ProxyLruCache,
@@ -289,6 +307,7 @@ import {
   DEFAULT_PROXY_CACHE_MAX_ENTRY_BYTES,
   DEFAULT_PROXY_CACHE_TTL_MS,
 } from './src/server/http/proxyCoordinator.ts';
+import { createCctCadastreProxyHandler } from './src/server/routes/cctCadastreProxyRoute.ts';
 import {
   type McpSseSessionRecord,
   DEFAULT_MCP_SSE_SESSION_TTL_MS,
@@ -306,6 +325,12 @@ import {
   fulfillAndStoreSealedDossier,
   fetchVerifiedSealedPdf,
 } from './src/server/commercial/commercialArtifactService.ts';
+import {
+  listAllAuthUsers,
+  syncAdminUserRoles,
+  fetchMismatchReportSources,
+  reconcileFixUserMismatchSql,
+} from './src/server/services/adminUserSyncService.ts';
 import dotenv from 'dotenv';
 dotenv.config();
 import { initServerSentry, setupServerErrorHandler } from './src/server/sentry';
@@ -313,22 +338,48 @@ import { initServerSentry, setupServerErrorHandler } from './src/server/sentry';
 // Initialize server-side Sentry error tracking and performance monitoring
 initServerSentry();
 
+// @google-cloud/firestore (via google-gax GrpcClient.createStub) emits
+// unhandled rejections when Application Default Credentials are absent in
+// local/CI environments, even when callers await Firestore calls inside
+// try/catch. Prevent missing-ADC background rejections from crashing the server.
+process.on('unhandledRejection', (reason) => {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  if (message.includes('Could not load the default credentials')) {
+    console.warn('[SERVER] Ignored google-gax missing ADC rejection:', message);
+    return;
+  }
+  console.error('[SERVER] Unhandled promise rejection:', reason);
+});
+
 import http from 'http';
 import express from "express";
 import path from "path";
-import admin from 'firebase-admin';
-import { cert, getApps } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore';
+import { FieldValue, FieldPath } from 'firebase-admin/firestore';
+import {
+  adminApp,
+  type FirebaseAdminConfig,
+  initializeServerAdminApp,
+  getAdminApp,
+  getAdminAuth,
+  getAdminDb,
+} from './src/server/firebaseAdmin.ts';
+import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
+import {
+  invalidateLayerTileCache,
+  buildLayerTileCacheKey,
+  setTileCacheEntry,
+} from './src/server/http/tileCache.ts';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { BigQuery } from '@google-cloud/bigquery';
 import fs from 'fs';
 import crypto from 'crypto';
-import zlib from 'zlib';
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
+import { createApiCorsOptionsDelegate } from './src/server/corsConfig.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports, used server-side for spatial buffer/intersection/distance APIs.
@@ -348,8 +399,8 @@ import {
 } from './src/db/operations.ts';
 import { db as sqlDb } from './src/db/index.ts';
 import { searchProperties as backendSearchProperties } from './src/backend/searchApi.ts';
+import { buildAlgoliaSearchFilters } from './src/backend/algolia.ts';
 import { users as sqlUsersTable } from './src/db/schema.ts';
-import { eq } from 'drizzle-orm';
 import { ParcelPotentialService } from './src/services/planning/ParcelPotentialService.ts';
 import { PlanningScreeningService } from './src/services/planning/PlanningScreeningService.ts';
 import { handleHeritageRequest } from './src/services/planning/HeritageService.ts';
@@ -386,6 +437,7 @@ import {
 } from './src/services/solar/solarReportHandlers.ts';
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
 import { createPropertiesTileFallbackHandler } from './src/server/routes/propertiesTileFallbackRoute.ts';
+import { createStaticThumbnailHandler } from './src/server/routes/staticThumbnailRoute.ts';
 import {
   createTenantOverlayDescriptorHandler,
   createTenantOverlayRebuildHandler,
@@ -400,7 +452,7 @@ import { CommunityMappingService } from './src/services/planning/CommunityMappin
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
-import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
+import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
@@ -435,7 +487,7 @@ import {
   PaymentGatewayService,
   MockPaymentProvider,
   buildPaymentGatewayService,
-  doesEntitlementTokenMatchRequest,
+  isValidOrderLookupToken,
   resolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
@@ -449,7 +501,13 @@ import {
 } from './src/services/billing/planCatalog.ts';
 import { isPlanTier } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
+import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
+import {
+  CommercialRecoveryEmailService,
+  RecoveryEmailRateLimiter,
+  UNIFORM_RECOVERY_RESPONSE_MESSAGE,
+} from './src/services/commercial/CommercialRecoveryEmailService.ts';
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
@@ -459,7 +517,9 @@ import {
   createRequireAuth,
   createRequireRole,
   enforceSearchAccess,
+  evaluateAdminTargetAccess,
   extractBearerToken,
+  resolveEffectiveTargetClaims,
   type AuthedRequest,
   type AuthGuardDeps,
 } from './src/server/authGuard.ts';
@@ -477,13 +537,21 @@ import {
   FirestoreTenantInviteStore,
   TenantInviteError,
 } from './src/services/tenancy/TenantInviteService.ts';
-import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
-import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
+import {
+  buildInvitePreviewResponse,
+  isEligiblePersonalWorkspaceUpgrade,
+} from './src/services/tenancy/inviteClaimHelpers.ts';
+import { createCapewiseMcpServer, type McpActorContext } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
 import { coctFY2025 } from './src/services/SpatialComputationService.ts';
 import { CAPE_TOWN_RECORDED_PLACES } from './src/services/neighborhood/fixtures.ts';
 import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
-import { renderMapShell } from './src/entry-server.tsx';
+import { renderMapShell, warmMapShellCache } from './src/entry-server.tsx';
+import {
+  preloadProductionIndexHtml,
+  registerProductionMapSsrRoute,
+  registerProductionSpaFallbackRoute,
+} from './src/server/routes/productionSpaRoutes.ts';
 import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
 import { createEnvironmentalRiskRouter } from './src/server/routes/environmentalRiskRoutes.ts';
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
@@ -526,9 +594,16 @@ import {
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
 import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
+import {
+  createListApiKeysHandler,
+  createCreateApiKeyHandler,
+  createRevokeApiKeyHandler,
+  type ApiKeysRouteDependencies,
+} from './src/server/routes/apiKeysRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
+import { warmChoroplethCache } from './src/server/routes/suburbRoutes.ts';
 import {
   createGeminiHandler,
   createSpatialAnalyzeHandler,
@@ -544,6 +619,12 @@ import {
   type PlanningDossierDependencies,
 } from './src/server/routes/planningDossierRoutes.ts';
 import {
+  DossierVerificationLedger,
+  DEFAULT_DOSSIER_LEDGER_MAX_ENTRIES,
+  DEFAULT_DOSSIER_LEDGER_TTL_MS,
+  resolveDossierVerificationRecord,
+} from './src/server/routes/dossierVerificationLedger.ts';
+import {
   createValuationAppealPacketHandler,
   type ValuationAppealPacketDependencies,
 } from './src/server/routes/valuationAppealPacket.ts';
@@ -556,6 +637,7 @@ import {
   evaluateEnrichmentTenantAccess,
   validatePropertyEnrichmentId,
 } from './src/server/routes/propertyEnrichmentRoutes.ts';
+import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -634,6 +716,13 @@ const autoProvisionLimiter = rateLimit({
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
+const invitePreviewLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
 // Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
 // limiter protects the descriptor read without coupling it to authenticated app
 // traffic; the client falls back to /api/tiles on any non-200 response.
@@ -647,7 +736,7 @@ const pmtilesDescriptorLimiter = rateLimit({
   }
 });
 
-let firebaseConfig: any = null;
+let firebaseConfig: FirebaseAdminConfig | null = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
 
 const pruneGoogleMapsSessionCache = () => {
@@ -664,30 +753,25 @@ if (typeof setInterval !== 'undefined') {
 
 async function startServer() {
   const app = express();
+  const isProduction = process.env.NODE_ENV === 'production';
+  let cspNonce: string | undefined;
+  let contentSecurityPolicy: string;
+  if (isProduction) {
+    contentSecurityPolicy = contentSecurityPolicyForMode("production");
+  } else {
+    // Vite 8 propagates this nonce to its React-refresh preamble and dev CSS tags.
+    cspNonce = crypto.randomBytes(16).toString('base64');
+    contentSecurityPolicy = contentSecurityPolicyForMode('development', cspNonce);
+  }
   const solarSiteService = new SolarSiteService();
   const httpServer = http.createServer(app);
-  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
-    res.setHeader(
-      'Content-Security-Policy',
-      "default-src 'self'; " +
-      "script-src 'self' 'unsafe-inline' https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://maps.googleapis.com; " +
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-      "font-src 'self' data:; " +
-      "img-src 'self' data: blob: https:; " +
-      "connect-src 'self' https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://demotiles.maplibre.org https://capewise-fd-dev-api.azurewebsites.net wss:; " +
-      "frame-src 'self' https://*.firebaseapp.com https://www.google.com https://accounts.google.com; " +
-      "worker-src 'self' blob:; " +
-      "child-src 'self' blob:; " +
-      "object-src 'none'; " +
-      "frame-ancestors 'none'; " +
-      "base-uri 'self';"
-    );
+    res.setHeader('Content-Security-Policy', contentSecurityPolicy);
     next();
   });
   // HTTP compression FIRST among response middleware (before static + API
@@ -744,47 +828,7 @@ async function startServer() {
     console.log("[INIT] Project ID detected in env/config: " + (process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || firebaseConfig?.projectId));
   }
 
-  let adminApp: any = null;
-  let _db: FirebaseFirestore.Firestore | null = null;
-
-  const ensureAdminAppCompat = (app: any) => {
-    if (app && !app.auth) {
-      app.auth = () => getAuth(app);
-    }
-    return app;
-  };
-
-  const getDb = () => {
-    if (_db) return _db;
-    
-    if (!adminApp) {
-      const apps = getApps();
-      if (apps && apps.length > 0 && apps[0]) {
-        adminApp = ensureAdminAppCompat(apps[0]);
-      }
-    }
-    
-    if (!adminApp) {
-      console.warn("[INIT] getDb called but adminApp is not initialized yet.");
-      return null;
-    }
-    
-    try {
-      const dbId = firebaseConfig?.firestoreDatabaseId;
-      if (dbId && dbId !== '(default)' && dbId !== '') {
-        console.log(`[INIT] Initializing Firestore for database ID: ${dbId}`);
-        _db = getFirestore(adminApp, dbId);
-      } else {
-        console.log("[INIT] Initializing Firestore for default database.");
-        _db = getFirestore(adminApp);
-      }
-      return _db;
-    } catch (e: any) {
-      console.error("[INIT] Failed to initialize Firestore:", e.message);
-      _db = getFirestore(adminApp);
-      return _db;
-    }
-  };
+  const getDb = () => getAdminDb(firebaseConfig?.firestoreDatabaseId);
 
   /**
    * Authorization roles that grant platform-wide privilege.
@@ -814,7 +858,7 @@ async function startServer() {
    * role=null and holds no privilege.
    */
   const resolveRequesterIdentity = async (
-    decodedToken: any,
+    decodedToken: unknown,
     opts: { db?: FirebaseFirestore.Firestore | null } = {},
   ): Promise<{
     role: string | null;
@@ -824,15 +868,17 @@ async function startServer() {
     isSuperAdmin: boolean;
     isTenantAdmin: boolean;
   }> => {
+    const token = decodedToken as { uid?: string; email?: string; role?: string; tenantId?: string | null; isSuperAdmin?: boolean; [key: string]: unknown };
     let role: string | null = null;
     let tenantId: string | null = null;
     let claimSuperFlag = false;
 
     // 1. Server-minted custom claims - the source firestore.rules trusts.
-    if (adminApp && decodedToken?.uid) {
+    const adminAuth = getAdminAuth();
+    if (adminAuth && token?.uid) {
       try {
-        const authUser = await adminApp.auth().getUser(decodedToken.uid);
-        const claims: any = (authUser && authUser.customClaims) || {};
+        const authUser = await adminAuth.getUser(token.uid);
+        const claims = (authUser && authUser.customClaims) || {};
         if (typeof claims.role === 'string' && claims.role) role = claims.role;
         // An explicit tenantId key (including null for platform admins) counts as
         // resolved so we do not resurrect a stale tenant from the profile.
@@ -840,21 +886,21 @@ async function startServer() {
           tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
         }
         claimSuperFlag = claims.isSuperAdmin === true;
-      } catch (e: any) {
+      } catch (e) {
         // Deleted/deactivated Auth accounts expose no claims; fall through.
       }
     }
 
     // 2. Claims embedded in the ID token itself (present once a custom token
     //    minted by the dev-auth route has been exchanged client-side).
-    if (decodedToken) {
-      if (!role && typeof decodedToken.role === 'string' && decodedToken.role) {
-        role = decodedToken.role;
+    if (token) {
+      if (!role && typeof token.role === 'string' && token.role) {
+        role = token.role;
       }
-      if (!tenantId && 'tenantId' in decodedToken) {
+      if (!tenantId && 'tenantId' in token) {
         tenantId =
-          typeof decodedToken.tenantId === 'string' && decodedToken.tenantId
-            ? decodedToken.tenantId
+          typeof token.tenantId === 'string' && token.tenantId
+            ? token.tenantId
             : null;
       }
     }
@@ -867,8 +913,8 @@ async function startServer() {
     const isSuperAdmin = claimSuperFlag || SUPER_ADMIN_ROLES.includes(normalized ?? '');
     return {
       role: normalized,
-      uid: decodedToken.uid ?? null,
-      email: decodedToken.email ?? null,
+      uid: token.uid ?? null,
+      email: token.email ?? null,
       tenantId,
       isSuperAdmin,
       isTenantAdmin: isSuperAdmin || normalized === 'tenant_admin' || normalized === 'owner',
@@ -882,12 +928,13 @@ async function startServer() {
   const adminRequireRole = (roles: readonly string[]): express.RequestHandler => {
     return (req, res, next) => {
       const db = getDb();
-      if (!adminApp || !db) {
+      const adminAuth = getAdminAuth();
+      if (!adminAuth || !db) {
         res.status(500).json({ error: 'Firebase Admin not initialized' });
         return;
       }
       const deps: AuthGuardDeps = {
-        verifyToken: (idToken) => adminApp!.auth().verifyIdToken(idToken),
+        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
       };
       createRequireRole(roles, deps)(req, res, next);
@@ -897,14 +944,15 @@ async function startServer() {
   // Phase 2 (self-service family): any-authenticated gate. Verifies the bearer
   // token and resolves identity via the same resolver; role/tenant checks stay
   // in the handler on (req as AuthedRequest).auth.identity.
-  const requireAuth = (options: { structuredErrors?: boolean } = {}): express.RequestHandler => {
+  const requireAuth = (options: { structuredErrors?: boolean; allowApiKey?: boolean } = {}): express.RequestHandler => {
     return (req, res, next) => {
-      if (options.structuredErrors && !extractBearerToken(req)) {
+      if (options.structuredErrors && !extractBearerToken(req) && !(options.allowApiKey && req.headers['x-api-key'])) {
         res.status(401).json({ error: 'missing bearer token', code: 'UNAUTHENTICATED' });
         return;
       }
       const db = getDb();
-      if (!adminApp || !db) {
+      const adminAuth = getAdminAuth();
+      if (!adminAuth || !db) {
         res.status(500).json({
           error: 'Firebase Admin not initialized',
           ...(options.structuredErrors ? { code: 'AUTH_PROVIDER_UNAVAILABLE' } : {}),
@@ -912,9 +960,13 @@ async function startServer() {
         return;
       }
       const deps: AuthGuardDeps = {
-        verifyToken: (idToken) => adminApp!.auth().verifyIdToken(idToken),
+        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
       };
+      if (options.allowApiKey) {
+        createRequireAuthOrApiKey(deps, { getDb }, options)(req, res, next);
+        return;
+      }
       createRequireAuth(deps, options)(req, res, next);
     };
   };
@@ -944,162 +996,58 @@ async function startServer() {
         collection: (name: string) => ({
           doc: (id: string) => getDb()!.collection(name).doc(id),
         }),
-        runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) =>
+        runTransaction: <T>(updateFunction: (transaction: FirebaseFirestore.Transaction) => Promise<T>) =>
           getDb()!.runTransaction(updateFunction),
       },
       secretKey,
     });
   };
 
-  try {
-    const existingApps = getApps();
-    if (existingApps && existingApps.length > 0 && existingApps[0]) {
-      adminApp = ensureAdminAppCompat(existingApps[0]);
-      console.log("[INIT] Using existing Firebase Admin app.");
-    } else {
-       // Check for service account key first
-       const saKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-       if (saKey) {
-         try {
-           let key = saKey.trim();
-           // Remove potential wrapping quotes
-           if (key.startsWith('"') && key.endsWith('"')) {
-             key = key.substring(1, key.length - 1);
-           }
-           
-           let serviceAccount: any = null;
-           
-           // Strategy: Try JSON directly first, then try decoding if it looks like base64
-           if (key.startsWith('{')) {
-             try {
-               serviceAccount = JSON.parse(key);
-               console.log("[INIT] SA key parsed as direct JSON.");
-             } catch (e) {
-               console.error("[INIT] SA key starts with { but failed to parse as JSON.");
-               throw e;
-             }
-           } else {
-             // Maybe it is base64?
-             try {
-               const decoded = Buffer.from(key.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
-               if (decoded.trim().startsWith('{')) {
-                 serviceAccount = JSON.parse(decoded);
-                 console.log("[INIT] SA key successfully decoded from Base64.");
-               }
-             } catch (e) {
-               // Ignore and try raw parse if it wasn't base64
-             }
-             
-             if (!serviceAccount) {
-               // Last ditch effort: try parsing raw key even if it doesn't start with {
-               serviceAccount = JSON.parse(key);
-               console.log("[INIT] SA key parsed as raw JSON (no leading { detected).");
-             }
-           }
-           
-           const projectId = firebaseConfig?.projectId || serviceAccount.project_id;
-           adminApp = ensureAdminAppCompat(admin.initializeApp({
-             credential: cert(serviceAccount),
-             projectId
-           }));
-           console.log(`[INIT] Initialized via Service Account for project: ${projectId}`);
-         } catch (parseErr: any) {
-           console.error("[INIT] Critical error parsing FIREBASE_SERVICE_ACCOUNT_KEY:", parseErr.message);
-           console.log("[INIT] Key hint (first 15 chars):", saKey.trim().substring(0, 15));
-           
-           const projectId = firebaseConfig?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
-           adminApp = ensureAdminAppCompat(admin.initializeApp({ projectId }));
-           console.log(`[INIT] Falling back to Default Application Credentials for project: ${projectId}`);
-         }
-       } else {
-         const projectId = firebaseConfig?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
-         adminApp = ensureAdminAppCompat(admin.initializeApp({ projectId }));
-         console.log(`[INIT] Initialized via Default Application Credentials (no SA key found) for project: ${projectId}`);
-       }
-    }
-  } catch (initErr: any) {
-    console.error("[INIT] Early initialization error:", initErr.message);
-    // Continue anyway to see if we can recover later
+  initializeServerAdminApp(firebaseConfig);
+
+  // Diagnostic check for Firestore — only run when credentials, an emulator, or a
+  // GCP runtime metadata service are configured; otherwise google-gax's internal
+  // gRPC stub creation can emit an unhandled NO_ADC_FOUND rejection and crash the
+  // server during credential-free CI/local runs (e.g. route-reachability tests).
+  const hasFirestoreRuntimeCredentials = Boolean(
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY ||
+    process.env.GOOGLE_APPLICATION_CREDENTIALS ||
+    process.env.FIRESTORE_EMULATOR_HOST ||
+    process.env.K_SERVICE ||
+    process.env.GCE_METADATA_HOST
+  );
+  if (hasFirestoreRuntimeCredentials) {
+    setTimeout(async () => {
+      try {
+        const db = getDb();
+        if (!db) {
+          console.error("[INIT] Firestore could not be initialized (db is null).");
+          return;
+        }
+
+        console.log(`[INIT] Running Firestore health check on db: ${firebaseConfig?.firestoreDatabaseId || '(default)'}...`);
+        // We try to read a metadata doc or just do a simple list (limit 1)
+        await db.collection('_app_check').limit(1).get();
+        console.log("[INIT] Firestore connection verified.");
+      } catch (err) {
+        console.warn(`[INIT] Firestore health check failed: ${err.message}`);
+        if (err.message.includes('PERMISSION_DENIED')) {
+          console.info("[INIT] Suggestion: Ensure the service account has 'Cloud Datastore User' role on the project and 'ai-studio-*' database.");
+        }
+      }
+    }, 1000);
+  } else {
+    console.info("[INIT] Skipping startup Firestore health check (no explicit Firebase credentials or emulator configured).");
   }
 
-  // google-gax's GrpcClient.createStub() can reject in a detached background
-  // promise when Application Default Credentials are absent (offline dev / CI).
-  // Intercept only that known ADC error so the Express server degrades
-  // gracefully instead of crashing mid-request; fail fast on all other errors.
-  process.on('unhandledRejection', (reason: unknown) => {
-    const msg = reason instanceof Error ? reason.message : String(reason);
-    if (msg.includes('Could not load the default credentials')) {
-      console.warn('[INIT] Suppressing unhandled Google ADC rejection (no default credentials in this environment).');
-      return;
-    }
-    console.error('[FATAL] Unhandled promise rejection:', reason);
-    process.exit(1);
-  });
-
-  // Diagnostic check for Firestore
-  setTimeout(async () => {
-    try {
-      const db = getDb();
-      if (!db) {
-        console.error("[INIT] Firestore could not be initialized (db is null).");
-        return;
-      }
-
-      console.log(`[INIT] Running Firestore health check on db: ${firebaseConfig?.firestoreDatabaseId || '(default)'}...`);
-      // We try to read a metadata doc or just do a simple list (limit 1)
-      await db.collection('_app_check').limit(1).get();
-      console.log("[INIT] Firestore connection verified.");
-    } catch (err: any) {
-      console.warn(`[INIT] Firestore health check failed: ${err.message}`);
-      if (err.message.includes('PERMISSION_DENIED')) {
-        console.info("[INIT] Suggestion: Ensure the service account has 'Cloud Datastore User' role on the project and 'ai-studio-*' database.");
-      }
-    }
-  }, 1000);
-
-  // CORS for the Firebase-hosted SPA and dev origins calling this backend cross-origin.
-  // Allowlist = exact production Hosting origins + local dev (non-credentialed) + optional CORS_ORIGINS.
-  // Credentials ONLY allowed for exact production origins.
-  const productionOrigins = [
-    'https://capewise-fd-dev.web.app',
-    'https://capewise-fd-dev.firebaseapp.com',
-  ];
-  const devOrigins = [
-    'http://localhost:5173',
-    'http://localhost:5000',
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-    'http://localhost:3001',
-    'http://127.0.0.1:3001',
-    `http://localhost:${PORT}`,
-    `http://127.0.0.1:${PORT}`,
-    'http://localhost:3005',
-    'http://127.0.0.1:3005',
-    'http://localhost:3100',
-    'http://127.0.0.1:3100',
-    'http://127.0.0.1:5173',
-  ];
-  const extraOrigins = (process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-  const allowedCorsOrigins = [...productionOrigins, ...devOrigins, ...extraOrigins];
-
-  app.use('/api', cors({
-    origin: (origin, callback) => {
-      if (!origin) {
-        // Allow non-browser clients (curl, server-to-server) with no origin
-        callback(null, true);
-        return;
-      }
-      if (allowedCorsOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error(`CORS origin blocked: ${origin}`));
-      }
-    },
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-requested-with'],
-    credentials: true,
-    maxAge: 3600,
-  }));
+  // CORS for the Firebase-hosted SPA and (non-production) dev origins calling this backend cross-origin.
+  // Allowlist = exact production Hosting origins + optional CORS_ORIGINS (credentialed)
+  // + exact loopback dev origins when NODE_ENV !== 'production' (non-credentialed).
+  app.use('/api', cors(createApiCorsOptionsDelegate({
+    nodeEnv: process.env.NODE_ENV,
+    port: PORT,
+    corsOriginsEnv: process.env.CORS_ORIGINS,
+  })));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
@@ -1124,7 +1072,6 @@ async function startServer() {
     'tiles.openfreemap.org',
     'demotiles.maplibre.org',
     'basemaps.cartocdn.com',
-    's3.amazonaws.com',
   ]);
   const proxyLruCache = new ProxyLruCache({
     maxEntries: DEFAULT_PROXY_CACHE_MAX_ENTRIES,
@@ -1143,67 +1090,16 @@ async function startServer() {
 
   // City of Cape Town Cadastre Upstream Proxy (live ODP FeatureServers;
   // citymaps EGISViewer MapServer 57/59 is dead: 499 Token Required /
-  // 500 Service not started). Select via ?upstream=parcels|zoning.
-  const CCT_UPSTREAMS: Record<string, string> = {
-    parcels: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
-    zoning: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
-    provincial: 'https://gis.westerncape.gov.za/server2/rest/services',
-  };
-  app.all(['/api/cct-cadastre', '/api/cct-cadastre/*splat'], cctCadastreLimiter, async (req, res) => {
-    const rawPath = req.url
-      .replace(/^\/api\/cct-cadastre\/?/, '')
-      .replace(/([?&])upstream=[^&]*&?/, '$1')
-      .replace(/[?&]$/, '');
-    const upstreamKey = (((req.query as Record<string, unknown>).upstream as string) || 'parcels').toLowerCase();
-    const upstreamBase = CCT_UPSTREAMS[upstreamKey];
-    if (!upstreamBase) {
-      return res.status(400).json({ error: `Unknown upstream '${upstreamKey}'. Use upstream=parcels|zoning.`, features: [], fallback: true });
-    }
-    const targetUrl = rawPath ? `${upstreamBase}/${rawPath.replace(/^\//, '')}` : upstreamBase;
-    console.log(`[CCT_CADASTRE_PROXY] Requesting: ${targetUrl}`);
-    
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
-      const response = await fetch(targetUrl, {
-        method: req.method,
-        headers: {
-          'Accept': 'application/json, text/plain, */*',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-        },
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
-
-      const contentType = response.headers.get('content-type') || '';
-      const text = await response.text();
-      
-      if (!response.ok) {
-        return res.status(200).json({ error: `Upstream status ${response.status}`, features: [], fallback: true });
-      }
-
-      if (contentType.includes('json')) {
-        try {
-          return res.json(JSON.parse(text));
-        } catch {
-          return res.status(200).json({ error: 'JSON parse failure', features: [], fallback: true });
-        }
-      }
-      res.setHeader('content-type', contentType);
-      return res.send(text);
-    } catch (err: any) {
-      console.warn('[CCT_CADASTRE_PROXY_WARN] Upstream CoCT server note:', err?.message || err);
-      return res.status(200).json({ 
-        error: err?.name === 'AbortError' ? 'Timeout reaching CoCT MapServer' : (err?.message || 'Upstream unavailable'),
-        features: [],
-        fallback: true
-      });
-    }
-  });
+  // 500 Service not started). Select via ?upstream=parcels|zoning|provincial.
+  app.get(
+    ['/api/cct-cadastre', '/api/cct-cadastre/*splat'],
+    cctCadastreLimiter,
+    createCctCadastreProxyHandler()
+  );
 
   // Health Check — registered unconditionally before the dev/prod branch so
   // /api/health answers in production (dist) as well as dev (Vite middleware).
-  registerHealthRoute(app, { getAdminApp: () => adminApp });
+  registerHealthRoute(app, { getAdminApp });
 
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
@@ -1324,11 +1220,8 @@ async function startServer() {
       console.log("[DEV_LOGIN] Attempt received for:", req.body?.email);
       const { email, password } = req.body || {};
 
-      if (!adminApp) {
-        const apps = getApps();
-        if (apps && apps.length > 0 && apps[0]) adminApp = ensureAdminAppCompat(apps[0]);
-      }
-      if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      const adminAuth = getAdminAuth();
+      if (!adminAuth) return res.status(500).json({ error: 'Firebase Admin not initialized' });
       const db = getDb();
 
       const match = devIdentities.find(u => u.email === email && u.password === password);
@@ -1359,9 +1252,9 @@ async function startServer() {
         const claims = { role: match.role, tenantId: match.tenantId, isSuperAdmin: match.role === 'super_admin' };
         let customToken: string | null = null;
         try {
-          customToken = await adminApp.auth().createCustomToken(match.uid, claims);
+          customToken = await getAdminAuth()!.createCustomToken(match.uid, claims);
           console.log(`[DEV_LOGIN] Successfully generated custom token for ${match.email}`);
-        } catch (tokenErr: any) {
+        } catch (tokenErr) {
           console.warn(`[DEV_LOGIN] Custom token signing unavailable (${tokenErr.message}). Using direct devUser authentication.`);
         }
 
@@ -1376,7 +1269,7 @@ async function startServer() {
             displayName: match.role === 'super_admin' ? 'SuperAdmin' : match.role === 'tenant_admin' ? 'Tenant Admin' : 'Standard User'
           }
         });
-      } catch (err: any) {
+      } catch (err) {
         console.error("[DEV_LOGIN_ERR]", err);
         return sendSafeError(res, err);
       }
@@ -1389,7 +1282,7 @@ async function startServer() {
   // Proxy Routes
   app.post('/api/process-geojson', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     const { layerId, geojson, tenantId } = req.body;
 
@@ -1428,7 +1321,7 @@ async function startServer() {
       });
       
       res.json({ success: true, message: `Successfully processed ${featureCount} features.` });
-    } catch (err: any) {
+    } catch (err) {
       console.error("GEOJSON_PROCESS_ERROR", err);
       sendSafeError(res, err);
     }
@@ -1436,7 +1329,7 @@ async function startServer() {
 
   app.post('/api/recompute-tiles', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     const { tenantId, dataCollection } = req.body;
 
@@ -1471,7 +1364,7 @@ async function startServer() {
       }, 2000);
 
       res.json({ success: true, message: "Tile recomputation triggered successfully." });
-    } catch (err: any) {
+    } catch (err) {
       sendSafeError(res, err);
     }
   });
@@ -1498,11 +1391,12 @@ async function startServer() {
   app.get('/api/search', searchLimiter, async (req, res) => {
     const query = req.query.q as string || '';
     const requestedTenantId = (req.query.tenantId as string) || undefined;
-    if (extractBearerToken(req) && !adminApp) {
+    const adminAuth = getAdminAuth();
+    if (extractBearerToken(req) && !adminAuth) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }
     const searchAccess = await enforceSearchAccess(req, requestedTenantId, {
-      verifyToken: (idToken) => adminApp!.auth().verifyIdToken(idToken),
+      verifyToken: (idToken) => adminAuth!.verifyIdToken(idToken),
       resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db: getDb() }),
     });
     if (searchAccess.allowed === false) {
@@ -1598,7 +1492,7 @@ async function startServer() {
       try {
         await backendSearchProperties(req as any, res as any);
         if ((res as any).headersSent) return;
-      } catch (e: any) {
+      } catch (e) {
         console.warn('[SEARCH_SEAM] backendSearchProperties delegate failed, falling back to local:', e.message);
       }
     }
@@ -1627,7 +1521,7 @@ async function startServer() {
         if (tenantId) {
           try {
             snap = await db.collection('erfs').where('tenantId', '==', tenantId).limit(250).get();
-          } catch (tenantQueryErr: any) {
+          } catch (tenantQueryErr) {
             console.error('[LOCAL_SEARCH_TENANT] tenant-scoped query failed:', tenantQueryErr?.message || tenantQueryErr);
             return response.status(500).json({ error: 'Search query failed', code: 'SEARCH_QUERY_FAILED' });
           }
@@ -1677,7 +1571,7 @@ async function startServer() {
           isDemoFallback: true,
           truncatedScanCap: 250,
         });
-      } catch (err: any) {
+      } catch (err) {
         console.warn("[LOCAL_SEARCH_FALLBACK] Firestore unreachable or quota exceeded, returning cached fallback fixtures:", err.message);
         return response.json({
           hits: fallbackHits,
@@ -1691,33 +1585,35 @@ async function startServer() {
       return performLocalSearch(query, res);
     }
 
+    const builtFilters = buildAlgoliaSearchFilters({
+      tenantId,
+      propertyType,
+      priceMin,
+      priceMax,
+      bedrooms,
+    });
+    if (!builtFilters.ok) {
+      return res.status(400).json({
+        error: builtFilters.error || 'Invalid search filter parameter',
+        code: 'INVALID_SEARCH_FILTER',
+      });
+    }
+
     try {
       const { algoliasearch } = await import('algoliasearch');
       const client = algoliasearch(ALGOLIA_APP_ID, ALGOLIA_API_KEY);
 
-      // P1: mirrors canonical buildAlgoliaFilters(tenantId, extra) from src/lib/algolia.ts.
-      // Server cannot import Vite client seam (import.meta.env), so keep format identical:
-      // `tenantId:<id>` first, then extra facets joined with AND. Never search without tenant when available.
-      const filters: string[] = [];
-      if (tenantId) filters.push(`tenantId:${tenantId}`);
-      if (propertyType) filters.push(`propertyType:${propertyType}`);
-
-      const numericFilters: string[] = [];
-      if (priceMin) numericFilters.push(`price>=${priceMin}`);
-      if (priceMax) numericFilters.push(`price<=${priceMax}`);
-      if (bedrooms) numericFilters.push(`bedrooms>=${bedrooms}`);
-
-      const searchParams: any = {
+      const searchParams: Record<string, unknown> = {
         query,
         hitsPerPage: 10
       };
 
-      if (filters.length > 0) {
-        searchParams.filters = filters.join(' AND ');
+      if (builtFilters.filters) {
+        searchParams.filters = builtFilters.filters;
       }
-      
-      if (numericFilters.length > 0) {
-        searchParams.numericFilters = numericFilters;
+
+      if (builtFilters.numericFilters && builtFilters.numericFilters.length > 0) {
+        searchParams.numericFilters = builtFilters.numericFilters;
       }
 
       if (lat && lng) {
@@ -1732,7 +1628,7 @@ async function startServer() {
          }]
       });
       const firstResult = results && (results as any).results ? (results as any).results[0] : null;
-      const rawHits: any[] = (firstResult && 'hits' in firstResult) ? firstResult.hits : [];
+      const rawHits: unknown[] = (firstResult && 'hits' in firstResult) ? firstResult.hits : [];
       // Defense in depth: the index filter above is server-composed, but
       // re-enforce the boundary on the way out. Public (unscoped,
       // non-super-admin) search must never surface tenant-stamped hits.
@@ -1746,7 +1642,7 @@ async function startServer() {
         return performLocalSearch(query, res);
       }
       res.json({ hits, nbHits: hits.length });
-    } catch (err: any) {
+    } catch (err) {
       console.warn('Algolia Search failed, falling back to local database search:', err.message);
       return performLocalSearch(query, res);
     }
@@ -1754,7 +1650,8 @@ async function startServer() {
 
   const geminiRouteDeps: GeminiRouteDependencies = {
     getDb,
-    getAdminApp: () => adminApp,
+    getAdminApp,
+    getAdminAuth,
   };
 
   app.post('/api/gemini', geminiLimiter, createGeminiHandler(geminiRouteDeps));
@@ -1772,7 +1669,7 @@ async function startServer() {
     }
   });
 
-  registerPlacesRoutes(app, { getDb, adminApp, mapsLimiter });
+  registerPlacesRoutes(app, { getDb, getAdminAuth, mapsLimiter });
 
   // Geocoding proxy — authenticated, rate-limited, server-side keys only.
   const geocodeLimiter = rateLimit({
@@ -1782,7 +1679,7 @@ async function startServer() {
     validate: { trustProxy: false, forwardedHeader: false }
   });
   app.use('/api/geocode', geocodeLimiter, requireAuth());
-  app.use(createGeocodeRouter({ getDb, adminApp }));
+  app.use(createGeocodeRouter({ getDb, getAdminApp }));
 
   // CSV import — authenticated, rate-limited.
   const importLimiter = rateLimit({
@@ -1792,7 +1689,7 @@ async function startServer() {
     validate: { trustProxy: false, forwardedHeader: false }
   });
   app.use('/api/import', importLimiter, requireAuth());
-  app.use(createImportRouter({ getDb, adminApp }));
+  app.use(createImportRouter({ getDb, getAdminApp }));
 
   app.get('/api/streetview/static', mapsLimiter, async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
@@ -1843,7 +1740,7 @@ async function startServer() {
       
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
-    } catch (err: any) {
+    } catch (err) {
       res.setHeader('Content-Type', 'image/png');
       res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
     }
@@ -1851,187 +1748,10 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // STATIC MAP THUMBNAIL FALLBACK (CW-PAR-004-ENH Task 1)
-  // Tenant-agnostic PNG placeholder for PDF dossier export when client WebGL
-  // capture fails. Pure-Node render (no native deps): cadastral-style grid +
-  // bbox outline with the bbox label embedded as a PNG tEXt chunk. If a
-  // headless MapLibre render becomes available it can replace
-  // buildStaticThumbnailPng without changing the route contract.
+  // Extracted to src/server/routes/staticThumbnailRoute.ts with async deflate,
+  // 64-entry LRU dimension chunk caching, and in-flight miss coalescing.
   // ---------------------------------------------------------------------------
-  const STATIC_THUMB_CRC_TABLE: number[] = (() => {
-    const table: number[] = new Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-      table[n] = c >>> 0;
-    }
-    return table;
-  })();
-
-  function staticThumbCrc32(buf: Buffer): number {
-    let crc = 0xffffffff;
-    for (let i = 0; i < buf.length; i++) {
-      crc = STATIC_THUMB_CRC_TABLE[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
-    }
-    return (crc ^ 0xffffffff) >>> 0;
-  }
-
-  function staticThumbChunk(type: string, data: Buffer): Buffer {
-    const typeBuf = Buffer.from(type, 'ascii');
-    const len = Buffer.alloc(4);
-    len.writeUInt32BE(data.length, 0);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(staticThumbCrc32(Buffer.concat([typeBuf, data])), 0);
-    return Buffer.concat([len, typeBuf, data, crc]);
-  }
-
-  type StaticThumbBboxResult =
-    | { ok: true; bbox: [number, number, number, number] }
-    | { ok: false; error: string; code: string };
-
-  function parseStaticThumbnailBbox(raw: unknown): StaticThumbBboxResult {
-    const str = Array.isArray(raw) ? raw[0] : raw;
-    if (typeof str !== 'string' || str.trim() === '') {
-      return { ok: false, error: 'Missing bbox. Expected bbox=minLng,minLat,maxLng,maxLat in EPSG:4326.', code: 'missing_bbox' };
-    }
-    const parts = str.split(',').map((p) => parseFloat(p.trim()));
-    if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) {
-      return { ok: false, error: 'Invalid bbox. Expected four finite numbers: minLng,minLat,maxLng,maxLat.', code: 'invalid_bbox' };
-    }
-    const [minLng, minLat, maxLng, maxLat] = parts;
-    if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90) {
-      return { ok: false, error: `SpatialBoundaryFailure: bbox [${str}] out of EPSG:4326 bounds (lng [-180,180], lat [-90,90]).`, code: 'spatial_boundary_failure' };
-    }
-    if (minLng >= maxLng || minLat >= maxLat) {
-      return { ok: false, error: 'Invalid bbox. Require minLng<maxLng and minLat<maxLat (non-zero area).', code: 'invalid_bbox' };
-    }
-    const centerLng = (minLng + maxLng) / 2;
-    const centerLat = (minLat + maxLat) / 2;
-    if (Math.abs(centerLng) < 0.0001 && Math.abs(centerLat) < 0.0001) {
-      return { ok: false, error: 'SpatialThresholdFailure: Null-Island [0,0] bbox strictly rejected.', code: 'spatial_threshold_failure' };
-    }
-    return { ok: true, bbox: [minLng, minLat, maxLng, maxLat] };
-  }
-
-  function buildStaticThumbnailPng(width: number, height: number, bboxLabel: string): Buffer {
-    const BG = [241, 245, 249];
-    const GRID = [203, 213, 225];
-    const FRAME = [15, 23, 42];
-    const ACCENT = [14, 152, 217];
-    const pixels = Buffer.alloc(width * height * 3);
-    for (let i = 0; i < width * height; i++) {
-      pixels[i * 3] = BG[0];
-      pixels[i * 3 + 1] = BG[1];
-      pixels[i * 3 + 2] = BG[2];
-    }
-    const setPx = (x: number, y: number, c: number[]): void => {
-      if (x < 0 || y < 0 || x >= width || y >= height) return;
-      const o = (y * width + x) * 3;
-      pixels[o] = c[0];
-      pixels[o + 1] = c[1];
-      pixels[o + 2] = c[2];
-    };
-    for (let x = 0; x < width; x += 40) {
-      for (let y = 0; y < height; y++) setPx(x, y, GRID);
-    }
-    for (let y = 0; y < height; y += 40) {
-      for (let x = 0; x < width; x++) setPx(x, y, GRID);
-    }
-    for (let x = 0; x < width; x++) {
-      for (let t = 0; t < 3; t++) {
-        setPx(x, t, FRAME);
-        setPx(x, height - 1 - t, FRAME);
-      }
-    }
-    for (let y = 0; y < height; y++) {
-      for (let t = 0; t < 3; t++) {
-        setPx(t, y, FRAME);
-        setPx(width - 1 - t, y, FRAME);
-      }
-    }
-    const mx = Math.floor(width * 0.1);
-    const my = Math.floor(height * 0.12);
-    const x0 = mx;
-    const x1 = width - 1 - mx;
-    const y0 = my;
-    const y1 = height - 1 - my;
-    for (let x = x0; x <= x1; x++) {
-      for (let t = 0; t < 2; t++) {
-        setPx(x, y0 + t, ACCENT);
-        setPx(x, y1 - t, ACCENT);
-      }
-    }
-    for (let y = y0; y <= y1; y++) {
-      for (let t = 0; t < 2; t++) {
-        setPx(x0 + t, y, ACCENT);
-        setPx(x1 - t, y, ACCENT);
-      }
-    }
-    const cx = Math.floor(width / 2);
-    const cy = Math.floor(height / 2);
-    for (let x = cx - 12; x <= cx + 12; x++) setPx(x, cy, ACCENT);
-    for (let y = cy - 12; y <= cy + 12; y++) setPx(cx, y, ACCENT);
-    const stride = 1 + width * 3;
-    const raw = Buffer.alloc(height * stride);
-    for (let y = 0; y < height; y++) {
-      raw[y * stride] = 0;
-      pixels.copy(raw, y * stride + 1, y * width * 3, (y + 1) * width * 3);
-    }
-    const ihdr = Buffer.alloc(13);
-    ihdr.writeUInt32BE(width, 0);
-    ihdr.writeUInt32BE(height, 4);
-    ihdr[8] = 8;
-    ihdr[9] = 2;
-    ihdr[10] = 0;
-    ihdr[11] = 0;
-    ihdr[12] = 0;
-    const textData = Buffer.concat([
-      Buffer.from('Description\0', 'latin1'),
-      Buffer.from(bboxLabel.slice(0, 200), 'latin1'),
-    ]);
-    return Buffer.concat([
-      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-      staticThumbChunk('IHDR', ihdr),
-      staticThumbChunk('tEXt', textData),
-      staticThumbChunk('IDAT', zlib.deflateSync(raw)),
-      staticThumbChunk('IEND', Buffer.alloc(0)),
-    ]);
-  }
-
-  app.get('/api/map/static-thumbnail', mapsLimiter, (req, res) => {
-    const { bbox, width = '600', height = '400', label = '' } = req.query;
-    const parsed = parseStaticThumbnailBbox(bbox);
-    if (parsed.ok !== true) {
-      const errResult: { ok: false; error: string; code: string } = parsed;
-      return res.status(400).json({ error: errResult.error, code: errResult.code, statusCode: 400 });
-    }
-    const wRaw = Array.isArray(width) ? width[0] : width;
-    const hRaw = Array.isArray(height) ? height[0] : height;
-    const w = Number.parseInt(String(wRaw), 10);
-    const h = Number.parseInt(String(hRaw), 10);
-    if (!Number.isInteger(w) || !Number.isInteger(h) || w < 300 || w > 1200 || h < 200 || h > 800) {
-      return res.status(400).json({
-        error: 'Invalid dimensions. width must be 300-1200 and height 200-800.',
-        code: 'invalid_dimensions',
-        statusCode: 400,
-      });
-    }
-    const labelRaw = Array.isArray(label) ? label[0] ?? '' : label;
-    const safeLabel = String(labelRaw).replace(/[^ -~]/g, '').slice(0, 64);
-    const [minLng, minLat, maxLng, maxLat] = parsed.bbox;
-    const bboxLabel =
-      `CapeWise static overview bbox=${minLng},${minLat},${maxLng},${maxLat}` +
-      (safeLabel ? ` label=${safeLabel}` : '');
-    try {
-      const png = buildStaticThumbnailPng(w, h, bboxLabel);
-      res.setHeader('Content-Type', 'image/png');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      res.setHeader('X-BBox', `${minLng},${minLat},${maxLng},${maxLat}`);
-      return res.send(png);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to render static thumbnail';
-      return res.status(500).json({ error: message, code: 'thumbnail_render_failure', statusCode: 500 });
-    }
-  });
+  app.get('/api/map/static-thumbnail', mapsLimiter, createStaticThumbnailHandler());
 
   app.get('/api/property/streetview-availability', mapsLimiter, async (req, res) => {
     const { lat, lng } = req.query;
@@ -2069,7 +1789,7 @@ async function startServer() {
       } else {
         res.json({ available: false, status: data.status });
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error('StreetView Availability Error', err);
       sendSafeError(res, err);
     }
@@ -2077,7 +1797,7 @@ async function startServer() {
 
   app.post('/api/admin/bootstrap', adminBootstrapLimiter, async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     
     const { tenantId, email, displayName, role, bootstrapSecret } = req.body;
     const SERVER_BOOTSTRAP_SECRET = process.env.ADMIN_BOOTSTRAP_SECRET;
@@ -2112,10 +1832,10 @@ async function startServer() {
     try {
       let user;
       try {
-        user = await adminApp.auth().getUserByEmail(email);
-      } catch (e: any) {
+        user = await getAdminAuth()!.getUserByEmail(email);
+      } catch (e) {
         if (e.code === 'auth/user-not-found') {
-          user = await adminApp.auth().createUser({
+          user = await getAdminAuth()!.createUser({
             email,
             displayName,
             emailVerified: true
@@ -2125,7 +1845,7 @@ async function startServer() {
         }
       }
 
-      await adminApp.auth().setCustomUserClaims(user.uid, { role: assignedRole, tenantId });
+      await getAdminAuth()!.setCustomUserClaims(user.uid, { role: assignedRole, tenantId });
       
       await db.collection('tenants').doc(tenantId).collection('users').doc(user.uid).set({
         email,
@@ -2137,10 +1857,10 @@ async function startServer() {
       }, { merge: true });
 
       // Generate a password reset link
-      const resetLink = await adminApp.auth().generatePasswordResetLink(email);
+      const resetLink = await getAdminAuth()!.generatePasswordResetLink(email);
 
       res.json({ success: true, message: "Admin bootstrapped successfully", resetLink });
-    } catch (err: any) {
+    } catch (err) {
       sendSafeError(res, err);
     }
   });
@@ -2219,7 +1939,7 @@ async function startServer() {
         { strict: true },
       );
       return res.json({ success: true, id: entry.id });
-    } catch (err: any) {
+    } catch (err) {
       console.error('[AUDIT_LOG_ROUTE] Failed to persist audit entry:', err);
       return sendSafeError(res, err, { message: 'Failed to record audit log' });
     }
@@ -2271,87 +1991,11 @@ async function startServer() {
       }
 
       return res.json({ logs });
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof AuditAuthorizationError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
       return sendSafeError(res, err, { message: 'Internal audit log query failure' });
-    }
-  });
-
-  app.post('/api/admin/audit-log', requireAuth(), adminWriteLimiter, async (req, res) => {
-    const { identity } = (req as AuthedRequest).auth;
-    const body = (req.body ?? {}) as Record<string, unknown>;
-
-    const action = typeof body.action === 'string' ? body.action.trim() : '';
-    if (!action || action.length > 128) {
-      return res.status(400).json({ error: 'action is required (max 128 chars)' });
-    }
-
-    const requestedTenant = typeof body.targetTenant === 'string' ? body.targetTenant.trim() : '';
-    const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : '';
-    const justification = typeof body.justification === 'string' ? body.justification : '';
-    const metadata =
-      body.metadata && typeof body.metadata === 'object' && !Array.isArray(body.metadata)
-        ? (body.metadata as Record<string, unknown>)
-        : {};
-
-    if (!identity.uid) {
-      return res.status(401).json({ error: 'Unauthenticated identity' });
-    }
-
-    // Tenant scope comes from the verified token, never from the request body:
-    // a client-supplied tenantId would otherwise let any authenticated user
-    // write into another tenant's audit collection. A super_admin may target
-    // another tenant explicitly; everyone else is confined to their own.
-    const wantsPlatformScope =
-      !requestedTenant || requestedTenant === 'system' || requestedTenant === 'none';
-    let tenantId: string | undefined;
-    if (identity.isSuperAdmin) {
-      tenantId = wantsPlatformScope ? undefined : requestedTenant;
-    } else {
-      if (!identity.tenantId) {
-        return res
-          .status(403)
-          .json({ error: 'Audit entries require a tenant-scoped identity' });
-      }
-      tenantId = identity.tenantId;
-    }
-    const tenantMismatch =
-      !identity.isSuperAdmin &&
-      Boolean(requestedTenant) &&
-      !wantsPlatformScope &&
-      requestedTenant !== identity.tenantId;
-
-    try {
-      const entry = await getAuditLogService().logEvent(
-        {
-          ...(tenantId ? { tenantId } : {}),
-          action,
-          outcome: 'success',
-          actor: {
-            uid: identity.uid,
-            email: identity.email ?? undefined,
-            role: identity.role || undefined,
-            rawIp: req.ip,
-            userAgent: typeof req.get('user-agent') === 'string' ? req.get('user-agent') : undefined,
-          },
-          resourceType: 'audit_action',
-          resourceId: targetId || undefined,
-          metadata: {
-            ...metadata,
-            ...(justification ? { justification } : {}),
-            // The tenant actually used is the token's; record what the client
-            // claimed so a mismatch stays visible in the trail itself.
-            ...(tenantMismatch ? { requestedTenant } : {}),
-          },
-        },
-        { strict: true },
-      );
-      return res.json({ success: true, id: entry.id });
-    } catch (err: any) {
-      console.error('[AUDIT_LOG_ROUTE] Failed to persist audit entry:', err);
-      return res.status(500).json({ error: err.message || 'Failed to record audit log' });
     }
   });
 
@@ -2409,7 +2053,7 @@ async function startServer() {
         role: invite.role,
         tenantId: invite.tenantId,
       });
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -2429,7 +2073,7 @@ async function startServer() {
       const inviteService = getTenantInviteService();
       const invites = await inviteService.listInvites(requester, requestedTenantId);
       return res.json({ invites });
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -2472,7 +2116,7 @@ async function startServer() {
       }
 
       return res.json({ success: true, invite });
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -2488,7 +2132,6 @@ async function startServer() {
     }
 
     const { decodedToken, identity } = (req as AuthedRequest).auth;
-    const requestedTenantId = typeof req.body?.tenantId === 'string' ? req.body.tenantId.trim() : '';
     const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const requestedRoleRaw = typeof req.body?.role === 'string' ? req.body.role.trim() : 'standard_user';
 
@@ -2496,17 +2139,17 @@ async function startServer() {
       return res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
     }
 
-    const resolvedTenantId = identity.isSuperAdmin
-      ? (requestedTenantId || identity.tenantId || '')
-      : (identity.tenantId || '');
-
-    if (!resolvedTenantId) {
+    const tenantResolution = resolveTenantAccess(identity, req.body?.tenantId, {
+      trimClaimTenant: false,
+      trimRequestedTenant: true,
+    });
+    if (tenantResolution.ok === false) {
+      if (tenantResolution.reason === 'cross_tenant') {
+        return res.status(403).json({ error: 'Cross-tenant invite access denied', code: 'TENANT_MISMATCH' });
+      }
       return res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
     }
-
-    if (!identity.isSuperAdmin && requestedTenantId && requestedTenantId !== resolvedTenantId) {
-      return res.status(403).json({ error: 'Cross-tenant invite access denied', code: 'TENANT_MISMATCH' });
-    }
+    const resolvedTenantId = tenantResolution.tenantId;
 
     const normalizedRequestedRole = normalizeRole(requestedRoleRaw);
     if (normalizedRequestedRole === 'super_admin' && !identity.isSuperAdmin) {
@@ -2603,7 +2246,7 @@ async function startServer() {
         deliveryChannel: dispatch.channel,
         expiresAt: invite.expiresAt,
       });
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -2613,7 +2256,7 @@ async function startServer() {
 
   const authDiagnosticsDeps: AuthDiagnosticsRouteDependencies = {
     getDb,
-    getAdminApp: () => adminApp,
+    getAdminAuth,
     parseJsonArrayEnv,
   };
   app.get('/api/admin/auth-diagnostics', adminRequireRole(['super_admin']), createAuthDiagnosticsHandler(authDiagnosticsDeps));
@@ -2623,7 +2266,7 @@ async function startServer() {
   // Core helper function: verifyOrProvisionUser
   // Checks for existence of user IDs (like 'usr-3') in both SQL user table, Firebase Auth, and Firestore before proceeding with impersonation, auto-creating a stub if missing.
   async function verifyOrProvisionUser(targetUid: string) {
-    if (!adminApp) throw new Error("Firebase Admin not initialized");
+    if (!getAdminApp()) throw new Error("Firebase Admin not initialized");
     const db = getDb();
     
     console.log(`[verifyOrProvisionUser] Checking existence of user ID '${targetUid}' across Firebase Auth, SQL, and Firestore...`);
@@ -2631,12 +2274,12 @@ async function startServer() {
     // 1. Check if user already exists in Firebase Auth by UID, email, or alias
     let authUser: any = null;
     try {
-      authUser = await adminApp.auth().getUser(targetUid);
-    } catch (err: any) {
+      authUser = await getAdminAuth()!.getUser(targetUid);
+    } catch (err) {
       if (err.code === 'auth/user-not-found') {
         if (typeof targetUid === 'string' && targetUid.includes('@')) {
           try {
-            authUser = await adminApp.auth().getUserByEmail(targetUid);
+            authUser = await getAdminAuth()!.getUserByEmail(targetUid);
           } catch (e) {
             // ignore
           }
@@ -2655,14 +2298,14 @@ async function startServer() {
       // Try by defaultUid or email
       if (stub.defaultUid) {
         try {
-          authUser = await adminApp.auth().getUser(stub.defaultUid);
+          authUser = await getAdminAuth()!.getUser(stub.defaultUid);
         } catch (e) {
           // ignore
         }
       }
       if (!authUser) {
         try {
-          authUser = await adminApp.auth().getUserByEmail(stub.email);
+          authUser = await getAdminAuth()!.getUserByEmail(stub.email);
         } catch (e) {
           // ignore
         }
@@ -2674,20 +2317,20 @@ async function startServer() {
           // No password is minted: these stub accounts are only ever reached via
           // server-minted custom tokens (impersonation), never via password sign-in.
           // A static shared password would be a standing login credential.
-          authUser = await adminApp.auth().createUser({
+          authUser = await getAdminAuth()!.createUser({
             uid: stub.defaultUid || targetUid,
             email: stub.email,
             displayName: stub.displayName,
             emailVerified: true
           });
-        } catch (createErr: any) {
+        } catch (createErr) {
           if (createErr.code === 'auth/uid-already-exists') {
             try {
-              authUser = await adminApp.auth().getUser(stub.defaultUid || targetUid);
+              authUser = await getAdminAuth()!.getUser(stub.defaultUid || targetUid);
             } catch (e) {}
           } else if (createErr.code === 'auth/email-already-exists') {
             try {
-              authUser = await adminApp.auth().getUserByEmail(stub.email);
+              authUser = await getAdminAuth()!.getUserByEmail(stub.email);
             } catch (e) {}
           }
         }
@@ -2716,7 +2359,7 @@ async function startServer() {
       try {
         if (authUser.uid && db) {
           const profileSnap = await db.collection('users').doc(authUser.uid).get();
-          const profileData: any = profileSnap.exists ? profileSnap.data() : null;
+          const profileData = profileSnap.exists ? profileSnap.data() : null;
           if (typeof profileData?.role === 'string' && profileData.role) profileRole = profileData.role;
           if (typeof profileData?.tenantId === 'string' && profileData.tenantId) profileTenantId = profileData.tenantId;
         }
@@ -2730,7 +2373,7 @@ async function startServer() {
         profileTenantId ||
         (SUPER_ADMIN_ROLES.includes(role) ? null : 'tenant_companya');
 
-      await adminApp.auth().setCustomUserClaims(authUser.uid, {
+      await getAdminAuth()!.setCustomUserClaims(authUser.uid, {
         ...currentClaims,
         role,
         tenantId,
@@ -2755,7 +2398,7 @@ async function startServer() {
                 set: { email: authUser.email || `${targetUid}@companya.com` }
               });
           }
-        } catch (sqlErr: any) {
+        } catch (sqlErr) {
           console.warn(`[verifyOrProvisionUser] SQL sync notice for '${targetUid}':`, sqlErr.message);
         }
       }
@@ -2786,7 +2429,7 @@ async function startServer() {
             await db.collection('users').doc(targetUid).set({ ...userProfile, uid: authUser.uid, aliasFor: authUser.uid }, { merge: true });
             await db.collection('user_profiles').doc(targetUid).set({ ...userProfile, uid: authUser.uid, aliasFor: authUser.uid }, { merge: true });
           }
-        } catch (fsErr: any) {
+        } catch (fsErr) {
           console.warn(`[verifyOrProvisionUser] Firestore profile notice for '${targetUid}':`, fsErr.message);
         }
       }
@@ -2867,7 +2510,7 @@ async function startServer() {
 
     app.post('/api/auth/seed-if-empty', devSeedLimiter, async (req, res) => {
       const db = getDb();
-      if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      if (!getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
       try {
         const usersSnap = await db.collection('users').limit(1).get();
@@ -2885,18 +2528,18 @@ async function startServer() {
 
         for (const u of bootstrapSeedUsers) {
           try {
-            await adminApp.auth().createUser({
+            await getAdminAuth()!.createUser({
               uid: u.uid,
               email: u.email,
               password: u.password,
               displayName: u.role === 'super_admin' ? 'System SuperAdmin' : u.role === 'tenant_admin' ? 'Organization Admin' : 'Standard User',
               emailVerified: true
             });
-          } catch (e: any) {
+          } catch (e) {
             if (e.code !== 'auth/uid-already-exists' && e.code !== 'auth/email-already-exists') throw e;
           }
 
-          await adminApp.auth().setCustomUserClaims(u.uid, {
+          await getAdminAuth()!.setCustomUserClaims(u.uid, {
             role: u.role,
             tenantId: u.tenantId,
             isSuperAdmin: u.role === 'super_admin',
@@ -2921,7 +2564,7 @@ async function startServer() {
         }
 
         return res.json({ seeded: true, message: "System seeded successfully" });
-      } catch (err: any) {
+      } catch (err) {
         // Never echo internal error text back to an unauthenticated caller.
         console.error('[DEV_SEED_ERR]', err);
         return res.status(500).json({ seeded: false, message: "Seeding failed" });
@@ -2932,7 +2575,7 @@ async function startServer() {
 
   app.post('/api/admin/create-user', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     // Guard-attached auth state (Phase 2): claims-first identity, no inline verify.
     const { identity } = (req as AuthedRequest).auth;
@@ -2957,7 +2600,7 @@ async function startServer() {
       }
 
       // 1. Create user with password
-      const user = await adminApp.auth().createUser({
+      const user = await getAdminAuth()!.createUser({
         email,
         password,
         displayName,
@@ -2965,7 +2608,7 @@ async function startServer() {
       });
 
       // 2. Set custom claims for tenant isolation
-      await adminApp.auth().setCustomUserClaims(user.uid, { role, tenantId });
+      await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
 
       // 3. Create user profile in firestore
       await db.collection('user_profiles').doc(user.uid).set({
@@ -2986,7 +2629,7 @@ async function startServer() {
       });
 
       res.json({ success: true, uid: user.uid, message: "User created and initialized successfully" });
-    } catch (err: any) {
+    } catch (err) {
       console.error('Create User Error', err);
       sendSafeError(res, err);
     }
@@ -2994,7 +2637,7 @@ async function startServer() {
 
   app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const isSuper = identity.isSuperAdmin;
@@ -3018,14 +2661,14 @@ async function startServer() {
       }
 
       // 1. Create user without password
-      const user = await adminApp.auth().createUser({
+      const user = await getAdminAuth()!.createUser({
         email,
         displayName,
         emailVerified: false,
       });
 
       // 2. Set custom claims for tenant isolation
-      await adminApp.auth().setCustomUserClaims(user.uid, { role, tenantId });
+      await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
 
       // 3. Log invite in /adminInvites collection
       await db.collection('adminInvites').doc(user.uid).set({
@@ -3046,20 +2689,20 @@ async function startServer() {
       });
 
       // 5. Generate setup link
-      const inviteLink = await adminApp.auth().generatePasswordResetLink(email);
+      const inviteLink = await getAdminAuth()!.generatePasswordResetLink(email);
 
       res.json({ success: true, inviteLink, message: "User invited successfully" });
-    } catch (err: any) {
+    } catch (err) {
       console.error('Invite Error', err);
       sendSafeError(res, err);
     }
   });
 
   const forcePasswordResetHandler = createForcePasswordResetHandler({
-    isInitialized: () => Boolean(adminApp && getDb()),
-    getUser: (uid) => adminApp!.auth().getUser(uid),
-    revokeRefreshTokens: (uid) => adminApp!.auth().revokeRefreshTokens(uid),
-    generatePasswordResetLink: (email) => adminApp!.auth().generatePasswordResetLink(email),
+    isInitialized: () => Boolean(getAdminApp() && getDb()),
+    getUser: (uid) => getAdminAuth()!.getUser(uid),
+    revokeRefreshTokens: (uid) => getAdminAuth()!.revokeRefreshTokens(uid),
+    generatePasswordResetLink: (email) => getAdminAuth()!.generatePasswordResetLink(email),
   });
 
   app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
@@ -3073,11 +2716,33 @@ async function startServer() {
   // COMMERCIAL BILLING & SUBSCRIPTION ENTITLEMENT ROUTES (PBI-039 + PBI-004 + PBI-005)
   // -------------------------------------------------------------------------
 
-  function getPaymentGatewayService(db: any): PaymentGatewayService | null {
+  function getPaymentGatewayService(db: FirebaseFirestore.Firestore): PaymentGatewayService | null {
     return buildPaymentGatewayService(db);
   }
 
-  function resolveAuthorizedBillingTenant(req: any, res: any): string | null {
+  function resolveMemberBillingTenant(req: AuthedRequest, res: express.Response): string | null {
+    const requestedTenantId =
+      (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
+      (typeof req.query?.tenantId === 'string' && req.query.tenantId.trim()) ||
+      undefined;
+    const resolution = resolveTenantAccess(req.auth?.identity, requestedTenantId, {
+      trimClaimTenant: false,
+      trimRequestedTenant: true,
+    });
+
+    if (resolution.ok === false) {
+      if (resolution.reason === 'cross_tenant') {
+        res.status(403).json({ error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' });
+        return null;
+      }
+      res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
+      return null;
+    }
+
+    return resolution.tenantId;
+  }
+
+  function resolveAuthorizedBillingTenant(req: AuthedRequest, res: express.Response): string | null {
     const identity = req.auth?.identity;
     const rawRole = identity?.role ?? null;
     const tokenPermissions = Array.isArray(req.auth?.decodedToken?.permissions)
@@ -3089,41 +2754,24 @@ async function startServer() {
       return null;
     }
 
-    const requestedTenantId =
-      (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
-      (typeof req.query?.tenantId === 'string' && req.query.tenantId.trim()) ||
-      '';
-    const tenantId = identity?.isSuperAdmin
-      ? (requestedTenantId || identity?.tenantId || '')
-      : (identity?.tenantId || '');
-
-    if (!tenantId) {
-      res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
-      return null;
-    }
-
-    if (!identity?.isSuperAdmin && requestedTenantId && requestedTenantId !== tenantId) {
-      res.status(403).json({ error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' });
-      return null;
-    }
-
-    return tenantId;
+    return resolveMemberBillingTenant(req, res);
   }
 
   // 1. Checkout session initialization (Recurring SaaS subscriptions + Single-parcel dossiers)
-  app.post("/api/billing/create-checkout-session", requireAuth({ structuredErrors: true }), async (req: any, res) => {
+  app.post("/api/billing/create-checkout-session", requireAuth({ structuredErrors: true }), async (req: express.Request, res: express.Response) => {
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
     }
 
     const body = req.body || {};
-    const uid = req.auth?.identity?.uid || req.auth?.uid;
-    const buyerEmail = req.auth?.identity?.email || req.auth?.email || body.buyerEmail || 'buyer@capewise.co.za';
+    const authReq = req as AuthedRequest;
+    const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
+    const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || body.buyerEmail || 'buyer@capewise.co.za';
 
     // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
     if (body.planId !== undefined) {
-      const tenantId = resolveAuthorizedBillingTenant(req, res);
+      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
       if (!tenantId) return;
 
       if (!isPaidPlanTier(body.planId)) {
@@ -3160,6 +2808,15 @@ async function startServer() {
             code: 'PSP_NOT_CONFIGURED',
           });
         }
+        const subStore = new SubscriptionStore({ db });
+        const existingSub = await subStore.getSubscription(tenantId).catch(() => null);
+        if (existingSub?.gatewaySubscriptionToken) {
+          await subStore.recordPendingPlanReplacement(
+            tenantId,
+            body.planId,
+            existingSub.gatewaySubscriptionToken
+          );
+        }
         const session = await paymentService.createSubscriptionCheckoutSession({
           planId: body.planId,
           tenantId,
@@ -3171,7 +2828,7 @@ async function startServer() {
         });
 
         return res.json(session);
-      } catch (err: any) {
+      } catch (err) {
         if (err?.message === 'PSP_NOT_CONFIGURED') {
           return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
         }
@@ -3218,7 +2875,7 @@ async function startServer() {
         isUpgrade: session.isUpgrade,
         isMock: session.isMock ?? false,
       });
-    } catch (err: any) {
+    } catch (err) {
       if (err?.message === 'PSP_NOT_CONFIGURED') {
         return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
       }
@@ -3276,7 +2933,13 @@ async function startServer() {
         const normalizedStatus =
           rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
 
-        const processor = new SubscriptionWebhookProcessor({ db });
+        const processor = new SubscriptionWebhookProcessor({
+          db,
+          cancelPriorSubscription:
+            typeof provider.cancelSubscription === 'function'
+              ? async (priorToken: string) => provider.cancelSubscription!({ token: priorToken })
+              : undefined,
+        });
         const subResult = await Promise.race([
           processor.process({
             tenantId,
@@ -3340,21 +3003,26 @@ async function startServer() {
         alreadyProcessed: result.alreadyProcessed,
         entitlementToken: result.entitlementToken,
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error('[Billing] Webhook error:', err);
       return sendSafeError(res, err, { message: "Failed to process webhook" });
     }
   });
 
-  // 3. Query parcel entitlement status (24-hour window)
-  app.get("/api/billing/entitlements/status", requireAuth({ structuredErrors: true }), async (req: any, res) => {
+  // 3. Query parcel entitlement status (24-hour per-parcel token or active workspace subscription)
+  app.get("/api/billing/entitlements/status", requireAuth({ structuredErrors: true }), async (req: express.Request, res: express.Response) => {
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
     }
 
-    const uid = req.auth?.identity?.uid || req.auth?.uid;
-    const buyerEmail = req.auth?.identity?.email || req.auth?.email;
+    const authReq = req as AuthedRequest;
+    const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
+    const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email;
+    const tenantId = authReq.auth?.identity?.tenantId;
+    const isSuperAdmin = Boolean(
+      authReq.auth?.identity?.isSuperAdmin || authReq.auth?.identity?.role === 'super_admin'
+    );
     const sg26 = String(req.query.sg26 || '');
     const profile = (req.query.profile as DossierProfile) || 'TIER_1_FACTUAL';
 
@@ -3371,47 +3039,40 @@ async function startServer() {
         });
       }
 
-      // Check token if passed in header or query
       const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.query.token;
       const token = typeof rawToken === 'string' ? rawToken.trim() : '';
-      if (token) {
-        const verifyRes = paymentService.verifyEntitlementToken(token);
-        if (
-          verifyRes.valid &&
-          doesEntitlementTokenMatchRequest(verifyRes, {
-            uid,
-            buyerEmail,
-            sg26,
-            profile,
-          })
-        ) {
-          return res.json({
-            entitled: true,
-            token,
-            expiresAt: verifyRes.expiresAt ? new Date(verifyRes.expiresAt).toISOString() : undefined,
-            sealId: verifyRes.sealId,
-          });
-        }
-      }
+      const subStore = new SubscriptionStore({ db });
 
-      // Check database entitlement record (bounded so unreachable Firestore fails closed instead of hanging)
-      let timeoutId: ReturnType<typeof setTimeout> | undefined;
-      const result = await Promise.race([
-        paymentService.checkEntitlement({
-          uid,
-          buyerEmail,
-          sg26,
-          profile,
-        }),
-        new Promise<never>((_, reject) => {
-          timeoutId = setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 5000);
-        }),
-      ]).finally(() => {
-        if (timeoutId) clearTimeout(timeoutId);
+      const withFirestoreTimeout = <T>(promise: Promise<T>): Promise<T> => {
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        return Promise.race([
+          promise,
+          new Promise<never>((_, reject) => {
+            timeoutId = setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 5000);
+          }),
+        ]).finally(() => {
+          if (timeoutId) clearTimeout(timeoutId);
+        });
+      };
+
+      const resolver = new BillingEntitlementResolver({
+        verifyEntitlementToken: (t) => paymentService.verifyEntitlementToken(t),
+        checkCommercialTransaction: (params) => withFirestoreTimeout(paymentService.checkEntitlement(params)),
+        getSubscription: (tId) => withFirestoreTimeout(subStore.getSubscription(tId)),
+      });
+
+      const result = await resolver.resolve({
+        uid,
+        buyerEmail,
+        tenantId,
+        isSuperAdmin,
+        sg26,
+        profile,
+        token,
       });
 
       return res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       if (err?.message === 'FIRESTORE_TIMEOUT') {
         return res.status(503).json({
           error: 'Entitlement store unavailable',
@@ -3423,65 +3084,27 @@ async function startServer() {
     }
   });
 
-  // 4. Mock payment completion (dev/test offline bypass)
-  app.post("/api/billing/mock-complete", requireAuth({ structuredErrors: true }), async (req: any, res) => {
-    const db = getDb();
-    if (!db) {
-      return res.status(500).json({ error: "Database not initialized" });
-    }
-
-    const {
-      sessionId = `sess_${Date.now()}`,
-      pspReference = `mock_pf_${Date.now()}`,
-      sg26 = 'unknown_sg26',
-      erfNumber = '1234',
-      suburb = 'Cape Town',
-      profile = 'TIER_1_FACTUAL',
-      amountZar = 199,
-    } = req.body || {};
-
-    const uid = req.auth?.identity?.uid || req.auth?.uid;
-    const buyerEmail = req.auth?.identity?.email || req.auth?.email || 'dev-tester@capewise.co.za';
-
-    try {
-      const paymentService = getPaymentGatewayService(db);
-      if (!paymentService) {
-        return res.status(503).json({
-          error: 'Payment gateway not configured',
-          code: 'PSP_NOT_CONFIGURED',
-        });
-      }
-      const result = await paymentService.processWebhookPayment({
-        pspReference,
-        sessionId,
-        amountZar: Number(amountZar),
-        status: 'COMPLETE',
-        buyerEmail,
-        uid,
-        sg26: String(sg26),
-        erfNumber: String(erfNumber),
-        suburb: String(suburb),
-        profile: profile as DossierProfile,
-      });
-
-      return res.json({
-        success: true,
-        entitlementToken: result.entitlementToken,
-        orderId: result.orderId,
-      });
-    } catch (err: any) {
-      return sendSafeError(res, err, { message: "Mock payment completion failed" });
-    }
-  });
+  // 4. Mock payment completion (dev/test offline bypass — non-production mock mode only)
+  if (isMockPaymentCompleteEnabled()) {
+    app.post(
+      "/api/billing/mock-complete",
+      requireAuth({ structuredErrors: true }),
+      createMockPaymentCompleteHandler({
+        getDb,
+        getPaymentGatewayService,
+      })
+    );
+  }
 
   // 5. Query current tenant subscription state, live seat usage, and plan catalog
-  app.get("/api/billing/subscription", requireAuth(), async (req: any, res) => {
+  // Accessible in read-only mode to all authenticated workspace members for their own tenant.
+  app.get("/api/billing/subscription", requireAuth(), async (req: express.Request, res: express.Response) => {
     const db = getDb();
     if (!db) {
       res.status(500).json({ error: "Database not initialized" });
       return;
     }
-    const tenantId = resolveAuthorizedBillingTenant(req, res);
+    const tenantId = resolveMemberBillingTenant(req as AuthedRequest, res);
     if (!tenantId) return;
 
     try {
@@ -3495,13 +3118,25 @@ async function startServer() {
       const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
       const plan = PLAN_CATALOG[planId];
 
+      const sanitizeSubscription = (sub: Record<string, unknown>) => {
+        const {
+          gatewaySubscriptionToken: _gt,
+          previousGatewaySubscriptionToken: _pgt,
+          ...safeFields
+        } = sub;
+        return {
+          ...safeFields,
+          hasGatewayMandate: Boolean(sub.gatewaySubscriptionToken),
+        };
+      };
+
       const subscription = storedSub
-        ? {
+        ? sanitizeSubscription({
             ...storedSub,
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
-          }
+          })
         : {
             tenantId,
             planId: 'free' as const,
@@ -3514,12 +3149,13 @@ async function startServer() {
             monthlyPriceZar: 0,
             cancelAtPeriodEnd: false,
             canceledAt: null,
+            hasGatewayMandate: false,
             updatedAt: null,
           };
 
       const seatUsage = {
         currentUsers: Number(tenantData.currentUsers ?? 1),
-        maxUsers: Number(tenantData.maxUsers ?? subscription.maxUsers ?? plan.maxUsers),
+        maxUsers: Number(tenantData.maxUsers ?? (subscription as { maxUsers?: number })?.maxUsers ?? plan?.maxUsers),
       };
 
       res.json({
@@ -3528,7 +3164,7 @@ async function startServer() {
         plans: listPublicPlans(),
         pspConfigured: resolvePaymentProvider(process.env) !== null,
       });
-    } catch (err: any) {
+    } catch (err) {
       sendSafeError(res, err);
     }
   });
@@ -3537,12 +3173,12 @@ async function startServer() {
   app.get(
     "/api/billing/invoices",
     adminRequireRole(["tenant_admin", "owner"]),
-    async (req: any, res) => {
+    async (req: express.Request, res: express.Response) => {
       const db = getDb();
       if (!db) {
         return res.status(500).json({ error: "Database not initialized" });
       }
-      const tenantId = resolveAuthorizedBillingTenant(req, res);
+      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
       if (!tenantId) return;
 
       try {
@@ -3563,22 +3199,23 @@ async function startServer() {
           .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 
         return res.json({ invoices });
-      } catch (err: any) {
+      } catch (err) {
         return sendSafeError(res, err, { message: "Failed to list tenant invoices" });
       }
     }
   );
 
   // 7. Cancel recurring auto-renewal at period end (Tenant Admin / Owner only)
+  // Propagates cancellation to PayFast Subscriptions API before mutating Firestore.
   app.post(
     "/api/billing/subscription/cancel",
     adminRequireRole(["tenant_admin", "owner"]),
-    async (req: any, res) => {
+    async (req: express.Request, res: express.Response) => {
       const db = getDb();
       if (!db) {
         return res.status(500).json({ error: "Database not initialized" });
       }
-      const tenantId = resolveAuthorizedBillingTenant(req, res);
+      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
       if (!tenantId) return;
 
       try {
@@ -3591,7 +3228,49 @@ async function startServer() {
           });
         }
 
-        const updated = await subStore.cancelSubscriptionAtPeriodEnd(tenantId);
+        const token = existing.gatewaySubscriptionToken?.trim() || '';
+        let requiresManualReconciliation = false;
+
+        if (token) {
+          const provider = resolvePaymentProvider(process.env);
+          if (!provider || typeof provider.cancelSubscription !== 'function') {
+            return res.status(503).json({
+              error: "Payment gateway is not configured to cancel recurring mandates.",
+              code: "PSP_NOT_CONFIGURED",
+            });
+          }
+
+          let pspRes;
+          try {
+            pspRes = await provider.cancelSubscription({ token });
+          } catch (pspErr) {
+            if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
+              return res.status(503).json({
+                error: "PayFast merchant credentials are incomplete. Cancellation aborted to prevent billing drift.",
+                code: "PSP_NOT_CONFIGURED",
+              });
+            }
+            console.error('[Billing] Upstream PayFast cancel error:', pspErr);
+            return res.status(502).json({
+              error: "Could not reach PayFast to cancel recurring billing. Your subscription was not modified; please retry.",
+              code: "PSP_CANCEL_FAILED",
+            });
+          }
+
+          if (!pspRes.success) {
+            return res.status(502).json({
+              error: pspRes.message || "PayFast rejected the cancellation request. Your subscription was not modified.",
+              code: "PSP_CANCEL_FAILED",
+            });
+          }
+        } else {
+          // No gateway token stored on tenant record — flag for manual reconciliation
+          requiresManualReconciliation = true;
+        }
+
+        const updated = await subStore.cancelSubscriptionAtPeriodEnd(tenantId, {
+          requiresManualReconciliation,
+        });
         const { decodedToken, identity } = (req as AuthedRequest).auth;
 
         try {
@@ -3610,6 +3289,8 @@ async function startServer() {
             metadata: {
               planId: existing.planId,
               currentPeriodEnd: existing.currentPeriodEnd,
+              gatewayPropagated: Boolean(token),
+              requiresManualReconciliation,
             },
           });
         } catch (auditErr) {
@@ -3619,10 +3300,335 @@ async function startServer() {
         return res.json({
           success: true,
           subscription: updated,
+          requiresManualReconciliation,
           message: "Auto-renewal canceled. Your plan remains active until the end of the current billing period.",
         });
-      } catch (err: any) {
+      } catch (err) {
         return sendSafeError(res, err, { message: "Failed to cancel subscription" });
+      }
+    }
+  );
+
+  // 7b. Resume auto-renewal before currentPeriodEnd (Tenant Admin / Owner only)
+  app.post(
+    "/api/billing/subscription/resume",
+    adminRequireRole(["tenant_admin", "owner"]),
+    async (req: express.Request, res: express.Response) => {
+      const db = getDb();
+      if (!db) {
+        return res.status(500).json({ error: "Database not initialized" });
+      }
+      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
+      if (!tenantId) return;
+
+      try {
+        const subStore = new SubscriptionStore({ db });
+        const existing = await subStore.getSubscription(tenantId);
+        if (!existing || existing.planId === 'free') {
+          return res.status(400).json({
+            error: "No paid subscription found to resume.",
+            code: "NO_ACTIVE_PAID_SUBSCRIPTION",
+          });
+        }
+
+        if (!existing.cancelAtPeriodEnd) {
+          return res.status(400).json({
+            error: "Auto-renewal is already active for this workspace.",
+            code: "ALREADY_ACTIVE",
+          });
+        }
+
+        if (existing.currentPeriodEnd && new Date(existing.currentPeriodEnd).getTime() <= Date.now()) {
+          return res.status(400).json({
+            error: "The current billing period has already ended. Please start a new subscription.",
+            code: "PERIOD_ENDED",
+          });
+        }
+
+        const token = existing.gatewaySubscriptionToken?.trim() || '';
+        if (token) {
+          const provider = resolvePaymentProvider(process.env);
+          if (!provider || typeof provider.unpauseSubscription !== 'function') {
+            return res.status(503).json({
+              error: "Payment gateway is not configured to resume recurring mandates.",
+              code: "PSP_NOT_CONFIGURED",
+            });
+          }
+
+          let pspRes;
+          try {
+            pspRes = await provider.unpauseSubscription({ token });
+          } catch (pspErr) {
+            if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
+              return res.status(503).json({
+                error: "PayFast merchant credentials are incomplete.",
+                code: "PSP_NOT_CONFIGURED",
+              });
+            }
+            console.error('[Billing] Upstream PayFast resume error:', pspErr);
+            return res.status(502).json({
+              error: "Could not reach PayFast to resume auto-renewal. Please retry.",
+              code: "PSP_RESUME_FAILED",
+            });
+          }
+
+          if (!pspRes.success) {
+            return res.status(502).json({
+              error: pspRes.message || "PayFast rejected the resume request.",
+              code: "PSP_RESUME_FAILED",
+            });
+          }
+        }
+
+        const updated = await subStore.resumeSubscription(tenantId);
+        const { decodedToken, identity } = (req as AuthedRequest).auth;
+
+        try {
+          await getAuditLogService().logEvent({
+            tenantId,
+            action: 'billing.subscription.resumed',
+            outcome: 'success',
+            actor: {
+              uid: decodedToken.uid,
+              email: decodedToken.email,
+              role: identity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'subscription',
+            resourceId: tenantId,
+            metadata: {
+              planId: existing.planId,
+              currentPeriodEnd: existing.currentPeriodEnd,
+              gatewayPropagated: Boolean(token),
+            },
+          });
+        } catch (auditErr) {
+          console.warn('[Billing] Failed to log resume audit event:', auditErr);
+        }
+
+        return res.json({
+          success: true,
+          subscription: updated,
+          message: "Auto-renewal resumed. Your workspace plan will renew automatically at the next billing date.",
+        });
+      } catch (err) {
+        return sendSafeError(res, err, { message: "Failed to resume subscription" });
+      }
+    }
+  );
+
+  // 7c. Paid-to-paid plan upgrade / downgrade (Tenant Admin / Owner only)
+  // Validates active seat count against PLAN_CATALOG.maxUsers, updates existing PayFast
+  // mandate in place when gatewaySubscriptionToken exists, or records a pending replacement
+  // checkout so the prior mandate is canceled on COMPLETE ITN.
+  app.post(
+    "/api/billing/subscription/change-plan",
+    adminRequireRole(["tenant_admin", "owner"]),
+    async (req: express.Request, res: express.Response) => {
+      const db = getDb();
+      if (!db) {
+        return res.status(500).json({ error: "Database not initialized" });
+      }
+      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
+      if (!tenantId) return;
+
+      const body = req.body || {};
+      if (!isPaidPlanTier(body.planId)) {
+        return res.status(400).json({
+          error: "Invalid target plan tier. Choose pro, team, or enterprise.",
+          code: "INVALID_PLAN_TIER",
+        });
+      }
+
+      const targetPlan = PLAN_CATALOG[body.planId];
+
+      try {
+        const subStore = new SubscriptionStore({ db });
+        const [existing, tenantSnap] = await Promise.all([
+          subStore.getSubscription(tenantId),
+          db.collection('tenants').doc(tenantId).get(),
+        ]);
+
+        const currentPlanId = existing?.planId && isPlanTier(existing.planId) ? existing.planId : 'free';
+        if (currentPlanId === targetPlan.id && existing?.status === 'active') {
+          return res.status(400).json({
+            error: `Workspace is already on the ${targetPlan.name} plan.`,
+            code: "SAME_PLAN",
+          });
+        }
+
+        const currentPlan = PLAN_CATALOG[currentPlanId];
+        const direction: 'upgrade' | 'downgrade' =
+          targetPlan.monthlyPriceZar < currentPlan.monthlyPriceZar ? 'downgrade' : 'upgrade';
+
+        // Enforce active workspace seat limit before downgrading
+        const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
+        const currentUsers = Number(tenantData.currentUsers ?? 1);
+        if (currentUsers > targetPlan.maxUsers) {
+          const seatsToFree = currentUsers - targetPlan.maxUsers;
+          return res.status(409).json({
+            error: `Cannot switch to ${targetPlan.name} (${targetPlan.maxUsers} seats max) while ${currentUsers} workspace seats are active. Remove at least ${seatsToFree} member${seatsToFree === 1 ? '' : 's'} first.`,
+            code: "SEAT_LIMIT_EXCEEDED",
+            currentUsers,
+            targetMaxUsers: targetPlan.maxUsers,
+            seatsToFree,
+          });
+        }
+
+        const provider = resolvePaymentProvider(process.env);
+        if (!provider) {
+          return res.status(503).json({
+            error: "Payment gateway not configured",
+            code: "PSP_NOT_CONFIGURED",
+          });
+        }
+
+        const { decodedToken, identity } = (req as AuthedRequest).auth;
+        const existingToken = existing?.gatewaySubscriptionToken?.trim() || '';
+
+        // Path A: In-place PayFast recurring mandate update when an active paid mandate token exists
+        if (
+          existing &&
+          existing.planId !== 'free' &&
+          existing.status === 'active' &&
+          existingToken &&
+          typeof provider.updateSubscriptionAmount === 'function'
+        ) {
+          let pspRes;
+          try {
+            pspRes = await provider.updateSubscriptionAmount({
+              token: existingToken,
+              amountZar: targetPlan.monthlyPriceZar,
+            });
+          } catch (pspErr) {
+            if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
+              return res.status(503).json({
+                error: "PayFast merchant credentials are incomplete.",
+                code: "PSP_NOT_CONFIGURED",
+              });
+            }
+            console.error('[Billing] Upstream PayFast update error:', pspErr);
+            return res.status(502).json({
+              error: "Could not reach PayFast to update your recurring mandate. Your plan was not changed.",
+              code: "PSP_UPDATE_FAILED",
+            });
+          }
+
+          if (!pspRes.success) {
+            return res.status(502).json({
+              error: pspRes.message || "PayFast rejected the recurring plan update.",
+              code: "PSP_UPDATE_FAILED",
+            });
+          }
+
+          const updated = await subStore.updateSubscriptionPlan(tenantId, targetPlan.id);
+
+          try {
+            await getAuditLogService().logEvent({
+              tenantId,
+              action: 'billing.subscription.plan_changed',
+              outcome: 'success',
+              actor: {
+                uid: decodedToken.uid,
+                email: decodedToken.email,
+                role: identity.role || undefined,
+                rawIp: req.ip,
+              },
+              resourceType: 'subscription',
+              resourceId: tenantId,
+              metadata: {
+                fromPlanId: currentPlanId,
+                toPlanId: targetPlan.id,
+                direction,
+                mode: 'in_place',
+                monthlyPriceZar: targetPlan.monthlyPriceZar,
+                maxUsers: targetPlan.maxUsers,
+                exportQuota: targetPlan.exportQuota,
+              },
+            });
+          } catch (auditErr) {
+            console.warn('[Billing] Failed to log plan change audit event:', auditErr);
+          }
+
+          return res.json({
+            success: true,
+            mode: 'in_place',
+            direction,
+            subscription: updated,
+            message: `Plan ${direction === 'downgrade' ? 'downgraded' : 'upgraded'} to ${targetPlan.name} (R${targetPlan.monthlyPriceZar}/mo).`,
+          });
+        }
+
+        // Path B: Replacement checkout session (records prior token for automatic cleanup on COMPLETE ITN)
+        const paymentService = getPaymentGatewayService(db);
+        if (!paymentService) {
+          return res.status(503).json({
+            error: 'Payment gateway not configured',
+            code: 'PSP_NOT_CONFIGURED',
+          });
+        }
+
+        if (existing) {
+          await subStore.recordPendingPlanReplacement(tenantId, targetPlan.id, existingToken || null);
+        }
+
+        const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
+          ? req.headers.origin.replace(/\/$/, '')
+          : (process.env.APP_BASE_URL || 'https://capewise.co.za').replace(/\/$/, '');
+        const returnUrl = typeof body.returnUrl === 'string' && body.returnUrl.startsWith('http')
+          ? body.returnUrl
+          : `${originHeader}/app/settings?tab=billing&billing=success`;
+        const cancelUrl = typeof body.cancelUrl === 'string' && body.cancelUrl.startsWith('http')
+          ? body.cancelUrl
+          : `${originHeader}/app/settings?tab=billing&billing=cancelled`;
+        const notifyUrl = process.env.PAYFAST_NOTIFY_URL || `${originHeader}/api/billing/webhook`;
+
+        const session = await paymentService.createSubscriptionCheckoutSession({
+          planId: targetPlan.id,
+          tenantId,
+          userId: String(decodedToken.uid || ''),
+          buyerEmail: String(decodedToken.email || body.buyerEmail || 'buyer@capewise.co.za'),
+          returnUrl,
+          cancelUrl,
+          notifyUrl,
+        });
+
+        try {
+          await getAuditLogService().logEvent({
+            tenantId,
+            action: 'billing.subscription.plan_change_initiated',
+            outcome: 'success',
+            actor: {
+              uid: decodedToken.uid,
+              email: decodedToken.email,
+              role: identity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'subscription',
+            resourceId: tenantId,
+            metadata: {
+              fromPlanId: currentPlanId,
+              toPlanId: targetPlan.id,
+              direction,
+              mode: 'checkout',
+              hasPriorToken: Boolean(existingToken),
+            },
+          });
+        } catch (auditErr) {
+          console.warn('[Billing] Failed to log plan change initiation audit event:', auditErr);
+        }
+
+        return res.json({
+          success: true,
+          mode: 'checkout',
+          direction,
+          ...session,
+        });
+      } catch (err) {
+        if (err?.message === 'PSP_NOT_CONFIGURED') {
+          return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
+        }
+        return sendSafeError(res, err, { message: "Failed to change subscription plan" });
       }
     }
   );
@@ -3631,12 +3637,12 @@ async function startServer() {
   app.post(
     "/api/billing/create-customer-portal",
     adminRequireRole(["tenant_admin", "owner"]),
-    async (req: any, res) => {
+    async (req: express.Request, res: express.Response) => {
       const db = getDb();
       if (!db) {
         return res.status(500).json({ error: "Database not initialized" });
       }
-      const tenantId = resolveAuthorizedBillingTenant(req, res);
+      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
       if (!tenantId) return;
 
       try {
@@ -3657,7 +3663,7 @@ async function startServer() {
             canDownloadInvoices: true,
           },
         });
-      } catch (err: any) {
+      } catch (err) {
         return sendSafeError(res, err, { message: "Failed to initialize billing portal" });
       }
     }
@@ -3710,7 +3716,7 @@ async function startServer() {
       res.setHeader('content-type', 'application/json');
       res.setHeader('x-capewise-provenance', 'verified-multi-provider');
       return res.json(dossier);
-    } catch (err: any) {
+    } catch (err) {
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
       return sendSafeError(res, err, { message: "Failed to assemble spatial property dossier" });
     }
@@ -3779,15 +3785,15 @@ async function startServer() {
         apiMapType = 'satellite';
       }
 
-      const body: any = {
+      const body = {
         mapType: apiMapType,
         language,
         region,
         overlay,
-        scale: "scaleFactor1x"
+        scale: "scaleFactor1x",
+        mapId,
       };
-      
-      if (mapId) body.mapId = mapId;
+
 
       const response = await fetch(`https://tile.googleapis.com/v1/createSession?key=${apiKey}`, {
         method: 'POST',
@@ -3809,7 +3815,7 @@ async function startServer() {
       }
 
       res.json(data);
-    } catch (err: any) {
+    } catch (err) {
       console.warn("Map Session Warning, falling back", err.message);
       res.json({ session: null, fallback: true, message: "Fallback session" });
     }
@@ -3823,9 +3829,9 @@ async function startServer() {
     try {
       session = validateSingleSegmentId(req.params.session, 'session', 512);
       ({ z, x, y } = validateTileCoords(req.params.z, req.params.x, req.params.y));
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof GoogleApiValidationError) {
-        return res.status(400).json({ error: err.message });
+        return res.status(400).json({ error: safeErrorMessage(err, { status: 400 }) });
       }
       return res.status(400).json({ error: 'Invalid map tile parameters.' });
     }
@@ -3851,7 +3857,7 @@ async function startServer() {
       
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
-    } catch (err: any) {
+    } catch (err) {
       res.setHeader('Content-Type', 'image/png');
       res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
     }
@@ -3884,7 +3890,7 @@ async function startServer() {
       const response = await fetch(url.toString());
       const data = await response.json();
       res.json(data);
-    } catch (err: any) {
+    } catch (err) {
       res.json({ status: "ZERO_RESULTS", fallback: true });
     }
   });
@@ -3966,7 +3972,7 @@ async function startServer() {
        } catch (e) {
            console.warn("Firestore cache write skipped", e);
        }
-     } catch(err: any) {
+     } catch(err: unknown) {
         console.error("Solar API Error", err);
         sendSafeError(res, err);
      }
@@ -3985,9 +3991,9 @@ async function startServer() {
       let lng: number;
       try {
         ({ lat, lng } = validateCoordinates(rawLat, rawLng));
-      } catch (err: any) {
+      } catch (err) {
         if (err instanceof GoogleApiValidationError) {
-          return res.status(400).json({ error: err.message });
+          return res.status(400).json({ error: safeErrorMessage(err, { status: 400 }) });
         }
         return res.status(400).json({ error: "Invalid coordinates" });
       }
@@ -4022,7 +4028,7 @@ async function startServer() {
         
         const data = JSON.parse(responseText);
         res.json(data);
-      } catch (err: any) {
+      } catch (err) {
          res.json({
            status: "OK",
            results: [{
@@ -4084,7 +4090,7 @@ async function startServer() {
       }
 
       try {
-        const body: any = { locationRestriction };
+        const body: unknown = { locationRestriction };
         
         const response = await fetch(`https://places.googleapis.com/v1/places:searchNearby`, {
            method: 'POST',
@@ -4113,7 +4119,7 @@ async function startServer() {
         }
 
         res.status(response.status).json(data);
-      } catch (err: any) {
+      } catch (err) {
          console.error("Places Nearby Error", err);
          sendSafeError(res, err);
       }
@@ -4125,9 +4131,7 @@ async function startServer() {
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
       
       try {
-        const body: any = { input };
-        if (sessionToken) body.sessionToken = sessionToken;
-        if (locationBias) body.locationBias = locationBias;
+        const body = { input, sessionToken, locationBias };
         
         // Optimize for Cape Town
         if (!locationBias) {
@@ -4159,7 +4163,7 @@ async function startServer() {
           }
         }
         res.status(response.status).json(data);
-      } catch (err: any) {
+      } catch (err) {
          console.error("Autocomplete API Error", err);
          sendSafeError(res, err);
       }
@@ -4201,7 +4205,7 @@ async function startServer() {
         }
         const data = await response.json();
         res.status(200).json(data);
-      } catch (err: any) {
+      } catch (err) {
          console.warn("[AddressValidation] Fallback on error:", err.message);
          res.status(200).json({
            fallback: true,
@@ -4218,8 +4222,7 @@ async function startServer() {
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
       
       try {
-        const body: any = { textQuery };
-        if (locationBias) body.locationBias = locationBias;
+        const body = { textQuery, locationBias };
         
         const response = await fetch(`https://places.googleapis.com/v1/places:searchText`, {
            method: 'POST',
@@ -4232,7 +4235,7 @@ async function startServer() {
          });
         const data = await response.json();
         res.status(response.status).json(data);
-      } catch (err: any) {
+      } catch (err) {
          console.error("Places API Error", err);
          sendSafeError(res, err);
       }
@@ -4244,9 +4247,9 @@ async function startServer() {
       try {
         placeId = validateSingleSegmentId(req.params.placeId, 'placeId', 256);
         placeUrl = buildPlaceDetailUrl({ placeId });
-      } catch (err: any) {
+      } catch (err) {
         if (err instanceof GoogleApiValidationError) {
-          return res.status(400).json({ error: err.message });
+          return res.status(400).json({ error: safeErrorMessage(err, { status: 400 }) });
         }
         return res.status(400).json({ error: "Invalid placeId parameter." });
       }
@@ -4293,7 +4296,7 @@ async function startServer() {
         }
 
         res.json(data);
-      } catch (err: any) {
+      } catch (err) {
          console.error("Place Detail Error", err);
          sendSafeError(res, err);
       }
@@ -4305,9 +4308,9 @@ async function startServer() {
       try {
         photoName = validateSingleSegmentId(req.params.photoName, 'photoName', 512);
         maxwidth = validatePhotoMaxWidth(req.query.maxwidth);
-      } catch (err: any) {
+      } catch (err) {
         if (err instanceof GoogleApiValidationError) {
-          return res.status(400).json({ error: err.message });
+          return res.status(400).json({ error: safeErrorMessage(err, { status: 400 }) });
         }
         return res.status(400).json({ error: "Invalid place photo parameters." });
       }
@@ -4328,7 +4331,7 @@ async function startServer() {
         
         const buffer = await response.arrayBuffer();
         res.send(Buffer.from(buffer));
-      } catch (err: any) {
+      } catch (err) {
          console.error("Place Photo API Error", err);
          sendSafeError(res, err);
       }
@@ -4356,13 +4359,13 @@ async function startServer() {
         });
         const data = await response.json();
         res.json(data);
-      } catch (err: any) {
+      } catch (err) {
         console.error("Routes API Error", err);
         sendSafeError(res, err);
       }
   });
 
-  app.get('/api/property/enrichment/:propertyId', requireAuth(), async (req, res) => {
+  app.get('/api/property/enrichment/:propertyId', requireAuth({ allowApiKey: true }), async (req, res) => {
     const db = getDb();
     if (!db) return res.status(500).json({ error: "Firestore down" });
 
@@ -4392,7 +4395,7 @@ async function startServer() {
         return res.json(docData);
       }
       res.status(404).json({ error: "Not enriched yet" });
-    } catch (err: any) {
+    } catch (err) {
       sendSafeError(res, err);
     }
   });
@@ -4432,9 +4435,9 @@ async function startServer() {
   });
 
   // Authoritative Western Cape Provincial Cadastre & Regional Farms GeoJSON (Decision D18)
-  let cachedProvincialCadastreGeoJson: any = null;
+  let cachedProvincialCadastreGeoJson: unknown = null;
 
-  function getProvincialCadastreGeoJson(): any {
+  function getProvincialCadastreGeoJson(): unknown {
     if (cachedProvincialCadastreGeoJson) {
       return cachedProvincialCadastreGeoJson;
     }
@@ -4474,9 +4477,11 @@ async function startServer() {
             f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
           }
           cachedProvincialCadastreGeoJson = data;
-          delete tileCache['wcg-provincial-cadastre'];
-          delete tileCache['provincial_cadastre'];
-          delete tileCache['wcg_cadastre'];
+          invalidateLayerTileCache(tileCache, [
+            'wcg-provincial-cadastre',
+            'provincial_cadastre',
+            'wcg_cadastre',
+          ]);
         }
       }
     } catch (err) {
@@ -4500,13 +4505,14 @@ async function startServer() {
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader('Content-Type', 'application/x-protobuf');
     
-    // Tenant-scoped cache key so one tenant never renders another tenant's layer tiles.
-    const cacheKey = `layer_${layerId}_${callerTenant || 'public'}`;
+    // Privilege- and tenant-scoped cache key so super_admin tiles never leak into
+    // non-admin buckets and one tenant never renders another tenant's layer tiles.
+    const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);
     
     try {
       let tileIndex = tileCache[cacheKey];
       if (!tileIndex) {
-        let geojson: any = null;
+        let geojson: unknown = null;
         const db = getDb();
         if (db) {
           try {
@@ -4543,8 +4549,8 @@ async function startServer() {
           return res.status(204).end();
         }
         
-        tileIndex = new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 7 });
-        tileCache[cacheKey] = tileIndex;
+        tileIndex = new geojsonvt(geojson as GeoJSON.FeatureCollection, { maxZoom: 20, indexMaxZoom: 7 });
+        setTileCacheEntry(tileCache, cacheKey, tileIndex);
       }
       
       const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
@@ -4554,7 +4560,7 @@ async function startServer() {
       
       const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));
       res.send(pbfBuffer);
-    } catch (err: any) {
+    } catch (err) {
       console.error('Vector Tile Error:', err);
       res.status(500).send('Tile generation failed');
     }
@@ -4672,7 +4678,7 @@ async function startServer() {
          });
          
          const dataText = response.text || "{}";
-         let parsedData: any = {};
+         let parsedData: Record<string, unknown> = {};
          try {
             parsedData = JSON.parse(dataText.trim());
          } catch (e) {
@@ -4693,7 +4699,7 @@ async function startServer() {
             suggestedLayers: parsedData.suggestedLayers || [],
             completedAt: FieldValue.serverTimestamp()
          });
-       } catch (err: any) {
+       } catch (err) {
          await reportRef.update({
             status: 'error',
             error: err.message
@@ -4978,8 +4984,30 @@ async function startServer() {
     }
   });
 
-  // --- OUTBOUND MCP DUAL-TRANSPORT SSE / HTTP ENDPOINTS (ADR-0019 / D19 / PBI-012) ---
-  const mcpSseTransports = new Map<string, McpSseSessionRecord<SSEServerTransport>>();
+  // --- OUTBOUND MCP DUAL-TRANSPORT STREAMABLE HTTP ENDPOINT (ADR-0019 / D19 / PBI-012) ---
+  const mcpTransports = new Map<string, McpSseSessionRecord<StreamableHTTPServerTransport>>();
+
+  const pruneExpiredMcpSessions = (now: number = Date.now()) => {
+    for (const [sid, record] of mcpTransports.entries()) {
+      if (isMcpSessionExpired(record, now)) {
+        mcpTransports.delete(sid);
+        void record.transport.close().catch(() => {});
+      }
+    }
+  };
+
+  const extractMcpSessionIdHeader = (req: express.Request): string | undefined => {
+    const raw = req.headers?.['mcp-session-id'];
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    }
+    if (Array.isArray(raw) && typeof raw[0] === 'string') {
+      const trimmed = raw[0].trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    }
+    return undefined;
+  };
 
   const mcpLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
@@ -4991,7 +5019,7 @@ async function startServer() {
     }
   });
 
-  const authenticateMcp = async (req: any, res: any): Promise<{ authed: boolean; decoded?: any }> => {
+  const authenticateMcp = async (req: express.Request, res: express.Response): Promise<{ authed: boolean; decoded?: unknown }> => {
     const apiKey = (req.headers['x-capewise-api-key'] || req.query.apiKey) as string | undefined;
     const authHeader = req.headers.authorization;
 
@@ -5006,9 +5034,10 @@ async function startServer() {
 
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.slice(7);
-      if (adminApp) {
+      const adminAuth = getAdminAuth();
+      if (adminAuth) {
         try {
-          const decoded = await adminApp.auth().verifyIdToken(token);
+          const decoded = await adminAuth.verifyIdToken(token);
           return { authed: true, decoded };
         } catch {
           res.status(401).json({ error: 'Invalid or expired Firebase Auth token', code: 'UNAUTHORIZED_MCP' });
@@ -5024,9 +5053,45 @@ async function startServer() {
     return { authed: false };
   };
 
-  app.get('/api/mcp/sse', mcpLimiter, async (req, res) => {
+  app.post('/api/mcp', mcpLimiter, async (req, res) => {
     const result = await authenticateMcp(req, res);
     if (!result.authed) return;
+
+    const sessionId = extractMcpSessionIdHeader(req);
+
+    if (sessionId) {
+      const session = mcpTransports.get(sessionId);
+      if (!session || isMcpSessionExpired(session)) {
+        if (session) {
+          mcpTransports.delete(sessionId);
+          void session.transport.close().catch(() => {});
+        }
+        return res.status(404).json({ error: `MCP session '${sessionId}' not found or has expired.` });
+      }
+
+      const caller = extractMcpCallerPrincipal(result.decoded);
+      if (!isMcpSessionOwner(session, caller)) {
+        return res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
+      }
+
+      try {
+        await session.transport.handleRequest(req, res, req.body);
+      } catch (err: unknown) {
+        console.error('[MCP HTTP] Error processing POST for session', sessionId, err);
+        if (!res.headersSent) {
+          res.status(500).json({ error: 'Failed to process MCP request' });
+        }
+      }
+      return;
+    }
+
+    if (!isInitializeRequest(req.body)) {
+      return res.status(400).json({
+        jsonrpc: '2.0',
+        error: { code: -32000, message: 'Bad Request: No valid session ID provided' },
+        id: null,
+      });
+    }
 
     const initialPrincipal = extractMcpCallerPrincipal(result.decoded);
     if (initialPrincipal.authMode === 'bearer' && !initialPrincipal.ownerUid) {
@@ -5034,23 +5099,23 @@ async function startServer() {
       return;
     }
 
-    let sessionId: string | null = null;
-    try {
-      const transport = new SSEServerTransport('/api/mcp/messages', res);
-      sessionId = transport.sessionId;
+    pruneExpiredMcpSessions();
 
+    const generatedSessionId = crypto.randomUUID();
+    let transport: StreamableHTTPServerTransport | null = null;
+    try {
       // Resolve principal/tenant/session context from the verified token so
       // tool calls are tagged with the actor and tenant-scoped data is filtered.
-      let actorContext: any = null;
-      if (result.decoded && adminApp) {
+      let actorContext: McpActorContext | null = null;
+      if (result.decoded && getAdminApp()) {
         try {
           const identity = await resolveRequesterIdentity(result.decoded, { db: getDb() });
           actorContext = {
-            userId: result.decoded.uid,
+            userId: (result.decoded as { uid?: string }).uid,
             tenantId: identity.tenantId,
             role: identity.role,
             isSuperAdmin: identity.isSuperAdmin,
-            sessionId,
+            sessionId: generatedSessionId,
           };
         } catch {
           // Identity resolution failure does not block MCP access; actor stays
@@ -5061,48 +5126,71 @@ async function startServer() {
       }
 
       const ownerPrincipal = extractMcpCallerPrincipal(result.decoded, actorContext?.tenantId ?? null);
-      const now = Date.now();
-      mcpSseTransports.set(sessionId, {
-        transport,
-        authMode: ownerPrincipal.authMode,
-        ownerUid: ownerPrincipal.ownerUid,
-        tenantId: ownerPrincipal.tenantId,
-        createdAt: now,
-        expiresAt: now + DEFAULT_MCP_SSE_SESSION_TTL_MS,
+
+      transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: () => generatedSessionId,
+        onsessioninitialized: (sid) => {
+          const now = Date.now();
+          if (transport) {
+            mcpTransports.set(sid, {
+              transport,
+              authMode: ownerPrincipal.authMode,
+              ownerUid: ownerPrincipal.ownerUid,
+              tenantId: ownerPrincipal.tenantId,
+              createdAt: now,
+              expiresAt: now + DEFAULT_MCP_SSE_SESSION_TTL_MS,
+            });
+          }
+        },
+        onsessionclosed: (sid) => {
+          mcpTransports.delete(sid);
+        },
       });
 
-      const cleanupSession = () => {
-        if (sessionId) {
-          mcpSseTransports.delete(sessionId);
+      const currentTransport = transport;
+      currentTransport.onclose = () => {
+        if (currentTransport.sessionId) {
+          mcpTransports.delete(currentTransport.sessionId);
         }
       };
-      req.on('close', cleanupSession);
 
       const mcpServer = createCapewiseMcpServer(actorContext);
-      await mcpServer.connect(transport);
+      await mcpServer.connect(currentTransport);
+      await currentTransport.handleRequest(req, res, req.body);
     } catch (err: unknown) {
-      if (sessionId) {
-        mcpSseTransports.delete(sessionId);
+      if (transport?.sessionId) {
+        mcpTransports.delete(transport.sessionId);
       }
-      console.error('[MCP SSE] Failed to initialize SSE transport:', err);
+      if (transport) {
+        void transport.close().catch(() => {});
+      }
+      console.error('[MCP HTTP] Failed to initialize Streamable HTTP transport:', err);
       if (!res.headersSent) {
-        res.status(500).json({ error: 'Failed to initialize MCP SSE connection' });
+        res.status(500).json({ error: 'Failed to initialize MCP session' });
       }
     }
   });
 
-  const handleMcpPost = async (req: any, res: any) => {
+  const handleMcpSessionRequest = async (req: express.Request, res: express.Response) => {
     const result = await authenticateMcp(req, res);
     if (!result.authed) return;
 
-    const sessionId = String(req.query.sessionId ?? '');
-    const session = mcpSseTransports.get(sessionId);
+    const sessionId = extractMcpSessionIdHeader(req);
+    if (!sessionId) {
+      return res.status(400).json({
+        jsonrpc: '2.0',
+        error: { code: -32000, message: 'Bad Request: Missing mcp-session-id header' },
+        id: null,
+      });
+    }
 
+    const session = mcpTransports.get(sessionId);
     if (!session || isMcpSessionExpired(session)) {
       if (session) {
-        mcpSseTransports.delete(sessionId);
+        mcpTransports.delete(sessionId);
+        void session.transport.close().catch(() => {});
       }
-      return res.status(404).json({ error: `MCP SSE session '${sessionId}' not found or has expired.` });
+      return res.status(404).json({ error: `MCP session '${sessionId}' not found or has expired.` });
     }
 
     const caller = extractMcpCallerPrincipal(result.decoded);
@@ -5111,17 +5199,17 @@ async function startServer() {
     }
 
     try {
-      await session.transport.handlePostMessage(req, res, req.body);
+      await session.transport.handleRequest(req, res);
     } catch (err: unknown) {
-      console.error('[MCP SSE] Error processing message for session', sessionId, err);
+      console.error(`[MCP HTTP] Error processing ${req.method} for session`, sessionId, err);
       if (!res.headersSent) {
-        res.status(500).json({ error: 'Failed to process MCP message' });
+        res.status(500).json({ error: 'Failed to process MCP session request' });
       }
     }
   };
 
-  app.post('/api/mcp/messages', mcpLimiter, handleMcpPost);
-  app.post('/api/mcp/message', mcpLimiter, handleMcpPost);
+  app.get('/api/mcp', mcpLimiter, handleMcpSessionRequest);
+  app.delete('/api/mcp', mcpLimiter, handleMcpSessionRequest);
 
   // NOTE: the former POST /api/seed route was removed. It was a dead-code,
   // fully UNAUTHENTICATED handler that minted a hardcoded super_admin (fixed
@@ -5211,7 +5299,7 @@ async function startServer() {
           params: { minLng, minLat, maxLng, maxLat },
         });
         bqResults = `Found ${rows[0]?.feature_count || 0} OpenStreetMap features in this area. Types include: ${rows[0]?.types || 'None'}.`;
-      } catch (err: any) {
+      } catch (err) {
         if (err.message?.includes('BigQuery API has not been used in project') || err.message?.includes('disabled')) {
            console.warn("BigQuery skipped: API not enabled.");
         } else {
@@ -5237,7 +5325,7 @@ async function startServer() {
             contents: prompt
           });
           aiSummary = response.text || "Failed to generate AI summary.";
-        } catch (genAiErr: any) {
+        } catch (genAiErr) {
           console.warn("Gemini API error during summary (503/unavailable usually):", genAiErr.message);
           aiSummary = "AI analysis is currently unavailable (model experiencing high demand or quota exceeded).";
         }
@@ -5254,7 +5342,7 @@ async function startServer() {
           bigquery: bqResults
         }
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error("Pipeline Error:", err);
       sendSafeError(res, err);
     }
@@ -5263,7 +5351,7 @@ async function startServer() {
   // Geospatial Analytics via BigQuery (allowlisted parameterized templates only)
   let bqClient: BigQuery | null = null;
   app.post('/api/analytics/bigquery', geminiLimiter, adminRequireRole(['super_admin', 'tenant_admin']), createBigQueryAnalyticsHandler({
-    isAdminInitialized: () => Boolean(adminApp),
+    isAdminInitialized: () => Boolean(getAdminApp()),
     getBigQueryClient: () => bqClient as unknown as BigQueryClientLike | null,
     setBigQueryClient: (client) => {
       bqClient = client as unknown as BigQuery;
@@ -5318,7 +5406,7 @@ async function startServer() {
 
   // Mint a short-lived SAS URL (write for uploads, read for private downloads).
   app.post('/api/storage/azure/sas', azureStorageLimiter, requireAuth(), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     // Bearer verify handled by requireAuth (Phase 2).
     const cfg = getAzureStorageConfig();
     if (!cfg) {
@@ -5371,7 +5459,7 @@ async function startServer() {
   // Delete a user-scoped blob (metadata cleanup; source data retention
   // policy for migrated Firebase objects is unchanged: copy, don't move).
   app.delete('/api/storage/azure/blob', azureStorageLimiter, requireAuth(), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     // Bearer verify handled by requireAuth (Phase 2).
     const cfg = getAzureStorageConfig();
     if (!cfg) {
@@ -5438,7 +5526,7 @@ async function startServer() {
   // A. Sync user registration to Cloud SQL and Backup Firestore Profile
   const syncUserDeps: SyncUserRouteDependencies = {
     getDb,
-    getAdminApp: () => adminApp,
+    getAdminApp,
     syncUser,
   };
   app.post('/api/db/sync-user', requireAuth(), createSyncUserHandler(syncUserDeps));
@@ -5446,10 +5534,19 @@ async function startServer() {
   // Server-side Google Maps Platform quota increment (tenants/{tenantId}/system_internal/quotaUsage is client-write denied)
   const quotaUsageDeps: QuotaUsageRouteDependencies = {
     getDb,
-    getAdminApp: () => adminApp,
+    getAdminApp,
     increment: (n: number) => FieldValue.increment(n),
   };
   app.post('/api/quota/maps/increment', requireAuth(), createIncrementMapsQuotaHandler(quotaUsageDeps));
+
+  // Tenant-scoped API key lifecycle management (tenants/{tenantId}/api_keys is client-denied in firestore.rules)
+  const apiKeysDeps: ApiKeysRouteDependencies = {
+    getDb,
+    getAdminApp: () => adminApp,
+  };
+  app.get('/api/keys', requireAuth(), createListApiKeysHandler(apiKeysDeps));
+  app.post('/api/keys', requireAuth(), adminWriteLimiter, createCreateApiKeyHandler(apiKeysDeps));
+  app.delete('/api/keys/:id', requireAuth(), adminWriteLimiter, createRevokeApiKeyHandler(apiKeysDeps));
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
   // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the
@@ -5457,7 +5554,7 @@ async function startServer() {
   // asserting these paths remain public against real source text.
   const propertyNotesDeps: PropertyNotesRouteDependencies = {
     getDb,
-    getAdminApp: () => adminApp,
+    getAdminApp,
     getPropertyNotes,
     savePropertyNote,
     deletePropertyNote,
@@ -5474,7 +5571,7 @@ async function startServer() {
   // E. Get field observations for a property
   const fieldObservationsDeps: FieldObservationsRouteDependencies = {
     getDb,
-    getAdminApp: () => adminApp,
+    getAdminApp,
     getFieldObservations,
     saveFieldObservation,
   };
@@ -5488,7 +5585,7 @@ async function startServer() {
   // H. Create CRM Lead for property intake
   const propertyLeadsDeps: PropertyLeadsRouteDependencies = {
     getDb,
-    getAdminApp: () => adminApp,
+    getAdminApp,
     getPropertyLeads,
     savePropertyLead,
   };
@@ -5509,7 +5606,7 @@ async function startServer() {
 
   app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
 
     if (!tenantName) {
@@ -5538,8 +5635,8 @@ async function startServer() {
       });
 
       // Set custom claims
-      const claims: any = { role: 'tenant_admin', tenantId };
-      await adminApp.auth().setCustomUserClaims(uid, claims);
+      const claims = { role: 'tenant_admin', tenantId };
+      await getAdminAuth()!.setCustomUserClaims(uid, claims);
 
       // Save to Firestore (users + user_profiles)
       const firestoreUser = {
@@ -5568,11 +5665,11 @@ async function startServer() {
       
       // We must generate a new custom token for the user to sign in with,
       // so they can immediately get the new claims in the client without needing to re-login manually
-      const customToken = await adminApp.auth().createCustomToken(uid, claims);
+      const customToken = await getAdminAuth()!.createCustomToken(uid, claims);
 
       res.json({ message: "Tenant registered successfully", tenantId, customToken });
-    } catch(err: any) {
-      console.error("REGISTER_TENANT_ERROR", err.stack);
+    } catch(err: unknown) {
+      console.error("REGISTER_TENANT_ERROR", (err as Error).stack);
       sendSafeError(res, err);
     }
   });
@@ -5583,7 +5680,7 @@ async function startServer() {
     registerTenantLimiter,
     createProvisionPersonalWorkspaceHandler({
       getDb,
-      getAdminApp: () => adminApp,
+      getAdminAuth,
     }),
   );
 
@@ -5593,7 +5690,7 @@ async function startServer() {
     autoProvisionLimiter,
     createAutoProvisionWorkspaceHandler({
       getDb,
-      getAdminApp: () => adminApp,
+      getAdminAuth,
     }),
   );
 
@@ -5618,50 +5715,50 @@ async function startServer() {
   const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
   const assertPlanningId = (id: string) => {
     if (!id || typeof id !== 'string' || id.length > 128 || !PLANNING_ID_RE.test(id)) {
-      const e: any = new Error("Invalid parcel/accessibility id");
+      const e: Error & { status?: number; code?: string } = new Error("Invalid parcel/accessibility id");
       e.status = 400; e.code = "INVALID_ID"; throw e;
     }
   };
-  const clampInt = (v: any, def: number, min: number, max: number) => {
+  const clampInt = (v: unknown, def: number, min: number, max: number) => {
     const n = v === undefined ? def : Number(v);
     if (!Number.isFinite(n)) return def;
     return Math.min(max, Math.max(min, Math.floor(n)));
   };
-  const planningError = (res: any, err: any) => {
+  const planningError = (res: express.Response, err: Error & { status?: number; code?: string }) => {
     const status = err?.status || 500;
     res.status(status).json({ success: false, error: err?.message || "Planning request failed", code: err?.code || "PLANNING_ERROR" });
   };
   type PlanningRole = 'super_admin' | 'tenant_admin' | 'standard_user';
   const asPlanningRole = (r: string): PlanningRole => (r === 'super_admin' || r === 'tenant_admin' ? r : 'standard_user');
-  const planningParamId = (req: any): string => {
+  const planningParamId = (req: express.Request): string => {
     const raw = (req.params as any)?.id;
     return Array.isArray(raw) ? String(raw[0] || '') : String(raw || '');
   };
-  const resolvePlanningTenant = async (req: any): Promise<{ tenantId: string; userRole: PlanningRole; userId: string }> => {
+  const resolvePlanningTenant = async (req: express.Request): Promise<{ tenantId: string; userRole: PlanningRole; userId: string }> => {
     // SECURITY: header identity (x-tenant-id, x-user-role, x-user-id) is NEVER trusted.
     // All planning routes require a valid Bearer token verified against Firebase Admin.
     const authHeader = String(req.headers.authorization || '');
     const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
     if (bearerToken.length === 0) {
-      const e: any = new Error('Authentication required: Bearer token missing');
+      const e: Error & { status?: number; code?: string } = new Error('Authentication required: Bearer token missing');
       e.status = 401; e.code = 'UNAUTHENTICATED'; throw e;
     }
     try {
-      const decoded: any = await adminApp.auth().verifyIdToken(bearerToken);
+      const adminAuth = getAdminAuth();
+      if (!adminAuth) throw new Error('Firebase Admin not initialized');
+      const decoded = await adminAuth.verifyIdToken(bearerToken);
       const claimTenant = decoded.tenantId || 'capewise-default';
       const claimRole = asPlanningRole(String(decoded.role || 'standard_user'));
       const isSuper = claimRole === 'super_admin' || decoded.isSuperAdmin === true;
       // super_admin can act across tenants; others are scoped to their claim tenant
       return { tenantId: claimTenant, userRole: claimRole, userId: decoded.uid };
-    } catch (e: any) {
-      const authErr: any = new Error('Invalid Bearer token');
+    } catch (e) {
+      const authErr: Error & { status?: number; code?: string } = new Error('Invalid Bearer token');
       authErr.status = 401; authErr.code = 'UNAUTHENTICATED'; throw authErr;
     }
   };
-  const sanitizeAgentText = (s: string, max = 2000) =>
-    String(s || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, max);
 
-  const resolvePlanningParcel = (parcelId: string): { id: string; erfNumber: string; center: { lng: number; lat: number }; [key: string]: any } | undefined => {
+  const resolvePlanningParcel = (parcelId: string): CadastreParcelRecord | undefined => {
     const raw = String(parcelId || '').toLowerCase().trim();
     if (!raw) return undefined;
     const cleanId = raw.replace(/^erf\s*/, '').replace(/^mock-/, '').replace(/^wcgp-/, '');
@@ -5708,7 +5805,7 @@ async function startServer() {
 
       const db = getDb();
       if (!db) {
-        const e: any = new Error('Lead capture is temporarily unavailable.');
+        const e: Error & { status?: number; code?: string } = new Error('Lead capture is temporarily unavailable.');
         e.status = 503; e.code = 'LEAD_STORE_UNAVAILABLE';
         throw e;
       }
@@ -5717,7 +5814,7 @@ async function startServer() {
       console.log(`[LEADS] pilot interest recorded intent=${intent} source=${source} id=${ref.id}`);
 
       res.json({ success: true, id: ref.id });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -5754,9 +5851,10 @@ async function startServer() {
       // Firebase Bearer token is sent, while keeping the route guest-reachable.
       let uid: string | null = null;
       const authHeader = req.headers.authorization;
-      if (authHeader && authHeader.startsWith('Bearer ') && adminApp) {
+      const adminAuth = getAdminAuth();
+      if (authHeader && authHeader.startsWith('Bearer ') && adminAuth) {
         try {
-          const decoded = await adminApp.auth().verifyIdToken(authHeader.slice(7).trim());
+          const decoded = await adminAuth.verifyIdToken(authHeader.slice(7).trim());
           uid = decoded?.uid || null;
         } catch {
           // Guest-reachable endpoint: ignore expired/invalid bearer tokens.
@@ -5778,7 +5876,7 @@ async function startServer() {
 
       const db = getDb();
       if (!db) {
-        const e: any = new Error('Support ticket intake is temporarily unavailable.');
+        const e: Error & { status?: number; code?: string } = new Error('Support ticket intake is temporarily unavailable.');
         e.status = 503;
         e.code = 'SUPPORT_STORE_UNAVAILABLE';
         throw e;
@@ -5794,7 +5892,7 @@ async function startServer() {
         referenceId: ref.id,
         category,
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -5826,7 +5924,7 @@ async function startServer() {
       const { tenantId } = await resolvePlanningTenant(req);
       const assessment = PlanningScreeningService.evaluateProposal(parcel as any, proposal, tenantId);
       res.json({ success: true, assessment });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -5843,7 +5941,7 @@ async function startServer() {
         new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("Potential evaluation timed out"), { status: 504, code: "TIMEOUT" })), 15000))
       ]);
       res.json({ success: true, timestamp: new Date().toISOString(), data: withTimeout });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -5886,26 +5984,26 @@ async function startServer() {
   // Validate a [lng, lat] pair per EPSG:4326 contract with Null-Island rejection.
   const assertSpatialCoord = (coord: unknown, label: string): [number, number] => {
     if (!Array.isArray(coord) || coord.length !== 2) {
-      const err: any = new Error(`${label} must be a [longitude, latitude] pair`);
+      const err: Error & { status?: number; code?: string } = new Error(`${label} must be a [longitude, latitude] pair`);
       err.status = 400;
       err.code = 'INVALID_COORDINATES';
       throw err;
     }
     const [lng, lat] = coord as [number, number];
     if (typeof lng !== 'number' || typeof lat !== 'number' || !Number.isFinite(lng) || !Number.isFinite(lat)) {
-      const err: any = new Error(`${label} must contain finite numbers`);
+      const err: Error & { status?: number; code?: string } = new Error(`${label} must contain finite numbers`);
       err.status = 400;
       err.code = 'INVALID_COORDINATES';
       throw err;
     }
     if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) {
-      const err: any = new Error(`Null-Island [0,0] rejected for ${label}`);
+      const err: Error & { status?: number; code?: string } = new Error(`Null-Island [0,0] rejected for ${label}`);
       err.status = 400;
       err.code = 'NULL_ISLAND_REJECTED';
       throw err;
     }
     if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-      const err: any = new Error(`${label} [${lng}, ${lat}] violates EPSG:4326 bounds`);
+      const err: Error & { status?: number; code?: string } = new Error(`${label} [${lng}, ${lat}] violates EPSG:4326 bounds`);
       err.status = 400;
       err.code = 'OUT_OF_BOUNDS';
       throw err;
@@ -5938,7 +6036,7 @@ async function startServer() {
         tenantId: callerTenant,
         provenance: spatialProvenance(),
       });
-    } catch (err: any) {
+    } catch (err) {
       const status = err.status || 500;
       res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Buffer failed' }), code: err.code || 'BUFFER_ERROR' });
     }
@@ -5953,9 +6051,9 @@ async function startServer() {
       if (!feature1 || !feature1.geometry || !feature2 || !feature2.geometry) {
         return res.status(400).json({ error: 'Both feature1 and feature2 with geometry are required', code: 'INVALID_FEATURES' });
       }
-      const validateGeom = (geom: any, label: string) => {
+      const validateGeom = (geom: Record<string, unknown>, label: string) => {
         if (geom.type === 'Point') assertSpatialCoord(geom.coordinates, `${label} coordinates`);
-        if (geom.type === 'MultiPoint') geom.coordinates.forEach((c: any) => assertSpatialCoord(c, `${label} coordinates`));
+        if (geom.type === 'MultiPoint') (geom.coordinates as unknown[]).forEach((c: unknown) => assertSpatialCoord(c, `${label} coordinates`));
       };
       validateGeom(feature1.geometry, 'feature1');
       validateGeom(feature2.geometry, 'feature2');
@@ -5976,7 +6074,7 @@ async function startServer() {
         tenantId: callerTenant,
         provenance: spatialProvenance(),
       });
-    } catch (err: any) {
+    } catch (err) {
       const status = err.status || 500;
       res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Intersect failed' }), code: err.code || 'INTERSECT_ERROR' });
     }
@@ -6001,7 +6099,7 @@ async function startServer() {
         tenantId: callerTenant,
         provenance: spatialProvenance(),
       });
-    } catch (err: any) {
+    } catch (err) {
       const status = err.status || 500;
       res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Distance failed' }), code: err.code || 'DISTANCE_ERROR' });
     }
@@ -6045,7 +6143,7 @@ async function startServer() {
         crs: 'EPSG:4326',
         provenance: spatialProvenance(),
       });
-    } catch (err: any) {
+    } catch (err) {
       const status = err.status || 500;
       res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Buffer job enqueue failed' }), code: err.code || 'JOB_ENQUEUE_ERROR' });
     }
@@ -6077,7 +6175,7 @@ async function startServer() {
         crs: 'EPSG:4326',
         provenance: spatialProvenance(),
       });
-    } catch (err: any) {
+    } catch (err) {
       const status = err.status || 500;
       res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Intersect job enqueue failed' }), code: err.code || 'JOB_ENQUEUE_ERROR' });
     }
@@ -6093,7 +6191,7 @@ async function startServer() {
       const lat = parcel.center?.lat || -34.0580;
       const profile = await FifteenMinuteCityService.computeAccessibilityProfile([lng, lat], parcel.id);
       res.json({ success: true, profile });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6106,7 +6204,7 @@ async function startServer() {
       if (!parcel) return res.status(404).json({ error: 'Parcel not found', code: 'PARCEL_NOT_FOUND' });
       const profile = await ClimateResilienceService.assessParcelResilience(parcel as any);
       res.json({ success: true, profile });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6118,11 +6216,11 @@ async function startServer() {
       const verification = req.query.verification as any;
       const allowedVer = ['verified', 'pending', 'flagged', undefined];
       if (verification !== undefined && !allowedVer.includes(verification)) {
-        const e: any = new Error("Invalid verification filter"); e.status = 400; e.code = "INVALID_FILTER"; throw e;
+        const e: Error & { status?: number; code?: string } = new Error("Invalid verification filter"); e.status = 400; e.code = "INVALID_FILTER"; throw e;
       }
       const observations = await UrbanChangeDetectionService.getObservations(suburb, verification);
       res.json({ success: true, count: observations.length, observations });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6135,7 +6233,7 @@ async function startServer() {
       const category = req.query.category as any;
       const hotspots = await ServiceHotspotService.aggregateHotspots(suburb, category);
       res.json({ success: true, count: hotspots.length, hotspots });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6155,7 +6253,7 @@ async function startServer() {
       const { tenantId } = await resolvePlanningTenant(req);
       const result = InfrastructureDemandService.simulateDemand(input, tenantId);
       res.json({ success: true, result });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6167,7 +6265,7 @@ async function startServer() {
       const projectId = req.query.projectId ? sanitizeAgentText(req.query.projectId as string, 128) : undefined;
       const submissions = await CommunityMappingService.getSubmissions(tenantId, projectId);
       res.json({ success: true, count: submissions.length, submissions });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6180,7 +6278,7 @@ async function startServer() {
         tenantId
       });
       res.json({ success: true, submission });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6193,7 +6291,7 @@ async function startServer() {
       const geoName = sanitizeAgentText((req.query.name as string) || 'Retreat / Cafda Village', 160);
       const metrics = await UrbanObservatoryService.getObservatoryMetrics(geoLevel, geoName);
       res.json({ success: true, metrics });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6211,7 +6309,7 @@ async function startServer() {
         tenantId
       );
       res.json({ success: true, report });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6230,7 +6328,7 @@ async function startServer() {
       const context = await resolvePlanningTenant(req);
       const output = await PlanningAgentRuntime.executeTool(toolName, params || {}, context);
       res.json(output);
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6238,16 +6336,10 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   // Cryptographic Dossier & Suitability Studio Ledger and Endpoints
   // ---------------------------------------------------------------------------
-  interface VerificationLedgerRecord {
-    dossierId: string;
-    sha256Digest: string;
-    canonicalPayload: string;
-    metadata: any;
-    createdAt: string;
-    tenantId: string;
-  }
-
-  const DOSSIER_VERIFICATION_LEDGER = new Map<string, VerificationLedgerRecord>();
+  const DOSSIER_VERIFICATION_LEDGER = new DossierVerificationLedger(
+    DEFAULT_DOSSIER_LEDGER_MAX_ENTRIES,
+    DEFAULT_DOSSIER_LEDGER_TTL_MS
+  );
 
   // 11. Spatial Multi-Criteria Suitability Evaluation API
   app.post('/api/planning/suitability/evaluate', planningLimiter, requireAuth(), async (req, res) => {
@@ -6279,7 +6371,7 @@ async function startServer() {
         ...(raw.weights || {})
       };
 
-      const parcelRecord: any = {
+      const parcelRecord = {
         id: raw.parcelId || `erf-${erfNumber}`,
         erfNumber,
         suburb,
@@ -6315,13 +6407,13 @@ async function startServer() {
           tenantId
         }
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
 
   // 12. Cryptographic Due Diligence Dossier Generation API
-  const dossierEntitlementMiddleware: express.RequestHandler = (req, res, next) => {
+  const dossierEntitlementMiddleware: express.RequestHandler = async (req, res, next) => {
     const db = getDb();
     if (!db) {
       return res.status(503).json({
@@ -6330,44 +6422,27 @@ async function startServer() {
       });
     }
 
-    // PBI-039: If valid 24h HMAC commercial entitlement token is provided and bound
-    // to the active requester, parcel, and profile, bypass tenant quota
-    const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.body?.entitlementToken;
-    const token = typeof rawToken === 'string' ? rawToken.trim() : '';
-    if (token) {
-      try {
-        const paymentService = getPaymentGatewayService(db);
-        if (paymentService) {
-          const verifyRes = paymentService.verifyEntitlementToken(token);
-          const uid = (req as any).auth?.identity?.uid || (req as any).auth?.uid;
-          const buyerEmail = (req as any).auth?.identity?.email || (req as any).auth?.email;
-          const requestedSg26 = typeof req.body?.sg26 === 'string' ? req.body.sg26 : undefined;
-          const requestedProfile = (req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile;
-
-          if (
-            verifyRes.valid &&
-            doesEntitlementTokenMatchRequest(verifyRes, {
-              uid,
-              buyerEmail,
-              sg26: requestedSg26,
-              profile: requestedProfile,
-            })
-          ) {
-            (req as any).entitlementToken = token;
-            (req as any).isTokenEntitled = true;
-            return next();
-          }
-        }
-      } catch {
-        // Fall back to tenant subscription quota on token verification failure
-      }
+    const identity = (req as any).auth?.identity;
+    if (!identity) {
+      return next();
     }
 
+    const uid = identity.uid || (req as any).auth?.uid;
+    const buyerEmail = identity.email || (req as any).auth?.email;
+    const tenantId = identity.tenantId;
+    const isSuperAdmin = Boolean(identity.isSuperAdmin || identity.role === 'super_admin');
+    const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.body?.entitlementToken;
+    const token = typeof rawToken === 'string' ? rawToken.trim() : '';
+    const requestedSg26 = typeof req.body?.sg26 === 'string' ? req.body.sg26 : undefined;
+    const requestedProfile = (req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile;
+
+    const paymentService = getPaymentGatewayService(db);
     const subStore = new SubscriptionStore({ db });
-    const getBoundedSubscription = (tId: string) => {
+
+    const withFirestoreTimeout = <T>(promise: Promise<T>): Promise<T> => {
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
       return Promise.race([
-        subStore.getSubscription(tId),
+        promise,
         new Promise<never>((_, reject) => {
           timeoutId = setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 5000);
         }),
@@ -6375,7 +6450,70 @@ async function startServer() {
         if (timeoutId) clearTimeout(timeoutId);
       });
     };
-    createRequireEntitlement({ getSubscription: getBoundedSubscription }, "dossier-export", { enforceQuota: true })(req, res, next);
+
+    const resolver = new BillingEntitlementResolver({
+      verifyEntitlementToken: paymentService
+        ? (t) => paymentService.verifyEntitlementToken(t)
+        : undefined,
+      checkCommercialTransaction: paymentService
+        ? (params) => withFirestoreTimeout(paymentService.checkEntitlement(params))
+        : undefined,
+      getSubscription: (tId) => withFirestoreTimeout(subStore.getSubscription(tId)),
+    });
+
+    try {
+      const resolved = await resolver.resolve({
+        uid,
+        buyerEmail,
+        tenantId,
+        isSuperAdmin,
+        sg26: requestedSg26,
+        profile: requestedProfile,
+        token,
+      });
+
+      if (resolved.entitled) {
+        (req as any).entitlementSource = resolved.entitlementSource;
+        if (resolved.entitlementSource === 'per_parcel_token') {
+          (req as any).entitlementToken = resolved.token || token;
+          (req as any).isTokenEntitled = true;
+        }
+        return next();
+      }
+
+      if (resolved.reason === 'QUOTA_EXHAUSTED') {
+        return res.status(402).json({
+          error: `Monthly dossier export quota (${resolved.exportQuota}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
+          code: 'QUOTA_EXHAUSTED',
+          planId: resolved.planId,
+          exportsUsed: resolved.exportsUsed,
+          exportQuota: resolved.exportQuota,
+          currentPeriodEnd: resolved.currentPeriodEnd,
+          upgradeUrl: '/app/settings?tab=billing',
+        });
+      }
+
+      if (resolved.reason === 'SUBSCRIPTION_INACTIVE') {
+        return res.status(402).json({
+          error: `Workspace subscription is ${resolved.subscriptionStatus || 'inactive'}. Reactivate your plan in Billing & Plans to export dossiers.`,
+          code: 'SUBSCRIPTION_INACTIVE',
+          status: resolved.subscriptionStatus,
+          upgradeUrl: '/app/settings?tab=billing',
+        });
+      }
+
+      return res.status(402).json({
+        error: "Feature 'dossier-export' requires an active workspace subscription or per-parcel unlock.",
+        code: 'SUBSCRIPTION_REQUIRED',
+        feature: 'dossier-export',
+        upgradeUrl: '/app/settings?tab=billing',
+      });
+    } catch {
+      return res.status(500).json({
+        error: 'Failed to verify commercial entitlement',
+        code: 'ENTITLEMENT_CHECK_FAILED',
+      });
+    }
   };
 
   const planningDossierDeps: PlanningDossierDependencies = {
@@ -6409,17 +6547,8 @@ async function startServer() {
         }
       }
 
-      // Memory ledger fallback (for backward-compatibility with in-memory sessions)
-      const clean = sealIdOrShortCode.toLowerCase();
-      let memMatch = DOSSIER_VERIFICATION_LEDGER.get(clean);
-      if (!memMatch) {
-        for (const [k, v] of DOSSIER_VERIFICATION_LEDGER.entries()) {
-          if (k.startsWith(clean) || (v.metadata?.shortCode && v.metadata.shortCode.toLowerCase() === clean)) {
-            memMatch = v;
-            break;
-          }
-        }
-      }
+      // Memory ledger fallback (bounded LRU + O(1) indexed lookup)
+      const memMatch = DOSSIER_VERIFICATION_LEDGER.findByIdOrShortCode(sealIdOrShortCode);
 
       if (memMatch) {
         return {
@@ -6462,16 +6591,11 @@ async function startServer() {
         return res.status(400).json({ success: false, error: 'Valid SHA-256 digest parameter required', code: 'INVALID_DIGEST' });
       }
 
-      // Check for exact match or prefix match in ledger
-      let match = DOSSIER_VERIFICATION_LEDGER.get(digest);
-      if (!match) {
-        for (const [k, v] of DOSSIER_VERIFICATION_LEDGER.entries()) {
-          if (k.startsWith(digest)) {
-            match = v;
-            break;
-          }
-        }
-      }
+      // Check bounded O(1) ledger first, then fall back to Firestore ReportSealStore
+      const match = await resolveDossierVerificationRecord(digest, {
+        ledger: DOSSIER_VERIFICATION_LEDGER,
+        getDb,
+      });
 
       if (!match) {
         return res.status(404).json({
@@ -6493,7 +6617,7 @@ async function startServer() {
         attestationText: 'Cryptographically verified against immutable ledger',
         metadata: match.metadata
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6506,7 +6630,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.get('/api/permitwise/parcels/:sg26/zoning-feasibility', planningLimiter, async (req, res) => {
     await handleZoningFeasibilityRequest(req, res, {
-      adminApp,
+      adminAuth: getAdminAuth(),
       parcelsStore: CADASTRE_PARCELS_STORE,
     });
   });
@@ -6532,7 +6656,7 @@ async function startServer() {
     requireAuth({ structuredErrors: true }),
     async (req, res) => {
       await handleConsentPrerequisiteRequest(req, res, {
-        adminApp,
+        adminAuth: getAdminAuth(),
         parcelsStore: CADASTRE_PARCELS_STORE,
       });
     }
@@ -6544,7 +6668,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/parcels/:sg26/departure-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleDepartureEvaluationRequest(req, res, {
-      adminApp,
+      adminAuth: getAdminAuth(),
       parcelsStore: CADASTRE_PARCELS_STORE,
     });
   });
@@ -6555,7 +6679,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/parcels/:sg26/blockers', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleStatutoryBlockerRequest(req, res, {
-      adminApp,
+      adminAuth: getAdminAuth(),
       parcelsStore: CADASTRE_PARCELS_STORE,
     });
   });
@@ -6608,40 +6732,12 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
-  // PermitWise Multi-Parcel Consolidation Yield Uplift (PBI-031 / FEAT-PERM-003)
-  // Computes statutory consolidation lift, DMS Item 21/22 caps, and DC advisory
-  // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/assembly/consolidation-yield', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleConsolidationYieldRequest(req, res, {});
-  });
-
-  // ---------------------------------------------------------------------------
-  // PermitWise Scheme Amendment Detection & Reassessment Trigger (PBI-035 / FEAT-PERM-004)
-  // Evaluates regulatory scheme currency and triggers discounted superseding reassessments
-  // ---------------------------------------------------------------------------
-  app.get('/api/permitwise/parcels/:sg26/scheme-currency', planningLimiter, async (req, res) => {
-    const db = getDb();
-    const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleSchemeCurrencyRequest(req as any, res, { sealStore });
-  });
-
-  app.get('/api/permitwise/schemes/versions', planningLimiter, (req, res) => {
-    handleListSchemeVersionsRequest(req, res, {});
-  });
-
-  app.post('/api/permitwise/dossiers/:sealId/reassess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    const db = getDb();
-    const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleDossierReassessmentRequest(req as any, res, { sealStore });
-  });
-
-  // ---------------------------------------------------------------------------
   // PermitWise Development Opportunity & Bulk Headroom Scoring Engine (PBI-028 / FEAT-PERM-003)
   // Computes statutory envelopes, PT1/PT2 parking relief, and ADR-0025 MCDA scores
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/parcels/:sg26/opportunity-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleOpportunityEvaluationRequest(req, res, {
-      adminApp,
+      adminAuth: getAdminAuth(),
       parcelsStore: CADASTRE_PARCELS_STORE,
       parcelsStoreProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
     });
@@ -6731,20 +6827,9 @@ async function startServer() {
         verificationPath: `/api/reports/verify/${sealRecord.shortCode}`,
         dossierProfile: String(payload.dossierProfile || ''),
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
-  });
-
-  // ---------------------------------------------------------------------------
-  // FEAT-SOL-001 / PBI-046: Solar Site Shell, Roof Capture & Per-Site CRS
-  // ---------------------------------------------------------------------------
-  app.post('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), (req: any, res: any) => {
-    handleCreateSolarSiteRequest(req, res, solarSiteService);
-  });
-
-  app.get('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true }), (req: any, res: any) => {
-    handleGetSolarSiteRequest(req, res, solarSiteService);
   });
 
   // ---------------------------------------------------------------------------
@@ -6755,7 +6840,7 @@ async function startServer() {
       const service = new PmtilesCadastreService();
       const meta = await service.getMetadata();
       res.json(meta);
-    } catch (err: any) {
+    } catch (err) {
       res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Failed to read PMTiles metadata' }), code: 'PMTILES_METADATA_ERROR' });
     }
   });
@@ -6799,7 +6884,7 @@ async function startServer() {
       });
 
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6828,7 +6913,7 @@ async function startServer() {
       }
 
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6845,7 +6930,7 @@ async function startServer() {
 
       const result = SolarFinancingEngine.runSensitivityAnalysis(input);
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -6905,7 +6990,7 @@ async function startServer() {
       const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
       const summary = sectionalTitleService.getSchemeByParentErf(parcelId, isSuperAdmin ? undefined : userTenant);
       res.json(summary);
-    } catch (err: any) {
+    } catch (err) {
       res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SCHEME_LOOKUP_FAILED' });
     }
   });
@@ -6965,7 +7050,7 @@ async function startServer() {
             : 'Source-record accuracy dependent on upstream CoCT FeatureServer currency; verify against official municipal roll before statutory use',
         },
       });
-    } catch (err: any) {
+    } catch (err) {
       res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'PARCEL_DETAIL_FAILED' });
     }
   });
@@ -7007,7 +7092,7 @@ async function startServer() {
         code: 'SCHEME_RESOLVER_NOT_IMPLEMENTED',
         coordinates: [numLng, numLat],
       });
-    } catch (err: any) {
+    } catch (err) {
       sendSafeError(res, err, { code: 'COORDINATE_LOOKUP_FAILED', message: 'Coordinate lookup failed' });
     }
   });
@@ -7024,7 +7109,7 @@ async function startServer() {
         return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
       }
       res.json({ scheme });
-    } catch (err: any) {
+    } catch (err) {
       sendSafeError(res, err, { code: 'SCHEME_FETCH_FAILED', message: 'Scheme fetch failed' });
     }
   });
@@ -7091,7 +7176,7 @@ async function startServer() {
       });
 
       res.json(detail);
-    } catch (err: any) {
+    } catch (err) {
       sendSafeError(res, err, { code: 'UNITS_FETCH_FAILED', message: 'Sectional units unavailable' });
     }
   });
@@ -7120,7 +7205,7 @@ async function startServer() {
 
       const result = await sectionalTitleIngestService.ingestScheme(payload);
       res.status(201).json(result);
-    } catch (err: any) {
+    } catch (err) {
       if (err.code === 'PQ_SUM_INTEGRITY_VIOLATION') {
         return res.status(400).json({
           error: err.message,
@@ -7195,7 +7280,7 @@ async function startServer() {
         coordinates: parcel.coordinates,
         source: parcel.source,
       });
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof CoctCadastreUnavailableError) {
         return res.status(503).json({
           error: 'City of Cape Town cadastre service is temporarily unavailable. Please try again shortly.',
@@ -7239,7 +7324,7 @@ async function startServer() {
       });
 
       res.json(session);
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -7248,8 +7333,11 @@ async function startServer() {
   app.get('/api/commercial/orders/:reference/status', planningLimiter, async (req, res) => {
     try {
       const reference = String(req.params.reference || '').trim();
-      if (!reference || reference.length < 6) {
+      if (!reference) {
         return res.status(400).json({ error: 'Valid order reference is required', code: 'INVALID_REFERENCE' });
+      }
+      if (!isValidOrderLookupToken(reference)) {
+        return res.status(404).json({ error: 'Order not found', code: 'ORDER_NOT_FOUND' });
       }
 
       const db = getDb();
@@ -7257,19 +7345,14 @@ async function startServer() {
         return res.status(503).json({ error: 'Order store unavailable', code: 'ORDER_STORE_UNAVAILABLE' });
       }
 
-      const directSnap = await db.collection('commercial_transactions').doc(reference).get();
-      let txData: Record<string, any> | null = directSnap.exists ? (directSnap.data() as Record<string, any>) : null;
-
-      if (!txData) {
-        const bySession = await db
-          .collection('commercial_transactions')
-          .where('sessionId', '==', reference)
-          .limit(1)
-          .get();
-        if (!bySession.empty) {
-          txData = bySession.docs[0].data() as Record<string, any>;
-        }
-      }
+      const bySession = await db
+        .collection('commercial_transactions')
+        .where('sessionId', '==', reference)
+        .limit(1)
+        .get();
+      const txData: Record<string, any> | null = !bySession.empty
+        ? (bySession.docs[0].data() as Record<string, any>)
+        : null;
 
       if (!txData) {
         return res.json({ status: 'PENDING' });
@@ -7296,7 +7379,7 @@ async function startServer() {
             ? `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(txData.entitlementToken)}`
             : undefined,
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -7402,7 +7485,7 @@ async function startServer() {
         { sealStore, blobStore }
       );
 
-      const payload: any = {
+      const payload = {
         pspReference,
         sessionId,
         amountZar,
@@ -7417,7 +7500,7 @@ async function startServer() {
         metadata: rawBody?.metadata,
       };
 
-      const result = await gateway.processWebhookPayment(payload);
+      const result = await gateway.processWebhookPayment(payload as any);
 
       // Record in TransactionLedger for append-only audit trail (idempotent on gatewayPaymentId)
       try {
@@ -7451,7 +7534,7 @@ async function startServer() {
         orderId: result.orderId,
         downloadUrl: `/api/commercial/artifacts/${fulfilled.sealRecord.id}/download`,
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -7536,7 +7619,7 @@ async function startServer() {
         entitlementToken: result.entitlementToken,
         downloadUrl: `/api/commercial/artifacts/${fulfilled.sealRecord.id}/download`,
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -7638,14 +7721,29 @@ async function startServer() {
       res.setHeader('X-CapeWise-Seal-Id', seal.id);
       res.setHeader('X-CapeWise-Short-Code', seal.shortCode);
       return res.status(200).send(verifiedPdfBytes);
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
 
   // 4f. Report recovery — verifies buyer email + seal against paid orders and
-  // reissues a short-lived (1-hour) download link when verified.
-  app.post('/api/commercial/recovery/request', planningLimiter, async (req, res) => {
+  // delivers a short-lived (1-hour) download link strictly out of band to the
+  // buyer's email address (never inline in the HTTP response).
+  const commercialRecoveryLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: {
+      error: 'Too many recovery requests. Please wait a few minutes and try again.',
+      code: 'RATE_LIMITED',
+    },
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+  const recoveryEmailRateLimiter = new RecoveryEmailRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 3,
+  });
+
+  app.post('/api/commercial/recovery/request', commercialRecoveryLimiter, async (req, res) => {
     try {
       const buyerEmail = String(req.body?.buyerEmail || '').trim().toLowerCase();
       const sealQuery = String(req.body?.sealId || '').trim();
@@ -7654,6 +7752,13 @@ async function startServer() {
       }
       if (!sealQuery) {
         return res.status(400).json({ error: 'Seal ID or short code is required.', code: 'MISSING_SEAL_ID' });
+      }
+
+      if (!recoveryEmailRateLimiter.consume(buyerEmail)) {
+        return res.status(429).json({
+          error: 'Too many recovery requests for this email address. Please wait a few minutes and try again.',
+          code: 'RATE_LIMITED',
+        });
       }
 
       const gateway = getPaymentGateway();
@@ -7677,36 +7782,48 @@ async function startServer() {
           .get();
 
         const matchedTx = txSnap.docs
-          .map((d: any) => d.data())
-          .find((tx: any) => String(tx.buyerEmail || '').trim().toLowerCase() === buyerEmail);
+          .map((d: { data: () => Record<string, unknown> }) => d.data())
+          .find((tx: Record<string, unknown>) => String(tx.buyerEmail || '').trim().toLowerCase() === buyerEmail);
 
         if (matchedTx) {
           const freshToken = gateway.issueEntitlementToken({
             sealId: seal.id,
             buyerEmail,
             sg26: seal.parcelId,
-            profile: matchedTx.profile,
+            profile: matchedTx.profile as DossierProfile,
             durationHours: 1,
           });
-          return res.json({
-            verified: true,
-            sealId: seal.id,
-            shortCode: seal.shortCode,
-            entitlementToken: freshToken,
-            expiresInMinutes: 60,
-            downloadUrl: `/api/commercial/artifacts/${seal.id}/download?token=${encodeURIComponent(freshToken)}`,
-            message: 'Purchase verified. Your fresh 1-hour download link is ready below.',
-          });
+          const apiBaseUrl = (
+            process.env.API_BASE_URL ||
+            process.env.APP_BASE_URL ||
+            'https://capewise.co.za'
+          ).replace(/\/$/, '');
+          const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(seal.id)}/download?token=${encodeURIComponent(freshToken)}`;
+          const recoveryEmailService = new CommercialRecoveryEmailService({ db });
+          try {
+            await recoveryEmailService.deliverRecoveryLink({
+              toEmail: buyerEmail,
+              sealId: seal.id,
+              shortCode: seal.shortCode,
+              downloadUrl,
+              expiresInMinutes: 60,
+            });
+          } catch (deliveryErr) {
+            console.error(
+              `[Commercial Recovery] Unexpected delivery error for seal=${seal.id}:`,
+              deliveryErr?.message || deliveryErr
+            );
+          }
         }
       }
 
-      // Do not leak whether a seal/email pair exists; record recovery request for support review
-      return res.json({
-        verified: false,
-        message:
-          'If a completed purchase matches that email address and seal code, our support team will verify it and send a fresh download link.',
+      // Always return one uniform response so callers cannot enumerate purchases
+      // or obtain an entitlement token without proving email ownership.
+      return res.status(200).json({
+        accepted: true,
+        message: UNIFORM_RECOVERY_RESPONSE_MESSAGE,
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -7780,7 +7897,7 @@ async function startServer() {
         totalPotentialFiveYearSavingsZar,
         anomalies
       });
-    } catch (err: any) {
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -7812,7 +7929,7 @@ async function startServer() {
 
   app.post('/api/onboard', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     const { tenantId, tenantName, role } = req.body;
     if (!tenantId || !tenantName) {
@@ -7930,11 +8047,11 @@ async function startServer() {
       console.log(`[API Onboard] Server-side database batch committed successfully for UID: ${uid}`);
 
       // Set custom claims which can be checked by firestore.rules
-      const claims: any = { role: targetRole, tenantId: sanitizedTenantId };
-      await adminApp.auth().setCustomUserClaims(uid, claims);
+      const claims = { role: targetRole, tenantId: sanitizedTenantId };
+      await getAdminAuth()!.setCustomUserClaims(uid, claims);
 
       // Create custom token so the client can optionally refresh claims immediately
-      const customToken = await adminApp.auth().createCustomToken(uid, claims);
+      const customToken = await getAdminAuth()!.createCustomToken(uid, claims);
 
       try {
         await getAuditLogService().logEvent({
@@ -7959,19 +8076,56 @@ async function startServer() {
       }
 
       res.json({ success: true, message: "Onboarded successfully", tenantId: sanitizedTenantId, customToken });
-    } catch (err: any) {
+    } catch (err) {
       console.error("[API] Onboard error:", err);
       sendSafeError(res, err, { message: "Failed to onboard user" });
     }
   });
 
+  app.get('/api/invite/preview', invitePreviewLimiter, async (req, res) => {
+    const rawCode = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+    if (!rawCode) {
+      return res.status(400).json({
+        valid: false,
+        status: 'missing',
+        code: 'MISSING_INVITE_CODE',
+        error: 'No invitation code was provided.',
+      });
+    }
+
+    const db = getDb();
+    if (!adminApp || !db) {
+      return res.status(503).json({
+        valid: false,
+        status: 'invalid',
+        code: 'SERVICE_UNAVAILABLE',
+        error: 'Invitation service is temporarily unavailable. Please try again shortly.',
+      });
+    }
+
+    try {
+      const inviteService = getTenantInviteService();
+      const invite = await inviteService.getInvite(rawCode.toUpperCase());
+      const { httpStatus, body } = buildInvitePreviewResponse(invite);
+      return res.status(httpStatus).json(body);
+    } catch (err) {
+      console.error('[API Invite Preview Error]', err);
+      return res.status(500).json({
+        valid: false,
+        status: 'invalid',
+        code: 'INVITE_PREVIEW_ERROR',
+        error: 'Unable to check this invitation right now. Please try again.',
+      });
+    }
+  });
+
   app.post('/api/invite/validate', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
-    const { inviteCode } = req.body;
+    const { inviteCode, confirmPersonalWorkspaceUpgrade } = req.body || {};
     if (!inviteCode || typeof inviteCode !== 'string') {
-      return res.status(400).json({error: "Missing invite code"});
+      return res.status(400).json({error: "Missing invite code", code: "MISSING_INVITE_CODE"});
     }
 
     try {
@@ -7993,22 +8147,52 @@ async function startServer() {
         (existingProfileSnap.exists ? existingProfileSnap.data()?.tenantId : undefined);
 
       const inviteService = getTenantInviteService();
+      let isPersonalWorkspaceUpgrade = false;
 
-      // Invariant: An account cannot be rebound to another tenant without an authorized migration
+      // Invariant: An account cannot be rebound to another organization tenant.
+      // Single-owner auto-provisioned personal workspaces may upgrade ONLY after
+      // server-side Firestore verification and explicit user confirmation.
       if (existingTenantId) {
         const preCheck = await inviteService.getInvite(cleanCode);
         if (preCheck && preCheck.tenantId !== existingTenantId) {
-          return res.status(409).json({
-            error: "Cross-tenant rebinding forbidden: An account cannot be rebound to another tenant without an authorized migration",
-            code: "CROSS_TENANT_REBIND_FORBIDDEN"
-          });
+          const existingTenantSnap = await db.collection('tenants').doc(existingTenantId).get();
+          const existingTenantData = existingTenantSnap.exists ? existingTenantSnap.data() : null;
+          const eligiblePersonalUpgrade = isEligiblePersonalWorkspaceUpgrade(
+            uid,
+            existingTenantId,
+            existingTenantData,
+          );
+
+          if (!eligiblePersonalUpgrade) {
+            return res.status(409).json({
+              error: "Cross-tenant rebinding forbidden: An account cannot be rebound to another tenant without an authorized migration",
+              code: "CROSS_TENANT_REBIND_FORBIDDEN"
+            });
+          }
+
+          if (confirmPersonalWorkspaceUpgrade !== true) {
+            return res.status(409).json({
+              error: "Please confirm moving your active workspace from your personal workspace to this organization.",
+              code: "PERSONAL_WORKSPACE_UPGRADE_CONFIRMATION_REQUIRED",
+              requiresConfirmation: true,
+              currentWorkspaceName:
+                (typeof existingTenantData?.name === 'string' && existingTenantData.name.trim()) ||
+                'Personal Workspace',
+              targetTenantName: preCheck.tenantName || 'Organization Workspace',
+              role: preCheck.role,
+            });
+          }
+
+          isPersonalWorkspaceUpgrade = true;
         }
       }
 
       const { invite, alreadyClaimed } = await inviteService.redeemInvite(cleanCode, {
         uid,
         email: decodedToken.email,
+        emailVerified: decodedToken.email_verified === true,
         existingTenantId,
+        allowPersonalWorkspaceUpgrade: isPersonalWorkspaceUpgrade,
       });
 
       const { tenantId, tenantName, role } = invite;
@@ -8037,6 +8221,7 @@ async function startServer() {
         role,
         roles: [role],
         tenantId,
+        workspaceType: 'organization',
         status: 'active',
         lastLoginAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp()
@@ -8050,6 +8235,7 @@ async function startServer() {
         role,
         tenantId,
         tenantName,
+        workspaceType: 'organization',
         defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
         defaultZoom: 12,
         defaultBasemap: 'hybrid',
@@ -8073,15 +8259,16 @@ async function startServer() {
       console.log(`[API Invite] Database updates successfully committed for UID: ${uid}`);
 
       // Apply Custom Custom User Claims
-      const claims: any = { role, tenantId };
-      await adminApp.auth().setCustomUserClaims(uid, claims);
+      const claims = { role, tenantId };
+      await getAdminAuth()!.setCustomUserClaims(uid, claims);
 
       // Generate a fresh claims Custom JWT Token
-      const customToken = await adminApp.auth().createCustomToken(uid, claims);
+      const customToken = await getAdminAuth()!.createCustomToken(uid, claims);
 
       // Record audit log
       try {
-        await getAuditLogService().logEvent({
+        const auditService = getAuditLogService();
+        await auditService.logEvent({
           tenantId,
           action: 'tenant.invite.redeemed',
           outcome: 'success',
@@ -8096,8 +8283,37 @@ async function startServer() {
           metadata: {
             tenantName,
             alreadyClaimed,
+            ...(isPersonalWorkspaceUpgrade
+              ? {
+                  personalWorkspaceUpgrade: true,
+                  previousTenantId: existingTenantId,
+                }
+              : {}),
           },
         });
+
+        if (isPersonalWorkspaceUpgrade && existingTenantId) {
+          await auditService.logEvent({
+            tenantId,
+            action: 'tenant.workspace.upgraded',
+            outcome: 'success',
+            actor: {
+              uid,
+              email: decodedToken.email,
+              role,
+              rawIp: req.ip,
+            },
+            resourceType: 'workspace_upgrade',
+            resourceId: uid,
+            metadata: {
+              previousTenantId: existingTenantId,
+              targetTenantId: tenantId,
+              tenantName,
+              inviteCode: invite.code,
+              role,
+            },
+          });
+        }
       } catch (auditErr) {
         console.warn('[API Invite] Failed to record audit log:', auditErr);
       }
@@ -8108,10 +8324,11 @@ async function startServer() {
         tenantId,
         tenantName,
         role,
+        upgradedFromPersonalWorkspace: isPersonalWorkspaceUpgrade,
         customToken
       });
 
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -8122,7 +8339,7 @@ async function startServer() {
 
   app.post('/api/add-member', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     // Bearer verify + identity resolution handled by requireAuth (Phase 2); syncs users and user_profiles.
 
     const { email, role, targetTenantId } = req.body;
@@ -8155,40 +8372,41 @@ async function startServer() {
       let targetUser;
       let created = false;
       try {
-         targetUser = await adminApp.auth().getUserByEmail(email);
-      } catch (e: any) {
+         targetUser = await getAdminAuth()!.getUserByEmail(email);
+      } catch (e) {
          if (e.code === 'auth/user-not-found') {
              // Accounts created here are passwordless; no crypto.randomBytes password argument is passed to createUser.
-             targetUser = await adminApp.auth().createUser({ email, emailVerified: false });
+             targetUser = await getAdminAuth()!.createUser({ email, emailVerified: false });
              created = true;
          } else {
              throw e;
          }
       }
 
-      // Invariant: Guard against silent cross-tenant user hijacking
-      if (!created && targetUser) {
+      // Invariant: Guard against privilege escalation and silent cross-tenant user hijacking
+      if (!created && targetUser && !isSuper) {
         const existingTargetSnap = await db.collection('users').doc(targetUser.uid).get();
-        if (existingTargetSnap.exists) {
-          const currentTenantId = existingTargetSnap.data()?.tenantId;
-          if (currentTenantId && currentTenantId !== targetTenantId && !isSuper) {
-            return res.status(409).json({
-              error: `User ${email} already belongs to another tenant (${currentTenantId}). Silent cross-tenant account rebinding is forbidden.`,
-              code: 'CROSS_TENANT_REBIND_FORBIDDEN'
+        const existingProfile = existingTargetSnap.exists ? (existingTargetSnap.data() ?? null) : null;
+        const effectiveTargetClaims = resolveEffectiveTargetClaims(
+          targetUser.customClaims,
+          existingProfile
+        );
+        const access = evaluateAdminTargetAccess(identity, effectiveTargetClaims, 'add or modify');
+        if (!access.allowed) {
+          if (access.reason === 'tenant_mismatch') {
+            return res.status(403).json({
+              error: `${access.error ?? 'Forbidden'}. Silent cross-tenant account rebinding is forbidden.`,
+              code: 'CROSS_TENANT_REBIND_FORBIDDEN',
             });
           }
-        }
-        const customClaims = targetUser.customClaims || {};
-        if (customClaims.tenantId && customClaims.tenantId !== targetTenantId && !isSuper) {
-          return res.status(409).json({
-            error: `User ${email} custom claims already bound to tenant (${customClaims.tenantId}). Silent cross-tenant account rebinding is forbidden.`,
-            code: 'CROSS_TENANT_REBIND_FORBIDDEN'
+          return res.status(access.status ?? 403).json({
+            error: access.error ?? 'Forbidden',
           });
         }
       }
 
       const claims = { role, tenantId: targetTenantId, isSuperAdmin: role === 'super_admin' };
-      await adminApp.auth().setCustomUserClaims(targetUser.uid, claims);
+      await getAdminAuth()!.setCustomUserClaims(targetUser.uid, claims);
 
       const firestoreUser = {
         uid: targetUser.uid,
@@ -8232,8 +8450,8 @@ async function startServer() {
         // complete a password-reset flow before they can sign in.
         requiresPasswordSetup: created
       });
-    } catch (err: any) {
-      console.error("ADD_MEMBER_ERROR", err.stack);
+    } catch (err) {
+      console.error("ADD_MEMBER_ERROR", (err as Error).stack);
       sendSafeError(res, err);
     }
   });
@@ -8243,7 +8461,7 @@ async function startServer() {
     // resolved from the verified ID token (claims first, /users/{uid} profile as
     // a gap-filler) by the shared guard. Only the *target* of the check comes
     // from the body.
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     const { targetUser } = req.body || {};
     if (!targetUser || typeof targetUser !== 'object' || typeof targetUser.tenantId !== 'string') {
@@ -8258,7 +8476,7 @@ async function startServer() {
       else if ((role === 'tenant_admin' || role === 'owner') && !!requesterTenantId && requesterTenantId === targetUser.tenantId) canAccess = true;
 
       res.json({ canAccess });
-    } catch (err: any) {
+    } catch (err) {
       console.error("VALIDATE_ACCESS_ERROR", err.message);
       res.status(401).json({ error: 'Unauthorized: Invalid or expired ID token' });
     }
@@ -8266,7 +8484,7 @@ async function startServer() {
 
   app.post('/api/user/permissions', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     // Bearer verify + identity resolution handled by requireAuth (Phase 2).
 
@@ -8317,7 +8535,7 @@ async function startServer() {
       });
 
       res.json({ success: true, crudPermissions: currentPerms });
-    } catch (err: any) {
+    } catch (err) {
       console.error('[API] Update user permissions failed:', err);
       sendSafeError(res, err, { message: 'Failed to update user permissions' });
     }
@@ -8325,7 +8543,7 @@ async function startServer() {
 
   const stopImpersonationHandler = async (req: express.Request, res: express.Response) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     // Bearer verify handled by requireAuth (Phase 2); no identity resolution is
     // needed here -- only the token's impersonatedBy claim matters.
@@ -8338,11 +8556,11 @@ async function startServer() {
       }
 
       // Generate custom token to return to the admin user
-      const returnToken = await adminApp.auth().createCustomToken(adminUid as string);
+      const returnToken = await getAdminAuth()!.createCustomToken(adminUid as string);
       
       res.json({ customToken: returnToken });
-    } catch (err: any) {
-      console.error("STOP_IMPERSONATION_ERROR", err.stack);
+    } catch (err) {
+      console.error("STOP_IMPERSONATION_ERROR", (err as Error).stack);
       sendSafeError(res, err);
     }
   };
@@ -8351,10 +8569,10 @@ async function startServer() {
   app.post('/api/auth/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
 
   app.get('/api/admin/firebase-auth-users', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     try {
       // super_admin gate enforced by adminRequireRole (Phase 2).
-      const listUsersResult = await adminApp.auth().listUsers(100);
+      const listUsersResult = await getAdminAuth()!.listUsers(100);
       const users = listUsersResult.users.map((userRecord) => ({
         uid: userRecord.uid,
         email: userRecord.email,
@@ -8366,61 +8584,30 @@ async function startServer() {
       }));
 
       res.json({ users });
-    } catch (err: any) {
+    } catch (err) {
       console.error("[LIST_USERS_ERROR]", err);
       sendSafeError(res, err);
     }
   });
 
   app.get('/api/admin/user-mismatch-report', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     try {
       // super_admin gate enforced by adminRequireRole (Phase 2).
-      // 1. Fetch Firebase Auth Users
-      const listUsersResult = await adminApp.auth().listUsers(1000);
-      const authUsers = listUsersResult.users.map((u) => ({
-        uid: u.uid,
-        email: u.email || '',
-        displayName: u.displayName || '',
-        creationTime: u.metadata.creationTime,
-        lastSignInTime: u.metadata.lastSignInTime,
-        disabled: u.disabled,
-        role: u.customClaims?.role || 'user',
-        tenantId: u.customClaims?.tenantId || null
-      }));
+      // 1-3. Concurrently fetch paginated Firebase Auth users, SQL users, and projected Firestore user_profiles
+      const db = getDb();
+      const { authUsers, sqlUsers, sqlActive, sqlError, firestoreUsers } =
+        await fetchMismatchReportSources({
+          authClient: getAdminAuth(),
+          db,
+          sqlDb,
+          sqlUsersTable,
+          sqlHostConfigured: Boolean(process.env.SQL_HOST),
+        });
 
       const authUidMap = new Map<string, any>(authUsers.map(u => [u.uid, u]));
       const authEmailMap = new Map<string, any>(authUsers.filter(u => u.email).map(u => [u.email.toLowerCase(), u]));
-
-      // 2. Query SQL Users Table (if configured)
-      let sqlUsers: Array<{ id: number; uid: string; email: string; createdAt: any }> = [];
-      let sqlActive = false;
-      let sqlError: string | null = null;
-
-      try {
-        if (process.env.SQL_HOST) {
-          sqlUsers = await sqlDb.select().from(sqlUsersTable);
-          sqlActive = true;
-        } else {
-          sqlError = "SQL_HOST environment variable not set. Running in fallback simulation mode.";
-        }
-      } catch (err: any) {
-        console.warn("[DIAGNOSTICS] Could not query SQL users table:", err.message);
-        sqlError = err.message;
-      }
-
-      // 3. Query Firestore User Profiles
-      let firestoreUsers: Array<any> = [];
-      const db = getDb();
-      if (db) {
-        try {
-          const snap = await db.collection('user_profiles').get();
-          firestoreUsers = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        } catch (fsErr: any) {
-          console.warn("[DIAGNOSTICS] Could not query Firestore user_profiles:", fsErr.message);
-        }
-      }
 
       // 4. Identify Mismatches & Specifically Check 'usr-3'
       const mismatches: Array<{
@@ -8429,7 +8616,7 @@ async function startServer() {
         severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'INFO';
         targetUidOrId: string;
         email: string;
-        sqlRecord?: any;
+        sqlRecord?: unknown;
         authRecord?: any;
         firestoreRecord?: any;
         issueDescription: string;
@@ -8437,7 +8624,7 @@ async function startServer() {
         recommendedFix: string;
       }> = [];
 
-      let usr3Details: any = null;
+      let usr3Details: unknown = null;
 
       // Check SQL records against Auth
       for (const sqlUser of sqlUsers) {
@@ -8575,59 +8762,31 @@ async function startServer() {
         firestoreUsers
       });
 
-    } catch (err: any) {
+    } catch (err) {
       console.error("[USER_MISMATCH_REPORT_ERROR]", err);
       sendSafeError(res, err);
     }
   });
 
   app.post('/api/admin/fix-user-mismatch', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     try {
       // super_admin gate enforced by adminRequireRole (Phase 2).
       const db = getDb();
       const actionsTaken: string[] = [];
 
-      // 1. Fetch Firebase Auth users
-      const listUsersResult = await adminApp.auth().listUsers(1000);
-      const authUsers = listUsersResult.users;
-      const authEmailMap = new Map<string, any>(authUsers.filter(u => u.email).map(u => [u.email!.toLowerCase(), u]));
-
-      // 2. Sync SQL users if SQL is active
-      if (process.env.SQL_HOST) {
-        try {
-          const existingSqlUsers = await sqlDb.select().from(sqlUsersTable);
-          
-          // Fix legacy 'usr-3' or invalid UIDs in SQL
-          for (const sqlUser of existingSqlUsers) {
-            if (sqlUser.uid === 'usr-3' || sqlUser.uid.startsWith('usr-')) {
-              const matchingAuth = sqlUser.email ? authEmailMap.get(sqlUser.email.toLowerCase()) : null;
-              if (matchingAuth) {
-                await sqlDb.update(sqlUsersTable)
-                  .set({ uid: matchingAuth.uid })
-                  .where(eq(sqlUsersTable.id, sqlUser.id));
-                actionsTaken.push(`Updated SQL record ID ${sqlUser.id} ('${sqlUser.email}') UID from '${sqlUser.uid}' to Firebase Auth UID '${matchingAuth.uid}'.`);
-              }
-            }
-          }
-
-          // Sync all Auth users into SQL users table
-          for (const authUser of authUsers) {
-            if (authUser.email) {
-              await sqlDb.insert(sqlUsersTable)
-                .values({ uid: authUser.uid, email: authUser.email })
-                .onConflictDoUpdate({
-                  target: sqlUsersTable.uid,
-                  set: { email: authUser.email }
-                });
-            }
-          }
-          actionsTaken.push(`Synchronized ${authUsers.length} Firebase Auth users into SQL users table.`);
-        } catch (sqlErr: any) {
-          actionsTaken.push(`SQL Sync Notice: ${sqlErr.message}`);
-        }
-      }
+      // 1-2. Concurrently load paginated Firebase Auth users and SQL users,
+      // group legacy 'usr-' SQL updates into a single transaction, and upsert
+      // Auth users into SQL in chunked multi-row statements.
+      const sqlReconcile = await reconcileFixUserMismatchSql({
+        authClient: getAdminAuth(),
+        sqlDb,
+        sqlUsersTable,
+        sqlHostConfigured: Boolean(process.env.SQL_HOST),
+      });
+      const { authEmailMap } = sqlReconcile;
+      actionsTaken.push(...sqlReconcile.actionsTaken);
 
       // 3. Fix Firestore user_profiles for 'usr-3'
       if (db) {
@@ -8650,12 +8809,12 @@ async function startServer() {
             } else {
               const newEmail = userEmail || 'usr3.tenantadmin@capewise.co.za';
               try {
-                const newAuthUser = await adminApp.auth().createUser({
+                const newAuthUser = await getAdminAuth()!.createUser({
                   email: newEmail,
                   displayName: usr3Data?.fullName || 'Tenant Admin (usr-3)',
                   emailVerified: true
                 });
-                await adminApp.auth().setCustomUserClaims(newAuthUser.uid, {
+                await getAdminAuth()!.setCustomUserClaims(newAuthUser.uid, {
                   role: 'tenant_admin',
                   tenantId: usr3Data?.tenantId || 'tenant_cct_01'
                 });
@@ -8668,12 +8827,12 @@ async function startServer() {
                 }, { merge: true });
                 await db.collection('user_profiles').doc('usr-3').delete();
                 actionsTaken.push(`Created missing Firebase Auth user '${newEmail}' (UID: ${newAuthUser.uid}) and migrated legacy 'usr-3' profile.`);
-              } catch (createErr: any) {
+              } catch (createErr) {
                 actionsTaken.push(`Notice regarding usr-3: ${createErr.message}`);
               }
             }
           }
-        } catch (fsErr: any) {
+        } catch (fsErr) {
           actionsTaken.push(`Firestore profile migration notice: ${fsErr.message}`);
         }
       }
@@ -8683,7 +8842,7 @@ async function startServer() {
         actionsTaken,
         message: "User identity reconciliation and 'usr-3' resolution complete."
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error("[FIX_USER_MISMATCH_ERROR]", err);
       sendSafeError(res, err);
     }
@@ -8691,7 +8850,7 @@ async function startServer() {
 
   // Endpoint: Sync roles across Firebase Auth, SQL, and Firestore
   app.post('/api/admin/sync-user-roles', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     try {
       // super_admin gate enforced by adminRequireRole (Phase 2).
@@ -8711,87 +8870,39 @@ async function startServer() {
           const authUser = await verifyOrProvisionUser(targetUid);
           if (authUser) usersToSync = [authUser];
         } catch (e) {
-          const authUser = await adminApp.auth().getUser(targetUid);
+          const authUser = await getAdminAuth()!.getUser(targetUid);
           if (authUser) usersToSync = [authUser];
         }
       } else {
-        const listRes = await adminApp.auth().listUsers(1000);
-        usersToSync = listRes.users;
+        usersToSync = await listAllAuthUsers(getAdminAuth());
       }
 
-      for (const u of usersToSync) {
-        const currentClaims = u.customClaims || {};
-        let fsData: any = null;
-        if (db) {
-          try {
-            const fsDoc = await db.collection('user_profiles').doc(u.uid).get();
-            if (fsDoc.exists) fsData = fsDoc.data();
-          } catch (e) {}
-        }
-
-        // Claims first, then the stored profile, then least privilege. Email is
-        // never consulted: an email allowlist here would let a re-registered
-        // address inherit platform privilege.
-        const effectiveRole = desiredRole || currentClaims.role || fsData?.role || 'standard_user';
-
-        // Both super-admin spellings must be recognised, otherwise a legacy
-        // `superadmin` account would be handed a tenant and an isSuperAdmin=false
-        // flag by this very route.
-        const isSuperRole = SUPER_ADMIN_ROLES.includes(effectiveRole);
-        const tenantId = currentClaims.tenantId || fsData?.tenantId || (isSuperRole ? null : 'tenant_companya');
-
-        // 1. Update Firebase Auth Custom Claims
-        await adminApp.auth().setCustomUserClaims(u.uid, {
-          ...currentClaims,
-          role: effectiveRole,
-          tenantId,
-          isSuperAdmin: isSuperRole
-        });
-        actionsTaken.push(`Updated Auth claims for '${u.email || u.uid}' to role '${effectiveRole}'.`);
-
-        // 2. Update Firestore user_profiles
-        if (db) {
-          const updateData = {
-            role: effectiveRole,
-            isSuperAdmin: effectiveRole === 'super_admin',
-            tenantId,
-            updatedAt: FieldValue.serverTimestamp()
-          };
-          await db.collection('user_profiles').doc(u.uid).set(updateData, { merge: true });
-          await db.collection('users').doc(u.uid).set(updateData, { merge: true });
-          actionsTaken.push(`Updated Firestore profile for '${u.email || u.uid}' to role '${effectiveRole}'.`);
-        }
-
-        // 3. Update SQL users table
-        if (process.env.SQL_HOST) {
-          try {
-            await sqlDb.insert(sqlUsersTable)
-              .values({ uid: u.uid, email: u.email || `${u.uid}@companya.com` })
-              .onConflictDoUpdate({
-                target: sqlUsersTable.uid,
-                set: { email: u.email || `${u.uid}@companya.com` }
-              });
-            actionsTaken.push(`Updated SQL user record for '${u.email || u.uid}'.`);
-          } catch (sqlErr: any) {
-            console.warn(`[SYNC_ROLES] SQL sync notice:`, sqlErr.message);
-          }
-        }
-      }
+      const syncResult = await syncAdminUserRoles({
+        usersToSync,
+        desiredRole,
+        superAdminRoles: SUPER_ADMIN_ROLES,
+        authClient: getAdminAuth(),
+        db,
+        sqlDb,
+        sqlUsersTable,
+        sqlHostConfigured: Boolean(process.env.SQL_HOST),
+      });
+      actionsTaken.push(...syncResult.actionsTaken);
 
       res.json({
         success: true,
-        syncedCount: usersToSync.length,
+        syncedCount: syncResult.syncedCount,
         actionsTaken,
-        message: `Successfully synchronized roles across Auth, SQL, and Firestore for ${usersToSync.length} account(s).`
+        message: `Successfully synchronized roles across Auth, SQL, and Firestore for ${syncResult.syncedCount} account(s).`
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error("[SYNC_USER_ROLES_ERROR]", err);
       sendSafeError(res, err);
     }
   });
 
   app.post('/api/auth/check-user-exists', impersonateLimiter, requireAuth(), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     const { targetUid } = req.body;
     if (!targetUid) {
       return res.status(400).json({ error: "Missing targetUid or authorization header" });
@@ -8815,13 +8926,13 @@ async function startServer() {
       // Auto-provisioning mints new Auth accounts, so it stays super-admin only.
       // A tenant admin may only pre-flight accounts that already exist; otherwise
       // the tenant scoping below could be side-stepped by creating a new account.
-      let targetUser: any = null;
+      let targetUser = null;
       if (isSuper) {
         targetUser = await verifyOrProvisionUser(targetUid);
       } else {
         try {
-          targetUser = await adminApp.auth().getUser(targetUid);
-        } catch (err: any) {
+          targetUser = await getAdminAuth()!.getUser(targetUid);
+        } catch (err) {
           if (err?.code !== 'auth/user-not-found') throw err;
         }
       }
@@ -8839,16 +8950,16 @@ async function startServer() {
       }
 
       return res.json({ exists: true, uid: targetUser.uid });
-    } catch (err: any) {
+    } catch (err) {
       console.error("[CHECK_USER_EXISTS_ERROR]", err);
       sendSafeError(res, err);
     }
   });
 
   const impersonateHandler = createImpersonateHandler({
-    isInitialized: () => Boolean(adminApp && getDb()),
+    isInitialized: () => Boolean(getAdminApp() && getDb()),
     verifyOrProvisionUser: (targetUid) => verifyOrProvisionUser(targetUid),
-    getUser: (uid) => adminApp!.auth().getUser(uid),
+    getUser: (uid) => getAdminAuth()!.getUser(uid),
     logImpersonation: async ({ adminUid, targetUid }) => {
       const db = getDb()!;
       await db.collection('impersonation_logs').add({
@@ -8857,7 +8968,7 @@ async function startServer() {
         timestamp: FieldValue.serverTimestamp(),
       });
     },
-    createCustomToken: (uid, claims) => adminApp!.auth().createCustomToken(uid, claims),
+    createCustomToken: (uid, claims) => getAdminAuth()!.createCustomToken(uid, claims),
     forbiddenRoleError: (role) => `Only administrators can impersonate. Detected role: ${role}`,
   });
 
@@ -8884,6 +8995,7 @@ async function startServer() {
     console.log("[INIT] Running in DEVELOPMENT mode with Vite middleware.");
     const { createServer } = await import('vite');
     const vite = await createServer({
+      html: { cspNonce },
       server: {
         middlewareMode: true,
         hmr: { server: httpServer }
@@ -8898,12 +9010,19 @@ async function startServer() {
   } else {
     // Production: Serve static assets from 'dist'
     const distPath = path.resolve(process.cwd(), 'dist');
-    
+    const cachedIndexHtml = await preloadProductionIndexHtml(distPath);
+    const [preloadedMapShell, preloadedChoropleth] = await Promise.all([
+      cachedIndexHtml !== null ? warmMapShellCache(distPath) : Promise.resolve(null),
+      warmChoroplethCache(),
+    ]);
+
     console.log(`[INIT] Running in PRODUCTION mode.`);
     console.log(`[INIT] Path resolution:`);
     console.log(`  - cwd: ${process.cwd()}`);
     console.log(`  - distPath: ${distPath}`);
-    console.log(`  - index.html exists: ${fs.existsSync(path.join(distPath, 'index.html'))}`);
+    console.log(`  - index.html preloaded: ${cachedIndexHtml !== null}`);
+    console.log(`  - map shell preloaded: ${preloadedMapShell !== null}`);
+    console.log(`  - suburb choropleth preloaded: ${preloadedChoropleth !== null}`);
 
     // Middleware 1: Static assets with long-term caching
     app.use('/assets', express.static(path.join(distPath, 'assets'), {
@@ -8912,24 +9031,10 @@ async function startServer() {
       fallthrough: false // If it's in assets and not found, it's a 404, not an SPA route
     }));
 
-    // Middleware 2: SSR route for /app/map — server-renders shell HTML for
-    // immediate paint before client JS bundle parses, improving FCP and LCP
-    // on mobile where main-thread JS execution blocks rendering. Placed before
-    // express.static so /app/map requests are handled by SSR first.
-    app.get('/app/map', (req, res) => {
-      try {
-        const html = renderMapShell();
-        res.status(200).set('Content-Type', 'text/html; charset=utf-8').send(html);
-      } catch (err) {
-        console.error('[SSR_ERROR] Failed to render map shell:', err);
-        const indexPath = path.join(distPath, 'index.html');
-        if (fs.existsSync(indexPath)) {
-          res.sendFile('index.html', { root: distPath });
-        } else {
-          res.status(404).send('Not Found');
-        }
-      }
-    });
+    // Middleware 2: SSR route for /app/map — serves cached shell HTML from memory
+    // for immediate paint before client JS bundle parses, falling back to cached
+    // dist/index.html or 404 without synchronous disk I/O.
+    registerProductionMapSsrRoute(app, { distPath, cachedIndexHtml, renderMapShell });
 
     // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json) with dotfiles
     // allowed while keeping arbitrary root dotfiles ignored below.
@@ -8956,20 +9061,8 @@ async function startServer() {
       res.status(403).send('Forbidden: Dev-mode assets are not available in production.');
     });
 
-    // Middleware 4: SPA Fallback - Serve the built index.html for ALL other non-api routes
-    app.get(['/', '/*splat'], (req, res) => {
-      // If the request looks like a missing file (has an extension), don't serve index.html
-      if (req.path.includes('.') && !req.path.endsWith('.html')) {
-        return res.status(404).send('Asset not found');
-      }
-
-      const indexPath = path.join(distPath, 'index.html');
-      if (fs.existsSync(indexPath)) {
-        res.sendFile('index.html', { root: distPath });
-      } else {
-        res.status(404).send('Not Found');
-      }
-    });
+    // Middleware 5: SPA Fallback - Serve the preloaded index.html Buffer for all other non-api routes
+    registerProductionSpaFallbackRoute(app, { cachedIndexHtml });
   }
 
   // Register Sentry error-handling middleware after all routes
@@ -8978,7 +9071,7 @@ async function startServer() {
   // VQ-007: Centralized production error middleware. Returns a generic,
   // non-revealing message to the client in production; detail is already
   // captured server-side via Sentry (scrubbed by serverBeforeSendScrubber).
-  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (res.headersSent) return _next(err);
     const isProd = process.env.NODE_ENV === 'production';
 
@@ -8993,13 +9086,25 @@ async function startServer() {
       });
     }
 
-    const status = err.status || err.statusCode || 500;
-    res.status(status).json({ error: isProd ? 'Internal server error' : err.message });
+    const status = (err as { status?: number; statusCode?: number }).status || (err as { status?: number; statusCode?: number }).statusCode || 500;
+    res.status(status).json({ error: isProd ? 'Internal server error' : (err as Error).message });
   });
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
 }
+
+// Guard against detached async rejections (e.g. google-gax GrpcClient.createStub
+// emitting NO_ADC_FOUND when running without GCP Application Default Credentials)
+// crashing the Express process in Node 22.
+process.on('unhandledRejection', (reason: unknown) => {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  if (message.includes('Could not load the default credentials')) {
+    console.warn('[INIT] Suppressed background GoogleAuth ADC rejection (no GCP credentials configured):', message);
+    return;
+  }
+  console.error('[UNHANDLED REJECTION]', message);
+});
 
 startServer().catch(err => {
   console.error("[FATAL] Server failed to start:", err);

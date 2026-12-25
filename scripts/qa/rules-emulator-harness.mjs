@@ -34,6 +34,10 @@
  *   Input:  firestore.rules + fake principals + REST requests to the emulator
  *   Output: ALLOW|DENY lines with firestore.rules:NNN citations, SUMMARY tail
  * CHANGE NOTES:
+ *   - 2026-12-24: Added SCOPE 9 (update request tenant validation and tenantId
+ *     immutability across saved_projects, drawings, annotations, saved_views,
+ *     bookmarks, imported_geojson, imported_geojson/features, jobs,
+ *     participatory_submissions, and gis_reports).
  *   - 2026-12-21: Added SCOPE 6 (cross-tenant write/re-parenting guards on
  *     erfs, source_catalog, property_notes, field_observations, property_leads,
  *     propertyEnrichment, placeCache), SCOPE 7 (ai_configurations super_admin
@@ -223,6 +227,18 @@ async function runInner() {
       'propertyEnrichment/enrich-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', summary: 'A' },
       'propertyEnrichment/enrich-solo': { ownerUid: 'u-solo', tenantId: '', summary: 'Solo' },
       'placeCache/place-A': { tenantId: 'tenant-A', label: 'Place A' },
+      // Ten-collection update tenant-validation fixtures (SCOPE 9)
+      'annotations/ann-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'Ann A' },
+      'saved_views/view-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', name: 'View A' },
+      'bookmarks/bm-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'BM A' },
+      'imported_geojson/layer-A': { ownerId: 'u-su-a', tenantId: 'tenant-A', name: 'Layer A' },
+      'imported_geojson/layer-A/features/feat-A': { tenantId: 'tenant-A', label: 'Feat A' },
+      'imported_geojson/layer-A/features/feat-del': { tenantId: 'tenant-A', label: 'Feat Del' },
+      'jobs/job-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', status: 'queued' },
+      'participatory_submissions/sub-A': { tenantId: 'tenant-A', status: 'pending' },
+      'gis_reports/rep-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'Rep A' },
+      'gis_reports/rep-solo-empty': { ownerUid: 'u-solo', tenantId: '', title: 'Solo Empty' },
+      'gis_reports/rep-solo-null': { ownerUid: 'u-solo', tenantId: null, title: 'Solo Null' },
     };
     for (const [path, data] of Object.entries(seeds)) {
       await db.doc(path).set(data);
@@ -533,6 +549,91 @@ async function runInner() {
     WRITE('placeCache/place-A', P.SU_B, { tenantId: 'tenant-B', label: 'hijack' }, 'update'));
   await assert('DENY', 'placeCache/place-A tenant re-parenting by same-tenant member', 'firestore.rules:549',
     WRITE('placeCache/place-A', P.SU_A, { tenantId: 'tenant-B', label: 'reparent' }, 'update'));
+
+  // ═══ SCOPE 9 — ten-collection update request tenant validation & tenantId immutability ═══
+  // 1. /saved_projects/{projectId}
+  await assert('ALLOW', 'saved_projects/proj-A same-tenant update by owner', 'firestore.rules:saved_projects',
+    WRITE('saved_projects/proj-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', name: 'Updated' }, 'update'));
+  await assert('DENY', 'saved_projects/proj-A cross-tenant rebinding by owner', 'firestore.rules:saved_projects',
+    WRITE('saved_projects/proj-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-B', name: 'Injected' }, 'update'));
+  await assert('DENY', 'saved_projects/proj-A tenantId strip to empty by owner', 'firestore.rules:saved_projects',
+    WRITE('saved_projects/proj-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', name: 'Stripped' }, 'update'));
+  await assert('ALLOW', 'saved_projects/proj-A cross-tenant migration by super_admin', 'firestore.rules:saved_projects',
+    WRITE('saved_projects/proj-A', P.SUPER, { ownerUid: 'u-su-a', tenantId: 'tenant-B', name: 'Migrated' }, 'update'));
+
+  // 2. /drawings/{drawingId}
+  await assert('ALLOW', 'drawings/draw-A same-tenant update by owner', 'firestore.rules:drawings',
+    WRITE('drawings/draw-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'Updated' }, 'update'));
+  await assert('DENY', 'drawings/draw-A cross-tenant rebinding by owner', 'firestore.rules:drawings',
+    WRITE('drawings/draw-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-B', title: 'Injected' }, 'update'));
+  await assert('DENY', 'drawings/draw-A cross-tenant rebinding by tenant_admin', 'firestore.rules:drawings',
+    WRITE('drawings/draw-A', P.TA_A, { ownerUid: 'u-su-a', tenantId: 'tenant-B', title: 'Injected' }, 'update'));
+
+  // 3. /annotations/{annotationId}
+  await assert('ALLOW', 'annotations/ann-A same-tenant update by owner', 'firestore.rules:annotations',
+    WRITE('annotations/ann-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'Updated' }, 'update'));
+  await assert('DENY', 'annotations/ann-A cross-tenant rebinding by owner', 'firestore.rules:annotations',
+    WRITE('annotations/ann-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-B', label: 'Injected' }, 'update'));
+
+  // 4. /saved_views/{viewId}
+  await assert('ALLOW', 'saved_views/view-A same-tenant update by owner', 'firestore.rules:saved_views',
+    WRITE('saved_views/view-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', name: 'Updated' }, 'update'));
+  await assert('DENY', 'saved_views/view-A cross-tenant rebinding by owner', 'firestore.rules:saved_views',
+    WRITE('saved_views/view-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-B', name: 'Injected' }, 'update'));
+  await assert('ALLOW', 'saved_views/view-A cross-tenant maintenance by super_admin', 'firestore.rules:saved_views',
+    WRITE('saved_views/view-A', P.SUPER, { ownerUid: 'u-su-a', tenantId: 'tenant-B', name: 'Migrated' }, 'update'));
+
+  // 5. /bookmarks/{bookmarkId}
+  await assert('ALLOW', 'bookmarks/bm-A same-tenant update by owner', 'firestore.rules:bookmarks',
+    WRITE('bookmarks/bm-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'Updated' }, 'update'));
+  await assert('DENY', 'bookmarks/bm-A cross-tenant rebinding by owner', 'firestore.rules:bookmarks',
+    WRITE('bookmarks/bm-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-B', title: 'Injected' }, 'update'));
+
+  // 6. /imported_geojson/{layerId}
+  await assert('ALLOW', 'imported_geojson/layer-A same-tenant update by ownerId', 'firestore.rules:imported_geojson',
+    WRITE('imported_geojson/layer-A', P.SU_A, { ownerId: 'u-su-a', tenantId: 'tenant-A', name: 'Updated' }, 'update'));
+  await assert('DENY', 'imported_geojson/layer-A cross-tenant rebinding by ownerId', 'firestore.rules:imported_geojson',
+    WRITE('imported_geojson/layer-A', P.SU_A, { ownerId: 'u-su-a', tenantId: 'tenant-B', name: 'Injected' }, 'update'));
+
+  // 7. /imported_geojson/{layerId}/features/{featureId}
+  await assert('ALLOW', 'imported_geojson/layer-A/features/feat-A same-tenant update by tenant_admin', 'firestore.rules:imported_geojson/features',
+    WRITE('imported_geojson/layer-A/features/feat-A', P.TA_A, { tenantId: 'tenant-A', label: 'Updated' }, 'update'));
+  await assert('DENY', 'imported_geojson/layer-A/features/feat-A cross-tenant rebinding by tenant_admin', 'firestore.rules:imported_geojson/features',
+    WRITE('imported_geojson/layer-A/features/feat-A', P.TA_A, { tenantId: 'tenant-B', label: 'Injected' }, 'update'));
+  await assert('ALLOW', 'imported_geojson/layer-A/features/feat-del delete by tenant_admin (no request.resource)', 'firestore.rules:imported_geojson/features',
+    DEL('imported_geojson/layer-A/features/feat-del', P.TA_A));
+
+  // 8. /jobs/{jobId}
+  await assert('ALLOW', 'jobs/job-A same-tenant update by owner', 'firestore.rules:jobs',
+    WRITE('jobs/job-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', status: 'running' }, 'update'));
+  await assert('DENY', 'jobs/job-A cross-tenant rebinding by owner', 'firestore.rules:jobs',
+    WRITE('jobs/job-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-B', status: 'injected' }, 'update'));
+
+  // 9. /participatory_submissions/{submissionId}
+  await assert('ALLOW', 'participatory_submissions/sub-A same-tenant update by tenant_admin', 'firestore.rules:participatory_submissions',
+    WRITE('participatory_submissions/sub-A', P.TA_A, { tenantId: 'tenant-A', status: 'approved' }, 'update'));
+  await assert('DENY', 'participatory_submissions/sub-A cross-tenant rebinding by tenant_admin', 'firestore.rules:participatory_submissions',
+    WRITE('participatory_submissions/sub-A', P.TA_A, { tenantId: 'tenant-B', status: 'injected' }, 'update'));
+  await assert('ALLOW', 'participatory_submissions/sub-A cross-tenant migration by super_admin', 'firestore.rules:participatory_submissions',
+    WRITE('participatory_submissions/sub-A', P.SUPER, { tenantId: 'tenant-B', status: 'migrated' }, 'update'));
+
+  // 10. /gis_reports/{reportId}
+  await assert('ALLOW', 'gis_reports/rep-A same-tenant update by tenant member', 'firestore.rules:gis_reports',
+    WRITE('gis_reports/rep-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'Updated' }, 'update'));
+  await assert('DENY', 'gis_reports/rep-A cross-tenant rebinding by owner', 'firestore.rules:gis_reports',
+    WRITE('gis_reports/rep-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-B', title: 'Injected' }, 'update'));
+  await assert('DENY', 'gis_reports/rep-A tenantId strip to empty by owner', 'firestore.rules:gis_reports',
+    WRITE('gis_reports/rep-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', title: 'Stripped' }, 'update'));
+  await assert('ALLOW', 'gis_reports/rep-solo-empty solo-owner update keeping empty tenantId', 'firestore.rules:gis_reports',
+    WRITE('gis_reports/rep-solo-empty', P.SOLO, { ownerUid: 'u-solo', tenantId: '', title: 'Solo Updated' }, 'update'));
+  await assert('DENY', 'gis_reports/rep-solo-empty solo-owner rebinding to foreign tenantId', 'firestore.rules:gis_reports',
+    WRITE('gis_reports/rep-solo-empty', P.SOLO, { ownerUid: 'u-solo', tenantId: 'tenant-B', title: 'Injected' }, 'update'));
+  await assert('ALLOW', 'gis_reports/rep-solo-null solo-owner update keeping null tenantId', 'firestore.rules:gis_reports',
+    WRITE('gis_reports/rep-solo-null', P.SOLO, { ownerUid: 'u-solo', tenantId: null, title: 'Solo Null Updated' }, 'update'));
+  await assert('DENY', 'gis_reports/rep-solo-null solo-owner rebinding to foreign tenantId', 'firestore.rules:gis_reports',
+    WRITE('gis_reports/rep-solo-null', P.SOLO, { ownerUid: 'u-solo', tenantId: 'tenant-B', title: 'Injected' }, 'update'));
+  await assert('ALLOW', 'gis_reports/rep-A cross-tenant migration by super_admin', 'firestore.rules:gis_reports',
+    WRITE('gis_reports/rep-A', P.SUPER, { ownerUid: 'u-su-a', tenantId: 'tenant-B', title: 'Migrated' }, 'update'));
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));

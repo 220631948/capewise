@@ -383,6 +383,43 @@
   --z-toast: 200;
 }
 
+/* Tailwind v4 does not auto-generate z-* utilities from --z-* @theme variables.
+   Declare explicit @utility rules so z-canvas..z-toast emit real z-index rules
+   and work with all responsive/state variants. */
+@utility z-canvas {
+  z-index: var(--z-canvas);
+}
+@utility z-status {
+  z-index: var(--z-status);
+}
+@utility z-overlays {
+  z-index: var(--z-overlays);
+}
+@utility z-controls {
+  z-index: var(--z-controls);
+}
+@utility z-tool-strip {
+  z-index: var(--z-tool-strip);
+}
+@utility z-rail {
+  z-index: var(--z-rail);
+}
+@utility z-dock {
+  z-index: var(--z-dock);
+}
+@utility z-drawer {
+  z-index: var(--z-drawer);
+}
+@utility z-dialog {
+  z-index: var(--z-dialog);
+}
+@utility z-modal {
+  z-index: var(--z-modal);
+}
+@utility z-toast {
+  z-index: var(--z-toast);
+}
+
 :root {
   --surface-50: #F8FAFC;
   --surface-100: #F1F5F9;
@@ -468,6 +505,10 @@
   --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 0.75rem);
   --hud-bottom-inset: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
   --hud-side-inset: calc(max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) + 0.75rem);
+  --hud-control-stack-clearance: calc(var(--hud-side-inset) + 5.75rem);
+  --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
+  --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
+  --hud-mobile-reopen-bottom-with-tip: calc(env(safe-area-inset-bottom, 0px) + 21rem);
 
   background-color: var(--color-surface-50);
   color: var(--color-surface-900);
@@ -478,6 +519,9 @@
     --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 1rem);
     --hud-bottom-inset: calc(env(safe-area-inset-bottom, 0px) + 1rem);
     --hud-side-inset: calc(max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) + 1rem);
+    --hud-control-stack-clearance: calc(var(--hud-side-inset) + 5.75rem);
+    --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
+    --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
   }
 }
 
@@ -486,6 +530,9 @@
     --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 1rem);
     --hud-bottom-inset: calc(env(safe-area-inset-bottom, 0px) + 1.25rem);
     --hud-side-inset: calc(max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) + 1.25rem);
+    --hud-control-stack-clearance: calc(var(--hud-side-inset) + 5.75rem);
+    --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
+    --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 3.25rem);
   }
 }
 
@@ -664,32 +711,74 @@ body {
 
 @media (max-width: 768px) {
   .maplibregl-ctrl-bottom-right {
-    margin-right: calc(var(--hud-side-inset) + 3.75rem) !important;
-    margin-bottom: calc(var(--hud-bottom-inset) + 3.25rem) !important;
+    margin-right: var(--hud-side-inset) !important;
+    margin-bottom: var(--hud-bottom-inset) !important;
   }
   .maplibregl-ctrl-bottom-left {
     margin-bottom: var(--hud-bottom-inset) !important;
   }
 }
-@media (max-width: 390px) {
-  .maplibregl-ctrl-bottom-right {
-    margin-right: calc(var(--hud-side-inset) + 3.75rem) !important;
+@media (max-width: 639px) {
+  .map3d-viewport .maplibregl-ctrl-bottom-right {
     margin-bottom: calc(var(--hud-bottom-inset) + 4.5rem) !important;
   }
+}
+@media (max-width: 390px) {
+  .maplibregl-ctrl-bottom-right {
+    margin-right: var(--hud-side-inset) !important;
+    margin-bottom: var(--hud-bottom-inset) !important;
+  }
+  .map3d-viewport .maplibregl-ctrl-bottom-right {
+    margin-bottom: calc(var(--hud-bottom-inset) + 4.5rem) !important;
+  }
+}
+
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  box-sizing: border-box !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+  padding: 0 48px 0 0 !important;
+  border-radius: 22px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
+.maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) {
+  width: 44px !important;
+  padding: 0 !important;
+}
+
+.maplibregl-ctrl-attrib.maplibregl-compact-show {
+  padding: 4px 48px 4px 12px !important;
+}
+
+:is(.maplibregl-ctrl-bottom-left, .maplibregl-ctrl-top-left) > .maplibregl-ctrl-attrib.maplibregl-compact {
+  padding: 0 0 0 48px !important;
+}
+
+:is(.maplibregl-ctrl-bottom-left, .maplibregl-ctrl-top-left) > .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) {
+  padding: 0 !important;
+}
+
+:is(.maplibregl-ctrl-bottom-left, .maplibregl-ctrl-top-left) > .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  padding: 4px 12px 4px 48px !important;
 }
 
 .maplibregl-ctrl-attrib-button {
   min-width: 44px !important;
   min-height: 44px !important;
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 22px !important;
   background-repeat: no-repeat !important;
   background-position: center !important;
 }
 
 .maplibregl-ctrl-attrib a {
-  display: inline-flex !important;
-  align-items: center !important;
-  min-height: 44px !important;
-  padding: 0 8px !important;
+  display: inline !important;
+  min-height: auto !important;
+  line-height: 1.4 !important;
+  padding: 2px 4px !important;
 }
 
 .maplibregl-ctrl button {
@@ -978,6 +1067,29 @@ body {
    keeps the attribute in sync on every pathname change, and public/boot-shell.css
    for the same migration on the boot shell.
    ============================================================ */
+/* ============================================================
+   WCAG 2.2 SC 2.4.7 Focus-Reveal Utility (2026-12-24)
+   Pairs opacity-0 with group-hover, group-focus-within, focus,
+   focus-visible, and focus-within so keyboard users always see
+   focused row/card action controls and their focus indicators.
+   Defined via @utility so responsive variants (e.g. sm:reveal-on-hover-or-focus)
+   work cleanly in Tailwind CSS v4.
+   ============================================================ */
+@utility reveal-on-hover-or-focus {
+  opacity: 0;
+  transition-property: opacity;
+  transition-timing-function: var(--default-transition-timing-function);
+  transition-duration: var(--default-transition-duration);
+
+  .group:hover &,
+  .group:focus-within &,
+  &:focus,
+  &:focus-visible,
+  &:focus-within {
+    opacity: 1;
+  }
+}
+
 #seo-identity[hidden] {
   display: none !important;
 }

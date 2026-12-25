@@ -14,6 +14,11 @@
  *     cross-tenant alert leakage, and custom-claim overwrite
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Updated watched-field mutation fixture for municipality,
+ *     propertyType, and parcelType added to WATCHED_PROPERTY_FIELDS.
+ *   - 2026-12-21: Added watchlistAlerts tests for watched-field update gating,
+ *     filter-first evaluation, batched user/match_logs lookups, chunked batch commits,
+ *     and instrumented RPC-count regression checks.
  *   - 2026-12-11: Initial suite created for Cloud Functions & Firestore hardening.
  * ============================================================
  */
@@ -28,9 +33,14 @@ import {
 } from '../functions/src/gisAgent.js';
 import {
   checkWatchlists,
+  createFirestoreAdapter,
+  handlePropertyUpdated,
+  hasWatchedPropertyFieldsChanged,
+  WATCHED_PROPERTY_FIELDS,
   type WatchlistDbAdapter,
+  type WatchlistUserDoc,
 } from '../functions/src/watchlistAlerts.js';
-import { mergeInviteCustomClaims } from '../functions/src/invite.js';
+import { assertInviteEmailLock, mergeInviteCustomClaims } from '../functions/src/invite.js';
 
 function createMockResponse() {
   const state: {
@@ -355,6 +365,433 @@ test('watchlistAlerts does not filter watchlists query with .where(tenantId, ...
   );
 });
 
+test('watchlistAlerts onPropertyUpdated skips checkWatchlists when only unwatched fields change', async () => {
+  let getWatchlistsCalls = 0;
+  let getUserDocCalls = 0;
+  let getUserDocsCalls = 0;
+  let matchLogCalls = 0;
+
+  const adapter: WatchlistDbAdapter = {
+    getWatchlists: async () => {
+      getWatchlistsCalls += 1;
+      return [
+        { id: 'wl-1', data: () => ({ ownerUid: 'user-1', filters: { allotmentArea: 'Sea Point' } }) },
+      ];
+    },
+    getUserDoc: async () => {
+      getUserDocCalls += 1;
+      return { exists: true, data: () => ({ tenantId: 'tenant-a' }) };
+    },
+    getUserDocs: async (uids) => {
+      getUserDocsCalls += 1;
+      return new Map(uids.map((uid) => [uid, { exists: true, data: () => ({ tenantId: 'tenant-a' }) }]));
+    },
+    hasExistingMatchLog: async () => {
+      matchLogCalls += 1;
+      return false;
+    },
+    getExistingMatchLogWatchlistIds: async () => {
+      matchLogCalls += 1;
+      return new Set();
+    },
+    commitMatchLogs: async () => {},
+  };
+
+  const baseProperty = {
+    erfNumber: '1234',
+    allotmentArea: 'Sea Point',
+    municipality: 'City of Cape Town',
+    zoning: 'GR4',
+    propertyType: 'residential',
+    parcelType: 'full_title',
+    askingPrice: 5_000_000,
+    lastValuation: 4_500_000,
+    landValue: 3_000_000,
+    tenantId: 'tenant-a',
+    updatedAt: '2026-12-20T00:00:00Z',
+    notes: 'Initial note',
+  };
+
+  // Unwatched metadata change only -> 0 Firestore reads
+  const unchangedAfter = {
+    ...baseProperty,
+    updatedAt: '2026-12-21T00:00:00Z',
+    notes: 'Updated metadata only',
+    viewCount: 42,
+  };
+  assert.equal(hasWatchedPropertyFieldsChanged(baseProperty, unchangedAfter), false);
+
+  const skipped = await handlePropertyUpdated(baseProperty, unchangedAfter, 'erf-1234', adapter);
+  assert.deepEqual(skipped, []);
+  assert.equal(getWatchlistsCalls, 0);
+  assert.equal(getUserDocCalls, 0);
+  assert.equal(getUserDocsCalls, 0);
+  assert.equal(matchLogCalls, 0);
+
+  // Every watched field must trigger checkWatchlists when changed
+  const watchedMutations: Record<(typeof WATCHED_PROPERTY_FIELDS)[number], unknown> = {
+    allotmentArea: 'Green Point',
+    municipality: 'Stellenbosch',
+    zoning: 'GB5',
+    propertyType: 'commercial',
+    parcelType: 'sectional_title',
+    askingPrice: 5_250_000,
+    lastValuation: 4_750_000,
+    landValue: 3_100_000,
+    tenantId: 'tenant-b',
+    erfNumber: '1235',
+  };
+
+  let expectedWatchlistCalls = 0;
+  for (const field of WATCHED_PROPERTY_FIELDS) {
+    const mutated = { ...baseProperty, [field]: watchedMutations[field] };
+    assert.equal(
+      hasWatchedPropertyFieldsChanged(baseProperty, mutated),
+      true,
+      `expected watched field ${field} change to be detected`
+    );
+    expectedWatchlistCalls += 1;
+    await handlePropertyUpdated(baseProperty, mutated, 'erf-1234', adapter);
+    assert.equal(getWatchlistsCalls, expectedWatchlistCalls);
+  }
+});
+
+test('watchlistAlerts makes 0 user and match_logs reads when no watchlist passes in-memory filters', async () => {
+  let getUserDocCalls = 0;
+  let getUserDocsCalls = 0;
+  let hasExistingMatchLogCalls = 0;
+  let getExistingMatchLogWatchlistIdsCalls = 0;
+  let commitCalls = 0;
+
+  const watchlists = [
+    { id: 'wl-area', data: () => ({ ownerUid: 'user-1', filters: { allotmentArea: 'Claremont' } }) },
+    { id: 'wl-zoning', data: () => ({ ownerUid: 'user-2', filters: { zoning: 'SR1' } }) },
+    { id: 'wl-min-price', data: () => ({ ownerUid: 'user-3', filters: { minPrice: 10_000_000 } }) },
+    { id: 'wl-max-price', data: () => ({ ownerUid: 'user-4', filters: { maxPrice: 1_000_000 } }) },
+    { id: 'wl-no-owner', data: () => ({ filters: { allotmentArea: 'Sea Point' } }) },
+  ];
+
+  const adapter: WatchlistDbAdapter = {
+    getWatchlists: async () => watchlists,
+    getUserDoc: async () => {
+      getUserDocCalls += 1;
+      return { exists: true, data: () => ({ tenantId: 'tenant-a' }) };
+    },
+    getUserDocs: async () => {
+      getUserDocsCalls += 1;
+      return new Map();
+    },
+    hasExistingMatchLog: async () => {
+      hasExistingMatchLogCalls += 1;
+      return false;
+    },
+    getExistingMatchLogWatchlistIds: async () => {
+      getExistingMatchLogWatchlistIdsCalls += 1;
+      return new Set();
+    },
+    commitMatchLogs: async () => {
+      commitCalls += 1;
+    },
+  };
+
+  const created = await checkWatchlists(
+    {
+      erfNumber: '555',
+      allotmentArea: 'Sea Point',
+      zoning: 'GR4',
+      askingPrice: 5_000_000,
+      tenantId: 'tenant-a',
+    },
+    'erf-555',
+    adapter
+  );
+
+  assert.deepEqual(created, []);
+  assert.equal(getUserDocCalls, 0);
+  assert.equal(getUserDocsCalls, 0);
+  assert.equal(hasExistingMatchLogCalls, 0);
+  assert.equal(getExistingMatchLogWatchlistIdsCalls, 0);
+  assert.equal(commitCalls, 0);
+});
+
+test('watchlistAlerts fetches unique candidate owners once and deduplicates matches in a single erfNumber query', async () => {
+  const fetchedUserBatches: string[][] = [];
+  const queriedErfNumbers: string[] = [];
+  let sequentialUserCalls = 0;
+  let sequentialMatchLogCalls = 0;
+  const committedBatches: Array<Array<Record<string, unknown>>> = [];
+
+  const users: Record<string, { tenantId?: string }> = {
+    'owner-a1': { tenantId: 'tenant-a' },
+    'owner-a2': { tenantId: 'tenant-a' },
+    'owner-b1': { tenantId: 'tenant-b' },
+    'owner-nonmatch': { tenantId: 'tenant-a' },
+  };
+
+  const watchlists = [
+    { id: 'wl-1', data: () => ({ ownerUid: 'owner-a1', filters: { allotmentArea: 'Sea Point' } }) },
+    { id: 'wl-2', data: () => ({ ownerUid: 'owner-a1', filters: { zoning: 'GR4' } }) },
+    { id: 'wl-3', data: () => ({ ownerUid: 'owner-a2', filters: { maxPrice: 6_000_000 } }) },
+    { id: 'wl-cross', data: () => ({ ownerUid: 'owner-b1', filters: { allotmentArea: 'Sea Point' } }) },
+    { id: 'wl-nonmatch', data: () => ({ ownerUid: 'owner-nonmatch', filters: { allotmentArea: 'Constantia' } }) },
+  ];
+
+  const adapter: WatchlistDbAdapter = {
+    getWatchlists: async () => watchlists,
+    getUserDoc: async () => {
+      sequentialUserCalls += 1;
+      return { exists: false, data: () => undefined };
+    },
+    getUserDocs: async (uids) => {
+      fetchedUserBatches.push(uids);
+      const map = new Map<string, WatchlistUserDoc>();
+      for (const uid of uids) {
+        const user = users[uid];
+        map.set(uid, { exists: Boolean(user), data: () => user });
+      }
+      return map;
+    },
+    hasExistingMatchLog: async () => {
+      sequentialMatchLogCalls += 1;
+      return false;
+    },
+    getExistingMatchLogWatchlistIds: async (erfNumber) => {
+      queriedErfNumbers.push(erfNumber);
+      return new Set(['wl-2']);
+    },
+    commitMatchLogs: async (entries) => {
+      committedBatches.push(entries);
+    },
+  };
+
+  const created = await checkWatchlists(
+    {
+      erfNumber: '777',
+      allotmentArea: 'Sea Point',
+      zoning: 'GR4',
+      askingPrice: 5_000_000,
+      tenantId: 'tenant-a',
+    },
+    'erf-777',
+    adapter
+  );
+
+  assert.equal(sequentialUserCalls, 0);
+  assert.equal(sequentialMatchLogCalls, 0);
+  assert.equal(fetchedUserBatches.length, 1);
+  assert.deepEqual(fetchedUserBatches[0], ['owner-a1', 'owner-a2', 'owner-b1']);
+  assert.deepEqual(queriedErfNumbers, ['777']);
+  assert.deepEqual(
+    created.map((m) => m.watchlistId),
+    ['wl-1', 'wl-3']
+  );
+  assert.equal(committedBatches.length, 1);
+});
+
+test('watchlistAlerts skips match_logs query when no filter-matching candidate passes tenant check', async () => {
+  let matchLogQueries = 0;
+  const adapter: WatchlistDbAdapter = {
+    getWatchlists: async () => [
+      { id: 'wl-b', data: () => ({ ownerUid: 'owner-b', filters: { allotmentArea: 'Sea Point' } }) },
+    ],
+    getUserDoc: async () => ({ exists: true, data: () => ({ tenantId: 'tenant-b' }) }),
+    getUserDocs: async () => new Map([['owner-b', { exists: true, data: () => ({ tenantId: 'tenant-b' }) }]]),
+    hasExistingMatchLog: async () => {
+      matchLogQueries += 1;
+      return false;
+    },
+    getExistingMatchLogWatchlistIds: async () => {
+      matchLogQueries += 1;
+      return new Set();
+    },
+    commitMatchLogs: async () => {
+      throw new Error('commitMatchLogs must not be called when 0 candidates pass tenant verification');
+    },
+  };
+
+  const created = await checkWatchlists(
+    { erfNumber: '888', allotmentArea: 'Sea Point', tenantId: 'tenant-a' },
+    'erf-888',
+    adapter
+  );
+  assert.deepEqual(created, []);
+  assert.equal(matchLogQueries, 0);
+});
+
+test('watchlistAlerts createFirestoreAdapter chunks db.getAll and 500-write batch commits', async () => {
+  const getAllChunkSizes: number[] = [];
+  const committedBatchSizes: number[] = [];
+  const queriedMatchLogErfs: string[] = [];
+
+  const mockDb = {
+    collection: (name: string) => {
+      if (name === 'users') {
+        return {
+          doc: (uid: string) => ({ uid }),
+        };
+      }
+      if (name === 'match_logs') {
+        return {
+          doc: () => ({ id: 'auto-id' }),
+          where: (field: string, op: string, value: string) => {
+            assert.equal(field, 'erfNumber');
+            assert.equal(op, '==');
+            queriedMatchLogErfs.push(value);
+            return {
+              get: async () => ({
+                docs: [
+                  { data: () => ({ watchlistId: 'wl-existing-1' }) },
+                  { data: () => ({ watchlistId: 'wl-existing-2' }) },
+                ],
+              }),
+            };
+          },
+        };
+      }
+      return {
+        get: async () => ({ docs: [] }),
+      };
+    },
+    getAll: async (...refs: Array<{ uid: string }>) => {
+      getAllChunkSizes.push(refs.length);
+      return refs.map((ref) => ({
+        exists: true,
+        data: () => ({ tenantId: `tenant-${ref.uid}` }),
+      }));
+    },
+    batch: () => {
+      let count = 0;
+      return {
+        set: () => {
+          count += 1;
+        },
+        commit: async () => {
+          committedBatchSizes.push(count);
+        },
+      };
+    },
+  };
+
+  const adapter = createFirestoreAdapter(mockDb as never);
+
+  // 205 UIDs -> 3 chunked getAll calls (100, 100, 5)
+  const uids = Array.from({ length: 205 }, (_, i) => `u-${i}`);
+  const userMap = await adapter.getUserDocs!(uids);
+  assert.equal(userMap.size, 205);
+  assert.deepEqual(getAllChunkSizes, [100, 100, 5]);
+  assert.equal(userMap.get('u-204')?.data()?.tenantId, 'tenant-u-204');
+
+  // Empty UID list -> 0 getAll calls
+  const emptyMap = await adapter.getUserDocs!([]);
+  assert.equal(emptyMap.size, 0);
+  assert.deepEqual(getAllChunkSizes, [100, 100, 5]);
+
+  // Single erfNumber query for match_logs dedup
+  const existingIds = await adapter.getExistingMatchLogWatchlistIds!('1234');
+  assert.deepEqual(queriedMatchLogErfs, ['1234']);
+  assert.deepEqual(Array.from(existingIds).sort(), ['wl-existing-1', 'wl-existing-2']);
+
+  // 1005 entries -> 3 batches (500, 500, 5)
+  const entries = Array.from({ length: 1005 }, (_, i) => ({ watchlistId: `wl-${i}` }));
+  await adapter.commitMatchLogs(entries);
+  assert.deepEqual(committedBatchSizes, [500, 500, 5]);
+});
+
+test('watchlistAlerts RPC benchmark guards against sequential N+1 owner and match_log reads', async () => {
+  const totalWatchlists = 200;
+  const totalOwners = 80;
+  const matchingWatchlists = 25;
+  const matchingOwners = 12;
+  const alreadyMatchedCount = 5;
+
+  const watchlists = Array.from({ length: totalWatchlists }, (_, idx) => {
+    const isMatch = idx < matchingWatchlists;
+    const ownerUid = isMatch
+      ? `match-owner-${idx % matchingOwners}`
+      : `other-owner-${idx % (totalOwners - matchingOwners)}`;
+    return {
+      id: `wl-${idx}`,
+      data: () => ({
+        ownerUid,
+        filters: isMatch
+          ? { allotmentArea: 'Sea Point', maxPrice: 6_000_000 }
+          : { allotmentArea: 'Constantia', minPrice: 20_000_000 },
+      }),
+    };
+  });
+
+  const alreadyMatchedIds = new Set(
+    Array.from({ length: alreadyMatchedCount }, (_, idx) => `wl-${idx}`)
+  );
+
+  const rpcs = {
+    getWatchlists: 0,
+    getUserDoc: 0,
+    getUserDocs: 0,
+    hasExistingMatchLog: 0,
+    getExistingMatchLogWatchlistIds: 0,
+    commitMatchLogs: 0,
+  };
+
+  const adapter: WatchlistDbAdapter = {
+    getWatchlists: async () => {
+      rpcs.getWatchlists += 1;
+      return watchlists;
+    },
+    getUserDoc: async () => {
+      rpcs.getUserDoc += 1;
+      return { exists: true, data: () => ({ tenantId: 'tenant-bench' }) };
+    },
+    getUserDocs: async (uids) => {
+      rpcs.getUserDocs += 1;
+      return new Map(
+        uids.map((uid) => [uid, { exists: true, data: () => ({ tenantId: 'tenant-bench' }) }])
+      );
+    },
+    hasExistingMatchLog: async () => {
+      rpcs.hasExistingMatchLog += 1;
+      return false;
+    },
+    getExistingMatchLogWatchlistIds: async () => {
+      rpcs.getExistingMatchLogWatchlistIds += 1;
+      return alreadyMatchedIds;
+    },
+    commitMatchLogs: async () => {
+      rpcs.commitMatchLogs += 1;
+    },
+  };
+
+  const created = await checkWatchlists(
+    {
+      erfNumber: '9001',
+      allotmentArea: 'Sea Point',
+      askingPrice: 5_000_000,
+      tenantId: 'tenant-bench',
+    },
+    'erf-9001',
+    adapter
+  );
+
+  const baselineSequentialReadRpcs = 1 + totalOwners + matchingWatchlists; // 1 + U + M = 106
+  const actualReadRpcs =
+    rpcs.getWatchlists +
+    rpcs.getUserDoc +
+    rpcs.getUserDocs +
+    rpcs.hasExistingMatchLog +
+    rpcs.getExistingMatchLogWatchlistIds;
+
+  assert.equal(created.length, matchingWatchlists - alreadyMatchedCount);
+  assert.equal(rpcs.getUserDoc, 0, 'sequential getUserDoc must not be called when getUserDocs exists');
+  assert.equal(
+    rpcs.hasExistingMatchLog,
+    0,
+    'sequential hasExistingMatchLog must not be called when getExistingMatchLogWatchlistIds exists'
+  );
+  assert.equal(actualReadRpcs, 3, `expected 3 batched read RPCs vs ${baselineSequentialReadRpcs} sequential`);
+  assert.ok(actualReadRpcs < baselineSequentialReadRpcs);
+  assert.equal(rpcs.commitMatchLogs, 1);
+});
+
 test('invite.ts mergeInviteCustomClaims preserves existing isSuperAdmin and plan claims', async () => {
   let writtenClaims: Record<string, unknown> | null = null;
 
@@ -412,6 +849,38 @@ test('invite.ts mergeInviteCustomClaims handles empty customClaims and defaults 
     role: 'standard_user',
   });
   assert.deepEqual(writtenClaims, merged);
+});
+
+test('invite.ts assertInviteEmailLock enforces email_verified and redacts raw target email', () => {
+  // 1. Open invite (null/empty/whitespace) allows unverified callers
+  assert.doesNotThrow(() => assertInviteEmailLock(null, undefined, false));
+  assert.doesNotThrow(() => assertInviteEmailLock('', 'user@example.test', false));
+  assert.doesNotThrow(() => assertInviteEmailLock('   ', 'user@example.test', false));
+
+  // 2. Unverified matching email throws permission-denied and omits raw target email
+  assert.throws(
+    () => assertInviteEmailLock('invitee@example.test', 'invitee@example.test', false),
+    (err: any) => {
+      assert.equal(err.code, 'permission-denied');
+      assert.equal(err.message.includes('invitee@example.test'), false);
+      return true;
+    }
+  );
+
+  // 3. Mismatched verified email throws permission-denied and omits raw target email
+  assert.throws(
+    () => assertInviteEmailLock('invitee@example.test', 'other@example.test', true),
+    (err: any) => {
+      assert.equal(err.code, 'permission-denied');
+      assert.equal(err.message.includes('invitee@example.test'), false);
+      return true;
+    }
+  );
+
+  // 4. Verified matching email (case-insensitive) succeeds
+  assert.doesNotThrow(() =>
+    assertInviteEmailLock('invitee@example.test', 'INVITEE@example.test', true)
+  );
 });
 
 test('functions/src/ uses modular Firebase SDK subpath imports without root namespace imports', () => {

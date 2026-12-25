@@ -15,7 +15,7 @@
  *   - Mount OmniSearchPalette, CompareTray, and route Outlet
  *   - Consolidate global command search with Cmd/Ctrl + K shortcut integration
  *   - Prevent redundant floating sign-out buttons in the primary header
- *   - Route 'capewise:open-commercial-checkout' window events to /pilot with context
+ *   - Route 'capewise:open-commercial-checkout' window events to self-serve billing with role-aware handling
  *
  * ARCHITECTURE ROLE:
  *   Root authenticated layout wrapping all /app routes; consumes auth, theme,
@@ -28,7 +28,7 @@
  * DEPENDENCIES:
  *   - react, react-router (Outlet, useNavigate, useLocation)
  *   - @/contexts (Auth, Impersonation, Theme, ConnectionHealth, useProfile)
- *   - @/hooks (useNetworkStatus, useNotifications, useRouteFocusReset)
+ *   - @/hooks (useNetworkStatus, useNotifications, useRouteFocusReset, useAppRouteTitle)
  *   - @/components (compare, layout, admin, search)
  *
  * DATA FLOW:
@@ -38,6 +38,7 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Budgeted mobile header width below sm: (icon-only 44x44px brand link, tightened px-2/gap-1.5 spacing, shrink-0 mobile menu button and search slot) so all guest and authenticated controls fit within 320px without collapsing the 44x44px OmniSearchPalette trigger.
  *   - 2026-12-21: Consolidated header chrome and banner priority: single CapeWise GIS brand mark per viewport, merged duplicate connectivity pills into one status pill with EPSG:4326 on lg+, coordinated operational banners (offline > profileError > apiError) beneath ImpersonationBanner, and removed continuous animate-pulse/animate-bounce from static chrome.
  *   - 2026-12-21: Guest header CTAs replace the signed-in account dropdown when
  *     user is null (Sign in -> /sign-in, Create account -> /sign-up with
@@ -112,6 +113,9 @@
  *   - 2026-10-07 (A11Y-002/OPT-011): useRouteFocusReset() moves focus to #main-content on
  *     navigation. The hook no-ops while a dialog is mounted, so the Cmd/Ctrl+K palette keeps
  *     focus when it opens (it does not change pathname) and active dialogs are unbroken.
+ *   - 2026-12-21: Added useAppRouteTitle() above the !isAuthReady early return, wrapped the
+ *     shell in AppTitleContext.Provider, and rendered a visually hidden aria-live="polite"
+ *     route announcer so all /app/* routes satisfy WCAG 2.2 SC 2.4.2.
  *
  * AI AGENT NOTES:
  *   - Keep directive at line 1; header must remain after the directive
@@ -119,7 +123,7 @@
  *   - All header icon buttons min 44px + focus-visible:ring-2 focus-ring; contrast AA via surface-600/700
  * ============================================================
  */
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useId, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
@@ -149,10 +153,14 @@ import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
+import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
+import type { ParcelRecord } from '@/types/domain';
+import { AppTitleContext, useAppRouteTitle } from '@/hooks/useAppRouteTitle';
 import { useRouteTitleFallback } from '@/hooks/useRouteMeta';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { useApiErrorStore } from '@/lib/apiError';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
+import { canManageBilling } from '@/lib/roles';
 import { useCommercialCheckoutRouting } from '@/layouts/useCommercialCheckoutRouting';
 
 export type OperationalBannerKind = 'offline' | 'profileError' | 'apiError' | null;
@@ -169,14 +177,18 @@ export function selectOperationalBanner(params: {
 }
 
 export const AppLayout = () => {
-  const { user, isAuthReady } = useAuth();
+  const { user, isAuthReady, hasPermission } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const connectivityDescId = useId();
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
   // WCAG 2.2 SC 2.4.2: clear stale public titles during auth-gate / Suspense transitions
   // without overwriting a mounted child route's useRouteMeta title.
   useRouteTitleFallback('Workspace — CapeWise GIS', `${location.pathname}:${isAuthReady}`);
+  // WCAG 2.2 SC 2.4.2: sync document.title and polite route announcements unconditionally
+  // above the !isAuthReady early return to prevent React #310 on guest loads.
+  const { announcement: routeAnnouncement, contextValue: titleContextValue } = useAppRouteTitle();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between
@@ -231,6 +243,21 @@ export const AppLayout = () => {
     }
   }, [sidebarCollapsed]);
 
+  // Allow map chrome (LeftDiscoveryRail on /app/map, exit bar on /app/map3d)
+  // to open the full manifest-driven workspace navigation drawer in one click.
+  useEffect(() => {
+    const handleOpenWorkspaceMenu = () => setMobileMenuOpen(true);
+    window.addEventListener('capewise:open-workspace-menu', handleOpenWorkspaceMenu);
+    return () => {
+      window.removeEventListener('capewise:open-workspace-menu', handleOpenWorkspaceMenu);
+    };
+  }, []);
+
+  // Auto-close the slide-out workspace navigation drawer after route transitions.
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
+
   useEffect(() => {
     if (!mobileMenuOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -241,13 +268,17 @@ export const AppLayout = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileMenuOpen]);
-
   // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
-  // to the /pilot intake flow while online payment checkout is unavailable.
-  useCommercialCheckoutRouting(navigate);
+  // to self-serve billing for billing admins, toast for non-admins, and /sign-up for guests.
+  useCommercialCheckoutRouting(navigate, {
+    isAuthenticated: Boolean(user),
+    canManageBilling: canManageBilling(profile?.role) || hasPermission('manage_billing'),
+    toast,
+  });
 
   if (!isAuthReady) {
     return (
+      /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Full-viewport auth boot splash screen, not a modal dialog */
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-surface-50 text-surface-900 font-sans">
         <div className="flex flex-col items-center gap-4 max-w-sm text-center px-6">
           <div className="h-10 w-10 animate-spin rounded-full border-3 border-primary-500 border-t-transparent" />
@@ -270,7 +301,18 @@ export const AppLayout = () => {
   });
 
   return (
+    <AppTitleContext.Provider value={titleContextValue}>
     <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-primary-500/20 selection:text-primary-700 dark:selection:text-primary-300 transition-colors duration-200">
+
+      {/* Route-change polite live region (WCAG 2.2 SC 2.4.2 / SPA announcement) */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {routeAnnouncement}
+      </div>
 
       {/* Skip to main content (WCAG 2.1 2.4.1 Bypass Blocks) */}
       <a
@@ -289,13 +331,19 @@ export const AppLayout = () => {
         />
       )}
 
-      {/* Mobile Drawer (Progressive Disclosure via Radix Sheet) */}
+      {/* Mobile & Map-Route Workspace Navigation Drawer (Progressive Disclosure via Radix Sheet) */}
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent
           side="left"
-          overlayClassName="md:hidden bg-surface-900/70 backdrop-blur-sm"
-          className="md:hidden w-64 max-w-64 p-0 gap-0 bg-surface-50 dark:bg-surface-100 flex flex-col h-full border-r border-surface-200 dark:border-surface-300"
-          closeButtonLabel="Close mobile sidebar"
+          overlayClassName={cn(
+            "bg-surface-900/70 backdrop-blur-sm",
+            !isMapRoute && "md:hidden"
+          )}
+          className={cn(
+            "w-72 max-w-[85vw] p-0 gap-0 bg-surface-50 dark:bg-surface-100 flex flex-col h-full border-r border-surface-200 dark:border-surface-300",
+            !isMapRoute && "md:hidden"
+          )}
+          closeButtonLabel="Close workspace navigation"
         >
           <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0">
             <SheetTitle className="font-display font-black text-xs tracking-widest text-primary-600 dark:text-primary-500">
@@ -360,7 +408,7 @@ export const AppLayout = () => {
 
         {/* Top Global Command Navigation Header (Jakob's Law) */}
         <header className={cn(
-          "flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-2 px-3 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden",
+          "shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden",
           showFullscreenElements
             ? "hidden"
             : "flex h-14 sm:h-16"
@@ -370,7 +418,7 @@ export const AppLayout = () => {
             <Link
               to="/app/map"
               className={cn(
-                "min-h-[44px] items-center gap-2.5 rounded-lg px-1 hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0",
+                "min-h-[44px] min-w-[44px] items-center justify-center gap-2.5 rounded-lg px-1 hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0",
                 showDesktopSidebar ? "flex md:hidden" : "flex"
               )}
               aria-label="CapeWise GIS — go to map"
@@ -378,28 +426,40 @@ export const AppLayout = () => {
               <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white shrink-0 shadow-sm">
                 <MapPin className="h-4.5 w-4.5" aria-hidden="true" />
               </div>
-              <span className="font-display font-bold text-surface-900 tracking-tight text-sm shrink-0">CapeWise GIS</span>
+              <span className="hidden sm:inline font-display font-bold text-surface-900 tracking-tight text-sm shrink-0">CapeWise GIS</span>
             </Link>
           )}
 
           {/* Smart Analytical Search Box Container with Omni-Search Palette */}
-          <div className="flex-1 flex min-w-0 items-center justify-between sm:justify-start max-w-xl gap-2 sm:gap-3">
+          <div className="flex-1 flex min-w-0 items-center justify-start max-w-xl gap-1.5 sm:gap-3">
             <button 
+              type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              aria-label="Open portal navigation"
+              className={cn(
+                "inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-700 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
+                !isMapRoute && "md:hidden"
+              )}
+              aria-label="Open workspace navigation"
+              title="Open workspace navigation"
             >
               <Menu className="h-5 w-5" />
             </button>
 
             {/* Unified Omni-Search & Command Palette Bar */}
-            <div className="relative flex-1 min-w-0 max-w-full sm:max-w-md z-50">
+            <div className="relative shrink-0 sm:flex-1 sm:min-w-0 max-w-full sm:max-w-md z-50">
                <OmniSearchPalette
                   onSelectResult={(hit) => {
                     const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
                     const lat = hit.lat || hit.center?.lat || (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
                     if (lng && lat) {
-                      navigate('/app/map', { state: { focusErf: { ...hit, id: hit.objectID || hit.id, center: { lng, lat } } } });
+                      const parcel: ParcelRecord = {
+                        ...hit,
+                        id: hit.objectID || hit.id,
+                        erfNumber: hit.erfNumber || hit.name || String(hit.objectID || hit.id || ''),
+                        allotmentArea: hit.allotmentArea || hit.suburb || 'Cape Town',
+                        center: { lng, lat },
+                      };
+                      navigate('/app/map', { state: buildParcelFocusHandoff({ parcel }) });
                     }
                   }}
                 />
@@ -422,7 +482,7 @@ export const AppLayout = () => {
               )}
               onClick={handleConnectivityCheck}
               title="Click to re-check geospatial gateways"
-              aria-label={!isOnline ? "Working offline — click to re-check gateways" : isCachedSync ? "Cached sync — click to re-check gateways" : "Live sync — click to re-check gateways"}
+              aria-label={!isOnline ? "Offline EPSG:4326 — click to re-check gateways" : isCachedSync ? "Cached sync EPSG:4326 — click to re-check gateways" : "Live sync EPSG:4326 — click to re-check gateways"}
             >
               {!isOnline ? (
                 <>
@@ -443,6 +503,9 @@ export const AppLayout = () => {
               <span className="hidden lg:inline opacity-60" aria-hidden="true">|</span>
               <span className="hidden lg:inline font-mono" title="WGS84 Geographic Coordinate System">EPSG:4326</span>
             </button>
+            <span id={connectivityDescId} className="sr-only">
+              Click to re-check geospatial gateways
+            </span>
 
             {/* Global Light/Dark Theme Switcher */}
             <ThemeToggle />
@@ -548,5 +611,6 @@ export const AppLayout = () => {
       </div>
 
     </div>
+    </AppTitleContext.Provider>
   );
 };

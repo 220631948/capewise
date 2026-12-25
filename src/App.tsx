@@ -95,24 +95,46 @@ import { MotionConfig } from 'motion/react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router';
 import { PublicLayout } from './layouts/PublicLayout';
 import { LandingPage } from '@/pages/Landing';
-import { AuthProvider, ensureAuthInitialized } from '@/contexts/AuthContext';
-import { ProfileProvider } from '@/contexts/useProfile';
-import { RequireAuth } from '@/components/RequireAuth';
-import { RequireRole } from '@/components/RequireRole';
-import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
-import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
-import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
-import { CompareProvider } from '@/contexts/CompareContext';
-import { TenantAuthGuard } from '@/components/TenantAuthGuard';
+import { AuthProvider, ensureAuthInitialized, isAuthRequiredPath } from '@/contexts/AuthContext';
+import { ThemeProvider } from '@/contexts/ThemeContext';
+import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
+import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable';
 
-// Route-split (2026-09-05 perf workstream): the authenticated shell and every
-// non-landing public page load on demand behind the root Suspense fallback so
-// the landing (/) initial chunk stays lean (LCP/TBT). PublicLayout +
-// LandingPage remain eager; AppLayout (which pulls OmniSearchPalette ->
-// algolia + firebase/ai + turf) only loads on /app/* routes.
-const AppLayout = lazy(() => import('./layouts/AppLayout').then(m => ({ default: m.AppLayout })));
+// Pre-mount Toaster unconditionally at app root so Radix ToastProvider and
+// ToastViewport are in the DOM before any toast is dispatched (WCAG 2.2 SC 4.1.3),
+// while keeping vendor-toast off the landing page's eager modulepreload budget.
+const Toaster = lazy(() =>
+  import('@/components/ui/Toaster').then(m => ({ default: m.Toaster }))
+);
+
+// Route-split (2026-09-05 perf workstream + route-scoped provider shells):
+// the authenticated provider shell (/app/*), the /sources* health shell, and
+// every non-landing public page load on demand behind the root Suspense
+// fallback so the landing (/) initial chunk stays lean (LCP/TBT). PublicLayout
+// + LandingPage remain eager; AppRouteShell (which mounts Profile, Workspace,
+// ConnectionHealth, Compare, Environmental, Impersonation, and AppLayout) only
+// loads on /app/* routes.
+const AppRouteShell = lazy(() =>
+  import('./layouts/AppRouteShell').then(m => ({ default: m.AppRouteShell }))
+);
+const SourcesHealthLayout = lazy(() =>
+  import('./layouts/SourcesHealthLayout').then(m => ({ default: m.SourcesHealthLayout }))
+);
+const AppIndexRedirect = lazy(() =>
+  import('@/components/AppIndexRedirect').then(m => ({ default: m.AppIndexRedirect }))
+);
+const TenantAuthGuard = lazy(() =>
+  import('@/components/TenantAuthGuard').then(m => ({ default: m.TenantAuthGuard }))
+);
+const RequireAuth = lazy(() =>
+  import('@/components/RequireAuth').then(m => ({ default: m.RequireAuth }))
+);
+const RequireRole = lazy(() =>
+  import('@/components/RequireRole').then(m => ({ default: m.RequireRole }))
+);
 const SignInPage = lazy(() => import('@/pages/SignInPage').then(m => ({ default: m.SignInPage })));
 const SignUpPage = lazy(() => import('@/pages/SignUpPage').then(m => ({ default: m.SignUpPage })));
+const JoinPage = lazy(() => import('@/pages/JoinPage').then(m => ({ default: m.JoinPage })));
 const RegisterTenantPage = lazy(() => import('@/pages/RegisterTenantPage').then(m => ({ default: m.RegisterTenantPage })));
 const SourcesPage = lazy(() => import('@/pages/SourcesPage').then(m => ({ default: m.SourcesPage })));
 const SourceDetailPage = lazy(() => import('@/pages/SourceDetailPage').then(m => ({ default: m.SourceDetailPage })));
@@ -162,7 +184,6 @@ const AnnotationsPage = lazy(() => import('@/pages/app/AnnotationsPage').then(m 
 const Map3DPage = lazy(() => import('@/pages/app/Map3DPage').then(m => ({ default: m.default || m.Map3DPage })));
 const ProjectDetailPage = lazy(() => import('@/pages/app/ProjectDetailPage').then(m => ({ default: m.ProjectDetailPage })));
 const ParcelDetailPage = lazy(() => import('@/pages/app/ParcelDetailPage').then(m => ({ default: m.ParcelDetailPage })));
-const AreaIndexPage = lazy(() => import('@/pages/app/AreaIndexPage').then(m => ({ default: m.AreaIndexPage })));
 const SuburbIndexPage = lazy(() => import('@/pages/app/SuburbIndexPage').then(m => ({ default: m.SuburbIndexPage })));
 const AreaDetailPage = lazy(() => import('@/pages/app/AreaDetailPage').then(m => ({ default: m.AreaDetailPage })));
 const ComparePage = lazy(() => import('@/pages/app/ComparePage').then(m => ({ default: m.ComparePage })));
@@ -194,6 +215,97 @@ const SolarPage = lazy(() => import('@/pages/app/SolarPage').then(m => ({ defaul
 const RezoningWizard = lazy(() => import('@/pages/planning/RezoningWizard').then(m => ({ default: m.RezoningWizard })));
 const WorkspacesPage = lazy(() => import('@/pages/admin/WorkspacesPage').then(m => ({ default: m.WorkspacesPage })));
 
+const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
+  map: MapPage,
+  map3d: Map3DPage,
+  analytics: AnalyticsPage,
+  dashboard: DashboardPage,
+  planning: PlanningPage,
+  'admin-dashboard': SuperAdminDashboard,
+  'admin-tenants': TenantsPage,
+  'admin-users': SuperAdminUsersPage,
+  'admin-roles': SuperAdminRolesPage,
+  'admin-impersonation-logs': ImpersonationLogsPage,
+  'tenant-dashboard': TenantDashboard,
+  projects: ProjectsPage,
+  'projects/:projectId': ProjectDetailPage,
+  tasks: TasksPage,
+  team: TenantUsersPage,
+  'team/invite': TenantAddUserPage,
+  'team/:uid/edit': TenantUserRolePage,
+  roles: TenantRolesPage,
+  'roles/new': TenantRoleEditPage,
+  'roles/:roleId/edit': TenantRoleEditPage,
+  permissions: TenantPermissionsPage,
+  settings: TenantSettingsPage,
+  drawings: DrawingsPage,
+  annotations: AnnotationsPage,
+  bookmarks: BookmarksPage,
+  watchlists: WatchlistsPage,
+  import: ImportPage,
+  'saved-maps': SavedMapsPage,
+  'parcel/:parcelId': ParcelDetailPage,
+  deals: DealsPage,
+  suburbs: SuburbIndexPage,
+  'areas/:areaId': AreaDetailPage,
+  compare: ComparePage,
+  verification: FeatureVerificationPage,
+  profile: ProfilePage,
+  'data-status': DataStatusDashboard,
+  library: LibraryPage,
+  heritage: HeritagePage,
+  appeals: ValuationAppealsPage,
+  solar: SolarPage,
+  'planning/wizard': RezoningWizard,
+  workspaces: WorkspacesPage,
+};
+
+const PUBLIC_APP_ROUTES = APP_ROUTE_TABLE.filter((route) => route.guard === 'public');
+const PROTECTED_APP_ROUTES = APP_ROUTE_TABLE.filter((route) => route.guard !== 'public');
+
+function renderManifestRouteElement(route: AppRouteTableEntry): React.ReactElement {
+  if (route.disposition === 'redirect' && route.redirectTo) {
+    return <Navigate to={route.redirectTo} replace />;
+  }
+
+  const Component = APP_ROUTE_COMPONENTS[route.path];
+  if (!Component) {
+    return <NotFoundPage />;
+  }
+
+  if (route.path === 'map3d') {
+    return (
+      <Suspense fallback={
+        <div className="flex h-screen w-full items-center justify-center bg-surface-900">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" />
+        </div>
+      }>
+        <Component />
+      </Suspense>
+    );
+  }
+
+  if (route.guard === 'public') {
+    return <Component />;
+  }
+
+  if (route.guard === 'role' && route.allowedRoles && route.allowedRoles.length > 0) {
+    return (
+      <RequireAuth>
+        <RequireRole allowedRoles={route.allowedRoles}>
+          <Component />
+        </RequireRole>
+      </RequireAuth>
+    );
+  }
+
+  return (
+    <RequireAuth>
+      <Component />
+    </RequireAuth>
+  );
+}
+
 const LoadingFallback = () => (
   <div
     role="status"
@@ -207,25 +319,19 @@ const LoadingFallback = () => (
   </div>
 );
 
-import { ThemeProvider } from '@/contexts/ThemeContext';
-import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
-import { Toaster } from '@/components/ui/Toaster';
-import { WorkspaceProvider } from '@/contexts/WorkspaceContext';
-// P7b (2026-09-05): do NOT statically import '@/utils/firestoreDiagnostics' or
-// '@/utils/mapsDiagnostics' here — both are loaded dynamically below only when
-// entering /app/* routes so the public landing chunk stays lean.
-
-import { useProfile } from '@/contexts/useProfile';
-
-const IndexRedirect = () => {
-  const { isSuperAdmin, isTenantAdmin, browseMode } = useProfile();
-  if (isSuperAdmin && browseMode === 'admin') {
-    return <Navigate to="admin-dashboard" replace />;
-  }
-  if (isTenantAdmin && browseMode === 'admin') {
-    return <Navigate to="tenant-dashboard" replace />;
-  }
-  return <Navigate to="map" replace />;
+/**
+ * Triggers on-demand Firebase Auth hydration during client-side navigation
+ * from cold public routes into /app/*, /admin-*, or auth pages (/sign-in,
+ * /sign-up, /register-tenant).
+ */
+const AuthRouteTrigger = () => {
+  const location = useLocation();
+  useEffect(() => {
+    if (isAuthRequiredPath(location.pathname)) {
+      void ensureAuthInitialized();
+    }
+  }, [location.pathname]);
+  return null;
 };
 
 /**
@@ -246,39 +352,6 @@ const SeoHeroRouteGate = () => {
   return null;
 };
 
-/**
- * Triggers `/app/*`-only lazy hydration (Firebase Auth listener + maps and
- * Firestore diagnostics) on both cold loads and client-side SPA transitions
- * into `/app/*`, without pulling any of those modules onto public routes.
- */
-const AppRouteEffects = () => {
-  const location = useLocation();
-  const diagnosticsStartedRef = React.useRef(false);
-
-  useEffect(() => {
-    if (!location.pathname.startsWith('/app')) return;
-
-    void ensureAuthInitialized();
-
-    if (diagnosticsStartedRef.current) return;
-    diagnosticsStartedRef.current = true;
-
-    void import('@/utils/mapsDiagnostics')
-      .then(({ initializeMapsDiagnosticMonitor }) => {
-        initializeMapsDiagnosticMonitor();
-      })
-      .catch((e) => {
-        console.error("Failed to initialize maps diagnostic monitor:", e);
-      });
-
-    // Firestore diagnostics: /app-only dynamic import (keeps vendor-firebase
-    // out of the public landing chunk graph).
-    void import('@/utils/firestoreDiagnostics').catch(() => { /* dev-only tool */ });
-  }, [location.pathname]);
-
-  return null;
-};
-
 export default function App() {
   useEffect(() => {
     const el = document.getElementById('debug-initial-load');
@@ -288,131 +361,70 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <AuthProvider>
-      <ProfileProvider>
-      <WorkspaceProvider>
-        <ConnectionHealthProvider>
-        <CompareProvider>
-          <EnvironmentalProvider>
-          <ImpersonationProvider>
-            <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
-              <OverlayRegistryProvider>
-                <Toaster />
-                <BrowserRouter>
-                {/* CAPE-001 + ADM-009: suppress the static SEO hero band on every
-                    non-home route, including client-side navigation. */}
-                <SeoHeroRouteGate />
-                <AppRouteEffects />
-                <Suspense fallback={<LoadingFallback />}>
-                  <Routes>
-                    {/* Public Routes */}
-                    <Route element={<PublicLayout />}>
-                      <Route path="/" element={<LandingPage />} />
-                      <Route path="/sign-in" element={<SignInPage />} />
-                      <Route path="/signin" element={<Navigate to="/sign-in" replace />} />
-                      <Route path="/login" element={<Navigate to="/sign-in" replace />} />
-                      <Route path="/sign-up" element={<SignUpPage />} />
-                      <Route path="/signup" element={<Navigate to="/sign-up" replace />} />
-                      <Route path="/register-tenant" element={<RegisterTenantPage />} />
+        <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
+          <OverlayRegistryProvider>
+            <Suspense fallback={null}>
+              <Toaster />
+            </Suspense>
+            <BrowserRouter>
+              {/* Trigger Firebase auth hydration on SPA transitions to /app/* or auth routes */}
+              <AuthRouteTrigger />
+              {/* CAPE-001 + ADM-009: suppress the static SEO hero band on every
+                  non-home route, including client-side navigation. */}
+              <SeoHeroRouteGate />
+              <Suspense fallback={<LoadingFallback />}>
+                <Routes>
+                  {/* Public Routes */}
+                  <Route element={<PublicLayout />}>
+                    <Route path="/" element={<LandingPage />} />
+                    <Route path="/sign-in" element={<SignInPage />} />
+                    <Route path="/signin" element={<Navigate to="/sign-in" replace />} />
+                    <Route path="/login" element={<Navigate to="/sign-in" replace />} />
+                    <Route path="/sign-up" element={<SignUpPage />} />
+                    <Route path="/signup" element={<Navigate to="/sign-up" replace />} />
+                    <Route path="/join" element={<JoinPage />} />
+                    <Route path="/register-tenant" element={<RegisterTenantPage />} />
+                    <Route element={<SourcesHealthLayout />}>
                       <Route path="/sources" element={<SourcesPage />} />
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
-                      {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
-                      <Route path="/verify" element={<VerifyReportPage />} />
-                      <Route path="/verify/:sealId" element={<VerifyReportPage />} />
-                      <Route path="/rates" element={<RatesCalculatorPage />} />
-                      <Route path="/privacy" element={<PrivacyPage />} />
-                      <Route path="/paia" element={<PaiaPage />} />
-                      <Route path="/terms" element={<TermsPage />} />
-                      <Route path="/support" element={<SupportPage />} />
-                      <Route path="/support/report-recovery" element={<ReportRecoveryPage />} />
-                      <Route path="/commercial/success" element={<CommercialSuccessPage />} />
-                      <Route path="/commercial/cancel" element={<CommercialCancelPage />} />
-                      <Route path="/pilot" element={<PilotInterestPage />} />
-                      {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
-                          404 instead of silently redirecting to the landing page. */}
-                      <Route path="*" element={<NotFoundPage />} />
                     </Route>
+                    {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
+                    <Route path="/verify" element={<VerifyReportPage />} />
+                    <Route path="/verify/:sealId" element={<VerifyReportPage />} />
+                    <Route path="/rates" element={<RatesCalculatorPage />} />
+                    <Route path="/privacy" element={<PrivacyPage />} />
+                    <Route path="/paia" element={<PaiaPage />} />
+                    <Route path="/terms" element={<TermsPage />} />
+                    <Route path="/support" element={<SupportPage />} />
+                    <Route path="/support/report-recovery" element={<ReportRecoveryPage />} />
+                    <Route path="/commercial/success" element={<CommercialSuccessPage />} />
+                    <Route path="/commercial/cancel" element={<CommercialCancelPage />} />
+                    <Route path="/pilot" element={<PilotInterestPage />} />
+                    {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
+                        404 instead of silently redirecting to the landing page. */}
+                    <Route path="*" element={<NotFoundPage />} />
+                  </Route>
 
-                    {/* App Routes - Map is public-first with guest access; workspace/tenant suites are protected */}
-                    <Route path="/app" element={<AppLayout />}>
-                      <Route index element={<IndexRedirect />} />
-                      <Route path="map" element={<MapPage />} />
-                      {/* Guest-capable 3D explorer (ADR-QA-014/015). Map3DPage reads
-                          only optional workspace/profile state, so it is safe
-                          outside TenantAuthGuard. */}
-                      <Route path="map3d" element={
-                        <Suspense fallback={
-                          <div className="flex h-screen w-full items-center justify-center bg-surface-900">
-                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" />
-                          </div>
-                        }>
-                          <Map3DPage />
-                        </Suspense>
-                      } />
-                      {/* Analytics stays behind auth: its only data path,
-                          POST /api/analytics/bigquery, is admin-gated at
-                          server.ts:6080 (ADR-QA-015). */}
+                  {/* App Routes - Driven by APP_ROUTE_MANIFEST (map & map3d are public-first; workspace/tenant suites are protected) */}
+                  <Route path="/app" element={<AppRouteShell />}>
+                    <Route index element={<AppIndexRedirect />} />
+                      {PUBLIC_APP_ROUTES.map((route) => (
+                        <Route
+                          key={route.path}
+                          path={route.path}
+                          element={renderManifestRouteElement(route)}
+                        />
+                      ))}
 
                       {/* Protected Tenant Workspace Routes */}
                       <Route element={<TenantAuthGuard><Outlet /></TenantAuthGuard>}>
-                        <Route path="analytics" element={<RequireAuth><AnalyticsPage /></RequireAuth>} />
-                        <Route path="dashboard" element={<RequireAuth><DashboardPage /></RequireAuth>} />
-                        <Route path="planning" element={<RequireAuth><PlanningPage /></RequireAuth>} />
-                        
-                        {/* SuperAdmin Specific Suites */}
-                        <Route path="admin-dashboard" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><SuperAdminDashboard /></RequireRole></RequireAuth>} />
-                        <Route path="admin-tenants" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><TenantsPage /></RequireRole></RequireAuth>} />
-                        <Route path="admin-users" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><SuperAdminUsersPage /></RequireRole></RequireAuth>} />
-                        <Route path="admin-roles" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><SuperAdminRolesPage /></RequireRole></RequireAuth>} />
-                        <Route path="admin-impersonation-logs" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><ImpersonationLogsPage /></RequireRole></RequireAuth>} />
-
-                        {/* TenantAdmin Specific Suites */}
-                        <Route path="tenant-dashboard" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantDashboard /></RequireRole></RequireAuth>} />
-                        
-                        <Route path="projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
-                        <Route path="projects/:projectId" element={<RequireAuth><ProjectDetailPage /></RequireAuth>} />
-                        <Route path="tasks" element={<RequireAuth><TasksPage /></RequireAuth>} />
-                        <Route path="team" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantUsersPage /></RequireRole></RequireAuth>} />
-                        <Route path="team/invite" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantAddUserPage /></RequireRole></RequireAuth>} />
-                        <Route path="team/:uid/edit" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantUserRolePage /></RequireRole></RequireAuth>} />
-                        <Route path="roles" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantRolesPage /></RequireRole></RequireAuth>} />
-                        <Route path="roles/new" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantRoleEditPage /></RequireRole></RequireAuth>} />
-                        <Route path="roles/:roleId/edit" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantRoleEditPage /></RequireRole></RequireAuth>} />
-                        <Route path="permissions" element={<RequireAuth><TenantPermissionsPage /></RequireAuth>} />
-                        <Route path="settings" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantSettingsPage /></RequireRole></RequireAuth>} />
-                        <Route path="drawings" element={<RequireAuth><DrawingsPage /></RequireAuth>} />
-                        <Route path="annotations" element={<RequireAuth><AnnotationsPage /></RequireAuth>} />
-                        <Route path="bookmarks" element={<RequireAuth><BookmarksPage /></RequireAuth>} />
-                        <Route path="watchlists" element={<RequireAuth><WatchlistsPage /></RequireAuth>} />
-                        <Route path="import" element={<RequireAuth><ImportPage /></RequireAuth>} />
-                        <Route path="saved-maps" element={<RequireAuth><SavedMapsPage /></RequireAuth>} />
-                        <Route path="parcel/:parcelId" element={<RequireAuth><ParcelDetailPage /></RequireAuth>} />
-                        <Route path="deals" element={<RequireAuth><DealsPage /></RequireAuth>} />
-                        {/* FUNC-003: /app/workspace legacy alias → /app/projects */}
-                        <Route path="workspace" element={<Navigate to="../projects" replace />} />
-                        <Route path="areas" element={<RequireAuth><AreaIndexPage /></RequireAuth>} />
-                        {/* Suburb comparison dashboard — authenticated, live CoCT valuation roll.
-                            Data is rights-UNVERIFIED for commercial redistribution; the page's
-                            acknowledgement banner is the provenance gate. */}
-                        <Route path="suburbs" element={<RequireAuth><SuburbIndexPage /></RequireAuth>} />
-                        <Route path="areas/:areaId" element={<RequireAuth><AreaDetailPage /></RequireAuth>} />
-                        <Route path="compare" element={<RequireAuth><ComparePage /></RequireAuth>} />
-                        <Route path="verification" element={<RequireAuth><FeatureVerificationPage /></RequireAuth>} />
-                        <Route path="profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
-                        <Route path="data-status" element={<RequireAuth><DataStatusDashboard /></RequireAuth>} />
-                        {/* TRACK Coherence R1 (hide-not-delete dedup): feature-verification is an exact duplicate of verification.
-                            Keep the path mounted as a redirect so bookmarks/deep-links resolve to the single Diagnostics Lab.
-                            Never delete either route; canonical lab lives at /app/verification. */}
-                        <Route path="feature-verification" element={<Navigate to="../verification" replace />} />
-                        {/* TRACK Coherence R4 (add-only): unified Library reuses the 5 Studio hooks.
-                            The 5 thin routes below are preserved as deep-links; Library cross-links to them. */}
-                        <Route path="library" element={<RequireAuth><LibraryPage /></RequireAuth>} />
-                        <Route path="heritage" element={<RequireAuth><HeritagePage /></RequireAuth>} />
-                        <Route path="appeals" element={<RequireAuth><ValuationAppealsPage /></RequireAuth>} />
-                        <Route path="solar" element={<RequireAuth><SolarPage /></RequireAuth>} />
-                        <Route path="rezoning-wizard" element={<RequireAuth><RezoningWizard /></RequireAuth>} />
-                        <Route path="planning/wizard" element={<RequireAuth><RezoningWizard /></RequireAuth>} />
-                        <Route path="workspaces" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><WorkspacesPage /></RequireRole></RequireAuth>} />
-                        <Route path="admin-workspaces" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><WorkspacesPage /></RequireRole></RequireAuth>} />
+                        {PROTECTED_APP_ROUTES.map((route) => (
+                          <Route
+                            key={route.path}
+                            path={route.path}
+                            element={renderManifestRouteElement(route)}
+                          />
+                        ))}
                       </Route>
                     </Route>
 
@@ -423,18 +435,12 @@ export default function App() {
                     <Route path="/admin-roles" element={<Navigate to="/app/admin-roles" replace />} />
                     <Route path="/admin-impersonation-logs" element={<Navigate to="/app/admin-impersonation-logs" replace />} />
 
-                    {/* Catch-all now lives inside PublicLayout (QA-F-006). */}
-                  </Routes>
-                </Suspense>
-              </BrowserRouter>
-              </OverlayRegistryProvider>
-            </ThemeProvider>
-          </ImpersonationProvider>
-          </EnvironmentalProvider>
-        </CompareProvider>
-        </ConnectionHealthProvider>
-        </WorkspaceProvider>
-      </ProfileProvider>
+                  {/* Catch-all now lives inside PublicLayout (QA-F-006). */}
+                </Routes>
+              </Suspense>
+            </BrowserRouter>
+          </OverlayRegistryProvider>
+        </ThemeProvider>
       </AuthProvider>
     </MotionConfig>
   );

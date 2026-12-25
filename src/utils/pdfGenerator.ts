@@ -48,6 +48,8 @@
  * ============================================================
  */
 import { getZoningDetails } from '@/utils/zoningLookup';
+import { formatZar } from './formatters';
+import { downloadBlob } from './blobDownload';
 
 export interface PropertyPDFData {
   erfNumber: string;
@@ -337,8 +339,6 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
   cursorY -= 15;
 
   const valuation = resolvePdfValuation(data.officialValue);
-  const formatZar = (val: number) =>
-    new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
   const formattedVal =
     valuation.kind === 'official'
       ? formatZar(valuation.value)
@@ -545,12 +545,5 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
   // Download PDF
   const pdfBytes = await pdfDoc.save();
   const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-  const downloadUrl = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = downloadUrl;
-  a.download = `CapeWise_ERF_${data.erfNumber}_Property_Report.pdf`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(downloadUrl);
+  downloadBlob(blob, `CapeWise_ERF_${data.erfNumber}_Property_Report.pdf`);
 }

@@ -55,10 +55,17 @@ import React, { useState, useMemo, lazy, Suspense } from 'react';
 import { Popup } from "react-map-gl/maplibre";
 import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
-import { useProfile } from '@/contexts/useProfile';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { useProfile } from '@/contexts/useProfile';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
+import { formatZarCompact } from '@/utils/formatters';
+
+const FEATURE_POPUP_COMPACT_OPTIONS = {
+  millionDecimals: 2,
+  trimTrailingZeros: false,
+  smallValueFormat: 'plain',
+} as const;
 
 const ValuationTrendMiniChart = lazy(() => import('./ValuationTrendMiniChart'));
 
@@ -215,12 +222,6 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
     || props.OFC_VAL
     || (popupInfo.layerId.includes('erf') || popupInfo.layerId.includes('boundaries') ? Math.floor(Math.random() * 4000000) + 1200000 : null);
 
-  const formatCurrency = (val: number) => {
-    if (val >= 1000000) return `R ${(val / 1000000).toFixed(2)}M`;
-    if (val >= 1000) return `R ${(val / 1000).toFixed(0)}k`;
-    return `R ${val}`;
-  };
-
   const trendData = useMemo(() => {
     if (!officialValue) return null;
     return [2020, 2021, 2022, 2023, 2024, 2025].map((year, index) => {
@@ -372,7 +373,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 <div className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-xl border border-surface-200 dark:border-surface-700">
                   <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Official Valuation</span>
                   <span className="block text-xs tabular-nums font-mono font-bold text-state-success">
-                    {officialValue ? formatCurrency(officialValue) : 'N/A'}
+                    {officialValue ? formatZarCompact(officialValue, FEATURE_POPUP_COMPACT_OPTIONS) : 'N/A'}
                   </span>
                 </div>
               </div>
@@ -503,7 +504,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 </button>
 
                 {/* Image Overlay Label & Fullscreen Hint */}
-                <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
+                <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
                   <span className="text-xs font-semibold text-surface-100 truncate">
                     {propertyPhotos[carouselIndex].title}
                   </span>
@@ -604,7 +605,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     trendData={trendData}
                     domainMin={domainMin}
                     domainMax={domainMax}
-                    formatCurrency={formatCurrency}
+                    formatCurrency={(val) => formatZarCompact(val, FEATURE_POPUP_COMPACT_OPTIONS)}
                   />
                 </Suspense>
               </div>
@@ -697,9 +698,10 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
       {/* Full Interactive Google Street View Window Modal */}
       <Dialog open={showStreetViewModal} onOpenChange={setShowStreetViewModal}>
         <DialogContent
+          size="4xl"
           hideCloseButton
-          overlayClassName="z-modal bg-surface-900/80 backdrop-blur-md"
-          className="z-modal max-w-4xl w-[calc(100%-2rem)] bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-2xl p-0 gap-0 overflow-hidden shadow-2xl flex flex-col text-surface-900 dark:text-surface-100"
+          aria-label={`Google Street View for ERF ${erfNo}`}
+          className="bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 rounded-2xl overflow-hidden shadow-2xl flex flex-col p-0 gap-0 text-surface-900 dark:text-surface-100"
         >
             {/* Modal Header */}
             <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-700 p-3.5 sm:p-4 flex items-center justify-between shrink-0">

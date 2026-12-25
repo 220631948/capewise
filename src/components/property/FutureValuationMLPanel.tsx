@@ -58,6 +58,14 @@ import {
 } from 'recharts';
 import { Badge } from '@/components/ui/Badge';
 import { cn } from '@/lib/utils';
+import { formatZarCompact } from '@/utils/formatters';
+
+const ML_VALUATION_COMPACT_OPTIONS = {
+  millionDecimals: 2,
+  trimTrailingZeros: false,
+  compactThousands: false,
+  smallValueFormat: 'locale',
+} as const;
 
 interface FutureValuationMLPanelProps {
   parcelData?: any;
@@ -185,13 +193,6 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
   const netUplift = projectedValue - baseVal;
   const percentageGain = ((netUplift / baseVal) * 100).toFixed(1);
   const compoundAnnualGrowth = ((Math.pow(projectedValue / baseVal, 1 / horizonYears) - 1) * 100).toFixed(2);
-
-  const formatZar = (num: number) => {
-    if (num >= 1000000) {
-      return `R ${(num / 1000000).toFixed(2)}M`;
-    }
-    return `R ${num.toLocaleString()}`;
-  };
 
   return (
     <div className="bg-surface-50 rounded-2xl border border-surface-200/80 shadow-sm overflow-hidden space-y-6 p-6">
@@ -349,7 +350,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
         {/* Current Valuation */}
         <div className="p-4 rounded-xl bg-surface-50 border border-surface-200/80">
           <div className="text-[11px] font-semibold text-surface-500 uppercase tracking-wider">Present Value (2026)</div>
-          <div className="text-xl font-bold text-surface-900 mt-1">{formatZar(baseVal)}</div>
+          <div className="text-xl font-bold text-surface-900 mt-1">{formatZarCompact(baseVal, ML_VALUATION_COMPACT_OPTIONS)}</div>
           <div className="text-[10px] text-surface-400 mt-1">CoCT Cadastre Benchmark</div>
         </div>
 
@@ -358,7 +359,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
           <div className="text-[11px] font-semibold text-primary-700 uppercase tracking-wider">
             Target ({currentYear + horizonYears})
           </div>
-          <div className="text-xl font-bold text-primary-950 mt-1">{formatZar(projectedValue)}</div>
+          <div className="text-xl font-bold text-primary-950 mt-1">{formatZarCompact(projectedValue, ML_VALUATION_COMPACT_OPTIONS)}</div>
           <div className="flex items-center gap-1 text-[11px] font-bold text-state-success mt-1">
             <TrendingUp className="w-3.5 h-3.5" />
             <span>+{percentageGain}% total</span>
@@ -376,7 +377,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
         <div className="p-4 rounded-xl bg-surface-50 border border-surface-200/80">
           <div className="text-[11px] font-semibold text-surface-500 uppercase tracking-wider">Est. Range (±1.5σ)</div>
           <div className="text-xs font-mono font-bold text-surface-800 mt-1.5">
-            {formatZar(targetPoint?.lowerBound || projectedValue * 0.9)} – {formatZar(targetPoint?.upperBound || projectedValue * 1.1)}
+            {formatZarCompact(targetPoint?.lowerBound || projectedValue * 0.9, ML_VALUATION_COMPACT_OPTIONS)} – {formatZarCompact(targetPoint?.upperBound || projectedValue * 1.1, ML_VALUATION_COMPACT_OPTIONS)}
           </div>
           <div className="text-[10px] text-surface-400 mt-1">85% Confidence Interval</div>
         </div>
@@ -430,11 +431,11 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                       <div className="bg-surface-900 text-white p-3 rounded-xl border border-surface-800 shadow-2xl text-xs space-y-1">
                         <div className="font-bold text-primary-400">{data.year} ({data.label})</div>
                         <div className="font-mono font-bold text-sm text-state-success">
-                          {formatZar(val)}
+                          {formatZarCompact(val, ML_VALUATION_COMPACT_OPTIONS)}
                         </div>
                         {data.upperBound && (
                           <div className="text-[10px] text-surface-400">
-                            Range: {formatZar(data.lowerBound || 0)} – {formatZar(data.upperBound)}
+                            Range: {formatZarCompact(data.lowerBound || 0, ML_VALUATION_COMPACT_OPTIONS)} – {formatZarCompact(data.upperBound, ML_VALUATION_COMPACT_OPTIONS)}
                           </div>
                         )}
                       </div>

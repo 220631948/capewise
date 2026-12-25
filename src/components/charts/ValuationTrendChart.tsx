@@ -16,7 +16,7 @@
  *
  * KEY ELEMENTS:
  *   - ValuationTrendChart (exported React.FC) and ValuationTrendChartProps.
- *   - formatCurrency helper (compact R 1.2m / R 850k formatting).
+ *   - Compact ZAR formatting via formatZarCompact from @/utils/formatters.
  *
  * DEPENDENCIES:
  *   - recharts; @/lib/utils (cn); types from ../../types/history (ValuationTrend).
@@ -44,6 +44,14 @@ import { AreaChart, Area, XAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { cn } from '../../lib/utils';
 import { ValuationTrend } from '../../types/history';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import { formatZarCompact } from '@/utils/formatters';
+
+const TREND_COMPACT_OPTIONS = {
+  millionDecimals: 1,
+  trimTrailingZeros: false,
+  millionSuffix: 'm',
+  smallValueFormat: 'plain',
+} as const;
 
 export interface ValuationTrendChartProps {
   data: ValuationTrend[];
@@ -81,29 +89,19 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
     return { avg, median };
   }, [chartData]);
 
-  const formatCurrency = (value: number) => {
-    if (value >= 1000000) {
-      return `R ${(value / 1000000).toFixed(1)}m`;
-    }
-    if (value >= 1000) {
-      return `R ${(value / 1000).toFixed(0)}k`;
-    }
-    return `R ${value}`;
-  };
-
   if (!isMounted) return <div className="h-32 w-full animate-pulse bg-surface-100 rounded-md"></div>;
 
   return (
     <div className={cn("w-full flex flex-col", className)}>
       <AccessibleChartContainer
         label="Property valuation trend area chart"
-        summary={`Average ${formatCurrency(stats.avg)}, median ${formatCurrency(stats.median)} across ${chartData.length} valuation periods.`}
+        summary={`Average ${formatZarCompact(stats.avg, TREND_COMPACT_OPTIONS)}, median ${formatZarCompact(stats.median, TREND_COMPACT_OPTIONS)} across ${chartData.length} valuation periods.`}
         tableData={{
           caption: 'Property valuation trend history',
           headers: ['Year', 'Valuation', 'Source'],
           rows: chartData.map((point) => [
             point.year,
-            formatCurrency(point.value),
+            formatZarCompact(point.value, TREND_COMPACT_OPTIONS),
             point.source ?? 'Recorded',
           ]),
         }}
@@ -128,7 +126,7 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
             <Tooltip
               contentStyle={{ backgroundColor: 'var(--surface-900)', border: '1px solid var(--surface-800)', borderRadius: '8px', color: 'var(--surface-50)', fontSize: '12px' }}
               itemStyle={{ color: '#38bdf8' }}
-              formatter={(value: number) => [formatCurrency(value), 'Valuation']}
+              formatter={(value: number) => [formatZarCompact(value, TREND_COMPACT_OPTIONS), 'Valuation']}
               labelStyle={{ color: '#94a3b8', marginBottom: '4px' }}
             />
             <Area 
@@ -144,8 +142,8 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
         </ResponsiveContainer>
       </AccessibleChartContainer>
       <div className="flex items-center gap-4 text-[10px] text-surface-500 mt-2 px-1">
-        <span>Avg: {formatCurrency(stats.avg)}</span>
-        <span>Median: {formatCurrency(stats.median)}</span>
+        <span>Avg: {formatZarCompact(stats.avg, TREND_COMPACT_OPTIONS)}</span>
+        <span>Median: {formatZarCompact(stats.median, TREND_COMPACT_OPTIONS)}</span>
       </div>
     </div>
   );

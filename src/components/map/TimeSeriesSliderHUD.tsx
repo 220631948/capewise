@@ -249,7 +249,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'time-series' } }));
                 }}
                 className="min-h-[44px] px-3 flex items-center gap-1.5 text-xs font-semibold text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-100 bg-surface-100 dark:bg-surface-800/80 hover:bg-surface-200 dark:hover:bg-surface-700/80 rounded-full transition-colors border border-surface-200/80 dark:border-surface-700/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                aria-label="Expand Time-Series HUD"
+                aria-label="Expand HUD — Time-Series"
               >
                 <span>Expand HUD</span>
                 <ChevronUp className="w-3.5 h-3.5" />

@@ -18,6 +18,7 @@
  */
 import React, { Component, type ErrorInfo } from 'react';
 import { captureException } from '@/lib/sentry';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 
 export interface OmniSearchErrorBoundaryProps {
   children: React.ReactNode;
@@ -67,12 +68,12 @@ export class OmniSearchErrorBoundary extends Component<
         return this.props.fallback;
       }
 
-      return (
+      const card = (
         <div
           role="alert"
           aria-live="assertive"
           onClick={(e) => e.stopPropagation()}
-          className="w-full p-6 bg-surface-50 text-surface-900 space-y-4"
+          className="w-full max-w-md rounded-2xl border border-state-error/30 bg-surface-50 p-6 text-surface-900 shadow-2xl space-y-4"
         >
           <div className="space-y-1.5">
             <p className="text-xs font-mono font-bold uppercase tracking-wider text-state-error">
@@ -105,6 +106,33 @@ export class OmniSearchErrorBoundary extends Component<
           </div>
         </div>
       );
+
+      if (this.props.onClose) {
+        return (
+          <Dialog
+            open={true}
+            onOpenChange={(open) => {
+              if (!open) this.props.onClose?.();
+            }}
+          >
+            <DialogContent
+              size="md"
+              align="top"
+              hideCloseButton
+              data-overlay-modal-lock="true"
+              className="p-0 gap-0 border-none bg-transparent shadow-none"
+            >
+              <DialogTitle className="sr-only">Search palette unavailable</DialogTitle>
+              <DialogDescription className="sr-only">
+                The search palette encountered an unexpected error. Retry or close to return to the map.
+              </DialogDescription>
+              {card}
+            </DialogContent>
+          </Dialog>
+        );
+      }
+
+      return card;
     }
     return this.props.children;
   }

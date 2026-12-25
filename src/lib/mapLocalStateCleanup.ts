@@ -2,23 +2,37 @@
  * ============================================================
  * FILE: src/lib/mapLocalStateCleanup.ts
  * PURPOSE:
- *   Standalone local storage & IndexedDB cleanup helper for map session
- *   state. Extracted from `useMapSessionPersistence.ts` so `AuthContext`
- *   can clear local map state on logout without statically importing
- *   `mapLayerRegistry.ts` or `coctHeritageBoundaries.ts` into the public
- *   entry bundle.
+ *   Standalone local storage and IndexedDB cleanup helper for map session
+ *   state on logout. Extracted from useMapSessionPersistence.ts so
+ *   AuthContext can purge local map state without pulling the GIS
+ *   mapLayerRegistry into the public landing bundle.
  *
  * RESPONSIBILITIES:
- *   - Remove `capewise_map_session_state` and `capewise_layer_prefs_*`
- *     entries from `localStorage`
- *   - Trigger best-effort IndexedDB cleanup via `clearAllLocalPreferences`
+ *   - Export MAP_SESSION_STORAGE_KEY shared with useMapSessionPersistence
+ *   - Remove persisted map session and per-UID layer preference keys from localStorage
+ *   - Trigger best-effort async cleanup of IndexedDB preference stores
  *
  * ARCHITECTURE ROLE:
- *   Zero-GIS-dependency storage cleanup utility shared by `AuthContext`
- *   and `useMapSessionPersistence`.
+ *   Lightweight leaf storage helper consumed by AuthContext (on logout)
+ *   and re-exported by useMapSessionPersistence for backwards compatibility.
+ *
+ * KEY ELEMENTS:
+ *   - MAP_SESSION_STORAGE_KEY
+ *   - clearAllMapLocalState()
  *
  * DEPENDENCIES:
  *   - @/utils/preferencesIndexedDB (clearAllLocalPreferences)
+ *
+ * DATA FLOW:
+ *   Input: none (browser localStorage + IndexedDB)
+ *   Output: clears local map state keys and IndexedDB preference stores
+ *
+ * CHANGE NOTES:
+ *   - Extracted from src/hooks/useMapSessionPersistence.ts to sever the
+ *     static import chain from AuthContext -> mapLayerRegistry -> coctHeritageBoundaries.
+ *
+ * AI AGENT NOTES:
+ *   - Never import src/registry/mapLayerRegistry.ts or any GIS module here.
  * ============================================================
  */
 import { clearAllLocalPreferences } from '@/utils/preferencesIndexedDB';

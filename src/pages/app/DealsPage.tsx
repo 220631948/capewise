@@ -28,7 +28,8 @@
  *   - P0 exports via ExportChoiceDialog + cadastreExportService (CSV BOM RFC4180,
  *     GeoJSON EPSG:4326, JSON) — full vs filtered vs selected scopes, tenant-scoped preview
  *   - Deal creation FAB + footer Export button both open choice dialog
- *   - Global event capewise:create-deal → createDeal + toast
+ *   - Single-owner toast & concurrency guard for direct deal stage updates
+ *   - Local pending sync banner + per-deal Unsynced badges with Retry Sync controls
  *
  * ARCHITECTURE ROLE:
  *   Primary /app/deals route; consumes useDeals (Firestore deals where
@@ -93,7 +94,7 @@
  *     row actions meet 44px with focus rings.
  *   - 2026-09-04 UI/UX: qualified-stage tokens use primary-* alias (was indigo-*,
  *     visually identical scale).
- *   - handleLocateOnMap resolves full CADASTRE_PARCELS_STORE coordinates, geometry, and zoning for robust MapPage transition.
+ *   - handleLocateOnMap dispatches typed lookup_erf handoff via buildErfLookupHandoff with optional fallback coordinates.
  *
  * AI AGENT NOTES:
  *   - Keep DEAL_STAGES_ORDERED order — do not reorder; lost/closed are terminal
@@ -103,9 +104,10 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useId } from 'react';
 import { useDeals } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
+import { downloadBlob } from '@/utils/blobDownload';
 import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { Button } from '@/components/ui/Button';
@@ -114,18 +116,23 @@ import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
+import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
+import { runDirectStageUpdate } from '@/components/deals/dealStageMutation';
 import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
+import { formatZar } from '@/utils/formatters';
 import {
   exportDealsCsv,
   exportDealsGeoJson,
   exportDealsJson,
   DEAL_CSV_HEADERS,
 } from '@/services/cadastreExportService';
-import { useAuth } from '@/contexts/AuthContext';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { useAuth } from '@/contexts/AuthContext';
+
+
 import {
   FolderKanban,
   TrendingUp,
@@ -148,6 +155,7 @@ import {
   ChevronsUpDown,
   Columns3,
   X,
+  CloudOff,
 } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
@@ -188,10 +196,6 @@ const FALLBACK_FIXTURE_DEALS: DealRecord[] = [
   { id: 'deal-3104', parcelId: 'wcgp-3104', projectName: 'Durbanville Mixed-Use Redevelopment', address: '12 Wellington Road, Durbanville', stage: 'due_diligence' as DealStage, priority: 'Medium' as DealPriority, value: 6200000, notes: 'Zoning: GB1 • Extent: 980m² • Secondary dwelling rights confirmed • Water services cleared', expectedCloseDate: '2026-12-01', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
   { id: 'deal-5509', parcelId: 'wcgp-5509', projectName: 'Stellenbosch Winelands Boutique Reserve', address: 'Helshoogte Pass, Stellenbosch', stage: 'lead' as DealStage, priority: 'Low' as DealPriority, value: 19500000, notes: 'Zoning: AG • Extent: 42,000m² • Agricultural tourism overlay • Heritage survey underway', expectedCloseDate: '2027-02-28', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
 ];
-
-function formatZar(val: number) {
-  return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
-}
 
 function nextActionForStage(stage: DealStage): string {
   const map: Record<DealStage, string> = {
@@ -250,7 +254,18 @@ function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig
 
 export default function DealsPage() {
   useRouteMeta({ title: 'Deal Pipeline — CapeWise GIS' });
-  const { deals, isLoading, error, fetchDeals, createDeal, updateDealStage, updateDeal } = useDeals();
+  const {
+    deals,
+    isLoading,
+    error,
+    pendingSyncItems,
+    pendingDealIds,
+    isSyncingPending,
+    fetchDeals,
+    updateDealStage,
+    retryPendingSync,
+    updateDeal,
+  } = useDeals();
   const { toast } = useToast();
   const navigate = useNavigate();
   const { user, claims } = useAuth();
@@ -291,6 +306,7 @@ export default function DealsPage() {
   const [selectedDealIds, setSelectedDealIds] = useState<Set<string>>(new Set());
   const [density, setDensity] = useState<'standard' | 'compact'>('standard');
   const colMenuRef = useRef<HTMLDivElement>(null);
+  const dealsIdPrefix = useId();
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -310,26 +326,8 @@ export default function DealsPage() {
     setVisibleColumns(prev => ({ ...prev, [col]: !prev[col] }));
   };
 
-  useEffect(() => {
-    const handleGlobalCreateDeal = async (e: CustomEvent) => {
-      const detail = e.detail;
-      if (detail && detail.projectName) {
-        try {
-          await createDeal(detail);
-          await fetchDeals();
-          toast({ title: 'Deal Created From Map', description: `Added "${detail.projectName}" to pipeline.` });
-        } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : 'Unable to persist deal.';
-          toast({ title: 'Failed to Create Deal', description: msg, variant: 'destructive' });
-        }
-      }
-    };
-    window.addEventListener('capewise:create-deal', handleGlobalCreateDeal as EventListener);
-    return () => window.removeEventListener('capewise:create-deal', handleGlobalCreateDeal as EventListener);
-  }, [createDeal, fetchDeals, toast]);
-
   const baseDeals = useMemo(() => {
-    if (error) return [];
+    if (error && deals.length === 0) return [];
     if (deals && deals.length > 0) return deals;
     return FALLBACK_FIXTURE_DEALS;
   }, [deals, error]);
@@ -417,6 +415,29 @@ export default function DealsPage() {
     return enrichedDeals.reduce((sum, d) => sum + (d.value || 0), 0);
   }, [enrichedDeals, isUsingFixtures]);
 
+  const handleRetrySync = async (dealId?: string) => {
+    const result = await retryPendingSync(dealId);
+    if (result.syncedCount > 0 && result.failedCount === 0) {
+      toast({
+        title: 'Sync Complete',
+        description: `Synced ${result.syncedCount} pending deal update${result.syncedCount === 1 ? '' : 's'} to cloud sync.`,
+        variant: 'success',
+      });
+    } else if (result.syncedCount > 0 && result.failedCount > 0) {
+      toast({
+        title: 'Partial Sync',
+        description: `Synced ${result.syncedCount} item${result.syncedCount === 1 ? '' : 's'}; ${result.failedCount} still pending.`,
+        variant: 'warning',
+      });
+    } else if (result.failedCount > 0) {
+      toast({
+        title: 'Sync Failed',
+        description: result.errors[0] || 'Still unable to reach cloud sync. Items remain queued locally.',
+        variant: 'destructive',
+      });
+    }
+  };
+
   const handleUpdateStage = async (dealId: string, currentStage: DealStage, direction: 'next' | 'prev') => {
     if (busyStageDealIdsRef.current.has(dealId)) return;
     const nextStage = direction === 'next' ? nextDealStage(currentStage) : prevDealStage(currentStage);
@@ -424,30 +445,28 @@ export default function DealsPage() {
     busyStageDealIdsRef.current.add(dealId);
     setBusyStageDealIds(prev => new Set(prev).add(dealId));
     try {
-      await updateDealStage(dealId, nextStage);
-      toast({ title: 'Pipeline Stage Advanced', description: `Moved deal to ${DEAL_STAGE_LABELS[nextStage]}.` });
+      const result = await updateDealStage(dealId, nextStage);
+      if (result.status === 'persisted') {
+        toast({
+          title: 'Persisted',
+          description: `Moved deal to ${DEAL_STAGE_LABELS[nextStage]}.`,
+          variant: 'success',
+        });
+      } else if (result.status === 'staged_locally') {
+        toast({
+          title: 'Queued Locally',
+          description: `Stage change to ${DEAL_STAGE_LABELS[nextStage]} saved locally and pending sync.`,
+          variant: 'warning',
+        });
+      } else {
+        toast({
+          title: 'Update Failed',
+          description: result.error || 'Unable to persist stage change.',
+          variant: 'destructive',
+        });
+      }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Unable to persist stage change.';
-      toast({ title: 'Failed to Update Stage', description: msg, variant: 'destructive' });
-    } finally {
-      busyStageDealIdsRef.current.delete(dealId);
-      setBusyStageDealIds(prev => {
-        const next = new Set(prev);
-        next.delete(dealId);
-        return next;
-      });
-    }
-  };
-
-  const handleSetDirectStage = async (dealId: string, newStage: DealStage) => {
-    if (busyStageDealIdsRef.current.has(dealId)) return;
-    busyStageDealIdsRef.current.add(dealId);
-    setBusyStageDealIds(prev => new Set(prev).add(dealId));
-    try {
-      await updateDealStage(dealId, newStage);
-      toast({ title: 'Stage Updated', description: `Status set to ${DEAL_STAGE_LABELS[newStage]}.` });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = formatDealErrorMessage(err, 'Unable to persist stage change. Please try again.');
       toast({ title: 'Update Failed', description: msg, variant: 'destructive' });
     } finally {
       busyStageDealIdsRef.current.delete(dealId);
@@ -459,75 +478,73 @@ export default function DealsPage() {
     }
   };
 
+  const handleSetDirectStage = async (dealId: string, newStage: DealStage): Promise<boolean> => {
+    return runDirectStageUpdate({
+      dealId,
+      newStage,
+      busyDealIdsRef: busyStageDealIdsRef,
+      setBusyDealIds: setBusyStageDealIds,
+      updateDealStage,
+      toast,
+    });
+  };
+
   const handleLocateOnMap = (deal: DealRecord) => {
-    const rawId = String(deal.parcelId || '').toLowerCase().trim();
-    const cleanId = rawId.replace(/^erf\s*/, '').replace(/^mock-/, '').replace(/^wcgp-/, '');
-    const matched = CADASTRE_PARCELS_STORE.find(
-      p => p.id === deal.parcelId || 
-           p.erfNumber === deal.parcelId ||
-           p.erfNumber === cleanId ||
-           p.id.endsWith(cleanId) ||
-           (p.address && deal.address && p.address.toLowerCase().includes(deal.address.toLowerCase().slice(0, 10)))
-    );
+    const rawId = String(deal.parcelId || '').trim();
+    const lowerId = rawId.toLowerCase();
+    const cleanId = rawId.replace(/^erf\s*/i, '').replace(/^mock-/i, '').replace(/^wcgp-/i, '');
+    const matched = lowerId.startsWith('wcgp-')
+      ? CADASTRE_PARCELS_STORE.find(p => p.id.toLowerCase() === lowerId)
+      : undefined;
 
-    const focusErf: any = matched ? {
-      id: matched.id,
-      erfNumber: matched.erfNumber,
-      allotmentArea: matched.allotmentArea,
-      suburb: matched.suburb,
-      municipality: matched.municipality,
-      address: deal.address || matched.address,
-      zoning: matched.zoningCode,
-      zoningCategory: matched.zoningCode,
-      lastValuation: deal.value || matched.valuationZar,
-      center: matched.center,
-      geometry: {
-        type: 'Polygon',
-        coordinates: matched.coordinates
-      },
-      areaSqm: matched.extentM2,
-      properties: {
-        'SHAPE.STArea()': matched.extentM2,
-        SHAPE_Area: matched.extentM2,
-        extentM2: matched.extentM2,
-        OBJECTID: matched.objectId,
-        ERF_NO: matched.erfNumber,
-        SUBURB: matched.suburb,
-        ZONING: matched.zoningDescription
-      }
-    } : {
-      id: deal.parcelId,
-      erfNumber: cleanId || deal.parcelId,
-      address: deal.address,
-      lastValuation: deal.value,
-      allotmentArea: 'Cafda Village, Retreat',
-      suburb: 'Cafda Village',
-      municipality: 'City of Cape Town',
-      zoning: 'SR1',
-      zoningCategory: 'SR1',
-      center: { lng: 18.4720, lat: -34.0580 },
-      geometry: {
-        type: 'Polygon',
-        coordinates: [[
-          [18.47175, -34.05785],
-          [18.47225, -34.05785],
-          [18.47225, -34.05815],
-          [18.47175, -34.05815],
-          [18.47175, -34.05785]
-        ]]
-      },
-      areaSqm: 495,
-      properties: {
-        'SHAPE.STArea()': 495,
-        SHAPE_Area: 495,
-        extentM2: 495,
-        ERF_NO: cleanId || deal.parcelId,
-        SUBURB: 'Cafda Village',
-        ZONING: 'Single Residential 1 (SR1)'
-      }
-    };
+    if (matched) {
+      const focusErf: any = {
+        id: matched.id,
+        erfNumber: matched.erfNumber,
+        allotmentArea: matched.allotmentArea,
+        suburb: matched.suburb,
+        municipality: matched.municipality,
+        address: deal.address || matched.address,
+        zoning: matched.zoningCode,
+        zoningCategory: matched.zoningCode,
+        lastValuation: deal.value || matched.valuationZar,
+        center: matched.center,
+        geometry: {
+          type: 'Polygon',
+          coordinates: matched.coordinates
+        },
+        areaSqm: matched.extentM2,
+        properties: {
+          'SHAPE.STArea()': matched.extentM2,
+          SHAPE_Area: matched.extentM2,
+          extentM2: matched.extentM2,
+          OBJECTID: matched.objectId,
+          ERF_NO: matched.erfNumber,
+          SUBURB: matched.suburb,
+          ZONING: matched.zoningDescription
+        }
+      };
 
-    navigate('/app/map', { state: { focusErf } });
+      navigate('/app/map', { state: { focusErf } });
+      return;
+    }
+
+    const rawCoords = deal.coordinates ?? deal.evidenceDossier?.coordinates;
+    const targetCoordinates =
+      Array.isArray(rawCoords) &&
+      rawCoords.length === 2 &&
+      Number.isFinite(Number(rawCoords[0])) &&
+      Number.isFinite(Number(rawCoords[1])) &&
+      !(Number(rawCoords[0]) === 0 && Number(rawCoords[1]) === 0)
+        ? ([Number(rawCoords[0]), Number(rawCoords[1])] as [number, number])
+        : undefined;
+
+    navigate('/app/map', {
+      state: {
+        queryErfNumber: cleanId || deal.parcelId,
+        ...(targetCoordinates ? { targetCoordinates } : {}),
+      },
+    });
   };
 
   // Legacy shims — now single-source via cadastreExportService (dialog is the P0 path)
@@ -579,7 +596,8 @@ export default function DealsPage() {
   const { execute: handleBatchAdvance, isPending: isBatchAdvancing } = useAsyncAction(
     async () => {
       if (selectedDealIds.size === 0) return;
-      let succeeded = 0;
+      let persisted = 0;
+      let staged = 0;
       let failed = 0;
       for (const id of selectedDealIds) {
         const deal = enrichedDeals.find(d => d.id === id);
@@ -587,8 +605,10 @@ export default function DealsPage() {
           const next = nextDealStage(deal.stage as DealStage);
           if (next) {
             try {
-              await updateDealStage(id, next);
-              succeeded++;
+              const result = await updateDealStage(id, next);
+              if (result.status === 'persisted') persisted++;
+              else if (result.status === 'staged_locally') staged++;
+              else failed++;
             } catch {
               failed++;
             }
@@ -596,22 +616,30 @@ export default function DealsPage() {
         }
       }
 
-      if (succeeded === 0 && failed > 0) {
+      const moved = persisted + staged;
+      if (moved === 0 && failed > 0) {
         toast({
           title: 'Batch Advance Failed',
           description: `0 deals advanced; ${failed} deal${failed === 1 ? '' : 's'} failed to update.`,
           variant: 'destructive',
         });
-      } else if (succeeded > 0 && failed > 0) {
+      } else if (moved > 0 && failed > 0) {
         toast({
           title: 'Batch Advance Partially Complete',
-          description: `Advanced ${succeeded} deal${succeeded === 1 ? '' : 's'}; ${failed} failed.`,
+          description: `Advanced ${moved} deal${moved === 1 ? '' : 's'}${staged > 0 ? ` (${staged} queued locally)` : ''}; ${failed} failed.`,
           variant: 'destructive',
         });
-      } else if (succeeded > 0) {
+      } else if (staged > 0) {
+        toast({
+          title: 'Queued Locally',
+          description: `${staged} stage update${staged === 1 ? '' : 's'} saved locally and pending sync${persisted > 0 ? ` (${persisted} persisted)` : ''}.`,
+          variant: 'warning',
+        });
+      } else if (persisted > 0) {
         toast({
           title: 'Batch Advance Complete',
-          description: `Advanced ${succeeded} deal${succeeded === 1 ? '' : 's'} to their subsequent stages.`,
+          description: `Advanced ${persisted} deal${persisted === 1 ? '' : 's'} to their subsequent stages.`,
+          variant: 'success',
         });
       } else {
         toast({
@@ -620,7 +648,7 @@ export default function DealsPage() {
         });
       }
 
-      if (succeeded > 0) {
+      if (persisted > 0) {
         await fetchDeals();
       }
     },
@@ -676,14 +704,7 @@ export default function DealsPage() {
         const suffix = mode === 'full' ? '' : `_${mode}`;
         filename = `capewise_deals_${dateStr}${suffix}.dxf`;
         const blob = new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        downloadBlob(blob, filename);
       }
       else if (format === 'json') filename = exportDealsJson(rows as unknown as never, mode);
       else if (format === 'pdf') {
@@ -728,6 +749,37 @@ export default function DealsPage() {
           </div>
         </div>
 
+        {pendingSyncItems.length > 0 && (
+          <div
+            role="status"
+            aria-label="Unsynced local deals pending sync"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-state-warning/40 bg-state-warning/10 p-4 text-xs text-state-warning"
+          >
+            <div className="flex items-start gap-2.5">
+              <CloudOff className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <p className="font-bold font-display text-xs">
+                  {pendingSyncItems.length} Unsynced Deal Update{pendingSyncItems.length === 1 ? '' : 's'} Pending Cloud Sync
+                </p>
+                <p className="font-mono text-[11px] mt-0.5">
+                  Saved locally in your account retry queue during a transient network error. Click Retry Sync once connectivity returns to complete cloud sync.
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isSyncingPending}
+              aria-busy={isSyncingPending}
+              onClick={() => handleRetrySync()}
+              className="shrink-0 min-h-[44px] border-state-warning/40 bg-state-warning/15 hover:bg-state-warning/25 text-state-warning font-bold text-xs px-3.5 rounded-xl cursor-pointer inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', isSyncingPending && 'animate-spin')} aria-hidden="true" />
+              {isSyncingPending ? 'Syncing…' : 'Retry Sync'}
+            </Button>
+          </div>
+        )}
+
         {isUsingFixtures && (
           <div role="status" aria-label="Demo fixtures active" className="flex items-start gap-2 rounded-2xl border border-state-warning/30 bg-state-warning/10 p-4 text-xs leading-relaxed text-state-warning">
             <span className="inline-flex shrink-0 items-center rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-state-warning">Demo</span>
@@ -768,12 +820,15 @@ export default function DealsPage() {
             <button
               type="button"
               onClick={() => setIsExportOpen(true)}
-              aria-label={`Open deal export — ${enrichedDeals.length} total, ${filteredDeals.length} filtered`}
+              aria-describedby={`${dealsIdPrefix}-export-desc`}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs px-3.5 py-2 shadow-md shadow-primary-600/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Download className="h-3.5 w-3.5" aria-hidden /> Export
               <span className="hidden sm:inline font-mono text-[11px] font-normal text-primary-100">· {filteredDeals.length}/{enrichedDeals.length}</span>
             </button>
+            <span id={`${dealsIdPrefix}-export-desc`} className="sr-only">
+              {`Open deal export — ${enrichedDeals.length} total, ${filteredDeals.length} filtered`}
+            </span>
             <button type="button" onClick={handleExportDealsCsv} aria-label="Export as CSV" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Download className="h-3.5 w-3.5" aria-hidden />CSV</button>
             <button type="button" onClick={handleExportDealsGeoJson} aria-label="Export as GeoJSON" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><MapIcon className="h-3.5 w-3.5" aria-hidden />GeoJSON</button>
             <button type="button" onClick={handleExportDealsJson} aria-label="Export as JSON" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><FileText className="h-3.5 w-3.5" aria-hidden />JSON</button>
@@ -788,7 +843,7 @@ export default function DealsPage() {
 
         <CollectionStateView
           isLoading={isLoading}
-          error={error}
+          error={deals.length > 0 ? null : error}
           onRetry={fetchDeals}
           errorTitle="Failed to load deals"
           loadingFallback={
@@ -805,6 +860,9 @@ export default function DealsPage() {
             stages={PIPELINE_STAGES}
             deals={enrichedDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
             filteredDeals={filteredDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
+            pendingDealIds={pendingDealIds}
+            isSyncingPending={isSyncingPending}
+            onRetrySync={(dealId) => handleRetrySync(dealId)}
             onStageChange={handleSetDirectStage}
             onLocate={handleLocateOnMap}
             onAdvance={(id, stage) => handleUpdateStage(id, stage, 'next')}
@@ -852,7 +910,7 @@ export default function DealsPage() {
                   <button
                     type="button"
                     onClick={() => setIsColMenuOpen(v => !v)}
-                    aria-label="Toggle column visibility"
+                    aria-describedby={`${dealsIdPrefix}-cols-desc`}
                     aria-expanded={isColMenuOpen}
                     className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 border border-surface-200 hover:border-surface-400 px-3 py-1.5 text-xs font-mono text-surface-700 hover:text-surface-900 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
@@ -862,6 +920,9 @@ export default function DealsPage() {
                       {Object.values(visibleColumns).filter(Boolean).length}/8
                     </span>
                   </button>
+                  <span id={`${dealsIdPrefix}-cols-desc`} className="sr-only">
+                    Toggle column visibility
+                  </span>
 
                   {isColMenuOpen && (
                     <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-surface-100 border border-surface-300/80 p-3 shadow-2xl z-30 space-y-2 backdrop-blur-xl">
@@ -1108,14 +1169,25 @@ export default function DealsPage() {
                             </div>
                           </td>
                           <td className={cn(rowPadding, 'font-bold text-surface-700 font-display', fontSize)}>
-                            <button
-                              type="button"
-                              onClick={() => setActiveDossierDeal(deal as any)}
-                              className="flex items-center gap-1.5 text-left font-bold text-surface-700 hover:text-primary-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                            >
-                              <GripVertical className="h-3.5 w-3.5 text-surface-600 shrink-0" aria-hidden="true" />
-                              <span>{deal.projectName}</span>
-                            </button>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => setActiveDossierDeal(deal as any)}
+                                className="flex items-center gap-1.5 text-left font-bold text-surface-700 hover:text-primary-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                              >
+                                <GripVertical className="h-3.5 w-3.5 text-surface-600 shrink-0" aria-hidden="true" />
+                                <span>{deal.projectName}</span>
+                              </button>
+                              {pendingDealIds.has(deal.id) && (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase border bg-state-warning/15 text-state-warning border-state-warning/40"
+                                  title="Saved locally — pending cloud sync"
+                                >
+                                  <CloudOff className="h-2.5 w-2.5" aria-hidden="true" />
+                                  Unsynced
+                                </span>
+                              )}
+                            </div>
                             {deal.notes && <div className="text-[10px] text-surface-500 font-normal font-sans truncate max-w-xs">{deal.notes}</div>}
                             <div className="text-[10px] text-surface-600 font-mono mt-0.5">Next: {nextActionForStage(deal.stage as DealStage)}</div>
                           </td>
@@ -1171,6 +1243,17 @@ export default function DealsPage() {
                           )}
                           <td className={cn(rowPadding, 'text-right')}>
                             <div className="flex items-center justify-end gap-2">
+                              {pendingDealIds.has(deal.id) && (
+                                <button
+                                  type="button"
+                                  disabled={isSyncingPending}
+                                  onClick={() => handleRetrySync(deal.id)}
+                                  className="text-[11px] text-state-warning hover:text-state-warning inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1.5 rounded border border-state-warning/30 bg-state-warning/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                  <RefreshCw className={cn('h-3 w-3', isSyncingPending && 'animate-spin')} aria-hidden="true" />
+                                  Retry Sync
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleLocateOnMap(deal)}
@@ -1219,9 +1302,8 @@ export default function DealsPage() {
           await updateDeal(id, updates);
           await fetchDeals();
         }}
-        onStageChange={async (id, newStage) => {
-          await handleSetDirectStage(id, newStage);
-        }}
+        onStageChange={(id, newStage) => handleSetDirectStage(id, newStage)}
+        isStageUpdating={Boolean(activeDossierDeal && busyStageDealIds.has(activeDossierDeal.id))}
         onLocate={(dealRecord) => handleLocateOnMap(dealRecord as DealRecord)}
       />
       <ExportChoiceDialog

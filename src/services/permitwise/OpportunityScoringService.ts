@@ -27,7 +27,9 @@
  *
  * DEPENDENCIES:
  *   - ./dms2015RulesMatrix (zoning rules schedule)
- *   - ./DepartureDeltaService (isValidSg26, ParcelSpatialContext)
+ *   - ./StatutoryHardBlockerService (blocker evaluation)
+ *   - ./sg26 (isValidSg26, normalizeSg26)
+ *   - ./permitwiseRouteAuth (resolvePermitwiseRouteAuth)
  *
  * CHANGE NOTES:
  *   - 2026-10-28: Caller labels and synthetic store facts cannot assert authority;
@@ -63,14 +65,14 @@
 
 import { DMS_2015_RULES_MATRIX } from './dms2015RulesMatrix';
 import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
+import { isValidSg26 as isCanonicalSg26, normalizeSg26 } from './sg26';
+import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
 
 /**
  * Validates South African cadastre SG26 identifiers and WCGP demo fixture IDs.
  */
 export function isValidSg26(code: string): boolean {
-  if (!code || typeof code !== 'string') return false;
-  const clean = code.trim().toUpperCase();
-  return /^[A-Z0-9]{18,26}$/.test(clean) || /^WCGP-\d+$/i.test(code.trim());
+  return isCanonicalSg26(code, { allowDemoFixtureId: true });
 }
 
 export type ParkingZone = 'STANDARD' | 'PT1' | 'PT2';
@@ -856,7 +858,7 @@ export async function handleOpportunityEvaluationRequest(
   },
   deps?: {
     verifyToken?: (token: string) => Promise<{ uid?: string; [key: string]: any } | null>;
-    adminApp?: any;
+    adminAuth?: import('firebase-admin/auth').Auth | null;
     parcelsStore?: any[];
     // A store may only claim AUTHORITATIVE_CADASTRE by declaring it. An undeclared store
     // is badged DEMO_FIXTURE_CADASTRE, so a synthetic fixture can never mint an
@@ -873,80 +875,19 @@ export async function handleOpportunityEvaluationRequest(
     });
     return;
   }
-  const cleanSg26 = rawSg26.trim().toUpperCase();
+  const cleanSg26 = normalizeSg26(rawSg26);
 
   // Fail-closed Bearer authentication guard
-  const authHeader = req.headers?.authorization ?? req.headers?.Authorization;
-  const bearerToken =
-    typeof authHeader === 'string'
-      ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1]
-      : undefined;
-
-  const middlewareUid = req.auth?.decodedToken?.uid;
-  let evaluatorUid =
-    typeof middlewareUid === 'string' && middlewareUid.trim()
-      ? middlewareUid
-      : undefined;
-
-  if (!evaluatorUid) {
-    if (!bearerToken) {
-      res.status(401).json({
-        success: false,
-        code: 'UNAUTHENTICATED',
-        error: 'Authentication required. Missing or malformed Bearer authorization token.',
-      });
-      return;
-    }
-
-    if (deps?.verifyToken) {
-      try {
-        const user = await deps.verifyToken(bearerToken);
-        if (typeof user?.uid !== 'string' || !user.uid.trim()) {
-          res.status(401).json({
-            success: false,
-            code: 'UNAUTHENTICATED',
-            error: 'Invalid or expired Bearer authentication token',
-          });
-          return;
-        }
-        evaluatorUid = user.uid;
-      } catch (_err) {
-        res.status(401).json({
-          success: false,
-          code: 'UNAUTHENTICATED',
-          error: 'Bearer token verification failed',
-        });
-        return;
-      }
-    } else if (deps?.adminApp) {
-      try {
-        const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
-        if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) {
-          res.status(401).json({
-            success: false,
-            code: 'UNAUTHENTICATED',
-            error: 'Invalid or expired Bearer authentication token',
-          });
-          return;
-        }
-        evaluatorUid = decoded.uid;
-      } catch (_err) {
-        res.status(401).json({
-          success: false,
-          code: 'UNAUTHENTICATED',
-          error: 'Bearer token verification failed',
-        });
-        return;
-      }
-    } else {
-      res.status(500).json({
-        success: false,
-        code: 'AUTH_PROVIDER_UNAVAILABLE',
+  const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
+    mode: 'required',
+    responses: {
+      verifyTokenFailed: { error: 'Bearer token verification failed' },
+      unconfiguredProvider: {
         error: 'Authentication provider is not configured on this server instance.',
-      });
-      return;
-    }
-  }
+      },
+    },
+  });
+  if (!auth.ok) return;
 
   // Parse input payload
   const body = req.body || {};

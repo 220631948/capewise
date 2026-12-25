@@ -251,8 +251,6 @@ export class OsmTransportProvider implements GeospatialDataProvider {
     `.trim();
 
     for (const mirror of this.OVERPASS_MIRRORS) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
       try {
         const res = await fetch(mirror, {
           method: 'POST',
@@ -261,7 +259,7 @@ export class OsmTransportProvider implements GeospatialDataProvider {
             'User-Agent': 'CapeWise-GIS/2.0'
           },
           body: `data=${encodeURIComponent(qlQuery)}`,
-          signal: controller.signal
+          signal: AbortSignal.timeout(6000)
         });
 
         if (!res.ok) continue;
@@ -291,8 +289,6 @@ export class OsmTransportProvider implements GeospatialDataProvider {
         });
       } catch {
         // Rotate to next mirror
-      } finally {
-        clearTimeout(timeoutId);
       }
     }
 

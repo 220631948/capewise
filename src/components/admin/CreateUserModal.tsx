@@ -54,8 +54,9 @@
  */
 
 import React, { useState } from 'react';
-import { UserPlus, Loader2, Key } from 'lucide-react';
+import { UserPlus, X, Loader2, Key } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 
 interface CreateUserModalProps {
@@ -75,7 +76,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ open = true, o
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!email || !password || !displayName) {
       setError("Please fill all required fields.");
@@ -115,27 +116,30 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ open = true, o
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
       <DialogContent
-        overlayClassName="bg-surface-900/60 backdrop-blur-sm"
-        className="bg-surface-50 rounded-2xl shadow-xl w-full max-w-md border border-surface-200 p-0 gap-0 overflow-hidden font-sans"
-        closeButtonLabel="Close dialog"
+        size="md"
+        hideCloseButton
+        className="bg-surface-50 rounded-2xl shadow-xl border-surface-200 overflow-hidden font-sans p-0 gap-0"
       >
-        <div className="flex justify-between items-center px-5 py-4 pr-14 border-b border-surface-200">
+        <div className="flex justify-between items-center px-5 py-4 border-b border-surface-200">
           <div className="flex items-center gap-2">
             <UserPlus className="w-5 h-5 text-state-success" />
             <DialogTitle className="text-lg font-bold text-surface-900">Create New Workspace User</DialogTitle>
+            <DialogDescription className="sr-only">
+              Create a new user account and assign a workspace role.
+            </DialogDescription>
           </div>
-          <DialogDescription className="sr-only">
-            Provision a new workspace user account with role and tenant assignment.
-          </DialogDescription>
+          <button onClick={onClose} aria-label="Close dialog" className="text-surface-400 hover:text-surface-600">
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           {error && (
-            <div className="p-3 text-xs bg-state-error-bg text-state-error border border-state-error-border rounded-lg">
+            <InlineAlert variant="error">
               {error}
-            </div>
+            </InlineAlert>
           )}
 
           <div>
