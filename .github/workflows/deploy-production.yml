@@ -19,7 +19,7 @@
 #   - jobs.validate_and_test/deploy_azure/deploy_firebase/smoke_test
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 22 + npm@11.14.1)
+#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
 #
 # DATA FLOW:
@@ -77,14 +77,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
       - name: Static lint analysis
         run: npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
@@ -109,14 +103,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
       - name: Build production bundles
         run: npm run build
@@ -144,14 +132,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
       - name: Build production SPA
         run: npm run build
@@ -176,14 +158,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
       - name: Run Smoke Tests with Retries & Diagnostics
         run: npx tsx scripts/smoke-test-deployment.ts

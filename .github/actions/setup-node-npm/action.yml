@@ -18,7 +18,6 @@
 #
 # DEPENDENCIES:
 #   - actions/setup-node@v4 (verified 2026-12-21 against the pin in runs.steps and master #757)
-#   - actions/cache@v4 (caches pinned global npm prefix keyed on OS, Node, and npm version)
 #
 # DATA FLOW:
 #   Input:
@@ -71,52 +70,17 @@ runs:
         cache: npm
         cache-dependency-path: package-lock.json
 
-    - name: Check active npm version
-      id: check-npm
-      shell: bash
-      env:
-        REQUIRED_NPM_VERSION: ${{ inputs.npm-version }}
-      run: |
-        set -euo pipefail
-        CURRENT_NPM_VERSION="$(npm --version)"
-        echo "Active npm version: ${CURRENT_NPM_VERSION} (required: ${REQUIRED_NPM_VERSION})"
-        if [[ "${CURRENT_NPM_VERSION}" == "${REQUIRED_NPM_VERSION}" ]]; then
-          echo "matched=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "matched=false" >> "$GITHUB_OUTPUT"
-        fi
-
-    - name: Cache pinned npm CLI
-      id: cache-npm-cli
-      if: steps.check-npm.outputs.matched != 'true'
-      uses: actions/cache@v4
-      with:
-        path: ~/.npm-global
-        key: npm-cli-${{ runner.os }}-node-${{ steps.setup-node.outputs.node-version }}-npm-${{ inputs.npm-version }}
-
-    - name: Ensure pinned npm version
-      if: steps.check-npm.outputs.matched != 'true'
-      shell: bash
-      env:
-        REQUIRED_NPM_VERSION: ${{ inputs.npm-version }}
-      run: |
-        set -euo pipefail
-        NPM_PREFIX="${HOME}/.npm-global"
-        CACHED_NPM_VERSION=""
-        if [[ -x "${NPM_PREFIX}/bin/npm" ]]; then
-          CACHED_NPM_VERSION="$("${NPM_PREFIX}/bin/npm" --version 2>/dev/null || true)"
-        fi
-        if [[ "${CACHED_NPM_VERSION}" == "${REQUIRED_NPM_VERSION}" ]]; then
-          echo "Restored cached npm@${REQUIRED_NPM_VERSION} from ${NPM_PREFIX}"
-        else
-          rm -rf "${NPM_PREFIX}"
-          mkdir -p "${NPM_PREFIX}"
-          npm install -g --prefix "${NPM_PREFIX}" "npm@${REQUIRED_NPM_VERSION}"
-        fi
-        echo "${NPM_PREFIX}/bin" >> "$GITHUB_PATH"
-
     - name: Install dependencies
       shell: bash
       env:
-        NPM_VERSION: ${{ inputs.npm-version }}
-      run: npm install -g "npm@${NPM_VERSION}" && npm ci
+        REQUIRED_NPM_VERSION: ${{ inputs.npm-version }}
+      run: |
+        set -euo pipefail
+        if [ -n "${REQUIRED_NPM_VERSION}" ]; then
+          CURRENT_NPM_VERSION="$(npm --version)"
+          echo "Active npm version: ${CURRENT_NPM_VERSION} (minimum required: ${REQUIRED_NPM_VERSION})"
+          if [ "$(printf '%s\n%s\n' "${REQUIRED_NPM_VERSION}" "${CURRENT_NPM_VERSION}" | sort -V | head -n1)" != "${REQUIRED_NPM_VERSION}" ]; then
+            npm install -g "npm@${REQUIRED_NPM_VERSION}"
+          fi
+        fi
+        npm ci
