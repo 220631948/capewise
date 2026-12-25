@@ -55,6 +55,8 @@
  *   - Added check 32 for EvidenceEngine coordinate validation, Null Island rejection, and finding linkage.
  *   - Added check 43 for the pre-commit governance hook: docs-only commits pass without
  *     `typescript`, while a source file without the parser aborts the commit (fail closed).
+ *   - 2026-12-25: Updated check 43 temp-repo fixture to copy verify-user-facing-jargon-leaks.mjs,
+ *     verify-citation-drift.mjs, and package.json required by .githooks/pre-commit stages 3b and 6.
  *
  * AI AGENT NOTES:
  *   - All coordinates in this file are EPSG:4326 [longitude, latitude].
@@ -1144,8 +1146,20 @@ async function main(): Promise<void> {
         path.join(tmp, 'scripts/qa/verify-user-facing-governance-leaks.mjs'),
       );
       fs.copyFileSync(
+        path.resolve(process.cwd(), 'scripts/qa/verify-user-facing-jargon-leaks.mjs'),
+        path.join(tmp, 'scripts/qa/verify-user-facing-jargon-leaks.mjs'),
+      );
+      fs.copyFileSync(
         path.resolve(process.cwd(), 'scripts/qa/verify-no-conflict-markers.mjs'),
         path.join(tmp, 'scripts/qa/verify-no-conflict-markers.mjs'),
+      );
+      fs.copyFileSync(
+        path.resolve(process.cwd(), 'scripts/qa/verify-citation-drift.mjs'),
+        path.join(tmp, 'scripts/qa/verify-citation-drift.mjs'),
+      );
+      fs.copyFileSync(
+        path.resolve(process.cwd(), 'package.json'),
+        path.join(tmp, 'package.json'),
       );
       const stubGitleaks = path.join(tmp, 'bin', 'gitleaks');
       fs.writeFileSync(stubGitleaks, '#!/usr/bin/env bash\nexit 0\n');
