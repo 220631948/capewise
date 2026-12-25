@@ -463,7 +463,7 @@ export const AppLayout = () => {
             </button>
 
             {/* Unified Omni-Search & Command Palette Bar */}
-            <div className="relative shrink-0 sm:flex-1 sm:min-w-0 max-w-full sm:max-w-md z-50">
+            <div className="relative flex-1 min-w-0 max-w-full sm:max-w-md z-50">
                <OmniSearchPalette
                   onSelectResult={(hit) => {
                     const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);

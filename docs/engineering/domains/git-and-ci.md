@@ -104,7 +104,7 @@ the phantom-script guard scanned only six files.
 
 CI reality (re-verified 2026-12-21): `.github/workflows/ci.yml` executes on trunk pushes and
 pull requests. Four parallel jobs run `lint-typecheck-build` (ESLint, `tsc --noEmit`, `ui:tokens`,
-build), `tests` (`npm run test:discover`), `security-compliance` (Gitleaks, `compliance:check`,
+build), `tests` (`npm run test:quality`, `npm run test:authz`, `npm run test:domain`, `npm run test:unit`), `security-compliance` (Gitleaks, `compliance:check`,
 conflict-marker, doc-link, `docs:specs`, `docs:mermaid`, `security:env-names`, governance,
 security, and `actionlint` + `zizmor` gates), and `functions-build` (`npm --prefix functions ci`
 and `npm --prefix functions run build`), aggregated by `jobs.gate` (`CI & Security Checks`).
