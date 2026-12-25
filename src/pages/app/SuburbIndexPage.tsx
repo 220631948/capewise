@@ -212,7 +212,7 @@ export const SuburbIndexPage: React.FC = () => {
         <div className="max-w-7xl mx-auto space-y-6">
           {!isAcknowledged && (
             <SuburbTermsOfUseBanner
-              isOpen={!isAcknowledged && !isTermsDismissed}
+              isOpen={!isTermsDismissed}
               onAcknowledge={handleAcknowledge}
               onCancel={handleTermsCancel}
             />
