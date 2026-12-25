@@ -79,7 +79,7 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
     onFiltersApplied({ withinProject: nextVal });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!query.trim() || isProcessing) return;
 

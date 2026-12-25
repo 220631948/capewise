@@ -55,6 +55,12 @@ import centroid from '@turf/centroid';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import { CCT_OPEN_DATA_CONFIG } from '../../config/cctOpenDataConfig.ts';
 import { SpatialComputationService } from '../../services/SpatialComputationService.ts';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  isNullIsland as isNullIslandGuard,
+  isValidLngLat as isValidLngLatGuard,
+} from '../../utils/coordinateGuards.ts';
+import { getOpenCageKey } from './openCageConfig.ts';
 
 export type CsvRowValue = string | number | boolean | null;
 export type CsvRowRecord = Record<string, CsvRowValue>;
@@ -262,18 +268,11 @@ export function configureNominatimRateLimitForTesting(minIntervalMs: number): vo
   nominatimRateLimiter.reset();
 }
 
-export const isNullIsland = ([lng, lat]: [number, number]): boolean => lng === 0 && lat === 0;
+export const isNullIsland = ([lng, lat]: [number, number]): boolean =>
+  isNullIslandGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT);
 
 export const isValidLngLat = ([lng, lat]: [number, number]): boolean =>
-  Number.isFinite(lng) &&
-  Number.isFinite(lat) &&
-  !Number.isNaN(lng) &&
-  !Number.isNaN(lat) &&
-  lng >= -180 &&
-  lng <= 180 &&
-  lat >= -90 &&
-  lat <= 90 &&
-  !isNullIsland([lng, lat]);
+  isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT);
 
 /** Minimal WKT point parser: "POINT (lng lat)" handled as lng-first. */
 export const parseWktPoint = (wkt: string): { lng: number; lat: number } | null => {
@@ -394,17 +393,6 @@ async function postFormJsonWithTimeout(
     clearTimeout(timer);
   }
 }
-
-function getOpenCageKey(): string | null {
-  const key = process.env.OPENCAGE_API_KEY || process.env.GEOCODING_API_KEY;
-  if (!key) return null;
-  const k = key.trim().toLowerCase();
-  if (k.length <= 10 || k.includes('your_') || k.includes('placeholder') || k.includes('dummy')) {
-    return null;
-  }
-  return key.trim();
-}
-
 async function defaultGeocodeAddress(query: string, timeoutMs: number): Promise<GeocodeCandidate | null> {
   const cacheKey = normalizeAddressCacheKey(query);
   return geocodeCache.getOrLoad(cacheKey, async () => {

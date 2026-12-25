@@ -149,7 +149,7 @@ export const LinkToProjectDialog: React.FC<LinkToProjectDialogProps> = ({
       .map((b) => b.projectId as string)
   );
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (isSubmitting || !entityId) return;
 

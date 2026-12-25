@@ -74,7 +74,7 @@ export const RegisterTenantPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!tenantName.trim()) return;
 

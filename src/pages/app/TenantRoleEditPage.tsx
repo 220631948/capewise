@@ -141,7 +141,7 @@ export const TenantRoleEditPage: React.FC = () => {
     );
   };
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!profile?.tenantId) return;
     
