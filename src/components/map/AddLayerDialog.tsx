@@ -52,6 +52,7 @@ import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useTenantData } from '../../hooks/useTenantData';
 import { useProfile } from '../../contexts/useProfile';
 import { FolderUp, Link as LinkIcon, X, CheckCircle2, AlertTriangle } from 'lucide-react';
@@ -206,7 +207,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               </div>
             )}
 
-            {ogcError && <div className="text-[10px] text-state-error bg-state-error-bg p-3 rounded-lg border border-state-error-border font-medium animate-in shake-in-1">{ogcError}</div>}
+            {ogcError && <InlineAlert variant="error" className="text-[10px] font-medium animate-in shake-in-1">{ogcError}</InlineAlert>}
           </TabsContent>
 
           <TabsContent value="upload" className="mt-0 space-y-4 animate-in fade-in-50 slide-in-from-right-2">
@@ -290,7 +291,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               </div>
             )}
 
-            {uploadError && <div className="text-[10px] text-state-error bg-state-error-bg p-3 rounded-lg border border-state-error-border font-medium animate-in shake-in-1">{uploadError}</div>}
+            {uploadError && <InlineAlert variant="error" className="text-[10px] font-medium animate-in shake-in-1">{uploadError}</InlineAlert>}
             
             {!profile?.tenantId && (
               <div className="text-[10px] text-state-warning bg-state-warning-bg p-3 rounded-lg border border-state-warning-border font-medium">
