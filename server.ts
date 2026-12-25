@@ -292,6 +292,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { resolveTenantAccess } from './src/server/tenantAuthorization.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -2132,7 +2133,6 @@ async function startServer() {
     }
 
     const { decodedToken, identity } = (req as AuthedRequest).auth;
-    const requestedTenantId = typeof req.body?.tenantId === 'string' ? req.body.tenantId.trim() : '';
     const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const requestedRoleRaw = typeof req.body?.role === 'string' ? req.body.role.trim() : 'standard_user';
 
@@ -2140,17 +2140,17 @@ async function startServer() {
       return res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
     }
 
-    const resolvedTenantId = identity.isSuperAdmin
-      ? (requestedTenantId || identity.tenantId || '')
-      : (identity.tenantId || '');
-
-    if (!resolvedTenantId) {
+    const tenantResolution = resolveTenantAccess(identity, req.body?.tenantId, {
+      trimClaimTenant: false,
+      trimRequestedTenant: true,
+    });
+    if (tenantResolution.ok === false) {
+      if (tenantResolution.reason === 'cross_tenant') {
+        return res.status(403).json({ error: 'Cross-tenant invite access denied', code: 'TENANT_MISMATCH' });
+      }
       return res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
     }
-
-    if (!identity.isSuperAdmin && requestedTenantId && requestedTenantId !== resolvedTenantId) {
-      return res.status(403).json({ error: 'Cross-tenant invite access denied', code: 'TENANT_MISMATCH' });
-    }
+    const resolvedTenantId = tenantResolution.tenantId;
 
     const normalizedRequestedRole = normalizeRole(requestedRoleRaw);
     if (normalizedRequestedRole === 'super_admin' && !identity.isSuperAdmin) {
@@ -2722,26 +2722,25 @@ async function startServer() {
   }
 
   function resolveMemberBillingTenant(req: AuthedRequest, res: express.Response): string | null {
-    const identity = req.auth?.identity;
     const requestedTenantId =
       (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
       (typeof req.query?.tenantId === 'string' && req.query.tenantId.trim()) ||
-      '';
-    const tenantId = identity?.isSuperAdmin
-      ? (requestedTenantId || identity?.tenantId || '')
-      : (identity?.tenantId || '');
+      undefined;
+    const resolution = resolveTenantAccess(req.auth?.identity, requestedTenantId, {
+      trimClaimTenant: false,
+      trimRequestedTenant: true,
+    });
 
-    if (!tenantId) {
+    if (resolution.ok === false) {
+      if (resolution.reason === 'cross_tenant') {
+        res.status(403).json({ error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' });
+        return null;
+      }
       res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
       return null;
     }
 
-    if (!identity?.isSuperAdmin && requestedTenantId && requestedTenantId !== tenantId) {
-      res.status(403).json({ error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' });
-      return null;
-    }
-
-    return tenantId;
+    return resolution.tenantId;
   }
 
   function resolveAuthorizedBillingTenant(req: AuthedRequest, res: express.Response): string | null {
@@ -2756,25 +2755,7 @@ async function startServer() {
       return null;
     }
 
-    const requestedTenantId =
-      (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
-      (typeof req.query?.tenantId === 'string' && req.query.tenantId.trim()) ||
-      '';
-    const tenantId = identity?.isSuperAdmin
-      ? (requestedTenantId || identity?.tenantId || '')
-      : (identity?.tenantId || '');
-
-    if (!tenantId) {
-      res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
-      return null;
-    }
-
-    if (!identity?.isSuperAdmin && requestedTenantId && requestedTenantId !== tenantId) {
-      res.status(403).json({ error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' });
-      return null;
-    }
-
-    return tenantId;
+    return resolveMemberBillingTenant(req, res);
   }
 
   // 1. Checkout session initialization (Recurring SaaS subscriptions + Single-parcel dossiers)
