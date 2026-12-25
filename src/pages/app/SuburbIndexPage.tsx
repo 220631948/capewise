@@ -3,14 +3,16 @@
  * FILE: src/pages/app/SuburbIndexPage.tsx
  * PURPOSE:
  *   Route-level page for /app/suburbs. Displays the suburb comparison
- *   dashboard with a terms-of-use gate, sortable/searchable table, and
- *   server-side pagination over the live CoCT valuation roll.
+ *   dashboard with an inline dismissible provenance banner, sortable/searchable
+ *   table, server-side pagination, and persistent CoCT attribution footer over
+ *   the live CoCT valuation roll.
  *
  * RESPONSIBILITIES:
  *   - Owns data fetching from GET /api/suburbs (search, sort, page, pageSize)
- *   - Manages terms acknowledgement state (localStorage)
+ *   - Initializes inline provenance banner dismissal synchronously from localStorage
  *   - Handles sort, search, pagination, loading/error states
- *   - Renders SuburbTable and SuburbTermsOfUseBanner
+ *   - Renders SuburbTermsOfUseBanner (when not dismissed), SuburbTable, pagination,
+ *     and compact CoCT Open Data attribution footer
  *
  * ARCHITECTURE ROLE:
  *   Public route-level page under /app/suburbs. Follows existing
@@ -32,6 +34,11 @@
  *   Output: Rendered suburb dashboard UI + pagination controls
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Replaced blocking terms modal gate with inline dismissible
+ *     SuburbTermsOfUseBanner persisted under `suburb-terms-acknowledged`
+ *     (initialized synchronously), rendered SuburbTable unconditionally,
+ *     removed legacy unused terms state and placeholder markup, and added a
+ *     compact CoCT attribution footer below pagination.
  *   - 2026-12-24: Initialized searchQuery from URL `search` query parameter so
  *     ParcelDetailPage suburb breadcrumbs filter the roll immediately.
  *   - 2026-11-10: Initial creation per design doc docs/designs/suburb-comparison-dashboard.md
@@ -59,6 +66,8 @@ import { SuburbListItem } from '@/types/suburb';
 import {
   SuburbTable,
   SuburbTermsOfUseBanner,
+  COCT_OPEN_DATA_TERMS_URL,
+  readSuburbTermsAcknowledged,
 } from '@/components/suburb';
 import { Button } from '@/components/ui/Button';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -83,49 +92,15 @@ export const SuburbIndexPage: React.FC = () => {
       setCurrentPage(1);
     }
   }, [searchParams]);
-  const [pageSize, setPageSize] = useState(20);
-  const [isAcknowledged, setIsAcknowledged] = useState(false);
-  const [isTermsAcknowledged, setIsTermsAcknowledged] = useState(false);
+  const [pageSize] = useState(20);
+  const [isBannerDismissed, setIsBannerDismissed] = useState<boolean>(() =>
+    readSuburbTermsAcknowledged(),
+  );
   const [total, setTotal] = useState<number | null>(null);
   const [totalPages, setTotalPages] = useState(1);
 
-  const ACK_KEY = 'suburb-dashboard-acknowledged';
-  const TERMS_KEY = 'suburb-terms-acknowledged';
-
-  useEffect(() => {
-    const stored = localStorage.getItem(ACK_KEY);
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        if (parsed.acknowledged === true) {
-          setIsAcknowledged(true);
-        }
-      } catch {
-        // ignore parse errors
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    const stored = localStorage.getItem(TERMS_KEY);
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        if (parsed.acknowledged === true) {
-          setIsTermsAcknowledged(true);
-        }
-      } catch {
-        // ignore parse errors
-      }
-    }
-  }, []);
-
-  const handleAcknowledge = () => {
-    setIsAcknowledged(true);
-  };
-
-  const handleTermsAccept = () => {
-    setIsTermsAcknowledged(true);
+  const handleDismissBanner = () => {
+    setIsBannerDismissed(true);
   };
 
   const fetchSuburbs = useCallback(async () => {
@@ -205,59 +180,67 @@ export const SuburbIndexPage: React.FC = () => {
 
       <div role="region" aria-label="Suburb Comparison Dashboard" className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="max-w-7xl mx-auto space-y-6">
-          {!isAcknowledged && (
-            <SuburbTermsOfUseBanner
-              isOpen={!isAcknowledged}
-              onAcknowledge={handleAcknowledge}
-            />
+          {!isBannerDismissed && (
+            <SuburbTermsOfUseBanner onDismiss={handleDismissBanner} />
           )}
-          {isAcknowledged && (
-            <>
-              <div id="data-status-banner" />
-              <SuburbTable
-                suburbs={suburbs}
-                isLoading={isLoading}
-                error={error}
-                sortBy={sortBy}
-                sortDir={sortDir}
-                onSort={handleSort}
-                searchQuery={searchQuery}
-                onSearchChange={handleSearchChange}
-              />
-              {/* Server-side pagination. The table shows one page of the roll;
-                  without these controls only the first 20 suburbs were reachable. */}
-              {!isLoading && !error && (
-                <nav aria-label="Suburb pagination" className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-xs text-surface-500">
-                    Page {currentPage} of {totalPages}
-                    {total != null ? ` · ${total.toLocaleString()} suburbs on record` : ''}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="min-h-[44px] text-xs"
-                      disabled={currentPage <= 1}
-                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    >
-                      Previous
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="min-h-[44px] text-xs"
-                      disabled={currentPage >= totalPages}
-                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    >
-                      Next
-                    </Button>
-                  </div>
-                </nav>
-              )}
-            </>
+          <SuburbTable
+            suburbs={suburbs}
+            isLoading={isLoading}
+            error={error}
+            sortBy={sortBy}
+            sortDir={sortDir}
+            onSort={handleSort}
+            searchQuery={searchQuery}
+            onSearchChange={handleSearchChange}
+          />
+          {/* Server-side pagination. The table shows one page of the roll;
+              without these controls only the first 20 suburbs were reachable. */}
+          {!isLoading && !error && (
+            <nav aria-label="Suburb pagination" className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-surface-500">
+                Page {currentPage} of {totalPages}
+                {total != null ? ` · ${total.toLocaleString()} suburbs on record` : ''}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-[44px] text-xs"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                >
+                  Previous
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-[44px] text-xs"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  Next
+                </Button>
+              </div>
+            </nav>
           )}
+          <footer
+            aria-label="Data provenance attribution"
+            className="border-t border-surface-200 dark:border-surface-800 pt-3 text-xs text-surface-600 dark:text-surface-400 flex flex-wrap items-center justify-between gap-2"
+          >
+            <span>
+              Source: City of Cape Town Open Data Portal (GV2025 roll), provided &ldquo;as-is&rdquo;.
+            </span>
+            <a
+              href={COCT_OPEN_DATA_TERMS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary-600 dark:text-primary-400 underline hover:text-primary-500 dark:hover:text-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 rounded"
+            >
+              City of Cape Town Open Data Terms of Use
+            </a>
+          </footer>
         </div>
       </div>
     </div>
