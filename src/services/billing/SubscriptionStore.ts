@@ -28,9 +28,12 @@ export class SubscriptionStore {
 
   constructor(private deps: SubscriptionStoreDeps) {}
 
-  async getSubscription(tenantId: string): Promise<SubscriptionRecord | null> {
+  async getSubscription(
+    tenantId: string,
+    transaction?: { get: (docRef: any) => Promise<{ exists: boolean; data: () => any }> }
+  ): Promise<SubscriptionRecord | null> {
     const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
-    const snap = await docRef.get();
+    const snap = transaction ? await transaction.get(docRef) : await docRef.get();
     if (!snap.exists) {
       return null;
     }
