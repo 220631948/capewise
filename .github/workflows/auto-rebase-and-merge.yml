@@ -45,6 +45,12 @@
 #   - Skips PRs with merge conflicts (needs manual resolution)
 #   - Only rebases PRs targeting master or main
 #
+# CHANGE NOTES:
+#   - 2026-12-25: added actions/checkout with persist-credentials: false,
+#     minted short-lived GitHub App installation token (contents:write,
+#     pull-requests:write, current repo only) for rebase-push and
+#     auto-merge enablement with fallback to secrets.GITHUB_TOKEN.
+#
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it checks out code and runs git
 #     rebase, which is a mutation of the PR branch
@@ -180,7 +186,15 @@ jobs:
           fi
           echo "✓ Base branch: $BASE"
 
+      - name: Checkout repository
+        if: steps.pr_meta.outputs.skip != 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Check if branch is behind base
+        if: steps.pr_meta.outputs.skip != 'true'
         id: behind_check
         shell: bash
         env:
@@ -189,8 +203,10 @@ jobs:
           BASE_REF: ${{ steps.pr_meta.outputs.base_ref }}
           HEAD_SHA: ${{ steps.pr_meta.outputs.head_sha }}
         run: |
-          # Fetch latest base ref to get accurate ahead/behind counts
-          git fetch origin "$BASE_REF" 2>&1 || true
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          # Fetch latest base ref and head commit to get accurate ahead/behind counts
+          git -c "http.https://github.com/.extraheader=$AUTH_HEADER" fetch origin "$BASE_REF" 2>&1 || true
+          git -c "http.https://github.com/.extraheader=$AUTH_HEADER" fetch origin "$HEAD_SHA" 2>&1 || true
 
           # Get ahead/behind counts using merge base
           BASE_SHA=$(git rev-parse "origin/$BASE_REF" 2>&1 || echo "")
@@ -221,29 +237,68 @@ jobs:
             echo "needs_rebase=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check GitHub App token configuration
+        if: steps.pr_meta.outputs.skip != 'true'
+        id: check_app_token
+        shell: bash
+        env:
+          AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
+          AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+        run: |
+          if [[ -n "$AUTOMATION_APP_ID" && -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; falling back to GITHUB_TOKEN (downstream push/pull_request workflows may not trigger)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint GitHub App installation token
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.check_app_token.outputs.configured == 'true'
+        id: app_token
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Warn on GitHub App token minting failure
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.check_app_token.outputs.configured == 'true' &&
+          steps.app_token.outputs.token == ''
+        shell: bash
+        run: |
+          echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (downstream push/pull_request workflows may not trigger)."
+
       - name: Checkout PR branch and rebase onto base
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
           steps.behind_check.outputs.needs_rebase == 'true'
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
           HEAD_REF: ${{ steps.pr_meta.outputs.head_ref }}
           BASE_REF: ${{ steps.pr_meta.outputs.base_ref }}
         run: |
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+
           # Configure git
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           # Fetch latest base
-          git fetch origin "$BASE_REF" 2>&1
+          git -c "http.https://github.com/.extraheader=$AUTH_HEADER" fetch origin "$BASE_REF" 2>&1
 
           # Checkout the PR branch
           git checkout "$HEAD_REF" 2>&1 || {
             echo "PR branch $HEAD_REF not found locally, fetching from remote..."
-            git fetch origin "refs/heads/$HEAD_REF:$HEAD_REF" 2>&1 || \
-            git fetch origin "refs/pull/$PR_NUMBER/head:$HEAD_REF" 2>&1
+            git -c "http.https://github.com/.extraheader=$AUTH_HEADER" fetch origin "refs/heads/$HEAD_REF:$HEAD_REF" 2>&1 || \
+            git -c "http.https://github.com/.extraheader=$AUTH_HEADER" fetch origin "refs/pull/$PR_NUMBER/head:$HEAD_REF" 2>&1
             git checkout "$HEAD_REF" 2>&1
           }
 
@@ -259,7 +314,7 @@ jobs:
           }
 
           # Force push with lease (safe — won't overwrite concurrent pushes)
-          git push --force-with-lease origin "$HEAD_REF" 2>&1 || {
+          git -c "http.https://github.com/.extraheader=$AUTH_HEADER" push --force-with-lease origin "$HEAD_REF" 2>&1 || {
             echo "::error::Force push failed. Another push may have occurred."
             exit 1
           }
@@ -271,7 +326,7 @@ jobs:
           steps.pr_meta.outputs.skip != 'true'
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
         run: |
           # Re-verify mergeable state
