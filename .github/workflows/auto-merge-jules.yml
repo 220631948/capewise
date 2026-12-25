@@ -1,10 +1,10 @@
 # ============================================================
 # FILE: .github/workflows/auto-merge-jules.yml
 # PURPOSE:
-#   Automatically enable squash auto-merge on PRs labeled
-#   `auto-merge`, once CI passes and all eligibility checks
-#   are satisfied. Optionally promotes draft PRs to
-#   ready-for-review when the label is present.
+#   Automatically enable squash auto-merge (and GitHub Merge Queue
+#   enrollment) on PRs labeled `auto-merge`, once CI passes and
+#   all eligibility checks are satisfied. Optionally promotes
+#   draft PRs to ready-for-review when the label is present.
 #
 # RESPONSIBILITIES:
 #   - Identity gate: label `auto-merge` must be present
@@ -42,8 +42,10 @@
 # MERGE STRATEGY: squash (clean linear history on master)
 #
 # ARCHITECTURE ROLE:
-#   Sits between CI pass and manual merge-button click.
-#   Does NOT bypass branch protections or required checks.
+#   Sits between CI pass and GitHub Merge Queue enrollment.
+#   Does NOT bypass branch protections or required checks, and
+#   does NOT run `gh pr update-branch` loops (Merge Queue
+#   validates batched `merge_group` runs against master).
 #   Jules CI Fixer handles code-level CI failures; this
 #   workflow only manages the merge gate.
 #
@@ -68,6 +70,10 @@
 #   - Eligibility checks consolidated into a single fail-closed
 #     step (`eligibility`) using exact JSON label membership and
 #     step env variables; concurrency keyed by PR number.
+#   - 2026-12-25: aligned with GitHub Merge Queue on `master` —
+#     checks `autoMergeRequest` idempotently and enqueues
+#     non-conflicting PRs via `--auto --squash` without requiring
+#     manual `gh pr update-branch` cycles.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -385,7 +391,7 @@ jobs:
             echo "ci_passed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Enable native GitHub auto-merge
+      - name: Enable native GitHub auto-merge (Merge Queue)
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
@@ -401,11 +407,13 @@ jobs:
           # Re-verify mergeable state immediately before enabling
           CURRENT_STATE=$(gh pr view "$PR_NUMBER" \
             --repo "${{ github.repository }}" \
-            --json state,isDraft,mergeable,headRefOid \
+            --json state,isDraft,mergeable,mergeStateStatus,headRefOid,autoMergeRequest \
             2>&1)
 
           CURRENT_MERGEABLE=$(echo "$CURRENT_STATE" | jq -r '.mergeable')
+          CURRENT_MERGE_STATE=$(echo "$CURRENT_STATE" | jq -r '.mergeStateStatus')
           CURRENT_SHA=$(echo "$CURRENT_STATE" | jq -r '.headRefOid')
+          AUTO_MERGE_ENABLED=$(echo "$CURRENT_STATE" | jq -r '.autoMergeRequest != null')
 
           if [[ "$CURRENT_SHA" != "$HEAD_SHA" ]]; then
             echo "::warning::Head SHA changed since evaluation started ($HEAD_SHA → $CURRENT_SHA). Aborting to prevent stale merge."
@@ -413,8 +421,8 @@ jobs:
           fi
 
           if [[ "$CURRENT_MERGEABLE" == "CONFLICTING" ]]; then
-            echo "::warning::PR has merge conflicts. Auto-merge cannot be enabled until conflicts are resolved."
-            CONFLICT_COMMENT="⚠️ **Auto-merge blocked — merge conflict detected**"$'\n\n'"This PR cannot be auto-merged because it has conflicts with the base branch."$'\n'"Please resolve the conflicts and push an updated branch."
+            echo "::warning::PR has merge conflicts. Auto-merge cannot be enabled until conflicts are resolved (Merge Queue rejects DIRTY PRs)."
+            CONFLICT_COMMENT="⚠️ **Auto-merge blocked — merge conflict detected**"$'\n\n'"This PR cannot enter the GitHub Merge Queue because it has conflicts with the base branch."$'\n'"Please resolve the conflicts and push an updated branch."
             gh pr comment "$PR_NUMBER" \
               --repo "${{ github.repository }}" \
               --body "$CONFLICT_COMMENT" \
@@ -422,8 +430,15 @@ jobs:
             exit 0
           fi
 
-          # Enable auto-merge with squash strategy, anchored to current head SHA
-          echo "Enabling squash auto-merge for PR #$PR_NUMBER (SHA: $HEAD_SHA)"
+          if [[ "$AUTO_MERGE_ENABLED" == "true" ]]; then
+            echo "✓ Auto-merge is already enabled for PR #$PR_NUMBER (mergeStateStatus: $CURRENT_MERGE_STATE). GitHub Merge Queue will validate and merge when ready."
+            exit 0
+          fi
+
+          # Enable auto-merge with squash strategy, anchored to current head SHA.
+          # When Merge Queue is enabled on master, GitHub enqueues this PR automatically
+          # without needing `gh pr update-branch` even if mergeStateStatus is BEHIND.
+          echo "Enabling squash auto-merge (Merge Queue) for PR #$PR_NUMBER (SHA: $HEAD_SHA, mergeStateStatus: $CURRENT_MERGE_STATE)"
           gh pr merge "$PR_NUMBER" \
             --repo "${{ github.repository }}" \
             --auto \
@@ -431,5 +446,5 @@ jobs:
             --match-head-commit "$HEAD_SHA" \
             2>&1
 
-          echo "✓ Auto-merge enabled. GitHub will squash-merge when all required checks pass."
-          echo "::notice::Auto-merge enabled for PR #$PR_NUMBER. Merge will fire once all branch protection requirements are satisfied."
+          echo "✓ Auto-merge enabled. GitHub Merge Queue will validate the merge group and squash-merge when all required checks pass."
+          echo "::notice::Auto-merge enabled for PR #$PR_NUMBER. GitHub Merge Queue will validate and squash-merge once all branch protection requirements are satisfied."

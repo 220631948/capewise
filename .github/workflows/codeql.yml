@@ -24,7 +24,7 @@
 #
 # DATA FLOW:
 #   Input:
-#     Trunk push, PR, weekly cron, manual dispatch
+#     Trunk push, PR, merge_group batch, weekly cron, manual dispatch
 #   Output:
 #     Local SARIF in `sarif-results/` (verified non-empty) and native
 #     GitHub Code Scanning SARIF upload for PR and trunk alert gating
@@ -45,6 +45,9 @@
 #     `permissions` read-only (`contents: read`) and scoped
 #     `security-events: write` (with `contents: read`, `actions: read`,
 #     `pull-requests: read`) to `jobs.analyze` for zizmor compliance.
+#   - 2026-12-25: added `merge_group` trigger (`types: [ checks_requested ]`) so
+#     CodeQL validates merge queue batches cleanly if promoted to a required check
+#     in ruleset 22940676; non-PR runs remain isolated by `github.run_id`.
 #
 # AI AGENT NOTES:
 #   - Repository Code Security settings must keep Default Setup disabled
@@ -59,6 +62,8 @@ on:
     branches: [ master, main ]
   pull_request:
     branches: [ master, main ]
+  merge_group:
+    types: [ checks_requested ]
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:

@@ -101,6 +101,7 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 
 - Never commit/work on trunk. Resolve trunk dynamically: `git rev-parse --abbrev-ref origin/HEAD` (→ `origin/master`; a `main` branch also exists — do not assume rename completed).
 - Fetch upstream first (`git fetch --all --prune`), work on short-lived `feat/*`/`fix/*`/`chore/*` branches, rebase onto trunk, one branch per task, never mix unrelated work.
+- `master` lands via **GitHub Merge Queue** (`merge_group` batch validation through `CI & Security Checks`) rather than scheduled `gh pr update-branch` or auto-rebase loops. Enqueue green, non-conflicting PRs; resolve `CONFLICTING` (`DIRTY`) PRs manually in waves (see `docs/engineering/domains/git-and-ci.md` → "GitHub Merge Queue policy" and "Manual conflict-resolution waves & PR `#811` recreation checklist").
 - `git push --force` forbidden without authorization (use `--force-with-lease` on isolated branches only). Never force-push to trunk.
 - Diff hygiene before completing: `git status`, `git diff --stat`, `git diff`. Stage explicit paths, never `git add -A`. Conventional commits `type(scope): subject`.
 

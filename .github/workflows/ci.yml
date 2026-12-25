@@ -12,7 +12,7 @@
 #   - Post required merge-gate contexts for branch protection
 #
 # ARCHITECTURE ROLE:
-#   Runs on push and pull_request to master/main; consumed by the
+#   Runs on push, pull_request, and merge_group to master/main; consumed by the
 #   repo ruleset, not by deploy-production.yml (separate release flow).
 #
 # KEY ELEMENTS:
@@ -33,9 +33,9 @@
 #
 # DATA FLOW:
 #   Input:
-#    every push/PR commit
+#    every push/PR commit and merge_group batch
 #   Output:
-#     Per-job check runs; gate succeeds only if all four parallel jobs succeed
+#     Per-job check runs; gate succeeds only if all five parallel jobs succeed
 #
 # CHANGE NOTES:
 #   - Do not rename jobs.gate: the ruleset requires the literal
@@ -58,6 +58,9 @@
 #     `jobs.gate.needs`.
 #   - 2026-12-24: wired fail-closed module reachability gate (npm run qa:reachability)
 #     into security-compliance to block newly orphaned non-UI and UI modules.
+#   - 2026-12-25: enforced fail-closed upstream result check (if: always() + explicit
+#     success assertion for all five upstream jobs) on jobs.gate so merge_group and PR
+#     runs never report skipped as passing.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -322,15 +325,31 @@ jobs:
 
   gate:
     name: CI & Security Checks
+    if: always()
     needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:
       - name: Confirm validation and accessibility checks passed
+        shell: bash
+        env:
+          LINT_TYPECHECK_BUILD: ${{ needs.lint-typecheck-build.result }}
+          TESTS: ${{ needs.tests.result }}
+          SECURITY_COMPLIANCE: ${{ needs.security-compliance.result }}
+          A11Y_AUDIT: ${{ needs.a11y-audit.result }}
+          FUNCTIONS_BUILD: ${{ needs.functions-build.result }}
         run: |
-          echo "lint-typecheck-build: ${{ needs.lint-typecheck-build.result }}"
-          echo "tests: ${{ needs.tests.result }}"
-          echo "security-compliance: ${{ needs.security-compliance.result }}"
-          echo "a11y-audit: ${{ needs.a11y-audit.result }}"
-          echo "functions-build: ${{ needs.functions-build.result }}"
+          echo "lint-typecheck-build: $LINT_TYPECHECK_BUILD"
+          echo "tests: $TESTS"
+          echo "security-compliance: $SECURITY_COMPLIANCE"
+          echo "a11y-audit: $A11Y_AUDIT"
+          echo "functions-build: $FUNCTIONS_BUILD"
+          if [[ "$LINT_TYPECHECK_BUILD" != "success" || \
+                "$TESTS" != "success" || \
+                "$SECURITY_COMPLIANCE" != "success" || \
+                "$A11Y_AUDIT" != "success" || \
+                "$FUNCTIONS_BUILD" != "success" ]]; then
+            echo "::error::One or more upstream CI jobs did not succeed."
+            exit 1
+          fi

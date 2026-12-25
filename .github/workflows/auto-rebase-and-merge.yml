@@ -1,55 +1,62 @@
 # ============================================================
 # FILE: .github/workflows/auto-rebase-and-merge.yml
 # PURPOSE:
-#   Automatically rebase PR branches onto main/master when they
-#   fall behind, and enable native GitHub auto-merge so PRs are
-#   merged as soon as all required checks pass.
+#   Enable native GitHub squash auto-merge on eligible non-draft
+#   PRs targeting master/main so they enter the GitHub Merge Queue
+#   automatically once required checks pass. Automated rebase and
+#   scheduled drift loops were retired in favor of Merge Queue
+#   `merge_group` batch validation.
 #
 # RESPONSIBILITIES:
-#   - Detect open PRs targeting master/main whose branch is
-#     behind the base branch
-#   - Rebase the PR branch onto main/master (history rewrite via
-#     force-with-lease) to keep the diff clean and linear
-#   - Enable native GitHub squash auto-merge so the PR merges
-#     automatically once required checks pass
+#   - Detect eligible open, non-draft PRs targeting master/main
+#   - Enable native GitHub squash auto-merge (`--auto --squash`)
+#     so GitHub enqueues the PR into the Merge Queue once checks
+#     and ruleset requirements are satisfied
 #   - Add a comment when CI checks cannot run (RISK-019 runner
 #     outage) directing maintainers to use --admin bypass via
 #     the web UI
 #
 # WHAT IT DOES NOT DO:
+#   - Does NOT rebase or force-push PR branches (GitHub Merge
+#     Queue validates batched merge groups against master)
+#   - Does NOT run on a schedule (eliminates redundant CI churn)
 #   - Does NOT bypass required status checks or branch
 #     protection rules
 #   - Does NOT use --admin bypass (requires web UI manually)
 #   - Does NOT close or merge PRs directly (enables auto-merge;
-#     GitHub performs the merge when checks pass)
+#     GitHub Merge Queue performs the squash merge when checks pass)
 #   - Does NOT touch PRs with do-not-merge or manual-review
-#     labels
-#   - Does NOT touch PRs with merge conflicts (needs manual
-#     resolution)
+#     labels, draft PRs, or PRs with merge conflicts
 #
 # TRIGGER:
-#   - PR opened, synchronized, reopened, ready_for_review,
+#   - PR opened, synchronize, reopened, ready_for_review,
 #     labeled, unlabeled
-#   - Schedule: every 6 hours to catch drift
 #   - Manual dispatch: on demand
 #
 # DEPENDENCIES:
 #   - gh CLI (preinstalled on ubuntu-latest runners)
-#   - Git (for rebase + force-with-lease push)
+#   - GitHub native auto-merge + Merge Queue on master
 #
 # SAFETY:
-#   - Uses --force-with-lease (never --force) to avoid
-#     overwriting concurrent pushes
+#   - Never mutates or force-pushes PR branches
 #   - Skips PRs with blocking labels (do-not-merge,
 #     manual-review)
-#   - Skips PRs with merge conflicts (needs manual resolution)
-#   - Only rebases PRs targeting master or main
+#   - Skips draft PRs and PRs with merge conflicts (needs manual
+#     resolution)
+#   - Only targets PRs against master or main
+#
+# CHANGE NOTES:
+#   - 2026-12-25: removed 6-hour `schedule` trigger and git
+#     rebase/force-push steps so automation relies on GitHub
+#     Merge Queue instead of rebasing PR branches in loops.
+#     Tightened top-level permissions to read-only, added
+#     timeout-minutes, draft gate, and idempotent autoMergeRequest
+#     check.
 #
 # AI AGENT NOTES:
-#   - Keep this workflow cheap: it checks out code and runs git
-#     rebase, which is a mutation of the PR branch
 #   - Never add --admin to gh pr merge (requires web UI)
 #   - Never remove the blocking-label checks
+#   - Do not re-add scheduled rebase or `gh pr update-branch` loops
 # ============================================================
 
 name: Auto-Rebase and Merge
@@ -63,27 +70,25 @@ on:
       - ready_for_review
       - labeled
       - unlabeled
-  schedule:
-    # Every 6 hours to catch drift from main/master
-    - cron: '0 */6 * * *'
   workflow_dispatch:
     inputs:
       pr_number:
-        description: PR number to re-evaluate (leave empty to scan all open PRs)
+        description: PR number to evaluate for merge queue auto-merge
         required: false
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.inputs.pr_number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   rebase-and-automerge:
-    name: Rebase PR and enable auto-merge
+    name: Enable merge queue auto-merge
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Only run on PRs targeting master or main
     if: >
       github.event_name == 'workflow_dispatch' ||
@@ -109,7 +114,7 @@ jobs:
 
           PR_JSON=$(gh pr view "$PR_NUMBER" \
             --repo "${{ github.repository }}" \
-            --json number,title,state,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid \
+            --json number,title,state,isDraft,labels,headRefName,baseRefName,mergeable,mergeStateStatus,headRefOid,autoMergeRequest \
             2>&1)
 
           if ! echo "$PR_JSON" | jq -e '.number' > /dev/null 2>&1; then
@@ -123,16 +128,22 @@ jobs:
           BASE_REF=$(echo "$PR_JSON" | jq -r '.baseRefName')
           HEAD_REF=$(echo "$PR_JSON" | jq -r '.headRefName')
           MERGEABLE=$(echo "$PR_JSON" | jq -r '.mergeable')
+          MERGE_STATE=$(echo "$PR_JSON" | jq -r '.mergeStateStatus')
+          AUTO_MERGE_ENABLED=$(echo "$PR_JSON" | jq -r '.autoMergeRequest != null')
           LABELS=$(echo "$PR_JSON" | jq -r '[.labels[].name] | join(",")')
 
-          echo "state=$STATE" >> "$GITHUB_OUTPUT"
-          echo "is_draft=$IS_DRAFT" >> "$GITHUB_OUTPUT"
-          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
-          echo "head_ref=$HEAD_REF" >> "$GITHUB_OUTPUT"
-          echo "base_ref=$BASE_REF" >> "$GITHUB_OUTPUT"
-          echo "mergeable=$MERGEABLE" >> "$GITHUB_OUTPUT"
-          echo "labels=$LABELS" >> "$GITHUB_OUTPUT"
-          echo "skip=false" >> "$GITHUB_OUTPUT"
+          {
+            echo "state=$STATE"
+            echo "is_draft=$IS_DRAFT"
+            echo "head_sha=$HEAD_SHA"
+            echo "head_ref=$HEAD_REF"
+            echo "base_ref=$BASE_REF"
+            echo "mergeable=$MERGEABLE"
+            echo "merge_state=$MERGE_STATE"
+            echo "auto_merge_enabled=$AUTO_MERGE_ENABLED"
+            echo "labels=$LABELS"
+            echo "skip=false"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Check skip condition
         if: steps.pr_meta.outputs.skip == 'true'
@@ -141,139 +152,60 @@ jobs:
           echo "Skipping: no PR number to process."
           exit 0
 
-      - name: Gate — PR must be open
+      - name: Gate — PR must be open and non-draft
+        id: pr_gates
         if: steps.pr_meta.outputs.skip != 'true'
         shell: bash
         env:
           PR_STATE: ${{ steps.pr_meta.outputs.state }}
+          IS_DRAFT: ${{ steps.pr_meta.outputs.is_draft }}
+          LABELS: ${{ steps.pr_meta.outputs.labels }}
+          BASE: ${{ steps.pr_meta.outputs.base_ref }}
         run: |
           if [[ "$PR_STATE" != "OPEN" ]]; then
             echo "PR is not open (state: $PR_STATE). Skipping."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-
-      - name: Gate — blocking labels must not be present
-        if: steps.pr_meta.outputs.skip != 'true'
-        shell: bash
-        env:
-          LABELS: ${{ steps.pr_meta.outputs.labels }}
-        run: |
+          if [[ "$IS_DRAFT" == "true" ]]; then
+            echo "PR is draft. Skipping merge queue auto-merge."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if echo "$LABELS" | grep -q "do-not-merge"; then
             echo "Label 'do-not-merge' present. Skipping auto-rebase-and-merge."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if echo "$LABELS" | grep -q "manual-review"; then
             echo "Label 'manual-review' present. Skipping auto-rebase-and-merge."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "✓ No blocking labels"
-
-      - name: Gate — base branch must be master or main
-        if: steps.pr_meta.outputs.skip != 'true'
-        shell: bash
-        env:
-          BASE: ${{ steps.pr_meta.outputs.base_ref }}
-        run: |
           if [[ "$BASE" != "master" && "$BASE" != "main" ]]; then
             echo "Base branch is '$BASE', not master/main. Skipping."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "✓ Base branch: $BASE"
+          echo "✓ Eligible open non-draft PR targeting $BASE without blocking labels"
+          echo "eligible=true" >> "$GITHUB_OUTPUT"
 
-      - name: Check if branch is behind base
-        id: behind_check
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
-          BASE_REF: ${{ steps.pr_meta.outputs.base_ref }}
-          HEAD_SHA: ${{ steps.pr_meta.outputs.head_sha }}
-        run: |
-          # Fetch latest base ref to get accurate ahead/behind counts
-          git fetch origin "$BASE_REF" 2>&1 || true
-
-          # Get ahead/behind counts using merge base
-          BASE_SHA=$(git rev-parse "origin/$BASE_REF" 2>&1 || echo "")
-
-          if [[ -z "$BASE_SHA" ]]; then
-            echo "⚠️ Could not resolve origin/$BASE_REF — skipping behind/ahead check"
-            echo "behind=0" >> "$GITHUB_OUTPUT"
-            echo "ahead=0" >> "$GITHUB_OUTPUT"
-            echo "base_sha=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          AHEAD_BEHIND=$(git rev-list --left-right --count "$BASE_SHA...$HEAD_SHA" 2>&1 || true)
-          # git rev-list --left-right counts: left = commits in base not in head (behind), right = commits in head not in base (ahead)
-          BEHIND=$(echo "$AHEAD_BEHIND" | awk '{print $1}')
-          AHEAD=$(echo "$AHEAD_BEHIND" | awk '{print $2}')
-
-          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
-          echo "base_sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
-          echo "ahead=$AHEAD" >> "$GITHUB_OUTPUT"
-          echo "behind=$BEHIND" >> "$GITHUB_OUTPUT"
-
-          if [[ "$BEHIND" -gt 0 ]]; then
-            echo "PR branch is $BEHIND commit(s) behind base. Rebase needed."
-            echo "needs_rebase=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "PR branch is up-to-date with base."
-            echo "needs_rebase=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Checkout PR branch and rebase onto base
+      - name: Enable native GitHub auto-merge (Merge Queue)
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
-          steps.behind_check.outputs.needs_rebase == 'true'
+          steps.pr_gates.outputs.eligible == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
-          HEAD_REF: ${{ steps.pr_meta.outputs.head_ref }}
-          BASE_REF: ${{ steps.pr_meta.outputs.base_ref }}
+          MERGE_STATE: ${{ steps.pr_meta.outputs.merge_state }}
+          AUTO_MERGE_ENABLED: ${{ steps.pr_meta.outputs.auto_merge_enabled }}
         run: |
-          # Configure git
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [[ "$AUTO_MERGE_ENABLED" == "true" ]]; then
+            echo "✓ Auto-merge is already enabled for PR #$PR_NUMBER (mergeStateStatus: $MERGE_STATE). GitHub Merge Queue will validate and merge when ready."
+            exit 0
+          fi
 
-          # Fetch latest base
-          git fetch origin "$BASE_REF" 2>&1
-
-          # Checkout the PR branch
-          git checkout "$HEAD_REF" 2>&1 || {
-            echo "PR branch $HEAD_REF not found locally, fetching from remote..."
-            git fetch origin "refs/heads/$HEAD_REF:$HEAD_REF" 2>&1 || \
-            git fetch origin "refs/pull/$PR_NUMBER/head:$HEAD_REF" 2>&1
-            git checkout "$HEAD_REF" 2>&1
-          }
-
-          # Rebase onto base
-          git rebase "origin/$BASE_REF" 2>&1 || {
-            echo "::error::Rebase failed on $HEAD_REF onto $BASE_REF. Manual resolution required."
-            # Add comment to PR about rebase failure
-            gh pr comment "$PR_NUMBER" \
-              --repo "${{ github.repository }}" \
-              --body "⚠️ **Auto-rebase failed** — The auto-rebase-and-merge workflow could not rebase branch \`$HEAD_REF\` onto \`$BASE_REF\` due to conflicts. Please rebase manually." \
-              2>&1 || true
-            exit 1
-          }
-
-          # Force push with lease (safe — won't overwrite concurrent pushes)
-          git push --force-with-lease origin "$HEAD_REF" 2>&1 || {
-            echo "::error::Force push failed. Another push may have occurred."
-            exit 1
-          }
-
-          echo "✓ PR branch $HEAD_REF rebased onto $BASE_REF and pushed."
-
-      - name: Enable native GitHub auto-merge
-        if: >
-          steps.pr_meta.outputs.skip != 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
-        run: |
           # Re-verify mergeable state
           CURRENT_MERGEABLE=$(gh pr view "$PR_NUMBER" \
             --repo "${{ github.repository }}" \
@@ -281,28 +213,30 @@ jobs:
             --jq '.mergeable' 2>&1)
 
           if [[ "$CURRENT_MERGEABLE" == "CONFLICTING" ]]; then
-            echo "::warning::PR has merge conflicts. Auto-merge not enabled."
+            echo "::warning::PR has merge conflicts. Auto-merge not enabled (Merge Queue rejects DIRTY PRs)."
             gh pr comment "$PR_NUMBER" \
               --repo "${{ github.repository }}" \
-              --body "⚠️ **Auto-merge blocked — merge conflict** — This PR has conflicts with the base branch. Please resolve conflicts manually." \
+              --body "⚠️ **Auto-merge blocked — merge conflict** — This PR has conflicts with the base branch and cannot enter the GitHub Merge Queue. Please resolve conflicts manually." \
               2>&1 || true
             exit 0
           fi
 
-          # Enable auto-merge with squash strategy
-          echo "Enabling squash auto-merge for PR #$PR_NUMBER"
+          # Enable auto-merge with squash strategy (enters GitHub Merge Queue when enabled on master)
+          echo "Enabling squash auto-merge for PR #$PR_NUMBER (mergeStateStatus: $MERGE_STATE; no manual branch update required under Merge Queue)"
           gh pr merge "$PR_NUMBER" \
             --repo "${{ github.repository }}" \
             --auto \
             --squash \
             2>&1 || {
-              echo "::warning::Failed to enable auto-merge (may already be enabled)."
+              echo "::warning::Failed to enable auto-merge (may already be enabled or blocked by ruleset)."
             }
 
-          echo "✓ Auto-merge enabled. GitHub will squash-merge when all required checks pass."
+          echo "✓ Auto-merge enabled. GitHub Merge Queue will validate the merge group and squash-merge when required checks pass."
 
       - name: Notify about CI check limitation (RISK-019)
-        if: steps.pr_meta.outputs.skip != 'true'
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.pr_gates.outputs.eligible == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

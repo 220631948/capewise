@@ -3,8 +3,9 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-24 (CI runs five parallel jobs: lint-typecheck-build, 4-leg tests matrix, security-compliance including qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/security:env-names and actionlint/zizmor workflow linting, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps)
-CHANGE NOTES: - 2026-12-24: standardized CI and local runtime docs on Node 24 LTS (>=24.15.0 via .nvmrc and ./.github/actions/setup-node-npm) and documented local actionlint/zizmor checks.
+LAST-VERIFIED: 2026-12-25 (CI runs five parallel jobs: lint-typecheck-build, 4-leg tests matrix, security-compliance including qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/security:env-names and actionlint/zizmor workflow linting, a11y-audit, and functions-build, gated by fail-closed jobs.gate on push, pull_request, and merge_group; CodeQL includes merge_group; PR automation workflows rely on GitHub Merge Queue instead of scheduled update-branch/rebase loops)
+CHANGE NOTES: - 2026-12-25: documented GitHub Merge Queue policy on master (ruleset 22940676 target settings, merge_group triggers/concurrency, retired scheduled branch-update/rebase loops), 4-wave manual conflict-resolution checklist for the 14 DIRTY PRs, and PR #811 clean-branch recreation steps for GitGuardian incident 44140034.
+  - 2026-12-24: standardized CI and local runtime docs on Node 24 LTS (>=24.15.0 via .nvmrc and ./.github/actions/setup-node-npm) and documented local actionlint/zizmor checks.
   - 2026-12-24: documented fail-closed upstream result check contract on jobs.gate.
   - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
   - 2026-11-29: Tracked-file caveat corrected — the negation ladder does NOT re-include
@@ -36,8 +37,54 @@ CI triggers on both. Never run `git pull --rebase origin main` (or `origin maste
 use the resolved ref.
 
 - Work on dedicated branches: `feat/*`, `fix/*`, or `chore/*`, or in a dedicated worktree.
-- Merge into trunk only after rebasing onto the resolved trunk ref, resolving conflicts, and
-  passing the gate below.
+- Merge into trunk via the GitHub Merge Queue on `master` once PR checks are green and conflicts are resolved (see **GitHub Merge Queue policy** below). Do not force-push trunk or bypass ruleset `22940676`.
+
+## GitHub Merge Queue policy
+
+To eliminate serial `BEHIND` branch-update churn on `master`, trunk landing uses **GitHub Merge Queue** batch validation rather than `strict_required_status_checks_policy` paired with scheduled `gh pr update-branch` loops.
+
+### Repository ruleset `22940676` ("Protect Default Branch (master & main)")
+
+Toggling ruleset settings requires repository administrator permissions and GitHub plan eligibility for Merge Queue on private repositories (a pull request cannot toggle these settings directly):
+
+1. Enable the **`merge_queue`** rule on `refs/heads/master` with:
+   - **Merge method:** `SQUASH`
+   - **Group validation:** batched `merge_group` runs validated by required check `CI & Security Checks`
+2. Once `merge_queue` is active and enforcing up-to-date merge groups, disable **`strict_required_status_checks_policy`** on `refs/heads/master` so open PRs stop cycling into `BEHIND` after every individual merge.
+3. Preserve fail-closed enforcement: do not weaken `gitleaks`, `GitGuardian Security Checks`, or bypass ruleset `22940676`.
+4. **Activation verification:** Enqueue a green test PR and confirm it completes a `merge_group` run of `CI & Security Checks` (all five upstream jobs passing) and lands cleanly via the queue.
+
+### Workflow integration (`merge_group` and PR automation)
+
+- **`.github/workflows/ci.yml`:** Declares `merge_group: types: [ checks_requested ]` and isolates non-`pull_request` concurrency by `github.run_id` (`cancel-in-progress: false` for `merge_group`), so concurrent merge groups are never cancelled by `pull_request` concurrency keys. `jobs.gate` (`CI & Security Checks`) runs with `if: always()` and fails closed unless all five upstream jobs (`lint-typecheck-build`, `tests`, `security-compliance`, `a11y-audit`, `functions-build`) conclude with `success`.
+- **`.github/workflows/codeql.yml`:** Declares `merge_group: types: [ checks_requested ]` with non-PR concurrency isolated by `github.run_id`, ensuring CodeQL validates merge groups cleanly if promoted to a required check.
+- **`.github/workflows/auto-merge-jules.yml` & `.github/workflows/auto-rebase-and-merge.yml`:** Enable native GitHub squash auto-merge (`gh pr merge --auto --squash`) so eligible non-draft, non-conflicting PRs enter the Merge Queue automatically without rebasing or running `gh pr update-branch` loops. Both skip `CONFLICTING` (`DIRTY`) PRs and PRs carrying `do-not-merge` or `manual-review` labels.
+- **`.github/workflows/update-jules-prs.yml`:** Manual `workflow_dispatch` only (twice-daily `schedule` retired) so automation does not trigger redundant CI storms on `BEHIND` branches.
+
+### Manual conflict-resolution waves & PR `#811` recreation checklist
+
+GitHub Merge Queue rejects PRs that already have merge conflicts (`DIRTY`). Clear the historical conflicting PR backlog in four manual waves from smallest disjoint diffs to repo-wide sweeps, letting each wave land through the Merge Queue before rebasing the next wave:
+
+- **Wave 1 (disjoint or single-file):** `#773`, `#655`, `#638`
+- **Wave 2 (targeted backend and catalog):** `#653`, `#654`, `#831`, `#811` (recreated on a clean branch — see below)
+- **Wave 3 (multi-file UI and a11y):** `#790`, `#820`, `#829`, `#853`, `#685`
+- **Wave 4 (repo-wide sweeps):** `#706` (188 files), `#752` (1194 files)
+
+**Per-PR wave steps:**
+
+1. Fetch latest trunk (`git fetch --all --prune`), rebase the PR branch onto `origin/master`, resolve conflicts cleanly, and run the local quality gates (`AGENTS.md` → "Quality gates").
+2. Push with `git push --force-with-lease` on the feature branch (never force-push `master`).
+3. Confirm `CI & Security Checks` and `GitGuardian Security Checks` pass, then add the PR to the Merge Queue (or apply `auto-merge` for eligible PRs).
+4. Wait for the current wave to merge before starting the next wave so large sweeps do not invalidate smaller PRs.
+
+**PR `#811` clean-branch recreation (GitGuardian incident `44140034`):**
+
+PR `#811` fails `GitGuardian Security Checks` because historical commit `57c4c971d1d6c7730e713edf05caa1febd508058` introduced a synthetic token fixture in `scripts/billing-subscriptions.test.ts` (lines 763–769). Even though a later commit replaced the fixture, GitGuardian scans the full PR commit history (`base..head`), so rebasing alone does not clear the incident:
+
+1. Create a fresh branch from `origin/master`.
+2. Reapply only the clean final diff of PR `#811` (omitting commit `57c4c971d1d6c7730e713edf05caa1febd508058` and ensuring no secret-like fixture remains in `scripts/billing-subscriptions.test.ts`).
+3. Run `npm run security:scan`, `npm run security:gate`, and the relevant unit tests locally.
+4. Open the replacement PR against `master`, verify `GitGuardian Security Checks` and `CI & Security Checks` pass, enqueue it in Wave 2, and close superseded PR `#811`.
 
 ## Required gates before merge
 

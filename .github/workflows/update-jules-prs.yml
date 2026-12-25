@@ -1,66 +1,70 @@
 # ============================================================
 # FILE: .github/workflows/update-jules-prs.yml
 # PURPOSE:
-#   Safely update Jules PR branches with the latest master/main
-#   when they fall behind. Uses `gh pr update-branch` (merge
-#   update strategy, not rebase) to preserve branch history.
+#   On-demand manual workflow to update PR branches with the
+#   latest master/main via `gh pr update-branch` (merge update
+#   strategy, not rebase) when explicitly requested by a
+#   maintainer. Scheduled update loops were retired when master
+#   migrated to GitHub Merge Queue batch validation.
 #
 # RESPONSIBILITIES:
-#   - Detect auto-merge labeled PRs whose branch is behind
-#     the base branch
+#   - Update a specific PR (when `pr_number` is supplied) or
+#     eligible `auto-merge` PRs on explicit manual dispatch
 #   - Request a branch update (adds a merge commit from base)
-#   - Does NOT rebase: only Jules-exclusively-owned automation
-#     branches would qualify for history rewrite, and even
-#     then we prefer merge updates to avoid force-push risks
+#   - Does NOT rebase or force-push
 #   - Does NOT update branches with conflicts or blocking labels
-#   - Rate-limits updates to avoid triggering CI unnecessarily
 #
 # WHAT IT DOES NOT DO:
+#   - Does not run on a schedule (GitHub Merge Queue validates
+#     batched merge groups against master without branch churn)
 #   - Does not execute any code from the PR branches
-#   - Does not force-push
-#   - Does not rebase shared human branches
+#   - Does not force-push or rebase shared human branches
 #   - Does not close or merge PRs directly
 #
 # TRIGGER:
-#   - Scheduled: twice daily (morning and afternoon)
-#   - Manual dispatch: on demand
+#   - Manual dispatch only (`workflow_dispatch`)
 #
 # DEPENDENCIES:
 #   - gh CLI
-#   - Labels: auto-merge, do-not-merge
+#   - Labels: auto-merge, do-not-merge, manual-review
 #
 # CHANGE NOTES:
 #   - 2026-10-26: `UPDATE_EXIT=$?` after a bare assignment never ran on failure —
 #     this job executes under bash -e, so the first non-zero `gh pr update-branch`
 #     aborted the whole sweep and the intended per-PR failure row was never written.
 #     Exit code is now captured with `|| UPDATE_EXIT=$?`.
+#   - 2026-12-25: removed twice-daily `schedule` trigger so automation relies on
+#     GitHub Merge Queue on `master` instead of scheduled `gh pr update-branch`
+#     loops that trigger redundant CI runs. Added optional `pr_number` input for
+#     targeted manual updates.
 #
 # AI AGENT NOTES:
 #   - Keep `--rebase` flag removed: merge updates are safer
 #     for PRs that could have been touched by multiple actors
-#   - The strict_required_status_checks_policy requires the
-#     branch to be up-to-date; this workflow satisfies that
+#   - Do not re-add a cron schedule: GitHub Merge Queue handles
+#     up-to-date validation via `merge_group` batches
 # ============================================================
 
 name: Update Jules PR Branches
 
 on:
-  schedule:
-    # 07:00 and 15:00 UTC daily
-    - cron: '0 7,15 * * *'
   workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Optional PR number to update (leave empty to update all eligible auto-merge PRs)
+        required: false
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ inputs.pr_number || 'all' }}
   cancel-in-progress: true
 
 jobs:
   update-branches:
-    name: Update stale PR branches
+    name: Update stale PR branches (manual)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -72,19 +76,29 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_PR: ${{ inputs.pr_number }}
         run: |
-          echo "## Branch Update Run — $(date -u '+%Y-%m-%d %H:%M UTC')" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "## Manual Branch Update Run — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+            echo "> Scheduled \`gh pr update-branch\` loops are retired; GitHub Merge Queue handles up-to-date batch validation on \`master\`."
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
 
-          OPEN_PRS=$(gh pr list \
-            --repo "${{ github.repository }}" \
-            --state open \
-            --limit 100 \
-            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid \
-            2>&1)
-
-          UPDATE_COUNT=0
-          SKIP_COUNT=0
+          if [[ -n "$TARGET_PR" ]]; then
+            SINGLE_PR=$(gh pr view "$TARGET_PR" \
+              --repo "${{ github.repository }}" \
+              --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid \
+              2>&1)
+            OPEN_PRS=$(jq -n --argjson pr "$SINGLE_PR" '[$pr]')
+          else
+            OPEN_PRS=$(gh pr list \
+              --repo "${{ github.repository }}" \
+              --state open \
+              --limit 100 \
+              --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid \
+              2>&1)
+          fi
 
           echo "| PR | Branch | Action |" >> "$GITHUB_STEP_SUMMARY"
           echo "|----|--------|--------|" >> "$GITHUB_STEP_SUMMARY"
@@ -104,12 +118,11 @@ jobs:
             # Skip if blocking labels are present
             if echo "$LABELS" | grep -q "do-not-merge\|manual-review"; then
               echo "| #$PR_NUM | \`$HEAD_REF\` | ⏭ Skipped (blocked label) |" >> "$GITHUB_STEP_SUMMARY"
-              SKIP_COUNT=$((SKIP_COUNT + 1))
               continue
             fi
 
-            # Skip if auto-merge label is not present (only manage our labeled PRs)
-            if ! echo "$LABELS" | grep -q "auto-merge"; then
+            # When running across all PRs, only manage auto-merge labeled PRs
+            if [[ -z "$TARGET_PR" ]] && ! echo "$LABELS" | grep -q "auto-merge"; then
               continue
             fi
 
@@ -133,7 +146,6 @@ jobs:
                 echo "| #$PR_NUM | \`$HEAD_REF\` | ✅ Already up-to-date |" >> "$GITHUB_STEP_SUMMARY"
               else
                 echo "| #$PR_NUM | \`$HEAD_REF\` | 🔄 Updated (merge from base) |" >> "$GITHUB_STEP_SUMMARY"
-                UPDATE_COUNT=$((UPDATE_COUNT + 1))
                 # Small delay to avoid triggering CI storms
                 sleep 5
               fi
@@ -143,4 +155,4 @@ jobs:
           done
 
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Branch updates complete." >> "$GITHUB_STEP_SUMMARY"
+          echo "Manual branch updates complete." >> "$GITHUB_STEP_SUMMARY"
