@@ -8,7 +8,7 @@
 #   trigger auto-merge for eligible PRs.
 #
 # RESPONSIBILITIES:
-#   1. Enumerate all open PRs against master/main
+#   1. Enumerate all open PRs against master
 #   2. Read-only `conflict-triage` job: compute exact conflicting files
 #      for every open CONFLICTING PR using `git merge-tree --write-tree`
 #      without checking out or executing PR code
@@ -145,10 +145,10 @@ jobs:
             --json number,title,baseRefName,headRefOid,mergeable,changedFiles \
             2>/dev/null || echo '[]')"
 
-          CONFLICTING_PRS="$(printf '%s\n' "$OPEN_PRS" | jq -c '.[] | select((.baseRefName == "master" or .baseRefName == "main") and .mergeable == "CONFLICTING")')"
+          CONFLICTING_PRS="$(printf '%s\n' "$OPEN_PRS" | jq -c '.[] | select(.baseRefName == "master" and .mergeable == "CONFLICTING")')"
 
           if [[ -z "$CONFLICTING_PRS" ]]; then
-            echo "No open \`CONFLICTING\` PRs targeting \`master\` or \`main\`." >> "$GITHUB_STEP_SUMMARY"
+            echo "No open \`CONFLICTING\` PRs targeting \`master\`." >> "$GITHUB_STEP_SUMMARY"
             TRIAGE_EOF="EOF_$(openssl rand -hex 16)"
             {
               echo "triage_json<<${TRIAGE_EOF}"
@@ -392,7 +392,7 @@ jobs:
               [[ -z "$lbl" ]] && continue
               gh pr edit "$PR_NUM" --repo "$REPO" --remove-label "$lbl" >/dev/null 2>&1 || true
             done <<< "$STALE_LABELS"
-          done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[] | select((.baseRefName == "master" or .baseRefName == "main") and .mergeable == "MERGEABLE" and any(.labels[]?; (.name | startswith("conflict:"))))' 2>/dev/null)
+          done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[] | select(.baseRefName == "master" and .mergeable == "MERGEABLE" and any(.labels[]?; (.name | startswith("conflict:"))))' 2>/dev/null)
 
       - name: Process auto-merge labeled PRs
         shell: bash
@@ -422,8 +422,8 @@ jobs:
             HEAD_SHA=$(echo "$pr" | jq -r '.headRefOid')
             BASE_REF=$(echo "$pr" | jq -r '.baseRefName')
 
-            # Skip non-master/main targeting PRs
-            if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
+            # Skip non-master targeting PRs
+            if [[ "$BASE_REF" != "master" ]]; then
               continue
             fi
 
