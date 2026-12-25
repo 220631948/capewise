@@ -42,6 +42,7 @@ import crypto from 'node:crypto';
 import type { Request, Response, RequestHandler } from 'express';
 import { normalizeRoleName, type AuthedRequest, type RequesterIdentity } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import { isValidTenantSegment, resolveTenantAccess } from '../tenantAuthorization.ts';
 
 export const MAX_API_KEY_NAME_LENGTH = 100;
 const TOKEN_PREFIX = 'cw_live_';
@@ -80,10 +81,6 @@ interface StoredApiKeyDoc {
   revokedBy: string | null;
 }
 
-function isValidSegment(value: string): boolean {
-  return value.length > 0 && value.length <= 128 && !value.includes('/');
-}
-
 function isAllowedApiKeyAdmin(identity: RequesterIdentity): boolean {
   if (identity.isSuperAdmin) return true;
   const normalized = normalizeRoleName(identity.role);
@@ -109,28 +106,23 @@ function resolveAuthorizedTenant(
     return null;
   }
 
-  const requestedTenant = typeof requestedTenantRaw === 'string' ? requestedTenantRaw.trim() : '';
-  const claimTenant = typeof identity.tenantId === 'string' ? identity.tenantId.trim() : '';
-
-  if (identity.isSuperAdmin) {
-    const candidate = requestedTenant || claimTenant;
-    if (!isValidSegment(candidate)) {
+  const resolution = resolveTenantAccess(identity, requestedTenantRaw, {
+    validator: isValidTenantSegment,
+  });
+  if (resolution.ok === false) {
+    if (identity.isSuperAdmin) {
       res.status(400).json({ error: 'A valid tenantId is required to manage API keys.' });
       return null;
     }
-    return { tenantId: candidate, identity };
-  }
-
-  if (!isValidSegment(claimTenant)) {
+    if (resolution.reason === 'cross_tenant') {
+      res.status(403).json({ error: 'Cross-tenant API key access is not permitted.' });
+      return null;
+    }
     res.status(403).json({ error: 'A verified tenant identity is required to manage API keys.' });
     return null;
   }
-  if (requestedTenant && requestedTenant !== claimTenant) {
-    res.status(403).json({ error: 'Cross-tenant API key access is not permitted.' });
-    return null;
-  }
 
-  return { tenantId: claimTenant, identity };
+  return { tenantId: resolution.tenantId, identity };
 }
 
 function toPublicMetadata(id: string, data: Record<string, unknown>): ApiKeyMetadata {
@@ -258,7 +250,7 @@ export function createRevokeApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
     if (!authz) return;
 
     const rawId = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
-    if (!isValidSegment(rawId)) {
+    if (!isValidTenantSegment(rawId)) {
       return res.status(400).json({ error: 'A valid API key id is required.' });
     }
 
