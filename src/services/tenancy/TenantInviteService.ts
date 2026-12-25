@@ -25,6 +25,7 @@
  *   - node:crypto (randomBytes)
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Require emailVerified === true for email-locked invite redemption and redact raw targetEmail from INVITE_EMAIL_MISMATCH errors.
  *   - 2026-11-12: FirestoreTenantInviteStore.listInvites now chains .orderBy('createdAt','desc').limit(50) to bound reads; InMemoryTenantInviteStore unaffected (no query ordering).
  * ============================================================
  */
@@ -75,6 +76,7 @@ export interface TenantInviteStore {
     user: {
       uid: string;
       email?: string;
+      emailVerified?: boolean;
       existingTenantId?: string;
       allowPersonalWorkspaceUpgrade?: boolean;
     }
@@ -133,6 +135,7 @@ export class InMemoryTenantInviteStore implements TenantInviteStore {
     user: {
       uid: string;
       email?: string;
+      emailVerified?: boolean;
       existingTenantId?: string;
       allowPersonalWorkspaceUpgrade?: boolean;
     }
@@ -153,11 +156,18 @@ export class InMemoryTenantInviteStore implements TenantInviteStore {
         throw new TenantInviteError('This invitation code has expired', 'INVITE_EXPIRED_OR_REVOKED', 410);
       }
 
-      const targetEmail = inv.targetEmail || inv.email;
+      const targetEmail = (inv.targetEmail || inv.email || '').trim();
       if (targetEmail) {
+        if (user.emailVerified !== true) {
+          throw new TenantInviteError(
+            'Please verify your email address before redeeming this invitation.',
+            'INVITE_EMAIL_UNVERIFIED',
+            403
+          );
+        }
         if (!user.email || targetEmail.toLowerCase() !== user.email.toLowerCase()) {
           throw new TenantInviteError(
-            `This invite is restricted to email: ${targetEmail}`,
+            'This invite is restricted to a different email address.',
             'INVITE_EMAIL_MISMATCH',
             403
           );
@@ -263,6 +273,7 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
     user: {
       uid: string;
       email?: string;
+      emailVerified?: boolean;
       existingTenantId?: string;
       allowPersonalWorkspaceUpgrade?: boolean;
     }
@@ -286,11 +297,18 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
         throw new TenantInviteError('This invitation code has expired', 'INVITE_EXPIRED_OR_REVOKED', 410);
       }
 
-      const targetEmail = data.targetEmail || data.email;
+      const targetEmail = (data.targetEmail || data.email || '').trim();
       if (targetEmail) {
+        if (user.emailVerified !== true) {
+          throw new TenantInviteError(
+            'Please verify your email address before redeeming this invitation.',
+            'INVITE_EMAIL_UNVERIFIED',
+            403
+          );
+        }
         if (!user.email || targetEmail.toLowerCase() !== user.email.toLowerCase()) {
           throw new TenantInviteError(
-            `This invite is restricted to email: ${targetEmail}`,
+            'This invite is restricted to a different email address.',
             'INVITE_EMAIL_MISMATCH',
             403
           );
@@ -451,6 +469,7 @@ export class TenantInviteService {
     user: {
       uid: string;
       email?: string;
+      emailVerified?: boolean;
       existingTenantId?: string;
       allowPersonalWorkspaceUpgrade?: boolean;
     }

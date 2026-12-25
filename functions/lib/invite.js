@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.validateInviteCode = void 0;
+exports.assertInviteEmailLock = assertInviteEmailLock;
 exports.mergeInviteCustomClaims = mergeInviteCustomClaims;
 /**
  * ============================================================
@@ -51,6 +52,9 @@ exports.mergeInviteCustomClaims = mergeInviteCustomClaims;
  *     `users`, `user_profiles`, and `layer_preferences` are mutated.
  *
  * CHANGE NOTES:
+ *   - 2026-12-25 (Email verification & redaction): Require
+ *     `request.auth.token.email_verified === true` on email-locked invites and
+ *     redact raw target email addresses from `permission-denied` errors.
  *   - 2026-12-11 (Claims merge): Read `admin.auth().getUser(callerUid)` and
  *     merge `user.customClaims ?? {}` before `setCustomUserClaims` so
  *     pre-existing `isSuperAdmin`/`plan` claims are never stripped.
@@ -69,6 +73,22 @@ exports.mergeInviteCustomClaims = mergeInviteCustomClaims;
 const https_1 = require("firebase-functions/v2/https");
 const firestore_1 = require("firebase-admin/firestore");
 const admin_1 = require("./admin");
+/**
+ * Enforces email verification and case-insensitive email matching on email-locked
+ * invitations without exposing the raw invited email address in error messages.
+ */
+function assertInviteEmailLock(lockEmail, callerEmail, callerEmailVerified) {
+    const normalizedLockEmail = typeof lockEmail === 'string' ? lockEmail.trim() : '';
+    if (!normalizedLockEmail) {
+        return;
+    }
+    if (callerEmailVerified !== true) {
+        throw new https_1.HttpsError('permission-denied', 'Please verify your email address before redeeming this invitation.');
+    }
+    if (!callerEmail || normalizedLockEmail.toLowerCase() !== callerEmail.toLowerCase()) {
+        throw new https_1.HttpsError('permission-denied', 'This invite is restricted to a different email address.');
+    }
+}
 /**
  * Merges tenantId and role into a user's existing Firebase Auth custom claims
  * so pre-existing claims such as `isSuperAdmin` or `plan` are preserved.
@@ -97,6 +117,7 @@ exports.validateInviteCode = (0, https_1.onCall)(async (request) => {
     const cleanCode = inviteCode.trim().toUpperCase();
     const callerUid = request.auth.uid;
     const callerEmail = request.auth.token.email;
+    const callerEmailVerified = request.auth.token.email_verified === true;
     try {
         const inviteDocRef = db.collection('tenant_invites').doc(cleanCode);
         const userDocRef = db.collection('users').doc(callerUid);
@@ -133,11 +154,7 @@ exports.validateInviteCode = (0, https_1.onCall)(async (request) => {
             }
             // Check email lock
             const lockEmail = targetEmail || email;
-            if (lockEmail) {
-                if (!callerEmail || lockEmail.toLowerCase() !== callerEmail.toLowerCase()) {
-                    throw new https_1.HttpsError('permission-denied', `This invite is restricted to email: ${lockEmail}`);
-                }
-            }
+            assertInviteEmailLock(lockEmail, callerEmail, callerEmailVerified);
             // Check caller's existing tenant in both users/{uid} and user_profiles/{uid} to prevent silent cross-tenant rebinding
             const existingUserTenant = userSnap.exists ? userSnap.data()?.tenantId : undefined;
             const existingProfileTenant = profileSnap.exists ? profileSnap.data()?.tenantId : undefined;
