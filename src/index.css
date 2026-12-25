@@ -718,10 +718,18 @@ body {
     margin-bottom: var(--hud-bottom-inset) !important;
   }
 }
+@media (max-width: 639px) {
+  .map3d-viewport .maplibregl-ctrl-bottom-right {
+    margin-bottom: calc(var(--hud-bottom-inset) + 4.5rem) !important;
+  }
+}
 @media (max-width: 390px) {
   .maplibregl-ctrl-bottom-right {
     margin-right: var(--hud-side-inset) !important;
     margin-bottom: var(--hud-bottom-inset) !important;
+  }
+  .map3d-viewport .maplibregl-ctrl-bottom-right {
+    margin-bottom: calc(var(--hud-bottom-inset) + 4.5rem) !important;
   }
 }
 
