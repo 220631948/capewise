@@ -2,7 +2,8 @@
  * ============================================================
  * FILE: src/server/routes/ndviRoutes.ts
  * PURPOSE:   Express route abstraction for Sentinel-2 NDVI STAC queries and tiles.
- * RESPONSIBILITIES:   - Validate query parameters before external calls.
+ * RESPONSIBILITIES:   - Validate query parameters and Web Mercator tile coordinates before external calls.
+ *   - Verify upstream TiTiler responses carry an image/png Content-Type before caching.
  *   - Return normalized scene metadata and structured TiTiler unavailability.
  * ARCHITECTURE ROLE:  Mountable API router; server.ts integration is intentionally separate.
  * KEY ELEMENTS:       - createNdviRouter, createTileProxyHandler
@@ -22,9 +23,16 @@ import {
   NdviStacService,
   validateNdviAssetUrl,
   validateNdviQuery,
+  validateNdviTileCoords,
   validateNdviTileQuery
 } from '@/services/earthObservation/ndviService';
 import type { TileUnavailableResponse } from '@/types/earthObservation';
+
+const PNG_CONTENT_TYPE_RE = /^image\/png(?:\s*;|$)/i;
+
+function isPngContentType(contentType: string | null): boolean {
+  return contentType !== null && PNG_CONTENT_TYPE_RE.test(contentType.trim());
+}
 
 export interface TileProxyOptions {
   titilerUrl?: string;
@@ -51,6 +59,18 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
       return;
     }
 
+    let coords: { z: number; x: number; y: number };
+    try {
+      coords = validateNdviTileCoords(request.z, request.x, request.y);
+    } catch (error) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(400).json({
+        code: 'INVALID_NDVI_QUERY',
+        message: error instanceof Error ? error.message : 'Invalid NDVI tile coordinates.'
+      });
+      return;
+    }
+
     const rawAssetUrl = request.query.assetUrl;
     if (!rawAssetUrl) {
       res.setHeader('Cache-Control', 'no-store');
@@ -73,7 +93,7 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
       return;
     }
 
-    const target = new URL(`${titilerUrl.replace(/\/$/, '')}/cog/tiles/${request.z}/${request.x}/${request.y}.png`);
+    const target = new URL(`${titilerUrl.replace(/\/$/, '')}/cog/tiles/${coords.z}/${coords.x}/${coords.y}.png`);
     target.searchParams.set('expression', request.query.expression ?? '(B08-B04)/(B08+B04)');
     target.searchParams.set('url', assetUrl);
 
@@ -83,6 +103,17 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
       res.status(502).json({
         code: 'TITILER_ERROR',
         message: `TiTiler returned status ${upstream.status}.`,
+        available: false,
+        provenance: { evidenceTier: 1, provider: 'Element84 Earth Search' }
+      } satisfies TileUnavailableResponse);
+      return;
+    }
+
+    if (!isPngContentType(upstream.headers.get('content-type'))) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(502).json({
+        code: 'TITILER_ERROR',
+        message: 'TiTiler returned a non-PNG response.',
         available: false,
         provenance: { evidenceTier: 1, provider: 'Element84 Earth Search' }
       } satisfies TileUnavailableResponse);
@@ -113,14 +144,19 @@ export function createNdviRouter(service = new NdviStacService(), tileProxy = cr
   router.get('/api/raster/stac/tiles/:z/:x/:y.png', async (req: Request, res: Response) => {
     try {
       validateNdviTileQuery(req.query as Record<string, unknown>);
+      const coords = validateNdviTileCoords(req.params.z, req.params.x, req.params.y);
       await tileProxy({
-        z: String(req.params.z),
-        x: String(req.params.x),
-        y: String(req.params.y),
+        z: String(coords.z),
+        x: String(coords.x),
+        y: String(coords.y),
         query: req.query as Record<string, string | undefined>
       }, res);
-    } catch {
-      res.status(400).json({ code: 'INVALID_NDVI_QUERY', message: 'Invalid NDVI tile query.' });
+    } catch (error) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(400).json({
+        code: 'INVALID_NDVI_QUERY',
+        message: error instanceof NdviQueryValidationError ? error.message : 'Invalid NDVI tile query.'
+      });
     }
   });
 

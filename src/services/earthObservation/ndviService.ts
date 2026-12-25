@@ -2,11 +2,11 @@
  * ============================================================
  * FILE: src/services/earthObservation/ndviService.ts
  * PURPOSE:   Validate NDVI requests and query Sentinel-2 STAC scenes.
- * RESPONSIBILITIES:   - Enforce bounded bbox/date/cloud/expression inputs.
+ * RESPONSIBILITIES:   - Enforce bounded bbox/date/cloud/expression and tile coordinate inputs.
  *   - Apply a timeout to every STAC search and normalize scene provenance.
  *   - Confine caller-supplied raster URLs to allowlisted STAC asset hosts.
  * ARCHITECTURE ROLE:  Framework-independent Earth Observation service used by API routes.
- * KEY ELEMENTS:       - validateNdviQuery, validateNdviAssetUrl, NdviStacService, normalizeStacScene
+ * KEY ELEMENTS:       - validateNdviQuery, validateNdviTileQuery, validateNdviTileCoords, validateNdviAssetUrl, NdviStacService, normalizeStacScene
  * DEPENDENCIES:       - StacSentinelProvider.
  * DATA FLOW:  Input: validated NDVI query. Output: normalized Tier 1 STAC scenes.
  * CHANGE NOTES:  - The provider's existing bounded search is wrapped with a hard timeout.
@@ -29,6 +29,14 @@ const CANONICAL_NDVI = '(B08-B04)/(B08+B04)' as const;
 const DEFAULT_TIMEOUT_MS = 8_000;
 const MAX_TIMEOUT_MS = 10_000;
 const MAX_RESULTS = 20;
+const MAX_TILE_ZOOM = 22;
+const CANONICAL_TILE_INT_RE = /^\d+$/;
+
+export interface NdviTileCoords {
+  z: number;
+  x: number;
+  y: number;
+}
 
 /**
  * Raster COG hosts that Sentinel-2 L2A assets legitimately resolve to.
@@ -146,6 +154,33 @@ export function validateNdviTileQuery(input: Record<string, unknown>): void {
   if (input.assetUrl !== undefined) {
     validateNdviAssetUrl(String(input.assetUrl));
   }
+}
+
+function parseTileInt(value: unknown, name: 'z' | 'x' | 'y'): number {
+  if (typeof value !== 'string' || !CANONICAL_TILE_INT_RE.test(value)) {
+    throw new NdviQueryValidationError(`Tile coordinate ${name} must be a non-negative integer string`);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new NdviQueryValidationError(`Tile coordinate ${name} is out of safe integer range`);
+  }
+  return parsed;
+}
+
+export function validateNdviTileCoords(z: unknown, x: unknown, y: unknown): NdviTileCoords {
+  const parsedZ = parseTileInt(z, 'z');
+  if (parsedZ < 0 || parsedZ > MAX_TILE_ZOOM) {
+    throw new NdviQueryValidationError(`Tile zoom z must be between 0 and ${MAX_TILE_ZOOM}`);
+  }
+
+  const maxCoord = 2 ** parsedZ;
+  const parsedX = parseTileInt(x, 'x');
+  const parsedY = parseTileInt(y, 'y');
+  if (parsedX < 0 || parsedX >= maxCoord || parsedY < 0 || parsedY >= maxCoord) {
+    throw new NdviQueryValidationError(`Tile coordinates x and y must be between 0 and ${maxCoord - 1} for zoom ${parsedZ}`);
+  }
+
+  return { z: parsedZ, x: parsedX, y: parsedY };
 }
 
 function dateRange(query: NdviQueryInput): { start: number; end: number } {
