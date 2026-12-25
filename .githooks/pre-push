@@ -8,7 +8,7 @@
 # RESPONSIBILITIES:
 #   - Delegate full repository secret scan to scripts/quality/security-gate.sh --full (fail-closed)
 #   - Run ESLint (--max-warnings=1879) across src/, server.ts, bin/, scripts/learning/, scripts/qa/, scripts/data/, functions/src/, and firestore.rules
-#   - Run TypeScript typecheck (tsc --noEmit)
+#   - Run TypeScript typecheck (npm run typecheck)
 #
 # DEPENDENCIES:
 #   - scripts/quality/security-gate.sh + gitleaks (fail-closed when absent)
@@ -49,7 +49,7 @@ fi
 
 # 3. Run TypeScript Check
 echo "📘 [Pre-Push Gate] Running TypeScript compilation check..."
-if ! npx tsc --noEmit; then
+if ! npm run typecheck; then
   echo "❌ [Pre-Push Gate Error] TypeScript errors found! Push aborted."
   exit 1
 fi
