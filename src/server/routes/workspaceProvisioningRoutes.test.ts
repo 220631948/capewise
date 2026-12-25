@@ -570,7 +570,6 @@ test('auto-provision creates personal tenant, sets tenant_admin claims, writes u
     },
     async createCustomToken(uid: string, claims: Record<string, unknown>) {
       customTokenCalls += 1;
-      customTokenCalls += 1;
       return `custom_token_${uid}_${claims.tenantId}`;
     },
   } as any;
@@ -666,33 +665,11 @@ test('auto-provision is idempotent: calling twice returns original personal tena
   assert.equal(customTokenCalls, 1);
 });
 
-test('auto-provision detects existing legacy personal_{uid} tenant document without creating a duplicate tenant', async () => {
-  const db = createInMemoryFirestore({
-    tenants: {
-      personal_uid_legacy_1: {
-        id: 'personal_uid_legacy_1',
-        tenantId: 'personal_uid_legacy_1',
-        name: "Legacy User's Workspace",
-        workspaceType: 'personal',
-        ownerId: 'uid_legacy_1',
-        status: 'active',
-      },
-    },
+test('auto-provision preserves existing organization claims without overwriting or minting a token', async () => {
+  const db = createInMemoryFirestore();
+  const { adminAuth, claimsByUid, setCalls, customTokenCalls } = createMockAdminApp({
+    'user-existing-3': { role: 'standard_user', tenantId: 'tenant_existing_org' },
   });
-  const { adminApp, claimsByUid, setCalls, customTokenCalls } = createMockAdminApp();
-  let setClaimsCalls = 0;
-
-  const adminAuth = {
-    async getUser() {
-      return { customClaims: { role: 'standard_user', tenantId: 'tenant_existing_org' } };
-    },
-    async setCustomUserClaims() {
-      setClaimsCalls += 1;
-    },
-    async createCustomToken() {
-      throw new Error('should not mint token for existing tenant');
-    },
-  } as any;
 
   const handler = createAutoProvisionWorkspaceHandler({
     getDb: () => db,
