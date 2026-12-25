@@ -49,10 +49,14 @@
  *     ValuationAnomalyAnalysis model, calculated property rates savings, downloadable MPRA packet
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added URL `erf` query parameter support so ParcelDetailPage's
+ *     "Request Valuation Audit" action pre-loads the parcel automatically.
  *   - 2026-10-27: Created to remediate DEFECT-M2-001 (orphan /app/appeals quick-jump link).
  *     Provides first-class MPRA Section 49 objection workflow with WCAG 2.2 AA compliance.
  *   - 2026-12-21: Added validated Objector Particulars form with useAuth pre-fill and
  *     blocked PDF export until MPRA Section 49 objector details are valid.
+ *   - 2026-12-24: Refactored objector form state and fieldset JSX to shared
+ *     useObjectorParticularsForm hook and ObjectorParticularsFieldset component.
  *
  * AI AGENT NOTES:
  *   - Strictly adheres to AGENTS.md §5 statutory rate formulas via ValuationAppealService.
@@ -61,7 +65,7 @@
  */
 
 import React, { useState, useId, useMemo, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   Scale,
   Download,
@@ -73,15 +77,14 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
-import { useAuth } from '@/contexts/AuthContext';
-import { validateObjectorDetails, type ObjectorFieldName } from '@/lib/objectorValidation';
+import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
+import { useObjectorParticularsForm } from '@/components/valuation/useObjectorParticularsForm';
 import { ValuationAppealService } from '@/services/valuationAppealService';
 import { CADASTRE_PARCELS_STORE, searchCCTParcels } from '@/source_connectors/cctOpenDataClient';
 import type {
   ValuationAnomalyAnalysis,
   MpraObjectionFormType,
-  MpraObjectionPayload,
-  ObjectorDetails
+  MpraObjectionPayload
 } from '@/types/valuationAppeal';
 import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -96,17 +99,12 @@ const QUICK_PARCELS = [
 export const ValuationAppealsPage: React.FC = () => {
   useRouteMeta({ title: 'Valuation Appeals Console — CapeWise GIS' });
   const { toast } = useToast();
-  const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const lastLoadedErfParamRef = useRef<string | null>(null);
   const searchInputId = useId();
   const proposedValueInputId = useId();
   const motivationTextareaId = useId();
-  const objectorNameId = useId();
-  const objectorIdNumberId = useId();
-  const objectorRoleId = useId();
-  const objectorPhoneId = useId();
-  const objectorEmailId = useId();
-  const objectorAddressId = useId();
 
   // Search state
   const [searchQuery, setSearchQuery] = useState('1029');
@@ -138,64 +136,9 @@ export const ValuationAppealsPage: React.FC = () => {
   const [formType, setFormType] = useState<MpraObjectionFormType>('FORM_A_RESIDENTIAL');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
-  // Validated Objector Particulars state
-  const [objectorName, setObjectorName] = useState(() => user?.displayName?.trim() || '');
-  const [objectorIdNumber, setObjectorIdNumber] = useState('');
-  const [objectorRole, setObjectorRole] = useState<ObjectorDetails['role']>('OWNER');
-  const [objectorPhone, setObjectorPhone] = useState('');
-  const [objectorEmail, setObjectorEmail] = useState(() => user?.email?.trim() || '');
-  const [objectorAddress, setObjectorAddress] = useState(() => activeParcel.address || '');
-  const [touchedFields, setTouchedFields] = useState<Partial<Record<ObjectorFieldName, boolean>>>({});
-  const [hasAttemptedExport, setHasAttemptedExport] = useState(false);
-  const editedFieldsRef = useRef({
-    fullName: false,
-    emailAddress: false,
-    postalAddress: false,
+  const objectorForm = useObjectorParticularsForm({
+    parcelAddress: activeParcel.address,
   });
-
-  // Pre-fill name and email from signed-in profile if auth resolves asynchronously
-  useEffect(() => {
-    if (user?.displayName?.trim() && !editedFieldsRef.current.fullName) {
-      setObjectorName((prev) => (prev.trim() ? prev : user.displayName!.trim()));
-    }
-    if (user?.email?.trim() && !editedFieldsRef.current.emailAddress) {
-      setObjectorEmail((prev) => (prev.trim() ? prev : user.email!.trim()));
-    }
-  }, [user?.displayName, user?.email]);
-
-  // Sync postal address from active parcel until manually customized by the user
-  useEffect(() => {
-    if (!editedFieldsRef.current.postalAddress) {
-      setObjectorAddress(activeParcel.address || '');
-    }
-  }, [activeParcel.address]);
-
-  const objectorValidation = useMemo(
-    () =>
-      validateObjectorDetails({
-        fullName: objectorName,
-        idOrRegistrationNumber: objectorIdNumber,
-        role: objectorRole,
-        contactPhone: objectorPhone,
-        emailAddress: objectorEmail,
-        postalAddress: objectorAddress,
-      }),
-    [
-      objectorName,
-      objectorIdNumber,
-      objectorRole,
-      objectorPhone,
-      objectorEmail,
-      objectorAddress,
-    ]
-  );
-
-  const markFieldTouched = (field: ObjectorFieldName) => {
-    setTouchedFields((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
-  };
-
-  const getFieldError = (field: ObjectorFieldName): string | undefined =>
-    hasAttemptedExport || touchedFields[field] ? objectorValidation.errors[field] : undefined;
 
   // Calculate anomaly analysis using real ValuationAppealService
   const analysis: ValuationAnomalyAnalysis = useMemo(() => {
@@ -286,12 +229,23 @@ export const ValuationAppealsPage: React.FC = () => {
     }
   };
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
+  const handleSearchSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (searchQuery.trim()) {
       handleSelectErf(searchQuery.trim());
     }
   };
+
+  // Load parcel automatically when navigated with /app/appeals?erf=<erfNumber>
+  const handleSelectErfRef = useRef(handleSelectErf);
+  handleSelectErfRef.current = handleSelectErf;
+  const erfQueryParam = searchParams.get('erf')?.trim() || '';
+  useEffect(() => {
+    if (!erfQueryParam) return;
+    if (lastLoadedErfParamRef.current === erfQueryParam) return;
+    lastLoadedErfParamRef.current = erfQueryParam;
+    void handleSelectErfRef.current(erfQueryParam);
+  }, [erfQueryParam]);
 
   const handleToggleGround = (code: string) => {
     setSelectedGrounds((prev) =>
@@ -300,8 +254,7 @@ export const ValuationAppealsPage: React.FC = () => {
   };
 
   const handleGeneratePacket = async () => {
-    setHasAttemptedExport(true);
-    if (!objectorValidation.isValid) {
+    if (!objectorForm.attemptSubmit()) {
       toast({
         title: 'Objector Particulars Incomplete',
         description: 'Complete all required MPRA Section 49 objector fields before exporting the objection packet.',
@@ -317,7 +270,7 @@ export const ValuationAppealsPage: React.FC = () => {
         erfNumber: activeParcel.erfNumber,
         suburb: activeParcel.suburb,
         streetAddress: activeParcel.address,
-        objector: objectorValidation.sanitized,
+        objector: objectorForm.sanitized,
         rollValuationZar: analysis.currentRoll.marketValueZar,
         proposedValuationZar: effectiveProposedValue,
         currentRatesMonthlyZar: analysis.currentRoll.monthlyRatesZar,
@@ -350,8 +303,7 @@ export const ValuationAppealsPage: React.FC = () => {
   };
 
   return (
-    <main
-      role="main"
+    <div
       className="min-h-screen bg-surface-50 text-surface-900 transition-colors"
     >
       {/* Top Banner & Navigation Header */}
@@ -398,7 +350,7 @@ export const ValuationAppealsPage: React.FC = () => {
               variant="primary"
               size="sm"
               onClick={handleGeneratePacket}
-              disabled={isGeneratingPdf || !objectorValidation.isValid}
+              disabled={isGeneratingPdf || !objectorForm.isValid}
               className="flex items-center gap-1.5"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
@@ -795,196 +747,9 @@ export const ValuationAppealsPage: React.FC = () => {
                 </div>
 
                 {/* Objector Particulars Form Section */}
-                <fieldset className="space-y-3 rounded-xl border border-surface-200 bg-surface-50/70 p-3.5">
-                  <legend className="px-1 text-xs font-semibold text-surface-800">
-                    Objector Particulars (MPRA Section 49)
-                  </legend>
+                <ObjectorParticularsFieldset form={objectorForm} density="standard" />
 
-                  <div>
-                    <label
-                      htmlFor={objectorNameId}
-                      className="mb-1 block text-xs font-medium text-surface-700"
-                    >
-                      Full Legal Name <span className="text-state-error" aria-hidden="true">*</span>
-                    </label>
-                    <input
-                      id={objectorNameId}
-                      type="text"
-                      required
-                      autoComplete="name"
-                      value={objectorName}
-                      onChange={(e) => {
-                        editedFieldsRef.current.fullName = true;
-                        setObjectorName(e.target.value);
-                      }}
-                      onBlur={() => markFieldTouched('fullName')}
-                      placeholder="e.g. Thabo Mokoena"
-                      aria-invalid={Boolean(getFieldError('fullName'))}
-                      aria-describedby={getFieldError('fullName') ? `${objectorNameId}-error` : undefined}
-                      className={`w-full rounded-xl border bg-surface-50 px-3 py-2 text-xs text-surface-900 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                        getFieldError('fullName') ? 'border-state-error' : 'border-surface-300'
-                      }`}
-                    />
-                    {getFieldError('fullName') && (
-                      <p id={`${objectorNameId}-error`} role="alert" className="mt-1 text-[11px] text-state-error">
-                        {getFieldError('fullName')}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label
-                        htmlFor={objectorIdNumberId}
-                        className="mb-1 block text-xs font-medium text-surface-700"
-                      >
-                        SA ID / Registration # <span className="text-state-error" aria-hidden="true">*</span>
-                      </label>
-                      <input
-                        id={objectorIdNumberId}
-                        type="text"
-                        required
-                        value={objectorIdNumber}
-                        onChange={(e) => setObjectorIdNumber(e.target.value)}
-                        onBlur={() => markFieldTouched('idOrRegistrationNumber')}
-                        placeholder="13-digit ID or YYYY/NNNNNN/NN"
-                        aria-invalid={Boolean(getFieldError('idOrRegistrationNumber'))}
-                        aria-describedby={
-                          getFieldError('idOrRegistrationNumber') ? `${objectorIdNumberId}-error` : undefined
-                        }
-                        className={`w-full rounded-xl border bg-surface-50 px-3 py-2 text-xs text-surface-900 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                          getFieldError('idOrRegistrationNumber') ? 'border-state-error' : 'border-surface-300'
-                        }`}
-                      />
-                      {getFieldError('idOrRegistrationNumber') && (
-                        <p
-                          id={`${objectorIdNumberId}-error`}
-                          role="alert"
-                          className="mt-1 text-[11px] text-state-error"
-                        >
-                          {getFieldError('idOrRegistrationNumber')}
-                        </p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor={objectorRoleId}
-                        className="mb-1 block text-xs font-medium text-surface-700"
-                      >
-                        Legal Capacity
-                      </label>
-                      <select
-                        id={objectorRoleId}
-                        value={objectorRole}
-                        onChange={(e) => setObjectorRole(e.target.value as ObjectorDetails['role'])}
-                        className="w-full rounded-xl border border-surface-300 bg-surface-50 px-3 py-2 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                      >
-                        <option value="OWNER">Registered Owner</option>
-                        <option value="AUTHORIZED_REPRESENTATIVE">Authorized Representative</option>
-                        <option value="TENANT">Liable Tenant</option>
-                        <option value="ASSET_MANAGER">Asset Manager</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label
-                        htmlFor={objectorPhoneId}
-                        className="mb-1 block text-xs font-medium text-surface-700"
-                      >
-                        Contact Phone <span className="text-state-error" aria-hidden="true">*</span>
-                      </label>
-                      <input
-                        id={objectorPhoneId}
-                        type="tel"
-                        required
-                        autoComplete="tel"
-                        value={objectorPhone}
-                        onChange={(e) => setObjectorPhone(e.target.value)}
-                        onBlur={() => markFieldTouched('contactPhone')}
-                        placeholder="e.g. +27 82 555 0192"
-                        aria-invalid={Boolean(getFieldError('contactPhone'))}
-                        aria-describedby={getFieldError('contactPhone') ? `${objectorPhoneId}-error` : undefined}
-                        className={`w-full rounded-xl border bg-surface-50 px-3 py-2 text-xs text-surface-900 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                          getFieldError('contactPhone') ? 'border-state-error' : 'border-surface-300'
-                        }`}
-                      />
-                      {getFieldError('contactPhone') && (
-                        <p id={`${objectorPhoneId}-error`} role="alert" className="mt-1 text-[11px] text-state-error">
-                          {getFieldError('contactPhone')}
-                        </p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor={objectorEmailId}
-                        className="mb-1 block text-xs font-medium text-surface-700"
-                      >
-                        Email Address <span className="text-state-error" aria-hidden="true">*</span>
-                      </label>
-                      <input
-                        id={objectorEmailId}
-                        type="email"
-                        required
-                        autoComplete="email"
-                        value={objectorEmail}
-                        onChange={(e) => {
-                          editedFieldsRef.current.emailAddress = true;
-                          setObjectorEmail(e.target.value);
-                        }}
-                        onBlur={() => markFieldTouched('emailAddress')}
-                        placeholder="e.g. name@domain.co.za"
-                        aria-invalid={Boolean(getFieldError('emailAddress'))}
-                        aria-describedby={getFieldError('emailAddress') ? `${objectorEmailId}-error` : undefined}
-                        className={`w-full rounded-xl border bg-surface-50 px-3 py-2 text-xs text-surface-900 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                          getFieldError('emailAddress') ? 'border-state-error' : 'border-surface-300'
-                        }`}
-                      />
-                      {getFieldError('emailAddress') && (
-                        <p id={`${objectorEmailId}-error`} role="alert" className="mt-1 text-[11px] text-state-error">
-                          {getFieldError('emailAddress')}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor={objectorAddressId}
-                      className="mb-1 block text-xs font-medium text-surface-700"
-                    >
-                      Postal Address <span className="text-state-error" aria-hidden="true">*</span>
-                    </label>
-                    <input
-                      id={objectorAddressId}
-                      type="text"
-                      required
-                      autoComplete="street-address"
-                      value={objectorAddress}
-                      onChange={(e) => {
-                        editedFieldsRef.current.postalAddress = true;
-                        setObjectorAddress(e.target.value);
-                      }}
-                      onBlur={() => markFieldTouched('postalAddress')}
-                      placeholder="Postal or street address for municipal notices"
-                      aria-invalid={Boolean(getFieldError('postalAddress'))}
-                      aria-describedby={getFieldError('postalAddress') ? `${objectorAddressId}-error` : undefined}
-                      className={`w-full rounded-xl border bg-surface-50 px-3 py-2 text-xs text-surface-900 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                        getFieldError('postalAddress') ? 'border-state-error' : 'border-surface-300'
-                      }`}
-                    />
-                    {getFieldError('postalAddress') && (
-                      <p id={`${objectorAddressId}-error`} role="alert" className="mt-1 text-[11px] text-state-error">
-                        {getFieldError('postalAddress')}
-                      </p>
-                    )}
-                  </div>
-                </fieldset>
-
-                {!objectorValidation.isValid && (
+                {!objectorForm.isValid && (
                   <p className="text-[11px] text-surface-600 dark:text-surface-400">
                     Complete all required objector particulars above to enable MPRA PDF export.
                   </p>
@@ -997,7 +762,7 @@ export const ValuationAppealsPage: React.FC = () => {
                     size="lg"
                     className="w-full flex items-center justify-center gap-2 py-3"
                     onClick={handleGeneratePacket}
-                    disabled={isGeneratingPdf || !objectorValidation.isValid}
+                    disabled={isGeneratingPdf || !objectorForm.isValid}
                   >
                     <Download className="h-4 w-4" aria-hidden="true" />
                     <span>
@@ -1012,6 +777,6 @@ export const ValuationAppealsPage: React.FC = () => {
           </section>
         </div>
       </div>
-    </main>
+    </div>
   );
 };

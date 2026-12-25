@@ -266,6 +266,7 @@ export const LandingPage: React.FC = () => {
     <div className="relative min-h-screen overflow-x-hidden bg-surface-950 text-white selection:bg-primary-500/30">
       {/* ── 1. Single Persistent Background WebGL Map Canvas ───────────────── */}
       {isReducedMotion || !webglAvailable ? (
+        /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Full-bleed z-0 reduced-motion background canvas, not a modal overlay */
         <div className="fixed! inset-0 z-0 h-screen w-screen overflow-hidden opacity-40">
           <ReducedMotionFallback />
         </div>

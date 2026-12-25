@@ -32,6 +32,8 @@
  *
  * CHANGE NOTES:
  *   - Returns null when either prop is null.
+ *   - 2026-12-24: Converted badge trigger to a keyboard-focusable button wrapped in
+ *     Radix Tooltip (WCAG 2.2 SC 1.4.13, SC 2.1.1).
  *
  * AI AGENT NOTES:
  *   - Styling is driven by the bgStyles and Icons lookup maps.
@@ -41,6 +43,7 @@ import React from 'react';
 import { ConfidenceCategory } from '../../types/valuation';
 import { cn } from '../../lib/utils';
 import { ShieldCheck, ShieldAlert, Shield } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 
 interface Props {
   score: number | null;
@@ -65,14 +68,22 @@ export const ConfidenceScoreBadge: React.FC<Props> = ({ score, category }) => {
   const Icon = Icons[category];
 
   return (
-    <div className="group relative">
-      <div className={cn("flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold uppercase", bgStyles[category])}>
-        <Icon className="w-3 h-3" />
-        <span>{category} ({score}%)</span>
-      </div>
-      <div className="absolute top-full right-0 mt-1 w-48 bg-surface-900 text-white text-[10px] p-2 rounded shadow-lg opacity-0 group-hover:opacity-100 transition-opacity z-10 pointer-events-none">
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            "flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold uppercase cursor-help focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+            bgStyles[category]
+          )}
+        >
+          <Icon className="w-3 h-3" aria-hidden="true" />
+          <span>{category} ({score}%)</span>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" align="end" className="max-w-48 text-[10px]">
         This score indicates how reliable the estimated property value is based on available data.
-      </div>
-    </div>
+      </TooltipContent>
+    </Tooltip>
   );
 };

@@ -9,7 +9,8 @@
  *
  * RESPONSIBILITIES:
  *   - Store the list of compare items (max 4, no duplicates)
- *   - Provide add/remove/clear/isComparing operations
+ *   - Persist and hydrate compare items via versioned localStorage
+ *   - Provide add/remove/clear/isComparing operations and logout cleanup
  *
  * ARCHITECTURE ROLE:
  *   Lightweight global state provider for the comparison feature
@@ -18,25 +19,28 @@
  * KEY ELEMENTS:
  *   - CompareProvider, useCompareState
  *   - MAX_COMPARE_ITEMS (exported tray cap; the single source of the "4")
+ *   - COMPARE_STORAGE_KEY, loadPersistedCompareItems, persistCompareItems, clearPersistedCompareItems
  *   - CompareItem / CompareItemType types (exported)
  *
  * DEPENDENCIES:
- *   - react (createContext, useContext, useState)
+ *   - react (createContext, useContext, useEffect, useRef, useState)
  *
  * DATA FLOW:
  *   Input:
  *     children: ReactNode
  *   Output:
- *     CompareContext value consumed via useCompareState()
+ *     CompareContext value consumed via useCompareState(); persisted to localStorage
  *
  * CHANGE NOTES:
  *   - Compare list is capped at 4 items.
+ *   - Persisted under versioned key `capewise_compare_items_v1` with schema validation
+ *     and logout cleanup via `clearPersistedCompareItems()`.
  *
  * AI AGENT NOTES:
- *   - Data is held in memory only; not persisted.
+ *   - Storage reads/writes are guarded for SSR, private mode, and quota errors.
  * ============================================================
  */
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState, useCallback, useMemo, ReactNode } from 'react';
 
 export type CompareItemType = 'parcel' | 'area' | 'saved-map' | 'bookmark';
 
@@ -62,39 +66,184 @@ interface CompareContextType {
 
 const CompareContext = createContext<CompareContextType | undefined>(undefined);
 
-export const CompareProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [compareItems, setCompareItems] = useState<CompareItem[]>([]);
+export const COMPARE_STORAGE_KEY = 'capewise_compare_items_v1';
+const COMPARE_SCHEMA_VERSION = 1;
+const COMPARE_CLEAR_EVENT = 'capewise:compare:clear';
+const VALID_COMPARE_TYPES = new Set<CompareItemType>(['parcel', 'area', 'saved-map', 'bookmark']);
 
-  const addToCompare = (item: CompareItem) => {
+interface PersistedComparePayload {
+  schemaVersion: number;
+  items: CompareItem[];
+}
+
+function sanitizeCompareItem(raw: unknown): CompareItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Record<string, unknown>;
+  const id = typeof candidate.id === 'string' ? candidate.id.trim() : '';
+  if (!id) return null;
+  if (typeof candidate.type !== 'string' || !VALID_COMPARE_TYPES.has(candidate.type as CompareItemType)) {
+    return null;
+  }
+  const title = typeof candidate.title === 'string' ? candidate.title : '';
+  if (!title) return null;
+  const subtitle = typeof candidate.subtitle === 'string' ? candidate.subtitle : undefined;
+  const projectId: string | null =
+    typeof candidate.projectId === 'string' ? candidate.projectId : null;
+
+  return {
+    id,
+    type: candidate.type as CompareItemType,
+    title,
+    ...(subtitle !== undefined ? { subtitle } : {}),
+    projectId,
+    ...(candidate.data !== undefined ? { data: candidate.data } : {}),
+  };
+}
+
+function normalizeCompareItems(rawItems: unknown[]): CompareItem[] {
+  const seen = new Set<string>();
+  const normalized: CompareItem[] = [];
+  for (const raw of rawItems) {
+    if (normalized.length >= MAX_COMPARE_ITEMS) break;
+    const item = sanitizeCompareItem(raw);
+    if (!item || seen.has(item.id)) continue;
+    seen.add(item.id);
+    normalized.push(item);
+  }
+  return normalized;
+}
+
+/**
+ * Hydrates persisted compare items from localStorage with schema validation,
+ * deduplication, and MAX_COMPARE_ITEMS enforcement. Safe in SSR/private mode.
+ */
+export function loadPersistedCompareItems(): CompareItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(COMPARE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Partial<PersistedComparePayload> | null;
+    if (!parsed || parsed.schemaVersion !== COMPARE_SCHEMA_VERSION || !Array.isArray(parsed.items)) {
+      return [];
+    }
+    return normalizeCompareItems(parsed.items);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Persists compare items to localStorage. Removes the key when empty so sign-out
+ * and clear-all leave no stale storage behind. If a quota error occurs (for example
+ * when items carry large geometry payloads), retries storing slim metadata only.
+ */
+export function persistCompareItems(items: CompareItem[]): void {
+  if (typeof window === 'undefined') return;
+  const normalized = normalizeCompareItems(items);
+  if (normalized.length === 0) {
+    try {
+      window.localStorage.removeItem(COMPARE_STORAGE_KEY);
+    } catch {
+      // Storage unavailable; keep in-memory state working.
+    }
+    return;
+  }
+  const payload: PersistedComparePayload = {
+    schemaVersion: COMPARE_SCHEMA_VERSION,
+    items: normalized,
+  };
+  try {
+    window.localStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Retry without bulky `data` payloads if quota was exceeded
+    try {
+      const slimPayload: PersistedComparePayload = {
+        schemaVersion: COMPARE_SCHEMA_VERSION,
+        items: normalized.map(({ data: _data, ...rest }) => rest),
+      };
+      window.localStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(slimPayload));
+    } catch {
+      // Storage unavailable or quota still exceeded; keep in-memory state working.
+    }
+  }
+}
+
+/**
+ * Clears persisted compare items from localStorage and notifies any mounted
+ * CompareProvider to reset in-memory state (called on logout).
+ */
+export function clearPersistedCompareItems(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(COMPARE_STORAGE_KEY);
+  } catch {
+    // Storage unavailable; never fatal on sign-out.
+  }
+  try {
+    window.dispatchEvent(new Event(COMPARE_CLEAR_EVENT));
+  } catch {
+    // Ignore environments without Event support.
+  }
+}
+export const CompareProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const [compareItems, setCompareItems] = useState<CompareItem[]>(loadPersistedCompareItems);
+  const isFirstRender = useRef(true);
+
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+    persistCompareItems(compareItems);
+  }, [compareItems]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleClear = () => {
+      setCompareItems([]);
+    };
+    window.addEventListener(COMPARE_CLEAR_EVENT, handleClear);
+    return () => {
+      window.removeEventListener(COMPARE_CLEAR_EVENT, handleClear);
+    };
+  }, []);
+
+  const addToCompare = useCallback((item: CompareItem) => {
     setCompareItems((prev) => {
       if (prev.find((i) => i.id === item.id)) return prev; // Avoid duplicates
       if (prev.length >= MAX_COMPARE_ITEMS) return prev; // Max items
       return [...prev, item];
     });
-  };
+  }, []);
 
-  const removeFromCompare = (id: string) => {
+  const removeFromCompare = useCallback((id: string) => {
     setCompareItems((prev) => prev.filter((item) => item.id !== id));
-  };
+  }, []);
 
-  const clearCompare = () => {
+  const clearCompare = useCallback(() => {
     setCompareItems([]);
-  };
+  }, []);
 
-  const isComparing = (id: string) => {
-    return compareItems.some((item) => item.id === id);
-  };
+  const isComparing = useCallback(
+    (id: string) => {
+      return compareItems.some((item) => item.id === id);
+    },
+    [compareItems]
+  );
+
+  const value = useMemo<CompareContextType>(
+    () => ({
+      compareItems,
+      addToCompare,
+      removeFromCompare,
+      clearCompare,
+      isComparing,
+    }),
+    [compareItems, addToCompare, removeFromCompare, clearCompare, isComparing]
+  );
 
   return (
-    <CompareContext.Provider
-      value={{
-        compareItems,
-        addToCompare,
-        removeFromCompare,
-        clearCompare,
-        isComparing,
-      }}
-    >
+    <CompareContext.Provider value={value}>
       {children}
     </CompareContext.Provider>
   );

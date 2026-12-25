@@ -63,7 +63,7 @@ function makeDeps(opts: { admin?: unknown; db?: unknown; syncUser?: (...a: any[]
 
   const deps: SyncUserRouteDependencies = {
     getDb: () => db,
-    getAdminApp: () => (opts.admin === undefined ? { auth: {} } : opts.admin),
+    getAdminApp: () => (opts.admin === undefined ? ({ name: 'test', options: {} } as any) : (opts.admin as any)),
     syncUser: (async (uid: any, email: any, d: any) => {
       calls.syncUser.push([uid, email]);
       return opts.syncUser ? opts.syncUser(uid, email, d) : { uid, email, synced: true };
@@ -190,7 +190,7 @@ test('POST surfaces a service failure as 500 with the service message', async ()
   try {
     const res = await post({});
     assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: 'cloud sql down' });
+    assert.deepEqual(await res.json(), { error: 'cloud sql down', code: 'INTERNAL_ERROR' });
   } finally { stop(); }
 });
 
@@ -200,7 +200,7 @@ test('POST falls back to the documented safe message when the error has none', a
   try {
     const res = await post({});
     assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: 'Failed to sync user.' });
+    assert.deepEqual(await res.json(), { error: 'Failed to sync user.', code: 'INTERNAL_ERROR' });
   } finally { stop(); }
 });
 
