@@ -3,8 +3,10 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-25 (CI runs five parallel jobs: lint-typecheck-build, single-job tests running npm run test:discover, security-compliance including qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/security:env-names and actionlint/zizmor workflow linting, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps)
-CHANGE NOTES: - 2026-12-25: restored single-job `tests` running `npm run test:discover` in `.github/workflows/ci.yml`, pointed `test:all` and `.github/workflows/deploy-production.yml` to `npm run test:discover`, and updated local gate docs.
+LAST-VERIFIED: 2026-12-25 (CI runs five parallel jobs: lint-typecheck-build, single-job tests running npm run test:discover, security-compliance including qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/security:env-names and actionlint/zizmor workflow linting, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps; jules-pr-reconcile.yml includes read-only conflict-triage job; .gitattributes limits merge=union to CHANGELOG.md)
+CHANGE NOTES:
+  - 2026-12-25: restored single-job `tests` running `npm run test:discover` in `.github/workflows/ci.yml`, pointed `test:all` and `.github/workflows/deploy-production.yml` to `npm run test:discover`, and updated local gate docs.
+  - 2026-12-25: documented automated conflict-triage job, hot-file/wave labels, `.gitattributes` union-merge scope, `package-lock.json` regeneration, and clean branch recreation for historical secret-scan findings.
   - 2026-12-24: standardized CI and local runtime docs on Node 24 LTS (>=24.15.0 via .nvmrc and ./.github/actions/setup-node-npm) and documented local actionlint/zizmor checks.
   - 2026-12-24: documented fail-closed upstream result check contract on jobs.gate.
   - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
@@ -139,6 +141,42 @@ When editing files under `.github/workflows/` or `.github/actions/`, also run th
 actionlint
 zizmor --no-online-audits .github/workflows/ .github/actions/
 ```
+
+## Conflict triage and lockfile regeneration
+
+### Automated conflict triage (`jules-pr-reconcile.yml`)
+
+`.github/workflows/jules-pr-reconcile.yml` runs a read-only `conflict-triage` job (`contents: read`, `pull-requests: read`) on schedule and manual dispatch. For every open `CONFLICTING` PR targeting `master` or `main`, it initializes a temporary bare Git repository with `core.hooksPath=/dev/null` and runs `git merge-tree --write-tree --name-only --no-messages` against `origin/master` without ever checking out or executing PR-contributed code.
+
+The downstream `reconcile` job (`pull-requests: write`) syncs conflict labels and posts or updates an idempotent conflict comment (`<!-- jules-conflict-triage -->`) listing exact conflicting paths, hot-file tags, and the recommended resolution wave:
+
+| Label | Meaning |
+| --- | --- |
+| `conflict:package-json` | Conflict touches `package.json` |
+| `conflict:package-lock` | Conflict touches `package-lock.json` |
+| `conflict:server-ts` | Conflict touches `server.ts` |
+| `conflict:ci-yml` | Conflict touches `.github/workflows/ci.yml` |
+| `conflict:pages-app` | Conflict touches `src/pages/app/` |
+| `conflict-wave:1` | Disjoint or small conflicts (≤10 changed files, ≤3 conflicts, no hot-file collisions, or small Dependabot manifest bumps) — resolve first |
+| `conflict-wave:2` | Targeted backend/manifest/catalog conflicts (≤20 changed files) — resolve after Wave 1 |
+| `conflict-wave:3` | Multi-file UI, accessibility, or CI workflow refactors (21–100 changed files, or touching `src/pages/app/` or `.github/workflows/ci.yml`) |
+| `conflict-wave:4` | Repo-wide sweeps (>100 changed files) — rebase last after Waves 1–3 land |
+
+### Safe merge attributes (`.gitattributes`)
+
+The repository root `.gitattributes` enables `merge=union` **only** on safe append-only files (`CHANGELOG.md`). Never apply `merge=union` to structured source, manifest, lockfile, or workflow files (`package.json`, `package-lock.json`, `server.ts`, `.github/workflows/ci.yml`), because union merges produce invalid JSON/YAML or duplicate code blocks.
+
+### Regenerating `package-lock.json` after a conflict
+
+Never hand-merge `package-lock.json`. Resolve `package.json` cleanly first, then regenerate the lockfile deterministically from trunk and verify the install:
+
+```bash
+git checkout --theirs package-lock.json && npm install --package-lock-only && npm ci
+```
+
+### Clearing historical secret-scan failures
+
+Secret scanners (`GitGuardian Security Checks` and `gitleaks-action@v2`) inspect the full `base..head` commit history of a PR. If an earlier commit on a feature branch introduced a flagged fixture or token, a follow-up fix commit alone will not clear the scan. Recreate the PR on a fresh branch from `origin/master` carrying only the cleaned diff (without force-pushing protected history or weakening secret scanning) and close the superseded PR with a link to the replacement.
 
 ## Tracked-file caveat
 
