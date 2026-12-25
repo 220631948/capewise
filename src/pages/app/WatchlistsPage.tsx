@@ -39,13 +39,16 @@
  *     Watchlist CRUD and read-marking writes; map navigation; toasts
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Delegated deferred Undo deletes to DestructiveActionContext
+ *     (DEFAULT_UNDO_DELAY_MS = Infinity; commits on toast close lifecycle or
+ *     unmount flush, WCAG 2.2 SC 2.2.1 G198).
  *   - 2026-12-24: Added in-place watchlist editing (calling updateWatchlist),
  *     structured CoCT DMS zoning selector, /api/suburbs + static Cape Town suburb
  *     suggestions for allotment area, and View on Map card navigation with URL
  *     filter query params.
  *   - 2026-12-21: Guarded watchlist deletion with destructive ConfirmDialog and
- *     5-second deferred soft-delete backed by an Undo ToastAction; flushes
- *     uncancelled pending deletes on unmount.
+ *     deferred soft-delete backed by an Undo ToastAction; flushes uncancelled
+ *     pending deletes on unmount.
  *   - 2026-12-21: Added one-click Cape Town starter watchlist templates to the
  *     zero-watchlists empty state that prefill the create form.
  *   - 2026-11-06: Added alertsEnabled toggle per watchlist; optimistic create
@@ -59,7 +62,7 @@
  *     destructive (variant: 'destructive') so a failed mutation is obvious.
  */
 
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useWatchlists, type Watchlist, type WatchlistFilters } from '@/hooks/useWatchlists';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2, Pencil } from 'lucide-react';
@@ -67,7 +70,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
-import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
+import { DEFAULT_UNDO_DELAY_MS, useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
@@ -77,7 +80,6 @@ import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '@/utils/capeTownMunicipalSearch';
 import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
 
-const UNDO_DELETE_DELAY_MS = 5000;
 const SUBURB_FETCH_TIMEOUT_MS = 4000;
 
 const STATIC_CAPE_TOWN_SUBURBS: readonly string[] = Array.from(
@@ -152,12 +154,6 @@ export function buildWatchlistMapUrl(filters: WatchlistFilters): string {
   return qs ? `/app/map?${qs}` : '/app/map';
 }
 
-interface PendingDeleteEntry {
-  timer: ReturnType<typeof setTimeout>;
-  item: { id: string; name: string };
-  dismissToast: () => void;
-}
-
 export interface WatchlistsPageProps {
   watchlistsHook?: typeof useWatchlists;
   deleteDelayMs?: number;
@@ -205,7 +201,7 @@ export const STARTER_WATCHLIST_TEMPLATES = [
 
 export const WatchlistsPage = ({
   watchlistsHook = useWatchlists,
-  deleteDelayMs = UNDO_DELETE_DELAY_MS,
+  deleteDelayMs = DEFAULT_UNDO_DELAY_MS,
   suburbFetcher,
 }: WatchlistsPageProps = {}) => {
   useRouteMeta({ title: 'Watchlists & Alerts — CapeWise GIS' });
@@ -216,14 +212,7 @@ export const WatchlistsPage = ({
   const [editingWatchlist, setEditingWatchlist] = useState<Watchlist | null>(null);
   const [newWatchlist, setNewWatchlist] = useState<WatchlistFormState>(EMPTY_WATCHLIST_FORM);
   const [liveSuburbs, setLiveSuburbs] = useState<string[]>([]);
-  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
-  const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(() => new Set());
-  const pendingTimersRef = useRef<Map<string, PendingDeleteEntry>>(new Map());
-  const deleteWatchlistRef = useRef(deleteWatchlist);
-  const isMountedRef = useRef(true);
   const navigate = useNavigate();
-
-  deleteWatchlistRef.current = deleteWatchlist;
 
   useEffect(() => {
     if (!isCreating) return;
@@ -286,48 +275,6 @@ export const WatchlistsPage = ({
     if (!trimmed) return null;
     return STANDARD_ZONING_CODES.has(trimmed) ? null : trimmed;
   }, [newWatchlist.zoning]);
-
-  const commitDelete = async (wl: { id: string; name: string }) => {
-    try {
-      await deleteWatchlistRef.current(wl.id);
-      if (isMountedRef.current) {
-        setPendingDeleteIds((prev) => {
-          if (!prev.has(wl.id)) return prev;
-          const next = new Set(prev);
-          next.delete(wl.id);
-          return next;
-        });
-      }
-    } catch (err: unknown) {
-      if (isMountedRef.current) {
-        setPendingDeleteIds((prev) => {
-          if (!prev.has(wl.id)) return prev;
-          const next = new Set(prev);
-          next.delete(wl.id);
-          return next;
-        });
-      }
-      const msg = err instanceof Error ? err.message : 'Failed to delete watchlist.';
-      toast({ title: 'Failed to delete watchlist', description: msg, variant: 'destructive' });
-    }
-  };
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    const timers = pendingTimersRef.current;
-    return () => {
-      isMountedRef.current = false;
-      timers.forEach((entry, id) => {
-        clearTimeout(entry.timer);
-        timers.delete(id);
-        entry.dismissToast();
-        void deleteWatchlistRef.current(id).catch((err: unknown) => {
-          const msg = err instanceof Error ? err.message : 'Failed to delete watchlist.';
-          toast({ title: 'Failed to delete watchlist', description: msg, variant: 'destructive' });
-        });
-      });
-    };
-  }, [toast]);
 
   const buildFiltersFromForm = (form: WatchlistFormState, existing?: WatchlistFilters): WatchlistFilters => {
     const next: WatchlistFilters = {};

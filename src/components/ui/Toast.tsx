@@ -149,10 +149,10 @@ type ToastActionElement = React.ReactElement<typeof ToastAction>;
 // Toast icon helper — uses semantic state-* tokens per design system
 const toastIconMap = {
   default: null,
-  success: <CheckCircle className="h-5 w-5 text-state-success" />,
-  destructive: <AlertCircle className="h-5 w-5 text-state-error" />,
-  warning: <AlertTriangle className="h-5 w-5 text-state-warning" />,
-  info: <Info className="h-5 w-5 text-state-info" />,
+  success: <CheckCircle className="h-5 w-5 text-state-success" aria-hidden="true" />,
+  destructive: <AlertCircle className="h-5 w-5 text-state-error" aria-hidden="true" />,
+  warning: <AlertTriangle className="h-5 w-5 text-state-warning" aria-hidden="true" />,
+  info: <Info className="h-5 w-5 text-state-info" aria-hidden="true" />,
 };
 
 export {
