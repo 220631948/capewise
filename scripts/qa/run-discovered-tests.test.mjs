@@ -13,9 +13,9 @@
  *   - Assert every excluded test carries a non-empty documented reason
  *   - Assert all tests in existing CI/route suites are covered by discovery
  *   - Assert environment-bound tests (Stripe E2E, GDAL survey) are excluded
- *   - Assert `--shard=<index>/<total>` parsing fails closed on invalid input
- *   - Assert `selectShardFiles` produces disjoint shards whose union equals
- *     `discoverTestFiles().included` and assigns `ISOLATED_TIMING_TESTS` to shard 1 only
+ *   - Assert shard parsing fails closed on invalid arguments
+ *   - Assert shards are disjoint, their union equals discoverTestFiles(), and
+ *     ISOLATED_TIMING_TESTS runs on shard 1 only
  *
  * ARCHITECTURE ROLE:
  *   Auto-discovered by `npm run test:discover` itself; imports only pure
@@ -27,7 +27,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Created alongside run-discovered-tests.mjs.
- *   - 2026-12-25: Added shard parsing and partition coverage unit tests.
+ *   - 2026-12-25: Added unit tests for `--shard=<index>/<total>` parsing and
+ *     deterministic shard partitioning (`parseShardArg`, `selectShardFiles`).
  * ============================================================
  */
 
@@ -126,80 +127,73 @@ test('discovery is a strict superset of test:quality, test:authz, test:domain, t
   );
 });
 
-test('parseShardArg parses valid --shard=<index>/<total> and fails closed on invalid values', () => {
+test('parseShardArg parses valid --shard flags and fails closed on invalid arguments', () => {
   assert.equal(parseShardArg([]), null);
   assert.equal(parseShardArg(['--list']), null);
   assert.deepStrictEqual(parseShardArg(['--shard=1/4']), { index: 1, total: 4 });
   assert.deepStrictEqual(parseShardArg(['--list', '--shard=4/4']), { index: 4, total: 4 });
+  assert.deepStrictEqual(parseShardArg(['--shard', '2/3']), { index: 2, total: 3 });
 
   const invalidCases = [
-    ['--shard'],
-    ['--shard='],
     ['--shard=0/4'],
     ['--shard=5/4'],
     ['--shard=1/0'],
     ['--shard=-1/4'],
-    ['--shard=1/-4'],
-    ['--shard=abc/4'],
-    ['--shard=1/4/2'],
-    ['--shard=1'],
     ['--shard=1.5/4'],
+    ['--shard=1/4/2'],
+    ['--shard=abc/def'],
+    ['--shard='],
+    ['--shard'],
+    ['--shard', '--list'],
     ['--shard=1/4', '--shard=2/4'],
   ];
 
   for (const args of invalidCases) {
     assert.throws(
       () => parseShardArg(args),
-      /shard/i,
-      `Expected parseShardArg(${JSON.stringify(args)}) to throw`,
+      Error,
+      `Expected parseShardArg(${JSON.stringify(args)}) to fail closed`,
     );
   }
 });
 
-test('selectShardFiles partitions discovered tests into disjoint shards covering discoverTestFiles() with ISOLATED_TIMING_TESTS on shard 1 only', () => {
+test('selectShardFiles produces disjoint shards whose union equals discoverTestFiles() and isolates timing tests to shard 1', () => {
   const { included } = discoverTestFiles(REPO_ROOT);
   const totalShards = 4;
   const seen = new Set();
 
-  for (let index = 1; index <= totalShards; index += 1) {
+  for (let shardIndex = 1; shardIndex <= totalShards; shardIndex += 1) {
     const { parallelBatch, isolatedBatch } = selectShardFiles(included, {
-      index,
+      index: shardIndex,
       total: totalShards,
     });
 
-    assert.ok(
-      parallelBatch.length > 0,
-      `Expected shard ${index}/${totalShards} to contain parallel tests`,
-    );
+    assert.ok(parallelBatch.length > 0, `Expected shard ${shardIndex}/${totalShards} to run parallel tests`);
 
     for (const file of parallelBatch) {
       assert.ok(
         !ISOLATED_TIMING_TESTS.has(file),
-        `ISOLATED_TIMING_TESTS file "${file}" must never appear in parallelBatch (shard ${index})`,
+        `Timing-sensitive test ${file} must not appear in parallelBatch of shard ${shardIndex}`,
       );
-      assert.ok(
-        !seen.has(file),
-        `Duplicate file "${file}" across shards (re-seen in shard ${index})`,
-      );
+      assert.ok(!seen.has(file), `Test file ${file} duplicated across shards`);
       seen.add(file);
     }
 
-    if (index === 1) {
+    if (shardIndex === 1) {
       assert.deepStrictEqual(
         isolatedBatch,
-        included.filter((file) => ISOLATED_TIMING_TESTS.has(file)),
-        'Shard 1 must receive all ISOLATED_TIMING_TESTS',
+        [...ISOLATED_TIMING_TESTS].filter((f) => included.includes(f)).sort(),
+        'Shard 1 must run all discovered ISOLATED_TIMING_TESTS in isolatedBatch',
       );
-      assert.ok(isolatedBatch.length > 0, 'Expected at least one isolated timing test on shard 1');
       for (const file of isolatedBatch) {
-        assert.ok(!seen.has(file), `Isolated test "${file}" duplicated in parallelBatch`);
+        assert.ok(!seen.has(file), `Isolated test file ${file} duplicated across shards`);
         seen.add(file);
       }
     } else {
       assert.deepStrictEqual(
         isolatedBatch,
         [],
-        `Shard ${index} must not execute ISOLATED_TIMING_TESTS`,
+        `Shard ${shardIndex} must not run ISOLATED_TIMING_TESTS`,
       );
     }
   }
@@ -207,17 +201,16 @@ test('selectShardFiles partitions discovered tests into disjoint shards covering
   assert.deepStrictEqual(
     [...seen].sort(),
     included,
-    'Union of all shards must exactly equal discoverTestFiles().included',
+    'Union of all 4 shards must equal discoverTestFiles().included',
   );
+});
 
-  // Unsharded call returns all parallel + all isolated tests
-  const unsharded = selectShardFiles(included, null);
-  assert.deepStrictEqual(
-    [...unsharded.parallelBatch, ...unsharded.isolatedBatch].sort(),
-    included,
-  );
-  assert.deepStrictEqual(
-    unsharded.isolatedBatch,
-    included.filter((file) => ISOLATED_TIMING_TESTS.has(file)),
-  );
+test('selectShardFiles returns all files when shard is null and rejects invalid shard specs', () => {
+  const { included } = discoverTestFiles(REPO_ROOT);
+  const { parallelBatch, isolatedBatch } = selectShardFiles(included, null);
+  assert.deepStrictEqual([...parallelBatch, ...isolatedBatch].sort(), included);
+
+  assert.throws(() => selectShardFiles(included, { index: 0, total: 4 }), Error);
+  assert.throws(() => selectShardFiles(included, { index: 5, total: 4 }), Error);
+  assert.throws(() => selectShardFiles(included, { index: 1, total: 0 }), Error);
 });

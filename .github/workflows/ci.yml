@@ -17,7 +17,7 @@
 #
 # KEY ELEMENTS:
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
-#   - jobs.tests (4-leg parallel matrix: sharded npm run test:discover across shards 1-4)
+#   - jobs.tests (4-leg parallel sharded test:discover matrix: shard 1/4..4/4)
 #   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions npm ci + TypeScript build for functions/)
@@ -44,7 +44,9 @@
 #     concludes with success; without if: always(), GitHub marks the required
 #     check as skipped on upstream failure and treats skipped as passing
 #   - Concurrency cancels superseded runs per workflow+ref
-#   - Test execution delegates to npm run test:discover -- --shard=${SHARD}/4 across 4 parallel shards (scripts/qa/run-discovered-tests.mjs)
+#   - Test execution delegates to npm run test:discover -- --shard=<1..4>/4 (scripts/qa/run-discovered-tests.mjs)
+#   - 2026-12-25: restored npm run test:discover in jobs.tests as a 4-leg sharded matrix
+#     (shards 1..4) with fail-fast: false after merge 1d2039d5 reverted to manual suites.
 #   - 2026-11-04: conflict-marker step added. Markers compile, so no
 #     existing step could see the debris merge 0a781224 left on a default branch.
 #   - 2026-12-21: split serial validate job into parallel jobs, unified Node/gate
@@ -60,8 +62,6 @@
 #     into security-compliance to block newly orphaned non-UI and UI modules.
 #   - 2026-12-25: retired legacy main branch from push/pull_request triggers; master is
 #     the sole trunk branch.
-#   - 2026-12-25: wired 4-shard npm run test:discover matrix into jobs.tests to execute
-#     all discovered CI-safe test files in parallel with fail-fast: false.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)

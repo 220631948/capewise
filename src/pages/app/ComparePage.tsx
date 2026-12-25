@@ -53,13 +53,13 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ArrowLeft, Trash2, Map, LayoutDashboard, Component, Bookmark, Building2, MapPin, Tag, MessageSquare, Plus, ShieldCheck, Info, Link2 } from 'lucide-react';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { Button, EmptyState } from '@/components/ui';
+import { downloadBlob } from '@/utils/blobDownload';
 import { useToast } from '@/components/ui/useToast';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useProjects } from '@/hooks/useProjects';
 import { LiveCompareColumn } from '@/components/compare/LiveCompareColumn';
 import { AIComparisonSummary } from '@/components/compare/AIComparisonSummary';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { downloadBlob } from '@/utils/blobDownload';
 
 /**
  * Parses a comma-separated `?erfs=id1,id2` query value into deduplicated,

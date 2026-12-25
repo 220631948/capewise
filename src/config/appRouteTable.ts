@@ -75,7 +75,6 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   { path: 'planning/wizard', fullPath: '/app/planning/wizard', canonicalTarget: '/app/planning/wizard', disposition: 'nav', guard: 'auth' },
   { path: 'heritage', fullPath: '/app/heritage', canonicalTarget: '/app/heritage', disposition: 'nav', guard: 'auth' },
   { path: 'solar', fullPath: '/app/solar', canonicalTarget: '/app/solar', disposition: 'nav', guard: 'auth' },
-  { path: 'areas', fullPath: '/app/areas', canonicalTarget: '/app/areas', disposition: 'nav', guard: 'auth' },
   { path: 'suburbs', fullPath: '/app/suburbs', canonicalTarget: '/app/suburbs', disposition: 'nav', guard: 'auth' },
   { path: 'appeals', fullPath: '/app/appeals', canonicalTarget: '/app/appeals', disposition: 'nav', guard: 'auth' },
 
@@ -126,6 +125,7 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   { path: 'areas/:areaId', fullPath: '/app/areas/:areaId', canonicalTarget: '/app/areas/:areaId', disposition: 'subroute', guard: 'auth' },
 
   // Legacy redirect aliases
+  { path: 'areas', fullPath: '/app/areas', canonicalTarget: '/app/suburbs', disposition: 'redirect', guard: 'auth', redirectTo: '/app/suburbs' },
   { path: 'workspace', fullPath: '/app/workspace', canonicalTarget: '/app/projects', disposition: 'redirect', guard: 'auth', redirectTo: '/app/projects' },
   { path: 'feature-verification', fullPath: '/app/feature-verification', canonicalTarget: '/app/verification', disposition: 'redirect', guard: 'auth', redirectTo: '/app/verification' },
   { path: 'rezoning-wizard', fullPath: '/app/rezoning-wizard', canonicalTarget: '/app/planning/wizard', disposition: 'redirect', guard: 'auth', redirectTo: '/app/planning/wizard' },

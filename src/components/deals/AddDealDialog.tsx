@@ -12,7 +12,8 @@
  *   - Support pre-filled parcel information (Erf, address, valuation, zoning)
  *   - Allow stage selection across the 10 canonical pipeline stages
  *   - Set priority, target closing date, next actions, and investment notes
- *   - Persist to Firestore via useDeals with graceful local fallback
+ *   - Persist to Firestore via useDeals with real inline error reporting
+ *   - Guard submission against duplicate clicks and prevent modal dismissal while saving
  *   - Offer 1-click navigation to the deal pipeline or stay in the current view
  *
  * ARCHITECTURE ROLE:
@@ -48,7 +49,7 @@
  *   - Direct integration into RightDetailDrawer and CadastreDataTableModal
  *   - Deterministic CoCT statutory rates underwriting with live commercial/residential tariff calculation via canonical coctFY2025()
  *   - 2026-09-25: Added DealEvidenceDossier comprehensive capture, automated due-diligence gap checklist compilation, expandable evidence preview, and WCAG AA surface token contrast fixes.
- *   - 2026-12-25: Updated createDeal handling to distinguish 'persisted', 'staged_locally', and 'failed' outcomes; permanent or quota errors keep the dialog open with fields intact and show an inline error alert.
+ *   - 2026-12-25: Replaced fake "Deal staged locally" fallback with useAsyncAction mutation guard, structured DealMutationResult ('persisted', 'staged_locally', 'failed') handling, inline error alert, preserved form state on failure, and in-flight close lock.
  *
  * AI AGENT NOTES:
  *   - Currency values formatted in ZAR (South African Rand)
@@ -59,7 +60,9 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useDeals, type DealMutationResult } from '@/hooks/useDeals';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import { formatDealErrorMessage } from './dealErrorUtils';
 import type { 
   DealRecord, 
   DealStage, 
@@ -75,6 +78,7 @@ import { DEAL_STAGES_ORDERED, DEAL_STAGE_LABELS, isValidLngLat } from '@/types/d
 import { DataConfidenceTier } from '@/types/confidence';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Input } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/Textarea';
 import {
@@ -112,6 +116,10 @@ export interface AddDealDialogProps {
     spatialFindings?: SpatialFindingSnapshot[];
   };
   onSuccess?: (dealId: string) => void;
+  /** Optional persistence override (defaults to useDeals().createDeal). */
+  onCreateDeal?: (
+    deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>,
+  ) => Promise<DealMutationResult | string>;
   /** Optional override for dependency injection in tests; defaults to useDeals().createDeal */
   createDealOverride?: (
     deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>,
@@ -119,8 +127,9 @@ export interface AddDealDialogProps {
 }
 
 export const AddDealDialog: React.FC<AddDealDialogProps> = (props) => {
-  if (props.createDealOverride) {
-    return <AddDealDialogInner {...props} createDeal={props.createDealOverride} />;
+  const override = props.createDealOverride ?? props.onCreateDeal;
+  if (override) {
+    return <AddDealDialogInner {...props} createDeal={override} />;
   }
   return <AddDealDialogWithDeals {...props} />;
 };
@@ -134,7 +143,7 @@ const AddDealDialogInner: React.FC<
   AddDealDialogProps & {
     createDeal: (
       deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>,
-    ) => Promise<DealMutationResult>;
+    ) => Promise<DealMutationResult | string>;
   }
 > = ({
   isOpen,
@@ -154,8 +163,73 @@ const AddDealDialogInner: React.FC<
   const [value, setValue] = useState('');
   const [targetDate, setTargetDate] = useState('');
   const [notes, setNotes] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [failedResultError, setFailedResultError] = useState<string | null>(null);
+
+  const {
+    execute: executeCreateDeal,
+    isPending: isSubmitting,
+    error: thrownSubmitError,
+    reset: resetSubmitError,
+  } = useAsyncAction(
+    async (
+      dealPayload: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>,
+      navigateToDeals: boolean,
+      submittedProjectName: string,
+      submittedStage: DealStage,
+    ) => {
+      setFailedResultError(null);
+      const rawResult = await createDeal(dealPayload);
+      const result: DealMutationResult =
+        typeof rawResult === 'string'
+          ? { status: 'persisted', dealId: rawResult }
+          : rawResult;
+      return { result, navigateToDeals, submittedProjectName, submittedStage };
+    },
+    {
+      showErrorToast: false,
+      onSuccess: ({ result, navigateToDeals, submittedProjectName, submittedStage }) => {
+        if (result.status === 'persisted') {
+          toast({
+            title: 'Deal Registered with Evidence Dossier',
+            description: `"${submittedProjectName}" successfully saved to ${DEAL_STAGE_LABELS[submittedStage]} stage with frozen spatial underwriting.`,
+            variant: 'success',
+          });
+
+          onClose();
+          if (onSuccess && result.dealId) {
+            onSuccess(result.dealId);
+          }
+
+          if (navigateToDeals) {
+            navigate('/app/deals');
+          }
+          return;
+        }
+
+        if (result.status === 'staged_locally') {
+          toast({
+            title: 'Saved Locally (Pending Sync)',
+            description: `"${submittedProjectName}" was saved to your local retry queue because cloud sync could not be reached. It will show as Unsynced until synced.`,
+            variant: 'warning',
+          });
+
+          onClose();
+          if (onSuccess && result.dealId) {
+            onSuccess(result.dealId);
+          }
+
+          if (navigateToDeals) {
+            navigate('/app/deals');
+          }
+          return;
+        }
+
+        setFailedResultError(
+          result.error || 'Unable to save deal. Review your permissions or inputs and try again.',
+        );
+      },
+    },
+  );
 
   useEffect(() => {
     if (initialData && isOpen) {
@@ -167,7 +241,8 @@ const AddDealDialogInner: React.FC<
       setValue(initialData.value ? String(initialData.value) : '');
       setNotes(initialData.notes || '');
       setTargetDate((initialData.targetDate as string) || '');
-      setSubmitError(null);
+      setFailedResultError(null);
+      resetSubmitError();
     } else if (!isOpen) {
       setProjectName('');
       setParcelId('');
@@ -177,9 +252,10 @@ const AddDealDialogInner: React.FC<
       setValue('');
       setNotes('');
       setTargetDate('');
-      setSubmitError(null);
+      setFailedResultError(null);
+      resetSubmitError();
     }
-  }, [initialData, isOpen]);
+  }, [initialData, isOpen, resetSubmitError]);
 
   // Real-time statutory CoCT rates calculation via canonical coctFY2025() (AGENTS.md §5)
   const liveUnderwriting = React.useMemo(() => {
@@ -208,6 +284,8 @@ const AddDealDialogInner: React.FC<
 
   const handleSubmit = async (e: React.SyntheticEvent, navigateToDeals: boolean = false) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
     if (!projectName.trim() || !parcelId.trim()) {
       toast({
         title: 'Missing Required Fields',
@@ -217,171 +295,145 @@ const AddDealDialogInner: React.FC<
       return;
     }
 
-    setSubmitError(null);
-    setIsSubmitting(true);
-    try {
-      const numVal = parseFloat(value) || 0;
-      const valTier = initialData?.valuationTier ?? (numVal > 0 ? DataConfidenceTier.VERIFIED : DataConfidenceTier.UNAVAILABLE);
-      const areaSqm = initialData?.areaSqm;
-      const areaTier = initialData?.areaTier ?? (areaSqm ? DataConfidenceTier.COMPUTED : DataConfidenceTier.UNAVAILABLE);
+    const numVal = parseFloat(value) || 0;
+    const valTier = initialData?.valuationTier ?? (numVal > 0 ? DataConfidenceTier.VERIFIED : DataConfidenceTier.UNAVAILABLE);
+    const areaSqm = initialData?.areaSqm;
+    const areaTier = initialData?.areaTier ?? (areaSqm ? DataConfidenceTier.COMPUTED : DataConfidenceTier.UNAVAILABLE);
 
-      // Automated Due Diligence Gap Checklist compilation per SDD Decision D-2026-09-25-2
-      const dueDiligenceChecklist: UnderwritingChecklistItem[] = [
-        {
-          id: `dd-title-${Date.now()}-1`,
-          title: 'Deeds Office Title Deed & Servitudes Audit',
-          category: 'legal',
-          status: 'pending',
-          notes: 'Verify registered title deed, mortgage bonds, expropriations, and restrictive conditions.',
-          requiredForStage: 'due_diligence',
-        }
-      ];
-
-      if (valTier === DataConfidenceTier.UNAVAILABLE || numVal <= 0) {
-        dueDiligenceChecklist.push({
-          id: `dd-val-${Date.now()}-2`,
-          title: 'Municipal Valuation Roll Verification',
-          category: 'statutory',
-          status: 'pending',
-          notes: 'Parcel valuation is unlisted or 0 on GV2025 roll. Obtain official section 49 certificate or private desktop valuation.',
-          requiredForStage: 'site_analysis',
-        });
+    // Automated Due Diligence Gap Checklist compilation per SDD Decision D-2026-09-25-2
+    const dueDiligenceChecklist: UnderwritingChecklistItem[] = [
+      {
+        id: `dd-title-${Date.now()}-1`,
+        title: 'Deeds Office Title Deed & Servitudes Audit',
+        category: 'legal',
+        status: 'pending',
+        notes: 'Verify registered title deed, mortgage bonds, expropriations, and restrictive conditions.',
+        requiredForStage: 'due_diligence',
       }
+    ];
 
-      if (areaTier === DataConfidenceTier.UNAVAILABLE || !areaSqm) {
-        dueDiligenceChecklist.push({
-          id: `dd-sg-${Date.now()}-3`,
-          title: 'Surveyor-General Diagram Audit',
-          category: 'cadastral',
-          status: 'pending',
-          notes: 'Cadastral STArea extent missing from GIS layer. Request Surveyor-General approved diagram.',
-          requiredForStage: 'site_analysis',
-        });
-      }
+    if (valTier === DataConfidenceTier.UNAVAILABLE || numVal <= 0) {
+      dueDiligenceChecklist.push({
+        id: `dd-val-${Date.now()}-2`,
+        title: 'Municipal Valuation Roll Verification',
+        category: 'statutory',
+        status: 'pending',
+        notes: 'Parcel valuation is unlisted or 0 on GV2025 roll. Obtain official section 49 certificate or private desktop valuation.',
+        requiredForStage: 'site_analysis',
+      });
+    }
 
-      const hasHeritageFinding = (initialData?.spatialFindings ?? []).some(f => 
-        f.title.toLowerCase().includes('heritage') || 
-        f.title.toLowerCase().includes('hpoz') || 
-        f.details.toLowerCase().includes('hpoz')
-      );
-      if (hasHeritageFinding) {
-        dueDiligenceChecklist.push({
-          id: `dd-hpoz-${Date.now()}-4`,
-          title: 'Heritage Protection Overlay (HPOZ) Audit',
-          category: 'environmental',
-          status: 'pending',
-          notes: 'Property falls within or intersects an HPOZ conservation buffer. Review Section 162 municipal heritage consent requirements.',
-          requiredForStage: 'site_analysis',
-        });
-      }
+    if (areaTier === DataConfidenceTier.UNAVAILABLE || !areaSqm) {
+      dueDiligenceChecklist.push({
+        id: `dd-sg-${Date.now()}-3`,
+        title: 'Surveyor-General Diagram Audit',
+        category: 'cadastral',
+        status: 'pending',
+        notes: 'Cadastral STArea extent missing from GIS layer. Request Surveyor-General approved diagram.',
+        requiredForStage: 'site_analysis',
+      });
+    }
 
-      const statutoryUnderwriting: StatutoryUnderwritingSnapshot = {
-        valuationZar: numVal,
-        valuationTier: valTier,
-        rateFactor: liveUnderwriting.rateFactor,
-        taxableValuationZar: liveUnderwriting.taxableValuation,
-        rebateDeductionZar: liveUnderwriting.rebateDeduction,
-        monthlyRatesZar: liveUnderwriting.baseRatesMonthly,
-        fixedWaterTariffZar: liveUnderwriting.waterCharge,
-        fixedElectricityServiceZar: liveUnderwriting.electricityCharge,
-        fixedRefuseChargeZar: liveUnderwriting.refuseCharge,
-        totalMonthlyMunicipalCostZar: liveUnderwriting.totalMonthlyUtilityEstimateZar,
-        formulaReference: `CoCT Municipal Property Rates Act (MPRA) FY2025 via coctFY2025() (${liveUnderwriting.matrix.band.tier})`,
-        fiscalYear: 'FY2025',
-      };
+    const hasHeritageFinding = (initialData?.spatialFindings ?? []).some(f => 
+      f.title.toLowerCase().includes('heritage') || 
+      f.title.toLowerCase().includes('hpoz') || 
+      f.details.toLowerCase().includes('hpoz')
+    );
+    if (hasHeritageFinding) {
+      dueDiligenceChecklist.push({
+        id: `dd-hpoz-${Date.now()}-4`,
+        title: 'Heritage Protection Overlay (HPOZ) Audit',
+        category: 'environmental',
+        status: 'pending',
+        notes: 'Property falls within or intersects an HPOZ conservation buffer. Review Section 162 municipal heritage consent requirements.',
+        requiredForStage: 'site_analysis',
+      });
+    }
 
-      const coordinates = (initialData?.coordinates && isValidLngLat(initialData.coordinates))
-        ? initialData.coordinates
-        : undefined;
+    const statutoryUnderwriting: StatutoryUnderwritingSnapshot = {
+      valuationZar: numVal,
+      valuationTier: valTier,
+      rateFactor: liveUnderwriting.rateFactor,
+      taxableValuationZar: liveUnderwriting.taxableValuation,
+      rebateDeductionZar: liveUnderwriting.rebateDeduction,
+      monthlyRatesZar: liveUnderwriting.baseRatesMonthly,
+      fixedWaterTariffZar: liveUnderwriting.waterCharge,
+      fixedElectricityServiceZar: liveUnderwriting.electricityCharge,
+      fixedRefuseChargeZar: liveUnderwriting.refuseCharge,
+      totalMonthlyMunicipalCostZar: liveUnderwriting.totalMonthlyUtilityEstimateZar,
+      formulaReference: `CoCT Municipal Property Rates Act (MPRA) FY2025 via coctFY2025() (${liveUnderwriting.matrix.band.tier})`,
+      fiscalYear: 'FY2025',
+    };
 
-      const evidenceDossier: DealEvidenceDossier = {
-        snapshotVersion: '1.0',
-        capturedAt: new Date().toISOString(),
-        capturedByUid: 'analyst',
-        coordinates,
-        erfNumber: initialData?.erfNumber || (parcelId.replace(/^[a-z]+-/, '')),
-        parcelId: parcelId.trim(),
-        address: address.trim(),
-        areaSqm,
-        areaTier,
-        statutoryUnderwriting,
-        zoningEnvelope: initialData?.zoningEnvelope,
-        spatialFindings: initialData?.spatialFindings ?? [],
-        dueDiligenceChecklist,
-      };
+    const coordinates = (initialData?.coordinates && isValidLngLat(initialData.coordinates))
+      ? initialData.coordinates
+      : undefined;
 
-      const dealPayload: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'> = {
-        projectName: projectName.trim(),
-        parcelId: parcelId.trim(),
-        erfNumber: initialData?.erfNumber || (parcelId.replace(/^[a-z]+-/, '')),
-        address: address.trim(),
-        coordinates,
-        stage,
-        priority,
-        value: numVal,
-        monthlyRatesZar: statutoryUnderwriting.totalMonthlyMunicipalCostZar,
-        notes: notes.trim(),
-        expectedCloseDate: targetDate || undefined,
-        capRate: 8.5,
-        evidenceDossier,
-      };
+    const evidenceDossier: DealEvidenceDossier = {
+      snapshotVersion: '1.0',
+      capturedAt: new Date().toISOString(),
+      capturedByUid: 'analyst',
+      coordinates,
+      erfNumber: initialData?.erfNumber || (parcelId.replace(/^[a-z]+-/, '')),
+      parcelId: parcelId.trim(),
+      address: address.trim(),
+      areaSqm,
+      areaTier,
+      statutoryUnderwriting,
+      zoningEnvelope: initialData?.zoningEnvelope,
+      spatialFindings: initialData?.spatialFindings ?? [],
+      dueDiligenceChecklist,
+    };
 
-      const result = await createDeal(dealPayload);
+    const dealPayload: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'> = {
+      projectName: projectName.trim(),
+      parcelId: parcelId.trim(),
+      erfNumber: initialData?.erfNumber || (parcelId.replace(/^[a-z]+-/, '')),
+      address: address.trim(),
+      coordinates,
+      stage,
+      priority,
+      value: numVal,
+      monthlyRatesZar: statutoryUnderwriting.totalMonthlyMunicipalCostZar,
+      notes: notes.trim(),
+      expectedCloseDate: targetDate || undefined,
+      capRate: 8.5,
+      evidenceDossier,
+    };
 
-      if (result.status === 'persisted') {
-        toast({
-          title: 'Deal Registered with Evidence Dossier',
-          description: `"${projectName.trim()}" successfully saved to ${DEAL_STAGE_LABELS[stage]} stage with frozen spatial underwriting.`,
-          variant: 'success',
-        });
+    await executeCreateDeal(dealPayload, navigateToDeals, projectName.trim(), stage);
+  };
 
-        onClose();
-        if (onSuccess && result.dealId) {
-          onSuccess(result.dealId);
-        }
-
-        if (navigateToDeals) {
-          navigate('/app/deals');
-        }
-        return;
-      }
-
-      if (result.status === 'staged_locally') {
-        toast({
-          title: 'Saved Locally (Pending Sync)',
-          description: `"${projectName.trim()}" was saved to your local retry queue because cloud sync could not be reached. It will show as Unsynced until synced.`,
-          variant: 'warning',
-        });
-
-        onClose();
-        if (onSuccess && result.dealId) {
-          onSuccess(result.dealId);
-        }
-
-        if (navigateToDeals) {
-          navigate('/app/deals');
-        }
-        return;
-      }
-
-      const failureMessage =
-        result.error || 'Unable to save deal. Review your permissions or inputs and try again.';
-      setSubmitError(failureMessage);
-    } catch (err: unknown) {
-      const failureMessage =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Unable to save deal. Please try again.';
-      console.warn('Deal creation encountered an issue:', err);
-      setSubmitError(failureMessage);
-    } finally {
-      setIsSubmitting(false);
+  const handleOpenChange = (open: boolean) => {
+    if (!open && !isSubmitting) {
+      onClose();
     }
   };
 
+  const formattedSubmitError =
+    failedResultError ??
+    (thrownSubmitError
+      ? formatDealErrorMessage(
+          thrownSubmitError,
+          'Could not save this deal. Your entries have been kept so you can try again.',
+        )
+      : null);
+
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="bg-surface-900 border-surface-800 text-surface-100 sm:max-w-lg shadow-2xl">
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
+      <DialogContent
+        hideCloseButton={isSubmitting}
+        onEscapeKeyDown={(e) => {
+          if (isSubmitting) e.preventDefault();
+        }}
+        onPointerDownOutside={(e) => {
+          if (isSubmitting) e.preventDefault();
+        }}
+        onInteractOutside={(e) => {
+          if (isSubmitting) e.preventDefault();
+        }}
+        className="bg-surface-900 border-surface-800 text-surface-100 sm:max-w-lg shadow-2xl"
+      >
         <DialogHeader>
           <div className="flex items-center gap-2 mb-1">
             <span className="p-1.5 rounded-lg bg-primary-500/10 text-primary-400 border border-primary-500/20">
@@ -397,19 +449,6 @@ const AddDealDialogInner: React.FC<
         </DialogHeader>
 
         <form onSubmit={(e) => handleSubmit(e, false)} className="space-y-3.5 mt-2">
-          {submitError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-state-error/40 bg-state-error/10 p-3 text-xs text-state-error"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <div>
-                <p className="font-semibold">Unable to save deal</p>
-                <p className="text-[11px] mt-0.5 break-words">{submitError}</p>
-              </div>
-            </div>
-          )}
-
           {/* Project Name */}
           <div>
             <label htmlFor="modal-deal-projectName" className="text-[11px] font-semibold text-surface-300 block mb-1">
@@ -659,13 +698,23 @@ const AddDealDialogInner: React.FC<
             <span>Automated GV2025 rates overhead and yield are computed strictly via City of Cape Town sliding-tier formulas.</span>
           </div>
 
+          {/* Inline Save Error Alert */}
+          {formattedSubmitError && (
+            <InlineAlert variant="error" role="alert" title="Could not save deal">
+              <p>{formattedSubmitError}</p>
+            </InlineAlert>
+          )}
+
           {/* Modal Actions */}
           <div className="flex items-center justify-between pt-3 border-t border-surface-800">
             <Button
               type="button"
               variant="ghost"
-              onClick={onClose}
-              className="text-xs text-surface-400 hover:text-surface-100"
+              disabled={isSubmitting}
+              onClick={() => {
+                if (!isSubmitting) onClose();
+              }}
+              className="text-xs text-surface-400 hover:text-surface-100 disabled:opacity-50"
             >
               Cancel
             </Button>
@@ -674,18 +723,20 @@ const AddDealDialogInner: React.FC<
               <Button
                 type="submit"
                 disabled={isSubmitting}
+                aria-busy={isSubmitting}
                 className="bg-surface-800 hover:bg-surface-700 text-surface-100 text-xs cursor-pointer border border-surface-700"
               >
-                Save Deal
+                {isSubmitting ? 'Saving…' : 'Save Deal'}
               </Button>
 
               <Button
                 type="button"
                 disabled={isSubmitting}
+                aria-busy={isSubmitting}
                 onClick={(e) => handleSubmit(e, true)}
                 className="bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs cursor-pointer inline-flex items-center gap-1.5 shadow-md shadow-primary-600/20"
               >
-                <span>Save & View Pipeline</span>
+                <span>{isSubmitting ? 'Saving…' : 'Save & View Pipeline'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </Button>
             </div>
