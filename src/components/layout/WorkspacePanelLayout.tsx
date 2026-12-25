@@ -116,6 +116,7 @@ import {
 } from 'react-resizable-panels';
 import { cn } from '@/lib/utils';
 import { ChevronRight, Layers, X } from 'lucide-react';
+import { ResizePresetMenu } from '@/components/ui';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 
@@ -554,6 +555,26 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
     handle.resize(size);
   }, []);
 
+  const applyPanelPreset = useCallback(
+    (handle: PanelImperativeHandle | null, size: string) => {
+      if (!handle) return;
+      handle.expand();
+      handle.resize(size);
+      triggerMapResize();
+    },
+    []
+  );
+
+  const collapsePanelWithResize = useCallback(
+    (handle: PanelImperativeHandle | null, onAfterCollapse?: () => void) => {
+      if (!handle) return;
+      handle.collapse();
+      onAfterCollapse?.();
+      triggerMapResize();
+    },
+    []
+  );
+
   // v4 uses Group.defaultLayout + onLayoutChanged instead of autoSaveId/storage.
   // The legacy v2 payload is still accepted by useDefaultLayout when present.
   const triPanelLayout = useDefaultLayout({
@@ -865,10 +886,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
         {/* Left Discovery Rail Bottom Sheet (RESP-001: side sheet occluded the map) */}
         {leftPanelContent && effectiveLeftOpen && (
+          /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Multi-snap peek/mid/full map sheet keeps map interactive at peek */
           <div className="fixed inset-0 z-[var(--z-drawer,50)] pointer-events-none flex flex-col justify-end">
             {/* Backdrop active above peek so the map stays interactive at peek height */}
             {leftSnap !== 'peek' && (
               <div
+                /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Non-modal snap backdrop active only above peek */
                 className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
                 onClick={effectiveToggleLeft}
                 aria-hidden="true"
@@ -933,9 +956,11 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
         {/* Layer Panel Bottom Sheet (fallback when leftPanelContent not supplied) */}
         {!leftPanelContent && isLayerOpen && (
+          /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Multi-snap peek/mid/full map sheet keeps map interactive at peek */
           <div className="fixed inset-0 z-[var(--z-drawer,50)] pointer-events-none flex flex-col justify-end">
             {layerSnap !== 'peek' && (
               <div
+                /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Non-modal snap backdrop active only above peek */
                 className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
                 onClick={onToggleLayer}
                 aria-hidden="true"
@@ -995,10 +1020,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
         {/* Mobile Multi-Snap Bottom Sheet for RightDetailDrawer (DEC-UX-03) */}
         {isDetailOpen && (
+          /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Multi-snap peek/mid/full map sheet keeps map interactive at peek */
           <div className="fixed inset-0 z-[var(--z-drawer,50)] pointer-events-none flex flex-col justify-end">
             {/* Backdrop active in mid/full mode to allow map interaction in peek mode */}
             {mobileSnap !== 'peek' && (
               <div
+                /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Non-modal snap backdrop active only above peek */
                 className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
                 onClick={() => onToggleDetail?.(false)}
                 aria-hidden="true"
@@ -1159,6 +1186,84 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 />
               )}
 
+              {/* Single-pointer width preset controls for open adjacent panels (outside role="separator") */}
+              {!leftCollapsed && (
+                <div className="absolute left-2 top-1/2 -translate-y-1/2 z-[var(--z-tool-strip,30)]">
+                  <ResizePresetMenu
+                    label="Left discovery rail width presets"
+                    menuHeading="Discovery rail width"
+                    density="default"
+                    variant="surface"
+                    align="start"
+                    presets={[
+                      {
+                        label: 'Narrow (16%)',
+                        value: 16,
+                        onSelect: () => applyPanelPreset(activeLeftPanelRef.current, '16%'),
+                      },
+                      {
+                        label: 'Default (22%)',
+                        value: 22,
+                        onSelect: () => applyPanelPreset(activeLeftPanelRef.current, '22%'),
+                      },
+                      {
+                        label: 'Wide (32%)',
+                        value: 32,
+                        onSelect: () => applyPanelPreset(activeLeftPanelRef.current, '32%'),
+                      },
+                      {
+                        label: 'Collapse panel',
+                        value: 0,
+                        onSelect: () =>
+                          collapsePanelWithResize(activeLeftPanelRef.current, () => {
+                            setLeftCollapsed(true);
+                            if (effectiveLeftOpen) effectiveToggleLeft?.();
+                          }),
+                      },
+                    ]}
+                    className="shadow-md backdrop-blur-sm bg-surface-50/90 dark:bg-surface-900/90"
+                  />
+                </div>
+              )}
+
+              {!detailCollapsed && (
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 z-[var(--z-tool-strip,30)]">
+                  <ResizePresetMenu
+                    label="Context intelligence drawer width presets"
+                    menuHeading="Detail drawer width"
+                    density="default"
+                    variant="surface"
+                    align="end"
+                    presets={[
+                      {
+                        label: 'Narrow (25%)',
+                        value: 25,
+                        onSelect: () => applyPanelPreset(activeDetailDrawerRef.current, '25%'),
+                      },
+                      {
+                        label: 'Default (30%)',
+                        value: 30,
+                        onSelect: () => applyPanelPreset(activeDetailDrawerRef.current, '30%'),
+                      },
+                      {
+                        label: 'Wide (40%)',
+                        value: 40,
+                        onSelect: () => applyPanelPreset(activeDetailDrawerRef.current, '40%'),
+                      },
+                      {
+                        label: 'Collapse drawer',
+                        value: 0,
+                        onSelect: () =>
+                          collapsePanelWithResize(activeDetailDrawerRef.current, () => {
+                            updateDetailCollapsed(true);
+                          }),
+                      },
+                    ]}
+                    className="shadow-md backdrop-blur-sm bg-surface-50/90 dark:bg-surface-900/90"
+                  />
+                </div>
+              )}
+
               {/* Edge Affordance when Left Discovery is collapsed */}
               {leftCollapsed && (
                 <button
@@ -1306,6 +1411,121 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                   className="absolute inset-0 z-[var(--z-dock,40)] bg-transparent cursor-col-resize pointer-events-auto"
                   aria-hidden="true"
                 />
+              )}
+
+              {(!sidebarCollapsed || !layerCollapsed) && (
+                <div className="absolute left-2 top-1/2 -translate-y-1/2 z-[var(--z-tool-strip,30)] flex flex-col gap-1">
+                  {!sidebarCollapsed && (
+                    <ResizePresetMenu
+                      label="Navigation sidebar width presets"
+                      menuHeading="Sidebar width"
+                      density="default"
+                      variant="surface"
+                      align="start"
+                      presets={[
+                        {
+                          label: 'Narrow (15%)',
+                          value: 15,
+                          onSelect: () => applyPanelPreset(activeSidebarRef.current, '15%'),
+                        },
+                        {
+                          label: 'Default (20%)',
+                          value: 20,
+                          onSelect: () => applyPanelPreset(activeSidebarRef.current, '20%'),
+                        },
+                        {
+                          label: 'Wide (28%)',
+                          value: 28,
+                          onSelect: () => applyPanelPreset(activeSidebarRef.current, '28%'),
+                        },
+                        {
+                          label: 'Collapse sidebar',
+                          value: 0,
+                          onSelect: () =>
+                            collapsePanelWithResize(activeSidebarRef.current, () => {
+                              setSidebarCollapsed(true);
+                              if (isSidebarOpen) onToggleSidebar?.();
+                            }),
+                        },
+                      ]}
+                      className="shadow-md backdrop-blur-sm bg-surface-50/90 dark:bg-surface-900/90"
+                    />
+                  )}
+                  {!layerCollapsed && (
+                    <ResizePresetMenu
+                      label="Property intelligence panel width presets"
+                      menuHeading="Layer panel width"
+                      density="default"
+                      variant="surface"
+                      align="start"
+                      presets={[
+                        {
+                          label: 'Narrow (15%)',
+                          value: 15,
+                          onSelect: () => applyPanelPreset(activeLayerPanelRef.current, '15%'),
+                        },
+                        {
+                          label: 'Default (18%)',
+                          value: 18,
+                          onSelect: () => applyPanelPreset(activeLayerPanelRef.current, '18%'),
+                        },
+                        {
+                          label: 'Wide (25%)',
+                          value: 25,
+                          onSelect: () => applyPanelPreset(activeLayerPanelRef.current, '25%'),
+                        },
+                        {
+                          label: 'Collapse panel',
+                          value: 0,
+                          onSelect: () =>
+                            collapsePanelWithResize(activeLayerPanelRef.current, () => {
+                              setLayerCollapsed(true);
+                              if (isLayerOpen) onToggleLayer?.();
+                            }),
+                        },
+                      ]}
+                      className="shadow-md backdrop-blur-sm bg-surface-50/90 dark:bg-surface-900/90"
+                    />
+                  )}
+                </div>
+              )}
+
+              {!detailCollapsed && (
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 z-[var(--z-tool-strip,30)]">
+                  <ResizePresetMenu
+                    label="Property details drawer width presets"
+                    menuHeading="Detail drawer width"
+                    density="default"
+                    variant="surface"
+                    align="end"
+                    presets={[
+                      {
+                        label: 'Narrow (25%)',
+                        value: 25,
+                        onSelect: () => applyPanelPreset(activeDetailDrawerRef.current, '25%'),
+                      },
+                      {
+                        label: 'Default (30%)',
+                        value: 30,
+                        onSelect: () => applyPanelPreset(activeDetailDrawerRef.current, '30%'),
+                      },
+                      {
+                        label: 'Wide (40%)',
+                        value: 40,
+                        onSelect: () => applyPanelPreset(activeDetailDrawerRef.current, '40%'),
+                      },
+                      {
+                        label: 'Collapse drawer',
+                        value: 0,
+                        onSelect: () =>
+                          collapsePanelWithResize(activeDetailDrawerRef.current, () => {
+                            updateDetailCollapsed(true);
+                          }),
+                      },
+                    ]}
+                    className="shadow-md backdrop-blur-sm bg-surface-50/90 dark:bg-surface-900/90"
+                  />
+                </div>
               )}
 
               {sidebarCollapsed && (

@@ -72,10 +72,10 @@ export interface RailBookmarksPanelProps {
   onAddBookmark: () => void;
   onFocusBookmark: (bookmark: Bookmark) => void;
   onRenameBookmark: (id: string, nextLabel: string) => Promise<void>;
-  onDeleteBookmark: (id: string) => Promise<void>;
+  onDeleteBookmark: (id: string) => Promise<void> | void;
   onRestoreSavedMap: (savedMap: SavedMap) => void;
   onRenameSavedMap: (id: string, nextTitle: string) => Promise<void>;
-  onDeleteSavedMap: (id: string) => Promise<void>;
+  onDeleteSavedMap: (id: string) => Promise<void> | void;
   onRetryBookmarks?: () => void;
   onRetrySavedMaps?: () => void;
 }

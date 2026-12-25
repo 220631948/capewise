@@ -56,11 +56,12 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { Bot, Play, Loader2, FileText, CheckCircle2, AlertTriangle, Sparkles, MapPin, X } from 'lucide-react';
+import { Bot, Play, Loader2, FileText, CheckCircle2, Sparkles, MapPin, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { cn } from '@/lib/utils';
 import { useProfile } from '@/contexts/useProfile';
 
@@ -317,10 +318,9 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
               )}
 
               {report.status === 'error' && (
-                <div className="mt-3 p-2 bg-state-error-bg rounded border border-state-error-border flex items-center gap-2">
-                  <AlertTriangle className="w-3 h-3 text-state-error" />
-                  <p className="text-[10px] text-state-error">{report.error || 'System Failure'}</p>
-                </div>
+                <InlineAlert variant="error" className="mt-3 p-2 rounded items-center gap-2 text-[10px]">
+                  <p>{report.error || 'System Failure'}</p>
+                </InlineAlert>
               )}
 
               {report.status === 'processing' && (

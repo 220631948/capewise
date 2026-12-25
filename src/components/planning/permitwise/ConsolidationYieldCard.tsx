@@ -176,7 +176,7 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
           {lift.advisories.map((adv, idx) => (
             <div
               key={idx}
-              className="flex items-start gap-2 p-2.5 rounded-md bg-state-warning/80 border border-state-warning-border text-xs text-state-warning"
+              className="flex items-start gap-2 p-2.5 rounded-md bg-state-warning-bg border border-state-warning-border text-xs text-state-warning"
             >
               <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
               <span>{adv}</span>

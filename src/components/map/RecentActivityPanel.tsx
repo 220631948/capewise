@@ -16,17 +16,15 @@
  *     affordance
  *
  * ARCHITECTURE ROLE:
- *   Consumed by MapPage.tsx (activity tray) and invoked by
- *   SaveMapDialog.tsx via recordMapActivity to log snapshot saves.
- *   recordMapActivity can be called from anywhere to record an event.
+ *   Consumed by MapPage.tsx (activity tray, lazy-loaded). Activity writes are
+ *   handled by RecentActivityUtils.ts (recordMapActivity) so callers never
+ *   statically import this component chunk.
  *
  * KEY ELEMENTS:
- *   - RecentActivity interface (type: 'parcel' | 'annotation' |
- *     'snapshot')
- *   - recordMapActivity(type, title, metadata): writer utility
  *   - RecentActivityPanel (component, prop onRestoreActivity)
  *
  * DEPENDENCIES:
+ *   - ./RecentActivityUtils (RecentActivity type, ACTIVITY_EVENT_NAME)
  *   - localStorage (activity persistence)
  *   - lucide-react icons (Clock, Home, Pencil, Map, Navigation, Trash2,
  *     X)
@@ -55,55 +53,7 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, Home, Pencil, Map, Navigation, Trash2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-
-export interface RecentActivity {
-  id: string;
-  type: 'parcel' | 'annotation' | 'snapshot';
-  title: string;
-  timestamp: string;
-  metadata: {
-    id: string;
-    latitude: number;
-    longitude: number;
-    suburb?: string;
-    zoning?: string;
-    body?: string;
-    zoom?: number;
-    viewport?: any;
-    [key: string]: any;
-  };
-}
-
-// Global recording utility that updates localStorage and dispatches a window event
-export function recordMapActivity(type: 'parcel' | 'annotation' | 'snapshot', title: string, metadata: any) {
-  const activity: RecentActivity = {
-    id: `act_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-    type,
-    title,
-    timestamp: new Date().toISOString(),
-    metadata
-  };
-
-  try {
-    const raw = localStorage.getItem('capewise_recent_activities');
-    const existing: RecentActivity[] = raw ? JSON.parse(raw) : [];
-    
-    // Deduplicate similar activities
-    const updated = [
-      activity,
-      ...existing.filter(a => {
-        if (type === 'parcel' && a.type === 'parcel' && a.metadata.id === metadata.id) return false;
-        if (type === 'snapshot' && a.type === 'snapshot' && a.title === title) return false;
-        return true;
-      })
-    ].slice(0, 15); // limit to 15 items in history
-
-    localStorage.setItem('capewise_recent_activities', JSON.stringify(updated));
-    window.dispatchEvent(new CustomEvent('capewise-activity-updated'));
-  } catch (err) {
-    console.error('Failed to record map activity:', err);
-  }
-}
+import { ACTIVITY_EVENT_NAME, type RecentActivity } from './RecentActivityUtils';
 
 interface RecentActivityPanelProps {
   onRestoreActivity: (activity: RecentActivity) => void;
@@ -131,8 +81,8 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       loadActivities();
     };
 
-    window.addEventListener('capewise-activity-updated', handleUpdate);
-    return () => window.removeEventListener('capewise-activity-updated', handleUpdate);
+    window.addEventListener(ACTIVITY_EVENT_NAME, handleUpdate);
+    return () => window.removeEventListener(ACTIVITY_EVENT_NAME, handleUpdate);
   }, []);
 
   const clearHistory = (e: React.MouseEvent) => {
@@ -207,7 +157,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
               onClick={clearHistory}
               title="Clear Interaction Vault"
               aria-label="Clear interaction history"
-              className="p-1 hover:bg-state-error/40 border border-surface-800 rounded text-surface-400 hover:text-state-error cursor-pointer"
+              className="p-1 hover:bg-state-error-bg border border-surface-800 rounded text-surface-400 hover:text-state-error cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>

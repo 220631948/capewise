@@ -448,7 +448,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             type="button"
             onClick={() => setSelectedUnitId(null)}
             className="-mr-2 inline-flex items-center justify-center p-1.5 text-xs font-bold uppercase tracking-wider text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            aria-label="Back to unit roster"
+            aria-label="Back to roster — sectional units"
           >
             <span className="flex items-center gap-1">
               <ChevronRight className="h-3 w-3 rotate-180" /> Back to roster

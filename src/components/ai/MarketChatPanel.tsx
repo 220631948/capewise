@@ -90,7 +90,7 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
     setMessages([{ id: Date.now().toString(), role: 'ai', content: 'Chat history cleared. How can I help you today?' }]);
   };
 
-  const handleSend = async (e: React.FormEvent) => {
+  const handleSend = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!input.trim() || isTyping) return;
 

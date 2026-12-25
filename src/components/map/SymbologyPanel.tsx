@@ -376,7 +376,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
                   const cats = [...(localConfig.uniqueValueConfig?.categories || [])];
                   cats[i] = { ...cats[i], label: e.target.value };
                   updateConfig({ uniqueValueConfig: { ...localConfig.uniqueValueConfig, categories: cats } });
-                }} className="flex-1 text-xs bg-transparent border-0 outline-none" />
+                }} className="flex-1 text-xs bg-transparent border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1" />
               </div>
             ))}
           </div>

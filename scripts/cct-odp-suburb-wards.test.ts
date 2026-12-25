@@ -18,8 +18,20 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  queryCCTParcelsByCoords,
+  queryCCTZoningByCoords,
+  queryCctStreetAddressNumbers,
+  queryCctSuburbWards,
   queryAllCctSuburbWards,
   queryAllCctSuburbWardsGeoJson,
+  queryCCTParcelById,
+  searchCCTParcels,
+  PARCEL_OUT_FIELDS,
+  ZONING_OUT_FIELDS,
+  STREET_ADDRESS_OUT_FIELDS,
+  SUBURB_WARDS_OUT_FIELDS,
+  SUBURB_WARDS_GEOJSON_OUT_FIELDS,
+  SUBURB_WARDS_MAX_ALLOWABLE_OFFSET,
   type CctSuburbWardRecord,
 } from '../src/source_connectors/cctOpenDataClient';
 
@@ -176,5 +188,77 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
     const result = await queryAllCctSuburbWardsGeoJson();
     assert.equal(result.type, 'FeatureCollection');
     assert.equal(result.features.length, 0);
+  });
+
+  test('AC-7: all eight ArcGIS query functions use explicit outFields, prune ward geometry, and simplify ward GeoJSON', async () => {
+    const capturedUrls: URL[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const proxyUrl = new URL(String(input));
+      const upstream = proxyUrl.searchParams.get('url');
+      assert.ok(upstream, 'proxiedFetch must pass upstream ArcGIS url query parameter');
+      capturedUrls.push(new URL(upstream));
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/geo+json' },
+      });
+    }) as typeof fetch;
+
+    await queryCCTParcelsByCoords(18.43123, -33.93123);
+    await queryCCTZoningByCoords(18.43123, -33.93123);
+    await queryCctStreetAddressNumbers(18.43123, -33.93123, 250);
+    await queryCctSuburbWards(18.43123, -33.93123);
+    await queryAllCctSuburbWards();
+    await queryAllCctSuburbWardsGeoJson();
+    await queryCCTParcelById('987654');
+    await searchCCTParcels('Observatory');
+
+    assert.equal(capturedUrls.length, 8, 'expected 8 outgoing ArcGIS queries');
+
+    for (const u of capturedUrls) {
+      assert.notEqual(u.searchParams.get('outFields'), '*', `wildcard outFields=* forbidden on ${u.href}`);
+      assert.ok(
+        (u.searchParams.get('outFields') ?? '').length > 0,
+        `explicit outFields required on ${u.href}`,
+      );
+    }
+
+    const [
+      parcelByCoords,
+      zoningByCoords,
+      streetAddresses,
+      suburbWardsByPoint,
+      allSuburbWards,
+      allSuburbWardsGeoJson,
+      parcelById,
+      searchParcels,
+    ] = capturedUrls;
+
+    assert.equal(parcelByCoords.searchParams.get('outFields'), PARCEL_OUT_FIELDS);
+    assert.equal(parcelByCoords.searchParams.get('returnGeometry'), 'true');
+
+    assert.equal(zoningByCoords.searchParams.get('outFields'), ZONING_OUT_FIELDS);
+    assert.equal(zoningByCoords.searchParams.get('returnGeometry'), 'true');
+
+    assert.equal(streetAddresses.searchParams.get('outFields'), STREET_ADDRESS_OUT_FIELDS);
+    assert.equal(streetAddresses.searchParams.get('returnGeometry'), 'true');
+
+    assert.equal(suburbWardsByPoint.searchParams.get('outFields'), SUBURB_WARDS_OUT_FIELDS);
+    assert.equal(suburbWardsByPoint.searchParams.get('returnGeometry'), 'false');
+
+    assert.equal(allSuburbWards.searchParams.get('outFields'), SUBURB_WARDS_OUT_FIELDS);
+    assert.equal(allSuburbWards.searchParams.get('returnGeometry'), 'false');
+
+    assert.equal(allSuburbWardsGeoJson.searchParams.get('outFields'), SUBURB_WARDS_GEOJSON_OUT_FIELDS);
+    assert.equal(allSuburbWardsGeoJson.searchParams.get('returnGeometry'), 'true');
+    assert.equal(
+      allSuburbWardsGeoJson.searchParams.get('maxAllowableOffset'),
+      String(SUBURB_WARDS_MAX_ALLOWABLE_OFFSET),
+    );
+
+    assert.equal(parcelById.searchParams.get('outFields'), PARCEL_OUT_FIELDS);
+    assert.equal(parcelById.searchParams.get('returnGeometry'), 'true');
+
+    assert.equal(searchParcels.searchParams.get('outFields'), PARCEL_OUT_FIELDS);
+    assert.equal(searchParcels.searchParams.get('returnGeometry'), 'true');
   });
 });

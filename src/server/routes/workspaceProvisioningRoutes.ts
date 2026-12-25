@@ -2,31 +2,30 @@
  * ============================================================
  * FILE: src/server/routes/workspaceProvisioningRoutes.ts
  * PURPOSE:
- *   Idempotent personal workspace provisioning handlers for newly signed-up
- *   accounts. Ensures every authenticated user resolves a valid tenantId
- *   without creating duplicate tenant documents on retries, double-clicks,
- *   or repeat logins.
+ *   Canonical idempotent personal workspace provisioning handler for newly
+ *   signed-up accounts. Ensures every authenticated user resolves a valid
+ *   tenantId without creating duplicate tenant documents on retries,
+ *   double-clicks, or repeat logins.
  *
  * RESPONSIBILITIES:
- *   - POST /api/provision-personal-workspace — idempotently provision a
- *     personal tenant document (tenants/personal_{uid}), write/merge
- *     users/{uid} and user_profiles/{uid} with tenantId and
- *     workspaceType: 'personal', assign custom claims (role: 'tenant_admin',
- *     tenantId), and return a customToken for immediate client claim refresh.
  *   - POST /api/workspace/auto-provision — idempotently provision a personal
- *     workspace for tenantless callers, preserving existing tenancy and
- *     super_admin claims without duplication.
- *   - Preserve existing tenantId, workspaceType, and elevated roles (e.g.
- *     super_admin) when the caller already belongs to a workspace.
+ *     workspace (tenants/tenant_personal_{uid}) for tenantless callers, write
+ *     users/{uid} and user_profiles/{uid}, assign custom claims
+ *     (role: 'tenant_admin', tenantId), and return a customToken for immediate
+ *     client claim refresh.
+ *   - Detect existing tenancy across verified token claims, Admin Auth claims,
+ *     users/{uid}, user_profiles/{uid}, and existing tenants/tenant_personal_{uid}
+ *     or legacy tenants/personal_{uid} documents before creating a new tenant.
+ *   - Preserve existing organization tenantId and super_admin roles without
+ *     overwriting or downgrading claims.
  *   - Fail closed with 500 when Firebase Admin or Firestore is unavailable.
  *
  * ARCHITECTURE ROLE:
- *   Handler factories consumed by server.ts, which owns registration with
- *   requireAuth() and rate limiters.
+ *   Canonical handler factory consumed by server.ts, which owns registration
+ *   with requireAuth() and autoProvisionLimiter.
  *
  * KEY ELEMENTS:
- *   - WorkspaceProvisioningDependencies / WorkspaceProvisioningDeps
- *   - createProvisionPersonalWorkspaceHandler
+ *   - WorkspaceProvisioningDependencies
  *   - createAutoProvisionWorkspaceHandler
  *
  * DEPENDENCIES:
@@ -44,24 +43,26 @@
  * CHANGE NOTES:
  *   - 2026-12-21: Unified personal workspace provisioning handlers across
  *     POST /api/provision-personal-workspace and POST /api/workspace/auto-provision.
+ *   - 2026-12-24: Preserve existing tenant roles (defaulting to standard_user when
+ *     missing) whenever existingTenantId is set so organization members cannot
+ *     self-promote to tenant_admin via POST /api/provision-personal-workspace.
  *
  * AI AGENT NOTES:
- *   - Do not drop requireAuth() or rate limiters at the registration site.
+ *   - Do not drop requireAuth() or autoProvisionLimiter at the registration site.
  *   - Never accept uid or role from req.body; derive identity strictly from decodedToken.
  *   - Never downgrade an existing super_admin or overwrite an existing organization tenantId.
  * ============================================================
  */
 
 import type { RequestHandler } from 'express';
+import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 
 export interface WorkspaceProvisioningDependencies {
   getDb: () => any;
-  getAdminApp: () => any;
+  getAdminAuth: () => Auth | null;
 }
-
-export type WorkspaceProvisioningDeps = WorkspaceProvisioningDependencies;
 
 function nonEmptyString(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -91,8 +92,8 @@ export function createProvisionPersonalWorkspaceHandler(
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    const adminApp = deps.getAdminApp();
-    if (!adminApp || !db) {
+    const adminAuth = deps.getAdminAuth();
+    if (!adminAuth || !db) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }
 
@@ -115,7 +116,7 @@ export function createProvisionPersonalWorkspaceHandler(
 
       let existingClaims: Record<string, unknown> = {};
       try {
-        const authUser = await adminApp.auth().getUser(uid);
+        const authUser = await adminAuth.getUser(uid);
         if (authUser?.customClaims && typeof authUser.customClaims === 'object') {
           existingClaims = { ...authUser.customClaims };
         }
@@ -130,24 +131,28 @@ export function createProvisionPersonalWorkspaceHandler(
         (typeof userData.tenantId === 'string' && userData.tenantId.trim()) ||
         (typeof profileData.tenantId === 'string' && profileData.tenantId.trim()) ||
         (typeof existingClaims.tenantId === 'string' && existingClaims.tenantId.trim()) ||
+        (typeof decodedToken.tenantId === 'string' && decodedToken.tenantId.trim()) ||
         '';
 
       const existingRole =
-        (typeof existingClaims.role === 'string' && existingClaims.role) ||
-        (typeof userData.role === 'string' && userData.role) ||
-        (typeof profileData.role === 'string' && profileData.role) ||
+        (typeof existingClaims.role === 'string' && existingClaims.role.trim()) ||
+        (typeof decodedToken.role === 'string' && decodedToken.role.trim()) ||
+        (typeof userData.role === 'string' && userData.role.trim()) ||
+        (typeof profileData.role === 'string' && profileData.role.trim()) ||
         '';
 
       const isSuperAdmin =
         existingClaims.superadmin === true ||
+        decodedToken.superadmin === true ||
         existingRole === 'super_admin' ||
         userData.isSuperAdmin === true;
 
-      // Preserve super_admin and any existing tenant-scoped role; new personal workspace owners receive tenant_admin.
+      // Preserve super_admin and any existing tenant-scoped role (defaulting missing roles to standard_user);
+      // grant tenant_admin only when provisioning a new personal workspace for a tenantless caller.
       const resolvedRole = isSuperAdmin
         ? 'super_admin'
-        : existingTenantId && existingRole && existingRole !== 'standard_user'
-          ? existingRole
+        : existingTenantId
+          ? existingRole || 'standard_user'
           : 'tenant_admin';
 
       // Deterministic tenant ID keyed by uid guarantees concurrent retries never create duplicate tenant docs.
@@ -226,8 +231,8 @@ export function createProvisionPersonalWorkspaceHandler(
         nextClaims.superadmin = true;
       }
 
-      await adminApp.auth().setCustomUserClaims(uid, nextClaims);
-      const customToken = await adminApp.auth().createCustomToken(uid, nextClaims);
+      await adminAuth.setCustomUserClaims(uid, nextClaims);
+      const customToken = await adminAuth.createCustomToken(uid, nextClaims);
 
       return res.json({
         message: alreadyExisted
@@ -252,12 +257,12 @@ export function createProvisionPersonalWorkspaceHandler(
  * does not yet belong to a tenant.
  */
 export function createAutoProvisionWorkspaceHandler(
-  deps: WorkspaceProvisioningDeps,
+  deps: WorkspaceProvisioningDependencies,
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    const adminApp = deps.getAdminApp();
-    if (!adminApp || !db) {
+    const adminAuth = deps.getAdminAuth();
+    if (!adminAuth || !db) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }
 
@@ -267,7 +272,7 @@ export function createAutoProvisionWorkspaceHandler(
       const email = decodedToken.email || '';
       const displayName = nonEmptyString((decodedToken as Record<string, unknown>).name);
 
-      const authService = adminApp.auth();
+      const authService = adminAuth;
       let authUser: { customClaims?: Record<string, unknown> } | null = null;
       if (typeof authService.getUser === 'function') {
         try {
@@ -282,17 +287,10 @@ export function createAutoProvisionWorkspaceHandler(
           ? authUser.customClaims
           : {};
 
-      const isSuperAdmin =
-        decodedToken.superadmin === true ||
-        decodedToken.role === 'super_admin' ||
-        existingAuthClaims.superadmin === true ||
-        existingAuthClaims.role === 'super_admin' ||
-        identity.isSuperAdmin === true;
-
       // Check existing tenantId across verified token claims, Admin Auth claims, and Firestore.
       const claimTenantId =
         nonEmptyString(decodedToken.tenantId) ||
-        nonEmptyString(identity.tenantId) ||
+        nonEmptyString(identity?.tenantId) ||
         nonEmptyString(existingAuthClaims.tenantId);
 
       const [userSnap, profileSnap] = await Promise.all([
@@ -303,11 +301,38 @@ export function createAutoProvisionWorkspaceHandler(
       const userData = userSnap?.exists ? userSnap.data() : null;
       const profileData = profileSnap?.exists ? profileSnap.data() : null;
 
+      const isSuperAdmin =
+        decodedToken.superadmin === true ||
+        decodedToken.role === 'super_admin' ||
+        existingAuthClaims.superadmin === true ||
+        existingAuthClaims.role === 'super_admin' ||
+        identity?.isSuperAdmin === true ||
+        userData?.isSuperAdmin === true ||
+        userData?.role === 'super_admin' ||
+        profileData?.role === 'super_admin';
+
       const firestoreTenantId =
         nonEmptyString(userData?.tenantId) ||
         nonEmptyString(profileData?.tenantId);
 
-      const existingTenantId = claimTenantId || firestoreTenantId;
+      // Deterministic per-uid personal tenant IDs (canonical + legacy personal_{uid}).
+      const canonicalPersonalTenantId = `tenant_personal_${uid}`;
+      const legacyPersonalTenantId = `personal_${uid}`;
+
+      let existingPersonalTenantId: string | null = null;
+      if (!claimTenantId && !firestoreTenantId) {
+        const [canonicalTenantSnap, legacyTenantSnap] = await Promise.all([
+          db.collection('tenants').doc(canonicalPersonalTenantId).get().catch(() => null),
+          db.collection('tenants').doc(legacyPersonalTenantId).get().catch(() => null),
+        ]);
+        if (canonicalTenantSnap?.exists) {
+          existingPersonalTenantId = canonicalPersonalTenantId;
+        } else if (legacyTenantSnap?.exists) {
+          existingPersonalTenantId = legacyPersonalTenantId;
+        }
+      }
+
+      const existingTenantId = claimTenantId || firestoreTenantId || existingPersonalTenantId;
 
       if (isSuperAdmin || existingTenantId) {
         return res.json({
@@ -318,7 +343,7 @@ export function createAutoProvisionWorkspaceHandler(
       }
 
       // Deterministic per-uid personal tenant ID guarantees idempotency even under concurrent requests.
-      const tenantId = `tenant_personal_${uid}`;
+      const tenantId = canonicalPersonalTenantId;
       const workspaceName = derivePersonalWorkspaceName(displayName, email);
 
       await db.collection('tenants').doc(tenantId).set(

@@ -47,9 +47,10 @@
  */
 
 import React from "react";
-import { X, PenTool, Ruler, Layers } from "lucide-react";
+import { X, PenTool, Ruler, Layers, Sparkles } from "lucide-react";
 import { SpatialCommandBar } from "@/components/ai/SpatialCommandBar";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import { cn } from "@/lib/utils";
 
 export interface MapSearchZoneProps {
   showSpatialBuilder: boolean;
@@ -73,46 +74,63 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
 
   const isToolActive = activePrimaryTool !== "none";
 
-  // In idle mode, global search lives exclusively in AppLayout's OmniSearchPalette.
-  // Render MapSearchZone only when an active primary tool or the AI spatial builder is open.
-  if (isMobileSheetOpen || (!isToolActive && !showSpatialBuilder)) {
+  if (isMobileSheetOpen) {
     return null;
   }
 
   return (
     <div
       data-zone="map-search"
-      className="absolute top-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 isolate z-[var(--z-tool-strip,30)] pointer-events-auto flex flex-col items-center gap-2 max-w-[calc(100vw-1rem)] w-[calc(100vw-1rem)] sm:max-w-2xl sm:w-auto px-2 sm:px-0"
+      className="absolute top-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 isolate z-[var(--z-tool-strip,30)] pointer-events-auto flex flex-col items-center gap-2 max-w-[calc(100vw-1rem)] sm:max-w-2xl px-2 sm:px-0"
     >
-      {/* Active Tool Parameter Strip */}
-      {isToolActive && (
-        <div className="flex items-center gap-2 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl p-1.5 transition-[top] duration-300 w-full sm:w-auto overflow-x-auto sm:overflow-visible scrollbar-none">
-          <div className="flex items-center gap-3 px-2 py-1 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center gap-2 text-[11px] font-bold tracking-normal text-primary-600 dark:text-primary-400">
-              {activePrimaryTool === "draw" && <PenTool className="w-4 h-4" />}
-              {activePrimaryTool === "measure" && <Ruler className="w-4 h-4" />}
-              {activePrimaryTool === "buffer" && <Layers className="w-4 h-4" />}
-              <span>{activePrimaryTool} Active</span>
+      {/* Top Search & Command Strip: AI Command trigger + Active Tool Parameter Strip */}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setShowSpatialBuilder(!showSpatialBuilder)}
+          aria-pressed={showSpatialBuilder}
+          aria-label="AI Command"
+          title="AI Command — Natural language spatial query"
+          className={cn(
+            "inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-lg backdrop-blur-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap",
+            showSpatialBuilder
+              ? "bg-primary-500/15 text-primary-700 dark:text-primary-300 border-primary-500/40 ring-1 ring-primary-500/30"
+              : "bg-surface-50/90 dark:bg-surface-900/90 text-surface-800 dark:text-surface-200 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400"
+          )}
+        >
+          <Sparkles className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
+          <span>AI Command</span>
+        </button>
+
+        {isToolActive && (
+          <div className="flex items-center gap-2 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl p-1.5 transition-[top] duration-300 overflow-x-auto sm:overflow-visible scrollbar-none">
+            <div className="flex items-center gap-3 px-2 py-1 animate-in fade-in zoom-in-95 duration-200">
+              <div className="flex items-center gap-2 text-[11px] font-bold tracking-normal text-primary-600 dark:text-primary-400">
+                {activePrimaryTool === "draw" && <PenTool className="w-4 h-4" />}
+                {activePrimaryTool === "measure" && <Ruler className="w-4 h-4" />}
+                {activePrimaryTool === "buffer" && <Layers className="w-4 h-4" />}
+                <span>{activePrimaryTool} Active</span>
+              </div>
+
+              {/* Injected Tool Actions (Draw controls, Buffer radius slider, etc.) */}
+              {children}
+
+              <div className="h-4 w-px bg-surface-200/70 dark:bg-surface-700/60" />
+
+              {/* Exit Tool Mode Button */}
+              <button
+                type="button"
+                onClick={() => setActivePrimaryTool("none")}
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-2 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                aria-label="Exit Tool Mode"
+                title="Exit Tool Mode (Escape)"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-
-            {/* Injected Tool Actions (Draw controls, Buffer radius slider, etc.) */}
-            {children}
-
-            <div className="h-4 w-px bg-surface-200/70 dark:bg-surface-700/60" />
-
-            {/* Exit Tool Mode Button */}
-            <button
-              type="button"
-              onClick={() => setActivePrimaryTool("none")}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-2 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              aria-label="Exit Tool Mode"
-              title="Exit Tool Mode (Escape)"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Spatial Command Bar (AI Natural Language Queries) */}
       {showSpatialBuilder && (

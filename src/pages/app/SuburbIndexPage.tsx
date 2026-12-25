@@ -32,6 +32,8 @@
  *   Output: Rendered suburb dashboard UI + pagination controls
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Initialized searchQuery from URL `search` query parameter so
+ *     ParcelDetailPage suburb breadcrumbs filter the roll immediately.
  *   - 2026-11-10: Initial creation per design doc docs/designs/suburb-comparison-dashboard.md
  *   - 2026-11-11: Added SuburbAcknowledgementBanner and SuburbTermsOfUseBanner for data-provenance gating
  *   - 2026-11-27: Route and /api/suburbs registered — before that the page was
@@ -52,7 +54,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { SuburbListItem } from '@/types/suburb';
 import {
   SuburbTable,
@@ -64,13 +66,23 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SuburbIndexPage: React.FC = () => {
   useRouteMeta({ title: 'Suburb Comparison — CapeWise GIS' });
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialSearchParam = searchParams.get('search')?.trim() ?? '';
   const [suburbs, setSuburbs] = useState<SuburbListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<'medianValueZar' | 'zarPerSqm' | 'propertyCount'>('medianValueZar');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialSearchParam);
   const [currentPage, setCurrentPage] = useState(1);
+
+  useEffect(() => {
+    const param = searchParams.get('search')?.trim() ?? '';
+    if (param) {
+      setSearchQuery(param);
+      setCurrentPage(1);
+    }
+  }, [searchParams]);
   const [pageSize, setPageSize] = useState(20);
   const [isAcknowledged, setIsAcknowledged] = useState(false);
   const [isTermsAcknowledged, setIsTermsAcknowledged] = useState(false);

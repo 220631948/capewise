@@ -81,6 +81,10 @@ import {
   DevelopmentRightsService,
   type DevelopmentRightsResult,
 } from '@/services/planning/DevelopmentRightsService';
+import {
+  NULL_ISLAND_EPSILON_1E3,
+  isValidLngLat,
+} from '@/utils/coordinateGuards';
 
 export type DossierRiskTrend = 'High' | 'Moderate' | 'Low' | 'unknown';
 
@@ -321,12 +325,7 @@ export interface DossierTaxSection {
  */
 function isValidWgs84Coord(lngLat: unknown): lngLat is [number, number] {
   if (!Array.isArray(lngLat) || lngLat.length !== 2) return false;
-  const [lng, lat] = lngLat;
-  if (typeof lng !== 'number' || typeof lat !== 'number') return false;
-  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false;
-  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) return false;
-  if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false;
-  return true;
+  return isValidLngLat(lngLat[0], lngLat[1], NULL_ISLAND_EPSILON_1E3);
 }
 
 /**

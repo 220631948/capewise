@@ -25,7 +25,7 @@
 #
 # DEPENDENCIES:
 #   - actions/checkout@v4
-#   - ./.github/actions/setup-node-npm (Node 22 + pinned npm)
+#   - ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - actions/attest-build-provenance@v2
 #   - gh CLI (preinstalled); CHANGELOG.md entry for the version
 #
@@ -44,6 +44,9 @@
 #   - inputs.version is passed via step env (never interpolated in run)
 #   - Top-level permissions stay contents: read; write scopes
 #     (contents, id-token, attestations) are scoped to jobs.release
+#   - 2026-12-24: pinned all external actions to 40-char commit SHAs, set
+#     persist-credentials: false on checkout, and scoped git push auth to a
+#     single-command http extraheader derived from GH_TOKEN.
 #
 # AI AGENT NOTES:
 #   - Never trigger releases from push events; dispatch only
@@ -69,15 +72,17 @@ jobs:
   release:
     name: Build, attest, and publish release
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
       id-token: write
       attestations: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Validate semver input and tag uniqueness
         shell: bash
@@ -152,7 +157,7 @@ jobs:
           echo "archive=${ARCHIVE}" >> "$GITHUB_OUTPUT"
 
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: |
             ${{ steps.package.outputs.archive }}
@@ -169,5 +174,8 @@ jobs:
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             tag -a "$TAG" -m "Release $TAG"
-          git push origin "$TAG"
+          BASIC_AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::${BASIC_AUTH}"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${BASIC_AUTH}" \
+            push origin "$TAG"
           gh release create "$TAG" "$ARCHIVE" SHA256SUMS.txt --generate-notes

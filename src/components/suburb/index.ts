@@ -19,9 +19,6 @@
  * ============================================================
  */
 
-export { SuburbAcknowledgementBanner } from './SuburbAcknowledgementBanner';
-export type { SuburbAcknowledgementBannerProps } from './SuburbAcknowledgementBanner';
-
 export { SuburbTable } from './SuburbTable';
 export type { SuburbTableProps } from './SuburbTable';
 

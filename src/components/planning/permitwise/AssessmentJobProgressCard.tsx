@@ -35,6 +35,7 @@ import type {
   PermitwiseJobStatus,
   PermitwiseJobStage,
 } from '@/services/permitwise/PermitwiseJobService';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 
 export interface AssessmentJobProgressCardProps {
   status: PermitwiseJobStatus | 'IDLE';
@@ -177,9 +178,9 @@ export const AssessmentJobProgressCard: React.FC<AssessmentJobProgressCardProps>
 
       {/* Error Message if failed */}
       {isFailed && error && (
-        <div className="mt-3 p-2 rounded-lg bg-state-error-bg border border-state-error-border text-state-error text-xs">
+        <InlineAlert variant="error" className="mt-3 p-2">
           {error}
-        </div>
+        </InlineAlert>
       )}
     </div>
   );

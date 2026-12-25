@@ -107,7 +107,7 @@ export const RegulatoryCurrencyAlertBanner: React.FC<RegulatoryCurrencyAlertBann
   if (report.isCurrent) {
     return (
       <div
-        className={`rounded-xl border border-state-success-border bg-state-success/50 p-3.5 text-state-success ${className}`}
+        className={`rounded-xl border border-state-success-border bg-state-success-bg p-3.5 text-state-success ${className}`}
         data-testid="regulatory-currency-current"
       >
         <div className="flex items-center justify-between gap-2">
@@ -134,7 +134,7 @@ export const RegulatoryCurrencyAlertBanner: React.FC<RegulatoryCurrencyAlertBann
   // Case 3: Amendment Detected (Needs Reassessment)
   return (
     <div
-      className={`rounded-xl border border-state-warning-border bg-state-warning/60 p-4 shadow-sm text-surface-900 ${className}`}
+      className={`rounded-xl border border-state-warning-border bg-state-warning-bg p-4 shadow-sm text-surface-900 ${className}`}
       data-testid="regulatory-currency-amended"
     >
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">

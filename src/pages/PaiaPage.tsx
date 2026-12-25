@@ -81,7 +81,7 @@ export const PaiaPage: React.FC = () => {
         <div
           role="note"
           aria-label="Pre-Launch Draft Notice"
-          className="flex items-start gap-3 rounded-xl border border-state-warning/40 bg-state-warning/30 p-4 text-sm text-state-warning"
+          className="flex items-start gap-3 rounded-xl border border-state-warning-border bg-state-warning-bg p-4 text-sm text-state-warning"
         >
           <AlertTriangle className="w-5 h-5 shrink-0 text-state-warning mt-0.5" />
           <div className="space-y-1">

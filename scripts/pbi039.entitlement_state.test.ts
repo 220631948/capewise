@@ -201,3 +201,75 @@ test('useEntitlement clears on 503, network failure, parcel/feature changes, emp
     dom.window.close();
   }
 });
+
+test('useDossierEntitlement unlocks via workspace subscription without token and reports quotaExhausted', async () => {
+  await auth.authStateReady();
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const savedFetch = globalThis.fetch;
+  const savedUser = auth.currentUser;
+  Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: dom.window.document, configurable: true });
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  (auth as any).currentUser = { uid: 'sub-user', getIdToken: async () => 'test-id-token' };
+
+  let respond: () => Promise<Response> = async () =>
+    new Response(
+      JSON.stringify({
+        entitled: true,
+        entitlementSource: 'subscription',
+        planId: 'pro',
+        exportsUsed: 10,
+        exportQuota: 50,
+      })
+    );
+  globalThis.fetch = async () => respond();
+
+  let state!: DossierEntitlementState;
+  function Probe({ sg26 }: { sg26: string }) {
+    state = useDossierEntitlement({ sg26, profile: 'TIER_2_FEASIBILITY' });
+    return null;
+  }
+
+  const root = createRoot(dom.window.document.getElementById('root')!);
+  try {
+    await act(async () => root.render(createElement(Probe, { sg26: 'parcel-sub-1' })));
+    assert.equal(state.isEntitled, true);
+    assert.equal(state.entitlementSource, 'subscription');
+    assert.equal(state.planId, 'pro');
+    assert.equal(state.exportsUsed, 10);
+    assert.equal(state.exportQuota, 50);
+    assert.equal(state.quotaExhausted, false);
+
+    respond = async () =>
+      new Response(
+        JSON.stringify({
+          entitled: false,
+          entitlementSource: 'subscription',
+          reason: 'QUOTA_EXHAUSTED',
+          planId: 'pro',
+          exportsUsed: 50,
+          exportQuota: 50,
+        })
+      );
+    await act(async () => {
+      assert.equal(await state.checkStatus(), false);
+    });
+    assert.equal(state.isEntitled, false);
+    assert.equal(state.entitlementSource, 'subscription');
+    assert.equal(state.quotaExhausted, true);
+    assert.equal(state.exportsUsed, 50);
+    assert.equal(state.exportQuota, 50);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = savedFetch;
+    (auth as any).currentUser = savedUser;
+    if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+    Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+    dom.window.close();
+  }
+});
