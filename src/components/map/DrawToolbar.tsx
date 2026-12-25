@@ -38,6 +38,7 @@
  *   - Opacity slider touch target enlarged to 24px (h-6 py-2) for WCAG 2.5.8 compliance.
  *   - 2026-09-11 (Lighthouse Tier 0 / R1): Draw-toolbar layer slider opacity updates coalesced via requestAnimationFrame into an opacityCallbackRef — at most one flush per frame — eliminating main-thread churn during high-frequency slider drags.
  *   - 2026-09-20 (Task 2): Enforced 44px min touch targets across all viewport breakpoints (removed sm:min-h-0 override) and added Tailwind v4 dark surface tokens (dark:bg-surface-900/dark:bg-surface-800).
+ *   - 2026-12-24: Migrated ToolbarButton and Map Layer Opacity tooltips to Radix Tooltip primitive (WCAG 2.2 SC 1.4.13) and removed redundant title attributes.
  *
  * AI AGENT NOTES:
  *   - Disable mode switching mid-draw when the engine rejects it.
@@ -65,6 +66,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { IconButton } from '@/components/ui/IconButton';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import { useMap } from 'react-map-gl/maplibre';
 
 export type DrawMode = 'select' | 'point' | 'line' | 'polygon' | 'square' | 'edit' | 'radius';
@@ -296,41 +298,45 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
         {onLayerOpacityChange && (
           <>
             <div className="h-px bg-surface-100 mx-2 my-2 hidden sm:block" />
-            <div className="hidden sm:flex flex-col items-center py-2 relative group" title="Layer Opacity">
-              <Layers className="w-4 h-4 text-surface-400 mb-2" />
+            <div className="hidden sm:flex flex-col items-center py-2 relative">
+              <Layers className="w-4 h-4 text-surface-400 mb-2" aria-hidden="true" />
               <div className="h-24 w-4 flex flex-col items-center justify-center">
                 <label htmlFor="draw-toolbar-layer-opacity" className="sr-only">Layer Opacity</label>
-                <input
-                  id="draw-toolbar-layer-opacity"
-                  type="range"
-                  aria-label="Layer Opacity"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={layerOpacity ?? 1}
-                  onChange={(e) => {
-                    pendingOpacityRef.current = parseFloat(e.target.value);
-                    if (opacityRafRef.current !== null) {
-                      return;
-                    }
-                    opacityRafRef.current = requestAnimationFrame(() => {
-                      opacityRafRef.current = null;
-                      if (pendingOpacityRef.current === null) {
-                        return;
-                      }
-                      const next = pendingOpacityRef.current;
-                      pendingOpacityRef.current = null;
-                      opacityCallbackRef.current(next);
-                    });
-                  }}
-                  className="w-24 h-6 py-2 bg-transparent cursor-pointer accent-primary-500 -rotate-90 pointer-events-auto"
-                  style={{ width: '6rem' }}
-                />
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <input
+                      id="draw-toolbar-layer-opacity"
+                      type="range"
+                      aria-label="Layer Opacity"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={layerOpacity ?? 1}
+                      onChange={(e) => {
+                        pendingOpacityRef.current = parseFloat(e.target.value);
+                        if (opacityRafRef.current !== null) {
+                          return;
+                        }
+                        opacityRafRef.current = requestAnimationFrame(() => {
+                          opacityRafRef.current = null;
+                          if (pendingOpacityRef.current === null) {
+                            return;
+                          }
+                          const next = pendingOpacityRef.current;
+                          pendingOpacityRef.current = null;
+                          opacityCallbackRef.current(next);
+                        });
+                      }}
+                      className="w-24 h-6 py-2 bg-transparent cursor-pointer accent-primary-500 -rotate-90 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+                      style={{ width: '6rem' }}
+                    />
+                  </TooltipTrigger>
+                  <TooltipContent side="left" className="font-mono text-[11px]">
+                    Map Layer Opacity
+                  </TooltipContent>
+                </Tooltip>
               </div>
               <span className="text-[9px] font-bold text-surface-400 mt-2">{Math.round((layerOpacity ?? 1) * 100)}%</span>
-              
-              <span className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[11px] font-mono rounded-md opacity-0 group-hover:opacity-100 transition-[opacity] duration-200 pointer-events-none whitespace-nowrap" aria-hidden="true">                Map Layer Opacity
-              </span>
             </div>
           </>
         )}
@@ -400,32 +406,32 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
   onClick,
   className
 }) => {
-  const tooltipId = `tooltip-draw-${label.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
   return (
-    <div className="relative group flex items-center justify-center">
-      <button
-        onClick={onClick}
-        disabled={disabled}
-        title={label}
-        aria-label={label}
-        aria-describedby={tooltipId}
-        className={cn(
-          "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-[color,background-color,border-color,opacity,transform] relative font-sans active:scale-95 cursor-pointer",
-          active 
-            ? "bg-primary-600 text-surface-100 shadow-sm ring-1 ring-primary-700 z-[var(--z-tool-strip,30)]" 
-            : "text-surface-600 hover:bg-surface-100 hover:text-primary-600 duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-surface-200/50",
-          className
-        )}
-      >
-        <Icon className={cn("h-5 w-5", active ? "stroke-[2.5]" : "stroke-[2]")} />
-        {active && (
-          <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-surface-50 dark:border-surface-900 rounded-full shadow-sm" />
-        )}
-      </button>
-      <span id={tooltipId} role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-surface-100 text-[11px] font-mono rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-[opacity] duration-200 whitespace-nowrap z-[var(--z-dock,40)] border border-surface-700/50">
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={onClick}
+          disabled={disabled}
+          aria-label={label}
+          className={cn(
+            "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-[color,background-color,border-color,opacity,transform] relative font-sans active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+            active 
+              ? "bg-primary-600 text-surface-100 shadow-sm ring-1 ring-primary-700 z-[var(--z-tool-strip,30)]" 
+              : "text-surface-600 hover:bg-surface-100 hover:text-primary-600 duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-surface-200/50",
+            className
+          )}
+        >
+          <Icon className={cn("h-5 w-5", active ? "stroke-[2.5]" : "stroke-[2]")} aria-hidden="true" />
+          {active && (
+            <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-surface-50 dark:border-surface-900 rounded-full shadow-sm" />
+          )}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="left" className="font-mono text-[11px]">
         {label}
-      </span>
-    </div>
+      </TooltipContent>
+    </Tooltip>
   );
 };
 
