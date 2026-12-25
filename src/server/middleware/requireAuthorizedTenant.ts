@@ -35,6 +35,9 @@
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { AuthedRequest, RequesterIdentity } from '../authGuard.ts';
+import { isValidTenantSegment, resolveTenantAccess } from '../tenantAuthorization.ts';
+
+export { isValidTenantSegment };
 
 export type TenantAuthFailureReason =
   | 'unauthenticated'
@@ -73,17 +76,9 @@ export interface RequireAuthorizedTenantOptions extends ResolveAuthorizedTenantO
 }
 
 /**
- * Shared Firestore / path segment validator for tenant IDs used by
- * API key and quota usage routes.
- */
-export function isValidTenantSegment(value: string): boolean {
-  return value.length > 0 && value.length <= 128 && !value.includes('/');
-}
-
-/**
  * Shared pure tenant authorization resolution core.
- * Evaluates verified identity claims against an optional requested tenant ID
- * according to explicit per-route options.
+ * Delegates to resolveTenantAccess in ../tenantAuthorization.ts and enriches
+ * failure results with TenantAuthFailureContext for middleware error formatters.
  */
 export function resolveAuthorizedTenantCore(
   identity: RequesterIdentity | null | undefined,
@@ -98,7 +93,19 @@ export function resolveAuthorizedTenantCore(
     validateRequestedBeforeCrossTenant = false,
   } = options;
 
-  if (!identity) {
+  const accessResult = resolveTenantAccess(identity, requestedTenantRaw, {
+    validator,
+    superAdminFallbackTenantId,
+    trimClaimTenant,
+    trimRequestedTenant,
+    validateRequestedBeforeCrossTenant,
+  });
+
+  if (!('reason' in accessResult)) {
+    return { ok: true, tenantId: accessResult.tenantId, identity: identity! };
+  }
+
+  if (accessResult.reason === 'missing_identity' || !identity) {
     return {
       ok: false,
       failure: {
@@ -116,134 +123,32 @@ export function resolveAuthorizedTenantCore(
   const rawClaim = typeof identity.tenantId === 'string' ? identity.tenantId : '';
   const claimTenant = trimClaimTenant ? rawClaim.trim() : rawClaim;
 
-  if (validateRequestedBeforeCrossTenant) {
-    if (requestedTenant) {
-      if (validator && !validator(requestedTenant)) {
-        return {
-          ok: false,
-          failure: {
-            reason: 'invalid_tenant',
-            isSuperAdmin: identity.isSuperAdmin,
-            requestedTenant,
-            claimTenant: claimTenant || null,
-            candidateTenant: requestedTenant,
-          },
-        };
-      }
-      if (!identity.isSuperAdmin && requestedTenant !== claimTenant) {
-        return {
-          ok: false,
-          failure: {
-            reason: 'cross_tenant',
-            isSuperAdmin: false,
-            requestedTenant,
-            claimTenant: claimTenant || null,
-            candidateTenant: requestedTenant,
-          },
-        };
-      }
-      return { ok: true, tenantId: requestedTenant, identity };
-    }
+  const mappedReason: TenantAuthFailureReason =
+    accessResult.reason === 'invalid_requested_tenant' ? 'invalid_tenant' : accessResult.reason;
 
-    const candidate = identity.isSuperAdmin
-      ? (claimTenant || superAdminFallbackTenantId || '')
-      : claimTenant;
-    if (!candidate) {
-      return {
-        ok: false,
-        failure: {
-          reason: 'missing_tenant',
-          isSuperAdmin: identity.isSuperAdmin,
-          requestedTenant: null,
-          claimTenant: claimTenant || null,
-          candidateTenant: null,
-        },
-      };
+  let candidateTenant: string | null = null;
+  if (mappedReason === 'cross_tenant') {
+    candidateTenant = requestedTenant || null;
+  } else if (mappedReason === 'invalid_tenant') {
+    if (accessResult.reason === 'invalid_requested_tenant') {
+      candidateTenant = requestedTenant || null;
+    } else if (identity.isSuperAdmin) {
+      candidateTenant = (requestedTenant || claimTenant || superAdminFallbackTenantId || '') || null;
+    } else {
+      candidateTenant = claimTenant || null;
     }
-    if (validator && !validator(candidate)) {
-      return {
-        ok: false,
-        failure: {
-          reason: 'invalid_tenant',
-          isSuperAdmin: identity.isSuperAdmin,
-          requestedTenant: null,
-          claimTenant: claimTenant || null,
-          candidateTenant: candidate,
-        },
-      };
-    }
-    return { ok: true, tenantId: candidate, identity };
   }
 
-  if (identity.isSuperAdmin) {
-    const candidate = requestedTenant || claimTenant || superAdminFallbackTenantId || '';
-    if (!candidate) {
-      return {
-        ok: false,
-        failure: {
-          reason: 'missing_tenant',
-          isSuperAdmin: true,
-          requestedTenant: requestedTenant || null,
-          claimTenant: claimTenant || null,
-          candidateTenant: null,
-        },
-      };
-    }
-    if (validator && !validator(candidate)) {
-      return {
-        ok: false,
-        failure: {
-          reason: 'invalid_tenant',
-          isSuperAdmin: true,
-          requestedTenant: requestedTenant || null,
-          claimTenant: claimTenant || null,
-          candidateTenant: candidate,
-        },
-      };
-    }
-    return { ok: true, tenantId: candidate, identity };
-  }
-
-  if (!claimTenant) {
-    return {
-      ok: false,
-      failure: {
-        reason: 'missing_tenant',
-        isSuperAdmin: false,
-        requestedTenant: requestedTenant || null,
-        claimTenant: null,
-        candidateTenant: null,
-      },
-    };
-  }
-
-  if (requestedTenant && requestedTenant !== claimTenant) {
-    return {
-      ok: false,
-      failure: {
-        reason: 'cross_tenant',
-        isSuperAdmin: false,
-        requestedTenant,
-        claimTenant,
-        candidateTenant: requestedTenant,
-      },
-    };
-  }
-
-  if (validator && !validator(claimTenant)) {
-    return {
-      ok: false,
-      failure: {
-        reason: 'invalid_tenant',
-        isSuperAdmin: false,
-        requestedTenant: requestedTenant || null,
-        claimTenant,
-        candidateTenant: claimTenant,
-      },
-    };
-  }
-
-  return { ok: true, tenantId: claimTenant, identity };
+  return {
+    ok: false,
+    failure: {
+      reason: mappedReason,
+      isSuperAdmin: identity.isSuperAdmin,
+      requestedTenant: requestedTenant || null,
+      claimTenant: claimTenant || null,
+      candidateTenant,
+    },
+  };
 }
 
 /**

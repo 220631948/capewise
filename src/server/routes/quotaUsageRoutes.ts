@@ -49,10 +49,7 @@ import { sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
 import type { App } from 'firebase-admin/app';
 import type { AuthedRequest } from '../authGuard.ts';
-import {
-  isValidTenantSegment,
-  resolveAuthorizedTenantCore,
-} from '../middleware/requireAuthorizedTenant.ts';
+import { isValidTenantSegment, resolveTenantAccess } from '../tenantAuthorization.ts';
 
 export const MAX_QUOTA_INCREMENT_PER_REQUEST = 100;
 
@@ -78,22 +75,18 @@ export function createIncrementMapsQuotaHandler(
       ? (req.body as Record<string, unknown>)
       : {};
 
-    const resolution = resolveAuthorizedTenantCore(identity, body.tenantId, {
+    const resolution = resolveTenantAccess(identity, body.tenantId, {
       validator: isValidTenantSegment,
-      trimClaimTenant: true,
-      trimRequestedTenant: true,
     });
-
-    if ('failure' in resolution) {
-      if (resolution.failure.isSuperAdmin) {
+    if (resolution.ok === false) {
+      if (identity.isSuperAdmin) {
         return res.status(400).json({ error: 'A valid tenantId is required to record quota usage.' });
       }
-      if (resolution.failure.reason === 'cross_tenant') {
+      if (resolution.reason === 'cross_tenant') {
         return res.status(403).json({ error: 'Cross-tenant quota updates are not permitted.' });
       }
       return res.status(403).json({ error: 'A verified tenant identity is required to record quota usage.' });
     }
-
     const tenantId = resolution.tenantId;
 
     const rawAmount = body.amount === undefined ? 1 : body.amount;

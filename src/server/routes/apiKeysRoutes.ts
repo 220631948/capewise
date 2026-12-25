@@ -42,10 +42,7 @@ import crypto from 'node:crypto';
 import type { Request, Response, RequestHandler } from 'express';
 import { normalizeRoleName, type AuthedRequest, type RequesterIdentity } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
-import {
-  isValidTenantSegment,
-  resolveAuthorizedTenantCore,
-} from '../middleware/requireAuthorizedTenant.ts';
+import { isValidTenantSegment, resolveTenantAccess } from '../tenantAuthorization.ts';
 
 export const MAX_API_KEY_NAME_LENGTH = 100;
 const TOKEN_PREFIX = 'cw_live_';
@@ -109,18 +106,15 @@ function resolveAuthorizedTenant(
     return null;
   }
 
-  const resolution = resolveAuthorizedTenantCore(identity, requestedTenantRaw, {
+  const resolution = resolveTenantAccess(identity, requestedTenantRaw, {
     validator: isValidTenantSegment,
-    trimClaimTenant: true,
-    trimRequestedTenant: true,
   });
-
-  if ('failure' in resolution) {
-    if (resolution.failure.isSuperAdmin) {
+  if (resolution.ok === false) {
+    if (identity.isSuperAdmin) {
       res.status(400).json({ error: 'A valid tenantId is required to manage API keys.' });
       return null;
     }
-    if (resolution.failure.reason === 'cross_tenant') {
+    if (resolution.reason === 'cross_tenant') {
       res.status(403).json({ error: 'Cross-tenant API key access is not permitted.' });
       return null;
     }
@@ -128,7 +122,7 @@ function resolveAuthorizedTenant(
     return null;
   }
 
-  return { tenantId: resolution.tenantId, identity: resolution.identity };
+  return { tenantId: resolution.tenantId, identity };
 }
 
 function toPublicMetadata(id: string, data: Record<string, unknown>): ApiKeyMetadata {

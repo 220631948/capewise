@@ -46,7 +46,7 @@
 
 import type { RequestHandler } from 'express';
 import type { AuthedRequest, RequesterIdentity } from '../authGuard';
-import { resolveAuthorizedTenantCore } from '../middleware/requireAuthorizedTenant';
+import { resolveTenantAccess } from '../tenantAuthorization';
 import {
   TENANT_OVERLAY_SCHEMA_VERSION,
   assertTenantOverlayBlobPath,
@@ -94,23 +94,23 @@ export function resolveAuthorizedTenantId(
   identity: RequesterIdentity,
   requestedTenantId: unknown,
 ): TenantResolution {
-  const resolution = resolveAuthorizedTenantCore(identity, requestedTenantId, {
+  const resolution = resolveTenantAccess(identity, requestedTenantId, {
     validator: isValidTenantId,
     trimClaimTenant: false,
     trimRequestedTenant: true,
     validateRequestedBeforeCrossTenant: true,
   });
 
-  if ('failure' in resolution) {
-    if (resolution.failure.reason === 'invalid_tenant' && resolution.failure.requestedTenant !== null) {
+  if (resolution.ok === false) {
+    if (resolution.reason === 'invalid_requested_tenant') {
       return {
         ok: false,
         status: 400,
         code: 'INVALID_TENANT_ID',
-        message: 'Requested tenantId is invalid.',
+        message: 'Requested workspace identifier is invalid.',
       };
     }
-    if (resolution.failure.reason === 'cross_tenant') {
+    if (resolution.reason === 'cross_tenant') {
       return {
         ok: false,
         status: 403,
