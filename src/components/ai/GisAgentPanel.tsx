@@ -47,6 +47,9 @@
  *   - Polling interval resets whenever the reports list changes.
  *   - 2026-09-04 UI/UX: phase steppers + overlay CTA meet 44px; status
  *     badges/meta/action copy minimum 11px.
+ *   - 2026-12-25: Added HTTP response.ok checks with user-facing InlineAlert
+ *     recovery guidance, stabilized Firestore polling interval via ref, and
+ *     bounded polling duration and consecutive failure limits.
  *
  * AI AGENT NOTES:
  *   - Guard on `actionType`/`coordinates` before dispatching events;
@@ -55,7 +58,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Bot, Play, Loader2, FileText, CheckCircle2, Sparkles, MapPin, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
@@ -68,13 +71,21 @@ import { useProfile } from '@/contexts/useProfile';
 interface GisAgentPanelProps {
   className?: string;
   onClose?: () => void;
+  pollIntervalMs?: number;
+  maxPollDurationMs?: number;
 }
+
+export const GIS_AGENT_POLL_INTERVAL_MS = 3000;
+export const GIS_AGENT_MAX_POLL_DURATION_MS = 120_000;
+export const GIS_AGENT_MAX_POLL_FAILURES = 5;
 
 interface GisReport {
   id: string;
   status: 'pending' | 'processing' | 'complete' | 'error';
   query: string;
   phase: number;
+  createdAt: number;
+  pollFailures?: number;
   result?: string;
   error?: string;
   actionType?: 'buffer' | 'highlight_coordinate' | 'data_retrieval' | 'none';
@@ -84,12 +95,20 @@ interface GisReport {
   suggestedLayers?: string[];
 }
 
-export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose }) => {
+export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
+  className,
+  onClose,
+  pollIntervalMs = GIS_AGENT_POLL_INTERVAL_MS,
+  maxPollDurationMs = GIS_AGENT_MAX_POLL_DURATION_MS,
+}) => {
   const { profile } = useProfile();
   const [query, setQuery] = useState('');
   const [phase, setPhase] = useState(1);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [reports, setReports] = useState<GisReport[]>([]);
+  const reportsRef = useRef<GisReport[]>(reports);
+  reportsRef.current = reports;
 
   useEffect(() => {
     const handleSetQuery = (e: Event) => {
@@ -106,6 +125,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
     if (!query.trim() || isProcessing) return;
 
     setIsProcessing(true);
+    setSubmitError(null);
     try {
       const response = await fetch('/api/gisAgent', {
         method: 'POST',
@@ -116,18 +136,47 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
           phase 
         })
       });
-      const data = await response.json();
-      if (data.reportId) {
+
+      let data: Record<string, unknown> | null = null;
+      try {
+        data = (await response.json()) as Record<string, unknown>;
+      } catch {
+        data = null;
+      }
+
+      if (!response.ok) {
+        const detail =
+          (typeof data?.error === 'string' && data.error) ||
+          (typeof data?.message === 'string' && data.message) ||
+          response.statusText ||
+          'Request rejected';
+        setSubmitError(
+          `Failed to start GIS agent (${response.status}): ${detail}. Please retry or refine your query.`
+        );
+        return;
+      }
+
+      if (typeof data?.reportId === 'string' && data.reportId.length > 0) {
         setReports(prev => [{
-          id: data.reportId,
+          id: data.reportId as string,
           status: 'pending',
           query,
-          phase
+          phase,
+          createdAt: Date.now(),
+          pollFailures: 0,
         }, ...prev]);
         setQuery('');
+      } else {
+        setSubmitError(
+          'GIS agent did not return a report ID. Please retry your request.'
+        );
       }
     } catch (e) {
       console.error("Agent execution failed", e);
+      const message = e instanceof Error ? e.message : 'Network request failed';
+      setSubmitError(
+        `Unable to reach the GIS agent service (${message}). Check your connection and retry.`
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -158,46 +207,122 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
     }
   };
 
-  // Poll for report status (simulated real-time)
+  const hasPendingReports = reports.some(
+    (r) => r.status === 'pending' || r.status === 'processing'
+  );
+
+  // Poll for report status with bounded timeout and consecutive failure cap
   useEffect(() => {
-    const pendingReports = reports.filter(r => r.status === 'pending' || r.status === 'processing');
-    if (pendingReports.length === 0) return;
+    if (!hasPendingReports) return;
+
+    let cancelled = false;
 
     const interval = setInterval(async () => {
-      const db = (await import('firebase/firestore')).getFirestore();
-      const { doc, getDoc } = await import('firebase/firestore');
-      
-      const updatedReports = await Promise.all(reports.map(async (r) => {
+      const currentReports = reportsRef.current;
+      const nowMs = Date.now();
+
+      // First expire any reports that have exceeded the bounded polling duration
+      let anyTimedOut = false;
+      const afterTimeoutCheck = currentReports.map((r) => {
         if (r.status === 'complete' || r.status === 'error') return r;
-        
-        try {
-          const docRef = doc(db, 'gis_reports', r.id);
-          const snap = await getDoc(docRef);
-          if (snap.exists()) {
-             const data = snap.data();
-             return {
-               ...r,
-               status: data.status,
-               result: data.result,
-               error: data.error,
-               actionType: data.actionType,
-               locationName: data.locationName,
-               coordinates: data.coordinates,
-               radiusInMeters: data.radiusInMeters,
-               suggestedLayers: data.suggestedLayers
-             } as GisReport;
-          }
-        } catch (e) {
-          console.warn("Poll error", e);
+        if (nowMs - r.createdAt >= maxPollDurationMs) {
+          anyTimedOut = true;
+          return {
+            ...r,
+            status: 'error' as const,
+            error:
+              'Analysis timed out after 2 minutes. Please retry with a more specific query.',
+          };
         }
         return r;
-      }));
+      });
 
-      setReports(updatedReports);
-    }, 3000);
+      const stillPending = afterTimeoutCheck.some(
+        (r) => r.status === 'pending' || r.status === 'processing'
+      );
+      if (!stillPending) {
+        if (anyTimedOut && !cancelled) {
+          setReports(afterTimeoutCheck);
+        }
+        return;
+      }
 
-    return () => clearInterval(interval);
-  }, [reports]);
+      try {
+        const firestore = await import('firebase/firestore');
+        const db = firestore.getFirestore();
+        const { doc, getDoc } = firestore;
+
+        const updatedReports = await Promise.all(
+          afterTimeoutCheck.map(async (r) => {
+            if (r.status === 'complete' || r.status === 'error') return r;
+
+            try {
+              const docRef = doc(db, 'gis_reports', r.id);
+              const snap = await getDoc(docRef);
+              if (snap.exists()) {
+                const data = snap.data();
+                return {
+                  ...r,
+                  status: data.status,
+                  result: data.result,
+                  error: data.error,
+                  actionType: data.actionType,
+                  locationName: data.locationName,
+                  coordinates: data.coordinates,
+                  radiusInMeters: data.radiusInMeters,
+                  suggestedLayers: data.suggestedLayers,
+                  pollFailures: 0,
+                } as GisReport;
+              }
+              return { ...r, pollFailures: 0 };
+            } catch (e) {
+              console.warn('Poll error', e);
+              const failures = (r.pollFailures ?? 0) + 1;
+              if (failures >= GIS_AGENT_MAX_POLL_FAILURES) {
+                return {
+                  ...r,
+                  status: 'error' as const,
+                  pollFailures: failures,
+                  error:
+                    'Unable to check analysis status after repeated errors. Please try again.',
+                };
+              }
+              return { ...r, pollFailures: failures };
+            }
+          })
+        );
+
+        if (!cancelled) {
+          setReports(updatedReports);
+        }
+      } catch (e) {
+        console.warn('Poll loop initialization error', e);
+        if (!cancelled) {
+          setReports(
+            afterTimeoutCheck.map((r) => {
+              if (r.status === 'complete' || r.status === 'error') return r;
+              const failures = (r.pollFailures ?? 0) + 1;
+              if (failures >= GIS_AGENT_MAX_POLL_FAILURES) {
+                return {
+                  ...r,
+                  status: 'error' as const,
+                  pollFailures: failures,
+                  error:
+                    'Unable to check analysis status after repeated errors. Please try again.',
+                };
+              }
+              return { ...r, pollFailures: failures };
+            })
+          );
+        }
+      }
+    }, pollIntervalMs);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [hasPendingReports, pollIntervalMs, maxPollDurationMs]);
 
   return (
     <div className={cn("flex flex-col h-full bg-surface-50 border-l border-surface-200 z-30 shadow-2xl", className)}>
@@ -248,6 +373,12 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
             Execute
           </Button>
         </div>
+
+        {submitError && (
+          <InlineAlert variant="error" className="p-2.5 rounded text-[11px]">
+            <p>{submitError}</p>
+          </InlineAlert>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-surface-50/50">

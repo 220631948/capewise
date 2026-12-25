@@ -269,8 +269,31 @@ export const geminiService = {
   /**
    * Generates a conversational response about market trends via local deterministic heuristic.
    */
-  async *streamLocalMarketChat(query: string, viewportStats: Record<string, any>) {
-    await new Promise(r => setTimeout(r, 400));
+  async *streamLocalMarketChat(
+    query: string,
+    viewportStats: Record<string, any>,
+    signal?: AbortSignal
+  ) {
+    if (signal?.aborted) return;
+
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, 400);
+      const onAbort = () => {
+        clearTimeout(timer);
+        const abortErr = new Error('Stream aborted');
+        abortErr.name = 'AbortError';
+        reject(abortErr);
+      };
+      if (signal) {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+    });
+
+    if (signal?.aborted) return;
+
     const tokenQuery = query.toLowerCase();
     
     if (tokenQuery.includes("price") || tokenQuery.includes("value") || tokenQuery.includes("expensive")) {
@@ -287,11 +310,18 @@ export const geminiService = {
   /**
    * Generates a conversational response about market trends via server proxy.
    */
-  async *streamMarketChat(query: string, viewportStats: Record<string, unknown>) {
+  async *streamMarketChat(
+    query: string,
+    viewportStats: Record<string, unknown>,
+    signal?: AbortSignal
+  ) {
+    if (signal?.aborted) return;
+
     // Guests (no ID token) degrade to the local deterministic engine.
     const idToken = await resolveIdToken();
+    if (signal?.aborted) return;
     if (!idToken) {
-      yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>);
+      yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
       return;
     }
     try {
@@ -304,15 +334,19 @@ export const geminiService = {
             prompt: `User Context & Viewport Stats: ${JSON.stringify(viewportStats)}\n\nUser Question: ${query}`,
             systemInstruction: SYSTEM_INSTRUCTION + " Provide a short, highly analytical response regarding current market trends based ONLY on the viewport stats provided."
           }
-        })
+        }),
+        signal,
       });
+
+      if (signal?.aborted) return;
 
       // HTTP 401 (missing/invalid token) degrades to local fallback, never a crash.
       if (response.status === 401) {
-        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>);
+        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
         return;
       }
       const data = await response.json();
+      if (signal?.aborted) return;
       if (response.status === 429 || data.isQuotaExceeded) {
         yield "⚠️ **AI Quota Exceeded**: The free tier of the Gemini API has a limit of 20 requests per minute. Please wait 60 seconds and try again.";
         return;
@@ -321,6 +355,9 @@ export const geminiService = {
         yield data.text;
       }
     } catch (e: any) {
+      if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
+        return;
+      }
       console.error("Failed to stream market chat:", e);
       yield "Error analyzing market trends: " + e.message;
     }

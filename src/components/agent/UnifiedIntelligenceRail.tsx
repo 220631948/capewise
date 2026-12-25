@@ -48,6 +48,9 @@
  *     Developer due diligence and Heritage HPOZ + Section 34 workflows.
  *   - 2026-12-24: Scoped useAgentScratchpadStore subscriptions to atomic
  *     selectors so unrelated querySummary updates do not re-render the rail.
+ *   - 2026-12-25: Separated fresh run submission (mode: 'run') from explicit
+ *     mid-stream resumption (mode: 'resume'), added generation guarding, and
+ *     wired handleStop to POST /api/agent/stream/cancel.
  *
  * AI AGENT NOTES:
  *   - Always use surface-* tokens (surface-50, surface-200, surface-800, etc.)
@@ -76,6 +79,7 @@ import {
   Compass,
   FileCheck,
   BookmarkPlus,
+  RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -123,19 +127,17 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const [steps, setSteps] = useState<UiStep[]>([]);
   const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
   const [finalAnswer, setFinalAnswer] = useState<string | null>(null);
-  // Replay/resume bookkeeping.
-  //
-  // The server's ring buffer (server.ts /api/agent/stream) is keyed by the runId
-  // IT minted for the session, but the runId it broadcasts inside every event is
-  // that value suffixed with "-<8 hex>" (agent-core/loop.ts builds it as
-  // `${sessionId}-${traceId.slice(0,8)}`). The two are never equal, so the wire
-  // runId cannot be used as a resume key. The only reliable key is the runId we
-  // supply in the request body, which the server echoes back as its buffer key.
-  //
-  // Kept in refs, not state: they change on every streamed event and must not
-  // re-render the panel.
-  const resumeRunIdRef = useRef<string | null>(null);
+  // Replay/resume and cancellation bookkeeping.
+  // Kept in refs so per-event cursor updates do not re-render the panel.
+  const activeRunIdRef = useRef<string | null>(null);
   const lastEventIdRef = useRef(-1);
+  const runGenerationRef = useRef(0);
+  const resumableRequestRef = useRef<{
+    query: string;
+    center?: { lng: number; lat: number };
+  } | null>(null);
+  const collectedFeaturesRef = useRef<Feature[]>([]);
+  const [canResume, setCanResume] = useState(false);
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     steps: true,
     evidence: true,
@@ -143,7 +145,6 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   });
 
   const abortControllerRef = useRef<AbortController | null>(null);
-  const lastQueryRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (initialQuery) {
@@ -203,61 +204,77 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
     }
   }, [isOpen, activeMajorOverlay, onClose]);
 
+  useEffect(() => {
+    return () => {
+      runGenerationRef.current += 1;
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+    };
+  }, []);
+
   const toggleSection = (key: string) => {
     setExpandedSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleStop = () => {
+  const handleStop = useCallback(() => {
+    const runIdToCancel = activeRunIdRef.current;
+    runGenerationRef.current += 1;
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
+    activeRunIdRef.current = null;
+    resumableRequestRef.current = null;
+    setCanResume(false);
     setIsRunning(false);
-  };
+    setFinalAnswer('Agent run canceled by user.');
 
-  const executeQuery = useCallback(
-    async (queryText: string) => {
-      const trimmed = queryText.trim();
-      if (!trimmed || isRunning) return;
+    if (runIdToCancel) {
+      void fetch('/api/agent/stream/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ runId: runIdToCancel }),
+      }).catch(() => {
+        // Ignore network failure during best-effort server cancel notification
+      });
+    }
+  }, []);
 
-      setIsRunning(true);
-      setCurrentPlan(null);
-      setSteps([]);
-      setEvidenceList([]);
-      setFinalAnswer(null);
-      clearScratchpad();
-
+  const consumeStream = useCallback(
+    async (options: {
+      mode: 'run' | 'resume';
+      queryText: string;
+      center?: { lng: number; lat: number };
+      runId: string;
+      lastEventId?: number;
+    }) => {
+      const generation = ++runGenerationRef.current;
       const controller = new AbortController();
       abortControllerRef.current = controller;
-
-      // A new query must not resume the previous run's buffer: mint a fresh id
-      // and reset the cursor. A resubmission of the same query keeps both so the
-      // server replays what it already computed.
-      if (lastQueryRef.current !== trimmed) {
-        lastQueryRef.current = trimmed;
-        resumeRunIdRef.current = crypto.randomUUID();
-        lastEventIdRef.current = -1;
-      }
+      let receivedTerminalEvent = false;
 
       try {
+        const requestPayload: Record<string, unknown> = {
+          mode: options.mode,
+          query: options.queryText,
+          center: options.center,
+          runId: options.runId,
+        };
+        if (options.mode === 'resume') {
+          requestPayload.lastEventId =
+            typeof options.lastEventId === 'number' && options.lastEventId >= 0
+              ? options.lastEventId
+              : -1;
+        }
+
         const response = await fetch('/api/agent/stream', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            query: trimmed,
-            center: viewportCenter
-              ? { lng: viewportCenter[0], lat: viewportCenter[1] }
-              : undefined,
-            // Same runId + lastEventId on resubmission => the server replays
-            // the buffered events instead of re-running the plan (no second
-            // Gemini call). Sent in the body, not the Last-Event-ID header,
-            // because that header is absent from the server's CORS
-            // allowedHeaders list and would be dropped cross-origin.
-            runId: resumeRunIdRef.current ?? undefined,
-            lastEventId: lastEventIdRef.current >= 0 ? lastEventIdRef.current : undefined,
-          }),
+          body: JSON.stringify(requestPayload),
           signal: controller.signal,
         });
 
@@ -268,24 +285,22 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
-        const collectedFeatures: Feature[] = [];
 
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
+          if (runGenerationRef.current !== generation) return;
 
           buffer += decoder.decode(value, { stream: true });
           const lines = buffer.split('\n\n');
           buffer = lines.pop() ?? '';
 
           for (const messageBlock of lines) {
+            if (runGenerationRef.current !== generation) return;
             const rawLines = messageBlock.split('\n');
             let dataStr = '';
 
             for (const line of rawLines) {
-              // 'id:' drives resume; 'event:' carries the same value as
-              // event.type so it is not needed separately; ': keep-alive'
-              // comment frames have no field and fall through harmlessly.
               if (line.startsWith('id: ')) {
                 const parsed = Number(line.slice(4));
                 if (Number.isFinite(parsed)) lastEventIdRef.current = parsed;
@@ -336,11 +351,11 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                     if (c.type === 'json' && c.data && typeof c.data === 'object') {
                       const data = c.data as Record<string, unknown>;
                       if (data.type === 'FeatureCollection' && Array.isArray(data.features)) {
-                        collectedFeatures.push(...(data.features as Feature[]));
+                        collectedFeaturesRef.current.push(...(data.features as Feature[]));
                       } else if (data.type === 'Feature' && data.geometry) {
-                        collectedFeatures.push(data as unknown as Feature);
+                        collectedFeaturesRef.current.push(data as unknown as Feature);
                       } else if (data.geometry && typeof data.geometry === 'object') {
-                        collectedFeatures.push({
+                        collectedFeaturesRef.current.push({
                           type: 'Feature',
                           geometry: data.geometry as Feature['geometry'],
                           properties: {
@@ -351,10 +366,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                       }
                     }
                   }
-                  if (collectedFeatures.length > 0) {
+                  if (collectedFeaturesRef.current.length > 0) {
                     setScratchpadFeatures({
                       type: 'FeatureCollection',
-                      features: [...collectedFeatures],
+                      features: [...collectedFeaturesRef.current],
                     });
                   }
                 }
@@ -364,10 +379,29 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                   return [...prev, event.evidence];
                 });
               } else if (event.type === 'done') {
+                receivedTerminalEvent = true;
+                activeRunIdRef.current = null;
+                resumableRequestRef.current = null;
+                setCanResume(false);
                 setFinalAnswer(event.result.answer);
                 setIsRunning(false);
               } else if (event.type === 'error') {
+                receivedTerminalEvent = true;
+                activeRunIdRef.current = null;
+                resumableRequestRef.current = null;
+                setCanResume(false);
                 setFinalAnswer(`Error: ${event.message}`);
+                setIsRunning(false);
+              } else if (event.type === 'session_status') {
+                receivedTerminalEvent = true;
+                activeRunIdRef.current = null;
+                resumableRequestRef.current = null;
+                setCanResume(false);
+                if (event.status === 'completed') {
+                  setFinalAnswer((prev) => prev || event.message);
+                } else {
+                  setFinalAnswer(event.message);
+                }
                 setIsRunning(false);
               }
             } catch {
@@ -375,20 +409,93 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             }
           }
         }
+
+        if (
+          runGenerationRef.current === generation &&
+          !receivedTerminalEvent &&
+          activeRunIdRef.current
+        ) {
+          setCanResume(true);
+          setFinalAnswer(
+            (prev) =>
+              prev ||
+              'Stream interrupted before completion. Click Resume Stream to continue.'
+          );
+        }
       } catch (err: unknown) {
+        if (runGenerationRef.current !== generation) return;
         if (err instanceof Error && err.name === 'AbortError') {
+          setCanResume(false);
           setFinalAnswer('Agent run canceled by user.');
         } else {
           const msg = err instanceof Error ? err.message : String(err);
           setFinalAnswer(`Connection error: ${msg}`);
+          if (activeRunIdRef.current) {
+            setCanResume(true);
+          }
         }
       } finally {
-        setIsRunning(false);
-        abortControllerRef.current = null;
+        if (runGenerationRef.current === generation) {
+          setIsRunning(false);
+          abortControllerRef.current = null;
+        }
       }
     },
-    [isRunning, viewportCenter, clearScratchpad, setScratchpadFeatures]
+    [setScratchpadFeatures]
   );
+
+  const executeQuery = useCallback(
+    async (queryText: string) => {
+      const trimmed = queryText.trim();
+      if (!trimmed || isRunning) return;
+
+      const freshRunId = crypto.randomUUID();
+      const centerPayload = viewportCenter
+        ? { lng: viewportCenter[0], lat: viewportCenter[1] }
+        : undefined;
+
+      activeRunIdRef.current = freshRunId;
+      lastEventIdRef.current = -1;
+      resumableRequestRef.current = {
+        query: trimmed,
+        center: centerPayload,
+      };
+      collectedFeaturesRef.current = [];
+
+      setIsRunning(true);
+      setCanResume(false);
+      setCurrentPlan(null);
+      setSteps([]);
+      setEvidenceList([]);
+      setFinalAnswer(null);
+      clearScratchpad();
+
+      await consumeStream({
+        mode: 'run',
+        queryText: trimmed,
+        center: centerPayload,
+        runId: freshRunId,
+      });
+    },
+    [isRunning, viewportCenter, clearScratchpad, consumeStream]
+  );
+
+  const resumeStream = useCallback(async () => {
+    if (isRunning || !activeRunIdRef.current || !resumableRequestRef.current) {
+      return;
+    }
+
+    setIsRunning(true);
+    setCanResume(false);
+
+    await consumeStream({
+      mode: 'resume',
+      queryText: resumableRequestRef.current.query,
+      center: resumableRequestRef.current.center,
+      runId: activeRunIdRef.current,
+      lastEventId: lastEventIdRef.current,
+    });
+  }, [isRunning, consumeStream]);
 
   const handleSaveToWorkspace = () => {
     if (!onSaveToWorkspace || scratchpadFeatures.features.length === 0) return;
@@ -474,6 +581,22 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             )}
           </div>
         </div>
+
+        {/* Explicit Resume Control after Mid-Stream Interruption */}
+        {!isRunning && canResume && (
+          <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-state-warning/10 border border-state-warning/30 text-[11px] text-surface-800">
+            <span>Connection interrupted mid-run.</span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={resumeStream}
+              className="h-7 px-2.5 text-[11px] flex items-center gap-1 border-primary-500/40 text-primary-600 hover:bg-primary-50"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Resume Stream</span>
+            </Button>
+          </div>
+        )}
 
         {/* Preset Prompt Chips */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">

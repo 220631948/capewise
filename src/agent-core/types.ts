@@ -48,6 +48,8 @@
  *   - 2026-12-06: Added development_precedent, heritage_status, flood_risk_check,
  *     comparable_sales, and parcel_due_diligence intents plus RunRequest.suburb
  *     for Beyond Limits Cycle 2 GeoAI queries.
+ *   - 2026-12-25: Added optional AbortSignal to AgentToolContext and structured
+ *     session_status event variant to AgentStreamEvent for replay/cancel parity.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [lng, lat] is the only portable coordinate convention here.
@@ -119,6 +121,7 @@ export interface AgentToolContext {
   sessionId: string;
   traceId: string;
   budgetRemainingCent: number;
+  signal?: AbortSignal;
 }
 
 export interface CapeWiseTool<TSchema = Record<string, unknown>> {
@@ -236,6 +239,16 @@ export type AgentStreamEvent =
   | {
       type: 'error';
       runId: string;
+      message: string;
+      code?: string;
+      timestamp: string;
+    }
+  | {
+      type: 'session_status';
+      runId: string;
+      status: 'completed' | 'canceled' | 'errored' | 'not_found';
+      replayedCount: number;
+      totalEvents: number;
       message: string;
       code?: string;
       timestamp: string;
