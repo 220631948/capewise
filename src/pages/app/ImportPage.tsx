@@ -99,11 +99,14 @@ import {
   type EnrichedImportExportRow,
 } from '@/services/cadastreExportService';
 import {
-  POLL_INTERVAL_MS,
   STALL_TIMEOUT_MS,
   createStallTracker,
+  type StallTracker,
 } from '@/utils/importPolling';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useProjects } from '@/hooks/useProjects';
+import { useBookmarks } from '@/hooks/useBookmarks';
+import { useWatchlists } from '@/hooks/useWatchlists';
 import { buildImportLayerMapHref } from '@/pages/app/map/importLayerDeepLink';
 
 export type { CsvRow };
@@ -149,7 +152,6 @@ interface ImportJobHistoryItem {
 type ResultFilter = 'all' | 'matched' | 'ambiguous' | 'failed';
 
 const MAX_CLIENT_ROWS = 500;
-const POLL_INTERVAL_MS = 1200;
 const MAX_POLL_ATTEMPTS = 90;
 const NEW_PROJECT_OPTION = '__new__';
 
@@ -254,6 +256,7 @@ export const ImportPage = ({
   const pollAttemptsRef = useRef(0);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydratedJobIdRef = useRef<string | null>(null);
+const stallTrackerRef = useRef<StallTracker | null>(null);
 
   const mappingValidation = useMemo(
     () => validateColumnMapping(columnMapping),

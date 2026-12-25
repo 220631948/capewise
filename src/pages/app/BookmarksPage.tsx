@@ -44,9 +44,10 @@
 import React, { useState, useEffect } from 'react';
 import { Bookmark, Search, FolderKanban, ShieldCheck, Layers, RefreshCw, Trash2 } from 'lucide-react';
 import { useBookmarks } from '@/hooks/useBookmarks';
-import { CollectionStateView, Button } from '@/components/ui';
+import { CollectionStateView, Button, ErrorState, Skeleton } from '@/components/ui';
 import { Link } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { getLiveErfRecord } from '@/source_connectors/cctOpenDataClient';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { buildCameraHandoff, extractValidLngLat } from '@/lib/mapNavigationState';
@@ -64,7 +65,7 @@ const buildBookmarkMapLinkState = (mapState: any): { targetCoordinates: [number,
    };
 };
 
-const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
+const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: any) => {
    const [liveData, setLiveData] = useState<any>(null);
    const [isUpgrading, setIsUpgrading] = useState(false);
 
@@ -144,7 +145,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
                   variant="ghost"
                   size="icon"
                   className="h-7 w-7 text-surface-500 hover:text-state-error hover:bg-state-error/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  onClick={() => onDelete(bookmark)}
+                  onClick={() => onDelete(bookmark.id)}
                   aria-label={`Delete bookmark ${bookmark.label}`}
                   title="Delete bookmark"
                >
@@ -162,7 +163,8 @@ export interface BookmarksPageProps {
 
 export const BookmarksPage = ({ useBookmarksHook = useBookmarks }: BookmarksPageProps = {}) => {
    useRouteMeta({ title: 'Bookmarks — CapeWise GIS' });
-   const { bookmarks, isLoading, error, fetchBookmarks } = useBookmarks();
+   const { bookmarks, isLoading, error, fetchBookmarks, deleteBookmark } = useBookmarksHook();
+  const { deferDelete, isPendingDelete } = useDestructiveAction();
    const [searchQuery, setSearchQuery] = useState('');
    const { addToCompare, isComparing, removeFromCompare } = useCompareState();
 
@@ -217,6 +219,13 @@ export const BookmarksPage = ({ useBookmarksHook = useBookmarks }: BookmarksPage
       );
    }
 
+   const LoadingFallback = () => <Skeleton className="h-96 w-full" />;
+   const EmptyFallback = () => (
+      <div className="text-center py-12">
+         <p className="text-surface-500">No bookmarks found</p>
+      </div>
+   );
+
    return (
       <div className="p-6 md:p-10 max-w-7xl mx-auto flex flex-col gap-8 h-full overflow-y-auto">
          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -254,8 +263,8 @@ export const BookmarksPage = ({ useBookmarksHook = useBookmarks }: BookmarksPage
                void fetchBookmarks();
             }}
             errorTitle="Failed to load bookmarks"
-            loadingFallback={loadingFallback}
-            emptyFallback={emptyFallback}
+            loadingFallback={<LoadingFallback />}
+            emptyFallback={<EmptyFallback />}
          >
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                {filteredBookmarks.map((bookmark) => (

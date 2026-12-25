@@ -46,7 +46,7 @@ import { useAnnotations, Annotation } from '@/hooks/useAnnotations';
 import { useProjects } from '@/hooks/useProjects';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { AnnotationEditor } from '@/components/annotations/AnnotationEditor';
-import { EmptyState, Skeleton, Button, CollectionStateView } from '@/components/ui';
+import { EmptyState, Skeleton, Button, CollectionStateView, Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { MessageSquare, Search, Map as MapIcon } from 'lucide-react';

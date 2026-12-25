@@ -270,7 +270,7 @@ export const AppLayout = () => {
   }, [mobileMenuOpen]);
   // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
   // to the /pilot intake flow while online payment checkout is unavailable.
-  useCommercialCheckoutRouting(navigate);
+  useCommercialCheckoutRouting(navigate, { isAuthenticated: !!isAuthReady, canManageBilling: false });
 
   if (!isAuthReady) {
     return (
