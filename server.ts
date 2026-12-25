@@ -8206,6 +8206,7 @@ async function startServer() {
       const { invite, alreadyClaimed } = await inviteService.redeemInvite(cleanCode, {
         uid,
         email: decodedToken.email,
+        emailVerified: decodedToken.email_verified === true,
         existingTenantId,
         allowPersonalWorkspaceUpgrade: isPersonalWorkspaceUpgrade,
       });
