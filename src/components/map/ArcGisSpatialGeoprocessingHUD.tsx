@@ -519,10 +519,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     if (onCreateDeal) {
       onCreateDeal(dealPayload);
     } else {
-      window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealPayload }));
       toast({
-        title: "Acquisition Deal Dispatched",
-        description: `Created deal listing "${dealPayload.projectName}" in CRM pipeline.`
+        title: "Deal Creation Unavailable",
+        description: "Unable to connect to the deal pipeline from this view.",
+        variant: "destructive",
       });
     }
   };

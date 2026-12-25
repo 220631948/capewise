@@ -28,6 +28,7 @@
  *   - P0 exports via ExportChoiceDialog + cadastreExportService (CSV BOM RFC4180,
  *     GeoJSON EPSG:4326, JSON) — full vs filtered vs selected scopes, tenant-scoped preview
  *   - Deal creation FAB + footer Export button both open choice dialog
+ *   - Single-owner toast & concurrency guard for direct deal stage updates
  *   - Local pending sync banner + per-deal Unsynced badges with Retry Sync controls
  *
  * ARCHITECTURE ROLE:
@@ -114,6 +115,8 @@ import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
+import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
+import { runDirectStageUpdate } from '@/components/deals/dealStageMutation';
 import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
@@ -463,7 +466,7 @@ export default function DealsPage() {
         });
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Unable to persist stage change.';
+      const msg = formatDealErrorMessage(err, 'Unable to persist stage change. Please try again.');
       toast({ title: 'Update Failed', description: msg, variant: 'destructive' });
     } finally {
       busyStageDealIdsRef.current.delete(dealId);
@@ -475,42 +478,15 @@ export default function DealsPage() {
     }
   };
 
-  const handleSetDirectStage = async (dealId: string, newStage: DealStage) => {
-    if (busyStageDealIdsRef.current.has(dealId)) return;
-    busyStageDealIdsRef.current.add(dealId);
-    setBusyStageDealIds(prev => new Set(prev).add(dealId));
-    try {
-      const result = await updateDealStage(dealId, newStage);
-      if (result.status === 'persisted') {
-        toast({
-          title: 'Persisted',
-          description: `Status set to ${DEAL_STAGE_LABELS[newStage]}.`,
-          variant: 'success',
-        });
-      } else if (result.status === 'staged_locally') {
-        toast({
-          title: 'Queued Locally',
-          description: `Stage change to ${DEAL_STAGE_LABELS[newStage]} saved locally and pending sync.`,
-          variant: 'warning',
-        });
-      } else {
-        toast({
-          title: 'Update Failed',
-          description: result.error || 'Unable to update deal stage.',
-          variant: 'destructive',
-        });
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      toast({ title: 'Update Failed', description: msg, variant: 'destructive' });
-    } finally {
-      busyStageDealIdsRef.current.delete(dealId);
-      setBusyStageDealIds(prev => {
-        const next = new Set(prev);
-        next.delete(dealId);
-        return next;
-      });
-    }
+  const handleSetDirectStage = async (dealId: string, newStage: DealStage): Promise<boolean> => {
+    return runDirectStageUpdate({
+      dealId,
+      newStage,
+      busyDealIdsRef: busyStageDealIdsRef,
+      setBusyDealIds: setBusyStageDealIds,
+      updateDealStage,
+      toast,
+    });
   };
 
   const handleLocateOnMap = (deal: DealRecord) => {
@@ -1326,10 +1302,8 @@ export default function DealsPage() {
           await updateDeal(id, updates);
           await fetchDeals();
         }}
-        onStageChange={async (id, newStage) => {
-          await handleSetDirectStage(id, newStage);
-        }}
-        isStageUpdating={activeDossierDeal ? busyStageDealIds.has(activeDossierDeal.id) : false}
+        onStageChange={(id, newStage) => handleSetDirectStage(id, newStage)}
+        isStageUpdating={Boolean(activeDossierDeal && busyStageDealIds.has(activeDossierDeal.id))}
         onLocate={(dealRecord) => handleLocateOnMap(dealRecord as DealRecord)}
       />
       <ExportChoiceDialog
