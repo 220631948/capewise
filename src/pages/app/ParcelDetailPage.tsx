@@ -40,6 +40,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Passed active parcel coordinates, area, zoning, suburb,
+ *     erfNumber, parcelId, and municipalValuationZar into ComparableSalesPanel
+ *     so ParcelDetailPage uses the shared cadastre-backed comparable engine.
  *   - 2026-12-24: Wired Link to Project, Create Project from ERF, Request Valuation
  *     Audit, and Download Feasibility Dossier (vector PDF); updated suburb breadcrumb
  *     to /app/suburbs?search=<suburb>; replaced static priority card with dynamic
@@ -871,9 +874,34 @@ export const ParcelDetailPage = ({
 
               {/* Advanced Geospatial Radial Comparable Sales Finder */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis (1KM Buffer)</h4>
-                <div className="p-1 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
-                  <ComparableSalesPanel />
+                <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis</h4>
+                <div className="p-1 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-sm">
+                  <ComparableSalesPanel
+                    parcelId={parcelData?.id ? String(parcelData.id) : parcelId}
+                    erfNumber={parcelData?.erfNumber ? String(parcelData.erfNumber) : undefined}
+                    parcelCoordinates={
+                      parcelData?.center &&
+                      typeof parcelData.center.lng === 'number' &&
+                      typeof parcelData.center.lat === 'number'
+                        ? [parcelData.center.lng, parcelData.center.lat]
+                        : Array.isArray(parcelData?.center) && parcelData.center.length >= 2
+                          ? [parcelData.center[0], parcelData.center[1]]
+                          : typeof parcelData?.centroidLng === 'number' &&
+                              typeof parcelData?.centroidLat === 'number'
+                            ? [parcelData.centroidLng, parcelData.centroidLat]
+                            : undefined
+                    }
+                    parcelAreaSqm={
+                      typeof parcelData?.properties?.SHAPE_Area === 'number'
+                        ? parcelData.properties.SHAPE_Area
+                        : typeof parcelData?.areaSqm === 'number'
+                          ? parcelData.areaSqm
+                          : undefined
+                    }
+                    zoning={parcelData?.zoning}
+                    suburb={parcelData?.allotmentArea || parcelData?.suburb}
+                    municipalValuationZar={officialRollValue ?? null}
+                  />
                 </div>
               </div>
 
