@@ -56,8 +56,8 @@
  *     src TS/TSX files with warning-to-error ratcheting for legacy debt files.
  *   - 2026-12-24: blocked deprecated React 19 types (ElementRef, FormEvent) and
  *     their named imports via no-restricted-syntax for src/ TS/TSX files.
- *   - 2026-12-25: blocked deprecated React 19 React.forwardRef calls and named
- *     forwardRef imports from react via no-restricted-syntax for src/ TS/TSX files.
+ *   - 2026-12-25: blocked deprecated React 19 forwardRef (React.forwardRef and
+ *     named forwardRef imports from react) via no-restricted-syntax for src/ TS/TSX files.
  *
  * AI AGENT NOTES:
  *   - Keep custom-rules registration intact; do not re-enable no-unused-vars.
@@ -155,14 +155,14 @@ export default defineConfig(
             'FormEvent is deprecated in React 19. Import SubmitEvent, ChangeEvent, InputEvent, or SyntheticEvent from "react" instead.',
         },
         {
-          selector: "CallExpression[callee.object.name='React'][callee.property.name='forwardRef']",
+          selector: "MemberExpression[object.name='React'][property.name='forwardRef']",
           message:
-            'React.forwardRef is deprecated in React 19. Accept ref as a regular prop instead.',
+            'React.forwardRef is deprecated in React 19. Accept ref as a regular prop on the function component instead.',
         },
         {
           selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='forwardRef']",
           message:
-            'forwardRef is deprecated in React 19. Accept ref as a regular prop instead.',
+            'forwardRef is deprecated in React 19. Accept ref as a regular prop on the function component instead.',
         },
       ],
       'custom-rules/no-raw-firestore-writes': 'error',

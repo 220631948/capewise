@@ -38,6 +38,7 @@
  *   - Accessibility: added aria-labels, id, and name attributes to all select/input elements.
  *   - TRACK R7: header badge relabeled SEED DATA — DEMO; seed banner + live parcel-comps CTA added (copy-only)
  *   - 2026-09-04 UI/UX: BigQuery results table gains caption/scope/tabular-nums.
+ *   - 2026-12-25: Migrated deprecated Recharts Cell usages to Sector/Rectangle shape props.
  *
  * AI AGENT NOTES:
  *   - When wiring live data, preserve the AnalyticsData shape used by chart components
@@ -45,19 +46,22 @@
  */
 import React, { useState, useEffect } from 'react';
 import { useProfile } from '@/contexts/useProfile';
-import { 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  Tooltip, 
-  Cell, 
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
   CartesianGrid,
   PieChart,
   Pie,
+  Sector,
+  Rectangle,
   AreaChart,
   Area,
-  ResponsiveContainer
+  ResponsiveContainer,
+  type PieSectorShapeProps,
+  type BarShapeProps,
 } from 'recharts';
 import { 
   TrendingUp, 
@@ -84,8 +88,21 @@ import { useToast } from '@/components/ui/useToast';
 import { geminiService } from '@/services/geminiService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatZar } from '@/utils/formatters';
+import { downloadBlob } from '@/utils/blobDownload';
 
 // Custom Type Definitions for Market Analytics
+export const renderZoningPieShape = (props: PieSectorShapeProps) => (
+  <Sector {...props} fill={props.payload?.color ?? props.fill} />
+);
+
+export const renderPropertyTypeBarShape = (props: BarShapeProps) => (
+  <Rectangle {...props} fill={props.payload?.color ?? props.fill} />
+);
+
+export const renderSubAreaPriceBarShape = (props: BarShapeProps) => (
+  <Rectangle {...props} fill={props.index === 0 ? '#10B981' : '#0e98d9'} />
+);
+
 interface AnalyticsData {
   regionName: string;
   metrics: {
@@ -758,27 +775,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     };
 
     const blob = new Blob([JSON.stringify(jupyterJson, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `parcel_spatial_analysis_${tmpl}.ipynb`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `parcel_spatial_analysis_${tmpl}.ipynb`);
   };
 
   const handleDownloadPyScript = (tmpl: string) => {
     const pythonCode = getGeneratedPythonCode(tmpl, bufferRadius, zoningCode, priceLimit);
     const blob = new Blob([pythonCode], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `parcel_spatial_analysis_${tmpl}.py`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `parcel_spatial_analysis_${tmpl}.py`);
   };
 
   const runTerminalSimulation = (tmpl: string) => {
@@ -1359,11 +1362,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         outerRadius={80}
                         paddingAngle={4}
                         dataKey="percentage"
-                      >
-                        {currentData.zoningDistribution.map((entry, index) => (
-                          <Cell key={`zoning-cell-${index}`} fill={entry.color} />
-                        ))}
-                      </Pie>
+                        shape={renderZoningPieShape}
+                      />
                       <Tooltip 
                         formatter={(val) => [`${val}%`, 'Of Total Area']}
                         contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontFamily: 'sans-serif' }}
@@ -1424,11 +1424,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       formatter={(val) => [`${val}%`, 'Segment Size']}
                       contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontFamily: 'sans-serif' }}
                     />
-                    <Bar dataKey="value" radius={[0, 6, 6, 0]}>
-                      {currentData.propertyTypeDistribution.map((entry, index) => (
-                        <Cell key={`prop-type-cell-${index}`} fill={entry.color} />
-                      ))}
-                    </Bar>
+                    <Bar dataKey="value" radius={[0, 6, 6, 0]} shape={renderPropertyTypeBarShape} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -1463,11 +1459,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       formatter={(val) => [formatZar(Number(val)), 'Average Price']}
                       contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontFamily: 'sans-serif' }}
                     />
-                    <Bar dataKey="value" fill="#0e98d9" radius={[6, 6, 0, 0]} barSize={28}>
-                      {currentData.averagePriceBySubArea.map((entry, index) => (
-                        <Cell key={`avg-price-cell-${index}`} fill={index === 0 ? '#10B981' : '#0e98d9'} />
-                      ))}
-                    </Bar>
+                    <Bar dataKey="value" fill="#0e98d9" radius={[6, 6, 0, 0]} barSize={28} shape={renderSubAreaPriceBarShape} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
