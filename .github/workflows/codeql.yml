@@ -45,6 +45,7 @@
 #     `permissions` read-only (`contents: read`) and scoped
 #     `security-events: write` (with `contents: read`, `actions: read`,
 #     `pull-requests: read`) to `jobs.analyze` for zizmor compliance.
+#   - 2026-12-25: retired legacy main branch from push/pull_request triggers.
 #   - 2026-12-25: added `merge_group` trigger (`types: [ checks_requested ]`) so
 #     CodeQL validates merge queue batches cleanly if promoted to a required check
 #     in ruleset 22940676; non-PR runs remain isolated by `github.run_id`.
@@ -59,9 +60,9 @@ name: "CodeQL Security Analysis"
 
 on:
   push:
-    branches: [ master, main ]
+    branches: [ master ]
   pull_request:
-    branches: [ master, main ]
+    branches: [ master ]
   merge_group:
     types: [ checks_requested ]
   schedule:
