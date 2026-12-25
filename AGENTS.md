@@ -104,6 +104,14 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 - `git push --force` forbidden without authorization (use `--force-with-lease` on isolated branches only). Never force-push to trunk.
 - Diff hygiene before completing: `git status`, `git diff --stat`, `git diff`. Stage explicit paths, never `git add -A`. Conventional commits `type(scope): subject`.
 
+### Superseded PR Triage & Label-Only Quarantine
+
+- **One-time bulk triage script:** `scripts/maintenance/triage-superseded-prs.sh` handles the 45 confirmed dead PRs (38 PR #862 branches + 7 PRs superseded on `master`), disabling `autoMergeRequest` first on `#832`, `#835`, `#837`, and `#852`:
+  - `scripts/maintenance/triage-superseded-prs.sh --dry-run` (default) — inspects all 45 PRs and highlights priority `autoMergeRequest` PRs without mutating GitHub state.
+  - `scripts/maintenance/triage-superseded-prs.sh --quarantine` (alias `--apply`) — ensures `superseded` and `do-not-merge` labels exist, disables `autoMergeRequest`, applies both labels, and posts one idempotent audit comment while leaving PRs open.
+  - `scripts/maintenance/triage-superseded-prs.sh --close` — performs all quarantine actions and closes each still-open PR under explicit maintainer control.
+- **Automated label-only quarantine:** `.github/workflows/jules-pr-reconcile.yml` runs a metadata-only, rate-limit-capped GitHub compare API check (`repos/{owner}/{repo}/compare/{base}...{head_sha}`) every 30 minutes (no `actions/checkout`, no PR code execution). PRs with zero changed files or `identical`/`behind` status have `autoMergeRequest` disabled, receive `superseded` + `do-not-merge` labels (halting `update-jules-prs.yml`, `auto-merge-jules.yml`, and `auto-rebase-and-merge.yml`), and are listed under **Quarantined superseded PRs** in `$GITHUB_STEP_SUMMARY`. The scheduled workflow never closes PRs or deletes branches automatically.
+
 ## Quality gates
 
 Run before push/merge; paste output tails.

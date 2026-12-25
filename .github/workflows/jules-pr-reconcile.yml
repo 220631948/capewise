@@ -8,15 +8,18 @@
 #
 # RESPONSIBILITIES:
 #   1. Enumerate all open PRs against master/main
-#   2. Identify `auto-merge` labeled PRs and their CI status
-#   3. Detect PRs with resolved CI that have not yet had
+#   2. Detect already-merged or superseded PRs via metadata-only
+#      compare API checks — disable autoMergeRequest, apply
+#      `superseded` + `do-not-merge` labels, and list in summary
+#   3. Identify `auto-merge` labeled PRs and their CI status
+#   4. Detect PRs with resolved CI that have not yet had
 #      auto-merge enabled — trigger auto-merge-jules.yml
-#   4. Detect PRs that are CONFLICTING — notify maintainer
-#   5. Detect PRs where CI has been failing for multiple
+#   5. Detect PRs that are CONFLICTING — notify maintainer
+#   6. Detect PRs where CI has been failing for multiple
 #      consecutive runs — flag as BLOCKED (Jules CI Fixer
 #      should have intervened; notify if it hasn't)
-#   6. Log all findings to a workflow summary
-#   7. NEVER merge PRs directly — delegates to native auto-merge
+#   7. Log all findings to a workflow summary
+#   8. NEVER merge PRs directly — delegates to native auto-merge
 #      via auto-merge-jules.yml workflow dispatch
 #
 # WHAT IT DOES NOT DO:
@@ -40,7 +43,7 @@
 # DEPENDENCIES:
 #   - auto-merge-jules.yml (dispatched for eligible PRs)
 #   - GitHub CLI (preinstalled on ubuntu-latest)
-#   - Labels: auto-merge, do-not-merge, manual-review
+#   - Labels: auto-merge, do-not-merge, manual-review, superseded
 #
 # CHANGE NOTES:
 #   - 2026-10-26: the settings health-check step ran every `gh api` lookup under
@@ -49,6 +52,10 @@
 #     read is now best-effort and degrades to "unknown".
 #   - 2026-12-21: replaced static EOF heredoc delimiter on $GITHUB_OUTPUT
 #     with a randomized per-step delimiter to prevent output injection.
+#   - 2026-12-25: added rate-limit-capped, metadata-only quarantine step using
+#     the GitHub compare API to label zero-diff / behind / identical PRs with
+#     `superseded` + `do-not-merge` and disable autoMergeRequest without ever
+#     closing PRs or checking out code.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata, does not
@@ -90,6 +97,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      issues: write
       actions: write
 
     steps:
@@ -98,15 +106,16 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           echo "## Jules PR Reconciliation — $(date -u '+%Y-%m-%d %H:%M UTC')" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
 
           OPEN_PRS=$(gh pr list \
-            --repo "${{ github.repository }}" \
+            --repo "$REPOSITORY" \
             --state open \
             --limit 100 \
-            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state \
+            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state,autoMergeRequest \
             2>&1)
 
           PR_COUNT=$(echo "$OPEN_PRS" | jq 'length')
@@ -122,11 +131,140 @@ jobs:
             echo "pr_count=$PR_COUNT"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Quarantine superseded PRs (metadata-only)
+        id: quarantine_superseded
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
+          MAX_COMPARE_CALLS: '25'
+        run: |
+          # Best-effort label bootstrap so `gh pr edit --add-label` never fails
+          # if `superseded` or `do-not-merge` has not yet been created.
+          gh label create "superseded" \
+            --repo "$REPOSITORY" \
+            --color "cfd3d7" \
+            --description "PR changes are already merged or superseded on master" \
+            --force 2>/dev/null || true
+          gh label create "do-not-merge" \
+            --repo "$REPOSITORY" \
+            --color "b60205" \
+            --description "Blocks automated branch sync and auto-merge workflows" \
+            --force 2>/dev/null || true
+
+          {
+            echo "### Quarantined superseded PRs"
+            echo ""
+            echo "These PRs have zero file changes or are \`identical\`/\`behind\` relative to their base branch. They are labeled \`superseded\` + \`do-not-merge\` with auto-merge disabled, and remain **open** for explicit maintainer closure."
+            echo ""
+            echo "| PR | Title | Compare Status | Changed Files | Auto-Merge | State |"
+            echo "|----|-------|----------------|---------------|------------|-------|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          COMPARE_CALLS=0
+          QUARANTINED_NEW=0
+          QUARANTINED_EXISTING=0
+          SKIPPED_RATE_CAP=0
+          QUARANTINED_LIST=()
+
+          while IFS= read -r pr; do
+            PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
+            PR_TITLE=$(printf '%s\n' "$pr" | jq -r '.title' | tr '|' '/' | cut -c1-60)
+            HEAD_SHA=$(printf '%s\n' "$pr" | jq -r '.headRefOid')
+            BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
+            HAS_AUTO_MERGE=$(printf '%s\n' "$pr" | jq -r '.autoMergeRequest != null')
+
+            # Only evaluate PRs targeting master/main
+            if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
+              continue
+            fi
+
+            # Skip compare API calls for PRs already labeled `superseded`,
+            # while still surfacing them in the maintainer quarantine table.
+            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "superseded")' > /dev/null; then
+              QUARANTINED_LIST+=("$PR_NUM")
+              QUARANTINED_EXISTING=$((QUARANTINED_EXISTING + 1))
+              AUTO_NOTE="disabled"
+              if [[ "$HAS_AUTO_MERGE" == "true" ]]; then
+                gh pr merge "$PR_NUM" --repo "$REPOSITORY" --disable-auto 2>&1 || true
+                AUTO_NOTE="disabled now"
+              fi
+              echo "| #$PR_NUM | $PR_TITLE | skipped (labeled) | - | $AUTO_NOTE | Already quarantined |" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+
+            # Cap compare calls per 30-minute sweep to avoid API rate-limit exhaustion
+            if [[ "$COMPARE_CALLS" -ge "$MAX_COMPARE_CALLS" ]]; then
+              SKIPPED_RATE_CAP=$((SKIPPED_RATE_CAP + 1))
+              continue
+            fi
+            COMPARE_CALLS=$((COMPARE_CALLS + 1))
+
+            COMPARE_JSON=$(gh api "repos/${REPOSITORY}/compare/${BASE_REF}...${HEAD_SHA}" 2>/dev/null || echo "")
+            if [[ -z "$COMPARE_JSON" ]]; then
+              continue
+            fi
+
+            COMPARE_STATUS=$(printf '%s\n' "$COMPARE_JSON" | jq -r '.status // ""' 2>/dev/null || echo "")
+            FILES_IS_ARRAY=$(printf '%s\n' "$COMPARE_JSON" | jq -r '(.files | type) == "array"' 2>/dev/null || echo "false")
+            CHANGED_FILES=$(printf '%s\n' "$COMPARE_JSON" | jq -r 'if (.files | type) == "array" then (.files | length) else -1 end' 2>/dev/null || echo "-1")
+
+            IS_SUPERSEDED="false"
+            if [[ "$COMPARE_STATUS" == "identical" || "$COMPARE_STATUS" == "behind" ]]; then
+              IS_SUPERSEDED="true"
+            elif [[ "$FILES_IS_ARRAY" == "true" && "$CHANGED_FILES" == "0" ]]; then
+              IS_SUPERSEDED="true"
+            fi
+
+            if [[ "$IS_SUPERSEDED" == "true" ]]; then
+              AUTO_NOTE="already off"
+              if [[ "$HAS_AUTO_MERGE" == "true" ]]; then
+                gh pr merge "$PR_NUM" --repo "$REPOSITORY" --disable-auto 2>&1 || true
+                AUTO_NOTE="disabled"
+              fi
+
+              gh pr edit "$PR_NUM" \
+                --repo "$REPOSITORY" \
+                --add-label "superseded,do-not-merge" \
+                2>&1 || true
+
+              QUARANTINED_LIST+=("$PR_NUM")
+              QUARANTINED_NEW=$((QUARANTINED_NEW + 1))
+              echo "| #$PR_NUM | $PR_TITLE | \`$COMPARE_STATUS\` | $CHANGED_FILES | $AUTO_NOTE | Quarantined (open) |" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[]' 2>/dev/null)
+
+          {
+            echo ""
+            echo "- Newly quarantined this sweep: $QUARANTINED_NEW"
+            echo "- Previously quarantined (\`superseded\`): $QUARANTINED_EXISTING"
+            echo "- Compare API calls used: $COMPARE_CALLS / $MAX_COMPARE_CALLS"
+            if [[ "$SKIPPED_RATE_CAP" -gt 0 ]]; then
+              echo "- Deferred to next sweep (rate-limit cap): $SKIPPED_RATE_CAP"
+            fi
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          QUARANTINED_JSON="[]"
+          if [[ "${#QUARANTINED_LIST[@]}" -gt 0 ]]; then
+            QUARANTINED_JSON=$(printf '%s\n' "${QUARANTINED_LIST[@]}" | jq -s '.')
+          fi
+
+          QUARANTINED_EOF="EOF_$(openssl rand -hex 16)"
+          {
+            echo "quarantined_prs<<${QUARANTINED_EOF}"
+            printf '%s\n' "$QUARANTINED_JSON"
+            echo "${QUARANTINED_EOF}"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Process auto-merge labeled PRs
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
           OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
+          QUARANTINED_PRS: ${{ steps.quarantine_superseded.outputs.quarantined_prs }}
         run: |
           {
             echo "### Auto-merge eligible PRs"
@@ -153,8 +291,15 @@ jobs:
               continue
             fi
 
-            # Check if do-not-merge or manual-review label is also present
-            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review")' > /dev/null; then
+            # Skip PRs quarantined during this sweep before re-fetching labels
+            if printf '%s\n' "${QUARANTINED_PRS:-[]}" | jq -e --argjson num "$PR_NUM" 'index($num) != null' > /dev/null 2>&1; then
+              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | - | 🚫 Quarantined (superseded) |" >> "$GITHUB_STEP_SUMMARY"
+              BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
+              continue
+            fi
+
+            # Check if do-not-merge, manual-review, or superseded label is also present
+            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "superseded")' > /dev/null; then
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | - | 🚫 Blocked by label |" >> "$GITHUB_STEP_SUMMARY"
               BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
               continue
@@ -162,7 +307,7 @@ jobs:
 
             # Check CI status
             CI_STATUS=$(gh api \
-              "repos/${{ github.repository }}/commits/$HEAD_SHA/check-runs" \
+              "repos/${REPOSITORY}/commits/$HEAD_SHA/check-runs" \
               --jq '[.check_runs[] | select(.name == "CI & Security Checks")] | .[0]' \
               2>&1)
             CI_CONCLUSION=$(echo "$CI_STATUS" | jq -r '.conclusion // "pending"' 2>/dev/null || echo "unknown")
@@ -173,14 +318,14 @@ jobs:
               CONFLICT_COUNT=$((CONFLICT_COUNT + 1))
               # Post conflict comment if not already posted (check for existing comment)
               EXISTING=$(gh pr view "$PR_NUM" \
-                --repo "${{ github.repository }}" \
+                --repo "$REPOSITORY" \
                 --json comments \
                 --jq '[.comments[].body | select(contains("Auto-merge blocked — merge conflict"))] | length' \
                 2>/dev/null || echo "0")
               if [[ "$EXISTING" == "0" ]]; then
                 CONFLICT_BODY="⚠️ **Auto-merge blocked — merge conflict detected**"$'\n\n'"This PR has conflicts with the base branch and cannot be auto-merged."$'\n'"Please rebase or update the branch to resolve conflicts."
                 gh pr comment "$PR_NUM" \
-                  --repo "${{ github.repository }}" \
+                  --repo "$REPOSITORY" \
                   --body "$CONFLICT_BODY" \
                   2>&1 || true
               fi
@@ -192,14 +337,14 @@ jobs:
               ELIGIBLE_COUNT=$((ELIGIBLE_COUNT + 1))
               # Dispatch auto-merge workflow for this PR
               gh workflow run auto-merge-jules.yml \
-                --repo "${{ github.repository }}" \
+                --repo "$REPOSITORY" \
                 --field pr_number="$PR_NUM" \
                 2>&1 || true
             elif [[ "$IS_DRAFT" == "true" ]]; then
               echo "| #$PR_NUM | $PR_TITLE | true | $MERGEABLE | $CI_CONCLUSION | 📝 Draft — will promote after CI |" >> "$GITHUB_STEP_SUMMARY"
               # If draft + auto-merge label, trigger the workflow to promote it
               gh workflow run auto-merge-jules.yml \
-                --repo "${{ github.repository }}" \
+                --repo "$REPOSITORY" \
                 --field pr_number="$PR_NUM" \
                 2>&1 || true
             elif [[ "$CI_CONCLUSION" == "failure" ]]; then
@@ -257,6 +402,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "### GitHub settings health check" >> "$GITHUB_STEP_SUMMARY"
@@ -264,7 +410,7 @@ jobs:
           # Health check only — every read here is best-effort. Under bash -e an
           # unguarded `gh api`/`jq` failure would abort the reconcile job, so each
           # lookup degrades to "unknown" and the summary reports the gap instead.
-          REPO_SETTINGS=$(gh api "repos/${{ github.repository }}" \
+          REPO_SETTINGS=$(gh api "repos/${REPOSITORY}" \
             --jq '{allow_auto_merge, delete_branch_on_merge, allow_squash_merge}' \
             2>/dev/null || echo '{}')
 
@@ -287,7 +433,7 @@ jobs:
           # `|| true` is required: this step runs under bash -e, the job token has no
           # `administration` scope, so a 403 on /rulesets must degrade to the warning
           # branch below instead of aborting the whole reconcile job.
-          RULESET=$(gh api "repos/${{ github.repository }}/rulesets" \
+          RULESET=$(gh api "repos/${REPOSITORY}/rulesets" \
             --jq '[.[] | select(.name | contains("Protect Default Branch"))] | .[0].id' \
             2>&1 || true)
           if [[ -n "$RULESET" && "$RULESET" != "null" ]]; then
