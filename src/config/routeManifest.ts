@@ -39,6 +39,10 @@
  *   - 2026-12-25: Moved experimental statutory pre-screeners (/app/planning/wizard
  *     and /app/heritage) from navGroup 'spatial' to 'lab' with explicit 'Preview'
  *     badges while keeping both routes mounted, reachable, and searchable.
+ *   - 2026-12-25: Demoted /app/solar from default Spatial sidebar and OmniSearch
+ *     (showInSidebar: false, searchable: false) behind the explicit solar preview
+ *     flag (VITE_SOLAR_PREVIEW=true or localStorage capewise_solar_preview=true)
+ *     while keeping the route mounted and registered for direct URLs.
  *   - 2026-12-21: Initial unified route manifest covering all 47 /app/*
  *     routes, restoring discoverability for /app/tasks, /app/planning/wizard,
  *     /app/import, /app/workspaces, /app/heritage, /app/suburbs, and /app/solar,
@@ -139,12 +143,35 @@ export interface AppRouteManifestEntry extends AppRouteTableEntry {
   showInSidebar: boolean;
   /** Whether the route is indexed in OmniSearchPalette ('all' and 'pages' modes). */
   searchable: boolean;
+  /** Optional preview feature flag that can opt a hidden route into sidebar & search. */
+  previewFlag?: 'solar';
   /** Search keywords for Cmd+K matching. */
   keywords: readonly string[];
   /** Optional short badge label (e.g. 'Preview') shown next to the sidebar item. */
   badge?: string;
   /** Redirect destination when disposition === 'redirect'. */
   redirectTo?: string;
+}
+
+export const SOLAR_PREVIEW_STORAGE_KEY = 'capewise_solar_preview';
+
+/**
+ * Returns true when the internal Solar Analysis preview flag is explicitly enabled
+ * via build-time VITE_SOLAR_PREVIEW=true or runtime localStorage toggle.
+ */
+export function isSolarPreviewEnabled(): boolean {
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+  if (env?.VITE_SOLAR_PREVIEW === 'true') {
+    return true;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      return window.localStorage?.getItem(SOLAR_PREVIEW_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 export interface BottomUtilityNavItem {
@@ -167,6 +194,8 @@ export interface RouteAccessContext {
   claims?: Record<string, unknown> | null;
   isSuperAdmin?: boolean;
   isTenantAdmin?: boolean;
+  /** Optional override for the Solar Analysis preview flag (defaults to isSolarPreviewEnabled()). */
+  solarPreviewEnabled?: boolean;
 }
 
 export interface SidebarNavGroup {
@@ -282,13 +311,14 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     canonicalTarget: '/app/solar',
     disposition: 'nav',
     label: 'Solar Analysis',
-    description: 'Rooftop solar irradiance, PVGIS yield modeling, and dispatch economics',
+    description: 'Rooftop solar irradiance, PVGIS yield modeling, and dispatch economics (Preview)',
     icon: Sun,
     iconName: 'Sun',
     navGroup: 'spatial',
     guard: 'auth',
-    showInSidebar: true,
-    searchable: true,
+    showInSidebar: false,
+    searchable: false,
+    previewFlag: 'solar',
     keywords: ['solar', 'pv', 'pvgis', 'rooftop', 'irradiance', 'energy', 'renewable'],
   },
   {
@@ -990,6 +1020,16 @@ export function canAccessManifestRoute(
   return access.isAuthenticated;
 }
 
+function isPreviewRouteEnabled(
+  entry: AppRouteManifestEntry,
+  access: RouteAccessContext,
+): boolean {
+  if (entry.previewFlag === 'solar') {
+    return access.solarPreviewEnabled ?? isSolarPreviewEnabled();
+  }
+  return false;
+}
+
 /**
  * Builds the sidebar navigation groups directly from APP_ROUTE_MANIFEST.
  * Workspace groups remain visible for admins regardless of browseMode;
@@ -1012,7 +1052,7 @@ export function getSidebarGroups(
   for (const def of orderedDefs) {
     const items = APP_ROUTE_MANIFEST.filter(
       (entry) =>
-        entry.showInSidebar &&
+        (entry.showInSidebar || isPreviewRouteEnabled(entry, access)) &&
         entry.disposition === 'nav' &&
         entry.navGroup === def.key &&
         canAccessManifestRoute(entry, access, { allowLockedPreview: !def.isAdminSection }),
@@ -1040,7 +1080,7 @@ export function searchManifestRoutes(
 ): AppRouteManifestEntry[] {
   const permitted = APP_ROUTE_MANIFEST.filter(
     (entry) =>
-      entry.searchable &&
+      (entry.searchable || isPreviewRouteEnabled(entry, access)) &&
       entry.disposition !== 'redirect' &&
       canAccessManifestRoute(entry, access),
   );

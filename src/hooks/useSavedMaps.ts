@@ -24,7 +24,7 @@
  *   - @/lib/safeFirestore (setDoc, updateDoc)
  *   - @/lib/firebase (db), @/contexts/AuthContext
  *   - @/lib/firestoreUtils (sanitizeForFirestore)
- *   - @/hooks/useSafeFirestoreListener
+ *   - @/hooks/useTenantFirestoreCollection
  *
  * DATA FLOW:
  *   Input:
@@ -33,22 +33,19 @@
  *     savedMaps list + CRUD operations writing to the `saved_views` collection
  *
  * CHANGE NOTES:
- *   - Subscriptions use useSafeFirestoreListener for graceful error handling
- *   - fetchSavedMaps is a no-op stub; the listener keeps the list fresh
+ *   - Subscriptions use useTenantFirestoreCollection (backed by useSafeFirestoreListener)
+ *   - Keeps non-optimistic CRUD handlers local to this hook
  *
  * AI AGENT NOTES:
  *   - SavedMap.viewport drives a MapLibre viewport restore on selection.
  * ============================================================
  */
-import { useState, useCallback, useEffect } from 'react';
-import { getDocs, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
-import { buildTenantCollectionQuery, mapAndSortSnapshotDocs } from '@/lib/firestoreCollectionHelpers';
-import { useSafeFirestoreListener } from '@/hooks/useSafeFirestoreListener';
-import { withFirestoreRetry } from '@/lib/firestoreRetry';
+import { useTenantFirestoreCollection } from '@/hooks/useTenantFirestoreCollection';
 
 export interface ViewportState {
   longitude: number;
@@ -86,54 +83,17 @@ export interface SavedMap {
 
 export function useSavedMaps(projectId?: string) {
   const { user } = useAuth();
-  const [savedMaps, setSavedMaps] = useState<SavedMap[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const fetchSavedMaps = useCallback(async () => {
-    if (!user) return;
-    setIsLoading(true);
-    setError(null);
-    try {
-      const baseQ = buildTenantCollectionQuery(db, 'saved_views', user.tenantId || user.uid, { projectId });
-      const snap = await withFirestoreRetry(() => getDocs(baseQ));
-      setSavedMaps(mapAndSortSnapshotDocs<SavedMap>(snap));
-    } catch (err: any) {
-      setError(err.message || 'Failed to load saved maps.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [user, projectId]);
-
-  useEffect(() => {
-    if (!user) {
-      setSavedMaps([]);
-      setIsLoading(false);
-      setError(null);
-    } else {
-      fetchSavedMaps();
-    }
-  }, [user, projectId, fetchSavedMaps]);
-
-  const q = user
-    ? buildTenantCollectionQuery(db, 'saved_views', user.tenantId || user.uid, { projectId })
-    : null;
-
-  const listenerId = user ? `saved-views-${user.tenantId || user.uid}-${projectId || 'all'}` : '';
-
-  useSafeFirestoreListener(
-    listenerId,
-    q,
-    (snap) => {
-      setSavedMaps(mapAndSortSnapshotDocs<SavedMap>(snap));
-      setIsLoading(false);
-    },
-    (err: any) => {
-      setError(err.message || 'Failed to load saved maps.');
-      setIsLoading(false);
-    },
-    [user?.uid, user?.tenantId, projectId]
-  );
+  const {
+    items: savedMaps,
+    isLoading,
+    error,
+    fetchItems: fetchSavedMaps,
+  } = useTenantFirestoreCollection<SavedMap>({
+    collectionName: 'saved_views',
+    listenerPrefix: 'saved-views',
+    errorFallback: 'Failed to load saved maps.',
+    filters: [{ field: 'projectId', value: projectId }],
+  });
 
   const createSavedMap = async (savedMap: Omit<SavedMap, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt'>) => {
     if (!user) throw new Error("Must be logged in.");

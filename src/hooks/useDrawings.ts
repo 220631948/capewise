@@ -26,6 +26,7 @@
  *   - @/lib/safeFirestore (setDoc, updateDoc, getDocs)
  *   - @/lib/firebase (db), @/contexts/AuthContext
  *   - @/lib/firestoreRetry (withFirestoreRetry)
+ *   - @/lib/firestoreUtils (compareByUpdatedAtDesc)
  *
  * DATA FLOW:
  *   Input:
