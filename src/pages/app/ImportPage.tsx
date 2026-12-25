@@ -99,6 +99,7 @@ import {
   type EnrichedImportExportRow,
 } from '@/services/cadastreExportService';
 import {
+  POLL_INTERVAL_MS,
   STALL_TIMEOUT_MS,
   createStallTracker,
   type StallTracker,
