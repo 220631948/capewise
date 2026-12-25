@@ -353,6 +353,7 @@ import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { createMapRefBridge } from "@/components/map/mapRefBridge";
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
+import { executeMapParcelLookup } from "./map/MapParcelLookupErrorBanner";
 import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
@@ -1317,6 +1318,13 @@ export const MapPage = () => {
     isFetchingFeature, setIsFetchingFeature,
   } = useParcelSelection();
   const isFetchingFeatureRef = useRef(false);
+  const isMapPageMountedRef = useRef(true);
+  useEffect(() => {
+    isMapPageMountedRef.current = true;
+    return () => {
+      isMapPageMountedRef.current = false;
+    };
+  }, []);
 
   const [parcelLookupError, setParcelLookupError] = useState<ParcelLookupError | null>(null);
   useEffect(() => {
@@ -3770,28 +3778,21 @@ export const MapPage = () => {
   }, [setActiveLayers, setOamHealth]);
   const fetchParcelAtCoordinates = useCallback(async (lng: number, lat: number) => {
     if (isFetchingFeatureRef.current) return;
-    isFetchingFeatureRef.current = true;
-    setIsFetchingFeature(true);
-    setParcelLookupError(null);
-    try {
-      const liveFeature = await getLiveErfRecord(lng, lat, null);
-      if (liveFeature) {
-        setSelectedErf(liveFeature);
-        setDrawerOpen(true);
+    await executeMapParcelLookup({
+      lng,
+      lat,
+      fetchParcel: getLiveErfRecord,
+      isFetchingRef: isFetchingFeatureRef,
+      isMountedRef: isMapPageMountedRef,
+      setIsFetchingFeature,
+      setParcelLookupError,
+      setSelectedErf,
+      setDrawerOpen,
+      onSuccess: () => {
         // Parcel selection supersedes the Cmd+K command palette (INV-05).
         window.dispatchEvent(new CustomEvent('omni:close'));
-      }
-    } catch (e) {
-      console.error('Error handling map click:', e);
-      const message =
-        e instanceof Error && e.message
-          ? e.message
-          : 'Unable to load parcel details at this location. Please try again.';
-      setParcelLookupError({ message, lng, lat });
-    } finally {
-      isFetchingFeatureRef.current = false;
-      setIsFetchingFeature(false);
-    }
+      },
+    });
   }, [setDrawerOpen, setIsFetchingFeature, setParcelLookupError, setSelectedErf]);
   const handleViewportClick = useCallback(async (evt: any) => {
     if (contextMenuRef.current) {

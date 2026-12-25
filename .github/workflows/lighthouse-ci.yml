@@ -84,7 +84,7 @@
 #     persist-credentials: false on checkout.
 #
 # AI AGENT NOTES:
-#   - Keep Node version in sync with ci.yml (22).
+#   - Keep Node version in sync with ci.yml (24 LTS via .nvmrc).
 #   - Install stays on the shared composite action so the npm pin has one source.
 #   - One server serves the whole loop; "Stop server" is `if: always()` so the
 #     port is released even when a measurement fails.

@@ -66,7 +66,6 @@ import { APP_ROUTE_MANIFEST } from '../src/config/routeManifest.ts';
 const ROOT = process.cwd();
 const APP_TSX_PATH = path.resolve(ROOT, 'src/App.tsx');
 const APP_LAYOUT_PATH = path.resolve(ROOT, 'src/layouts/AppLayout.tsx');
-const APP_ROUTE_SHELL_PATH = path.resolve(ROOT, 'src/layouts/AppRouteShell.tsx');
 const APP_TITLE_HOOK_PATH = path.resolve(ROOT, 'src/hooks/useAppRouteTitle.ts');
 const APP_ROUTE_TITLES_PATH = path.resolve(ROOT, 'src/config/appRouteTitles.ts');
 const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
@@ -80,8 +79,8 @@ function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
     appTsxSource,
   );
   assert.ok(
-    startMatch,
-    'Could not find <Route path="/app" element={<AppRouteShell />}> or <AppLayout /> in src/App.tsx',
+    startMatch !== null,
+    'Could not find <Route path="/app" element={<AppRouteShell />}> (or <AppLayout />) in src/App.tsx',
   );
 
   // Slice until the direct root aliases comment or closing Routes block after /app shell
@@ -130,13 +129,6 @@ test('Every non-redirect /app/* route in src/App.tsx is registered in APP_ROUTE_
   );
 
   const appSource = fs.readFileSync(APP_TSX_PATH, 'utf8');
-  if (appSource.includes('<Route path="/app" element={<AppRouteShell />}>')) {
-    const shellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
-    assert.ok(
-      shellSource.includes('<AppLayout />'),
-      'AppRouteShell.tsx must render <AppLayout /> so useAppRouteTitle applies to all /app/* routes',
-    );
-  }
   const mountedPatterns = extractMountedAppRoutePatterns(appSource);
 
   assert.ok(

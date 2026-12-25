@@ -158,13 +158,18 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: a
 };
 
 export interface BookmarksPageProps {
+   bookmarksHook?: typeof useBookmarks;
    useBookmarksHook?: typeof useBookmarks;
 }
 
-export const BookmarksPage = ({ useBookmarksHook = useBookmarks }: BookmarksPageProps = {}) => {
+export const BookmarksPage = ({
+   bookmarksHook,
+   useBookmarksHook,
+}: BookmarksPageProps = {}) => {
    useRouteMeta({ title: 'Bookmarks — CapeWise GIS' });
-   const { bookmarks, isLoading, error, fetchBookmarks, deleteBookmark } = useBookmarksHook();
-  const { deferDelete, isPendingDelete } = useDestructiveAction();
+   const resolvedUseBookmarks = bookmarksHook ?? useBookmarksHook ?? useBookmarks;
+   const { bookmarks, isLoading, error, fetchBookmarks, deleteBookmark } = resolvedUseBookmarks();
+   const { deferDelete, isPendingDelete } = useDestructiveAction();
    const [searchQuery, setSearchQuery] = useState('');
    const { addToCompare, isComparing, removeFromCompare } = useCompareState();
 
@@ -200,29 +205,28 @@ export const BookmarksPage = ({ useBookmarksHook = useBookmarks }: BookmarksPage
 
    if (error) {
       return (
-         <div className="p-8 max-w-4xl mx-auto flex flex-col justify-center items-center gap-4">
+         <div className="p-8 max-w-4xl mx-auto flex justify-center">
             <ErrorState
                title="Failed to load bookmarks"
                description={error}
                onRetry={() => void fetchBookmarks()}
             />
-            <h2 className="text-lg font-semibold text-surface-900 mb-2">
-               {searchQuery ? 'No bookmarks match your filter' : 'No bookmarks yet'}
-            </h2>
-            <p className="text-surface-600 text-balance max-w-sm mb-4">
-               {searchQuery ? '' : 'Bookmark a map view or verified feature to find it faster later.'}
-            </p>
-            <Link to="/app/map" className="text-state-error font-medium text-sm hover:underline">
-               Go to Map Workspace
-            </Link>
          </div>
       );
    }
 
    const LoadingFallback = () => <Skeleton className="h-96 w-full" />;
    const EmptyFallback = () => (
-      <div className="text-center py-12">
-         <p className="text-surface-500">No bookmarks found</p>
+      <div className="text-center py-12 flex flex-col items-center">
+         <h2 className="text-lg font-semibold text-surface-900 mb-2">
+            {searchQuery ? 'No bookmarks match your filter' : 'No bookmarks yet'}
+         </h2>
+         <p className="text-surface-600 text-balance max-w-sm mb-4">
+            {searchQuery ? '' : 'Bookmark a map view or verified feature to find it faster later.'}
+         </p>
+         <Link to="/app/map" className="text-state-error font-medium text-sm hover:underline">
+            Go to Map Workspace
+         </Link>
       </div>
    );
 
