@@ -16,7 +16,13 @@
  *   - Step 6: Departure Schedule Export & Review.
  *
  * ARCHITECTURE ROLE:
- *   Dedicated statutory workflow mounted under /app/rezoning-wizard or /app/planning/wizard.
+ *   Experimental statutory pre-screener workflow mounted under /app/planning/wizard
+ *   (with legacy redirect at /app/rezoning-wizard) under Lab navigation.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-25: Switched handleErfLookup to shared resolveParcelByErf parser;
+ *     removed no-op save toast; added real "Copy Motivation Brief"
+ *     and plain-text .txt summary download (compileRezoningSummaryText) and Lab Preview badge.
  * ============================================================
  */
 
@@ -30,11 +36,13 @@ import {
   ArrowLeft,
   Sparkles,
   Scale,
+  Copy,
+  Download,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
-import { calculateStatutoryBulk } from '@/services/ZoningEnvelopeMassingService';
-import { searchCCTParcels } from '@/source_connectors/cctOpenDataClient';
+import { calculateStatutoryBulk, type StatutoryBulkEnvelope } from '@/services/ZoningEnvelopeMassingService';
+import { resolveParcelByErf } from '@/source_connectors/cctOpenDataClient';
 import { geminiService } from '@/services/geminiService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -63,11 +71,69 @@ export interface WizardState {
 export const REZONING_STATUTORY_DISCLAIMER =
   'STATUTORY ADVISORY: This tool is an automated spatial planning pre-screening engine. It does NOT constitute a formal Land Use Planning Application under Section 42 of the City of Cape Town Municipal Planning By-law (MPBL 2015). Statutory applications must be compiled and submitted by an accredited SACPLAN Professional Planner.';
 
+const DEFAULT_CURRENT_ZONING_OPTIONS = [
+  { value: 'SR1', label: 'Single Residential 1 (SR1)' },
+  { value: 'SR2', label: 'Single Residential 2 (SR2)' },
+  { value: 'GR1', label: 'General Residential 1 (GR1)' },
+  { value: 'GR2', label: 'General Residential 2 (GR2)' },
+  { value: 'GR4', label: 'General Residential 4 (GR4)' },
+  { value: 'GB1', label: 'General Business 1 (GB1)' },
+  { value: 'GB5', label: 'General Business 5 (GB5)' },
+  { value: 'MU2', label: 'Mixed Use 2 (MU2)' },
+  { value: 'MU3', label: 'Mixed Use 3 (MU3)' },
+] as const;
+
+export function compileRezoningSummaryText(
+  state: WizardState,
+  currentBulk: StatutoryBulkEnvelope,
+  proposedBulk: StatutoryBulkEnvelope,
+): string {
+  const heightDeparture = state.proposedHeightMeters > currentBulk.maxPermissibleHeightMeters;
+  const coverageDeparture = state.proposedCoveragePercent > currentBulk.maxCoveragePercent;
+  const setbackDeparture = state.commonBoundarySetbackMeters < 3.0;
+
+  const lines = [
+    'CAPEWISE LAB PREVIEW — REZONING & STATUTORY DEPARTURE SUMMARY (ADVISORY)',
+    '========================================================================',
+    '',
+    '1. PARCEL BASELINE',
+    `   Erf Number:      ${state.erfNumber}`,
+    `   Suburb:          ${state.suburb}`,
+    `   Site Extent:     ${state.extentM2} m²`,
+    `   Current Zoning:  ${state.currentZoning}`,
+    `   Current Rights:  Max Height ${currentBulk.maxPermissibleHeightMeters}m | Max Coverage ${currentBulk.maxCoveragePercent}% | Floor Factor ${currentBulk.floorFactor}`,
+    '',
+    '2. PROPOSED RIGHTS & DEPARTURE SCHEDULE',
+    `   Proposed Zoning: ${state.proposedZoning} (Ref Height ${proposedBulk.maxPermissibleHeightMeters}m | Ref Coverage ${proposedBulk.maxCoveragePercent}% | Ref FAR ${proposedBulk.floorFactor})`,
+    `   Height:          ${state.proposedHeightMeters}m (${heightDeparture ? `Departure Required: +${(state.proposedHeightMeters - currentBulk.maxPermissibleHeightMeters).toFixed(1)}m` : 'Within Permitted Envelope'})`,
+    `   Coverage:        ${state.proposedCoveragePercent}% (${coverageDeparture ? `Departure Required: +${state.proposedCoveragePercent - currentBulk.maxCoveragePercent}%` : 'Within Permitted Envelope'})`,
+    `   Common Setback:  ${state.commonBoundarySetbackMeters}m (${setbackDeparture ? 'Departure Required (< 3.0m)' : 'Compliant'})`,
+    '',
+    '3. SPLUMA ACT 16 OF 2013 SECTION 7 ALIGNMENT',
+    `   - Spatial Justice:        ${state.splumaAlignment.spatialJustice}`,
+    `   - Spatial Sustainability: ${state.splumaAlignment.sustainability}`,
+    `   - Efficiency:             ${state.splumaAlignment.efficiency}`,
+    `   - Spatial Resilience:     ${state.splumaAlignment.resilience}`,
+    `   - Good Administration:    ${state.splumaAlignment.goodAdministration}`,
+    '',
+    '4. PLANNING MOTIVATION BRIEF',
+    state.aiDraftedMotivation?.trim()
+      ? state.aiDraftedMotivation.trim()
+      : `Proposed rezoning of Erf ${state.erfNumber}, ${state.suburb} from ${state.currentZoning} to ${state.proposedZoning} with proposed height ${state.proposedHeightMeters}m, coverage ${state.proposedCoveragePercent}%, and common boundary setback ${state.commonBoundarySetbackMeters}m.`,
+    '',
+    REZONING_STATUTORY_DISCLAIMER,
+    '',
+  ];
+
+  return lines.join('\n');
+}
+
 export const RezoningWizard: React.FC = () => {
   useRouteMeta({ title: 'Rezoning Wizard — CapeWise GIS' });
   const { toast } = useToast();
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [loading, setLoading] = useState<boolean>(false);
+  const [isLookingUp, setIsLookingUp] = useState<boolean>(false);
 
   const [state, setState] = useState<WizardState>({
     erfNumber: '2415',
@@ -105,26 +171,74 @@ export const RezoningWizard: React.FC = () => {
   const farDeparture = state.proposedFar > currentBulk.floorFactor;
 
   const handleErfLookup = async () => {
-    if (!state.erfNumber.trim()) return;
-    const parcels = await searchCCTParcels(state.erfNumber.trim());
-    if (parcels.length > 0) {
-      const p = parcels[0];
-      setState((prev) => ({
-        ...prev,
-        suburb: p.suburb || prev.suburb,
-        extentM2: p.area_sqm || prev.extentM2,
-        currentZoning: p.zoning || prev.currentZoning,
-      }));
+    const cleanErf = state.erfNumber.trim();
+    if (!cleanErf) return;
+    setIsLookingUp(true);
+    try {
+      const parcel = await resolveParcelByErf(cleanErf);
+      if (parcel) {
+        setState((prev) => ({
+          ...prev,
+          erfNumber: parcel.erfNumber || prev.erfNumber,
+          suburb: parcel.suburb || prev.suburb,
+          extentM2: parcel.extentM2 ?? prev.extentM2,
+          currentZoning: parcel.zoningCode || prev.currentZoning,
+        }));
+        toast({
+          title: 'Cadastral Erf Resolved',
+          description: `Found Erf ${parcel.erfNumber} in ${parcel.suburb}${parcel.extentM2 ? ` (${parcel.extentM2} m²)` : ''}.`,
+        });
+      } else {
+        toast({
+          title: 'Erf Not Found',
+          description: 'No matching parcel found in Cape Town cadastre. Using entered parameters.',
+        });
+      }
+    } catch {
       toast({
-        title: 'Cadastral Erf Resolved',
-        description: `Found Erf ${p.erf_no} in ${p.suburb} (${p.area_sqm || 650} m²).`,
+        title: 'Lookup Failed',
+        description: 'Could not query Cape Town cadastre. Using entered parameters.',
+        variant: 'destructive',
       });
-    } else {
+    } finally {
+      setIsLookingUp(false);
+    }
+  };
+
+  const handleCopySummaryBrief = async () => {
+    const summaryText = compileRezoningSummaryText(state, currentBulk, proposedBulk);
+    try {
+      await navigator.clipboard.writeText(summaryText);
       toast({
-        title: 'Erf Not Found',
-        description: 'Using entered parameters.',
+        title: 'Motivation Brief Copied',
+        description: `Copied compiled rezoning and departure brief for Erf ${state.erfNumber} to clipboard.`,
+      });
+    } catch {
+      toast({
+        title: 'Clipboard Unavailable',
+        description: 'Use Download Summary (.txt) to export your rezoning brief.',
+        variant: 'destructive',
       });
     }
+  };
+
+  const handleDownloadSummaryTxt = () => {
+    const summaryText = compileRezoningSummaryText(state, currentBulk, proposedBulk);
+    const safeErf = state.erfNumber.replace(/[^a-zA-Z0-9_-]/g, '') || 'parcel';
+    const filename = `rezoning-summary-erf-${safeErf}.txt`;
+    const blob = new Blob([summaryText], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast({
+      title: 'Summary Downloaded',
+      description: `Exported ${filename} as a plain-text advisory summary.`,
+    });
   };
 
   const handleGenerateAiMotivation = async () => {
@@ -200,14 +314,17 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       {/* Title */}
       <div className="border-b border-surface-200 dark:border-surface-800 pb-5">
-        <div className="flex items-center gap-2 mb-1">
+        <div className="flex flex-wrap items-center gap-2 mb-1">
           <Compass className="w-6 h-6 text-primary-600" />
           <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-100 font-display">
             Rezoning & Statutory Departure Wizard
           </h1>
+          <span className="rounded-full border border-state-warning/30 bg-state-warning/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-state-warning">
+            Lab Preview
+          </span>
         </div>
         <p className="text-sm text-surface-600 dark:text-surface-400">
-          Guided 5-step departure evaluation under the City of Cape Town MPBL 2015 and SPLUMA Act 16 of 2013.
+          Guided 5-step advisory departure pre-screener under the City of Cape Town MPBL 2015 and SPLUMA Act 16 of 2013.
         </p>
       </div>
 
@@ -231,7 +348,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-400'
             }`}
           >
-            <span className="w-5 h-5 rounded-full bg-black/10 flex items-center justify-center text-[10px]">
+            <span className="w-5 h-5 rounded-full bg-surface-900/10 flex items-center justify-center text-[10px]">
               {s.num}
             </span>
             <span>{s.label}</span>
@@ -260,8 +377,14 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                   onChange={(e) => setState({ ...state, erfNumber: e.target.value })}
                   className="flex-1 px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
                 />
-                <Button size="sm" variant="outline" onClick={handleErfLookup} className="min-h-[44px] text-xs">
-                  Lookup
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleErfLookup}
+                  disabled={isLookingUp}
+                  className="min-h-[44px] text-xs"
+                >
+                  {isLookingUp ? 'Looking up...' : 'Lookup'}
                 </Button>
               </div>
             </div>
@@ -302,12 +425,14 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 onChange={(e) => setState({ ...state, currentZoning: e.target.value })}
                 className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
               >
-                <option value="SR1">Single Residential 1 (SR1)</option>
-                <option value="SR2">Single Residential 2 (SR2)</option>
-                <option value="GR1">General Residential 1 (GR1)</option>
-                <option value="GR2">General Residential 2 (GR2)</option>
-                <option value="GB1">General Business 1 (GB1)</option>
-                <option value="MU2">Mixed Use 2 (MU2)</option>
+                {DEFAULT_CURRENT_ZONING_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+                {!DEFAULT_CURRENT_ZONING_OPTIONS.some((opt) => opt.value === state.currentZoning) && (
+                  <option value={state.currentZoning}>{state.currentZoning}</option>
+                )}
               </select>
             </div>
           </div>
@@ -508,7 +633,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
 
           {state.aiDraftedMotivation ? (
             <div className="space-y-3">
-              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-950 font-mono text-xs whitespace-pre-wrap max-h-96 overflow-y-auto text-surface-800 dark:text-surface-200">
+              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 font-mono text-xs whitespace-pre-wrap max-h-96 overflow-y-auto text-surface-800 dark:text-surface-200">
                 {state.aiDraftedMotivation}
               </div>
               <div className="flex justify-end gap-2">
@@ -553,13 +678,24 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
             Next <ArrowRight className="w-4 h-4 ml-1.5" />
           </Button>
         ) : (
-          <Button
-            variant="default"
-            onClick={() => toast({ title: 'Rezoning Dossier Saved', description: 'Application parameters stored in project.' })}
-            className="min-h-[44px] text-xs font-semibold cursor-pointer"
-          >
-            Complete & Export Summary
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              onClick={handleCopySummaryBrief}
+              className="min-h-[44px] text-xs font-semibold cursor-pointer"
+            >
+              <Copy className="w-4 h-4 mr-1.5" aria-hidden="true" />
+              Copy Motivation Brief
+            </Button>
+            <Button
+              variant="default"
+              onClick={handleDownloadSummaryTxt}
+              className="min-h-[44px] text-xs font-semibold cursor-pointer"
+            >
+              <Download className="w-4 h-4 mr-1.5" aria-hidden="true" />
+              Download Summary (.txt)
+            </Button>
+          </div>
         )}
       </div>
 
