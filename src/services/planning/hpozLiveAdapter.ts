@@ -53,6 +53,7 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '../../utils/coordinateGuards';
+import { withTimeoutSignal } from '../../lib/fetchWithTimeout';
 
 export const ODP_SPLIT_3_HPOZ_URL =
   'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query';
@@ -630,24 +631,18 @@ export async function fetchLiveHpozFeatures(
     f: 'geojson',
   });
 
-  const controller = new AbortController();
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-  let rawText: string;
-  try {
+  const rawText = await withTimeoutSignal(timeoutMs, async (signal) => {
     const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
       method: 'GET',
       headers: { Accept: 'application/geo+json, application/json' },
-      signal: controller.signal,
+      signal,
     });
     if (!res.ok) {
       throw new Error(`HPOZ live upstream HTTP ${res.status}`);
     }
-    rawText = await res.text();
-  } finally {
-    clearTimeout(timer);
-  }
+    return res.text();
+  });
 
   if (rawText.length > MAX_RESPONSE_BYTES) {
     throw new Error('HPOZ live response exceeded size budget');

@@ -54,6 +54,7 @@ import type {
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
+import { withTimeoutSignal } from '@/lib/fetchWithTimeout';
 
 export interface TransitAmenityRecord {
   id: string;
@@ -251,48 +252,47 @@ export class OsmTransportProvider implements GeospatialDataProvider {
     `.trim();
 
     for (const mirror of this.OVERPASS_MIRRORS) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
       try {
-        const res = await fetch(mirror, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': 'CapeWise-GIS/2.0'
-          },
-          body: `data=${encodeURIComponent(qlQuery)}`,
-          signal: controller.signal
+        const result = await withTimeoutSignal(6000, async (signal) => {
+          const res = await fetch(mirror, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'User-Agent': 'CapeWise-GIS/2.0'
+            },
+            body: `data=${encodeURIComponent(qlQuery)}`,
+            signal
+          });
+
+          if (!res.ok) return null;
+
+          const data = await res.json();
+          if (!Array.isArray(data.elements)) return null;
+
+          return data.elements.map((el: any) => {
+            const elLon = el.lon;
+            const elLat = el.lat;
+            const dist = Math.round(this.haversineMeters(lat, lon, elLat, elLon));
+
+            let kind: TransitAmenityRecord['type'] = 'bus_stop';
+            if (el.tags?.railway === 'station' || el.tags?.railway === 'halt') kind = 'train_station';
+            else if (el.tags?.amenity === 'taxi') kind = 'taxi_rank';
+            else if (el.tags?.public_transport === 'platform') kind = 'bus_stop';
+
+            const name = el.tags?.name || (kind === 'bus_stop' ? 'Bus Stop' : 'Transit Node');
+
+            return {
+              id: `osm_${el.id}`,
+              name,
+              type: kind,
+              coordinates: [elLon, elLat] as [number, number],
+              distanceMeters: dist
+            };
+          });
         });
-
-        if (!res.ok) continue;
-
-        const data = await res.json();
-        if (!Array.isArray(data.elements)) continue;
-
-        return data.elements.map((el: any) => {
-          const elLon = el.lon;
-          const elLat = el.lat;
-          const dist = Math.round(this.haversineMeters(lat, lon, elLat, elLon));
-
-          let kind: TransitAmenityRecord['type'] = 'bus_stop';
-          if (el.tags?.railway === 'station' || el.tags?.railway === 'halt') kind = 'train_station';
-          else if (el.tags?.amenity === 'taxi') kind = 'taxi_rank';
-          else if (el.tags?.public_transport === 'platform') kind = 'bus_stop';
-
-          const name = el.tags?.name || (kind === 'bus_stop' ? 'Bus Stop' : 'Transit Node');
-
-          return {
-            id: `osm_${el.id}`,
-            name,
-            type: kind,
-            coordinates: [elLon, elLat] as [number, number],
-            distanceMeters: dist
-          };
-        });
+        if (result !== null) return result;
       } catch {
         // Rotate to next mirror
-      } finally {
-        clearTimeout(timeoutId);
       }
     }
 
