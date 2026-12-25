@@ -326,11 +326,11 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
   });
 
   test('10b. PayFast Webhook Signature: accepts valid signed payload and rejects tampered or malformed signatures', async () => {
-    const itnSalt = 'test_itn_salt_value';
+    const testFakeSalt = 'test_fake_payfast_itn_salt_for_unit_testing';
     const pfProvider = new PayFastPaymentProvider({
       merchantId: '10000100',
       merchantKey: '46f0cd694581a',
-      passphrase: itnSalt,
+      passphrase: testFakeSalt,
       isSandbox: true,
     });
 
@@ -339,7 +339,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         Object.keys(payloadFields)
           .sort()
           .map((k) => `${k}=${encodeURIComponent(String(payloadFields[k]).trim()).replace(/%20/g, '+')}`)
-          .join('&') + `&passphrase=${encodeURIComponent(itnSalt.trim())}`;
+          .join('&') + `&passphrase=${encodeURIComponent(testFakeSalt.trim())}`;
       return crypto.createHash('md5').update(paramString).digest('hex');
     };
 
