@@ -53,6 +53,8 @@
  *   - 2026-12-24: Added pointer-events-auto on the inner card with hover pause and
  *     wheel dismissal so low-vision pointer users can inspect the card (WCAG 2.2 SC 1.4.13)
  *     while the outer fixed wrapper keeps pointer-events-none.
+ *   - 2026-12-25: Removed dead imperative ParcelHoverController wiring and moved
+ *     HoverPoint and computeClampedTooltipPosition directly into this module.
  *
  * AI AGENT NOTES:
  *   - Keep pointer-events-none so hovering does not interrupt map drags
@@ -62,27 +64,38 @@
  * ============================================================
  */
 
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Building, MapPin, Tag, Waves } from 'lucide-react';
 import type { ParcelRecord } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { useHoveredParcelSelector, type HoveredParcelData } from '@/store/mapHoverStore';
-import {
-  computeClampedTooltipPosition,
-  type HoverPoint,
-  type ParcelHoverController,
-} from './parcelHoverController';
+
+export interface HoverPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * Clamps tooltip viewport coordinates using the canonical edge margins
+ * (right margin 250px, top floor 20px, cursor offset +15x / -110y).
+ */
+export function computeClampedTooltipPosition(
+  x: number,
+  y: number,
+  viewportWidth: number = typeof window !== 'undefined' ? window.innerWidth : 1280
+): HoverPoint {
+  return {
+    x: Math.min(viewportWidth - 250, x + 15),
+    y: Math.max(20, y - 110),
+  };
+}
 
 export interface ParcelHoverTooltipProps {
   feature?: HoveredParcelData | null;
-  controller?: ParcelHoverController | null;
   record?: ParcelRecord | null;
 }
-
-const NOOP_SUBSCRIBE = () => () => {};
-const NULL_SNAPSHOT = () => null;
 
 const applyWrapperTransform = (el: HTMLDivElement | null, point: HoverPoint | null) => {
   if (!el || !point) return;
@@ -92,62 +105,29 @@ const applyWrapperTransform = (el: HTMLDivElement | null, point: HoverPoint | nu
 
 const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
   feature,
-  controller = null,
   record = null,
 }) => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const storeFeature = useHoveredParcelSelector();
   const activeFeature = feature !== undefined ? feature : storeFeature;
 
-  // Scoped subscription: only triggers a re-render when the hovered parcel ID
-  // changes or clears, never on intra-parcel pointer movement.
-  const subscribedParcel = useSyncExternalStore(
-    controller ? controller.subscribeContent : NOOP_SUBSCRIBE,
-    controller ? controller.getContentSnapshot : NULL_SNAPSHOT,
-    NULL_SNAPSHOT
-  );
-
-  // Imperatively position the outer DOM wrapper on every pointer move without
-  // scheduling React state updates or conflicting with inner motion transforms.
-  useEffect(() => {
-    if (!controller) return;
-    const latest = controller.getPositionSnapshot();
-    if (latest) {
-      applyWrapperTransform(wrapperRef.current, latest);
-    }
-    return controller.subscribePosition((point) => {
-      applyWrapperTransform(wrapperRef.current, point);
-    });
-  }, [controller]);
-
   const featureX = activeFeature?.lngLat?.x;
   const featureY = activeFeature?.lngLat?.y;
 
-  // Sync position before paint when using the feature prop/store or when a
-  // parcel first appears from the controller.
+  // Sync position before paint when the hovered parcel coordinates update.
   useLayoutEffect(() => {
-    const point = controller
-      ? controller.getPositionSnapshot()
-      : featureX !== undefined && featureY !== undefined
-      ? { x: featureX, y: featureY }
-      : null;
-    if (point) {
-      applyWrapperTransform(wrapperRef.current, point);
+    if (featureX !== undefined && featureY !== undefined) {
+      applyWrapperTransform(wrapperRef.current, { x: featureX, y: featureY });
     }
-  }, [controller, subscribedParcel, featureX, featureY]);
+  }, [featureX, featureY]);
 
-  const isVisible = controller ? subscribedParcel !== null : activeFeature !== null;
+  const isVisible = activeFeature !== null;
 
   // Compute display fields and statutory CoCT rates only when parcel content
   // or the selected record changes.
   const metrics = useMemo(() => {
-    const activeProperties = controller
-      ? subscribedParcel?.properties ?? null
-      : activeFeature
-      ? (activeFeature.properties || {})
-      : null;
-    if (!activeProperties) return null;
-    const props = activeProperties as Record<string, any>;
+    if (!activeFeature) return null;
+    const props = (activeFeature.properties || {}) as Record<string, any>;
     const erfNum = record?.erfNumber || props.ERF_NMBR || props.PRTY_NMBR || props.erfNumber || 'Parcel';
     const suburb = record?.allotmentArea || props.ALLOTMENT_AREA || props.ADRS_SBRB || props.suburb || 'Cape Town';
     const zoning = record?.zoning || props.ZONING || props.zoning || 'SR1 - Single Residential';
@@ -179,9 +159,9 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
       monthlyRatesZar,
       isLowLyingCatchment,
     };
-  }, [controller, subscribedParcel, activeFeature, record]);
+  }, [activeFeature, record]);
 
-  const initialPoint = controller ? controller.getPositionSnapshot() : activeFeature?.lngLat ?? null;
+  const initialPoint = activeFeature?.lngLat ?? null;
   const initialTransform = initialPoint
     ? (() => {
         const clamped = computeClampedTooltipPosition(initialPoint.x, initialPoint.y);
@@ -189,7 +169,7 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
       })()
     : 'translate3d(-9999px, -9999px, 0)';
 
-  if (!controller && (!isVisible || !metrics)) {
+  if (!isVisible || !metrics) {
     return null;
   }
 
@@ -210,9 +190,6 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9 }}
             transition={{ duration: 0.15 }}
-            onMouseEnter={() => controller?.setCardHovered(true)}
-            onMouseLeave={() => controller?.setCardHovered(false)}
-            onWheel={() => controller?.clearTooltip()}
             className="pointer-events-auto w-64 p-3.5 rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 border border-surface-200/70 dark:border-surface-700/60 backdrop-blur-md shadow-2xl text-surface-900 dark:text-surface-100 text-xs space-y-2.5"
           >
             {/* Header Tag */}
