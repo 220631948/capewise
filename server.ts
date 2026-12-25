@@ -734,6 +734,13 @@ const pmtilesDescriptorLimiter = rateLimit({
   }
 });
 
+const billingReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  message: { success: false, error: "Too many billing subscription requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
 let firebaseConfig: FirebaseAdminConfig | null = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
 
@@ -2260,7 +2267,7 @@ async function startServer() {
    * updates Firebase Auth custom claims best-effort, and reconciles /tenants/{tenantId}.currentUsers
    * via the Admin SDK so clients never mutate protected tenant counters directly.
    */
-  app.delete('/api/tenants/:tenantId/members/:userId', adminRequireRole(['tenant_admin', 'owner', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  app.delete('/api/tenants/:tenantId/members/:userId', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner', 'super_admin']), async (req, res) => {
     const db = getDb();
     if (!db) return res.status(503).json({ error: 'Database unavailable', code: 'DB_UNAVAILABLE' });
 
@@ -3259,7 +3266,7 @@ async function startServer() {
 
   // 5. Query current tenant subscription state, live seat usage, and plan catalog
   // Accessible in read-only mode to all authenticated workspace members for their own tenant.
-  app.get("/api/billing/subscription", requireAuth(), async (req: express.Request, res: express.Response) => {
+  app.get("/api/billing/subscription", billingReadLimiter, requireAuth(), async (req: express.Request, res: express.Response) => {
     const db = getDb();
     if (!db) {
       res.status(500).json({ error: "Database not initialized" });
