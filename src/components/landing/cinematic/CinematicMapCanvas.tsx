@@ -446,6 +446,6 @@ export const CinematicMapCanvas = ({
         } ${className}`}
       />
     );
-};
+  };
 
 CinematicMapCanvas.displayName = 'CinematicMapCanvas';

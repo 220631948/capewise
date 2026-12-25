@@ -71,7 +71,8 @@ interface DrawControlProps {
   ref?: Ref<MapboxDraw>;
 }
 
-export const DrawControl = ({ ref, ...props }: DrawControlProps) => {
+export const DrawControl = (props: DrawControlProps) => {
+  const { ref } = props;
   const { current: map } = useMap();
   const drawRef = useRef<MapboxDraw | null>(null);
   const propsRef = useRef(props);

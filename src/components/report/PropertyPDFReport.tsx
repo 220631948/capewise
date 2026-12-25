@@ -84,13 +84,7 @@ interface PropertyPDFReportProps {
 
 const UNKNOWN_LABEL = 'Unknown — insufficient data';
 
-export const PropertyPDFReport = ({
-  properties,
-  lngLat,
-  layerId,
-  constructionYear,
-  ref,
-}: PropertyPDFReportProps) => {
+export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYear, ref }: PropertyPDFReportProps) => {
   void layerId;
   const model = React.useMemo(
     () => buildDossierModel(properties, lngLat),

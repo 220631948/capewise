@@ -176,7 +176,7 @@ const Button = ({
         </span>
       </>
     );
-};
+  };
 Button.displayName = "Button";
 
 export { Button };

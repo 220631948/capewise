@@ -242,6 +242,7 @@ export interface AccessibleResizeHandleProps {
   className?: string;
   /** Optional visual indicator children inside the separator (must be non-interactive). */
   children?: React.ReactNode;
+  /** Optional ref forwarded to the underlying separator element. */
   ref?: React.Ref<HTMLButtonElement>;
 }
 
@@ -408,5 +409,5 @@ export const AccessibleResizeHandle = ({
         {children}
       </button>
     );
-};
+  };
 AccessibleResizeHandle.displayName = "AccessibleResizeHandle";

@@ -18,12 +18,12 @@
  *   - Provide formal sign-off approval lines for credit/investment committee
  *
  * ARCHITECTURE ROLE:
- *   Printable document component accepting a React ref prop for
+ *   Printable document component accepting a React ref prop from
  *   DealDossierDrawer and rendered with react-to-print. Consumes
  *   DealRecord and DealEvidenceDossier data contracts.
  *
  * KEY ELEMENTS:
- *   - DealMemoPDFReport (exported component accepting ref?: React.Ref<HTMLDivElement>)
+ *   - DealMemoPDFReport (exported function component with ref?: React.Ref<HTMLDivElement>)
  *   - Format helpers for currency, percentages, and dates
  *   - Printable styling using standard CSS print media queries
  *

@@ -6,14 +6,14 @@
  *   touch-friendly 44px minimum height.
  *
  * RESPONSIBILITIES:
- *   - Render a ref-accepting <input> with consistent border/focus styling
+ *   - Render an <input> with consistent border/focus styling and ref forwarding
  *
  * ARCHITECTURE ROLE:
  *   Standard form-control primitive of the UI kit.
  *
  * KEY ELEMENTS:
  *   - Input component
- *   - InputProps type (React.InputHTMLAttributes<HTMLInputElement>)
+ *   - InputProps type (React.ComponentProps<"input">)
  *
  * DEPENDENCIES:
  *   - cn from @/lib/utils

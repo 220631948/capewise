@@ -102,57 +102,57 @@ const SortableTableHead = ({
   ref,
   ...props
 }: SortableTableHeadProps) => (
-  <th
-    ref={ref}
-    scope={scope}
-    aria-sort={sortable ? sortDirection : undefined}
-    className={cn(
-      "h-12 px-4 text-left align-middle font-medium text-surface-600 select-none [&:has([role=checkbox])]:pr-0",
-      className
-    )}
-    {...props}
-  >
-    {sortable && onSort ? (
-      leadingSlot || trailingSlot ? (
-        <div className="flex items-center gap-1">
-          {leadingSlot}
+    <th
+      ref={ref}
+      scope={scope}
+      aria-sort={sortable ? sortDirection : undefined}
+      className={cn(
+        "h-12 px-4 text-left align-middle font-medium text-surface-600 select-none [&:has([role=checkbox])]:pr-0",
+        className
+      )}
+      {...props}
+    >
+      {sortable && onSort ? (
+        leadingSlot || trailingSlot ? (
+          <div className="flex items-center gap-1">
+            {leadingSlot}
+            <button
+              type="button"
+              onClick={onSort}
+              aria-label={sortLabel}
+              className={cn(
+                "inline-flex flex-1 items-center gap-1.5 text-left font-inherit uppercase tracking-inherit cursor-pointer rounded px-0.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset",
+                buttonClassName
+              )}
+            >
+              {children}
+            </button>
+            {trailingSlot}
+          </div>
+        ) : (
           <button
             type="button"
             onClick={onSort}
             aria-label={sortLabel}
             className={cn(
-              "inline-flex flex-1 items-center gap-1.5 text-left font-inherit uppercase tracking-inherit cursor-pointer rounded px-0.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset",
+              "inline-flex w-full items-center gap-1.5 text-left font-inherit uppercase tracking-inherit cursor-pointer rounded px-0.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset",
               buttonClassName
             )}
           >
             {children}
           </button>
+        )
+      ) : leadingSlot || trailingSlot ? (
+        <div className="flex items-center gap-1">
+          {leadingSlot}
+          <span className="flex items-center gap-1 flex-1">{children}</span>
           {trailingSlot}
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={onSort}
-          aria-label={sortLabel}
-          className={cn(
-            "inline-flex w-full items-center gap-1.5 text-left font-inherit uppercase tracking-inherit cursor-pointer rounded px-0.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset",
-            buttonClassName
-          )}
-        >
-          {children}
-        </button>
-      )
-    ) : leadingSlot || trailingSlot ? (
-      <div className="flex items-center gap-1">
-        {leadingSlot}
-        <span className="flex items-center gap-1 flex-1">{children}</span>
-        {trailingSlot}
-      </div>
-    ) : (
-      children
-    )}
-  </th>
-);
+        children
+      )}
+    </th>
+  );
 SortableTableHead.displayName = "SortableTableHead";
 
 const TableCell = ({ className, ref, ...props }: React.ComponentProps<"td">) => (
