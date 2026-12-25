@@ -58,7 +58,7 @@ import {
 
 const stubDeps = {
   getDb: () => null,
-  getAdminAuth: () => ({ verifyIdToken: async () => ({}) } as any),
+  adminAuth: { verifyIdToken: async () => ({}) } as any,
 };
 
 let limiterCalls = 0;
@@ -350,7 +350,7 @@ test('t12. POST /api/places/nearbySearch ignores spoofed x-tenant-id and never r
   app.use(express.json());
   registerPlacesRoutes(app, {
     getDb: () => mockDb,
-    getAdminAuth: () => mockAdminAuth,
+    adminAuth: mockAdminAuth,
     mapsLimiter: (_req, _res, next) => next(),
   });
 
@@ -457,7 +457,7 @@ test('t13. GET /api/places/details/:placeId ignores spoofed x-tenant-id and scop
   app.use(express.json());
   registerPlacesRoutes(app, {
     getDb: () => mockDb,
-    getAdminAuth: () => mockAdminAuth,
+    adminAuth: mockAdminAuth,
     mapsLimiter: (_req, _res, next) => next(),
   });
 

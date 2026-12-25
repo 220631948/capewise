@@ -179,10 +179,10 @@ async function withTestServer(
   app.use(express.json());
   registerPlacesRoutes(app, {
     getDb: () => db as any,
-    getAdminAuth: () => ({
+    adminAuth: {
       verifyIdToken: async (token: string) =>
         token === 'token-tenant-a' ? { tenantId: 'tenant-a', uid: 'uid-a' } : {},
-    } as any),
+    } as any,
     mapsLimiter: (_req, _res, next) => next(),
   });
 

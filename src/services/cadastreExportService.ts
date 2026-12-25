@@ -69,7 +69,7 @@ import {
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
 import type { DxfCoordinateMode } from '@/utils/geoExport';
 import { wgs84ToLo19, formatLoDisplay } from '@/services/coordinateTransformService';
-import { formatZar } from '@/utils/formatters';
+import { formatZar, formatNumberZa } from '@/utils/formatters';
 
 export type { DxfCoordinateMode } from '@/utils/geoExport';
 
@@ -949,10 +949,10 @@ export async function buildCadastreGisPdfBytes(
     drawText(String(r.erfNumber).slice(0, 10), colX[0], cursorY - 8, 6.5, slate, fontMono);
     drawText(String(r.suburb).slice(0, 16), colX[1], cursorY - 8, 6, slate);
     drawText(String(r.zoningCode).slice(0, 12), colX[2], cursorY - 8, 6, isCommercial ? rgb(0.02, 0.4, 0.62) : rgb(0.68, 0.52, 0.04), fontMono);
-    drawText(Number(r.extentM2).toLocaleString('en-ZA'), colX[3], cursorY - 8, 6, slate, fontMono);
-    drawText(`R ${Number(r.valuationZar).toLocaleString('en-ZA')}`, colX[4], cursorY - 8, 6, slate, fontMono);
-    drawText(`R ${Number(monthlyRates).toLocaleString('en-ZA')}`, colX[5], cursorY - 8, 6, primary, fontMono);
-    drawText(`R ${Number(utility).toLocaleString('en-ZA')}`, colX[6], cursorY - 8, 6, surface500, fontMono);
+    drawText(formatNumberZa(Number(r.extentM2)), colX[3], cursorY - 8, 6, slate, fontMono);
+    drawText(`R ${formatNumberZa(Number(r.valuationZar))}`, colX[4], cursorY - 8, 6, slate, fontMono);
+    drawText(`R ${formatNumberZa(Number(monthlyRates))}`, colX[5], cursorY - 8, 6, primary, fontMono);
+    drawText(`R ${formatNumberZa(Number(utility))}`, colX[6], cursorY - 8, 6, surface500, fontMono);
     drawText(`${lng.toFixed(4)}, ${lat.toFixed(4)}`, colX[7], cursorY - 8, 5.5, surface500, fontMono);
     cursorY -= rowH;
   }

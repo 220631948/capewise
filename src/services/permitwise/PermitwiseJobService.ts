@@ -15,11 +15,16 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-31: Authored for PBI-034 under QDR-101..107 and QDR-109.
+ *   - Delegates SG26 validation and normalization to ./sg26 (18-26 alphanumeric canonical rule).
  * ============================================================
  */
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
+import { isValidSg26, normalizeSg26 } from './sg26';
+import type { AuthedRequest } from '../../server/authGuard';
+
+export { isValidSg26 };
 
 export type PermitwiseJobStatus = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
 
@@ -150,13 +155,8 @@ export const STAGE_PROGRESS_MAP: Record<PermitwiseJobStage, number> = {
   FINISHED: 100,
 };
 
-export function isValidSg26(code: string): boolean {
-  if (typeof code !== 'string') return false;
-  return /^[A-Za-z0-9]{21,26}$/.test(code.trim());
-}
-
 export function computeDedupeHash(tenantId: string, sg26: string, proposal?: Record<string, unknown>): string {
-  const normalizedSg26 = sg26.trim().toUpperCase();
+  const normalizedSg26 = normalizeSg26(sg26);
   const normalizedProposal = proposal ? JSON.stringify(proposal, Object.keys(proposal).sort()) : '{}';
   return crypto
     .createHash('sha256')
@@ -181,7 +181,7 @@ export class PermitwiseJobService {
     const { tenantId, userId, sg26, proposal, webhookUrl, force } = params;
 
     if (!isValidSg26(sg26)) {
-      throw new Error('INVALID_SG26: Must be a valid 21-26 character Surveyor-General code');
+      throw new Error('INVALID_SG26: Must be a valid 18-26 character Surveyor-General code');
     }
 
     const dedupeHash = computeDedupeHash(tenantId, sg26, proposal);
@@ -389,6 +389,49 @@ export class PermitwiseJobService {
     return stalled.length;
   }
 
+  private static resolveVerifiedAuth(
+    req: Request,
+    options: { requireUserId?: boolean } = {}
+  ):
+    | { ok: true; tenantId: string; userId: string }
+    | { ok: false; status: 401 | 403; error: string; code: 'UNAUTHENTICATED' | 'TENANT_REQUIRED' } {
+    const auth = (req as Partial<AuthedRequest>).auth;
+    if (!auth) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'Authentication required',
+        code: 'UNAUTHENTICATED',
+      };
+    }
+
+    const identityUid = typeof auth.identity?.uid === 'string' ? auth.identity.uid.trim() : '';
+    const tokenUid = typeof auth.decodedToken?.uid === 'string' ? auth.decodedToken.uid.trim() : '';
+    const userId = identityUid || tokenUid;
+
+    if (options.requireUserId && !userId) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'Authentication required',
+        code: 'UNAUTHENTICATED',
+      };
+    }
+
+    const rawTenantId = auth.identity?.tenantId;
+    const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
+    if (!tenantId) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Tenant context required',
+        code: 'TENANT_REQUIRED',
+      };
+    }
+
+    return { ok: true, tenantId, userId };
+  }
+
   /**
    * Express Route Handler: POST /api/permitwise/feasibility/assess
    */
@@ -398,9 +441,15 @@ export class PermitwiseJobService {
     deps: PermitwiseJobServiceDeps = {}
   ): Promise<void> {
     try {
-      const user = (req as Request & { user?: { tenantId?: string; uid?: string } }).user;
-      const tenantId = user?.tenantId || (req.headers['x-tenant-id'] as string) || 'default-tenant';
-      const userId = user?.uid || 'anonymous-user';
+      const authResult = PermitwiseJobService.resolveVerifiedAuth(req, { requireUserId: true });
+      if ('error' in authResult) {
+        res.status(authResult.status).json({
+          error: authResult.error,
+          code: authResult.code,
+        });
+        return;
+      }
+      const { tenantId, userId } = authResult;
 
       const { sg26, proposal, webhookUrl, force } = (req.body ?? {}) as {
         sg26?: string;
@@ -411,7 +460,7 @@ export class PermitwiseJobService {
 
       if (!sg26 || !isValidSg26(sg26)) {
         res.status(400).json({
-          error: 'Missing or invalid SG26 cadastral code (21-26 characters required)',
+          error: 'Missing or invalid SG26 cadastral code (18-26 characters required)',
           code: 'INVALID_SG26',
         });
         return;
@@ -448,8 +497,15 @@ export class PermitwiseJobService {
     deps: PermitwiseJobServiceDeps = {}
   ): Promise<void> {
     try {
-      const user = (req as Request & { user?: { tenantId?: string } }).user;
-      const callerTenantId = user?.tenantId || (req.headers['x-tenant-id'] as string) || 'default-tenant';
+      const authResult = PermitwiseJobService.resolveVerifiedAuth(req);
+      if ('error' in authResult) {
+        res.status(authResult.status).json({
+          error: authResult.error,
+          code: authResult.code,
+        });
+        return;
+      }
+      const callerTenantId = authResult.tenantId;
       const rawJobId = req.params.jobId;
       const jobId = (Array.isArray(rawJobId) ? rawJobId[0] : rawJobId)?.trim();
 

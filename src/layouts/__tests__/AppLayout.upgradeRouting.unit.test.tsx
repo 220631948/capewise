@@ -3,7 +3,8 @@
  * FILE: src/layouts/__tests__/AppLayout.upgradeRouting.unit.test.tsx
  * PURPOSE:
  *   Unit tests for AppLayout's capewise:open-commercial-checkout event
- *   listener and URL builder, verifying valid payloads, malformed/missing
+ *   listener and URL builder, verifying admin /app/settings?tab=billing routing,
+ *   non-admin toast fallback, guest /sign-up redirect, malformed/missing
  *   payloads, listener cleanup on unmount, and AppLayout hook wiring.
  * ============================================================
  */
@@ -17,8 +18,9 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { JSDOM } from 'jsdom';
 import {
   COMMERCIAL_CHECKOUT_EVENT,
-  buildCommercialCheckoutPilotUrl,
+  buildCommercialCheckoutBillingUrl,
   useCommercialCheckoutRouting,
+  type CommercialCheckoutToastPayload,
 } from '@/layouts/useCommercialCheckoutRouting';
 
 function LocationProbe() {
@@ -26,13 +28,24 @@ function LocationProbe() {
   return React.createElement('div', { 'data-testid': 'location-probe' }, `${loc.pathname}${loc.search}`);
 }
 
-function AppShellHarness() {
+interface HarnessProps {
+  isAuthenticated: boolean;
+  canManageBilling: boolean;
+  onToast?: (payload: CommercialCheckoutToastPayload) => void;
+}
+
+function AppShellHarness({ isAuthenticated, canManageBilling, onToast }: HarnessProps) {
   const navigate = useNavigate();
-  useCommercialCheckoutRouting(navigate);
+  useCommercialCheckoutRouting(navigate, {
+    isAuthenticated,
+    canManageBilling,
+    toast: onToast,
+  });
   return React.createElement('div', { 'data-testid': 'app-shell' }, 'App Shell');
 }
 
 async function withShellDom(
+  harnessProps: HarnessProps,
   fn: (ctx: {
     dom: JSDOM;
     container: HTMLElement;
@@ -75,10 +88,14 @@ async function withShellDom(
             null,
             React.createElement(Route, {
               path: '/app/map',
-              element: React.createElement(AppShellHarness),
+              element: React.createElement(AppShellHarness, harnessProps),
             }),
             React.createElement(Route, {
-              path: '/pilot',
+              path: '/app/settings',
+              element: React.createElement(LocationProbe),
+            }),
+            React.createElement(Route, {
+              path: '/sign-up',
               element: React.createElement(LocationProbe),
             })
           )
@@ -97,79 +114,148 @@ async function withShellDom(
 }
 
 describe('AppLayout commercial checkout routing', () => {
-  it('AppLayout wires useCommercialCheckoutRouting before the !isAuthReady early return', () => {
+  it('AppLayout wires useCommercialCheckoutRouting with role eligibility and toast before !isAuthReady', () => {
     const src = fs.readFileSync(path.resolve(process.cwd(), 'src/layouts/AppLayout.tsx'), 'utf8');
-    const hookIdx = src.indexOf('useCommercialCheckoutRouting(navigate)');
+    const hookIdx = src.indexOf('useCommercialCheckoutRouting(navigate,');
     const earlyReturnIdx = src.indexOf('if (!isAuthReady)');
-    assert.ok(hookIdx !== -1, 'AppLayout must call useCommercialCheckoutRouting(navigate)');
+    assert.ok(hookIdx !== -1, 'AppLayout must call useCommercialCheckoutRouting(navigate, options)');
     assert.ok(earlyReturnIdx !== -1, 'AppLayout must keep !isAuthReady guard');
     assert.ok(
       hookIdx < earlyReturnIdx,
       'useCommercialCheckoutRouting must be called before the !isAuthReady early return'
     );
+    assert.ok(src.includes('canManageBilling(profile?.role)'), 'AppLayout must check canManageBilling(profile?.role)');
+    assert.ok(src.includes("hasPermission('manage_billing')"), "AppLayout must check hasPermission('manage_billing')");
   });
 
-  it('buildCommercialCheckoutPilotUrl builds /pilot URL and guards malformed payloads', () => {
+  it('buildCommercialCheckoutBillingUrl builds /app/settings?tab=billing URL and guards malformed payloads', () => {
     assert.strictEqual(
-      buildCommercialCheckoutPilotUrl({ feature: 'sectional-units', erf: '1029' }),
-      '/pilot?intent=team_workspace&erf=1029&source=sectional-units'
+      buildCommercialCheckoutBillingUrl({ feature: 'sectional-units', erf: '1029' }),
+      '/app/settings?tab=billing&erf=1029&source=sectional-units'
     );
     assert.strictEqual(
-      buildCommercialCheckoutPilotUrl(null),
-      '/pilot?intent=team_workspace&source=commercial_checkout'
+      buildCommercialCheckoutBillingUrl({ feature: 'solar_sealed_report', erf: 404 }),
+      '/app/settings?tab=billing&erf=404&source=solar_sealed_report'
     );
     assert.strictEqual(
-      buildCommercialCheckoutPilotUrl('not-an-object'),
-      '/pilot?intent=team_workspace&source=commercial_checkout'
+      buildCommercialCheckoutBillingUrl(null),
+      '/app/settings?tab=billing&source=commercial_checkout'
     );
     assert.strictEqual(
-      buildCommercialCheckoutPilotUrl({ feature: '  ', erf: '   ' }),
-      '/pilot?intent=team_workspace&source=commercial_checkout'
+      buildCommercialCheckoutBillingUrl('not-an-object'),
+      '/app/settings?tab=billing&source=commercial_checkout'
+    );
+    assert.strictEqual(
+      buildCommercialCheckoutBillingUrl({ feature: '  ', erf: '   ' }),
+      '/app/settings?tab=billing&source=commercial_checkout'
     );
   });
 
-  it('navigates to /pilot with intent, erf, and source when capewise:open-commercial-checkout fires', async () => {
-    await withShellDom(async ({ dom, container }) => {
-      await act(async () => {
-        dom.window.dispatchEvent(
-          new dom.window.CustomEvent(COMMERCIAL_CHECKOUT_EVENT, {
-            detail: { feature: 'sectional-units', erf: '1029' },
-          })
+  it('navigates billing admins to /app/settings?tab=billing with erf and source', async () => {
+    const toasts: CommercialCheckoutToastPayload[] = [];
+    await withShellDom(
+      { isAuthenticated: true, canManageBilling: true, onToast: (p) => toasts.push(p) },
+      async ({ dom, container }) => {
+        await act(async () => {
+          dom.window.dispatchEvent(
+            new dom.window.CustomEvent(COMMERCIAL_CHECKOUT_EVENT, {
+              detail: { feature: 'sectional-units', erf: '1029' },
+            })
+          );
+        });
+
+        const probe = container.querySelector('[data-testid="location-probe"]');
+        assert.strictEqual(
+          probe?.textContent,
+          '/app/settings?tab=billing&erf=1029&source=sectional-units'
         );
-      });
-
-      const probe = container.querySelector('[data-testid="location-probe"]');
-      assert.strictEqual(
-        probe?.textContent,
-        '/pilot?intent=team_workspace&erf=1029&source=sectional-units'
-      );
-    });
+        assert.strictEqual(toasts.length, 0, 'billing admin should navigate without showing a blocked toast');
+      }
+    );
   });
 
-  it('safely navigates to /pilot when event.detail is missing or non-object', async () => {
-    await withShellDom(async ({ dom, container }) => {
-      await act(async () => {
-        dom.window.dispatchEvent(new dom.window.Event(COMMERCIAL_CHECKOUT_EVENT));
-      });
+  it('safely navigates billing admins to /app/settings?tab=billing when event.detail is missing or non-object', async () => {
+    await withShellDom(
+      { isAuthenticated: true, canManageBilling: true },
+      async ({ dom, container }) => {
+        await act(async () => {
+          dom.window.dispatchEvent(new dom.window.Event(COMMERCIAL_CHECKOUT_EVENT));
+        });
 
-      const probe = container.querySelector('[data-testid="location-probe"]');
-      assert.strictEqual(
-        probe?.textContent,
-        '/pilot?intent=team_workspace&source=commercial_checkout'
-      );
-    });
+        const probe = container.querySelector('[data-testid="location-probe"]');
+        assert.strictEqual(
+          probe?.textContent,
+          '/app/settings?tab=billing&source=commercial_checkout'
+        );
+      }
+    );
+  });
+
+  it('shows a workspace-admin toast and does not navigate for non-admin authenticated members', async () => {
+    const toasts: CommercialCheckoutToastPayload[] = [];
+    await withShellDom(
+      { isAuthenticated: true, canManageBilling: false, onToast: (p) => toasts.push(p) },
+      async ({ dom, container }) => {
+        await act(async () => {
+          dom.window.dispatchEvent(
+            new dom.window.CustomEvent(COMMERCIAL_CHECKOUT_EVENT, {
+              detail: { feature: 'solar_sealed_report' },
+            })
+          );
+        });
+
+        assert.ok(
+          container.querySelector('[data-testid="app-shell"]'),
+          'non-admin member must remain on current route instead of navigating to /app/settings'
+        );
+        assert.strictEqual(
+          container.querySelector('[data-testid="location-probe"]'),
+          null,
+          'non-admin member must never be routed to /app/settings'
+        );
+        assert.strictEqual(toasts.length, 1, 'non-admin member must receive a toast notification');
+        assert.match(
+          `${toasts[0].title ?? ''} ${toasts[0].description ?? ''}`,
+          /workspace admin/i,
+          'toast copy must ask non-admin member to contact their workspace admin'
+        );
+      }
+    );
+  });
+
+  it('routes guests to /sign-up when capewise:open-commercial-checkout fires', async () => {
+    const toasts: CommercialCheckoutToastPayload[] = [];
+    await withShellDom(
+      { isAuthenticated: false, canManageBilling: false, onToast: (p) => toasts.push(p) },
+      async ({ dom, container }) => {
+        await act(async () => {
+          dom.window.dispatchEvent(
+            new dom.window.CustomEvent(COMMERCIAL_CHECKOUT_EVENT, {
+              detail: { feature: 'sectional-units', erf: '1029' },
+            })
+          );
+        });
+
+        const probe = container.querySelector('[data-testid="location-probe"]');
+        assert.strictEqual(probe?.textContent, '/sign-up');
+        assert.strictEqual(toasts.length, 0);
+      }
+    );
   });
 
   it('cleans up the window listener on unmount', async () => {
-    await withShellDom(async ({ dom, unmount }) => {
-      await unmount();
-      assert.doesNotThrow(() => {
-        dom.window.dispatchEvent(
-          new dom.window.CustomEvent(COMMERCIAL_CHECKOUT_EVENT, {
-            detail: { feature: 'sectional-units', erf: '1029' },
-          })
-        );
-      });
-    });
+    await withShellDom(
+      { isAuthenticated: true, canManageBilling: true },
+      async ({ dom, unmount }) => {
+        await unmount();
+        assert.doesNotThrow(() => {
+          dom.window.dispatchEvent(
+            new dom.window.CustomEvent(COMMERCIAL_CHECKOUT_EVENT, {
+              detail: { feature: 'sectional-units', erf: '1029' },
+            })
+          );
+        });
+      }
+    );
   });
 });

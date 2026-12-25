@@ -18,7 +18,7 @@
  *   requireAuth guards are NOT exercised here; they stay at the registration site
  *   and are covered by route-auth-parity (text) and route-reachability (live).
  * KEY ELEMENTS:
- *   - makeDeps(): fake adminAuth.getUser + fake Firestore + env parser
+ *   - makeDeps(): fake adminApp.auth().getUser + fake Firestore + env parser
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:http, express
  *
@@ -87,18 +87,18 @@ function makeDeps(opts: {
       };
 
   const adminAuth = opts.admin !== undefined
-    ? (opts.admin as any)
-    : ({
+    ? opts.admin
+    : {
         getUser: async (uid: string) => {
           calls.getUser.push(uid);
           if (opts.getUser) return opts.getUser(uid);
           return { email: `${uid}@example.test` };
         },
-      } as any);
+      };
 
   const deps: AuthDiagnosticsRouteDependencies = {
     getDb: () => db,
-    getAdminAuth: () => adminAuth,
+    getAdminAuth: () => adminAuth as any,
     parseJsonArrayEnv: (<T,>(key: string): T[] => {
       if (opts.parseEnvThrows) throw opts.parseEnvThrows;
       assert.equal(key, 'DIAGNOSTIC_EXPECTED_USERS');

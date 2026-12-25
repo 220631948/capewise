@@ -19,7 +19,12 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { useMapSessionBinding } from '../useMapSessionBinding';
+import {
+  useMapSessionBinding,
+  parseMapUrlState,
+  applyMapStateToSearchParams,
+  buildMapShareUrl,
+} from '../useMapSessionBinding';
 
 function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useMapSessionBinding>) => void }) {
   const hook = useMapSessionBinding();
@@ -37,7 +42,11 @@ function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useMapSession
 
 /** Mounts a React root in a fresh jsdom and restores globals afterwards. */
 async function withRouterDom(
-  fn: (ctx: { container: HTMLElement; mount: (element: React.ReactElement) => Promise<void> }) => Promise<void> | void
+  fn: (ctx: {
+    container: HTMLElement;
+    mount: (element: React.ReactElement, initialEntries?: string[]) => Promise<void>;
+    localStorage: Storage;
+  }) => Promise<void> | void
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/map',
@@ -59,14 +68,14 @@ async function withRouterDom(
   const container = dom.window.document.getElementById('app')!;
   const root = createRoot(container);
 
-  const mount = async (element: React.ReactElement) => {
+  const mount = async (element: React.ReactElement, initialEntries?: string[]) => {
     await act(async () => {
-      root.render(React.createElement(MemoryRouter, null, element));
+      root.render(React.createElement(MemoryRouter, initialEntries ? { initialEntries } : null, element));
     });
   };
 
   try {
-    await fn({ container, mount });
+    await fn({ container, mount, localStorage: dom.window.localStorage });
   } finally {
     await act(async () => {
       root.unmount();
@@ -155,5 +164,94 @@ describe('useMapSessionBinding (Slice 1, Stage 1 commit 9)', () => {
       // move preserves that exact semantics.
       assert.strictEqual(last.activeLayers.length, 2, 'untouched slots keep defaults');
     });
+  });
+
+  it('hydrates valid lat, lng, z, layers, and base from URL, overriding localStorage and normalizing legacy IDs', async () => {
+    await withRouterDom(async ({ mount, localStorage }) => {
+      localStorage.setItem(
+        'capewise_map_session_state',
+        JSON.stringify({
+          schemaVersion: 1,
+          center: { lat: -33.9, lng: 18.4 },
+          zoom: 12,
+          activeLayers: ['erf_boundaries'],
+          baseMap: 'streets',
+        })
+      );
+
+      let captured: ReturnType<typeof useMapSessionBinding> | null = null;
+      await mount(
+        React.createElement(Probe, {
+          onRender: (h) => {
+            if (!captured) captured = h;
+          },
+        }),
+        ['/app/map?lat=-33.9512&lng=18.4721&z=16.5&layers=wcgp-cadastre-vector,zoning_dms,suburb_boundaries&base=satellite']
+      );
+
+      assert.ok(captured);
+      assert.deepStrictEqual(captured!.initialSession.center, { lat: -33.9512, lng: 18.4721 });
+      assert.strictEqual(captured!.initialSession.zoom, 16.5);
+      assert.strictEqual(captured!.initialSession.baseMap, 'satellite');
+      assert.deepStrictEqual(captured!.activeLayers, ['erf_boundaries', 'zoning_dms', 'suburb_boundaries']);
+      assert.deepStrictEqual(captured!.urlOverrides, {
+        hasCamera: true,
+        hasLayers: true,
+        hasBaseMap: true,
+      });
+    });
+  });
+
+  it('ignores malformed, out-of-range, and Null Island URL parameters and caps layers to 5 canonical IDs', () => {
+    const invalid = parseMapUrlState(
+      new URLSearchParams('lat=NaN&lng=18.42&z=99&base=unknown_style')
+    );
+    assert.deepStrictEqual(invalid, {});
+
+    const outOfRange = parseMapUrlState(
+      new URLSearchParams('lat=89.5&lng=18.42&z=-1')
+    );
+    assert.deepStrictEqual(outOfRange, {});
+
+    const nullIsland = parseMapUrlState(new URLSearchParams('lat=0&lng=0'));
+    assert.strictEqual(nullIsland.center, undefined, 'Null Island [0, 0] must be rejected');
+
+    const capped = parseMapUrlState(
+      new URLSearchParams('layers=l1,l2,l3,l4,l5,l6,l7')
+    );
+    assert.deepStrictEqual(capped.activeLayers, ['l1', 'l2', 'l3', 'l4', 'l5']);
+  });
+
+  it('serializes map state to searchParams and share URL while preserving erf, tab, and location', () => {
+    const existing = new URLSearchParams('erf=1029&tab=planning&location=claremont');
+    const next = applyMapStateToSearchParams(existing, {
+      lat: -33.9801234,
+      lng: 18.4654321,
+      zoom: 15.256,
+      activeLayers: ['erf_boundaries', 'zoning_dms', 'erf_boundaries'],
+      baseMap: 'hybrid',
+    });
+
+    assert.strictEqual(next.get('erf'), '1029');
+    assert.strictEqual(next.get('tab'), 'planning');
+    assert.strictEqual(next.get('location'), 'claremont');
+    assert.strictEqual(next.get('lat'), '-33.98012');
+    assert.strictEqual(next.get('lng'), '18.46543');
+    assert.strictEqual(next.get('z'), '15.26');
+    assert.strictEqual(next.get('layers'), 'erf_boundaries,zoning_dms');
+    assert.strictEqual(next.get('base'), 'hybrid');
+
+    const shareUrl = buildMapShareUrl('https://capewise.app', '/app/map', existing, {
+      lat: -33.98012,
+      lng: 18.46543,
+      zoom: 15.25,
+      activeLayers: ['erf_boundaries'],
+      baseMap: 'satellite',
+    });
+    assert.ok(shareUrl.startsWith('https://capewise.app/app/map?'));
+    assert.ok(shareUrl.includes('erf=1029'));
+    assert.ok(shareUrl.includes('tab=planning'));
+    assert.ok(shareUrl.includes('location=claremont'));
+    assert.ok(shareUrl.includes('base=satellite'));
   });
 });

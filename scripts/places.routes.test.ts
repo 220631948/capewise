@@ -96,7 +96,7 @@ describe('Places Routes Characterization & Contract Tests', () => {
     app.use(express.json());
     registerPlacesRoutes(app, {
         getDb: () => mockDb,
-        getAdminAuth: () => null,
+        adminAuth: null,
         mapsLimiter: (_req, _res, next) => next(),
     });
 

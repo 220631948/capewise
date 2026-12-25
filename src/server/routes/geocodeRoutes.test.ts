@@ -49,7 +49,7 @@ import { createGeocodeRouter } from './geocodeRoutes.ts';
 
 const stubDeps = {
   getDb: () => null,
-  getAdminApp: () => ({ name: 'test-app' } as any),
+  getAdminApp: () => ({ name: 'test', options: {} } as any),
 };
 
 function mountApp() {
