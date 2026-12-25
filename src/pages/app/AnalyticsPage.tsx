@@ -46,6 +46,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import { useProfile } from '@/contexts/useProfile';
+import { downloadBlob } from '@/utils/blobDownload';
 import {
   BarChart,
   Bar,
@@ -88,7 +89,6 @@ import { useToast } from '@/components/ui/useToast';
 import { geminiService } from '@/services/geminiService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatZar } from '@/utils/formatters';
-import { downloadBlob } from '@/utils/blobDownload';
 
 // Custom Type Definitions for Market Analytics
 export const renderZoningPieShape = (props: PieSectorShapeProps) => (

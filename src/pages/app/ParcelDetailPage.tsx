@@ -72,6 +72,7 @@ import { useParams, Link, useNavigate } from 'react-router';
 import { Map as MapIcon, ChevronRight, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Scale, Loader2 } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import { useToast } from '@/components/ui/useToast';
+import { downloadBlob } from '@/utils/blobDownload';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
@@ -103,7 +104,6 @@ import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLP
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { downloadBlob } from '@/utils/blobDownload';
 
 export interface ParcelDetailPageProps {
   fetchParcelById?: typeof getLiveErfRecordById;

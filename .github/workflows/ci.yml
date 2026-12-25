@@ -17,7 +17,7 @@
 #
 # KEY ELEMENTS:
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
-#   - jobs.tests (4-leg parallel matrix: quality, authz, domain, unit)
+#   - jobs.tests (4-leg parallel sharded test:discover matrix: shard 1/4..4/4)
 #   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions npm ci + TypeScript build for functions/)
@@ -44,7 +44,9 @@
 #     concludes with success; without if: always(), GitHub marks the required
 #     check as skipped on upstream failure and treats skipped as passing
 #   - Concurrency cancels superseded runs per workflow+ref
-#   - Test execution delegates to npm run test:discover (scripts/qa/run-discovered-tests.mjs)
+#   - Test execution delegates to npm run test:discover -- --shard=<1..4>/4 (scripts/qa/run-discovered-tests.mjs)
+#   - 2026-12-25: restored npm run test:discover in jobs.tests as a 4-leg sharded matrix
+#     (shards 1..4) with fail-fast: false after merge 1d2039d5 reverted to manual suites.
 #   - 2026-11-04: conflict-marker step added. Markers compile, so no
 #     existing step could see the debris merge 0a781224 left on a default branch.
 #   - 2026-12-21: split serial validate job into parallel jobs, unified Node/gate
@@ -113,13 +115,13 @@ jobs:
         run: npm run qa:lazy-chunks
 
   tests:
-    name: Tests (${{ matrix.suite }})
+    name: Tests (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        suite: [quality, authz, domain, unit]
+        shard: [1, 2, 3, 4]
 
     steps:
       - name: Checkout repository
@@ -130,10 +132,10 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
-      - name: Run ${{ matrix.suite }} test suite
+      - name: Run discovered test suite (shard ${{ matrix.shard }}/4)
         env:
-          SUITE: ${{ matrix.suite }}
-        run: npm run "test:${SUITE}"
+          SHARD: ${{ matrix.shard }}
+        run: npm run test:discover -- --shard="${SHARD}/4"
 
       # Firestore Rules Tests (test:rules) requires the Firebase CLI +
       # emulator (JDK + firebase-tools), which are not available on the

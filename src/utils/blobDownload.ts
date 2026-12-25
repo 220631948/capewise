@@ -2,64 +2,46 @@
  * ============================================================
  * FILE: src/utils/blobDownload.ts
  * PURPOSE:
- *   Shared browser Blob file download utility used across map,
- *   planning, property, valuation, and billing export flows.
- *   Centralizes object URL creation, hidden anchor attachment,
- *   try/finally DOM cleanup, and immediate or deferred URL revocation.
+ *   Shared browser Blob file download utility providing uniform hidden
+ *   anchor DOM attachment, try/finally cleanup, and 1000ms deferred
+ *   object URL revocation across all frontend export surfaces.
  *
  * RESPONSIBILITIES:
- *   - Create an object URL via global URL.createObjectURL(blob)
- *   - Attach a hidden anchor element to document.body and trigger click()
- *   - Remove the anchor element in finally even if click() throws
- *   - Revoke the object URL immediately or after options.revokeDelayMs
+ *   - Create an object URL from a Blob using global URL.createObjectURL
+ *   - Attach a hidden anchor element with the download attribute to document.body
+ *   - Trigger the browser download click and guarantee anchor removal and
+ *     1000ms deferred URL revocation in a try/finally block
  *
  * ARCHITECTURE ROLE:
- *   Zero-dependency utility imported by frontend services, pages,
- *   components, and utility modules that trigger Blob downloads.
+ *   Zero-dependency leaf utility imported by pages, components, services,
+ *   and other utilities that export client-side Blobs (CSV, GeoJSON, DXF,
+ *   JSON, PDF, TXT, IPYNB, PY).
  *
  * KEY ELEMENTS:
- *   - DownloadBlobOptions
- *   - downloadBlob
+ *   - downloadBlob(blob, filename)
  *
  * DEPENDENCIES:
- *   - Browser / Node globals: Blob, URL, document, setTimeout
- *   - Zero internal module imports
+ *   - None (browser/standard Web APIs only: URL, document, setTimeout)
  *
  * DATA FLOW:
  *   Input:
- *     blob: Blob, filename: string, options?: DownloadBlobOptions
+ *     Blob payload and target download filename string
  *   Output:
- *     Side effect triggering a browser file download and object URL cleanup
+ *     Triggers a browser file download and schedules URL revocation after 1000ms
  *
  * CHANGE NOTES:
- *   - Uses global URL (not window.URL) so Node test environments without
- *     window work reliably.
- *   - Uses setAttribute('download', filename) and style.display = 'none'
- *     for compatibility with minimal anchor stubs in regression tests.
+ *   - 1000ms deferred revocation prevents interrupted downloads across browsers
+ *     and preserves synchronous resolveObjectURL inspection in regression tests.
+ *   - Uses global URL (not window.URL) and tracks append state before removal
+ *     so Node test environments and error paths remain deterministic.
  *
  * AI AGENT NOTES:
- *   - Keep this module strictly free of internal imports (especially
- *     src/services/ or pdf-lib) to preserve lazy chunk boundaries.
+ *   - Keep this module free of internal imports (especially src/services/ or
+ *     PDF libraries) so lazy chunk boundary checks stay green.
  * ============================================================
  */
 
-export interface DownloadBlobOptions {
-  /**
-   * Optional delay in milliseconds before calling `URL.revokeObjectURL(url)`.
-   * When omitted or non-positive, the object URL is revoked immediately in `finally`.
-   */
-  revokeDelayMs?: number;
-}
-
-/**
- * Triggers a browser file download for a Blob with deterministic DOM cleanup
- * and configurable object URL revocation timing.
- */
-export function downloadBlob(
-  blob: Blob,
-  filename: string,
-  options?: DownloadBlobOptions,
-): void {
+export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   let appended = false;
@@ -75,11 +57,6 @@ export function downloadBlob(
     if (appended) {
       document.body.removeChild(a);
     }
-    const revokeDelayMs = options?.revokeDelayMs;
-    if (typeof revokeDelayMs === 'number' && Number.isFinite(revokeDelayMs) && revokeDelayMs > 0) {
-      setTimeout(() => URL.revokeObjectURL(url), revokeDelayMs);
-    } else {
-      URL.revokeObjectURL(url);
-    }
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 }
