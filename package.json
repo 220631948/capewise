@@ -123,7 +123,6 @@
     "firebase-admin": "^14.7.0",
     "geojson-vt": "^5.0.4",
     "gsap": "^3.15.1",
-    "ip-address": "^10.7.7",
     "lucide-react": "^1.94.0",
     "mapbox-gl-draw-rectangle-mode": "^1.0.4",
     "mapbox-gl-draw-snap-mode": "^0.5.0",
