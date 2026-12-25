@@ -499,7 +499,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     }
   };
 
-  const handleCreateApiKey = async (e: React.FormEvent) => {
+  const handleCreateApiKey = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmedKeyName = newKeyName.trim();
     if (!trimmedKeyName || loadError) return;

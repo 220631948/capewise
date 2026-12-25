@@ -438,7 +438,7 @@ export const TasksPage = () => {
     });
   };
 
-  const handleCreateTask = async (e: React.FormEvent) => {
+  const handleCreateTask = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!newTaskTitle.trim()) return;
     await createTask(newTaskTitle.trim(), newTaskDesc.trim(), {

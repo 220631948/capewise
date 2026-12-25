@@ -82,7 +82,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     },
   );
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleCreate = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = newTitle.trim();
     if (!trimmed) return;

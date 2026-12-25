@@ -82,7 +82,7 @@ export const HeritagePage: React.FC = () => {
     ],
   });
 
-  const handleScreenErf = async (e: React.FormEvent) => {
+  const handleScreenErf = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!searchErf.trim()) return;
 
