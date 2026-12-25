@@ -87,7 +87,7 @@ interface KanbanBoardProps {
   stages: PipelineStageConfig[];
   deals: EnrichedDeal[];
   filteredDeals?: EnrichedDeal[];
-  onStageChange: (dealId: string, newStage: DealStage) => Promise<void> | void;
+  onStageChange: (dealId: string, newStage: DealStage) => Promise<boolean | void> | boolean | void;
   onLocate: (deal: DealRecord) => void;
   onAdvance: (dealId: string, stage: DealStage) => void;
   onPrev: (dealId: string, stage: DealStage) => void;

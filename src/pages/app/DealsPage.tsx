@@ -28,7 +28,7 @@
  *   - P0 exports via ExportChoiceDialog + cadastreExportService (CSV BOM RFC4180,
  *     GeoJSON EPSG:4326, JSON) — full vs filtered vs selected scopes, tenant-scoped preview
  *   - Deal creation FAB + footer Export button both open choice dialog
- *   - Global event capewise:create-deal → createDeal + toast
+ *   - Single-owner toast & concurrency guard for direct deal stage updates
  *
  * ARCHITECTURE ROLE:
  *   Primary /app/deals route; consumes useDeals (Firestore deals where
@@ -114,6 +114,8 @@ import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
+import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
+import { runDirectStageUpdate } from '@/components/deals/dealStageMutation';
 import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
@@ -249,7 +251,7 @@ function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig
 
 export default function DealsPage() {
   useRouteMeta({ title: 'Deal Pipeline — CapeWise GIS' });
-  const { deals, isLoading, error, fetchDeals, createDeal, updateDealStage, updateDeal } = useDeals();
+  const { deals, isLoading, error, fetchDeals, updateDealStage, updateDeal } = useDeals();
   const { toast } = useToast();
   const navigate = useNavigate();
   const { user, claims } = useAuth();
@@ -309,24 +311,6 @@ export default function DealsPage() {
   const toggleColumn = (col: DealColumnKey) => {
     setVisibleColumns(prev => ({ ...prev, [col]: !prev[col] }));
   };
-
-  useEffect(() => {
-    const handleGlobalCreateDeal = async (e: CustomEvent) => {
-      const detail = e.detail;
-      if (detail && detail.projectName) {
-        try {
-          await createDeal(detail);
-          await fetchDeals();
-          toast({ title: 'Deal Created From Map', description: `Added "${detail.projectName}" to pipeline.` });
-        } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : 'Unable to persist deal.';
-          toast({ title: 'Failed to Create Deal', description: msg, variant: 'destructive' });
-        }
-      }
-    };
-    window.addEventListener('capewise:create-deal', handleGlobalCreateDeal as EventListener);
-    return () => window.removeEventListener('capewise:create-deal', handleGlobalCreateDeal as EventListener);
-  }, [createDeal, fetchDeals, toast]);
 
   const baseDeals = useMemo(() => {
     if (error) return [];
@@ -427,7 +411,7 @@ export default function DealsPage() {
       await updateDealStage(dealId, nextStage);
       toast({ title: 'Pipeline Stage Advanced', description: `Moved deal to ${DEAL_STAGE_LABELS[nextStage]}.` });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Unable to persist stage change.';
+      const msg = formatDealErrorMessage(err, 'Unable to persist stage change. Please try again.');
       toast({ title: 'Failed to Update Stage', description: msg, variant: 'destructive' });
     } finally {
       busyStageDealIdsRef.current.delete(dealId);
@@ -439,24 +423,15 @@ export default function DealsPage() {
     }
   };
 
-  const handleSetDirectStage = async (dealId: string, newStage: DealStage) => {
-    if (busyStageDealIdsRef.current.has(dealId)) return;
-    busyStageDealIdsRef.current.add(dealId);
-    setBusyStageDealIds(prev => new Set(prev).add(dealId));
-    try {
-      await updateDealStage(dealId, newStage);
-      toast({ title: 'Stage Updated', description: `Status set to ${DEAL_STAGE_LABELS[newStage]}.` });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      toast({ title: 'Update Failed', description: msg, variant: 'destructive' });
-    } finally {
-      busyStageDealIdsRef.current.delete(dealId);
-      setBusyStageDealIds(prev => {
-        const next = new Set(prev);
-        next.delete(dealId);
-        return next;
-      });
-    }
+  const handleSetDirectStage = async (dealId: string, newStage: DealStage): Promise<boolean> => {
+    return runDirectStageUpdate({
+      dealId,
+      newStage,
+      busyDealIdsRef: busyStageDealIdsRef,
+      setBusyDealIds: setBusyStageDealIds,
+      updateDealStage,
+      toast,
+    });
   };
 
   const handleLocateOnMap = (deal: DealRecord) => {
@@ -1212,9 +1187,8 @@ export default function DealsPage() {
           await updateDeal(id, updates);
           await fetchDeals();
         }}
-        onStageChange={async (id, newStage) => {
-          await handleSetDirectStage(id, newStage);
-        }}
+        onStageChange={(id, newStage) => handleSetDirectStage(id, newStage)}
+        isStageUpdating={Boolean(activeDossierDeal && busyStageDealIds.has(activeDossierDeal.id))}
         onLocate={(dealRecord) => handleLocateOnMap(dealRecord as DealRecord)}
       />
       <ExportChoiceDialog

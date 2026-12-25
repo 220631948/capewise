@@ -12,7 +12,7 @@
  *   - Slide over from right viewport with backdrop and keyboard dismiss
  *   - Render 4 tabs: Underwriting, Zoning Rights, Spatial Evidence, Due Diligence
  *   - Interactive Due Diligence checklist item toggling (persisted via onUpdateDeal)
- *   - Direct stage advancement and regression controls with toast feedback
+ *   - Direct stage advancement and regression controls (delegating toast feedback to DealsPage)
  *   - 1-click deep-link to /app/map with focused parcel coordinates
  *   - 1-click Investment Committee Deal Memo PDF export via react-to-print
  *
@@ -49,6 +49,9 @@
  *   - 2026-09-25: Created for Task 02 of evidence-to-decision-pipeline campaign.
  *     Implements slide-over DealDossierDrawer with advisory DD banner,
  *     coctFY2025 rates breakdown, and 1-click IC memo print.
+ *   - 2026-12-25: Removed unconditional Deal Advanced/Regressed toasts so
+ *     DealsPage owns stage mutation feedback, and disabled footer stage buttons
+ *     while stage updates are in flight.
  *
  * AI AGENT NOTES:
  *   - Design tokens: surface-*, primary-*, valid shades 50-950 only
@@ -100,7 +103,8 @@ export interface DealDossierDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onUpdateDeal?: (id: string, updates: Partial<DealRecord>) => Promise<void> | void;
-  onStageChange?: (id: string, newStage: DealStage) => Promise<void> | void;
+  onStageChange?: (id: string, newStage: DealStage) => Promise<boolean | void> | boolean | void;
+  isStageUpdating?: boolean;
   onLocate?: (deal: DealRecord) => void;
 }
 
@@ -114,11 +118,14 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   onClose,
   onUpdateDeal,
   onStageChange,
+  isStageUpdating = false,
   onLocate,
 }) => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
+  const [isLocalStageUpdating, setIsLocalStageUpdating] = useState(false);
+  const stageInFlightRef = useRef(false);
   const reportRef = useRef<HTMLDivElement>(null);
 
   const handlePrint = useReactToPrint({
@@ -227,24 +234,26 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     }
   };
 
+  const isStageBusy = Boolean(isStageUpdating || isLocalStageUpdating);
+
+  const runStageChange = async (targetStage: DealStage | null) => {
+    if (!targetStage || !onStageChange || isStageUpdating || stageInFlightRef.current) return;
+    stageInFlightRef.current = true;
+    setIsLocalStageUpdating(true);
+    try {
+      await onStageChange(deal.id, targetStage);
+    } finally {
+      stageInFlightRef.current = false;
+      setIsLocalStageUpdating(false);
+    }
+  };
+
   const handleAdvance = async () => {
-    const next = nextDealStage(deal.stage);
-    if (!next || !onStageChange) return;
-    await onStageChange(deal.id, next);
-    toast({
-      title: 'Deal Advanced',
-      description: `Moved ${deal.projectName} to ${DEAL_STAGE_LABELS[next]}.`,
-    });
+    await runStageChange(nextDealStage(deal.stage));
   };
 
   const handlePrev = async () => {
-    const prev = prevDealStage(deal.stage);
-    if (!prev || !onStageChange) return;
-    await onStageChange(deal.id, prev);
-    toast({
-      title: 'Deal Regressed',
-      description: `Moved ${deal.projectName} to ${DEAL_STAGE_LABELS[prev]}.`,
-    });
+    await runStageChange(prevDealStage(deal.stage));
   };
 
   const handleInspectMap = () => {
@@ -665,12 +674,13 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           <Button
             type="button"
             variant="outline"
-            disabled={deal.stage === 'lead'}
+            disabled={deal.stage === 'lead' || isStageBusy}
+            aria-busy={isStageBusy}
             onClick={handlePrev}
             className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs gap-1.5 min-h-[44px]"
           >
             <ChevronLeft className="w-4 h-4" />
-            <span>Previous Stage</span>
+            <span>{isStageBusy ? 'Updating…' : 'Previous Stage'}</span>
           </Button>
 
           <div className="flex items-center gap-2">
@@ -687,10 +697,12 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             {deal.stage !== 'closed' && deal.stage !== 'lost' && (
               <Button
                 type="button"
+                disabled={isStageBusy}
+                aria-busy={isStageBusy}
                 onClick={handleAdvance}
                 className="bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs gap-1.5 min-h-[44px] shadow-md shadow-primary-600/20"
               >
-                <span>Advance to {DEAL_STAGE_LABELS[nextDealStage(deal.stage) || deal.stage]}</span>
+                <span>{isStageBusy ? 'Updating…' : `Advance to ${DEAL_STAGE_LABELS[nextDealStage(deal.stage) || deal.stage]}`}</span>
                 <ChevronRight className="w-4 h-4" />
               </Button>
             )}
