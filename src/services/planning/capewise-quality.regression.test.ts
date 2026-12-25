@@ -1045,15 +1045,6 @@ async function main(): Promise<void> {
     );
   });
 
-  // 38. TariffEstimator must delegate statutory rates, never hardcode them.
-  await check('valuation/tariff-estimator-canonical-rates', () => {
-    const src = readRepo('src/components/property/TariffEstimator.tsx');
-    assert.ok(src.includes('SpatialComputationService.coctFY2025('));
-    assert.ok(!src.includes('0.006843'));
-    assert.ok(!src.includes('0.013686'));
-    assert.ok(!src.includes('residentialRebateZar'));
-  });
-
   // 39. Solar panel must not invent yield or claim a CoCT solar model.
   await check('environmental/solar-panel-no-invented-yield', () => {
     const src = readRepo('src/components/env/SolarPotentialPanel.tsx');

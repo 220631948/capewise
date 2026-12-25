@@ -2,33 +2,16 @@
  * ============================================================================
  * FILE: src/components/acquisition/__tests__/AcquisitionIntelligencePanel.unit.test.ts
  * PURPOSE:
- *   Unit tests for Acquisition Intelligence scoring, 100-point weight validation,
- *   filtering, and explainability invariants.
+ *   Unit tests for live SpatialComputationService.computeComparableRanking
+ *   scoring and explainability invariants.
  * ============================================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_WEIGHTS } from '../AcquisitionIntelligencePanel';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 
 describe('Acquisition Intelligence Engine Tests', () => {
-  it('DEFAULT_WEIGHTS sum exactly to 100 points', () => {
-    const total =
-      DEFAULT_WEIGHTS.zoning +
-      DEFAULT_WEIGHTS.area +
-      DEFAULT_WEIGHTS.valuation +
-      DEFAULT_WEIGHTS.proximity;
-    assert.equal(total, 100, `Weights must sum to 100, got ${total}`);
-  });
-
-  it('weights adhere to documented analytical priorities', () => {
-    assert.equal(DEFAULT_WEIGHTS.zoning, 30);
-    assert.equal(DEFAULT_WEIGHTS.area, 25);
-    assert.equal(DEFAULT_WEIGHTS.valuation, 25);
-    assert.equal(DEFAULT_WEIGHTS.proximity, 20);
-  });
-
   it('computes transparent comparable ranking with sub-scores', () => {
     const target = {
       lng: 18.4241,

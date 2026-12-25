@@ -30,8 +30,8 @@
  *   - ENTRY_POINTS: six canonical production roots
  *   - ALLOWLIST: explicit, reasoned exceptions for CLI, test-only, or
  *     separately tracked non-UI modules
- *   - UI_ALLOWLIST: strictly bounded 12-file exception list for test-imported
- *     or static-contract-read-only UI modules
+ *   - UI_ALLOWLIST: strictly bounded 2-file exception list for
+ *     static-contract-read-only UI modules
  *   - checkReachability(): exported helper for programmatic checks/tests
  *
  * DEPENDENCIES:
@@ -51,6 +51,8 @@
  *   - 2026-12-24: Extended to scan UI modules (`src/components/`, `src/pages/`,
  *     `src/layouts/`) with the bounded 12-file UI_ALLOWLIST and added
  *     `src/entry-server.tsx` to ENTRY_POINTS after removing 55 dead UI files.
+ *   - 2026-12-25: Pruned 10 orphaned UI/map modules across three domain batches
+ *     down to the 2 retained static-contract UI files.
  *
  * AI AGENT NOTES:
  *   - Never widen ALLOWLIST or UI_ALLOWLIST to silence a newly orphaned module;
@@ -90,16 +92,12 @@ export const ALLOWLIST = new Map([
 ]);
 
 /**
- * Strictly bounded UI exceptions (12 files): UI modules intentionally retained
- * despite not being reachable from production entry points because active unit
- * or static contract tests import or read them. Never add new entries to
- * silence newly orphaned UI files — wire them in or delete them instead.
+ * Strictly bounded UI exceptions (2 files): UI modules intentionally retained
+ * despite not being reachable from production entry points because active
+ * static contract tests read them. Never add new entries to silence newly
+ * orphaned UI files — wire them in or delete them instead.
  */
 export const UI_ALLOWLIST = new Map([
-  [
-    'src/components/acquisition/AcquisitionIntelligencePanel.tsx',
-    'Imported by src/components/acquisition/__tests__/AcquisitionIntelligencePanel.unit.test.ts',
-  ],
   [
     'src/components/landing/LiveMvpGisCard.tsx',
     'Static contract test read via readFileSync in WorkspaceOnboardingModal.unit.test.ts and scripts/workspace-onboarding-flow.static.test.ts',
@@ -107,10 +105,6 @@ export const UI_ALLOWLIST = new Map([
   [
     'src/components/property/RatesScorecard.tsx',
     'Static contract test read via readRepoFile in scripts/slice1a.truthAndRoutes.test.ts',
-  ],
-  [
-    'src/components/property/TariffEstimator.tsx',
-    'Imported by scripts/pbi044.tariffEstimator.test.ts',
   ],
 ]);
 
