@@ -52,9 +52,11 @@
 
 import React, { Suspense, lazy, Dispatch, SetStateAction } from "react";
 import {
+  Building2,
   ChevronDown,
   Globe,
   Layers,
+  Map as MapIcon,
   ShieldAlert,
 } from "lucide-react";
 import type { DrawMode } from "@/components/map/DrawToolbar";
@@ -206,12 +208,54 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
     setAccordionOpen(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
+  if (!isExpanded) {
     return (
+      <div className="flex-1 flex flex-col items-center py-4 gap-4 bg-canvas border-r border-border-default">
+        <button
+          type="button"
+          onClick={() => {
+            setIsPanelExpanded(true);
+            toggleAccordion("layers");
+          }}
+          className="min-h-[44px] min-w-[44px] p-2.5 rounded-xl text-fg-secondary hover:text-primary-600 dark:hover:text-primary-400 hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center"
+          title="Active Layers & Stylers"
+          aria-label="Expand and show layers"
+        >
+          <Layers className="w-5 h-5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setIsPanelExpanded(true);
+            toggleAccordion("algoliaSearch");
+          }}
+          className="min-h-[44px] min-w-[44px] p-2.5 rounded-xl text-fg-secondary hover:text-primary-600 dark:hover:text-primary-400 hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center"
+          title="Algolia Parcel Search"
+          aria-label="Expand and search parcels"
+        >
+          <MapIcon className="w-5 h-5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setIsPanelExpanded(true);
+          }}
+          className="min-h-[44px] min-w-[44px] p-2.5 rounded-xl text-fg-secondary hover:text-primary-600 dark:hover:text-primary-400 hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center"
+          title="Municipal Valuation Filters"
+          aria-label="Expand municipal filters"
+        >
+          <Building2 className="w-5 h-5" />
+        </button>
+      </div>
+    );
+  }
+
+  return (
       <>
         {/* Universal GIS Lookup & Open Data Access */}
-        <div className="p-3.5 border-b border-surface-200/70 dark:border-surface-700/60 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md shrink-0 z-[var(--z-tool-strip,30)] relative space-y-2">
+        <div className="p-3.5 border-b border-border-default bg-canvas/95 backdrop-blur-md shrink-0 z-[var(--z-tool-strip,30)] relative space-y-2">
           <div className="flex flex-col gap-2">
-            <span className="text-[11px] font-medium tracking-normal text-surface-500 dark:text-surface-400 font-mono whitespace-nowrap truncate">
+            <span className="text-[11px] font-medium tracking-normal text-fg-secondary font-mono whitespace-nowrap truncate">
               Universal GIS Lookup
             </span>
             <button
@@ -228,13 +272,13 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
         </div>
 
         {/* Collapsible Layer Sections */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden divide-y divide-surface-200/70 dark:divide-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md text-sm [&_*]:text-sm">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden divide-y divide-border-default bg-canvas/90 backdrop-blur-md text-sm [&_*]:text-sm">
           {/* Accordion 1: Active Layers & Stylers (includes Price Valuation Heatmap) */}
-          <div className="border-b border-surface-200/60 dark:border-surface-800/60">
+          <div className="border-b border-border-default">
             <button
               type="button"
               onClick={() => toggleAccordion("layers")}
-              className="w-full flex items-center justify-between px-3 sm:px-4 py-3 min-h-[44px] hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-colors font-medium text-sm text-surface-900 dark:text-surface-100 tracking-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset cursor-pointer"
+              className="w-full flex items-center justify-between px-3 sm:px-4 py-3 min-h-[44px] hover:bg-muted transition-colors font-medium text-sm text-fg-primary tracking-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset cursor-pointer"
               aria-expanded={accordionOpen.layers}
             >
               <span className="flex items-center gap-2 min-w-0">
@@ -244,19 +288,19 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                 </span>
               </span>
               <div className="flex items-center gap-2 shrink-0">
-                <span className="font-mono text-[11px] tabular-nums text-surface-500">
+                <span className="font-mono text-[11px] tabular-nums text-fg-secondary">
                   {activeLayers.length}
                 </span>
                 <ChevronDown
                   className={cn(
-                    "w-4 h-4 text-surface-400 transition-transform duration-250",
+                    "w-4 h-4 text-fg-secondary transition-transform duration-250",
                     accordionOpen.layers && "rotate-180"
                   )}
                 />
               </div>
             </button>
             {accordionOpen.layers && (
-              <div className="p-3 bg-surface-50/50 dark:bg-surface-900/50 border-t border-surface-200/60 dark:border-surface-800/60 space-y-3">
+              <div className="p-3 bg-elevated/60 border-t border-border-default space-y-3">
                 <button
                   type="button"
                   onClick={onTogglePriceHeatmap}
@@ -264,8 +308,8 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                   className={cn(
                     "w-full text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     showPriceHeatmap
-                      ? "border-state-warning/50 text-state-warning bg-state-warning/10 shadow-xs ring-1 ring-state-warning/30"
-                      : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
+                      ? "border-state-warning-border text-state-warning bg-state-warning-bg shadow-xs ring-1 ring-state-warning/30"
+                      : "bg-elevated text-fg-secondary border-border-default hover:bg-muted hover:text-fg-primary"
                   )}
                 >
                   <span className="flex items-center gap-2 min-w-0">
@@ -277,7 +321,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                       "font-mono text-[11px] tracking-normal shrink-0",
                       showPriceHeatmap
                         ? "text-state-warning"
-                        : "text-surface-500 dark:text-surface-400"
+                        : "text-fg-secondary"
                     )}
                   >
                     {showPriceHeatmap ? "On" : "Off"}
@@ -318,11 +362,11 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
 
           {/* Accordion 2: Interactive SAPS Crime Selectors (conditional) */}
           {activeLayers.includes("crime_heatmap") && (
-            <div className="border-b border-surface-200/60 dark:border-surface-800/60">
+            <div className="border-b border-border-default">
               <button
                 type="button"
                 onClick={() => toggleAccordion("crime")}
-                className="w-full flex items-center justify-between px-3 sm:px-4 py-3 min-h-[44px] hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-colors font-medium text-sm text-surface-900 dark:text-surface-100 tracking-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset cursor-pointer"
+                className="w-full flex items-center justify-between px-3 sm:px-4 py-3 min-h-[44px] hover:bg-muted transition-colors font-medium text-sm text-fg-primary tracking-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset cursor-pointer"
                 aria-expanded={accordionOpen.crime}
               >
                 <span className="flex items-center gap-2 min-w-0">
@@ -335,15 +379,15 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                   </span>
                   <ChevronDown
                     className={cn(
-                      "w-4 h-4 text-surface-400 transition-transform duration-250",
+                      "w-4 h-4 text-fg-secondary transition-transform duration-250",
                       accordionOpen.crime && "rotate-180"
                     )}
                   />
                 </div>
               </button>
               {accordionOpen.crime && (
-                <div className="p-3 bg-surface-50/50 dark:bg-surface-900/50 border-t border-surface-200/60 dark:border-surface-800/60 flex flex-col gap-2">
-                  <span className="text-[11px] font-semibold text-surface-500 px-1">
+                <div className="p-3 bg-elevated/60 border-t border-border-default flex flex-col gap-2">
+                  <span className="text-[11px] font-semibold text-fg-secondary px-1">
                     Select stat profile:
                   </span>
                   <div className="grid grid-cols-1 gap-1.5">
@@ -353,8 +397,8 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                       className={cn(
                         "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                         crimeCategory === "burglary"
-                          ? "bg-state-error/10 text-state-error border-state-error/40 ring-1 ring-state-error/30 shadow-xs"
-                          : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
+                          ? "bg-state-error-bg text-state-error border-state-error-border ring-1 ring-state-error/30 shadow-xs"
+                          : "bg-elevated text-fg-secondary border-border-default hover:bg-muted hover:text-fg-primary"
                       )}
                     >
                       <span className="flex items-center gap-2">
@@ -371,8 +415,8 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                       className={cn(
                         "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                         crimeCategory === "contact"
-                          ? "bg-state-warning/10 text-state-warning border-state-warning/40 ring-1 ring-state-warning/30 shadow-xs"
-                          : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
+                          ? "bg-state-warning-bg text-state-warning border-state-warning-border ring-1 ring-state-warning/30 shadow-xs"
+                          : "bg-elevated text-fg-secondary border-border-default hover:bg-muted hover:text-fg-primary"
                       )}
                     >
                       <span className="flex items-center gap-2">
@@ -386,8 +430,8 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                       className={cn(
                         "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                         crimeCategory === "theft"
-                          ? "bg-state-success/10 text-state-success border-state-success/40 ring-1 ring-state-success/30 shadow-xs"
-                          : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
+                          ? "bg-state-success-bg text-state-success border-state-success-border ring-1 ring-state-success/30 shadow-xs"
+                          : "bg-elevated text-fg-secondary border-border-default hover:bg-muted hover:text-fg-primary"
                       )}
                     >
                       <span className="flex items-center gap-2">
