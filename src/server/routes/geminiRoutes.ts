@@ -47,6 +47,10 @@
  *   - VQ-004 tenant quota checks delegate to checkTenantQuota/recordTenantQuotaCall
  *     using injected getDb() and fail closed with QUOTA_RESPONSES + sendSafeError.
  *   - PII scrubbing is contract-bearing: never remove scrubObject(payload).
+ *   - areaSummary runs quota gate before upstream fetches, executes all 5 upstream
+ *     HTTP calls concurrently with AbortSignal.timeout via Promise.allSettled,
+ *     and unifies areaSummaries cache reads/updates/writes on `${tenantId}_${evidenceHash}`
+ *     with hex `inputHash` matching and Firestore Timestamp `expiresAt`.
  *
  * AI AGENT NOTES:
  *   - Do not add auth to parseQuery here; it is intentionally public behind
@@ -58,7 +62,9 @@
 
 import type { RequestHandler } from 'express';
 import crypto from 'crypto';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import type { Auth } from 'firebase-admin/auth';
+import { App } from 'firebase-admin/app';
+import { FieldValue, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
 import { resolveSolarProviderKey, buildSolarInsightsUrl } from '../../services/solar/solarProviderKey.ts';
 import { resolveWardDemographics } from '../../data/wardDemographics.ts';
@@ -70,16 +76,35 @@ import {
 } from '../quota/tenantQuotaGuard.ts';
 
 export interface GeminiRouteDependencies {
-  adminApp?: any;
-  getAdminApp?: () => any;
-  getDb?: () => any;
+  adminAuth?: Auth | null;
+  getAdminAuth?: () => Auth | null;
+  getAdminApp?: () => App | null;
+  adminApp?: App | null;
+  getDb?: () => Firestore | null;
 }
 
+const AREA_SUMMARY_CLASS_TTL_MS: Record<string, number> = {
+  solar: 30 * 24 * 60 * 60 * 1000,
+  zoning: 30 * 24 * 60 * 60 * 1000,
+  osm: 24 * 60 * 60 * 1000,
+  environmental: 30 * 60 * 1000,
+  valuation: 365 * 24 * 60 * 60 * 1000,
+  demographics: 365 * 24 * 60 * 60 * 1000,
+};
+
+const AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS = {
+  coctProperty: 8_000,
+  coctZoning: 8_000,
+  overpass: 15_000,
+  googleSolar: 8_000,
+  openMeteo: 8_000,
+} as const;
+
 export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandler {
-  const resolveAdminApp = () => (deps.getAdminApp ? deps.getAdminApp() : deps.adminApp);
+  const resolveAdminAuth = () => (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
   const resolveDb = () => (deps.getDb ? deps.getDb() : null);
   return async (req, res) => {
-    const adminApp = resolveAdminApp();
+    const adminAuth = resolveAdminAuth();
     const { action, payload } = req.body;
     // VQ-001 / BL-01: authoritative server-side PII scrub. Runs BEFORE any
     // value from the request can reach the Gemini SDK, for every action
@@ -124,7 +149,8 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         return res.status(401).json({ error: 'Unauthorized: Missing ID token for Gemini chat/insights.' });
       }
       try {
-        await adminApp.auth().verifyIdToken(idToken);
+        if (!adminAuth) throw new Error('Firebase Admin Auth not initialized');
+        await adminAuth.verifyIdToken(idToken);
       } catch {
         return res.status(401).json({ error: 'Invalid or expired ID token.' });
       }
@@ -228,7 +254,8 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         }
         let decoded: { uid: string; tenantId?: string; email?: string } | null = null;
         try {
-          decoded = await adminApp.auth().verifyIdToken(idToken);
+          if (!adminAuth) throw new Error('Firebase Admin Auth not initialized');
+          decoded = await adminAuth.verifyIdToken(idToken);
         } catch {
           return res.status(401).json({ error: 'Invalid or expired ID token.' });
         }
@@ -238,52 +265,78 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const inputHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify({ center, erfNumber, parcelRef, include })));
         const evidenceHash = [...new Uint8Array(inputHash)].map(b => b.toString(16).padStart(2, '0')).join('');
 
-        // Firestore cache lookup (tenant-scoped, content-hash + per-class TTL)
+        // Firestore cache lookup (tenant-scoped, canonical input-hash key + per-class TTL)
         const now = new Date();
         const cacheKey = `${tenantId}_${evidenceHash}`;
+        const quotaDb = resolveDb();
+        const cacheDb = quotaDb ?? (deps.adminApp ? getFirestore(deps.adminApp) : null);
         let cacheHit = false;
         let cachedSummary: any = null;
-        try {
-          const cacheDoc = await adminApp.firestore().collection('areaSummaries').doc(cacheKey).get();
-          if (cacheDoc.exists) {
-            const data = cacheDoc.data()!;
-            const freshness = data.classFreshness || {};
-            const ttlMap: Record<string, number> = {
-              solar: 30 * 24 * 60 * 60 * 1000,
-              zoning: 30 * 24 * 60 * 60 * 1000,
-              osm: 24 * 60 * 60 * 1000,
-              environmental: 30 * 60 * 1000,
-              valuation: 365 * 24 * 60 * 60 * 1000,
-              demographics: 365 * 24 * 60 * 60 * 1000,
-            };
-            let stale = false;
-            for (const [cls, tsStr] of Object.entries(freshness) as [string, string][]) {
-              const ttl = ttlMap[cls] ?? 24 * 60 * 60 * 1000;
-              if (now.getTime() - new Date(tsStr).getTime() > ttl) { stale = true; break; }
+        if (cacheDb) {
+          try {
+            const cacheDoc = await cacheDb.collection('areaSummaries').doc(cacheKey).get();
+            if (cacheDoc.exists) {
+              const data = cacheDoc.data()!;
+              const freshness = data.classFreshness || {};
+              let stale = false;
+              for (const [cls, tsStr] of Object.entries(freshness) as [string, string][]) {
+                const ttl = AREA_SUMMARY_CLASS_TTL_MS[cls] ?? 24 * 60 * 60 * 1000;
+                if (now.getTime() - new Date(tsStr).getTime() > ttl) { stale = true; break; }
+              }
+              if (!stale && data.inputHash === evidenceHash) {
+                cacheHit = true;
+                cachedSummary = data.summary;
+                // increment access count (non-blocking)
+                try {
+                  await cacheDb.collection('areaSummaries').doc(cacheKey).update({ accessCount: FieldValue.increment(1) });
+                } catch {
+                  // non-blocking access count update failure
+                }
+              }
             }
-            if (!stale && data.evidenceHash === inputHash) {
-              cacheHit = true;
-              cachedSummary = data.summary;
-              // increment access count
-              await getFirestore(adminApp).collection('areaSummaries').doc(cacheKey).update({ accessCount: FieldValue.increment(1) });
-            }
+          } catch {
+            // cache read failure -> proceed without cache
           }
-        } catch {
-          // cache read failure -> proceed without cache
         }
 
         if (cacheHit && cachedSummary) {
           return res.json({ ...cachedSummary, cache: true });
         }
 
-        // ----- SERVER-DERIVE EVIDENCE PACK -----
-        // 1. Parcel + Zoning from CoCT ArcGIS (point query at center)
-        let parcelData: Record<string, unknown> = {};
-        let zoningData: Record<string, unknown> = {};
-        let parcelErf = erfNumber;
-        let parcelSuburb = 'unknown';
+        // Tenant daily AI summary quota enforcement (Decision: 50 requests/day per tenant on fresh LLM synthesis)
+        // VQ-004: the lookup must FAIL CLOSED and run BEFORE any upstream external
+        // HTTP calls so quota-exceeded or quota-unavailable requests never execute
+        // external provider fetches or billed Gemini calls.
+        const today = new Date().toISOString().split('T')[0];
+        const quotaKey = `${tenantId}_${today}`;
+        if (!quotaDb) {
+          // Firestore unavailable is indistinguishable from an unreadable
+          // counter, so the gate cannot open. Fail closed.
+          console.error('[QUOTA] Firestore unavailable at quota gate (fail closed)');
+          return res.status(503).json(QUOTA_RESPONSES.lookupUnavailable);
+        }
         try {
-          // CoCT Property layer point query
+          const quota = await checkTenantQuota(quotaDb, tenantId, quotaKey);
+          if (quota.status === 'unavailable') {
+            console.error('[QUOTA] tenant quota lookup failed (fail closed):', quota.reason);
+            return res.status(503).json(QUOTA_RESPONSES.lookupUnavailable);
+          }
+          if (quota.status === 'exceeded') {
+            return res.status(429).json(QUOTA_RESPONSES.exceeded(quota.used, quota.limit));
+          }
+        } catch (err) {
+          // checkTenantQuota absorbs read errors itself; a throw here means a
+          // bug, not a Firestore fault. Fail closed regardless.
+          console.error('[QUOTA] unexpected quota-gate error (fail closed):', err);
+          return res.status(503).json(QUOTA_RESPONSES.lookupUnavailable);
+        }
+
+        // ----- SERVER-DERIVE EVIDENCE PACK (all 5 upstream fetches in parallel) -----
+        const fetchCoctProperty = async (): Promise<{
+          parcelData: Record<string, unknown>;
+          parcelErf: unknown;
+          parcelSuburb: string;
+        }> => {
           const parcelUrl = `https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0/query`;
           const parcelParams = new URLSearchParams({
             f: 'geojson',
@@ -296,17 +349,24 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
             resultRecordCount: '1',
             where: '1=1',
           });
-          const parcelRes = await fetch(`${parcelUrl}?${parcelParams}`);
+          const parcelRes = await fetch(`${parcelUrl}?${parcelParams}`, {
+            signal: AbortSignal.timeout(AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS.coctProperty),
+          });
           if (parcelRes.ok) {
             const parcelJson = await parcelRes.json();
             const feat = parcelJson?.features?.[0];
             if (feat) {
-              parcelData = feat.properties;
-              parcelErf = feat.properties.PRTY_NMBR ?? parcelErf;
-              parcelSuburb = feat.properties.OFC_SBRB_NAME ?? 'unknown';
+              return {
+                parcelData: feat.properties,
+                parcelErf: feat.properties.PRTY_NMBR ?? erfNumber,
+                parcelSuburb: feat.properties.OFC_SBRB_NAME ?? 'unknown',
+              };
             }
           }
-          // CoCT Zoning layer point query
+          return { parcelData: {}, parcelErf: erfNumber, parcelSuburb: 'unknown' };
+        };
+
+        const fetchCoctZoning = async (): Promise<Record<string, unknown>> => {
           const zoningUrl = `https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0/query`;
           const zoningParams = new URLSearchParams({
             f: 'geojson',
@@ -319,28 +379,28 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
             resultRecordCount: '1',
             where: '1=1',
           });
-          const zoningRes = await fetch(`${zoningUrl}?${zoningParams}`);
+          const zoningRes = await fetch(`${zoningUrl}?${zoningParams}`, {
+            signal: AbortSignal.timeout(AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS.coctZoning),
+          });
           if (zoningRes.ok) {
             const zoningJson = await zoningRes.json();
             const feat = zoningJson?.features?.[0];
-            if (feat) zoningData = feat.properties;
+            if (feat) return feat.properties;
           }
-        } catch {
-          // parcel/zoning fetch failed -> leave empty, marked unavailable downstream
-        }
+          return {};
+        };
 
-        // 2. OSM amenities (Overpass) - server-side to avoid client-authored data
-        let osmAmenities: unknown[] = [];
-        try {
+        const fetchOsmAmenities = async (): Promise<unknown[]> => {
           const overpassQuery = `[out:json][timeout:15];(node["amenity"](around:500,${lat},${lon});way["amenity"](around:500,${lat},${lon}););out:body 200;`;
           const osmRes = await fetch('https://overpass-api.de/api/interpreter', {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: `data=${encodeURIComponent(overpassQuery)}`,
+            signal: AbortSignal.timeout(AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS.overpass),
           });
           if (osmRes.ok) {
             const osmJson = await osmRes.json();
-            osmAmenities = (osmJson?.elements ?? [])
+            return (osmJson?.elements ?? [])
               .filter((e: any) => e.tags?.amenity)
               .map((e: any) => ({
                 amenity: e.tags.amenity,
@@ -351,55 +411,71 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
               }))
               .slice(0, 50);
           }
-        } catch {
-          // OSM fetch failed -> empty
-        }
+          return [];
+        };
 
-        // 3. Environmental (solar + AQ) - call our own route logic inline
-        let solarData: any = null;
-        let aqData: any = null;
-        try {
+        const fetchGoogleSolar = async (): Promise<any> => {
           // Solar: resolved through the shared provider key (PBI-045)
           const solarKeyResolution = resolveSolarProviderKey(process.env);
           const solarKey = solarKeyResolution.key;
-          if (solarKey) {
-            if (solarKeyResolution.deprecated) {
-              console.warn('[solar] GOOGLE_SOLAR_API_KEY is deprecated; set GOOGLE_MAPS_PLATFORM_KEY instead.');
-            }
-            const solarApiUrl = buildSolarInsightsUrl({ lat, lng: lon, key: solarKey, quality: 'HIGH' });
-            const solarRes = await fetch(solarApiUrl);
-            if (solarRes.ok) {
-              const solarJson = await solarRes.json();
-              solarData = {
-                status: 'available',
-                tier: 1,
-                source: 'google-solar-api',
-                maxArrayPanelsCount: solarJson.solarPotential?.maxArrayPanelsCount,
-                maxArrayAreaMeters2: solarJson.solarPotential?.maxArrayAreaMeters2,
-                maxSunshineHoursPerYear: solarJson.solarPotential?.maxSunshineHoursPerYear,
-                carbonOffsetFactorKgPerMwh: solarJson.solarPotential?.carbonOffsetFactorKgPerMwh,
-                retrievedAt: new Date().toISOString(),
-              };
-            } else if (solarRes.status === 404) {
-              solarData = { status: 'unavailable', reason: 'no-building-in-solar-coverage', tier: 1, retrievedAt: new Date().toISOString() };
-            } else {
-              solarData = { status: 'unavailable', reason: `solar-api-${solarRes.status}`, tier: 1, retrievedAt: new Date().toISOString() };
-            }
-          } else {
-            solarData = { status: 'unavailable', reason: 'solar-provider-key-not-configured', provider: 'google-solar', tier: 1, retrievedAt: new Date().toISOString() };
+          if (!solarKey) {
+            return { status: 'unavailable', reason: 'solar-provider-key-not-configured', provider: 'google-solar', tier: 1, retrievedAt: new Date().toISOString() };
           }
-        } catch {
-          solarData = { status: 'unavailable', reason: 'proxy-error', tier: 1 };
-        }
-        // AQ: inline Open-Meteo CAMS (same logic as GET /api/context/air-quality)
-        try {
+          if (solarKeyResolution.deprecated) {
+            console.warn('[solar] GOOGLE_SOLAR_API_KEY is deprecated; set GOOGLE_MAPS_PLATFORM_KEY instead.');
+          }
+          const solarApiUrl = buildSolarInsightsUrl({ lat, lng: lon, key: solarKey, quality: 'HIGH' });
+          const solarRes = await fetch(solarApiUrl, {
+            signal: AbortSignal.timeout(AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS.googleSolar),
+          });
+          if (solarRes.ok) {
+            const solarJson = await solarRes.json();
+            return {
+              status: 'available',
+              tier: 1,
+              source: 'google-solar-api',
+              maxArrayPanelsCount: solarJson.solarPotential?.maxArrayPanelsCount,
+              maxArrayAreaMeters2: solarJson.solarPotential?.maxArrayAreaMeters2,
+              maxSunshineHoursPerYear: solarJson.solarPotential?.maxSunshineHoursPerYear,
+              carbonOffsetFactorKgPerMwh: solarJson.solarPotential?.carbonOffsetFactorKgPerMwh,
+              retrievedAt: new Date().toISOString(),
+            };
+          }
+          if (solarRes.status === 404) {
+            return { status: 'unavailable', reason: 'no-building-in-solar-coverage', tier: 1, retrievedAt: new Date().toISOString() };
+          }
+          return { status: 'unavailable', reason: `solar-api-${solarRes.status}`, tier: 1, retrievedAt: new Date().toISOString() };
+        };
+
+        const fetchAirQuality = async (): Promise<any> => {
+          // AQ: inline Open-Meteo CAMS (same logic as GET /api/context/air-quality)
           const aqUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
-          const aqRes = await fetch(aqUrl);
+          const aqRes = await fetch(aqUrl, {
+            signal: AbortSignal.timeout(AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS.openMeteo),
+          });
           if (aqRes.ok) {
-            const aqJson = await aqRes.json();
-            aqData = aqJson; // raw, processed below
+            return await aqRes.json();
           }
-        } catch { /* AQ failed -> null */ }
+          return null;
+        };
+
+        const [parcelResult, zoningResult, osmResult, solarResult, aqResult] = await Promise.allSettled([
+          fetchCoctProperty(),
+          fetchCoctZoning(),
+          fetchOsmAmenities(),
+          fetchGoogleSolar(),
+          fetchAirQuality(),
+        ]);
+
+        const parcelData: Record<string, unknown> = parcelResult.status === 'fulfilled' ? parcelResult.value.parcelData : {};
+        const parcelErf = parcelResult.status === 'fulfilled' ? parcelResult.value.parcelErf : erfNumber;
+        const parcelSuburb = parcelResult.status === 'fulfilled' ? parcelResult.value.parcelSuburb : 'unknown';
+        const zoningData: Record<string, unknown> = zoningResult.status === 'fulfilled' ? zoningResult.value : {};
+        const osmAmenities: unknown[] = osmResult.status === 'fulfilled' ? osmResult.value : [];
+        const solarData: any = solarResult.status === 'fulfilled'
+          ? solarResult.value
+          : { status: 'unavailable', reason: 'proxy-error', tier: 1 };
+        const aqData: any = aqResult.status === 'fulfilled' ? aqResult.value : null;
 
         // 4. Valuation note: coctFY2025() is a client-side module with browser imports
         //    and cannot be dynamically imported in the Express runtime. The valuation
@@ -478,36 +554,6 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           });
         }
 
-        // Tenant daily AI summary quota enforcement (Decision: 50 requests/day per tenant on fresh LLM synthesis)
-        // VQ-004: the lookup must FAIL CLOSED. An empty catch here let a billed
-        // Gemini call proceed whenever the counter could not be read, so a
-        // Firestore fault became unbounded spend. `checkTenantQuota` reports
-        // 'unavailable' on a read error and the handler blocks with 503.
-        const today = new Date().toISOString().split('T')[0];
-        const quotaKey = `${tenantId}_${today}`;
-        const quotaDb = resolveDb();
-        if (!quotaDb) {
-          // Firestore unavailable is indistinguishable from an unreadable
-          // counter, so the gate cannot open. Fail closed.
-          console.error('[QUOTA] Firestore unavailable at quota gate (fail closed)');
-          return res.status(503).json(QUOTA_RESPONSES.lookupUnavailable);
-        }
-        try {
-          const quota = await checkTenantQuota(quotaDb, tenantId, quotaKey);
-          if (quota.status === 'unavailable') {
-            console.error('[QUOTA] tenant quota lookup failed (fail closed):', quota.reason);
-            return res.status(503).json(QUOTA_RESPONSES.lookupUnavailable);
-          }
-          if (quota.status === 'exceeded') {
-            return res.status(429).json(QUOTA_RESPONSES.exceeded(quota.used, quota.limit));
-          }
-        } catch (err) {
-          // checkTenantQuota absorbs read errors itself; a throw here means a
-          // bug, not a Firestore fault. Fail closed regardless.
-          console.error('[QUOTA] unexpected quota-gate error (fail closed):', err);
-          return res.status(503).json(QUOTA_RESPONSES.lookupUnavailable);
-        }
-
         // Build prompt with structured output schema
         const prompt = `You are a Cape Town property analyst. Summarise ONLY the closed evidence packet below.
 Rules:
@@ -583,33 +629,43 @@ Return JSON only.`;
           });
         }
 
-        // Cache write
-        try {
-          const classFreshness: Record<string, string> = {
-            solar: new Date().toISOString(),
-            zoning: new Date().toISOString(),
-            osm: new Date().toISOString(),
-            environmental: new Date().toISOString(),
-            valuation: new Date().toISOString(),
-            demographics: new Date().toISOString(),
-          };
-          await adminApp.firestore().collection('areaSummaries').doc(`${tenantId}_${finalHash}`).set({
-            tenantId,
-            parcelRef: erfNumber ?? `center_${lon}_${lat}`,
-            evidenceHash: finalHash,
-            evidencePack,
-            summary: { ...validated, evidenceHash: finalHash, model: 'gemini-3-flash-preview', generatedAt: new Date().toISOString() },
-            createdAt: new Date().toISOString(),
-            classFreshness,
-            accessCount: 1,
-          });
-        } catch { /* cache write failure non-blocking */ }
+        // Cache write (canonical input-hash key + expiresAt TTL timestamp)
+        const generatedAt = new Date();
+        const generatedAtIso = generatedAt.toISOString();
+        if (cacheDb) {
+          try {
+            const classFreshness: Record<string, string> = {
+              solar: generatedAtIso,
+              zoning: generatedAtIso,
+              osm: generatedAtIso,
+              environmental: generatedAtIso,
+              valuation: generatedAtIso,
+              demographics: generatedAtIso,
+            };
+            const minTtlMs = Math.min(
+              ...Object.keys(classFreshness).map((cls) => AREA_SUMMARY_CLASS_TTL_MS[cls] ?? 24 * 60 * 60 * 1000),
+            );
+            const expiresAt = Timestamp.fromMillis(generatedAt.getTime() + minTtlMs);
+            await cacheDb.collection('areaSummaries').doc(cacheKey).set({
+              tenantId,
+              parcelRef: erfNumber ?? `center_${lon}_${lat}`,
+              inputHash: evidenceHash,
+              evidenceHash: finalHash,
+              evidencePack,
+              summary: { ...validated, evidenceHash: finalHash, model: 'gemini-3-flash-preview', generatedAt: generatedAtIso },
+              createdAt: generatedAtIso,
+              expiresAt,
+              classFreshness,
+              accessCount: 1,
+            });
+          } catch { /* cache write failure non-blocking */ }
+        }
 
         return res.json({
           ...validated,
           evidenceHash: finalHash,
           model: 'gemini-3-flash-preview',
-          generatedAt: new Date().toISOString(),
+          generatedAt: generatedAtIso,
         });
       }
       
@@ -647,10 +703,11 @@ Return JSON only.`;
 }
 
 export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): RequestHandler {
-  const resolveAdminApp = () => (deps.getAdminApp ? deps.getAdminApp() : deps.adminApp);
+  const resolveAdminReady = () =>
+    (deps.getAdminApp ? deps.getAdminApp() : null) ??
+    (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
   return async (req, res) => {
-    const adminApp = resolveAdminApp();
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!resolveAdminReady()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     const { boundingBox, activeLayerIds = [], userPrompt } = req.body;
     const apiKey = process.env.GEMINI_API_KEY;

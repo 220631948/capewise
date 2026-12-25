@@ -75,6 +75,7 @@ import {
   ChevronLeft, 
   ChevronRight,
   Compass,
+  Menu,
   X
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -102,6 +103,8 @@ export interface LeftDiscoveryRailProps {
   isExpanded?: boolean;
   /** Toggle expanded callback */
   onToggleExpanded?: () => void;
+  /** Optional handler to open the full workspace navigation drawer */
+  onOpenWorkspaceMenu?: () => void;
   className?: string;
 }
 
@@ -114,6 +117,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
   onToolChange: externalOnToolChange,
   isExpanded: externalIsExpanded,
   onToggleExpanded: externalOnToggleExpanded,
+  onOpenWorkspaceMenu,
   className,
 }) => {
   const [internalActiveTool, setInternalActiveTool] = useState<LeftDiscoveryTool>('layers');
@@ -268,6 +272,23 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
           )}
 
           <div className="w-6 h-px bg-surface-200 dark:bg-surface-700 my-1" aria-hidden="true" />
+
+          {/* Full Workspace Menu Trigger */}
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenWorkspaceMenu) {
+                onOpenWorkspaceMenu();
+              } else {
+                window.dispatchEvent(new CustomEvent('capewise:open-workspace-menu'));
+              }
+            }}
+            title="All Workspace Pages"
+            aria-label="All Workspace Pages"
+            className="flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer text-surface-600 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
 
           {/* App Route Quick Jumps */}
           <Link

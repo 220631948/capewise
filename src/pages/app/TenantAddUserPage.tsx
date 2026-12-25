@@ -203,7 +203,7 @@ export const TenantAddUserPage: React.FC = () => {
                   <label
                     key={role.id}
                     className={`
-                      relative flex cursor-pointer rounded-lg border p-4 shadow-sm focus:outline-none 
+                      relative flex cursor-pointer rounded-lg border p-4 shadow-sm focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-2 focus-within:ring-offset-surface-50 
                       ${inviteRole === role.id ? 'border-primary-600 ring-1 ring-primary-600 bg-primary-50' : 'border-surface-200 bg-surface-50 hover:bg-surface-50'}
                     `}
                   >

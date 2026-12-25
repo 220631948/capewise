@@ -219,7 +219,7 @@ export const VerifyReportPage: React.FC = () => {
         
         {/* Header */}
         <div className="text-center space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-state-success/60 border border-state-success/80 text-state-success text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-state-success-bg border border-state-success-border text-state-success text-xs font-semibold tracking-wide uppercase">
             <ShieldCheck className="w-4 h-4" />
             Official Trust Verification Portal
           </div>
