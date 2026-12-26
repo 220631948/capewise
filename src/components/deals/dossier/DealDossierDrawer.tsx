@@ -1036,7 +1036,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       variant="outline"
                       size="sm"
                       onClick={handleStartEdit}
-                      className="shrink-0 min-h-[44px] border-state-warning/40 bg-state-warning/15 hover:bg-state-warning/25 text-state-warning text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="shrink-0 min-h-[44px] border-state-warning/40 bg-state-warning-bg hover:border-state-warning/70 hover:opacity-90 text-state-warning text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       Edit Zoning
                     </Button>

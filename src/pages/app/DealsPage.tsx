@@ -1276,7 +1276,7 @@ export default function DealsPage() {
                       type="button"
                       onClick={handleRequestDeleteBatch}
                       disabled={isDeleting}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-state-error/15 hover:bg-state-error/25 text-state-error border border-state-error/40 font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-state-error-bg hover:border-state-error/70 hover:opacity-90 text-state-error border border-state-error/40 font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete ({selectedDealIds.size})
                     </button>
