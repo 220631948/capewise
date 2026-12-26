@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
+ *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
+ *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
+ *     so gatewaySubscriptionToken and previousGatewaySubscriptionToken are never returned to clients.
  *   - 2026-12-25 (order status lookup hardening): removed direct commercial_transactions/{reference}
  *     document lookup from GET /api/commercial/orders/:reference/status and restricted lookups to
  *     validated high-entropy sessionId queries via isValidOrderLookupToken (blocking sequential
@@ -278,6 +282,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     and enforced strict same-principal validation in handleMcpPost (HTTP 403
  *     MCP_SESSION_FORBIDDEN on cross-user, cross-tenant, or mismatched-auth-mode
  *     POSTs) with cleanup on close and initialization errors.
+ *   - 2026-12-26 (Area Summary hardening): Mounted geminiLimiter ahead of
+ *     requireAuth() on POST /api/analytics/area-summary and delegated to
+ *     createAreaSummaryHandler (src/server/routes/areaSummaryRoutes.ts) to
+ *     enforce bbox span caps, BigQuery maximumBytesBilled, and fail-closed
+ *     daily tenant quotas.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -434,6 +443,7 @@ import {
   buildElevationUrl,
   buildPlaceDetailUrl,
   buildPlacePhotoUrl,
+  buildPlacesNearbyCacheKey,
 } from './src/server/googleApiUrl.ts';
 import { TARIFF_PLANS_REGISTRY } from './src/services/solar/tariffPlanStore.ts';
 import { TwoBranchComparisonService } from './src/services/solar/twoBranchComparisonService.ts';
@@ -461,11 +471,15 @@ import { UrbanObservatoryService } from './src/services/planning/UrbanObservator
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
-import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
+import { createEngine } from './src/agent-core/index.ts';
+import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
-import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
+import {
+  SubscriptionStore,
+  sanitizeSubscriptionForClient,
+} from "./src/services/billing/SubscriptionStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
 import { handleConsentPrerequisiteRequest } from './src/services/permitwise/ConsentPrerequisiteService.ts';
 import {
@@ -586,6 +600,12 @@ import {
   type PropertyNotesRouteDependencies
 } from './src/server/routes/propertyNotesRoutes.ts';
 import {
+  createListStatutoryDossiersHandler,
+  createGetStatutoryDossierHandler,
+  createSaveStatutoryDossierHandler,
+  type StatutoryDossiersRouteDependencies,
+} from './src/server/routes/statutoryDossiersRoutes.ts';
+import {
   createListFieldObservationsHandler,
   createSaveFieldObservationHandler,
   type FieldObservationsRouteDependencies
@@ -640,6 +660,10 @@ import {
   createBigQueryAnalyticsHandler,
   type BigQueryClientLike,
 } from './src/server/routes/bigqueryAnalyticsRoutes.ts';
+import {
+  createAreaSummaryHandler,
+  type AreaSummaryBigQueryClientLike,
+} from './src/server/routes/areaSummaryRoutes.ts';
 import {
   createEnrichPropertyContextHandler,
   evaluateEnrichmentTenantAccess,
@@ -1699,7 +1723,7 @@ async function startServer() {
   app.use('/api/import', importLimiter, requireAuth());
   app.use(createImportRouter({ getDb, getAdminApp }));
 
-  app.get('/api/streetview/static', mapsLimiter, async (req, res) => {
+  app.get('/api/streetview/static', mapsLimiter, requireAuth(), async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -1761,7 +1785,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.get('/api/map/static-thumbnail', mapsLimiter, createStaticThumbnailHandler());
 
-  app.get('/api/property/streetview-availability', mapsLimiter, async (req, res) => {
+  app.get('/api/property/streetview-availability', mapsLimiter, requireAuth(), async (req, res) => {
     const { lat, lng } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -3126,20 +3150,8 @@ async function startServer() {
       const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
       const plan = PLAN_CATALOG[planId];
 
-      const sanitizeSubscription = (sub: Record<string, unknown>) => {
-        const {
-          gatewaySubscriptionToken: _gt,
-          previousGatewaySubscriptionToken: _pgt,
-          ...safeFields
-        } = sub;
-        return {
-          ...safeFields,
-          hasGatewayMandate: Boolean(sub.gatewaySubscriptionToken),
-        };
-      };
-
       const subscription = storedSub
-        ? sanitizeSubscription({
+        ? sanitizeSubscriptionForClient({
             ...storedSub,
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
@@ -3307,7 +3319,7 @@ async function startServer() {
 
         return res.json({
           success: true,
-          subscription: updated,
+          subscription: sanitizeSubscriptionForClient(updated),
           requiresManualReconciliation,
           message: "Auto-renewal canceled. Your plan remains active until the end of the current billing period.",
         });
@@ -3416,7 +3428,7 @@ async function startServer() {
 
         return res.json({
           success: true,
-          subscription: updated,
+          subscription: sanitizeSubscriptionForClient(updated),
           message: "Auto-renewal resumed. Your workspace plan will renew automatically at the next billing date.",
         });
       } catch (err) {
@@ -3562,7 +3574,7 @@ async function startServer() {
             success: true,
             mode: 'in_place',
             direction,
-            subscription: updated,
+            subscription: sanitizeSubscriptionForClient(updated),
             message: `Plan ${direction === 'downgrade' ? 'downgraded' : 'upgraded'} to ${targetPlan.name} (R${targetPlan.monthlyPriceZar}/mo).`,
           });
         }
@@ -3663,7 +3675,7 @@ async function startServer() {
 
         return res.json({
           portalUrl: "/app/settings?tab=billing",
-          subscription,
+          subscription: sanitizeSubscriptionForClient(subscription),
           invoicesCount: invoices.length,
           capabilities: {
             canUpgrade: true,
@@ -3829,7 +3841,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/maps/tiles/:session/:z/:x/:y', mapsLimiter, async (req, res) => {
+  app.get('/api/maps/tiles/:session/:z/:x/:y', mapsLimiter, requireAuth(), async (req, res) => {
     let session: string;
     let z: number;
     let x: number;
@@ -3871,7 +3883,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/streetview/metadata', mapsLimiter, async (req, res) => {
+  app.get('/api/streetview/metadata', mapsLimiter, requireAuth(), async (req, res) => {
     const { lat, lng, location } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -3903,7 +3915,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/maps/solar', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/solar', mapsLimiter, requireAuth(), async (req, res) => {
      const { lat, lng } = req.body;
      const solarKeyResolution = resolveSolarProviderKey(process.env);
      const apiKey = solarKeyResolution.key;
@@ -3986,7 +3998,7 @@ async function startServer() {
      }
   });
 
-  app.all('/api/maps/elevation', mapsLimiter, async (req, res) => {
+  app.all('/api/maps/elevation', mapsLimiter, requireAuth(), async (req, res) => {
       const rawLat = req.method === 'POST' ? req.body?.lat : req.query?.lat;
       const rawLng = req.method === 'POST' ? req.body?.lng : req.query?.lng;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
@@ -4048,7 +4060,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/placesNearby', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/placesNearby', mapsLimiter, requireAuth(), async (req, res) => {
       const { locationRestriction } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!locationRestriction || !locationRestriction.circle || !locationRestriction.circle.center) {
@@ -4080,7 +4092,7 @@ async function startServer() {
         });
       }
       
-      const cacheKey = `places_nearby_${Buffer.from(JSON.stringify(locationRestriction)).toString('base64').substring(0, 50)}`;
+      const cacheKey = buildPlacesNearbyCacheKey(locationRestriction);
       const db = getDb();
 
       try {
@@ -4133,7 +4145,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/autocomplete', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/autocomplete', mapsLimiter, requireAuth(), async (req, res) => {
       const { input, sessionToken, locationBias } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -4177,7 +4189,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/addressvalidation', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/addressvalidation', mapsLimiter, requireAuth(), async (req, res) => {
       const { addressLines } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       const defaultFormatted = Array.isArray(addressLines) ? addressLines.join(', ') : (addressLines || '');
@@ -4224,7 +4236,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/places', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/places', mapsLimiter, requireAuth(), async (req, res) => {
       const { textQuery, locationBias } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -4249,7 +4261,7 @@ async function startServer() {
       }
   });
 
-  app.get('/api/maps/places/:placeId', mapsLimiter, async (req, res) => {
+  app.get('/api/maps/places/:placeId', mapsLimiter, requireAuth(), async (req, res) => {
       let placeId: string;
       let placeUrl: string;
       try {
@@ -4310,7 +4322,7 @@ async function startServer() {
       }
   });
 
-  app.get('/api/maps/places/photo/:photoName', mapsLimiter, async (req, res) => {
+  app.get('/api/maps/places/photo/:photoName', mapsLimiter, requireAuth(), async (req, res) => {
       let photoName: string;
       let maxwidth: number;
       try {
@@ -4345,7 +4357,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/routes', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/routes', mapsLimiter, requireAuth(), async (req, res) => {
       const { origin, destination, travelMode = 'DRIVE' } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -4775,222 +4787,13 @@ async function startServer() {
     }
   });
 
-  // --- AGENT STREAMING & IN-MEMORY EVENT RING BUFFER (ADR-0016 / D16) ---
-  interface BufferedAgentEvent {
-    eventId: number;
-    event: AgentStreamEvent;
-    timestamp: number;
-  }
-
-  interface AgentRunSession {
-    runId: string;
-    userId: string;
-    tenantId: string;
-    createdAt: number;
-    events: BufferedAgentEvent[];
-    completed: boolean;
-    finalResult?: unknown;
-    error?: string;
-    listeners: Set<(chunk: string) => void>;
-  }
-
-  const agentRunSessions = new Map<string, AgentRunSession>();
-
-  const pruneAgentSessions = () => {
-    const now = Date.now();
-    for (const [runId, session] of agentRunSessions.entries()) {
-      if (now - session.createdAt > 5 * 60 * 1000) {
-        agentRunSessions.delete(runId);
-      }
-    }
-  };
-
-  app.post('/api/agent/stream', geminiLimiter, requireAuth(), async (req, res) => {
-    const { decodedToken, identity } = (req as AuthedRequest).auth;
-    const verifiedUserId = decodedToken?.uid || 'anonymous';
-    const verifiedTenantId = identity?.tenantId || (decodedToken as any)?.tenantId || 'default';
-
-    try {
-      const body = req.body ?? {};
-      const query = body.query;
-      const requestedRunId = typeof body.runId === 'string' && body.runId.trim().length > 0
-        ? body.runId.trim().slice(0, 128)
-        : undefined;
-
-      const lastEventId = Number(
-        req.headers['last-event-id'] ??
-        req.query.lastEventId ??
-        body.lastEventId ??
-        -1
-      );
-
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache, no-transform',
-        'Connection': 'keep-alive',
-        'X-Accel-Buffering': 'no',
-      });
-      if (typeof (res as any).flushHeaders === 'function') {
-        (res as any).flushHeaders();
-      }
-
-      const sendSseMessage = (eventId: number, event: AgentStreamEvent) => {
-        try {
-          res.write(`id: ${eventId}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
-        } catch {
-          // Client socket write failure
-        }
-      };
-
-      const keepAlive = setInterval(() => {
-        try {
-          res.write(': keep-alive\n\n');
-        } catch {
-          clearInterval(keepAlive);
-        }
-      }, 15000);
-
-      if (requestedRunId && agentRunSessions.has(requestedRunId)) {
-        const session = agentRunSessions.get(requestedRunId)!;
-        if (session.tenantId !== verifiedTenantId || session.userId !== verifiedUserId) {
-          clearInterval(keepAlive);
-          res.write(
-            `event: error\ndata: ${JSON.stringify({ error: 'Forbidden: stream belongs to another user or tenant', code: 'FORBIDDEN' })}\n\n`
-          );
-          return res.end();
-        }
-
-        for (const item of session.events) {
-          if (item.eventId > lastEventId) {
-            sendSseMessage(item.eventId, item.event);
-          }
-        }
-
-        if (session.completed) {
-          clearInterval(keepAlive);
-          return res.end();
-        }
-
-        const listener = (chunk: string) => {
-          try {
-            res.write(chunk);
-          } catch {
-            session.listeners.delete(listener);
-          }
-        };
-
-        session.listeners.add(listener);
-
-        req.on('close', () => {
-          clearInterval(keepAlive);
-          session.listeners.delete(listener);
-        });
-        return;
-      }
-
-      if (!query || typeof query !== 'string' || query.trim().length === 0) {
-        clearInterval(keepAlive);
-        res.write(`event: error\ndata: ${JSON.stringify({ error: 'Query is required', code: 'INVALID_QUERY' })}\n\n`);
-        return res.end();
-      }
-
-      pruneAgentSessions();
-
-      const runId = requestedRunId || crypto.randomUUID();
-      const safeQuery = String(query).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, 2000);
-
-      let safeCenter: [number, number] | undefined;
-      if (body.center && typeof body.center === 'object') {
-        const lng = Number(body.center.lng ?? body.center.longitude);
-        const lat = Number(body.center.lat ?? body.center.latitude);
-        if (Number.isFinite(lng) && Number.isFinite(lat)) {
-          safeCenter = [lng, lat];
-        }
-      }
-
-      const session: AgentRunSession = {
-        runId,
-        userId: verifiedUserId,
-        tenantId: verifiedTenantId,
-        createdAt: Date.now(),
-        events: [],
-        completed: false,
-        listeners: new Set(),
-      };
-      agentRunSessions.set(runId, session);
-
-      let eventSeq = 0;
-
-      const engine = createEngine({
-        fetch: globalThis.fetch.bind(globalThis),
-        now: () => new Date(),
-        newId: () => crypto.randomUUID(),
-      });
-
-      const onStreamEvent = (event: AgentStreamEvent) => {
-        eventSeq += 1;
-        const buffered: BufferedAgentEvent = {
-          eventId: eventSeq,
-          event,
-          timestamp: Date.now(),
-        };
-        session.events.push(buffered);
-
-        const sseFormatted = `id: ${eventSeq}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
-
-        sendSseMessage(eventSeq, event);
-
-        for (const listener of session.listeners) {
-          listener(sseFormatted);
-        }
-      };
-
-      req.on('close', () => {
-        clearInterval(keepAlive);
-      });
-
-      (async () => {
-        try {
-          const run = await engine.run(
-            {
-              query: safeQuery,
-              center: safeCenter,
-              radiusMeters:
-                typeof body.radiusMeters === 'number' && body.radiusMeters > 0
-                  ? body.radiusMeters
-                  : undefined,
-              erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
-              suburb: typeof body.suburb === 'string' ? body.suburb.slice(0, 64) : undefined,
-            },
-            {
-              userId: verifiedUserId,
-              tenantId: verifiedTenantId,
-              sessionId: runId,
-              traceId: crypto.randomUUID(),
-              budgetRemainingCent: 200,
-            },
-            onStreamEvent
-          );
-
-          session.completed = true;
-          session.finalResult = run;
-        } catch (err) {
-          session.completed = true;
-          session.error = err instanceof Error ? err.message : String(err);
-        } finally {
-          clearInterval(keepAlive);
-          try {
-            res.end();
-          } catch {
-            // Socket already closed
-          }
-        }
-      })();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: 'Stream setup failed', code: 'STREAM_ERROR', message });
-    }
+  // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
+  const agentStreamHandlers = createAgentStreamHandlers({
+    createEngine,
   });
+
+  app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);
+  app.post('/api/agent/stream/cancel', geminiLimiter, requireAuth(), agentStreamHandlers.cancelHandler);
 
   // --- OUTBOUND MCP DUAL-TRANSPORT STREAMABLE HTTP ENDPOINT (ADR-0019 / D19 / PBI-012) ---
   const mcpTransports = new Map<string, McpSseSessionRecord<StreamableHTTPServerTransport>>();
@@ -5238,126 +5041,22 @@ async function startServer() {
     createEarthEngineTileHandler()
   );
 
-  app.post('/api/analytics/area-summary', requireAuth(), async (req, res) => {
-    try {
-      const { bbox } = req.body;
-      if (!Array.isArray(bbox) || bbox.length !== 4) {
-        return res.status(400).json({ error: "Invalid bounding box: Must be an array of 4 coordinates [minLng, minLat, maxLng, maxLat]." });
-      }
+  let bqClient: BigQuery | null = null;
 
-      const [minLng, minLat, maxLng, maxLat] = bbox.map(n => Number(n));
-      if ([minLng, minLat, maxLng, maxLat].some(n => !Number.isFinite(n))) {
-        return res.status(400).json({ error: "Invalid bounding box: Coordinates must be finite numbers." });
-      }
-
-      if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90) {
-        return res.status(400).json({ error: "SpatialBoundaryFailure: Bounding box coordinates out of EPSG:4326 bounds." });
-      }
-
-      if (minLng >= maxLng || minLat >= maxLat) {
-        return res.status(400).json({ error: "Invalid bounding box: minLng must be < maxLng and minLat must be < maxLat." });
-      }
-
-      if (Math.abs((minLng + maxLng) / 2) < 0.0001 && Math.abs((minLat + maxLat) / 2) < 0.0001) {
-        return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island [0,0] coordinates strictly rejected." });
-      }
-
-      // 1. Earth Engine Integration (using REST API for spatial processing if EE library not loaded)
-      // Since this is a server environment without the earth-engine python client, we use the REST API
-      // TRUST: no real EE computation exists yet — never emit invented
-      // measurements. Consumers (RadiusResultsPanel AI summary prompt)
-      // must see explicit unavailability with provenance.
-      const eeApiKey = process.env.GOOGLE_EARTH_ENGINE_API;
-      let terrainStats = {
-        avgElevation: "Unavailable — Earth Engine terrain computation not implemented",
-        maxSlope: "Unavailable — Earth Engine terrain computation not implemented",
-        provenance: "earth-engine-not-implemented"
-      };
-      if (eeApiKey) {
-          // Key present but no EE computePixels flow wired yet; keep honest
-          // unavailability rather than simulating an extraction.
-          terrainStats = {
-            avgElevation: "Unavailable — Earth Engine terrain computation not implemented",
-            maxSlope: "Unavailable — Earth Engine terrain computation not implemented",
-            provenance: "earth-engine-not-implemented"
-          };
-      }
-
-      // 2. BigQuery dataset querying
-      let bqResults = "No BigQuery data connected.";
-      try {
-        if (!bqClient) bqClient = new BigQuery();
-        // A real spatial query using BigQuery GIS functions with parameterized inputs
-        const query = `
-          SELECT count(*) as feature_count, string_agg(type, ', ' LIMIT 5) as types
-          FROM \`bigquery-public-data.geo_openstreetmap.planet_features\`
-          WHERE ST_INTERSECTS(
-            geometry,
-            ST_MAKEPOLYGON(ST_MAKELINE([
-              ST_GEOGPOINT(@minLng, @minLat),
-              ST_GEOGPOINT(@maxLng, @minLat),
-              ST_GEOGPOINT(@maxLng, @maxLat),
-              ST_GEOGPOINT(@minLng, @maxLat),
-              ST_GEOGPOINT(@minLng, @minLat)
-            ]))
-          )
-        `;
-        const [rows] = await bqClient.query({
-          query,
-          params: { minLng, minLat, maxLng, maxLat },
-        });
-        bqResults = `Found ${rows[0]?.feature_count || 0} OpenStreetMap features in this area. Types include: ${rows[0]?.types || 'None'}.`;
-      } catch (err) {
-        if (err.message?.includes('BigQuery API has not been used in project') || err.message?.includes('disabled')) {
-           console.warn("BigQuery skipped: API not enabled.");
-        } else {
-           console.warn("BigQuery skipped or failed:", err.message);
-        }
-      }
-
-      // 3. Integrate @google/genai for natural language summary
-      const genaiKey = process.env.GEMINI_API_KEY;
-      let aiSummary = "";
-      if (genaiKey) {
-        try {
-          const { GoogleGenAI } = await import('@google/genai');
-          const ai = new GoogleGenAI({ apiKey: genaiKey });
-          const prompt = `You are a Senior Geospatial Analyst. Analyze the following data bounds and return a natural language summary of the area's geography and statistics.
-          Bounding Box: [${bbox.join(', ')}]
-          Earth Engine Terrain Stats: ${JSON.stringify(terrainStats)}
-          BigQuery Analysis: ${bqResults}
-          Provide a concise 2-paragraph summary covering infrastructure potential and terrain suitability.`;
-
-          const response = await ai.models.generateContent({
-            model: 'gemini-2.5-flash',
-            contents: prompt
-          });
-          aiSummary = response.text || "Failed to generate AI summary.";
-        } catch (genAiErr) {
-          console.warn("Gemini API error during summary (503/unavailable usually):", genAiErr.message);
-          aiSummary = "AI analysis is currently unavailable (model experiencing high demand or quota exceeded).";
-        }
-      } else {
-        aiSummary = "Gemini API Key missing, AI analysis skipped.";
-      }
-
-      res.json({
-        success: true,
-        summary: aiSummary,
-        data: {
-          bbox,
-          terrainStats,
-          bigquery: bqResults
-        }
-      });
-    } catch (err) {
-      console.error("Pipeline Error:", err);
-      sendSafeError(res, err);
-    }
-  });
+  app.post(
+    '/api/analytics/area-summary',
+    geminiLimiter,
+    requireAuth(),
+    createAreaSummaryHandler({
+      getDb,
+      getBigQueryClient: () => bqClient as unknown as AreaSummaryBigQueryClientLike | null,
+      setBigQueryClient: (client) => {
+        bqClient = client as unknown as BigQuery;
+      },
+    }),
+  );
 
   // Geospatial Analytics via BigQuery (allowlisted parameterized templates only)
-  let bqClient: BigQuery | null = null;
   app.post('/api/analytics/bigquery', geminiLimiter, adminRequireRole(['super_admin', 'tenant_admin']), createBigQueryAnalyticsHandler({
     isAdminInitialized: () => Boolean(getAdminApp()),
     getBigQueryClient: () => bqClient as unknown as BigQueryClientLike | null,
@@ -5962,6 +5661,30 @@ async function startServer() {
   app.get('/api/planning/heritage', planningLimiter, requireAuth(), async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
+
+  // Project-scoped statutory due-diligence dossiers (rezoning, heritage, valuation appeals)
+  const statutoryDossiersDeps: StatutoryDossiersRouteDependencies = {
+    getDb,
+    getAdminApp,
+  };
+  app.get(
+    '/api/projects/:projectId/statutory-dossiers',
+    planningLimiter,
+    requireAuth(),
+    createListStatutoryDossiersHandler(statutoryDossiersDeps)
+  );
+  app.get(
+    '/api/projects/:projectId/statutory-dossiers/:dossierId',
+    planningLimiter,
+    requireAuth(),
+    createGetStatutoryDossierHandler(statutoryDossiersDeps)
+  );
+  app.post(
+    '/api/projects/:projectId/statutory-dossiers',
+    planningLimiter,
+    requireAuth(),
+    createSaveStatutoryDossierHandler(statutoryDossiersDeps)
+  );
 
   // Environmental Flood & Coastal Setback Screener API (PBI-016 / FEAT-SPAT-002)
   app.post('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {

@@ -20,6 +20,7 @@
 #
 # DEPENDENCIES:
 #   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
+#   - ./.github/actions/run-gates (ESLint + npm run typecheck)
 #   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
 #
 # DATA FLOW:
@@ -36,6 +37,8 @@
 #     persist-credentials: false on all checkout steps.
 #   - 2026-12-25: validate_and_test runs all discovered CI-safe tests via
 #     `npm run test:all` (which delegates to `npm run test:discover`).
+#   - 2026-12-26: validate_and_test delegates ESLint and TypeScript typecheck to
+#     `./.github/actions/run-gates` to stay aligned with `.github/workflows/ci.yml`.
 #
 # AI AGENT NOTES:
 #   - Never add push triggers on feature branches here
@@ -75,18 +78,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
-      - name: Static lint analysis
-        run: npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
-
-      - name: TypeScript typecheck
-        run: npm run typecheck
+      - name: Run ESLint and TypeScript typecheck
+        uses: ./.github/actions/run-gates
 
       - name: Run discovered test suites (test:all)
         if: ${{ !inputs.skip_tests }}
@@ -101,7 +101,7 @@ jobs:
     environment: production
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -136,7 +136,7 @@ jobs:
     environment: production
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -166,7 +166,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

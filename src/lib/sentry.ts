@@ -23,7 +23,8 @@
  *
  * DEPENDENCIES:
  *   - @sentry/react
- *   - ./utils (scrubPopiaData)
+ *   - ../utils/popiaScrubber (CLIENT_POPIA_PROFILE)
+ *   - ../utils/sentryScrubber (scrubSentryText, scrubSentryEvent)
  *
  * DATA FLOW:
  *   Input:
@@ -35,6 +36,8 @@
  *   - 2026-12-26: Added configurable release/environment resolution (VITE_SENTRY_RELEASE /
  *     VITE_SENTRY_ENVIRONMENT), optional localhost opt-in (VITE_SENTRY_ENABLE_DEV=true),
  *     and exported reactErrorHandler for React 19 createRoot hooks.
+ *   - 2026-12-26: Delegated scrubText and beforeSendScrubber to pure shared
+ *     modules src/utils/popiaScrubber.ts and src/utils/sentryScrubber.ts.
  *   - 2026-11-07: Gated envelope transmission on localhost/127.0.0.1 or VITE_DISABLE_SENTRY=true to prevent net::ERR_INTERNET_DISCONNECTED in offline sandbox audits.
  *   - 2026-11-01: Initial implementation with POPIA scrubbing and React 19 support
  *
@@ -43,7 +46,8 @@
  * ============================================================
  */
 import * as Sentry from '@sentry/react';
-import { scrubPopiaData } from './utils';
+import { CLIENT_POPIA_PROFILE } from '../utils/popiaScrubber';
+import { scrubSentryEvent, scrubSentryText } from '../utils/sentryScrubber';
 
 export interface ClientSentryEnv {
   VITE_SENTRY_DSN?: string;
@@ -70,23 +74,11 @@ export const CAPEWISE_SENTRY_DSN =
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SENTRY_DSN) ||
   '';
 
-const SECRET_PATTERNS = [
-  /AIzaSy[A-Za-z0-9-_]{35}/g,
-  /sk-[a-zA-Z0-9]{20,}/g,
-  /Bearer\s+[A-Za-z0-9-_.]+/gi,
-  /(key|secret|token|password)\s*[:=]\s*['"][a-zA-Z0-9-_]+['"]/gi,
-  /(owner|holder|contact_name)\s*[:=]\s*["'][^"']+["']/gi,
-];
-
 /**
  * Recursively sanitize text against POPIA identifiers and secret patterns.
  */
 export function scrubText(input: string): string {
-  let result = scrubPopiaData(input) || input;
-  for (const pattern of SECRET_PATTERNS) {
-    result = result.replace(pattern, '[REDACTED_SECRET]');
-  }
-  return result;
+  return scrubSentryText(input, { popia: CLIENT_POPIA_PROFILE });
 }
 
 /**
@@ -107,47 +99,7 @@ export function beforeSendScrubber(
   event: Sentry.ErrorEvent,
   _hint?: Sentry.EventHint
 ): Sentry.ErrorEvent | null {
-  if (event.message) {
-    event.message = scrubText(event.message);
-  }
-
-  // Scrub exception values and stack frames
-  if (event.exception?.values) {
-    for (const val of event.exception.values) {
-      if (val.value) {
-        val.value = scrubText(val.value);
-      }
-    }
-  }
-
-  // Scrub breadcrumbs
-  if (event.breadcrumbs) {
-    for (const crumb of event.breadcrumbs) {
-      if (crumb.message) {
-        crumb.message = scrubText(crumb.message);
-      }
-      if (crumb.data && typeof crumb.data === 'object') {
-        for (const [key, val] of Object.entries(crumb.data)) {
-          if (typeof val === 'string') {
-            (crumb.data as Record<string, unknown>)[key] = scrubText(val);
-          }
-        }
-      }
-    }
-  }
-
-  // Sanitize user context (mask IP, strip direct PII)
-  if (event.user) {
-    delete event.user.ip_address;
-    delete event.user.email;
-    delete event.user.username;
-    if (event.user.id !== undefined && event.user.id !== null) {
-      // Keep only first 8 chars of id for multi-tenant isolation tracking
-      event.user.id = String(event.user.id).slice(0, 8);
-    }
-  }
-
-  return event;
+  return scrubSentryEvent(event, scrubText);
 }
 
 const LOCAL_IPV4_RE = /^\d+\.\d+\.\d+\.\d+$/;
