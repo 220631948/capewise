@@ -58,7 +58,17 @@ import { resolveTenantAccess } from '../tenantAuthorization.ts';
 const execFileAsync = promisify(execFile);
 const EXTRACTOR_TIMEOUT_MS = 30_000;
 const EXTRACTOR_MAX_BUFFER_BYTES = 10 * 1024 * 1024;
-const MAX_PHOTO_UNCOMPRESSED_BYTES = 10 * 1024 * 1024;
+export const MAX_MANIFEST_UNCOMPRESSED_BYTES = 1 * 1024 * 1024;
+export const MAX_GPKG_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
+export const MAX_PHOTO_UNCOMPRESSED_BYTES = 10 * 1024 * 1024;
+export const MAX_TOTAL_ARCHIVE_UNCOMPRESSED_BYTES = 100 * 1024 * 1024;
+
+export class ZipEntrySizeLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ZipEntrySizeLimitError';
+  }
+}
 
 const ROOT_DIR = process.cwd();
 const EXTRACTOR_SCRIPT = path.join(ROOT_DIR, 'scripts', 'field', 'extract_survey_gpkg.py');
@@ -79,8 +89,26 @@ if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 
-function readZipEntryAsync(entry: AdmZip.IZipEntry): Promise<Buffer> {
+export function readZipEntryAsync(
+  entry: AdmZip.IZipEntry,
+  maxBytes: number,
+  entryLabel = `ZIP entry ${entry.entryName}`
+): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    const declaredSize = entry.header?.size;
+    if (typeof declaredSize !== 'number' || !Number.isFinite(declaredSize) || declaredSize < 0) {
+      reject(new ZipEntrySizeLimitError(`${entryLabel} has an invalid declared uncompressed size.`));
+      return;
+    }
+    if (declaredSize > maxBytes) {
+      reject(
+        new ZipEntrySizeLimitError(
+          `${entryLabel} exceeds maximum allowed uncompressed size (${maxBytes} bytes).`
+        )
+      );
+      return;
+    }
+
     try {
       entry.getDataAsync((data, err) => {
         if (err) {
@@ -90,6 +118,14 @@ function readZipEntryAsync(entry: AdmZip.IZipEntry): Promise<Buffer> {
         }
         if (!Buffer.isBuffer(data) || data.length === 0) {
           reject(new Error(`Failed to decompress ZIP entry: ${entry.entryName}`));
+          return;
+        }
+        if (data.length > maxBytes) {
+          reject(
+            new ZipEntrySizeLimitError(
+              `${entryLabel} exceeds maximum allowed uncompressed size (${maxBytes} bytes).`
+            )
+          );
           return;
         }
         resolve(data);
@@ -187,6 +223,39 @@ export function createSurveyRouter(
         return res.status(400).json({ error: `Corrupt ZIP archive: ${err.message}` });
       }
 
+      let totalUncompressedBytes = 0;
+      const readBoundedZipEntry = async (
+        entry: AdmZip.IZipEntry,
+        maxBytes: number,
+        entryLabel: string
+      ): Promise<Buffer> => {
+        const declaredSize = entry.header?.size;
+        if (typeof declaredSize !== 'number' || !Number.isFinite(declaredSize) || declaredSize < 0) {
+          throw new ZipEntrySizeLimitError(
+            `${entryLabel} has an invalid declared uncompressed size.`
+          );
+        }
+        if (declaredSize > maxBytes) {
+          throw new ZipEntrySizeLimitError(
+            `${entryLabel} exceeds maximum allowed uncompressed size (${maxBytes} bytes).`
+          );
+        }
+        if (totalUncompressedBytes + declaredSize > MAX_TOTAL_ARCHIVE_UNCOMPRESSED_BYTES) {
+          throw new ZipEntrySizeLimitError(
+            `Survey archive exceeds maximum allowed total uncompressed size (${MAX_TOTAL_ARCHIVE_UNCOMPRESSED_BYTES} bytes).`
+          );
+        }
+
+        const data = await readZipEntryAsync(entry, maxBytes, entryLabel);
+        totalUncompressedBytes += data.length;
+        if (totalUncompressedBytes > MAX_TOTAL_ARCHIVE_UNCOMPRESSED_BYTES) {
+          throw new ZipEntrySizeLimitError(
+            `Survey archive exceeds maximum allowed total uncompressed size (${MAX_TOTAL_ARCHIVE_UNCOMPRESSED_BYTES} bytes).`
+          );
+        }
+        return data;
+      };
+
       // B. Locate and parse manifest.json
       const manifestEntry = zip.getEntry('manifest.json') || zip.getEntry('field_pilot/manifest.json');
       if (!manifestEntry) {
@@ -195,7 +264,9 @@ export function createSurveyRouter(
         });
       }
 
-      const manifestContent = (await readZipEntryAsync(manifestEntry)).toString('utf8');
+      const manifestContent = (
+        await readBoundedZipEntry(manifestEntry, MAX_MANIFEST_UNCOMPRESSED_BYTES, 'Manifest entry')
+      ).toString('utf8');
       let manifest: any;
       try {
         manifest = JSON.parse(manifestContent);
@@ -211,7 +282,11 @@ export function createSurveyRouter(
         });
       }
 
-      const gpkgData = await readZipEntryAsync(gpkgEntry);
+      const gpkgData = await readBoundedZipEntry(
+        gpkgEntry,
+        MAX_GPKG_UNCOMPRESSED_BYTES,
+        'GeoPackage entry'
+      );
 
       // D. Verify SHA-256 Checksum against manifest
       const computedGpkgSha = crypto.createHash('sha256').update(gpkgData).digest('hex');
@@ -372,18 +447,11 @@ export function createSurveyRouter(
         let destPath = '';
 
         if (photoEntry) {
-          if (photoEntry.header.size > MAX_PHOTO_UNCOMPRESSED_BYTES) {
-            return res.status(400).json({
-              error: `Photo entry exceeds maximum allowed uncompressed size (${MAX_PHOTO_UNCOMPRESSED_BYTES} bytes).`,
-            });
-          }
-
-          const photoBytes = await readZipEntryAsync(photoEntry);
-          if (photoBytes.length > MAX_PHOTO_UNCOMPRESSED_BYTES) {
-            return res.status(400).json({
-              error: `Photo entry exceeds maximum allowed uncompressed size (${MAX_PHOTO_UNCOMPRESSED_BYTES} bytes).`,
-            });
-          }
+          const photoBytes = await readBoundedZipEntry(
+            photoEntry,
+            MAX_PHOTO_UNCOMPRESSED_BYTES,
+            'Photo entry'
+          );
 
           photoSha = crypto.createHash('sha256').update(photoBytes).digest('hex');
           const photoFileName = `${serverPhotoId}.jpg`;
@@ -440,6 +508,9 @@ export function createSurveyRouter(
         status: 'imported',
       });
     } catch (err: any) {
+      if (err instanceof ZipEntrySizeLimitError) {
+        return res.status(400).json({ error: err.message });
+      }
       console.error('[SURVEY-API] Ingestion failed:', err);
       return res.status(500).json({
         error: `Survey package ingestion failed: ${err.message}`,
