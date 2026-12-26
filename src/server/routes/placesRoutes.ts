@@ -84,6 +84,7 @@ import {
   CAPE_TOWN_RECORDED_PLACES,
 } from '../../services/neighborhood/fixtures.ts';
 import type { PlaceRecord, NeighborhoodErrorResponse } from '../../types/neighborhood.ts';
+import { haversineMeters } from '../../utils/haversine.ts';
 
 export const DEFAULT_NEARBY_SEARCH_CONCURRENCY = 3;
 const PLACE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -117,17 +118,6 @@ export function buildCategoryCacheKey(
 ): string {
   const safeTenantId = tenantId.replace(/[^a-zA-Z0-9_-]/g, '_');
   return `tenant_${safeTenantId}_parcel_${safeParcelId}_r${radiusMeters}_category_${category}`;
-}
-
-function computeStraightLineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const dLat = (lat2 - lat1) * (Math.PI / 180);
-  const dLon = (lon2 - lon1) * (Math.PI / 180);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
-    Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Math.round(6371008.8 * c);
 }
 
 async function readCachedCategories(
@@ -498,14 +488,9 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         for (const cat of requestedCategories) {
           const recs = getRecordedPlacesForCategory(cat, [lon, lat], numRadius);
           for (const raw of recs.slice(0, effectiveMaxResults)) {
-            const dLat = (raw.location.latitude - lat) * (Math.PI / 180);
-            const dLon = (raw.location.longitude - lon) * (Math.PI / 180);
-            const a =
-              Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-              Math.cos(lat * (Math.PI / 180)) * Math.cos(raw.location.latitude * (Math.PI / 180)) *
-              Math.sin(dLon / 2) * Math.sin(dLon / 2);
-            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-            const straightLineDist = Math.round(6371008.8 * c);
+            const straightLineDist = Math.round(
+              haversineMeters(lat, lon, raw.location.latitude, raw.location.longitude)
+            );
 
             fixturePlaces.push({
               id: raw.id,
@@ -701,7 +686,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
                 for (const p of rawPlaces) {
                   const pLat = p.location?.latitude ?? lat;
                   const pLon = p.location?.longitude ?? lon;
-                  const straightLineDist = computeStraightLineMeters(lat, lon, pLat, pLon);
+                  const straightLineDist = Math.round(haversineMeters(lat, lon, pLat, pLon));
 
                   catPlaces.push({
                     id: p.id,
