@@ -46,6 +46,7 @@
  *     and extracted ValuationTrendMiniChart to lazy component to eliminate recharts/d3 and pdf-lib
  *     from the initial map bundle.
  *   - 2026-11-07 (Workstream 3): Applied Refined Spatial Studio aesthetic (adaptive glassmorphic shell bg-surface-50/90 dark:bg-surface-900/90, text-[10px] uppercase micro-labels, tabular-nums font-mono text-xs font-semibold spatial metrics, min-44px touch targets with focus-ring, full token safety eliminating raw text-white/bg-white/bg-black).
+ *   - 2026-12-26: Removed Math.random() valuation fallback and stock-photo / external-placeholder Street View fallbacks; enforce null-safe valuation parsing, explicit Unknown valuation state, illustrative trajectory labeling, and honest local Street View Unavailable fallbacks.
  *
  * AI AGENT NOTES:
  *   - Popup anchor position is managed by the map's popup API.
@@ -56,16 +57,11 @@ import { Popup } from "react-map-gl/maplibre";
 import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
-import { useProfile } from '@/contexts/useProfile';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { formatZarCompact } from '@/utils/formatters';
+import type { PropertyPDFData } from '@/utils/pdfGenerator';
 import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
-
-const CAROUSEL_FALLBACK_URL =
-  'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop';
-const MODAL_FALLBACK_URL =
-  'https://placehold.co/1024x768/090d16/10b981?text=Street+View+Panorama+Unavailable+At+Coordinates';
 
 const FEATURE_POPUP_COMPACT_OPTIONS = {
   millionDecimals: 2,
@@ -73,9 +69,66 @@ const FEATURE_POPUP_COMPACT_OPTIONS = {
   smallValueFormat: 'plain',
 } as const;
 
+export function parseOfficialValuation(
+  props: Record<string, unknown> | null | undefined,
+): number | null {
+  if (!props) return null;
+  const candidates = [
+    props.OFFICIAL_VALUE,
+    props.official_value,
+    props.valuation,
+    props.OFC_VAL,
+  ];
+  for (const raw of candidates) {
+    if (typeof raw === 'number') {
+      if (Number.isFinite(raw) && raw > 0) return raw;
+      continue;
+    }
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      const numeric = Number(trimmed);
+      if (Number.isFinite(numeric) && numeric > 0) return numeric;
+    }
+  }
+  return null;
+}
+
+export function isValidStreetViewCoordinates(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lng) <= 180 &&
+    !(Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001)
+  );
+}
+
+export function buildFeaturePopupPdfPayload(params: {
+  erfNo: unknown;
+  suburb: unknown;
+  zoningRaw: unknown;
+  zoningCode?: string;
+  officialValue: number | null;
+  lngLat: [number, number];
+  props: Record<string, any>;
+  layerName: string;
+}): PropertyPDFData {
+  return {
+    erfNumber: String(params.erfNo),
+    suburb: String(params.suburb),
+    zoningCode: String(params.zoningRaw || params.zoningCode || 'N/A'),
+    officialValue: params.officialValue,
+    lngLat: params.lngLat,
+    areaSqm: params.props.SHAPE_Area || params.props.Shape_Area || null,
+    layerName: params.layerName,
+    properties: params.props,
+  };
+}
+
 const ValuationTrendMiniChart = lazy(() => import('./ValuationTrendMiniChart'));
 
-interface FeaturePopupProps {
+export interface FeaturePopupProps {
   popupInfo: { lngLat: [number, number]; feature: any; layerId: string };
   onClose: () => void;
   onBookmark: () => void;
@@ -92,72 +145,87 @@ interface FeaturePopupProps {
     properties: any;
     lngLat: [number, number];
   }) => void;
+  generatePdfReport?: (data: PropertyPDFData) => Promise<void>;
 }
 
-export const FeaturePopup: React.FC<FeaturePopupProps> = ({ 
-  popupInfo, 
-  onClose, 
-  onBookmark, 
-  onVerify,
+export const FeaturePopupContent: React.FC<Omit<FeaturePopupProps, 'onClose'>> = ({
+  popupInfo,
+  onBookmark,
   onOpenDrawer,
   onStartMeasure,
-  onFindSimilar
+  onFindSimilar,
+  generatePdfReport,
 }) => {
-  const { profile } = useProfile();
-  const { token: streetViewMediaToken } = useMapsMediaToken('streetview:static');
+  const { token: streetViewMediaToken, loading: streetViewMediaTokenLoading } =
+    useMapsMediaToken('streetview:static');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [showStreetViewModal, setShowStreetViewModal] = useState(false);
   const [svHeading, setSvHeading] = useState(0);
   const [svPitch, setSvPitch] = useState(0);
   const [carouselIndex, setCarouselIndex] = useState(0);
+  const [failedCarouselUrls, setFailedCarouselUrls] = useState<Record<string, true>>({});
+  const [failedModalUrls, setFailedModalUrls] = useState<Record<string, true>>({});
 
   const lat = popupInfo.lngLat[1];
   const lng = popupInfo.lngLat[0];
+  const hasValidCoords = isValidStreetViewCoordinates(lat, lng);
 
-  const buildSignedStreetViewUrl = (svLat: number, svLng: number, heading: number, pitch: number, size: string): string =>
-    appendMediaToken(
-      `/api/streetview/static?lat=${svLat}&lng=${svLng}&heading=${heading}&pitch=${pitch}&fov=90&size=${size}`,
-      streetViewMediaToken,
-    );
+  const buildStreetViewBaseUrl = (
+    svLat: number,
+    svLng: number,
+    heading: number,
+    pitch: number,
+    size: string,
+  ): string =>
+    `/api/streetview/static?lat=${svLat}&lng=${svLng}&heading=${heading}&pitch=${pitch}&fov=90&size=${size}`;
 
   const propertyPhotos = [
     {
       title: 'Front Ground POV (0°)',
       category: 'Street View POV',
-      url: buildSignedStreetViewUrl(lat, lng, 0, 0, '600x400'),
+      url: buildStreetViewBaseUrl(lat, lng, 0, 0, '600x400'),
       heading: 0,
       pitch: 0
     },
     {
       title: 'East Facing POV (90°)',
       category: 'Street View POV',
-      url: buildSignedStreetViewUrl(lat, lng, 90, 0, '600x400'),
+      url: buildStreetViewBaseUrl(lat, lng, 90, 0, '600x400'),
       heading: 90,
       pitch: 0
     },
     {
       title: 'South Facing POV (180°)',
       category: 'Street View POV',
-      url: buildSignedStreetViewUrl(lat, lng, 180, 0, '600x400'),
+      url: buildStreetViewBaseUrl(lat, lng, 180, 0, '600x400'),
       heading: 180,
       pitch: 0
     },
     {
       title: 'West Facing POV (270°)',
       category: 'Street View POV',
-      url: buildSignedStreetViewUrl(lat, lng, 270, 0, '600x400'),
+      url: buildStreetViewBaseUrl(lat, lng, 270, 0, '600x400'),
       heading: 270,
-      pitch: 0
-    },
-    {
-      title: 'Property Structure Record',
-      category: 'Metadata Image',
-      url: CAROUSEL_FALLBACK_URL,
-      heading: 0,
       pitch: 0
     }
   ];
 
+  const isStreetViewTokenUnavailable = !streetViewMediaTokenLoading && !streetViewMediaToken;
+  const activePhoto = propertyPhotos[carouselIndex] ?? propertyPhotos[0];
+  const isCarouselStreetViewUnavailable =
+    !hasValidCoords || isStreetViewTokenUnavailable || Boolean(failedCarouselUrls[activePhoto.url]);
+  const activeCarouselImageUrl =
+    !isCarouselStreetViewUnavailable && streetViewMediaToken
+      ? appendMediaToken(activePhoto.url, streetViewMediaToken)
+      : null;
+
+  const modalBaseUrl = buildStreetViewBaseUrl(lat, lng, svHeading, svPitch, '1024x768');
+  const isModalStreetViewUnavailable =
+    !hasValidCoords || isStreetViewTokenUnavailable || Boolean(failedModalUrls[modalBaseUrl]);
+  const modalStreetViewImageUrl =
+    showStreetViewModal && !isModalStreetViewUnavailable && streetViewMediaToken
+      ? appendMediaToken(modalBaseUrl, streetViewMediaToken)
+      : null;
   let osint: any = null;
   if (typeof popupInfo.feature.properties?._osint === 'string') {
     try { osint = JSON.parse(popupInfo.feature.properties._osint); } catch { /* Ignore malformed JSON override */ }
@@ -228,15 +296,11 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
 
   const ownerClass = getOwnerClassification(ownerTypeRaw, zoningRaw);
 
-  // Get active or simulated official valuation for property trends
-  const officialValue = props.OFFICIAL_VALUE 
-    || props.official_value 
-    || props.valuation 
-    || props.OFC_VAL
-    || (popupInfo.layerId.includes('erf') || popupInfo.layerId.includes('boundaries') ? Math.floor(Math.random() * 4000000) + 1200000 : null);
+  // Parse verified municipal valuation without fabricating fallback figures
+  const officialValue = parseOfficialValuation(props);
 
   const trendData = useMemo(() => {
-    if (!officialValue) return null;
+    if (officialValue === null) return null;
     return [2020, 2021, 2022, 2023, 2024, 2025].map((year, index) => {
       const multiplier = Math.pow(1.04, index - 5);
       return {
@@ -255,17 +319,21 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
   const handleDownloadPdf = async () => {
     try {
       setIsGeneratingPdf(true);
-      const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
-      await generatePropertyPDFReport({
-        erfNumber: String(erfNo),
-        suburb: String(suburb),
-        zoningCode: String(zoningRaw || zoningDetails?.code || 'N/A'),
-        officialValue: officialValue,
-        lngLat: popupInfo.lngLat,
-        areaSqm: props.SHAPE_Area || props.Shape_Area || null,
-        layerName: layerName,
-        properties: props,
-      });
+      const reportFn =
+        generatePdfReport ??
+        (await import('@/utils/pdfGenerator')).generatePropertyPDFReport;
+      await reportFn(
+        buildFeaturePopupPdfPayload({
+          erfNo,
+          suburb,
+          zoningRaw,
+          zoningCode: zoningDetails?.code,
+          officialValue,
+          lngLat: popupInfo.lngLat,
+          props,
+          layerName,
+        }),
+      );
     } catch (err) {
       console.error('PDF generation error:', err);
     } finally {
@@ -274,16 +342,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
   };
 
   return (
-    <Popup
-      longitude={popupInfo.lngLat[0]}
-      latitude={popupInfo.lngLat[1]}
-      onClose={onClose}
-      closeOnClick={false}
-      focusAfterOpen={false}
-      offset={12}
-      className="z-[var(--z-dock,40)] !p-0"
-      maxWidth="380px"
-    >
+    <>
       <div data-overlay-id="feature-popup" className="flex flex-col w-[310px] sm:w-[360px] max-h-[80vh] sm:max-h-[540px] overflow-hidden -m-px rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md text-surface-900 dark:text-surface-100 shadow-2xl border border-surface-200/70 dark:border-surface-700/60 pointer-events-auto">
         {/* Header */}
         <div className="bg-surface-100/80 dark:bg-surface-800/80 border-b border-surface-200/70 dark:border-surface-700/60 p-3.5 flex items-start justify-between shrink-0">
@@ -385,8 +444,13 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 </div>
                 <div className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-xl border border-surface-200 dark:border-surface-700">
                   <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Official Valuation</span>
-                  <span className="block text-xs tabular-nums font-mono font-bold text-state-success">
-                    {officialValue ? formatZarCompact(officialValue, FEATURE_POPUP_COMPACT_OPTIONS) : 'N/A'}
+                  <span
+                    data-testid="feature-popup-official-valuation"
+                    className={`block text-xs tabular-nums font-mono font-bold ${
+                      officialValue !== null ? 'text-state-success' : 'text-surface-500'
+                    }`}
+                  >
+                    {officialValue !== null ? formatZarCompact(officialValue, FEATURE_POPUP_COMPACT_OPTIONS) : 'Unknown'}
                   </span>
                 </div>
               </div>
@@ -461,32 +525,63 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                   <ImageIcon className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
                   Property Media & Photos ({carouselIndex + 1}/{propertyPhotos.length})
                 </span>
-                <span className="text-[10px] font-bold text-primary-700 dark:text-primary-300 bg-primary-500/10 border border-primary-500/30 px-1.5 py-0.5 rounded">
-                  {propertyPhotos[carouselIndex].category}
-                </span>
+                {!isCarouselStreetViewUnavailable && activeCarouselImageUrl && (
+                  <span
+                    data-testid="feature-popup-streetview-badge"
+                    className="text-[10px] font-bold text-primary-700 dark:text-primary-300 bg-primary-500/10 border border-primary-500/30 px-1.5 py-0.5 rounded"
+                  >
+                    {activePhoto.category}
+                  </span>
+                )}
               </div>
 
               {/* Carousel Viewport Frame */}
               <div className="relative h-36 w-full rounded-lg border border-surface-200 dark:border-surface-700 overflow-hidden group bg-surface-100 dark:bg-surface-800">
-                <button
-                  type="button"
-                  aria-label={`Open Street View for ${propertyPhotos[carouselIndex].title}`}
-                  className="block w-full h-full p-0 border-0 bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
-                  onClick={() => {
-                    setSvHeading(propertyPhotos[carouselIndex].heading);
-                    setSvPitch(propertyPhotos[carouselIndex].pitch);
-                    setShowStreetViewModal(true);
-                  }}
-                >
-                  <img
-                    src={propertyPhotos[carouselIndex].url}
-                    alt={propertyPhotos[carouselIndex].title}
-                    className="w-full h-full object-cover transition-opacity duration-300"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = CAROUSEL_FALLBACK_URL;
+                {isCarouselStreetViewUnavailable ? (
+                  <div
+                    data-testid="feature-popup-streetview-unavailable"
+                    className="absolute inset-0 flex flex-col items-center justify-center px-14 py-4 text-center bg-surface-100 dark:bg-surface-800"
+                  >
+                    <div className="w-9 h-9 rounded-full bg-surface-200 dark:bg-surface-700 flex items-center justify-center mb-1.5">
+                      <Camera className="w-4 h-4 text-surface-500 dark:text-surface-400" aria-hidden="true" />
+                    </div>
+                    <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                      Street View Unavailable
+                    </h4>
+                    <p className="text-[11px] text-surface-500 dark:text-surface-400 mt-0.5">
+                      {hasValidCoords
+                        ? 'No panoramic data collected for this exact coordinate.'
+                        : 'Invalid coordinates'}
+                    </p>
+                  </div>
+                ) : activeCarouselImageUrl ? (
+                  <button
+                    type="button"
+                    aria-label={`Open Street View for ${activePhoto.title}`}
+                    className="block w-full h-full p-0 border-0 bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+                    onClick={() => {
+                      setSvHeading(activePhoto.heading);
+                      setSvPitch(activePhoto.pitch);
+                      setShowStreetViewModal(true);
                     }}
-                  />
-                </button>
+                  >
+                    <img
+                      src={activeCarouselImageUrl}
+                      alt={activePhoto.title}
+                      className="w-full h-full object-cover transition-opacity duration-300"
+                      onError={() => {
+                        setFailedCarouselUrls((prev) => ({ ...prev, [activePhoto.url]: true }));
+                      }}
+                    />
+                  </button>
+                ) : (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center px-14 py-4 text-center bg-surface-100 dark:bg-surface-800">
+                    <Camera className="w-4 h-4 text-surface-400 mb-1" aria-hidden="true" />
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                      Loading Street View
+                    </span>
+                  </div>
+                )}
 
                 {/* Left Arrow */}
                 <button
@@ -517,23 +612,25 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 </button>
 
                 {/* Image Overlay Label & Fullscreen Hint */}
-                <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-surface-100 truncate">
-                    {propertyPhotos[carouselIndex].title}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSvHeading(propertyPhotos[carouselIndex].heading);
-                      setSvPitch(propertyPhotos[carouselIndex].pitch);
-                      setShowStreetViewModal(true);
-                    }}
-                    className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-surface-900/80 border border-primary-500/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
-                  >
-                    <Camera className="w-3.5 h-3.5" />
-                    Expand
-                  </button>
-                </div>
+                {!isCarouselStreetViewUnavailable && (
+                  <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
+                    <span className="text-xs font-semibold text-surface-100 truncate">
+                      {activePhoto.title}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSvHeading(activePhoto.heading);
+                        setSvPitch(activePhoto.pitch);
+                        setShowStreetViewModal(true);
+                      }}
+                      className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-surface-900/80 border border-primary-500/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      Expand
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Carousel Dot Indicators */}
@@ -602,12 +699,20 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
             ))}
           </div>
 
-          {/* Valuation Trend Chart */}
+          {/* Illustrative Valuation Projection Chart (only when verified official value exists) */}
           {trendData && (
-            <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl p-2.5 shadow-sm">
-              <span className="text-[10px] text-state-success uppercase font-bold tracking-wider mb-1 flex items-center gap-1.5 leading-none">
-                <TrendingUp className="h-3.5 w-3.5 text-state-success" /> AVM Valuation Trend (ZAR)
-              </span>
+            <div
+              data-testid="feature-popup-valuation-trend"
+              className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl p-2.5 shadow-sm"
+            >
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-[10px] text-state-success uppercase font-bold tracking-wider flex items-center gap-1.5 leading-none">
+                  <TrendingUp className="h-3.5 w-3.5 text-state-success" /> Illustrative Valuation Projection (ZAR)
+                </span>
+                <span className="text-[10px] font-semibold text-surface-500 bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 px-1.5 py-0.5 rounded shrink-0">
+                  Illustrative
+                </span>
+              </div>
               <div className="h-20 w-full mt-1.5" style={{ width: '100%', height: '80px', minHeight: '80px' }}>
                 <Suspense fallback={
                   <div className="h-full w-full flex items-center justify-center text-xs text-surface-500">
@@ -745,21 +850,52 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
             </div>
 
             {/* Street View Image Display */}
-            <div className="relative aspect-video w-full bg-surface-900 overflow-hidden flex items-center justify-center">
-              <img 
-                src={buildSignedStreetViewUrl(popupInfo.lngLat[1], popupInfo.lngLat[0], svHeading, svPitch, '1024x768')}
-                alt={`Street View for ERF ${erfNo}`}
-                className="w-full h-full object-cover"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = MODAL_FALLBACK_URL;
-                }}
-              />
+            <div className="relative aspect-video w-full bg-surface-100 dark:bg-surface-800 overflow-hidden flex items-center justify-center">
+              {isModalStreetViewUnavailable ? (
+                <div
+                  data-testid="feature-popup-modal-streetview-unavailable"
+                  className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-surface-100 dark:bg-surface-800"
+                >
+                  <div className="w-12 h-12 rounded-full bg-surface-200 dark:bg-surface-700 flex items-center justify-center mb-3">
+                    <Camera className="w-6 h-6 text-surface-500 dark:text-surface-400" aria-hidden="true" />
+                  </div>
+                  <h4 className="text-sm font-bold text-surface-900 dark:text-surface-100 mb-1">
+                    Street View Unavailable
+                  </h4>
+                  <p className="text-xs text-surface-500 dark:text-surface-400">
+                    {hasValidCoords
+                      ? 'No panoramic data collected for this exact coordinate.'
+                      : 'Invalid coordinates'}
+                  </p>
+                </div>
+              ) : modalStreetViewImageUrl ? (
+                <>
+                  <img
+                    src={modalStreetViewImageUrl}
+                    alt={`Street View for ERF ${erfNo}`}
+                    className="w-full h-full object-cover"
+                    onError={() => {
+                      setFailedModalUrls((prev) => ({ ...prev, [modalBaseUrl]: true }));
+                    }}
+                  />
 
-              {/* Orientation HUD Badge */}
-              <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg tabular-nums">
-                <Compass className="w-3.5 h-3.5 text-primary-400" />
-                POV: {svHeading}° {svHeading === 0 ? 'N' : svHeading === 90 ? 'E' : svHeading === 180 ? 'S' : 'W'} | Pitch: {svPitch}°
-              </div>
+                  {/* Orientation HUD Badge */}
+                  <div
+                    data-testid="feature-popup-modal-orientation-badge"
+                    className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg tabular-nums"
+                  >
+                    <Compass className="w-3.5 h-3.5 text-primary-400" />
+                    POV: {svHeading}° {svHeading === 0 ? 'N' : svHeading === 90 ? 'E' : svHeading === 180 ? 'S' : 'W'} | Pitch: {svPitch}°
+                  </div>
+                </>
+              ) : (
+                <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-surface-100 dark:bg-surface-800">
+                  <Camera className="w-6 h-6 text-surface-400 mb-2" aria-hidden="true" />
+                  <span className="text-xs font-bold uppercase tracking-wider text-surface-500">
+                    Loading Street View
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Controls & Action Bar */}
@@ -827,6 +963,27 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
             </div>
         </DialogContent>
       </Dialog>
+    </>
+  );
+};
+
+export const FeaturePopup: React.FC<FeaturePopupProps> = ({
+  popupInfo,
+  onClose,
+  ...rest
+}) => {
+  return (
+    <Popup
+      longitude={popupInfo.lngLat[0]}
+      latitude={popupInfo.lngLat[1]}
+      onClose={onClose}
+      closeOnClick={false}
+      focusAfterOpen={false}
+      offset={12}
+      className="z-[var(--z-dock,40)] !p-0"
+      maxWidth="380px"
+    >
+      <FeaturePopupContent popupInfo={popupInfo} {...rest} />
     </Popup>
   );
 };
