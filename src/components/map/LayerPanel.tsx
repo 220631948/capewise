@@ -72,6 +72,7 @@
  * ============================================================
  */
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { Link } from "react-router";
 import {
   Search,
   X,
@@ -1229,31 +1230,42 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                    <Globe className="w-3 h-3 mr-1" /> URL
                  </Button>
                   <label htmlFor="geojson-import-input" className="sr-only">
-                    Import GeoJSON file
+                    Import GIS file (GeoJSON, KML, KMZ, Shapefile ZIP)
                     <input 
                       id="geojson-import-input"
                       name="geojson-import"
                       type="file" 
-                      accept=".geojson,application/geo+json"
-                      aria-label="Import GeoJSON file"
+                      accept=".geojson,.json,.kml,.kmz,.zip,application/geo+json,application/json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/zip"
+                      aria-label="Import GIS file (GeoJSON, KML, KMZ, Shapefile ZIP)"
                       className="hidden"
                       onChange={async (e) => {
                       const file = e.target.files?.[0];
+                      e.target.value = '';
                       if (file && profile.tenantId) {
                          try {
                            await importGeoJSON(file, profile.tenantId);
                            window.dispatchEvent(new CustomEvent('map:notify', { 
                               detail: { message: 'Layer imported successfully.', type: 'success' } 
                            }));
-                         } catch (err: any) {
+                         } catch (err: unknown) {
+                           const message = err instanceof Error ? err.message : 'Unable to import layer.';
                            window.dispatchEvent(new CustomEvent('map:notify', { 
-                              detail: { message: 'Import failed: ' + err.message, type: 'error' } 
+                              detail: { message: 'Import failed: ' + message, type: 'error' } 
                            }));
                          }
                       }
                    }}
                  />
                  </label>
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[10px] text-surface-500">
+                <span>GeoJSON, KML, KMZ, Shapefile (.zip)</span>
+                <Link
+                  to="/app/import"
+                  className="font-semibold text-primary-600 hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+                >
+                  Enrich on Import
+                </Link>
               </div>
 
               {isImporting && (

@@ -110,6 +110,33 @@ test('validateColumnMapping rejects incomplete mappings (erf-only without suburb
 
   const addressOnly = validateColumnMapping({ streetAddress: 'addr' });
   assert.strictEqual(addressOnly.valid, true);
+
+  const geojsonOnly = validateColumnMapping({ geojson: 'geojson' });
+  assert.strictEqual(geojsonOnly.valid, true);
+  assert.ok(geojsonOnly.detectedModes.some((m) => /GeoJSON/i.test(m)));
+
+  const wktOnly = validateColumnMapping({ wkt: 'wkt' });
+  assert.strictEqual(wktOnly.valid, true);
+});
+
+test('ImportPage, AddLayerDialog, and LayerPanel accept GeoJSON, KML, KMZ, and zipped Shapefiles with lazy normalizer loading', () => {
+  const importPageSrc = fs.readFileSync(path.resolve('src/pages/app/ImportPage.tsx'), 'utf8');
+  assert.ok(!importPageSrc.includes('Please upload a .csv file.'), 'ImportPage must not reject non-CSV GIS formats');
+  assert.match(importPageSrc, /\.geojson.*\.kml.*\.kmz.*\.zip/i);
+  assert.match(importPageSrc, /await import\(['"]@\/utils\/gisImportNormalizer['"]\)/);
+  assert.ok(!/^import\s+.*from\s+['"]@\/utils\/gisImportNormalizer['"]/m.test(importPageSrc), 'ImportPage must lazy-load gisImportNormalizer');
+
+  const addLayerSrc = fs.readFileSync(path.resolve('src/components/map/AddLayerDialog.tsx'), 'utf8');
+  assert.match(addLayerSrc, /\.geojson.*\.kml.*\.kmz.*\.zip/i);
+  assert.match(addLayerSrc, /to="\/app\/import"/);
+
+  const layerPanelSrc = fs.readFileSync(path.resolve('src/components/map/LayerPanel.tsx'), 'utf8');
+  assert.match(layerPanelSrc, /\.geojson.*\.kml.*\.kmz.*\.zip/i);
+  assert.match(layerPanelSrc, /to="\/app\/import"/);
+
+  const tenantDataSrc = fs.readFileSync(path.resolve('src/hooks/useTenantData.ts'), 'utf8');
+  assert.match(tenantDataSrc, /await import\(['"]@\/utils\/gisImportNormalizer['"]\)/);
+  assert.ok(!/^import\s+.*from\s+['"]@\/utils\/gisImportNormalizer['"]/m.test(tenantDataSrc), 'useTenantData must lazy-load gisImportNormalizer');
 });
 
 test('buildEnrichedImportCsvContent emits UTF-8 BOM RFC4180 CSV with provenance, blank absent valuation, and Null Island guard', () => {

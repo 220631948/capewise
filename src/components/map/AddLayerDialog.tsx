@@ -47,6 +47,7 @@
  * ============================================================
  */
 import React, { useState, useRef } from 'react';
+import { Link } from 'react-router';
 import { useOGCAutoDetection } from '../../hooks/useOGCAutoDetection';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -55,7 +56,10 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useTenantData } from '../../hooks/useTenantData';
 import { useProfile } from '../../contexts/useProfile';
-import { FolderUp, Link as LinkIcon, X, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { FolderUp, Link as LinkIcon, X, CheckCircle2, AlertTriangle, Sparkles } from 'lucide-react';
+
+const OVERLAY_FILE_ACCEPT =
+  '.geojson,.json,.kml,.kmz,.zip,application/geo+json,application/json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/zip';
 
 export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any) => void }> = ({ onClose, onAdd }) => {
   const [tab, setTab] = useState<'url' | 'upload'>('url');
@@ -115,20 +119,16 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
   const handleUploadSubmit = async () => {
     if (!uploadFile || !profile?.tenantId) return;
 
-    const renamedFile = new File([uploadFile], uploadName ? `${uploadName}.geojson` : uploadFile.name, {
-      type: uploadFile.type
-    });
-
     try {
       setUploadError(null);
-      await importGeoJSON(renamedFile, profile.tenantId);
+      await importGeoJSON(uploadFile, profile.tenantId, uploadName.trim() || undefined);
       setShowValidation(true);
       // Wait a moment so user can see validation results before closing
       setTimeout(() => {
         onClose();
       }, 4000);
-    } catch (err: any) {
-      setUploadError(err.message || 'Validation or upload failed.');
+    } catch (err: unknown) {
+      setUploadError(err instanceof Error ? err.message : 'Validation or upload failed.');
     }
   };
 
@@ -152,7 +152,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
           </Button>
         </div>
         <DialogDescription className="text-[11px] text-surface-500 mb-4 font-medium leading-relaxed">
-          Import data via URL or upload a GeoJSON file.
+          Import data via URL or upload a GeoJSON, KML, KMZ, or zipped Shapefile.
         </DialogDescription>
         
         <Tabs value={tab} onValueChange={(v) => setTab(v as 'url' | 'upload')}>
@@ -216,10 +216,21 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                 type="button"
                 className="w-full border-2 border-dashed border-surface-200 dark:border-surface-700 rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-primary-400 hover:bg-primary-500/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const dropped = e.dataTransfer.files?.[0];
+                  if (dropped) {
+                    setUploadFile(dropped);
+                    setUploadName(dropped.name.replace(/\.[^/.]+$/, ''));
+                    setUploadError(null);
+                    setShowValidation(false);
+                  }
+                }}
               >
                 <FolderUp className="w-8 h-8 text-surface-400 mb-3" aria-hidden="true" />
                 <p className="text-xs font-medium text-surface-700 dark:text-surface-300">Click to browse or drag file here</p>
-                <p className="text-[10px] text-surface-400 mt-1">Supports .geojson up to 10MB</p>
+                <p className="text-[10px] text-surface-400 mt-1">Supports .geojson, .kml, .kmz, and zipped Shapefile (.zip) up to 500 features</p>
               </button>
             ) : (
               <div className="bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 p-4 rounded-xl relative">
@@ -253,7 +264,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             
             <input 
               type="file" 
-              accept=".geojson,application/json" 
+              accept={OVERLAY_FILE_ACCEPT}
               className="hidden" 
               ref={fileInputRef}
               onChange={handleFileChange}
@@ -292,6 +303,17 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             )}
 
             {uploadError && <InlineAlert variant="error" className="text-[10px] font-medium animate-in shake-in-1">{uploadError}</InlineAlert>}
+
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-surface-200 bg-surface-100/70 px-3 py-2 text-[11px] text-surface-600">
+              <span>Need live CoCT cadastre &amp; zoning enrichment?</span>
+              <Link
+                to="/app/import"
+                onClick={onClose}
+                className="inline-flex items-center gap-1 font-semibold text-primary-600 hover:text-primary-700 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+              >
+                <Sparkles className="w-3 h-3" aria-hidden="true" /> Enrich Dataset
+              </Link>
+            </div>
             
             {!profile?.tenantId && (
               <div className="text-[10px] text-state-warning bg-state-warning-bg p-3 rounded-lg border border-state-warning-border font-medium">

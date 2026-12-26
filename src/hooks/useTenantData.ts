@@ -66,23 +66,15 @@ export function useTenantData() {
   const [error, setError] = useState<string | null>(null);
   const [validationResults, setValidationResults] = useState<ValidationResult | null>(null);
 
-  const importGeoJSON = useCallback(async (file: File, tenantId: string) => {
+  const importGeoJSON = useCallback(async (file: File, tenantId: string, customLayerName?: string) => {
     setIsImporting(true);
     setError(null);
     setValidationResults(null);
 
     try {
-      const text = await file.text();
-      const rawData = JSON.parse(text);
-
-      // Basic RFC 7946 validation
-      if (rawData.type !== 'FeatureCollection' || !Array.isArray(rawData.features)) {
-        throw new Error('Invalid GeoJSON: Root must be a FeatureCollection.');
-      }
-      
-      if (rawData.features.length === 0) {
-        throw new Error('Invalid GeoJSON: FeatureCollection is empty.');
-      }
+      const { normalizeGisFileForOverlay, stripGisExtension } = await import('@/utils/gisImportNormalizer');
+      const normalized = await normalizeGisFileForOverlay(file);
+      const rawData = normalized.featureCollection;
 
       const results: ValidationResult = {
         total: rawData.features.length,
@@ -93,55 +85,33 @@ export function useTenantData() {
         errors: []
       };
 
-      // Strict WGS84 / coordinate order validation [lng, lat]
       for (const feature of rawData.features) {
-         // Schema validation
-         let isValid = true;
-         if (!feature.properties?.erfNumber && !feature.properties?.ERF_NMBR && !feature.properties?.PRTY_NMBR) {
-           results.missingErfNumber++;
-           isValid = false;
-         }
-         if (!feature.properties?.municipality && !feature.properties?.MUNICIPALITY) {
-           results.missingMunicipality++;
-           isValid = false;
-         }
-         if (!feature.properties?.zoning && !feature.properties?.ZONING) {
-           results.missingZoning++;
-           isValid = false;
-         }
-         if (isValid) results.valid++;
-
-         if (!feature.geometry) continue;
-         
-         const validateCoords = (coords: any) => {
-            if (Array.isArray(coords[0])) {
-               coords.forEach(validateCoords);
-            } else {
-               const [lng, lat] = coords;
-               if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-                  throw new Error(`Invalid WGS84 coordinates: [${lng}, ${lat}]. Ensure [longitude, latitude] order.`);
-               }
-               if (lat > 16 && lat < 33 && lng > -35 && lng < -22) {
-                   throw new Error(`Coordinates [${lng}, ${lat}] appear to be flipped for South Africa. Ensure [longitude, latitude] order.`);
-               }
-            }
-         };
-         
-         try {
-            validateCoords(feature.geometry.coordinates);
-         } catch (e: any) {
-            throw new Error(`Validation Error in feature ${feature.id || 'unknown'}: ${e.message}`, { cause: e });
-         }
+        let isValid = true;
+        const props = (feature.properties ?? {}) as Record<string, unknown>;
+        if (!props.erfNumber && !props.ERF_NMBR && !props.PRTY_NMBR && !props.erf_number) {
+          results.missingErfNumber++;
+          isValid = false;
+        }
+        if (!props.municipality && !props.MUNICIPALITY) {
+          results.missingMunicipality++;
+          isValid = false;
+        }
+        if (!props.zoning && !props.ZONING) {
+          results.missingZoning++;
+          isValid = false;
+        }
+        if (isValid) results.valid++;
       }
 
       setValidationResults(results);
 
       const subset = rawData.features.slice(0, 500);
+      const resolvedLayerName = (customLayerName?.trim() || stripGisExtension(file.name) || 'Imported Layer');
 
       // Create the parent layer record in an importing state first so active
       // snapshot listeners wait until all feature subcollection writes finish.
       const layerRef = await addDoc(collection(db, 'imported_geojson'), {
-        name: file.name.replace('.geojson', ''),
+        name: resolvedLayerName,
         tenantId,
         ownerId: auth.currentUser?.uid,
         createdAt: serverTimestamp(),
@@ -154,6 +124,9 @@ export function useTenantData() {
         provenance: {
           tenantId,
           sourceFilename: file.name,
+          sourceFormat: normalized.format,
+          sourceCrs: normalized.sourceCrs,
+          reprojectedFrom: normalized.reprojectedFrom,
           importTimestamp: serverTimestamp(),
           validationStatus: 'success',
           rejectedFeatures: []
