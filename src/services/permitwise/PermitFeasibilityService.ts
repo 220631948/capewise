@@ -26,8 +26,9 @@
  *
  * DEPENDENCIES:
  *   - ./dms2015RulesMatrix (getDmsZoningRules, DmsZoneRules, DmsUseEntry)
- *   - ./sg26 (isValidSg26, normalizeSg26)
+ *   - ./sg26 (isValidSg26)
  *   - ./permitwiseRouteAuth (resolvePermitwiseRouteAuth)
+ *   - ./permitwiseRouteHelpers (validatePermitwiseSg26Param, findParcelInStore, sendMissingParcelFactsResponse)
  *
  * DATA FLOW:
  *   Input: Parcel SG26, zoning code, optional extent and erf details
@@ -53,8 +54,13 @@ import {
   type DmsZoneRules,
   type DmsUseEntry,
 } from './dms2015RulesMatrix';
-import { isValidSg26, normalizeSg26 } from './sg26';
+import { isValidSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
+import {
+  validatePermitwiseSg26Param,
+  findParcelInStore,
+  sendMissingParcelFactsResponse,
+} from './permitwiseRouteHelpers';
 
 export { isValidSg26 };
 
@@ -172,18 +178,9 @@ export async function handleZoningFeasibilityRequest(
   deps?: FeasibilityRouteDeps
 ): Promise<void> {
   try {
-    const rawSg26 = req.params.sg26 || '';
-    if (!isValidSg26(rawSg26)) {
-      res.status(400).json({
-        success: false,
-        error:
-          'Invalid SG26 cadastral key. Expected 18-26 alphanumeric characters (e.g. C01600070000102900000).',
-        code: 'INVALID_SG26_CODE',
-      });
-      return;
-    }
-
-    const cleanSg26 = normalizeSg26(rawSg26);
+    const sg26Result = validatePermitwiseSg26Param(req, res);
+    if (!sg26Result.ok) return;
+    const cleanSg26 = sg26Result.sg26;
 
     // Check authentication (optional guest-fallback mode)
     const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
@@ -204,29 +201,21 @@ export async function handleZoningFeasibilityRequest(
     let allotmentArea: string | undefined;
     let erfAreaSqm: number | undefined;
 
-    if (deps?.parcelsStore && Array.isArray(deps.parcelsStore)) {
-      const match = deps.parcelsStore.find(
-        (p: any) =>
-          p.id === cleanSg26 ||
-          p.sg26Code === cleanSg26 ||
-          cleanSg26.includes(String(p.erfNumber))
-      );
-      if (match) {
-        if (!zoningCode) {
-          zoningCode = match.zoning || match.zoningCategory || zoningCode;
-        }
-        erfNumber = match.erfNumber ? Number(match.erfNumber) : undefined;
-        allotmentArea = match.suburb || match.allotmentArea;
-        erfAreaSqm = match.areaSqm ? Number(match.areaSqm) : undefined;
+    const match = findParcelInStore(deps?.parcelsStore, cleanSg26, 'legacyErfFallback');
+    if (match) {
+      if (!zoningCode) {
+        zoningCode = match.zoning || match.zoningCategory || zoningCode;
       }
+      erfNumber = match.erfNumber ? Number(match.erfNumber) : undefined;
+      allotmentArea = match.suburb || match.allotmentArea;
+      erfAreaSqm = match.areaSqm ? Number(match.areaSqm) : undefined;
     }
 
     if (!zoningCode || !zoningCode.trim()) {
-      res.status(400).json({
-        success: false,
-        code: 'MISSING_PARCEL_FACTS',
-        error: `Zoning code for parcel "${cleanSg26}" is not available. Supply a zoning code explicitly, or select a parcel indexed with a DMS zoning code.`,
-      });
+      sendMissingParcelFactsResponse(
+        res,
+        `Zoning code for parcel "${cleanSg26}" is not available. Supply a zoning code explicitly, or select a parcel indexed with a DMS zoning code.`
+      );
       return;
     }
 
