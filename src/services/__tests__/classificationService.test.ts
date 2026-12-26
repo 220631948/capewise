@@ -11,12 +11,13 @@
  *   - Verify Fisher-Jenks exact optimality against brute-force SSE partitioning
  *   - Verify weighted duplicate runs preserve exact optimal breaks
  *   - Verify finite monotonic breaks for k=2 through k=10 without NaN/errors
- *   - Verify low-cardinality contract (breaks, mean, stdDev, metadata)
+ *   - Verify low-cardinality contract (breaks, mean, stdDev, metadata) in linear time
  *   - Verify quantile, equal interval, geometric interval, stdDev, manual,
  *     getClassIndex, and formatBreakLabel behavior
  *
  * ARCHITECTURE ROLE:
- *   Domain unit test suite guarding src/services/classificationService.ts.
+ *   Domain unit test suite guarding src/services/classificationService.ts
+ *   shared by both the Web Worker and main thread.
  *
  * KEY ELEMENTS:
  *   - calculateBreaks, ClassificationMethod, getClassIndex, formatBreakLabel
@@ -197,6 +198,23 @@ describe('classificationService — Fisher-Jenks Natural Breaks', () => {
     }
   });
 
+  it('separates well-defined clusters accurately and handles k=1 and k >= data.length', () => {
+    const clustered = [1, 2, 2, 3, 50, 51, 52, 53, 200, 202, 205, 210];
+    const result = calculateBreaks(clustered, ClassificationMethod.NATURAL_BREAKS, 3);
+    assert.deepStrictEqual(result.breaks, [3, 53, 210]);
+    assert.strictEqual(getClassIndex(2, result.breaks), 0);
+    assert.strictEqual(getClassIndex(52, result.breaks), 1);
+    assert.strictEqual(getClassIndex(205, result.breaks), 2);
+
+    const small = [10, 20, 30, 40];
+    const k1 = calculateBreaks(small, ClassificationMethod.NATURAL_BREAKS, 1);
+    assert.deepStrictEqual(k1.breaks, [40]);
+
+    const k5 = calculateBreaks(small, ClassificationMethod.NATURAL_BREAKS, 5);
+    assert.deepStrictEqual(k5.breaks, [10, 20, 30, 40]);
+    assert.strictEqual(k5.classCount, 4);
+  });
+
   it('is completely deterministic across repeated calls', () => {
     const data = [12, 4, 99, 100, 102, 5, 7, 45, 48, 50, 200, 205];
     const first = calculateBreaks(data, ClassificationMethod.NATURAL_BREAKS, 4);
@@ -226,6 +244,39 @@ describe('classificationService — low-cardinality and linear statistics', () =
       nullCount: 4,
       warning: 'Only 4 unique values; fewer than requested 5 classes',
     });
+  });
+
+  it('computes accurate stats and runs in linear time for n=10000 with 3 unique values', () => {
+    const n = 10000;
+    const values = Array.from({ length: n }, (_, i) => [10, 20, 30][i % 3]);
+
+    // Warm up JIT once before measuring
+    calculateBreaks(values.slice(0, 100), ClassificationMethod.STANDARD_DEVIATION, 5);
+
+    const t0 = performance.now();
+    const result = calculateBreaks(values, ClassificationMethod.STANDARD_DEVIATION, 5);
+    const elapsedMs = performance.now() - t0;
+
+    assert.deepStrictEqual(result.breaks, [10, 20, 30]);
+    assert.strictEqual(result.classCount, 3);
+    assert.strictEqual(result.min, 10);
+    assert.strictEqual(result.max, 30);
+    assert.strictEqual(result.metadata.uniqueValues, 3);
+    assert.strictEqual(result.metadata.dataCount, n);
+    assert.strictEqual(result.metadata.nullCount, 0);
+
+    const expectedMean = (3334 * 10 + 3333 * 20 + 3333 * 30) / n;
+    const expectedVar =
+      (3334 * (10 - expectedMean) ** 2 +
+        3333 * (20 - expectedMean) ** 2 +
+        3333 * (30 - expectedMean) ** 2) /
+      n;
+    assert.ok(Math.abs((result.mean ?? 0) - expectedMean) < 1e-9);
+    assert.ok(Math.abs((result.stdDev ?? 0) - Math.sqrt(expectedVar)) < 1e-9);
+    assert.ok(
+      elapsedMs < 50,
+      `low-cardinality stdDev at n=10000 took ${elapsedMs.toFixed(2)}ms (expected linear time)`
+    );
   });
 
   it('handles empty or all-null data cleanly', () => {

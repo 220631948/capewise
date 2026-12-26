@@ -46,17 +46,23 @@
  *   - Integrates with ActiveVectorLayer rendering
  * ============================================================
  *   - 2026-11-29 (symbology loop): classification is now persisted into the config as `breaks` for both graduated renderers, so Jenks/quantile/equal-interval/geometric/standard-deviation reach the map. The preview alone was a dead end because the renderer needs the boundaries to build a step expression.
- *   - 2026-12-26: Split visual-only graduated-colour controls (colourScheme, reverseColours, fillOpacity, outlineOpacity, outlineWidth, outlineColour, unitLabel) from classification controls (field, method, classCount, manualBreaks) so visual edits never trigger break calculation, and pass newly merged configs directly into calculateBreaks to eliminate stale closure reads.
+ *   - 2026-12-26: Offloaded classification to a dedicated Web Worker via `useClassificationWorker` with debounced slider dispatches, split visual-only graduated-colour controls (`handleGraduatedVisualChange`) from classification controls (`handleClassificationChange` / `handleGraduatedSymbolsClassificationChange`), exported pure state transition helpers, and eliminated stale `localConfig` closures.
  */
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { ShieldAlert } from 'lucide-react';
 import { layerDataRights, type LayerDataRights } from '@/registry/mapLayerRegistry';
 
 
 import { Input } from '@/components/ui/Input';
-import { Select, SelectItem } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Label } from '@/components/ui/Label';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { Switch } from '@/components/ui/Switch';
@@ -66,6 +72,7 @@ import classificationService, {
   type ClassificationResult,
 } from '@/services/classificationService';
 import { getSchemeColours, listColourSchemes, ColourSchemeType } from '@/services/colourSchemeService';
+import { useClassificationWorker } from '@/hooks/useClassificationWorker';
 const Slider = ({ value, min, max, step, onValueChange, className }: any) => (
   <input
     type="range"
@@ -238,6 +245,25 @@ const Section = ({ title, description, children, className = '' }: { title: stri
     </div>
     {children}
   </div>
+);
+
+const SelectField = ({
+  value,
+  onValueChange,
+  placeholder,
+  children,
+}: {
+  value: string;
+  onValueChange: (value: string) => void;
+  placeholder?: string;
+  children: React.ReactNode;
+}) => (
+  <Select value={value} onValueChange={onValueChange}>
+    <SelectTrigger>
+      <SelectValue placeholder={placeholder} />
+    </SelectTrigger>
+    <SelectContent>{children}</SelectContent>
+  </Select>
 );
 
 const FieldRow = ({ label, description, children, className = '' }: { label: string; description?: string; children: React.ReactNode; className?: string }) => (
@@ -428,7 +454,6 @@ export function applyFieldChangeUpdate(
 
   return { config: nextConfig, preview };
 }
-
 // ------------------------------------------------------------
 // Main Component
 // ------------------------------------------------------------
@@ -446,46 +471,231 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
     rendererType: 'unique_values',
     valueField: fields[0]?.name || '',
   });
-  const [classificationPreview, setClassificationPreview] = useState<any>(null);
+  const [classificationPreview, setClassificationPreview] = useState<ClassificationResult | null>(null);
   const [availableSchemes] = useState(() => listColourSchemes());
+
+  // Track latest config and callback in refs so debounced/async worker
+  // completions always merge against current state rather than stale closures.
+  const localConfigRef = useRef<LayerSymbologyConfig>(localConfig);
+  localConfigRef.current = localConfig;
+  const onConfigChangeRef = useRef(onConfigChange);
+  onConfigChangeRef.current = onConfigChange;
+
+  const { classify } = useClassificationWorker();
 
   // Update local config when props change
   useEffect(() => {
-    if (config) setLocalConfig(config);
+    if (config) {
+      localConfigRef.current = config;
+      setLocalConfig(config);
+    }
   }, [config]);
 
-  const commitConfig = useCallback((nextConfig: LayerSymbologyConfig) => {
-    setLocalConfig(nextConfig);
-    onConfigChange(nextConfig);
-  }, [onConfigChange]);
+  const commitConfig = useCallback(
+    (updater: (prev: LayerSymbologyConfig) => LayerSymbologyConfig): LayerSymbologyConfig => {
+      const nextConfig = updater(localConfigRef.current);
+      localConfigRef.current = nextConfig;
+      setLocalConfig(nextConfig);
+      onConfigChangeRef.current(nextConfig);
+      return nextConfig;
+    },
+    []
+  );
 
-  const updateConfig = useCallback((updates: Partial<LayerSymbologyConfig>) => {
-    commitConfig({ ...localConfig, ...updates });
-  }, [localConfig, commitConfig]);
+  const updateConfig = useCallback(
+    (updates: Partial<LayerSymbologyConfig>) => {
+      commitConfig((prev) => ({ ...prev, ...updates }));
+    },
+    [commitConfig]
+  );
 
-  // Handle field change using the newly merged config(s) so breaks never read stale closures.
-  const handleFieldChange = useCallback((field: string) => {
-    const { config: nextConfig, preview } = applyFieldChangeUpdate(localConfig, activeTab, field, sampleValues);
-    if (preview) setClassificationPreview(preview);
-    commitConfig(nextConfig);
-  }, [localConfig, activeTab, sampleValues, commitConfig]);
+  // Schedule classification in the background worker and persist the resulting
+  // class boundaries into the latest config once complete.
+  const scheduleGraduatedColoursClassification = useCallback(
+    (
+      gradConfig: GraduatedColoursConfig,
+      field: string,
+      options?: { immediate?: boolean }
+    ) => {
+      if (sampleValues.length === 0) return;
 
-  // Handle visual-only graduated-colours edits without triggering break calculation.
-  const handleGraduatedVisualChange = useCallback((updates: GraduatedVisualUpdates) => {
-    commitConfig(applyGraduatedVisualUpdate(localConfig, updates));
-  }, [localConfig, commitConfig]);
+      classify(
+        {
+          sampleValues,
+          method: gradConfig.method,
+          classCount: gradConfig.classCount,
+          options: gradConfig.manualBreaks ? { breaks: gradConfig.manualBreaks } : undefined,
+        },
+        {
+          immediate: options?.immediate ?? false,
+          onResult: (result) => {
+            setClassificationPreview(result);
+            // Persist boundaries for the renderer, without clobbering a manual override
+            // or overwriting visual edits made while the worker was in flight.
+            const latest = localConfigRef.current;
+            const latestGrad = latest.graduatedColoursConfig;
+            if (!latestGrad) return;
+            const manual = latestGrad.manualBreaks;
+            if (manual && manual.length > 0) return;
+            if (
+              latestGrad.breaks &&
+              latestGrad.breaks.length === result.breaks.length &&
+              latestGrad.breaks.every((b, i) => b === result.breaks[i])
+            ) {
+              return;
+            }
+            commitConfig((prev) => {
+              const prevGrad = prev.graduatedColoursConfig;
+              if (!prevGrad) return prev;
+              return {
+                ...prev,
+                graduatedColoursConfig: {
+                  ...prevGrad,
+                  breaks: result.breaks,
+                  field: prev.valueField || field,
+                },
+              };
+            });
+          },
+        }
+      );
+    },
+    [sampleValues, classify, commitConfig]
+  );
 
-  // Handle classification edits on graduated colours (field, method, classCount, manualBreaks).
-  const handleClassificationChange = useCallback((updates: GraduatedClassificationUpdates) => {
-    const { config: nextConfig, preview } = applyGraduatedClassificationUpdate(localConfig, updates, sampleValues);
-    if (preview) setClassificationPreview(preview);
-    commitConfig(nextConfig);
-  }, [localConfig, sampleValues, commitConfig]);
+  // Graduated symbols classify on their own field; same async worker + persistence rule.
+  const scheduleGraduatedSymbolsClassification = useCallback(
+    (
+      symConfig: GraduatedSymbolsConfig,
+      field: string,
+      options?: { immediate?: boolean }
+    ) => {
+      if (sampleValues.length === 0) return;
 
-  // Handle classification edits on graduated symbols (field, method, classCount).
-  const handleGraduatedSymbolsClassificationChange = useCallback((updates: GraduatedSymbolsClassificationUpdates) => {
-    commitConfig(applyGraduatedSymbolsClassificationUpdate(localConfig, updates, sampleValues));
-  }, [localConfig, sampleValues, commitConfig]);
+      classify(
+        {
+          sampleValues,
+          method: symConfig.method,
+          classCount: symConfig.classCount,
+        },
+        {
+          immediate: options?.immediate ?? false,
+          onResult: (result) => {
+            const latest = localConfigRef.current;
+            const latestSym = latest.graduatedSymbolsConfig;
+            if (!latestSym) return;
+            if (
+              latestSym.breaks &&
+              latestSym.breaks.length === result.breaks.length &&
+              latestSym.breaks.every((b, i) => b === result.breaks[i])
+            ) {
+              return;
+            }
+            commitConfig((prev) => {
+              const prevSym = prev.graduatedSymbolsConfig;
+              if (!prevSym) return prev;
+              return {
+                ...prev,
+                graduatedSymbolsConfig: {
+                  ...prevSym,
+                  breaks: result.breaks,
+                  field: prev.valueField || field,
+                },
+              };
+            });
+          },
+        }
+      );
+    },
+    [sampleValues, classify, commitConfig]
+  );
+
+  // Handle field change
+  const handleFieldChange = useCallback(
+    (field: string) => {
+      const nextConfig = commitConfig((prev) => ({
+        ...prev,
+        valueField: field,
+        ...(prev.graduatedColoursConfig
+          ? { graduatedColoursConfig: { ...prev.graduatedColoursConfig, field } }
+          : {}),
+        ...(prev.graduatedSymbolsConfig
+          ? { graduatedSymbolsConfig: { ...prev.graduatedSymbolsConfig, field } }
+          : {}),
+      }));
+
+      if (sampleValues.length === 0) return;
+      if (activeTab === 'graduated_symbols' && nextConfig.graduatedSymbolsConfig) {
+        scheduleGraduatedSymbolsClassification(nextConfig.graduatedSymbolsConfig, field, {
+          immediate: true,
+        });
+      } else if (nextConfig.graduatedColoursConfig) {
+        scheduleGraduatedColoursClassification(nextConfig.graduatedColoursConfig, field, {
+          immediate: true,
+        });
+      }
+    },
+    [
+      commitConfig,
+      sampleValues.length,
+      activeTab,
+      scheduleGraduatedColoursClassification,
+      scheduleGraduatedSymbolsClassification,
+    ]
+  );
+
+  // Visual-only graduated colours changes update state & map paint immediately
+  // without dispatching work to the classification worker.
+  const handleGraduatedVisualChange = useCallback(
+    (updates: GraduatedVisualUpdates) => {
+      commitConfig((prev) => applyGraduatedVisualUpdate(prev, updates));
+    },
+    [commitConfig]
+  );
+
+  // Handle classification changes (method, classCount, manualBreaks)
+  const handleClassificationChange = useCallback(
+    (
+      updates: GraduatedClassificationUpdates,
+      options?: { immediate?: boolean }
+    ) => {
+      const nextConfig = commitConfig((prev) => ({
+        ...prev,
+        graduatedColoursConfig: mergeGraduatedColoursConfig(prev, updates),
+      }));
+
+      if (sampleValues.length > 0 && nextConfig.graduatedColoursConfig) {
+        scheduleGraduatedColoursClassification(
+          nextConfig.graduatedColoursConfig,
+          nextConfig.valueField,
+          options
+        );
+      }
+    },
+    [commitConfig, sampleValues.length, scheduleGraduatedColoursClassification]
+  );
+
+  // Handle graduated symbols classification changes (method, classCount)
+  const handleGraduatedSymbolsClassificationChange = useCallback(
+    (
+      updates: GraduatedSymbolsClassificationUpdates,
+      options?: { immediate?: boolean }
+    ) => {
+      const nextConfig = commitConfig((prev) => ({
+        ...prev,
+        graduatedSymbolsConfig: mergeGraduatedSymbolsConfig(prev, updates),
+      }));
+
+      if (sampleValues.length > 0 && nextConfig.graduatedSymbolsConfig) {
+        scheduleGraduatedSymbolsClassification(
+          nextConfig.graduatedSymbolsConfig,
+          nextConfig.valueField,
+          options
+        );
+      }
+    },
+    [commitConfig, sampleValues.length, scheduleGraduatedSymbolsClassification]
+  );
 
   // Renderer type tabs
   const renderTabs = () => (
@@ -494,21 +704,21 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
       <TabsContent value="unique_values" className="space-y-4">
         <Section title="Value Field" description="Attribute field to categorize">
           <FieldRow label="Field" description="Select the attribute field to map">
-            <Select value={localConfig.valueField} onValueChange={handleFieldChange}>
+            <SelectField value={localConfig.valueField} onValueChange={handleFieldChange}>
               {fields.filter(f => f.type === 'string').map(f => (
                 <SelectItem key={f.name} value={f.name}>{f.alias || f.name}</SelectItem>
               ))}
-            </Select>
+            </SelectField>
           </FieldRow>
         </Section>
 
         <Section title="Colour Scheme" description="Select colour palette for categories">
           <FieldRow label="Scheme">
-            <Select value={localConfig.uniqueValueConfig?.colourScheme || 'CapeWiseQualitative'} onValueChange={v => updateConfig({ uniqueValueConfig: { ...localConfig.uniqueValueConfig, colourScheme: v } })}>
+            <SelectField value={localConfig.uniqueValueConfig?.colourScheme || 'CapeWiseQualitative'} onValueChange={v => updateConfig({ uniqueValueConfig: { ...localConfig.uniqueValueConfig, colourScheme: v } })}>
               {listColourSchemes(ColourSchemeType.QUALITATIVE).map(s => (
                 <SelectItem key={s.name} value={s.name}>{s.name}</SelectItem>
               ))}
-            </Select>
+            </SelectField>
           </FieldRow>
         </Section>
 
@@ -541,21 +751,21 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
       <TabsContent value="graduated_colours" className="space-y-4">
         <Section title="Value Field" description="Numeric attribute field to classify">
           <FieldRow label="Field">
-            <Select value={localConfig.valueField} onValueChange={handleFieldChange}>
+            <SelectField value={localConfig.valueField} onValueChange={handleFieldChange}>
               {fields.filter(f => SAMPLE_FIELD_TYPES.includes(f.type)).map(f => (
                 <SelectItem key={f.name} value={f.name}>{f.alias || f.name}</SelectItem>
               ))}
-            </Select>
+            </SelectField>
           </FieldRow>
         </Section>
 
         <Section title="Classification Method" description="How to divide data into classes">
           <FieldRow label="Method">
-            <Select value={localConfig.graduatedColoursConfig?.method || 'natural_breaks'} onValueChange={v => handleClassificationChange({ method: v as ClassificationMethod })}>
+            <SelectField value={localConfig.graduatedColoursConfig?.method || 'natural_breaks'} onValueChange={v => handleClassificationChange({ method: v as ClassificationMethod }, { immediate: true })}>
               {Object.entries(CLASSIFICATION_METHOD_LABELS).map(([key, label]) => (
                 <SelectItem key={key} value={key}>{label}</SelectItem>
               ))}
-            </Select>
+            </SelectField>
           </FieldRow>
         </Section>
 
@@ -577,7 +787,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
 
         <Section title="Colour Scheme" description="Sequential palette for quantitative data">
           <FieldRow label="Scheme">
-            <Select value={localConfig.graduatedColoursConfig?.colourScheme || 'CapeWiseBlues'} onValueChange={v => handleGraduatedVisualChange({ colourScheme: v })}>
+            <SelectField value={localConfig.graduatedColoursConfig?.colourScheme || 'CapeWiseBlues'} onValueChange={v => handleGraduatedVisualChange({ colourScheme: v })}>
               {listColourSchemes(ColourSchemeType.SEQUENTIAL).map(s => (
                 <SelectItem key={s.name} value={s.name}>{s.name}</SelectItem>
               ))}
@@ -587,7 +797,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
               {listColourSchemes(ColourSchemeType.CONTINUOUS).map(s => (
                 <SelectItem key={s.name} value={s.name}>{s.name} (Continuous)</SelectItem>
               ))}
-            </Select>
+            </SelectField>
           </FieldRow>
           <div className="flex items-center gap-2">
             <label className="flex items-center gap-1.5 text-xs text-surface-600 dark:text-surface-400 cursor-pointer">
@@ -600,7 +810,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
         <Section title="Opacity & Outline" description="Visual styling">
           <FieldRow label="Fill Opacity">
             <Slider
-              value={[localConfig.graduatedColoursConfig?.fillOpacity || 0.4]}
+              value={[localConfig.graduatedColoursConfig?.fillOpacity ?? 0.4]}
               min={0}
               max={1}
               step={0.05}
@@ -608,13 +818,13 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
               className="w-64"
             />
             <span className="text-sm font-mono text-surface-600 dark:text-surface-400 w-8 text-right">
-              {(localConfig.graduatedColoursConfig?.fillOpacity || 0.4).toFixed(2)}
+              {(localConfig.graduatedColoursConfig?.fillOpacity ?? 0.4).toFixed(2)}
             </span>
           </FieldRow>
           <FieldRow label="Outline">
             <div className="flex items-center gap-2">
               <Slider
-                value={[localConfig.graduatedColoursConfig?.outlineWidth || 1]}
+                value={[localConfig.graduatedColoursConfig?.outlineWidth ?? 1]}
                 min={0}
                 max={3}
                 step={0.5}
@@ -622,7 +832,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
                 className="w-40"
               />
               <span className="text-sm font-mono w-8 text-right">
-                {(localConfig.graduatedColoursConfig?.outlineWidth || 1).toFixed(1)}
+                {(localConfig.graduatedColoursConfig?.outlineWidth ?? 1).toFixed(1)}
               </span>
               <input type="color" value={localConfig.graduatedColoursConfig?.outlineColour || '#ffffff'} onChange={e => handleGraduatedVisualChange({ outlineColour: e.target.value })} className="w-6 h-6 rounded border-0" />
             </div>
@@ -672,21 +882,21 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
       <TabsContent value="graduated_symbols" className="space-y-4">
         <Section title="Value Field" description="Numeric attribute for symbol sizing">
           <FieldRow label="Field">
-            <Select value={localConfig.valueField} onValueChange={handleFieldChange}>
+            <SelectField value={localConfig.valueField} onValueChange={handleFieldChange}>
               {fields.filter(f => SAMPLE_FIELD_TYPES.includes(f.type)).map(f => (
                 <SelectItem key={f.name} value={f.name}>{f.alias || f.name}</SelectItem>
               ))}
-            </Select>
+            </SelectField>
           </FieldRow>
         </Section>
 
         <Section title="Symbol Settings" description="Symbol appearance">
           <FieldRow label="Symbol">
-            <Select value={localConfig.graduatedSymbolsConfig?.symbol || 'circle'} onValueChange={v => updateConfig({ graduatedSymbolsConfig: { ...localConfig.graduatedSymbolsConfig, symbol: v as any } })}>
+            <SelectField value={localConfig.graduatedSymbolsConfig?.symbol || 'circle'} onValueChange={v => updateConfig({ graduatedSymbolsConfig: { ...localConfig.graduatedSymbolsConfig, symbol: v as any } })}>
               <SelectItem value="circle">Circle</SelectItem>
               <SelectItem value="square">Square</SelectItem>
               <SelectItem value="triangle">Triangle</SelectItem>
-            </Select>
+            </SelectField>
           </FieldRow>
           <FieldRow label="Base Size (px)">
             <Slider value={[localConfig.graduatedSymbolsConfig?.baseSize || 4]} min={2} max={20} step={1} onValueChange={v => updateConfig({ graduatedSymbolsConfig: { ...localConfig.graduatedSymbolsConfig, baseSize: v[0] } })} className="w-64" />
@@ -700,11 +910,11 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
 
         <Section title="Classification" description="Classification method for symbol sizes">
           <FieldRow label="Method">
-            <Select value={localConfig.graduatedSymbolsConfig?.method || 'natural_breaks'} onValueChange={v => handleGraduatedSymbolsClassificationChange({ method: v as ClassificationMethod })}>
+            <SelectField value={localConfig.graduatedSymbolsConfig?.method || 'natural_breaks'} onValueChange={v => handleGraduatedSymbolsClassificationChange({ method: v as ClassificationMethod }, { immediate: true })}>
               {Object.entries(CLASSIFICATION_METHOD_LABELS).map(([key, label]) => (
                 <SelectItem key={key} value={key}>{label}</SelectItem>
               ))}
-            </Select>
+            </SelectField>
           </FieldRow>
           <FieldRow label="Classes">
             <Slider value={[localConfig.graduatedSymbolsConfig?.classCount || 5]} min={2} max={8} step={1} onValueChange={v => handleGraduatedSymbolsClassificationChange({ classCount: v[0] })} className="w-64" />
@@ -717,20 +927,20 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
       <TabsContent value="proportional_symbols" className="space-y-4">
         <Section title="Value Field" description="Numeric attribute for symbol sizing">
           <FieldRow label="Field">
-            <Select value={localConfig.valueField} onValueChange={handleFieldChange}>
+            <SelectField value={localConfig.valueField} onValueChange={handleFieldChange}>
               {fields.filter(f => SAMPLE_FIELD_TYPES.includes(f.type)).map(f => (
                 <SelectItem key={f.name} value={f.name}>{f.alias || f.name}</SelectItem>
               ))}
-            </Select>
+            </SelectField>
           </FieldRow>
         </Section>
 
         <Section title="Symbol Settings" description="Proportional symbol sizing">
           <FieldRow label="Symbol">
-            <Select value={localConfig.proportionalSymbolsConfig?.symbol || 'circle'} onValueChange={v => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, symbol: v as any } })}>
+            <SelectField value={localConfig.proportionalSymbolsConfig?.symbol || 'circle'} onValueChange={v => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, symbol: v as any } })}>
               <SelectItem value="circle">Circle</SelectItem>
               <SelectItem value="square">Square</SelectItem>
-            </Select>
+            </SelectField>
           </FieldRow>
           <FieldRow label="Min Size (px)">
             <Slider value={[localConfig.proportionalSymbolsConfig?.minSize || 4]} min={2} max={20} step={1} onValueChange={v => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, minSize: v[0] } })} className="w-64" />
@@ -769,21 +979,21 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
           <>
             <Section title="Label Field" description="Attribute field to display">
               <FieldRow label="Field">
-                <Select value={localConfig.labelConfig?.field || ''} onValueChange={v => updateConfig({ labelConfig: { ...localConfig.labelConfig, field: v } })}>
+                <SelectField value={localConfig.labelConfig?.field || ''} onValueChange={v => updateConfig({ labelConfig: { ...localConfig.labelConfig, field: v } })}>
                   {fields.map(f => <SelectItem key={f.name} value={f.name}>{f.alias || f.name}</SelectItem>)}
-                </Select>
+                </SelectField>
               </FieldRow>
             </Section>
 
             <Section title="Placement" description="Where to place labels relative to features">
               <FieldRow label="Placement">
-                <Select value={localConfig.labelConfig?.placement || 'point'} onValueChange={v => updateConfig({ labelConfig: { ...localConfig.labelConfig, placement: v as any } })}>
+                <SelectField value={localConfig.labelConfig?.placement || 'point'} onValueChange={v => updateConfig({ labelConfig: { ...localConfig.labelConfig, placement: v as any } })}>
                   <SelectItem value="point">Point</SelectItem>
                   <SelectItem value="line">Line</SelectItem>
                   <SelectItem value="line-center">Line Center</SelectItem>
                   <SelectItem value="polygon-centroid">Polygon Centroid</SelectItem>
                   <SelectItem value="polygon-internal">Polygon Internal</SelectItem>
-                </Select>
+                </SelectField>
               </FieldRow>
             </Section>
 

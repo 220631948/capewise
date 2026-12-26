@@ -20,6 +20,7 @@
 #
 # DEPENDENCIES:
 #   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
+#   - ./.github/actions/run-gates (ESLint + npm run typecheck)
 #   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
 #
 # DATA FLOW:
@@ -36,6 +37,8 @@
 #     persist-credentials: false on all checkout steps.
 #   - 2026-12-25: validate_and_test runs all discovered CI-safe tests via
 #     `npm run test:all` (which delegates to `npm run test:discover`).
+#   - 2026-12-26: validate_and_test delegates ESLint and TypeScript typecheck to
+#     `./.github/actions/run-gates` to stay aligned with `.github/workflows/ci.yml`.
 #
 # AI AGENT NOTES:
 #   - Never add push triggers on feature branches here
@@ -82,11 +85,8 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
-      - name: Static lint analysis
-        run: npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
-
-      - name: TypeScript typecheck
-        run: npm run typecheck
+      - name: Run ESLint and TypeScript typecheck
+        uses: ./.github/actions/run-gates
 
       - name: Run discovered test suites (test:all)
         if: ${{ !inputs.skip_tests }}

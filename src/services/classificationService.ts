@@ -38,6 +38,10 @@
  *     Fisher-Jenks over weighted unique value runs and eliminated O(n^2) low-cardinality
  *     stdDev and redundant Set/sort passes.
  *   - All algorithms deterministic (no Math.random)
+ *   - 2026-12-26: Fixed jenksNaturalBreaks DP overwrite bug using flat typed
+ *     arrays (Int32Array/Float64Array), replaced O(n^2) low-cardinality stdDev
+ *     plus redundant Set/sort allocations with linear passes, and normalized
+ *     classCount + base-row TypedArray.fill initialization for CodeQL safety.
  * ============================================================
  */
 
@@ -120,6 +124,7 @@ function collapseSortedRuns(sortedData: Float64Array): {
 // ------------------------------------------------------------
 function computeMeanAndStdDev(data: ArrayLike<number>): { mean: number; stdDev: number } {
   const n = data.length;
+  if (n === 0) return { mean: NaN, stdDev: NaN };
   let sum = 0;
   for (let i = 0; i < n; i++) {
     sum += data[i];
@@ -229,11 +234,10 @@ function jenksNaturalBreaksFromRuns(
   classCount: number
 ): number[] {
   const m = uniqueSorted.length;
-  if (m === 0 || classCount <= 0) return [];
-  if (classCount >= m) return [...uniqueSorted];
-  if (classCount === 1) return [uniqueSorted[m - 1]];
-
-  const k = classCount;
+  const k = Math.trunc(Number(classCount));
+  if (m === 0 || !Number.isFinite(k) || k <= 0) return [];
+  if (k >= m) return [...uniqueSorted];
+  if (k === 1) return [uniqueSorted[m - 1]];
 
   // Shift values by the minimum for numerical stability in squared-sum prefix arrays.
   const offset = uniqueSorted[0];
