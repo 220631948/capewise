@@ -33,7 +33,6 @@
  *   - MapCanvasControls (professional MapLibre chrome controls)
  *   - MapCanvasStatusOverlay (loading / error / empty states)
  *   - hierarchy constants: BASEMAP_FIRST, RASTER_SECOND, VECTOR_THIRD, DRAW_TOP
- *   - useStableDrawOrder hook (gated moveLayer enforcement)
  *
  * DEPENDENCIES:
  *   - react-map-gl/maplibre (Map, Source, Layer, NavigationControl,
@@ -418,67 +417,6 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
 });
 
 MapCanvasStatusOverlay.displayName = 'MapCanvasStatusOverlay';
-
-// ============================================================
-// Draw-order enforcement — gated replacement for the previous
-// moveLayer hack. Keeps gl-draw-* layers on top without churn
-// during basemap switches. Safe to remove if no layers mount
-// after DrawControl.
-// ============================================================
-export function useStableDrawOrder(
-  mapRef: React.RefObject<any>,
-  deps: unknown[],
-  isBasemapSwitching = false
-) {
-  const timerRef = useRef<number | null>(null);
-  const depsKey = deps
-    .map((d) => (typeof d === 'object' && d !== null ? JSON.stringify(d) : String(d)))
-    .join('|');
-
-  useEffect(() => {
-    void depsKey;
-    const map = mapRef.current?.getMap?.() ?? mapRef.current;
-    if (!map || isBasemapSwitching) return;
-
-    const enforce = () => {
-      try {
-        if (typeof map.isStyleLoaded === 'function' && !map.isStyleLoaded()) return;
-        const style = map.getStyle?.();
-        if (!style?.layers) return;
-        const drawLayers = style.layers.filter(
-          (l: any) => l.id.startsWith('gl-draw-') || l.id === 'guide'
-        );
-        // Only move when draw layers are not already last
-        const lastIds = style.layers.slice(-drawLayers.length).map((l: any) => l.id);
-        const drawIds = drawLayers.map((l: any) => l.id);
-        const alreadyOnTop = drawIds.every((id: string) => lastIds.includes(id));
-        if (alreadyOnTop) return;
-        drawLayers.forEach((layer: any) => {
-          if (map.getLayer?.(layer.id)) map.moveLayer(layer.id);
-        });
-      } catch {
-        // map may be torn down mid-transition
-      }
-    };
-
-    const debounced = () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(enforce, 320) as unknown as number;
-    };
-
-    // Gate behind styledata + idle, but debounce heavily to avoid churn
-    map.on?.('styledata', debounced);
-    map.on?.('idle', debounced);
-    const tid = window.setTimeout(enforce, 600) as unknown as number;
-
-    return () => {
-      window.clearTimeout(tid);
-      if (timerRef.current) window.clearTimeout(timerRef.current);
-      map.off?.('styledata', debounced);
-      map.off?.('idle', debounced);
-    };
-  }, [mapRef, depsKey, isBasemapSwitching]);
-}
 
 // Re-export helper so MapPage can gate on basemap switching
 export default MapCanvasControls;
