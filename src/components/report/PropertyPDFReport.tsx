@@ -75,6 +75,7 @@ import { ShieldAlert, CheckCircle, Info, Landmark, ShieldCheck } from 'lucide-re
 import { buildDossierModel, buildTaxSection, buildPlanningSection } from '@/services/dossierModel';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { formatCurrency } from '@/utils/formatters';
+import { Table, TableHead } from '@/components/ui/Table';
 
 interface PropertyPDFReportProps {
   properties: any;
@@ -218,12 +219,12 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
         </div>
 
         <div className="border border-surface-200 rounded-lg overflow-hidden animate-in fade-in">
-          <table className="w-full text-left border-collapse text-xs">
+          <Table disableWrapper caption="Historical property valuation trend" className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-surface-100 text-surface-700 font-bold border-b border-surface-200">
-                <th className="p-2 border-r border-surface-200">Year</th>
-                <th className="p-2 border-r border-surface-200">Historical / Estimated Value</th>
-                <th className="p-2">Market Comp Momentum</th>
+                <TableHead className="h-auto p-2 font-bold text-surface-700 border-r border-surface-200">Year</TableHead>
+                <TableHead className="h-auto p-2 font-bold text-surface-700 border-r border-surface-200">Historical / Estimated Value</TableHead>
+                <TableHead className="h-auto p-2 font-bold text-surface-700">Market Comp Momentum</TableHead>
               </tr>
             </thead>
             <tbody>
@@ -243,7 +244,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
                 </tr>
               )}
             </tbody>
-          </table>
+          </Table>
         </div>
 
         {/* Dynamic Valuation Trend Momentum Chart */}
