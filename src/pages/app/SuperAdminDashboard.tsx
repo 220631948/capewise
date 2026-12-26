@@ -186,7 +186,7 @@ export const SuperAdminDashboard: React.FC = () => {
           <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-md">
             <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
               <div className="flex items-center gap-2">
-                <Radio className="w-4.5 h-4.5 text-state-success animate-pulse" />
+                <Radio className="w-4.5 h-4.5 text-state-success" aria-hidden="true" />
                 <h2 className="font-semibold text-sm text-surface-900 dark:text-surface-300">Centralized API Request Interceptor (Diagnostics Log)</h2>
               </div>
               <span className="text-[10px] font-mono bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 px-2 py-0.5 rounded text-surface-500 uppercase tracking-widest font-bold">
@@ -284,7 +284,7 @@ export const SuperAdminDashboard: React.FC = () => {
 
               <div className="p-3 bg-surface-50 dark:bg-surface-900/40 border border-surface-200 dark:border-surface-800 rounded-lg space-y-1.5">
                 <span className="flex items-center gap-1.5 text-xs text-surface-800 dark:text-white font-medium">
-                  <span className="w-1.5 h-1.5 bg-state-success rounded-full animate-ping" />
+                  <span className="w-1.5 h-1.5 bg-state-success rounded-full" aria-hidden="true" />
                   Service Connection status
                 </span>
                 <p className="text-[11px] text-surface-400 dark:text-surface-500">Google Workspace Scopes and Firebase Integration verified operational.</p>

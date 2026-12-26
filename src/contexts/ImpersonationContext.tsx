@@ -356,7 +356,7 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
       {toast && (
         <div 
           id="impersonation-toast"
-          className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3.5 bg-state-error/95 border border-state-error/30 text-state-error text-sm font-semibold rounded-lg shadow-2xl animate-bounce max-w-sm"
+          className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3.5 bg-state-error/95 border-2 border-state-error text-state-error text-sm font-semibold rounded-lg shadow-2xl transition-opacity duration-200 max-w-sm"
         >
           <AlertTriangle className="h-5 w-5 text-state-error shrink-0" />
           <span className="flex-1">{toast.message}</span>

@@ -520,7 +520,7 @@ export const AppScreensExplorer: React.FC = () => {
                   {/* Mockup Topbar */}
                   <div className="mb-4 flex items-center justify-between border-b border-surface-50/15 pb-3">
                     <div className="flex items-center gap-2">
-                      <div className="h-2.5 w-2.5 rounded-full bg-accent-emerald-400 animate-pulse" />
+                      <div className="h-2.5 w-2.5 rounded-full bg-accent-emerald-400" aria-hidden="true" />
                       <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-accent-emerald-300">
                         {selectedWorkstation.mockupData.status}
                       </span>

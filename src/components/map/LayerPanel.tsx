@@ -882,7 +882,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                      <div className="space-y-1">
                         <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 border border-primary-100 rounded-lg">
                            <div className="flex items-center gap-2">
-                              <div className="w-2 h-2 rounded-full bg-primary-500 animate-ping" />
+                              <div className="w-2 h-2 rounded-full bg-primary-500" aria-hidden="true" />
                               <span className="text-[10px] font-bold text-primary-700 uppercase tracking-tight">Spatial Project Pulse</span>
                            </div>
                            <button
