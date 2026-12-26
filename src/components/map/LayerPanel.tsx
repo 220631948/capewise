@@ -99,8 +99,8 @@ import {
 import { Button } from "@/components/ui/Button";
 import { DisclosureButton } from "@/components/ui/DisclosureButton";
 import { ToggleButton } from "@/components/ui/ToggleButton";
-import { Switch } from "@/components/ui/Switch";
 import { IconButton } from "@/components/ui/IconButton";
+import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/utils";
 import { AddLayerDialog } from "./AddLayerDialog";
 import { useToast } from "@/components/ui/useToast";
@@ -892,9 +892,9 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                    <SortableContext items={Array.from(new Set(activeLayers))} strategy={verticalListSortingStrategy}>
                      <div className="space-y-1">
-                        <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 border border-primary-100 rounded-lg">
-                           <div className="flex items-center gap-2">
-                              <div className="w-2 h-2 rounded-full bg-primary-500 animate-ping" />
+                        <div className="flex items-center justify-between gap-2 p-2 mb-1 bg-primary-50 border border-primary-100 rounded-lg">
+                           <div className="flex items-center gap-2 min-w-0">
+                              <div className="w-2 h-2 rounded-full bg-primary-500 animate-ping shrink-0" />
                               <label htmlFor="layer-panel-project-pulse" className="text-[10px] font-bold text-primary-700 uppercase tracking-tight cursor-pointer">Spatial Project Pulse</label>
                            </div>
                            <Switch
@@ -905,7 +905,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                              className="shrink-0"
                            />
                         </div>
-                        <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 dark:bg-primary-950 border border-primary-100 dark:border-primary-800 rounded-lg">
+                        <div className="flex items-center justify-between gap-2 p-2 mb-1 bg-primary-50 dark:bg-primary-950 border border-primary-100 dark:border-primary-800 rounded-lg">
                            <div className="flex flex-col gap-0.5 min-w-0">
                               <label htmlFor="layer-panel-suburb-choropleth" className="text-[10px] font-bold text-primary-700 dark:text-primary-300 uppercase tracking-tight cursor-pointer">
                                 Suburb Valuation Choropleth
@@ -1070,18 +1070,18 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                    </ToggleButton>
                  </div>
                  
-                 <div className="mt-3 grid grid-cols-2 gap-2 px-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <label htmlFor="layer-panel-hillshade" className="text-xs font-semibold text-surface-700 cursor-pointer">Terrain Hillshade</label>
+                 <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2 px-1">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <label htmlFor="layer-panel-terrain-hillshade" className="text-xs font-semibold text-surface-700 cursor-pointer truncate">Terrain Hillshade</label>
                       <Switch
-                        id="layer-panel-hillshade"
+                        id="layer-panel-terrain-hillshade"
                         checked={showHillshade}
                         onCheckedChange={setShowHillshade}
                         aria-label="Terrain hillshade"
                       />
                     </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <label htmlFor="layer-panel-3d-mode" className="text-xs font-semibold text-surface-700 font-medium cursor-pointer">3D Mode</label>
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <label htmlFor="layer-panel-3d-mode" className="text-xs font-semibold text-surface-700 font-medium cursor-pointer truncate">3D Mode</label>
                       <Switch
                         id="layer-panel-3d-mode"
                         checked={is3DMap}
@@ -1116,8 +1116,10 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                  </div>
                  
                  <div className="mt-4 flex flex-col px-1 pt-3 border-t border-surface-200">
-                    <div className="flex items-center justify-between pointer-events-auto gap-2">
-                      <label htmlFor="layer-panel-historical-imagery" className="text-xs font-semibold text-surface-700 flex items-center gap-1.5 cursor-pointer"><Globe className="h-3.5 w-3.5 text-primary-500" /> Historical Imagery (EE)</label>
+                    <div className="flex items-center justify-between gap-2 pointer-events-auto">
+                      <label htmlFor="layer-panel-historical-imagery" className="text-xs font-semibold text-surface-700 flex items-center gap-1.5 cursor-pointer min-w-0">
+                        <Globe className="h-3.5 w-3.5 text-primary-500 shrink-0" /> Historical Imagery (EE)
+                      </label>
                       <Switch
                         id="layer-panel-historical-imagery"
                         checked={historicalYear !== null}
