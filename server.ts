@@ -68,6 +68,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     and persisted checkout session checks on POST /api/commercial/webhook/payment and
  *     POST /api/billing/webhook (removing the || 199 fallback) so underpaid or mismatched
  *     webhooks fail closed with HTTP 400 before PDF generation, ledger writes, or token minting.
+ *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
+ *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
+ *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
+ *     so gatewaySubscriptionToken and previousGatewaySubscriptionToken are never returned to clients.
  *   - 2026-12-25 (order status lookup hardening): removed direct commercial_transactions/{reference}
  *     document lookup from GET /api/commercial/orders/:reference/status and restricted lookups to
  *     validated high-entropy sessionId queries via isValidOrderLookupToken (blocking sequential
@@ -468,7 +472,10 @@ import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
-import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
+import {
+  SubscriptionStore,
+  sanitizeSubscriptionForClient,
+} from "./src/services/billing/SubscriptionStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
 import { handleConsentPrerequisiteRequest } from './src/services/permitwise/ConsentPrerequisiteService.ts';
 import {
@@ -3195,20 +3202,8 @@ async function startServer() {
       const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
       const plan = PLAN_CATALOG[planId];
 
-      const sanitizeSubscription = (sub: Record<string, unknown>) => {
-        const {
-          gatewaySubscriptionToken: _gt,
-          previousGatewaySubscriptionToken: _pgt,
-          ...safeFields
-        } = sub;
-        return {
-          ...safeFields,
-          hasGatewayMandate: Boolean(sub.gatewaySubscriptionToken),
-        };
-      };
-
       const subscription = storedSub
-        ? sanitizeSubscription({
+        ? sanitizeSubscriptionForClient({
             ...storedSub,
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
@@ -3376,7 +3371,7 @@ async function startServer() {
 
         return res.json({
           success: true,
-          subscription: updated,
+          subscription: sanitizeSubscriptionForClient(updated),
           requiresManualReconciliation,
           message: "Auto-renewal canceled. Your plan remains active until the end of the current billing period.",
         });
@@ -3485,7 +3480,7 @@ async function startServer() {
 
         return res.json({
           success: true,
-          subscription: updated,
+          subscription: sanitizeSubscriptionForClient(updated),
           message: "Auto-renewal resumed. Your workspace plan will renew automatically at the next billing date.",
         });
       } catch (err) {
@@ -3631,7 +3626,7 @@ async function startServer() {
             success: true,
             mode: 'in_place',
             direction,
-            subscription: updated,
+            subscription: sanitizeSubscriptionForClient(updated),
             message: `Plan ${direction === 'downgrade' ? 'downgraded' : 'upgraded'} to ${targetPlan.name} (R${targetPlan.monthlyPriceZar}/mo).`,
           });
         }
@@ -3732,7 +3727,7 @@ async function startServer() {
 
         return res.json({
           portalUrl: "/app/settings?tab=billing",
-          subscription,
+          subscription: sanitizeSubscriptionForClient(subscription),
           invoicesCount: invoices.length,
           capabilities: {
             canUpgrade: true,
