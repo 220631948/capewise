@@ -786,6 +786,21 @@ const pmtilesDescriptorLimiter = rateLimit({
   }
 });
 
+// Authenticated vector tile routes (/api/tiles/properties/* and /api/tiles/:layerId/*):
+// MapLibre bursts ~20-40 tile requests per viewport pan/zoom, so allow high per-minute
+// throughput while protecting auth, Firestore, and tile-generation paths from abuse.
+const vectorTilesLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many vector tile requests, please try again later.", code: "RATE_LIMITED" },
+  validate: {
+    trustProxy: false,
+    forwardedHeader: false
+  }
+});
+
 let firebaseConfig: FirebaseAdminConfig | null = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
 
@@ -4541,7 +4556,7 @@ async function startServer() {
     propertyTileService,
   });
 
-  app.get('/api/tiles/properties/:z/:x/:y.pbf', requireAuth(), async (req, res, next) => {
+  app.get('/api/tiles/properties/:z/:x/:y.pbf', vectorTilesLimiter, requireAuth(), async (req, res, next) => {
     const { identity } = (req as AuthedRequest).auth;
     const callerTenant = identity.tenantId || null;
     const isSuper = identity.isSuperAdmin;
@@ -4586,7 +4601,7 @@ async function startServer() {
   // Kill switch defaults off; any non-200 keeps the client on /api/tiles.
   app.get('/api/tiles/pmtiles/cadastre', pmtilesDescriptorLimiter, createCadastrePmtilesDescriptorHandler());
 
-  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
+  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', vectorTilesLimiter, requireAuth(), async (req, res) => {
     // requireAuth() in the chain widens Express's route-param inference to string | string[];
     // this route has no wildcard segment, so every param is always a plain string.
     const { layerId, z, x, y } = req.params as Record<string, string>;
