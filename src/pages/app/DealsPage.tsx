@@ -48,7 +48,7 @@
  *
  * DEPENDENCIES:
  *   - @/hooks/useDeals (useDeals) — tenantId persisted via createDeal/updateDealStage
- *   - @/types/domain (DealRecord, DealStage, DEAL_STAGE_LABELS, next/prevDealStage — canonical)
+ *   - @/types/domain (DealRecord, DealStage, DEAL_STAGE_LABELS, nextActionForStage, next/prevDealStage — canonical)
  *   - @/components/deals/kanban/KanbanBoard, KanbanColumn, KanbanCard (@dnd-kit drag + dropdown fallback)
  *   - @/components/deals/AddDealDialog
  *   - @/components/export/ExportChoiceDialog (ExportMode/ExportFormat)
@@ -110,13 +110,14 @@ import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { downloadBlob } from '@/utils/blobDownload';
 import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
-import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
+import { DEAL_STAGE_LABELS, nextActionForStage, nextDealStage, prevDealStage } from '@/types/domain';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { SortableTableHead } from '@/components/ui/Table';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
+import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
 import { runDirectStageUpdate } from '@/components/deals/dealStageMutation';
@@ -198,22 +199,6 @@ const FALLBACK_FIXTURE_DEALS: DealRecord[] = [
   { id: 'deal-3104', parcelId: 'wcgp-3104', projectName: 'Durbanville Mixed-Use Redevelopment', address: '12 Wellington Road, Durbanville', stage: 'due_diligence' as DealStage, priority: 'Medium' as DealPriority, value: 6200000, notes: 'Zoning: GB1 • Extent: 980m² • Secondary dwelling rights confirmed • Water services cleared', expectedCloseDate: '2026-12-01', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
   { id: 'deal-5509', parcelId: 'wcgp-5509', projectName: 'Stellenbosch Winelands Boutique Reserve', address: 'Helshoogte Pass, Stellenbosch', stage: 'lead' as DealStage, priority: 'Low' as DealPriority, value: 19500000, notes: 'Zoning: AG • Extent: 42,000m² • Agricultural tourism overlay • Heritage survey underway', expectedCloseDate: '2027-02-28', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
 ];
-
-function nextActionForStage(stage: DealStage): string {
-  const map: Record<DealStage, string> = {
-    lead: 'Qualify & assign — confirm owner & mandate',
-    qualified: 'Run site & zoning feasibility (DMS 2015)',
-    site_analysis: 'Complete due diligence checklist & OSINT',
-    due_diligence: 'Order valuation & GV2025 rates audit',
-    valuation: 'Prepare offer terms & negotiation deck',
-    negotiation: 'Issue LOI / offer and track acceptance',
-    offer: 'Move to conveyancing — conditions precedent',
-    under_contract: 'Lodge transfer & monitor registration',
-    closed: 'Archive & hand over — no action',
-    lost: 'Post-mortem & archive — no action',
-  };
-  return map[stage] ?? 'Update stage';
-}
 
 function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig[]; enrichedDeals: Array<DealRecord & { monthlyRatesZar: number; value: number }> }) {
   const total = enrichedDeals.reduce((s, d) => s + (d.value || 0), 0) || 1;
@@ -1267,6 +1252,7 @@ export default function DealsPage() {
                                 >
                                   <RefreshCw className={cn('h-3 w-3', isSyncingPending && 'animate-spin')} aria-hidden="true" />
                                   Retry Sync
+                                  <ActionItemContext itemName={deal.projectName} />
                                 </button>
                               )}
                               <button
@@ -1274,7 +1260,8 @@ export default function DealsPage() {
                                 onClick={() => handleLocateOnMap(deal)}
                                 className="text-[11px] text-primary-400 hover:text-primary-300 inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               >
-                                <MapIcon className="h-3 w-3" aria-hidden /> Map
+                                <MapIcon className="h-3 w-3" aria-hidden="true" /> Map
+                                <ActionItemContext itemName={deal.projectName} />
                               </button>
                               <button
                                 type="button"
@@ -1282,7 +1269,8 @@ export default function DealsPage() {
                                 className="text-[11px] text-surface-700 hover:text-surface-700 inline-flex items-center gap-1 font-mono min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                                 title="Open Deal Intelligence Dossier"
                               >
-                                <FileText className="h-3 w-3" aria-hidden /> Dossier
+                                <FileText className="h-3 w-3" aria-hidden="true" /> Dossier
+                                <ActionItemContext itemName={deal.projectName} />
                               </button>
                               {deal.stage !== 'closed' && (
                                 <button
@@ -1293,6 +1281,7 @@ export default function DealsPage() {
                                   className="text-[11px] text-state-success hover:text-state-success font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                   {busyStageDealIds.has(deal.id) ? 'Updating…' : 'Advance →'}
+                                  <ActionItemContext itemName={deal.projectName} />
                                 </button>
                               )}
                             </div>
