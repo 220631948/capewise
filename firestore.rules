@@ -169,6 +169,14 @@ service cloud.firestore {
       return isDocOwner() && (resource.data.get('tenantId', '') == '' || resource.data.get('tenantId', null) == null);
     }
 
+    function isDocTaskAdmin() {
+      return isTenantAdmin(resource.data.get('tenantId', ''));
+    }
+
+    function isLegacyTaskUpdate() {
+      return isLegacyUntenantedOwner() && isRequestOwnerMatch() && isOwnerUnchanged() && isRequestTenantMatch();
+    }
+
     // A tenant-less (solo) user stores documents tagged with their own uid.
     // Ownership therefore scopes correctly when the document carries no
     // tenantId at all, or carries one equal to the caller's own uid — never
@@ -458,19 +466,8 @@ service cloud.firestore {
     match /tasks/{taskId} {
       allow read: if isDocTenantMember() || isLegacyUntenantedOwner();
       allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
-      allow update: if (
-        isDocTenantMember() &&
-        isRequestTenantMatch() &&
-        isTenantUnchanged() &&
-        isOwnerUnchanged() &&
-        ((isDocOwner() && isRequestOwnerMatch()) || isTenantAdmin(resource.data.get('tenantId', '')))
-      ) || (
-        isLegacyUntenantedOwner() &&
-        isRequestOwnerMatch() &&
-        isOwnerUnchanged() &&
-        isRequestTenantMatch()
-      );
-      allow delete: if (isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')))) || isLegacyUntenantedOwner();
+      allow update: if (isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && isOwnerUnchanged() && ((isDocOwner() && isRequestOwnerMatch()) || isDocTaskAdmin())) || isLegacyTaskUpdate();
+      allow delete: if (isDocTenantMember() && (isDocOwner() || isDocTaskAdmin())) || isLegacyUntenantedOwner();
     }
 
     // ─── Watchlists (user-scoped) ────────────────────────────────────
