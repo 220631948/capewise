@@ -57,6 +57,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { Table, TableHead } from '@/components/ui/Table';
 import { 
   ShieldAlert, 
   AlertTriangle, 
@@ -380,17 +381,20 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
               <p className="text-[11px] text-surface-400">Firebase Auth, SQL users table, and Firestore user profiles are in 100% synchronization.</p>
             </div>
           ) : (
-            <div className="overflow-x-auto border border-surface-200 dark:border-surface-900 rounded-xl">
-              <table className="w-full text-left text-xs text-surface-700 dark:text-surface-300">
-                <thead className="bg-surface-50 dark:bg-surface-900/60 font-mono text-[10px] text-surface-500 uppercase tracking-wider border-b border-surface-200 dark:border-surface-900">
-                  <tr>
-                    <th className="py-2.5 px-3">Severity / Type</th>
-                    <th className="py-2.5 px-3">Target UID / Identifier</th>
-                    <th className="py-2.5 px-3">Email Address</th>
-                    <th className="py-2.5 px-3">Issue Description</th>
-                    <th className="py-2.5 px-3">Recommended Fix</th>
-                  </tr>
-                </thead>
+            <Table
+              caption="User identity synchronization mismatches"
+              wrapperClassName="border border-surface-200 dark:border-surface-900 rounded-xl"
+              className="w-full text-left text-xs text-surface-700 dark:text-surface-300"
+            >
+              <thead className="bg-surface-50 dark:bg-surface-900/60 font-mono text-[10px] text-surface-500 uppercase tracking-wider border-b border-surface-200 dark:border-surface-900">
+                <tr>
+                  <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Severity / Type</TableHead>
+                  <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Target UID / Identifier</TableHead>
+                  <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Email Address</TableHead>
+                  <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Issue Description</TableHead>
+                  <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Recommended Fix</TableHead>
+                </tr>
+              </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
                   {filteredMismatches.map((item) => (
                     <tr key={item.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/30 transition-colors">
@@ -434,8 +438,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
                     </tr>
                   ))}
                 </tbody>
-              </table>
-            </div>
+              </Table>
           )}
         </div>
       )}
