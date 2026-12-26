@@ -74,7 +74,6 @@ export const JSX_A11Y_LEGACY_ALLOWLIST = [
   'src/components/planning/DevelopmentRightsCard.tsx',
   'src/components/planning/permitwise/OpportunityScoreCard.tsx',
   'src/components/search/OmniSearchErrorBoundary.tsx',
-  'src/components/search/OmniSearchPalette.tsx',
   'src/components/solar/InsightsTab.tsx',
   'src/components/tax/UdzTaxSimulatorStudio.tsx',
   'src/components/ui/Card.tsx',
