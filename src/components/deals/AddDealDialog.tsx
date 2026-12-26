@@ -78,6 +78,7 @@ import { DEAL_STAGES_ORDERED, DEAL_STAGE_LABELS, isValidLngLat } from '@/types/d
 import { DataConfidenceTier } from '@/types/confidence';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
+import { DisclosureButton } from '@/components/ui/DisclosureButton';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Input } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/Textarea';
@@ -605,8 +606,8 @@ const AddDealDialogInner: React.FC<
 
           {/* Expandable Captured Underwriting & Spatial Evidence Preview */}
           <div className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/70 dark:bg-surface-900/70 overflow-hidden text-xs">
-            <button
-              type="button"
+            <DisclosureButton
+              expanded={isEvidenceExpanded}
               onClick={() => setIsEvidenceExpanded(!isEvidenceExpanded)}
               className="w-full p-2.5 flex items-center justify-between text-left hover:bg-surface-200/60 dark:hover:bg-surface-900/60 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring cursor-pointer"
             >
@@ -625,7 +626,7 @@ const AddDealDialogInner: React.FC<
                 </span>
                 {isEvidenceExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               </div>
-            </button>
+            </DisclosureButton>
 
             {isEvidenceExpanded && (
               <div className="p-3 pt-0 border-t border-surface-200 dark:border-surface-800/80 space-y-2 mt-2">

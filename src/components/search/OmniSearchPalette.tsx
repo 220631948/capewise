@@ -127,6 +127,7 @@ import { useErfSearch } from '@/hooks/useErfSearch';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { useToast } from '@/components/ui/useToast';
 import { isValidLngLat, assertValidLngLat, formatSg26Code } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
@@ -1146,7 +1147,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 </button>
               ) : null}
               {SpeechRecognition && (
-                <button
+                <ToggleButton
+                  variant="unstyled"
+                  pressed={isListening}
                   onClick={toggleVoiceListening}
                   className={cn(
                     "p-1.5 rounded-lg border transition-all cursor-pointer",
@@ -1158,7 +1161,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   aria-label="Voice search"
                 >
                   {isListening ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
-                </button>
+                </ToggleButton>
               )}
               <button
                 onClick={() => setIsOpen(false)}
@@ -1173,8 +1176,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest mr-1 shrink-0">
                 Mode:
               </span>
-              <button
-                type="button"
+              <ToggleButton
+                variant="unstyled"
+                pressed={filterMode === 'all'}
                 onClick={() => {
                   setFilterMode('all');
                   setSelectedIndex(0);
@@ -1188,9 +1192,10 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               >
                 <Compass className="w-3 h-3" />
                 <span>All</span>
-              </button>
-              <button
-                type="button"
+              </ToggleButton>
+              <ToggleButton
+                variant="unstyled"
+                pressed={filterMode === 'pages'}
                 onClick={() => {
                   setFilterMode('pages');
                   setSelectedIndex(0);
@@ -1204,8 +1209,10 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               >
                 <Navigation className="w-3 h-3" />
                 <span>Pages</span>
-              </button>
-              <button
+              </ToggleButton>
+              <ToggleButton
+                variant="unstyled"
+                pressed={filterMode === 'address'}
                 onClick={() => setFilterMode('address')}
                 className={cn(
                   "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
@@ -1216,8 +1223,10 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               >
                 <MapPin className="w-3 h-3 text-state-error" />
                 <span>Address / Erf Number</span>
-              </button>
-              <button
+              </ToggleButton>
+              <ToggleButton
+                variant="unstyled"
+                pressed={filterMode === 'places'}
                 onClick={() => setFilterMode('places')}
                 className={cn(
                   "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
@@ -1228,8 +1237,10 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               >
                 <Search className="w-3 h-3 text-primary-400" />
                 <span>Places (Google)</span>
-              </button>
-              <button
+              </ToggleButton>
+              <ToggleButton
+                variant="unstyled"
+                pressed={filterMode === 'ai'}
                 onClick={() => setFilterMode('ai')}
                 className={cn(
                   "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
@@ -1239,8 +1250,10 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 )}
               >
                 <span>AI spatial query</span>
-              </button>
-              <button
+              </ToggleButton>
+              <ToggleButton
+                variant="unstyled"
+                pressed={filterMode === 'layers'}
                 onClick={() => setFilterMode('layers')}
                 className={cn(
                   "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
@@ -1251,7 +1264,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               >
                 <Layers className="w-3 h-3 text-state-success" />
                 <span>Layer & Styler Filter</span>
-              </button>
+              </ToggleButton>
             </div>
 
             {/* Results Body */}

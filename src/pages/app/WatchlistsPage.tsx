@@ -67,6 +67,7 @@ import { useWatchlists, type Watchlist, type WatchlistFilters } from '@/hooks/us
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
@@ -574,14 +575,15 @@ export const WatchlistsPage = ({
                          >
                            <Pencil className="h-4 w-4" aria-hidden="true" />
                          </button>
-                         <button 
-                           type="button"
+                         <ToggleButton
+                           variant="unstyled"
+                           pressed={Boolean(wl.alertsEnabled)}
                            onClick={() => handleToggleAlerts(wl)}
                            aria-label={wl.alertsEnabled ? `Disable alerts for ${wl.name}` : `Enable alerts for ${wl.name}`}
                            className="p-1 text-surface-400 hover:text-state-error transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                          >
                            {wl.alertsEnabled ? <Bell className="h-4 w-4 text-state-error" /> : <Bell className="h-4 w-4" />}
-                         </button>
+                         </ToggleButton>
                          <button 
                            type="button"
                            onClick={() => handleDeleteWatchlist({ id: wl.id, name: wl.name })} 

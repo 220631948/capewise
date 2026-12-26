@@ -54,6 +54,7 @@ import {
 } from 'lucide-react';
 import { CategorySummary, PlaceRecord } from '../../types/neighborhood';
 import { AmenityCategory } from '../../services/neighborhood/categoryMap';
+import { DisclosureButton } from '@/components/ui/DisclosureButton';
 
 interface AmenityCategoryCardProps {
   summary: CategorySummary;
@@ -84,8 +85,9 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
   return (
     <div className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/60 overflow-hidden transition-all">
       {/* Category Header */}
-      <button
-        type="button"
+      <DisclosureButton
+        expanded={isExpanded}
+        controlsId={`amenity-category-${summary.category}`}
         onClick={() => setIsExpanded(!isExpanded)}
         className="w-full flex items-center justify-between p-3.5 text-left hover:bg-surface-100/50 dark:hover:bg-surface-800/50 transition-colors"
       >
@@ -115,11 +117,14 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
             <ChevronDown className="w-4 h-4 text-surface-400" />
           )}
         </div>
-      </button>
+      </DisclosureButton>
 
       {/* Expanded Place List */}
       {isExpanded && summary.places.length > 0 && (
-        <div className="border-t border-surface-200 dark:border-surface-800 p-2.5 space-y-1.5 bg-surface-100/40 dark:bg-surface-900/40">
+        <div
+          id={`amenity-category-${summary.category}`}
+          className="border-t border-surface-200 dark:border-surface-800 p-2.5 space-y-1.5 bg-surface-100/40 dark:bg-surface-900/40"
+        >
           {summary.places.map(place => (
             <div
               key={place.id}

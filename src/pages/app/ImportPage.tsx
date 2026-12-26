@@ -898,6 +898,8 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             <Button
               variant="outline"
               size="sm"
+              aria-expanded={showSchemaGuide}
+              aria-controls="import-schema-guide-panel"
               onClick={() => setShowSchemaGuide((prev) => !prev)}
               className="flex items-center gap-1.5"
             >
@@ -908,7 +910,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
         {/* Inline Schema Guide */}
         {showSchemaGuide && (
-          <Card className="p-5 border border-surface-200 bg-surface-100/60 shadow-sm">
+          <Card id="import-schema-guide-panel" className="p-5 border border-surface-200 bg-surface-100/60 shadow-sm">
             <div className="flex items-center gap-2 mb-3">
               <FileSpreadsheet className="h-4 w-4 text-primary-600" />
               <h2 className="text-sm font-semibold text-surface-900">Accepted CSV Formats & Guardrails</h2>

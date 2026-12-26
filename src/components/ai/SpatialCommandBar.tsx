@@ -52,6 +52,7 @@ import { geminiService, SpatialQueryFilters } from '@/services/geminiService';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 
 interface SpatialCommandBarProps {
@@ -161,8 +162,9 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
 
       {activeProject && (
         <div className="flex justify-center">
-          <button
-            type="button"
+          <ToggleButton
+            variant="unstyled"
+            pressed={maskToProject}
             onClick={handleToggleMask}
             className={cn(
               "flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50",
@@ -173,7 +175,7 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
           >
             <Target className={cn("w-3.5 h-3.5", maskToProject ? "text-primary-600 animate-pulse" : "text-surface-400")} />
             <span>Project Mask: {maskToProject ? `Active (${activeProject.title})` : `Offline (${activeProject.title})`}</span>
-          </button>
+          </ToggleButton>
         </div>
       )}
     </div>

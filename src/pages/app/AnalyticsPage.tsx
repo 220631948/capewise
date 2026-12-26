@@ -83,6 +83,7 @@ import {
   Lock
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
@@ -1580,9 +1581,11 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
                 <div className="space-y-2 pt-2 border-t border-surface-100">
                   {ST_SQL_TEMPLATES.map((tmpl, idx) => (
-                    <button
+                    <ToggleButton
                       id={`bq-template-btn-${idx}`}
                       key={tmpl.id}
+                      variant="unstyled"
+                      pressed={selectedTemplateId === tmpl.id}
                       onClick={() => {
                         setSelectedTemplateId(tmpl.id);
                         setBqLimit(tmpl.defaultLimit);
@@ -1596,7 +1599,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     >
                       <span className="font-bold">{tmpl.title}</span>
                       <span className="text-[10px] font-mono text-surface-400 line-clamp-1">{tmpl.id} · limit {tmpl.defaultLimit}</span>
-                    </button>
+                    </ToggleButton>
                   ))}
                 </div>
               </div>
@@ -1928,7 +1931,9 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               <div className="bg-surface-900 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
                 <div className="flex items-center justify-between border-b border-surface-900 pb-3">
                   <div className="flex gap-2">
-                    <button
+                    <ToggleButton
+                      variant="unstyled"
+                      pressed={pythonSubTab === 'code'}
                       onClick={() => setPythonSubTab('code')}
                       className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
                         pythonSubTab === 'code'
@@ -1937,8 +1942,10 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       }`}
                     >
                       Generated Python Script
-                    </button>
-                    <button
+                    </ToggleButton>
+                    <ToggleButton
+                      variant="unstyled"
+                      pressed={pythonSubTab === 'terminal'}
                       onClick={() => setPythonSubTab('terminal')}
                       className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
                         pythonSubTab === 'terminal'
@@ -1947,7 +1954,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       }`}
                     >
                       <Terminal className="w-3.5 h-3.5" /> Unix CLI Console
-                    </button>
+                    </ToggleButton>
                   </div>
                   <span className="text-[10px] font-mono border border-surface-800 text-state-success px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
                     Offline Compliant (Pip)

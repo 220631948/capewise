@@ -100,6 +100,7 @@
 import React, { useState, useMemo } from 'react';
 import { Layers, ChevronDown, ChevronUp, Map, Eye, Zap, ShieldAlert, FileText, Car, Building2, Landmark, FlaskConical, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { getZoningLegendItems, getLandUseLegendItems } from './ThematicStyles';
 import { getLayer, resolveCanonicalId } from '@/registry/mapLayerRegistry';
 import { SymbologyLegend } from './SymbologyLegend';
@@ -441,7 +442,9 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
         <>
           {/* Tabs */}
           <div className="flex p-1 bg-surface-100/60 dark:bg-surface-800/60 border-b border-surface-200/70 dark:border-surface-700/60 shrink-0">
-            <button
+            <ToggleButton
+              variant="unstyled"
+              pressed={legendTab === 'active'}
               onClick={() => setLegendTab('active')}
               className={cn(
                 "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
@@ -451,8 +454,10 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               )}
             >
               Active ({activeLegendItems.length})
-            </button>
-            <button
+            </ToggleButton>
+            <ToggleButton
+              variant="unstyled"
+              pressed={legendTab === 'reference'}
               onClick={() => setLegendTab('reference')}
               className={cn(
                 "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
@@ -462,7 +467,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               )}
             >
               Reference Guide
-            </button>
+            </ToggleButton>
           </div>
 
           {/* Legend Entries */}

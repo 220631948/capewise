@@ -94,6 +94,7 @@ import { geospatialProviderRegistry } from '@/services/geospatialProviders/Geosp
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { formatExportToastSummary } from '@/utils/displayCopy';
 
 export interface OpenDataExplorerModalProps {
@@ -483,9 +484,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
             {activeTab === 'curated' && (
               <nav aria-label="Dataset categories" className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-thin flex-nowrap sm:flex-wrap">
                 {CATEGORIES.map(cat => (
-                  <button
+                  <ToggleButton
                     key={cat.id}
-                    type="button"
+                    variant="unstyled"
+                    pressed={selectedCategory === cat.id}
                     onClick={() => setSelectedCategory(cat.id)}
                     className={cn(
                       'min-h-[44px] shrink-0 px-3.5 py-1.5 text-[11px] font-medium rounded-lg whitespace-nowrap transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
@@ -495,7 +497,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                     )}
                   >
                     {cat.label}
-                  </button>
+                  </ToggleButton>
                 ))}
               </nav>
             )}

@@ -57,6 +57,7 @@ import {
   Legend
 } from 'recharts';
 import { Badge } from '@/components/ui/Badge';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { cn } from '@/lib/utils';
 import { formatZarCompact } from '@/utils/formatters';
 
@@ -223,7 +224,9 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
 
         {/* Model Selector Pills */}
         <div className="flex items-center gap-1 bg-surface-100 p-1 rounded-xl shrink-0 self-start md:self-auto">
-          <button
+          <ToggleButton
+            variant="unstyled"
+            pressed={modelType === 'ensemble'}
             onClick={() => setModelType('ensemble')}
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
@@ -233,8 +236,10 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             )}
           >
             Spatial Ensemble
-          </button>
-          <button
+          </ToggleButton>
+          <ToggleButton
+            variant="unstyled"
+            pressed={modelType === 'gradient_boost'}
             onClick={() => setModelType('gradient_boost')}
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
@@ -244,8 +249,10 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             )}
           >
             XGBoost Cadastre
-          </button>
-          <button
+          </ToggleButton>
+          <ToggleButton
+            variant="unstyled"
+            pressed={modelType === 'cagr_spatial'}
             onClick={() => setModelType('cagr_spatial')}
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
@@ -255,7 +262,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             )}
           >
             Linear CAGR
-          </button>
+          </ToggleButton>
         </div>
       </div>
 
@@ -274,8 +281,10 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
           </div>
           <div className="flex items-center gap-2">
             {[1, 3, 5, 10].map(yr => (
-              <button
+              <ToggleButton
                 key={yr}
+                variant="unstyled"
+                pressed={horizonYears === yr}
                 onClick={() => setHorizonYears(yr)}
                 className={cn(
                   "flex-1 py-1.5 rounded-lg text-xs font-semibold border transition-all",
@@ -285,7 +294,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                 )}
               >
                 {yr} Yr
-              </button>
+              </ToggleButton>
             ))}
           </div>
         </div>
@@ -297,7 +306,9 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             Macroeconomic & Zoning Scenario
           </span>
           <div className="grid grid-cols-2 gap-1.5">
-            <button
+            <ToggleButton
+              variant="unstyled"
+              pressed={scenario === 'base'}
               onClick={() => setScenario('base')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -307,8 +318,10 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               )}
             >
               📊 Baseline Trend
-            </button>
-            <button
+            </ToggleButton>
+            <ToggleButton
+              variant="unstyled"
+              pressed={scenario === 'optimistic_infra'}
               onClick={() => setScenario('optimistic_infra')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -318,8 +331,10 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               )}
             >
               🚀 Infra & Transit TOD
-            </button>
-            <button
+            </ToggleButton>
+            <ToggleButton
+              variant="unstyled"
+              pressed={scenario === 'rezoning_uplift'}
               onClick={() => setScenario('rezoning_uplift')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -329,8 +344,10 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               )}
             >
               🏗️ High-Density Rezoning
-            </button>
-            <button
+            </ToggleButton>
+            <ToggleButton
+              variant="unstyled"
+              pressed={scenario === 'high_interest_rates'}
               onClick={() => setScenario('high_interest_rates')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -340,7 +357,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               )}
             >
               📉 Macro Headwinds
-            </button>
+            </ToggleButton>
           </div>
         </div>
       </div>

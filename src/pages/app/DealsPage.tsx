@@ -111,6 +111,7 @@ import { downloadBlob } from '@/utils/blobDownload';
 import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { SortableTableHead } from '@/components/ui/Table';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -834,9 +835,9 @@ export default function DealsPage() {
             <button type="button" onClick={handleExportDealsJson} aria-label="Export as JSON" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><FileText className="h-3.5 w-3.5" aria-hidden />JSON</button>
           </div>
           <div className="flex items-center gap-1.5 overflow-x-auto w-full pb-1 scrollbar-hide -mx-3 px-3" role="group" aria-label="Filter by stage">
-            <button type="button" onClick={() => setSelectedStageFilter('ALL')} className={cn('min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0', selectedStageFilter === 'ALL' ? 'bg-primary-600 text-white' : 'text-surface-500 hover:text-surface-900 bg-surface-100')}>All ({enrichedDeals.length})</button>
+            <ToggleButton variant="unstyled" pressed={selectedStageFilter === 'ALL'} onClick={() => setSelectedStageFilter('ALL')} className={cn('min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0', selectedStageFilter === 'ALL' ? 'bg-primary-600 text-white' : 'text-surface-500 hover:text-surface-900 bg-surface-100')}>All ({enrichedDeals.length})</ToggleButton>
             {PIPELINE_STAGES.map(stg => (
-              <button key={stg.id} type="button" onClick={() => setSelectedStageFilter(stg.id)} className={cn('min-h-[44px] px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', selectedStageFilter === stg.id ? 'bg-primary-600 text-white' : 'text-surface-500 hover:text-surface-900 bg-surface-100')}>{stg.badge} ({enrichedDeals.filter(d => d.stage === stg.id).length})</button>
+              <ToggleButton key={stg.id} variant="unstyled" pressed={selectedStageFilter === stg.id} onClick={() => setSelectedStageFilter(stg.id)} className={cn('min-h-[44px] px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', selectedStageFilter === stg.id ? 'bg-primary-600 text-white' : 'text-surface-500 hover:text-surface-900 bg-surface-100')}>{stg.badge} ({enrichedDeals.filter(d => d.stage === stg.id).length})</ToggleButton>
             ))}
           </div>
         </div>

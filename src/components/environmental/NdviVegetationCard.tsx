@@ -31,7 +31,7 @@
 
 import React from 'react';
 import { Trees, Satellite, Sun, Cloud, Layers, Check, AlertCircle } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { cn } from '@/lib/utils';
 
 export interface NdviVegetationCardProps {
@@ -145,7 +145,8 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
 
       {/* Layer Toggle Action */}
       {onToggleLayer && (
-        <Button
+        <ToggleButton
+          pressed={Boolean(isLayerActive)}
           variant={isLayerActive ? "secondary" : "outline"}
           size="sm"
           className="w-full min-h-[44px] text-xs font-semibold cursor-pointer border-state-success/30 text-state-success hover:bg-state-success/10"
@@ -162,7 +163,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
               Toggle Sentinel-2 NDVI Overlay on Map
             </>
           )}
-        </Button>
+        </ToggleButton>
       )}
 
       {/* Fallback & Licensing Notice */}

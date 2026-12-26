@@ -45,6 +45,8 @@ import React, { useState, useEffect } from 'react';
 import { useTasks, Task } from '@/hooks/useTasks';
 import { CheckSquare, GripVertical, Plus, Trash2, Edit2, Check, AlertTriangle, Calendar, Flag, Search, ChevronDown, ChevronRight, ListChecks } from 'lucide-react';
 import { Button, Card, Input, Textarea, Badge } from '@/components/ui';
+import { DisclosureButton } from '@/components/ui/DisclosureButton';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
@@ -263,13 +265,14 @@ const SortableTaskItem = ({
     >
       <div className="flex items-start gap-3 w-full">
         {!isSubtask && subtaskCount > 0 && (
-          <button 
+          <DisclosureButton
+            expanded={isExpanded}
             onClick={onToggleExpand}
             aria-label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
             className="mt-1 p-1 hover:bg-surface-100 rounded text-surface-400 hover:text-primary-600 transition-colors"
           >
             {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-          </button>
+          </DisclosureButton>
         )}
         
         <div
@@ -621,8 +624,10 @@ export const TasksPage = () => {
           <div className="flex flex-col sm:flex-row gap-4">
             <div className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
                {(['all', 'todo', 'in_progress', 'done'] as const).map((f) => (
-                <button 
+                <ToggleButton
                   key={f}
+                  variant="unstyled"
+                  pressed={statusFilter === f}
                   onClick={() => setStatusFilter(f)}
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
@@ -632,14 +637,16 @@ export const TasksPage = () => {
                   )}
                 >
                   {f === 'all' ? 'All' : f.replace('_', ' ')}
-                </button>
+                </ToggleButton>
               ))}
             </div>
 
             <div className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
                {(['all', 'low', 'medium', 'high'] as const).map((p) => (
-                <button 
+                <ToggleButton
                   key={p}
+                  variant="unstyled"
+                  pressed={filterPriority === p}
                   onClick={() => setFilterPriority(p)}
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
@@ -649,7 +656,7 @@ export const TasksPage = () => {
                   )}
                 >
                   {p}
-                </button>
+                </ToggleButton>
               ))}
             </div>
           </div>

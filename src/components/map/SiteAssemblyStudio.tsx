@@ -86,6 +86,7 @@ import type {
 import { useToast } from '@/components/ui/useToast';
 import { downloadBlob } from '@/utils/blobDownload';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { IconButton } from '@/components/ui/IconButton';
 
 interface SiteAssemblyStudioProps {
@@ -421,7 +422,9 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
             {/* 3D Massing & AI Action Bar */}
             <div className="flex items-center gap-2">
-              <button
+              <ToggleButton
+                variant="unstyled"
+                pressed={Boolean(is3dEnvelopeActive)}
                 onClick={() => {
                   if (onToggle3dEnvelope) {
                     onToggle3dEnvelope(!is3dEnvelopeActive, proposedScenario);
@@ -435,7 +438,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               >
                 <Box className="w-4 h-4" />
                 <span>{is3dEnvelopeActive ? '3D Envelope ON' : 'Show 3D Envelope'}</span>
-              </button>
+              </ToggleButton>
 
               <button
                 onClick={handleRunAiEvaluation}

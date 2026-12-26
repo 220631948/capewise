@@ -23,7 +23,8 @@
 
 import React, { useState } from 'react';
 import { Sun, Zap, CloudSun, Droplets, Layers } from 'lucide-react';
-import { Badge, Button } from '@/components/ui';
+import { Badge } from '@/components/ui/Badge';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 
 export type ScreeningMetric = 'roi' | 'capacity' | 'payback' | 'co2';
 
@@ -75,9 +76,9 @@ export const ScreenTab: React.FC = () => {
           <span className="text-xs text-surface-500 font-medium">Planned metric:</span>
           <div className="flex flex-wrap gap-1.5">
             {Object.entries(METRIC_CONFIG).map(([key, cfg]) => (
-              <Button
+              <ToggleButton
                 key={key}
-                type="button"
+                pressed={metric === key}
                 variant={metric === key ? 'default' : 'outline'}
                 size="sm"
                 onClick={() => setMetric(key as ScreeningMetric)}
@@ -89,7 +90,7 @@ export const ScreenTab: React.FC = () => {
               >
                 <cfg.icon className="h-3 w-3" aria-hidden="true" />
                 {cfg.label}
-              </Button>
+              </ToggleButton>
             ))}
           </div>
           <Badge variant="outline" className="text-xs bg-surface-100 text-surface-600 border-surface-200">

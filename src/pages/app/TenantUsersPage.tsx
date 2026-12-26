@@ -75,6 +75,7 @@ import {
   Compass
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { RBACGuard } from '@/components/auth/RBACGuard';
 import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -269,8 +270,10 @@ export const TenantUsersPage: React.FC = () => {
                 { id: 'tenant_admin', label: 'Tenant Admins', count: users.filter(u => normalizeRole(u.role) === 'tenant_admin').length },
                 { id: 'standard_user', label: 'Standard Users', count: users.filter(u => normalizeRole(u.role) === 'standard_user').length },
               ].map(item => (
-                <button
+                <ToggleButton
                   key={item.id}
+                  variant="unstyled"
+                  pressed={selectedRoleFilter === item.id}
                   onClick={() => setSelectedRoleFilter(item.id)}
                   className={cn(
                     "w-full text-left px-3 py-2 rounded-lg text-xs font-semibold flex justify-between items-center transition-all cursor-pointer",
@@ -286,7 +289,7 @@ export const TenantUsersPage: React.FC = () => {
                   )}>
                     {item.count}
                   </span>
-                </button>
+                </ToggleButton>
               ))}
             </div>
           </div>

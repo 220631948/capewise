@@ -40,6 +40,7 @@ import {
   Download,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { useToast } from '@/components/ui/useToast';
 import { calculateStatutoryBulk, type StatutoryBulkEnvelope } from '@/services/ZoningEnvelopeMassingService';
 import { resolveParcelByErf } from '@/source_connectors/cctOpenDataClient';
@@ -337,8 +338,11 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
           { num: 4, label: 'SPLUMA Principles' },
           { num: 5, label: 'AI Motivation Draft' },
         ].map((s) => (
-          <button
+          <ToggleButton
             key={s.num}
+            variant="unstyled"
+            pressed={currentStep === s.num}
+            aria-current={currentStep === s.num ? 'step' : undefined}
             onClick={() => setCurrentStep(s.num)}
             className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[44px] transition-all cursor-pointer ${
               currentStep === s.num
@@ -352,7 +356,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               {s.num}
             </span>
             <span>{s.label}</span>
-          </button>
+          </ToggleButton>
         ))}
       </div>
 
