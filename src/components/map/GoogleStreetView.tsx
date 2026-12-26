@@ -43,7 +43,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import { Camera } from 'lucide-react';
-import { useAuthenticatedImageUrl } from '@/hooks/useAuthenticatedImageUrl';
+import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
 
 export interface GoogleStreetViewProps {
   location: { lat: number; lng: number };
@@ -56,6 +56,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
   className,
   onAvailabilityChange,
 }) => {
+  const { token: mediaToken, loading: mediaTokenLoading } = useMapsMediaToken('streetview:static');
   const isInvalid =
     !location ||
     !Number.isFinite(location.lat) ||
@@ -68,14 +69,17 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
     ? null
     : `/api/streetview/static?lat=${location.lat}&lng=${location.lng}&size=600x400`;
 
-  const { objectUrl, error: authImageError } = useAuthenticatedImageUrl(staticUrl);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const hasError = Boolean(authImageError) || Boolean(staticUrl && failedUrl === staticUrl);
-  const isUnavailable = isInvalid || hasError;
+  const hasError = Boolean(staticUrl && failedUrl === staticUrl);
+  const isTokenUnavailable = !mediaTokenLoading && !mediaToken;
+  const isUnavailable = isInvalid || hasError || isTokenUnavailable;
+
+  const imageSrc =
+    !isUnavailable && staticUrl && mediaToken ? appendMediaToken(staticUrl, mediaToken) : null;
 
   useEffect(() => {
-    onAvailabilityChange?.(!isUnavailable);
-  }, [isUnavailable, onAvailabilityChange]);
+    onAvailabilityChange?.(Boolean(imageSrc));
+  }, [imageSrc, onAvailabilityChange]);
 
   if (isUnavailable || !staticUrl) {
     return (
@@ -100,10 +104,10 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
 
   return (
     <div className={`relative bg-surface-100 dark:bg-surface-800 rounded-xl overflow-hidden border border-surface-200/70 dark:border-surface-700/60 shadow-md ${className || ''}`}>
-      {objectUrl && (
+      {imageSrc ? (
         <>
           <img
-            src={objectUrl}
+            src={imageSrc}
             onError={() => {
               setFailedUrl(staticUrl);
             }}
@@ -118,6 +122,13 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
             Street View
           </div>
         </>
+      ) : (
+        <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
+          <Camera className="w-5 h-5 text-surface-400 mb-1" aria-hidden="true" />
+          <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+            Loading Street View
+          </span>
+        </div>
       )}
     </div>
   );

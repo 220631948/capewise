@@ -45,6 +45,9 @@ import path from 'node:path';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { resolvePdfValuation, type PropertyPDFData } from '@/utils/pdfGenerator';
+import { clearMapsMediaTokenCache } from '@/utils/mapsMediaAuth';
+
+const TEST_MEDIA_SIGNATURE = 'signed-feature-popup-test-sig';
 
 const BLOCKED_FALLBACK_HOSTS = new Set(['images.unsplash.com', 'unsplash.com', 'placehold.co']);
 
@@ -154,6 +157,7 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
   let unmountRoot: (() => Promise<void>) | null = null;
 
   afterEach(async () => {
+    clearMapsMediaTokenCache();
     if (unmountRoot) {
       await unmountRoot();
       unmountRoot = null;
@@ -171,14 +175,18 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     generatePdfReport?: (data: PropertyPDFData) => Promise<void>;
     fetchImpl?: typeof fetch;
   } = {}) {
+    clearMapsMediaTokenCache();
     env = setupDom();
     globalThis.fetch =
       options.fetchImpl ??
       ((async () =>
-        new Response(new Blob(['png-bytes'], { type: 'image/png' }), {
-          status: 200,
-          headers: { 'Content-Type': 'image/png' },
-        })) as typeof fetch);
+        new Response(
+          JSON.stringify({ token: TEST_MEDIA_SIGNATURE, expiresInSeconds: 300 }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        )) as typeof fetch);
     const [{ createRoot }, { FeaturePopupContent }] = await Promise.all([
       import('react-dom/client'),
       import('../FeaturePopup'),
@@ -333,10 +341,13 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     const container = await mountPopup({
       fetchImpl: (async (input: RequestInfo | URL) => {
         fetchedUrls.push(typeof input === 'string' ? input : input.toString());
-        return new Response(new Blob(['png-bytes'], { type: 'image/png' }), {
-          status: 200,
-          headers: { 'Content-Type': 'image/png' },
-        });
+        return new Response(
+          JSON.stringify({ token: TEST_MEDIA_SIGNATURE, expiresInSeconds: 300 }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        );
       }) as typeof fetch,
     });
 
@@ -346,11 +357,15 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
       container.querySelector('[data-testid="feature-popup-streetview-badge"]'),
       'should show Street View POV badge before error',
     );
-    assert.ok(fetchedUrls.some((url) => url.includes('/api/streetview/static')));
+    assert.ok(fetchedUrls.includes('/api/maps/media-token'));
 
     const img = container.querySelector('img') as HTMLImageElement | null;
     assert.ok(img, 'should render Street View img');
-    assert.ok(img.src.startsWith('blob:feature-popup-test-'));
+    assert.ok(
+      img.src.includes(`/api/streetview/static?`) &&
+        img.src.includes(`mediaToken=${TEST_MEDIA_SIGNATURE}`),
+      `expected signed carousel Street View URL, got ${img.src}`,
+    );
 
     await act(async () => {
       img.dispatchEvent(new env!.dom.window.Event('error'));
@@ -373,10 +388,13 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     const container = await mountPopup({
       fetchImpl: (async (input: RequestInfo | URL) => {
         fetchedUrls.push(typeof input === 'string' ? input : input.toString());
-        return new Response(new Blob(['png-bytes'], { type: 'image/png' }), {
-          status: 200,
-          headers: { 'Content-Type': 'image/png' },
-        });
+        return new Response(
+          JSON.stringify({ token: TEST_MEDIA_SIGNATURE, expiresInSeconds: 300 }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        );
       }) as typeof fetch,
     });
 
@@ -392,13 +410,17 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
       await new Promise((resolve) => setTimeout(resolve, 15));
     });
 
-    assert.ok(fetchedUrls.some((url) => url.includes('size=1024x768')));
+    assert.ok(fetchedUrls.includes('/api/maps/media-token'));
 
     const modalImg = env!.dom.window.document.querySelector(
       'img[alt="Street View for ERF 12345"]',
     ) as HTMLImageElement | null;
     assert.ok(modalImg, 'should render Street View modal image');
-    assert.ok(modalImg.src.startsWith('blob:feature-popup-test-'));
+    assert.ok(
+      modalImg.src.includes('size=1024x768') &&
+        modalImg.src.includes(`mediaToken=${TEST_MEDIA_SIGNATURE}`),
+      `expected signed modal Street View URL, got ${modalImg.src}`,
+    );
     assert.ok(
       env!.dom.window.document.querySelector('[data-testid="feature-popup-modal-orientation-badge"]'),
       'should show orientation badge before error',

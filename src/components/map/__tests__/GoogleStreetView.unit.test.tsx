@@ -43,6 +43,9 @@ import path from 'node:path';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { GoogleStreetView } from '../GoogleStreetView';
+import { clearMapsMediaTokenCache } from '@/utils/mapsMediaAuth';
+
+const TEST_MEDIA_SIGNATURE = 'signed-streetview-test-sig';
 
 const BLOCKED_FALLBACK_HOSTS = new Set(['images.unsplash.com', 'unsplash.com', 'placehold.co']);
 
@@ -119,6 +122,7 @@ describe('GoogleStreetView', () => {
   let unmountRoot: (() => Promise<void>) | null = null;
 
   afterEach(async () => {
+    clearMapsMediaTokenCache();
     if (unmountRoot) {
       await unmountRoot();
       unmountRoot = null;
@@ -133,14 +137,18 @@ describe('GoogleStreetView', () => {
     element: React.ReactElement,
     fetchImpl?: typeof fetch,
   ) {
+    clearMapsMediaTokenCache();
     env = setupDom();
     globalThis.fetch =
       fetchImpl ??
       ((async () =>
-        new Response(new Blob(['png-bytes'], { type: 'image/png' }), {
-          status: 200,
-          headers: { 'Content-Type': 'image/png' },
-        })) as typeof fetch);
+        new Response(
+          JSON.stringify({ token: TEST_MEDIA_SIGNATURE, expiresInSeconds: 300 }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        )) as typeof fetch);
     const { createRoot } = await import('react-dom/client');
     const root = createRoot(env.container);
     unmountRoot = async () => {
@@ -157,7 +165,7 @@ describe('GoogleStreetView', () => {
     return env.container;
   }
 
-  it('fetches /api/streetview/static via authenticated blob URL and switches to Street View Unavailable without badge on image error', async () => {
+  it('fetches signed media token and renders /api/streetview/static, switching to Street View Unavailable without badge on image error', async () => {
     const availabilityEvents: boolean[] = [];
     const fetchedUrls: string[] = [];
     const container = await mount(
@@ -167,19 +175,27 @@ describe('GoogleStreetView', () => {
       />,
       (async (input: RequestInfo | URL) => {
         fetchedUrls.push(typeof input === 'string' ? input : input.toString());
-        return new Response(new Blob(['png-bytes'], { type: 'image/png' }), {
-          status: 200,
-          headers: { 'Content-Type': 'image/png' },
-        });
+        return new Response(
+          JSON.stringify({ token: TEST_MEDIA_SIGNATURE, expiresInSeconds: 300 }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        );
       }) as typeof fetch,
     );
 
     assert.equal(fetchedUrls.length, 1);
-    assert.ok(fetchedUrls[0].includes('/api/streetview/static?lat=-33.9249&lng=18.4241'));
+    assert.equal(fetchedUrls[0], '/api/maps/media-token');
 
     const img = container.querySelector('img') as HTMLImageElement | null;
     assert.ok(img, 'should render Street View img for valid coordinates');
-    assert.ok(img.src.startsWith('blob:google-street-view-test-'));
+    assert.ok(
+      img.src.includes(
+        `/api/streetview/static?lat=-33.9249&lng=18.4241&size=600x400&mediaToken=${TEST_MEDIA_SIGNATURE}`,
+      ),
+      `expected signed static URL, got ${img.src}`,
+    );
     assert.ok(
       container.querySelector('[data-testid="google-street-view-badge"]'),
       'should display Street View badge before error',
@@ -203,7 +219,7 @@ describe('GoogleStreetView', () => {
     assert.equal(availabilityEvents.at(-1), false);
   });
 
-  it('switches to Street View Unavailable without badge when authenticated Street View fetch returns HTTP error', async () => {
+  it('switches to Street View Unavailable without badge when media token fetch returns HTTP error', async () => {
     const availabilityEvents: boolean[] = [];
     const container = await mount(
       <GoogleStreetView

@@ -61,7 +61,7 @@ import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { formatZarCompact } from '@/utils/formatters';
 import type { PropertyPDFData } from '@/utils/pdfGenerator';
-import { useAuthenticatedImageUrl } from '@/hooks/useAuthenticatedImageUrl';
+import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
 
 const FEATURE_POPUP_COMPACT_OPTIONS = {
   millionDecimals: 2,
@@ -156,6 +156,8 @@ export const FeaturePopupContent: React.FC<Omit<FeaturePopupProps, 'onClose'>> =
   onFindSimilar,
   generatePdfReport,
 }) => {
+  const { token: streetViewMediaToken, loading: streetViewMediaTokenLoading } =
+    useMapsMediaToken('streetview:static');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [showStreetViewModal, setShowStreetViewModal] = useState(false);
   const [svHeading, setSvHeading] = useState(0);
@@ -168,51 +170,62 @@ export const FeaturePopupContent: React.FC<Omit<FeaturePopupProps, 'onClose'>> =
   const lng = popupInfo.lngLat[0];
   const hasValidCoords = isValidStreetViewCoordinates(lat, lng);
 
+  const buildStreetViewBaseUrl = (
+    svLat: number,
+    svLng: number,
+    heading: number,
+    pitch: number,
+    size: string,
+  ): string =>
+    `/api/streetview/static?lat=${svLat}&lng=${svLng}&heading=${heading}&pitch=${pitch}&fov=90&size=${size}`;
+
   const propertyPhotos = [
     {
       title: 'Front Ground POV (0°)',
       category: 'Street View POV',
-      url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=0&pitch=0&fov=90&size=600x400`,
+      url: buildStreetViewBaseUrl(lat, lng, 0, 0, '600x400'),
       heading: 0,
       pitch: 0
     },
     {
       title: 'East Facing POV (90°)',
       category: 'Street View POV',
-      url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=90&pitch=0&fov=90&size=600x400`,
+      url: buildStreetViewBaseUrl(lat, lng, 90, 0, '600x400'),
       heading: 90,
       pitch: 0
     },
     {
       title: 'South Facing POV (180°)',
       category: 'Street View POV',
-      url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=180&pitch=0&fov=90&size=600x400`,
+      url: buildStreetViewBaseUrl(lat, lng, 180, 0, '600x400'),
       heading: 180,
       pitch: 0
     },
     {
       title: 'West Facing POV (270°)',
       category: 'Street View POV',
-      url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=270&pitch=0&fov=90&size=600x400`,
+      url: buildStreetViewBaseUrl(lat, lng, 270, 0, '600x400'),
       heading: 270,
       pitch: 0
     }
   ];
 
+  const isStreetViewTokenUnavailable = !streetViewMediaTokenLoading && !streetViewMediaToken;
   const activePhoto = propertyPhotos[carouselIndex] ?? propertyPhotos[0];
-  const { objectUrl: activeCarouselObjectUrl, error: carouselImageError } = useAuthenticatedImageUrl(
-    hasValidCoords ? activePhoto.url : null,
-  );
   const isCarouselStreetViewUnavailable =
-    !hasValidCoords || Boolean(carouselImageError) || Boolean(failedCarouselUrls[activePhoto.url]);
+    !hasValidCoords || isStreetViewTokenUnavailable || Boolean(failedCarouselUrls[activePhoto.url]);
+  const activeCarouselImageUrl =
+    !isCarouselStreetViewUnavailable && streetViewMediaToken
+      ? appendMediaToken(activePhoto.url, streetViewMediaToken)
+      : null;
 
-  const modalImageUrl = `/api/streetview/static?lat=${lat}&lng=${lng}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`;
-  const { objectUrl: modalStreetViewObjectUrl, error: modalImageError } = useAuthenticatedImageUrl(
-    showStreetViewModal && hasValidCoords ? modalImageUrl : null,
-  );
+  const modalBaseUrl = buildStreetViewBaseUrl(lat, lng, svHeading, svPitch, '1024x768');
   const isModalStreetViewUnavailable =
-    !hasValidCoords || Boolean(modalImageError) || Boolean(failedModalUrls[modalImageUrl]);
-  
+    !hasValidCoords || isStreetViewTokenUnavailable || Boolean(failedModalUrls[modalBaseUrl]);
+  const modalStreetViewImageUrl =
+    showStreetViewModal && !isModalStreetViewUnavailable && streetViewMediaToken
+      ? appendMediaToken(modalBaseUrl, streetViewMediaToken)
+      : null;
   let osint: any = null;
   if (typeof popupInfo.feature.properties?._osint === 'string') {
     try { osint = JSON.parse(popupInfo.feature.properties._osint); } catch { /* Ignore malformed JSON override */ }
@@ -512,7 +525,7 @@ export const FeaturePopupContent: React.FC<Omit<FeaturePopupProps, 'onClose'>> =
                   <ImageIcon className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
                   Property Media & Photos ({carouselIndex + 1}/{propertyPhotos.length})
                 </span>
-                {!isCarouselStreetViewUnavailable && (
+                {!isCarouselStreetViewUnavailable && activeCarouselImageUrl && (
                   <span
                     data-testid="feature-popup-streetview-badge"
                     className="text-[10px] font-bold text-primary-700 dark:text-primary-300 bg-primary-500/10 border border-primary-500/30 px-1.5 py-0.5 rounded"
@@ -541,7 +554,7 @@ export const FeaturePopupContent: React.FC<Omit<FeaturePopupProps, 'onClose'>> =
                         : 'Invalid coordinates'}
                     </p>
                   </div>
-                ) : (
+                ) : activeCarouselImageUrl ? (
                   <button
                     type="button"
                     aria-label={`Open Street View for ${activePhoto.title}`}
@@ -552,17 +565,22 @@ export const FeaturePopupContent: React.FC<Omit<FeaturePopupProps, 'onClose'>> =
                       setShowStreetViewModal(true);
                     }}
                   >
-                    {activeCarouselObjectUrl && (
-                      <img
-                        src={activeCarouselObjectUrl}
-                        alt={activePhoto.title}
-                        className="w-full h-full object-cover transition-opacity duration-300"
-                        onError={() => {
-                          setFailedCarouselUrls((prev) => ({ ...prev, [activePhoto.url]: true }));
-                        }}
-                      />
-                    )}
+                    <img
+                      src={activeCarouselImageUrl}
+                      alt={activePhoto.title}
+                      className="w-full h-full object-cover transition-opacity duration-300"
+                      onError={() => {
+                        setFailedCarouselUrls((prev) => ({ ...prev, [activePhoto.url]: true }));
+                      }}
+                    />
                   </button>
+                ) : (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center px-14 py-4 text-center bg-surface-100 dark:bg-surface-800">
+                    <Camera className="w-4 h-4 text-surface-400 mb-1" aria-hidden="true" />
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                      Loading Street View
+                    </span>
+                  </div>
                 )}
 
                 {/* Left Arrow */}
@@ -850,18 +868,16 @@ export const FeaturePopupContent: React.FC<Omit<FeaturePopupProps, 'onClose'>> =
                       : 'Invalid coordinates'}
                   </p>
                 </div>
-              ) : (
+              ) : modalStreetViewImageUrl ? (
                 <>
-                  {modalStreetViewObjectUrl && (
-                    <img 
-                      src={modalStreetViewObjectUrl}
-                      alt={`Street View for ERF ${erfNo}`}
-                      className="w-full h-full object-cover"
-                      onError={() => {
-                        setFailedModalUrls((prev) => ({ ...prev, [modalImageUrl]: true }));
-                      }}
-                    />
-                  )}
+                  <img
+                    src={modalStreetViewImageUrl}
+                    alt={`Street View for ERF ${erfNo}`}
+                    className="w-full h-full object-cover"
+                    onError={() => {
+                      setFailedModalUrls((prev) => ({ ...prev, [modalBaseUrl]: true }));
+                    }}
+                  />
 
                   {/* Orientation HUD Badge */}
                   <div
@@ -872,6 +888,13 @@ export const FeaturePopupContent: React.FC<Omit<FeaturePopupProps, 'onClose'>> =
                     POV: {svHeading}° {svHeading === 0 ? 'N' : svHeading === 90 ? 'E' : svHeading === 180 ? 'S' : 'W'} | Pitch: {svPitch}°
                   </div>
                 </>
+              ) : (
+                <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-surface-100 dark:bg-surface-800">
+                  <Camera className="w-6 h-6 text-surface-400 mb-2" aria-hidden="true" />
+                  <span className="text-xs font-bold uppercase tracking-wider text-surface-500">
+                    Loading Street View
+                  </span>
+                </div>
               )}
             </div>
 
