@@ -15,10 +15,11 @@
  *     projection, and `__name__` cursor pagination (bounded per-page memory)
  *   - Validate [lng, lat] EPSG:4326 bounds and reject [0, 0] Null Island
  *   - Stream deterministic GeoJSON overlay artifacts with incremental SHA-256
- *   - Upload artifacts via `BlockBlobClient.uploadStream` reusing a
- *     module-scoped Azure `ContainerClient`
+ *   - Upload artifacts via `BlockBlobClient.uploadStream` reusing a cached
+ *     Azure `ContainerClient`
  *   - Enforce atomic per-tenant lease locks with TTL expiry recovery
- *   - Commit `_jobs` status transitions in chunked `WriteBatch` operations
+ *   - Process `_jobs` `tile_recompute` queue entries with bounded tenant
+ *     concurrency and chunked `WriteBatch` status transitions
  *   - Persist credential-free TenantOverlayManifest under
  *     tenants/{tenantId}/tile_artifacts/properties_overlay
  *
@@ -175,6 +176,57 @@ export interface TenantOverlayWorkerDeps {
   workerId?: string;
 }
 
+export interface ExtractTenantOverlayOptions {
+  pageSize?: number;
+}
+
+export interface ProcessJobsOptions {
+  maxJobs?: number;
+  maxConcurrentTenants?: number;
+}
+
+export interface AzureBlockBlobClientLike {
+  uploadStream?: (
+    stream: Readable,
+    bufferSize?: number,
+    maxConcurrency?: number,
+    options?: {
+      blobHTTPHeaders?: {
+        blobContentType?: string;
+        blobCacheControl?: string;
+      };
+    },
+  ) => Promise<unknown>;
+  uploadData?: (
+    data: Buffer,
+    options?: {
+      blobHTTPHeaders?: {
+        blobContentType?: string;
+        blobCacheControl?: string;
+      };
+    },
+  ) => Promise<unknown>;
+}
+
+export interface AzureContainerClientLike {
+  getBlockBlobClient: (blobPath: string) => AzureBlockBlobClientLike;
+}
+
+export interface AzureStorageBlobModuleLike {
+  BlobServiceClient: {
+    fromConnectionString: (connectionString: string) => {
+      getContainerClient: (container: string) => AzureContainerClientLike;
+    };
+  };
+}
+
+export const DEFAULT_OVERLAY_PAGE_SIZE = 500;
+export const DEFAULT_MAX_CONCURRENT_TENANTS = 3;
+const MAX_CONCURRENT_TENANTS_CAP = 10;
+
+export const PROPERTY_DATA_OVERLAY_FIELDS = PROPERTY_DATA_OVERLAY_SELECT_FIELDS;
+export const ERFS_OVERLAY_FIELDS = ERFS_OVERLAY_SELECT_FIELDS;
+
 export interface TenantOverlayBuildResult {
   manifest: TenantOverlayManifest;
   geojson?: GeoJSON.FeatureCollection;
@@ -207,30 +259,6 @@ export interface ProcessTenantJobResult {
   failedJobs: number;
   manifest?: TenantOverlayManifest;
   error?: string;
-}
-
-interface AzureContainerClientLike {
-  getBlockBlobClient: (blobPath: string) => {
-    uploadStream: (
-      stream: Readable,
-      bufferSize?: number,
-      maxConcurrency?: number,
-      options?: {
-        blobHTTPHeaders?: {
-          blobContentType?: string;
-          blobCacheControl?: string;
-        };
-      },
-    ) => Promise<unknown>;
-  };
-}
-
-interface AzureStorageSdkLike {
-  BlobServiceClient: {
-    fromConnectionString: (connectionString: string) => {
-      getContainerClient: (container: string) => AzureContainerClientLike;
-    };
-  };
 }
 
 const azureContainerClientCache = new Map<string, Promise<AzureContainerClientLike>>();
@@ -411,7 +439,11 @@ async function* iterateProjectedCollectionFeatures(
     if (!supportsStartAfter || docs.length < clampedPageSize) {
       break;
     }
-    cursor = docs[docs.length - 1];
+    const lastDoc = docs[docs.length - 1];
+    if (!lastDoc || (cursor !== null && lastDoc.id === cursor.id)) {
+      break;
+    }
+    cursor = lastDoc;
   }
 }
 
@@ -423,13 +455,17 @@ async function* iterateProjectedCollectionFeatures(
 export async function* streamTenantOverlayFeatures(
   db: FirestoreDbLike,
   tenantId: string,
-  options: { pageSize?: number } = {},
+  options: ExtractTenantOverlayOptions = {},
 ): AsyncGenerator<GeoJSON.Feature, void, void> {
   if (!isValidTenantId(tenantId)) {
     throw new Error('Invalid tenantId.');
   }
 
-  const pageSize = options.pageSize ?? DEFAULT_TENANT_OVERLAY_PAGE_SIZE;
+  const rawPageSize = options.pageSize ?? DEFAULT_TENANT_OVERLAY_PAGE_SIZE;
+  const pageSize =
+    Number.isFinite(rawPageSize) && rawPageSize >= 1
+      ? Math.floor(rawPageSize)
+      : DEFAULT_TENANT_OVERLAY_PAGE_SIZE;
   const propIter = iterateProjectedCollectionFeatures(
     db,
     'property_data',
@@ -487,7 +523,7 @@ export async function* streamTenantOverlayFeatures(
 export async function extractTenantOverlayFeatures(
   db: FirestoreDbLike,
   tenantId: string,
-  options: { pageSize?: number } = {},
+  options: ExtractTenantOverlayOptions = {},
 ): Promise<GeoJSON.FeatureCollection> {
   const features: GeoJSON.Feature[] = [];
   for await (const feature of streamTenantOverlayFeatures(db, tenantId, options)) {
@@ -972,13 +1008,19 @@ export async function processTenantOverlayJob(
 /**
  * Poll pending `_jobs` entries of type `tile_recompute`, deduplicate by tenantId,
  * enforce per-tenant leases, rebuild and publish each tenant's static overlay
- * artifact, and commit job state transitions via `WriteBatch`.
+ * artifact with bounded concurrency, and commit job state transitions via
+ * Firestore `WriteBatch`.
  */
 export async function processPendingTileRecomputeJobs(
   deps: TenantOverlayWorkerDeps,
-  options: { maxJobs?: number } = {},
+  options: ProcessJobsOptions = {},
 ): Promise<ProcessJobsResult> {
   const maxJobs = options.maxJobs ?? 25;
+  const rawConcurrency = options.maxConcurrentTenants ?? DEFAULT_MAX_CONCURRENT_TENANTS;
+  const maxConcurrentTenants =
+    Number.isFinite(rawConcurrency) && rawConcurrency >= 1
+      ? Math.min(MAX_CONCURRENT_TENANTS_CAP, Math.floor(rawConcurrency))
+      : DEFAULT_MAX_CONCURRENT_TENANTS;
   const logger = deps.logger ?? console;
   const nowFn = deps.now ?? (() => new Date());
   const snap = await deps.db
@@ -1025,7 +1067,10 @@ export async function processPendingTileRecomputeJobs(
     );
   }
 
-  for (const [tenantId, tenantJobs] of jobsByTenant.entries()) {
+  const processTenantJobs = async (
+    tenantId: string,
+    tenantJobs: FirestoreDocLike[],
+  ): Promise<void> => {
     const ownerId = deps.workerId ?? `poller-${tenantId}-${crypto.randomUUID()}`;
     const lease = await acquireTenantOverlayLease(deps.db, tenantId, {
       ownerId,
@@ -1033,7 +1078,7 @@ export async function processPendingTileRecomputeJobs(
       leaseTtlMs: deps.leaseTtlMs,
     });
     if (!lease.acquired) {
-      continue;
+      return;
     }
 
     try {
@@ -1066,14 +1111,22 @@ export async function processPendingTileRecomputeJobs(
         const message = err instanceof Error ? err.message : 'Tenant overlay build failed.';
         logger.error(`[TenantOverlayWorker] Failed for tenant ${tenantId}:`, message);
         const failedAt = nowFn().toISOString();
-        await commitJobUpdates(
-          deps.db,
-          collectJobUpdateEntries(tenantJobs, {
-            status: 'failed',
-            error: message,
-            updatedAt: failedAt,
-          }),
-        );
+        try {
+          await commitJobUpdates(
+            deps.db,
+            collectJobUpdateEntries(tenantJobs, {
+              status: 'failed',
+              error: message,
+              updatedAt: failedAt,
+            }),
+          );
+        } catch (updateErr: unknown) {
+          const updateMsg = updateErr instanceof Error ? updateErr.message : String(updateErr);
+          logger.warn(
+            `[TenantOverlayWorker] Failed to mark jobs failed for tenant ${tenantId}:`,
+            updateMsg,
+          );
+        }
         failedJobs += tenantJobs.length;
       }
     } finally {
@@ -1084,7 +1137,25 @@ export async function processPendingTileRecomputeJobs(
         logger.warn(`[TenantOverlayWorker] Failed to release lease for tenant ${tenantId}:`, msg);
       }
     }
-  }
+  };
+
+  const tenantEntries = Array.from(jobsByTenant.entries());
+  const workerCount = Math.min(maxConcurrentTenants, tenantEntries.length);
+  let nextIndex = 0;
+
+  const runWorker = async (): Promise<void> => {
+    while (true) {
+      const currentIndex = nextIndex;
+      nextIndex += 1;
+      if (currentIndex >= tenantEntries.length) {
+        return;
+      }
+      const [tenantId, tenantJobs] = tenantEntries[currentIndex];
+      await processTenantJobs(tenantId, tenantJobs);
+    }
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
 
   return { processedTenants, completedJobs, failedJobs };
 }
@@ -1101,7 +1172,7 @@ function getAzureClientCacheKey(connectionString: string, container: string): st
 async function getOrCreateAzureContainerClient(config: {
   connectionString: string;
   container: string;
-  loadSdk?: () => Promise<AzureStorageSdkLike>;
+  loadSdk?: () => Promise<AzureStorageBlobModuleLike>;
 }): Promise<AzureContainerClientLike> {
   const cacheKey = getAzureClientCacheKey(config.connectionString, config.container);
   let pending = azureContainerClientCache.get(cacheKey);
@@ -1109,7 +1180,7 @@ async function getOrCreateAzureContainerClient(config: {
     pending = (async () => {
       const sdk = config.loadSdk
         ? await config.loadSdk()
-        : ((await import('@azure/storage-blob')) as unknown as AzureStorageSdkLike);
+        : ((await import('@azure/storage-blob')) as unknown as AzureStorageBlobModuleLike);
       const service = sdk.BlobServiceClient.fromConnectionString(config.connectionString);
       return service.getContainerClient(config.container);
     })();
@@ -1123,38 +1194,85 @@ async function getOrCreateAzureContainerClient(config: {
 
 /**
  * Create an Azure Blob Storage streaming uploader backed by
- * AZURE_STORAGE_CONNECTION_STRING that reuses a module-scoped ContainerClient
- * and uploads via `BlockBlobClient.uploadStream`.
+ * AZURE_STORAGE_CONNECTION_STRING that reuses a cached ContainerClient
+ * and uploads via `BlockBlobClient.uploadStream` (or `uploadData` when
+ * called with a Buffer or a minimal SDK double).
  */
 export function createAzureTenantOverlayBlobStore(config: {
   connectionString: string;
   container: string;
   uploadBufferSizeBytes?: number;
   uploadMaxConcurrency?: number;
-  loadSdk?: () => Promise<AzureStorageSdkLike>;
+  loadSdk?: () => Promise<AzureStorageBlobModuleLike>;
 }): TenantOverlayBlobStore {
   const bufferSize = config.uploadBufferSizeBytes ?? DEFAULT_UPLOAD_BUFFER_SIZE_BYTES;
   const maxConcurrency = config.uploadMaxConcurrency ?? DEFAULT_UPLOAD_MAX_CONCURRENCY;
+  let customSdkClientPromise: Promise<AzureContainerClientLike> | null = null;
+
+  const getContainerClient = (): Promise<AzureContainerClientLike> => {
+    if (!config.loadSdk) {
+      return getOrCreateAzureContainerClient(config);
+    }
+    if (!customSdkClientPromise) {
+      customSdkClientPromise = config
+        .loadSdk()
+        .then((sdk) => {
+          const service = sdk.BlobServiceClient.fromConnectionString(config.connectionString);
+          return service.getContainerClient(config.container);
+        })
+        .catch((err: unknown) => {
+          customSdkClientPromise = null;
+          throw err;
+        });
+    }
+    return customSdkClientPromise;
+  };
 
   const uploadStream = async (
     blobPath: string,
     stream: Readable,
     contentType: string,
   ): Promise<void> => {
-    const containerClient = await getOrCreateAzureContainerClient(config);
+    const containerClient = await getContainerClient();
     const blockBlobClient = containerClient.getBlockBlobClient(blobPath);
-    await blockBlobClient.uploadStream(stream, bufferSize, maxConcurrency, {
-      blobHTTPHeaders: {
-        blobContentType: contentType,
-        blobCacheControl: 'private, max-age=300',
-      },
-    });
+    const blobHTTPHeaders = {
+      blobContentType: contentType,
+      blobCacheControl: 'private, max-age=300',
+    };
+    if (typeof blockBlobClient.uploadStream === 'function') {
+      await blockBlobClient.uploadStream(stream, bufferSize, maxConcurrency, {
+        blobHTTPHeaders,
+      });
+      return;
+    }
+    if (typeof blockBlobClient.uploadData === 'function') {
+      const payload = await collectStreamToBuffer(stream);
+      await blockBlobClient.uploadData(payload, { blobHTTPHeaders });
+      return;
+    }
+    throw new Error('Azure BlockBlobClient must implement uploadStream or uploadData.');
   };
 
   return {
     uploadStream,
     async upload(blobPath: string, payload: Buffer, contentType: string): Promise<void> {
-      await uploadStream(blobPath, Readable.from([payload]), contentType);
+      const containerClient = await getContainerClient();
+      const blockBlobClient = containerClient.getBlockBlobClient(blobPath);
+      const blobHTTPHeaders = {
+        blobContentType: contentType,
+        blobCacheControl: 'private, max-age=300',
+      };
+      if (typeof blockBlobClient.uploadData === 'function') {
+        await blockBlobClient.uploadData(payload, { blobHTTPHeaders });
+        return;
+      }
+      if (typeof blockBlobClient.uploadStream === 'function') {
+        await blockBlobClient.uploadStream(Readable.from([payload]), bufferSize, maxConcurrency, {
+          blobHTTPHeaders,
+        });
+        return;
+      }
+      throw new Error('Azure BlockBlobClient must implement uploadData or uploadStream.');
     },
   };
 }
@@ -1183,7 +1301,12 @@ export function shouldStartInProcessTenantOverlayWorker(
  */
 export function startTenantOverlayWorker(
   deps: TenantOverlayWorkerDeps,
-  options: { intervalMs?: number; enabled?: boolean } = {},
+  options: {
+    intervalMs?: number;
+    enabled?: boolean;
+    maxJobs?: number;
+    maxConcurrentTenants?: number;
+  } = {},
 ): { stop: () => void } {
   const enabled = options.enabled ?? shouldStartInProcessTenantOverlayWorker();
   if (!enabled) {
@@ -1198,7 +1321,10 @@ export function startTenantOverlayWorker(
     if (running) return;
     running = true;
     try {
-      await processPendingTileRecomputeJobs(deps);
+      await processPendingTileRecomputeJobs(deps, {
+        maxJobs: options.maxJobs,
+        maxConcurrentTenants: options.maxConcurrentTenants,
+      });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       logger.warn('[TenantOverlayWorker] Poll cycle failed:', message);
