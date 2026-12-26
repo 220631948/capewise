@@ -17,9 +17,10 @@
 #     conflicting/dirty PRs, cross-repository fork PRs, and PRs
 #     carrying branch-sync opt-out labels (`do-not-merge`,
 #     `no-autoupdate`)
-#   - Skip auto-merge (while still keeping branches synced during
-#     sweeps) for PRs carrying auto-merge opt-out labels
-#     (`do-not-merge`, `manual-review`, `no-automerge`)
+#   - Keep `manual-review` and `no-automerge` PRs up to date via
+#     `gh pr update-branch` during sweeps while skipping
+#     `gh pr merge --auto` (`do-not-merge`, `manual-review`,
+#     `no-automerge`)
 #   - Isolate per-PR update/merge errors so one failing PR never
 #     aborts processing the remaining PRs
 #
@@ -68,13 +69,14 @@
 #     automated branch updates and merges trigger downstream
 #     `pull_request: synchronize` and `push` workflows, with graceful
 #     fallback to `secrets.GITHUB_TOKEN`.
-#   - 2026-12-26: decoupled branch-sync opt-out (`do-not-merge`,
-#     `no-autoupdate`) from auto-merge opt-out (`do-not-merge`,
-#     `manual-review`, `no-automerge`) so conflict-free
-#     `manual-review` and `no-automerge` PRs stay synced with
-#     `master` without enabling auto-merge; updated step summary to
-#     distinguish branch-update results from auto-merge skips; and
-#     retired duplicate `.github/workflows/update-jules-prs.yml`.
+#   - 2026-12-26: split opt-out label handling so `manual-review` and
+#     `no-automerge` PRs still receive `gh pr update-branch` while
+#     keeping auto-merge disabled, while `do-not-merge` and
+#     `no-autoupdate` skip both; aligned full-sweep concurrency onto
+#     the `pr-branch-sync-sweep` group.
+#   - 2026-12-26: skipped redundant `gh pr view` head SHA refresh when
+#     auto-merge is opted out, and retired duplicate
+#     `.github/workflows/update-jules-prs.yml`.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -115,9 +117,9 @@ permissions:
 
 concurrency:
   group: >-
-    ${{ github.workflow }}-${{
-      github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '' && format('pr-{0}', github.event.inputs.pr_number) || 'sweep')
+    ${{
+      github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '' && format('{0}-pr-{1}', github.workflow, github.event.inputs.pr_number) || 'pr-branch-sync-sweep')
     }}
   cancel-in-progress: true
 
@@ -349,7 +351,7 @@ jobs:
             echo "- Already up-to-date: $UP_TO_DATE_COUNT"
             echo "- Auto-merge newly enabled: $AUTOMERGE_ENABLED_COUNT"
             echo "- Auto-merge skipped (manual-review / opt-out): $AUTOMERGE_SKIPPED_COUNT"
-            echo "- Branch updates skipped (draft / fork / opt-out / conflict): $SKIPPED_COUNT"
+            echo "- Branch update skipped (draft / fork / do-not-merge / no-autoupdate / conflict): $SKIPPED_COUNT"
             echo "- Per-PR update errors: $ERROR_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
