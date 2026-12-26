@@ -110,7 +110,7 @@ import type { UnifiedBaseStyle } from "@/types/spatial";
 import type { RegistryLayerCategory } from "@/registry/mapLayerRegistry";
 // LayerPanel baseMap prop now uses UnifiedBaseStyle (canonical per AGENTS.md §9)
 import { useProfile } from "@/contexts/useProfile";
-import { useTenantData } from "@/hooks/useTenantData";
+import { useTenantData, SUPPORTED_GIS_OVERLAY_ACCEPT } from "@/hooks/useTenantData";
 import {
   DndContext,
   closestCenter,
@@ -1229,25 +1229,27 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                    <Globe className="w-3 h-3 mr-1" /> URL
                  </Button>
                   <label htmlFor="geojson-import-input" className="sr-only">
-                    Import GeoJSON file
+                    Import GIS layer file (GeoJSON, KML, KMZ, or zipped Shapefile)
                     <input 
                       id="geojson-import-input"
                       name="geojson-import"
                       type="file" 
-                      accept=".geojson,application/geo+json"
-                      aria-label="Import GeoJSON file"
+                      accept={SUPPORTED_GIS_OVERLAY_ACCEPT}
+                      aria-label="Import GIS layer file (GeoJSON, KML, KMZ, or zipped Shapefile)"
                       className="hidden"
                       onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (file && profile.tenantId) {
                          try {
-                           await importGeoJSON(file, profile.tenantId);
+                           const result = await importGeoJSON(file, profile.tenantId);
+                           const crsNote = result.crs.reprojected ? ` (reprojected from ${result.crs.name})` : '';
                            window.dispatchEvent(new CustomEvent('map:notify', { 
-                              detail: { message: 'Layer imported successfully.', type: 'success' } 
+                              detail: { message: `Layer imported (${result.validFeatureCount} features)${crsNote}.`, type: 'success' } 
                            }));
-                         } catch (err: any) {
+                         } catch (err: unknown) {
+                           const msg = err instanceof Error ? err.message : 'Unknown error';
                            window.dispatchEvent(new CustomEvent('map:notify', { 
-                              detail: { message: 'Import failed: ' + err.message, type: 'error' } 
+                              detail: { message: 'Import failed: ' + msg, type: 'error' } 
                            }));
                          }
                       }
