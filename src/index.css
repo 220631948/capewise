@@ -499,6 +499,19 @@
   --state-info-solid: #0369a1;
   --focus-ring: #006699;
 
+  /* Semantic chart tokens (light mode — WCAG 2.2 AA verified on #FFFFFF / #F8FAFC / #F1F5F9) */
+  --chart-axis: #475569;
+  --chart-grid: #CBD5E1;
+  --chart-tooltip-bg: #0F172A;
+  --chart-tooltip-border: #334155;
+  --chart-tooltip-fg: #F8FAFC;
+  --chart-series-1: #006699;
+  --chart-series-2: #15803D;
+  --chart-series-3: #4F46E5;
+  --chart-series-4: #B45309;
+  --chart-series-5: #BE123C;
+  --chart-series-6: #0F766E;
+
   /* Elevation shadows (light mode) */
   --elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 1px rgb(0 0 0 / 0.06);
   --elevation-2: 0 2px 4px -1px rgb(0 0 0 / 0.07), 0 4px 14px -2px rgb(0 0 0 / 0.10);
@@ -513,13 +526,13 @@
   --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
   --hud-mobile-reopen-bottom-with-tip: calc(env(safe-area-inset-bottom, 0px) + 21rem);
 
-  /* WCAG 2.2 SC 2.4.11 (Focus Not Obscured) / Technique C43 scroll-padding tokens.
-     Architectural tradeoff: static CSS custom properties add zero runtime layout reads
-     or scroll listeners and work across Safari, Chrome, and Firefox, but fixed offsets
-     can lag if a sticky header wraps to extra lines at 200% text zoom or while the
-     collapsible mobile menu in PublicLayout.tsx is expanded. */
-  --scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 5.25rem); /* 84px: clears 65px mobile header + 19px focus-ring buffer */
-  --scroll-padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 2rem); /* 32px: mobile bottom focus-ring buffer */
+  /* Static baseline scroll-padding fallbacks (WCAG 2.2 SC 2.4.11 / Technique C43)
+     for first paint before React hydration and environments without ResizeObserver.
+     Dynamic ResizeObserver measurements via useScrollPaddingOffset write inline
+     --scroll-padding-{top,bottom,left,right} custom properties that override these
+     fallbacks without inheriting document-level offsets into nested scroll containers. */
+  --scroll-padding-top-fallback: calc(env(safe-area-inset-top, 0px) + 5.25rem); /* 84px: clears 65px mobile header + 19px focus-ring buffer */
+  --scroll-padding-bottom-fallback: calc(env(safe-area-inset-bottom, 0px) + 2rem); /* 32px: mobile bottom focus-ring buffer */
   --scroll-padding-sticky-header: 5rem; /* 80px: clears internal sticky table headers + buffer */
   --scroll-padding-project-header: 12rem; /* 192px: clears stacked mobile ProjectDetailPage sticky header + tabs */
   --scroll-padding-bottom-bar: calc(env(safe-area-inset-bottom, 0px) + 6rem); /* 96px: clears fixed bottom action bar + buffer */
@@ -537,8 +550,8 @@
     --hud-control-stack-clearance: calc(var(--hud-side-inset) + 5.75rem);
     --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
     --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
-    --scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 6.25rem); /* 100px: clears 81px desktop header + 19px focus-ring buffer */
-    --scroll-padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6rem); /* 96px: clears fixed bottom landing HUD + focus-ring buffer */
+    --scroll-padding-top-fallback: calc(env(safe-area-inset-top, 0px) + 6.25rem); /* 100px: clears 81px desktop header + 19px focus-ring buffer */
+    --scroll-padding-bottom-fallback: calc(env(safe-area-inset-bottom, 0px) + 6rem); /* 96px: clears fixed bottom landing HUD + focus-ring buffer */
     --scroll-padding-project-header: 9.5rem; /* 152px: clears desktop ProjectDetailPage sticky header + tabs */
   }
 }
@@ -694,6 +707,19 @@
   --state-info-solid: #0369a1;
   --focus-ring: #38bdf8;
 
+  /* Semantic chart tokens (dark mode — WCAG 2.2 AA verified on #0F172A / #1E293B) */
+  --chart-axis: #CBD5E1;
+  --chart-grid: #334155;
+  --chart-tooltip-bg: #1E293B;
+  --chart-tooltip-border: #475569;
+  --chart-tooltip-fg: #F8FAFC;
+  --chart-series-1: #38BDF8;
+  --chart-series-2: #4ADE80;
+  --chart-series-3: #A5B4FC;
+  --chart-series-4: #FBBF24;
+  --chart-series-5: #FB7185;
+  --chart-series-6: #2DD4BF;
+
   /* Elevation shadows (dark mode) — stronger to stay visible on dark surfaces */
   --elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.40), 0 1px 3px 1px rgb(0 0 0 / 0.30);
   --elevation-2: 0 2px 4px -1px rgb(0 0 0 / 0.50), 0 4px 14px -2px rgb(0 0 0 / 0.40);
@@ -708,29 +734,38 @@
   text-shadow: 0 0 40px rgba(255,255,255,0.3);
 }
 
+@layer base {
+  [data-scroll-padding-container="true"] {
+    scroll-padding-top: var(--scroll-padding-top, 0px);
+    scroll-padding-bottom: var(--scroll-padding-bottom, 0px);
+    scroll-padding-left: var(--scroll-padding-left, 0px);
+    scroll-padding-right: var(--scroll-padding-right, 0px);
+  }
+}
+
 @utility scroll-pad-sticky-header {
-  scroll-padding-top: var(--scroll-padding-sticky-header);
+  scroll-padding-top: var(--scroll-padding-top, var(--scroll-padding-sticky-header));
 }
 
 @utility scroll-pad-project-header {
-  scroll-padding-top: var(--scroll-padding-project-header);
+  scroll-padding-top: var(--scroll-padding-top, var(--scroll-padding-project-header));
 }
 
 @utility scroll-pad-bottom-bar {
-  scroll-padding-bottom: var(--scroll-padding-bottom-bar);
+  scroll-padding-bottom: var(--scroll-padding-bottom, var(--scroll-padding-bottom-bar));
 }
 
 @utility scroll-pad-frozen-cols {
-  scroll-padding-left: var(--scroll-padding-frozen-cols);
+  scroll-padding-left: var(--scroll-padding-left, var(--scroll-padding-frozen-cols));
 }
 
 .scroll-pad-has-bottom-bar:has([data-fixed-bottom-bar="true"]) {
-  scroll-padding-bottom: var(--scroll-padding-bottom-bar);
+  scroll-padding-bottom: var(--scroll-padding-bottom, var(--scroll-padding-bottom-bar));
 }
 
 html {
-  scroll-padding-top: var(--scroll-padding-top);
-  scroll-padding-bottom: var(--scroll-padding-bottom);
+  scroll-padding-top: var(--scroll-padding-top, var(--scroll-padding-top-fallback));
+  scroll-padding-bottom: var(--scroll-padding-bottom, var(--scroll-padding-bottom-fallback));
 }
 
 body {

@@ -665,7 +665,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         {steps.length > 0 && (
           <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
             <button
+              type="button"
               onClick={() => toggleSection('steps')}
+              aria-expanded={expandedSections.steps}
+              aria-controls="intelligence-rail-steps-panel"
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
               <div className="flex items-center gap-2">
@@ -677,7 +680,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </button>
 
             {expandedSections.steps && (
-              <div className="divide-y divide-surface-200/60">
+              <div id="intelligence-rail-steps-panel" className="divide-y divide-surface-200/60">
                 {steps.map((step) => (
                   <div key={step.stepId} className="p-3 flex items-start gap-2.5">
                     <div className="mt-0.5 shrink-0">
@@ -717,7 +720,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         {evidenceList.length > 0 && (
           <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
             <button
+              type="button"
               onClick={() => toggleSection('evidence')}
+              aria-expanded={expandedSections.evidence}
+              aria-controls="intelligence-rail-evidence-panel"
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
               <div className="flex items-center gap-2">
@@ -728,7 +734,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </button>
 
             {expandedSections.evidence && (
-              <div className="divide-y divide-surface-200/60">
+              <div id="intelligence-rail-evidence-panel" className="divide-y divide-surface-200/60">
                 {evidenceList.map((item) => {
                   const isHighlighted = activeEvidenceId === item.id;
                   return (
@@ -806,7 +812,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         {finalAnswer && (
           <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
             <button
+              type="button"
               onClick={() => toggleSection('answer')}
+              aria-expanded={expandedSections.answer}
+              aria-controls="intelligence-rail-answer-panel"
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
               <div className="flex items-center gap-2">
@@ -817,7 +826,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </button>
 
             {expandedSections.answer && (
-              <div className="p-3.5 text-surface-800 leading-relaxed whitespace-pre-line text-xs font-sans">
+              <div id="intelligence-rail-answer-panel" className="p-3.5 text-surface-800 leading-relaxed whitespace-pre-line text-xs font-sans">
                 {finalAnswer}
               </div>
             )}
@@ -875,7 +884,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             size="sm"
             onClick={handleSaveToWorkspace}
             disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2.5 text-[11px] flex items-center gap-1 bg-state-success hover:bg-state-success/90 text-surface-50 rounded-lg"
+            className="h-8 px-2.5 text-[11px] flex items-center gap-1 rounded-lg"
           >
             <BookmarkPlus className="w-3.5 h-3.5" />
             <span>Save to Workspace</span>

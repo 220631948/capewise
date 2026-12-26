@@ -103,6 +103,10 @@ import { cn } from '@/lib/utils';
 import { getZoningLegendItems, getLandUseLegendItems } from './ThematicStyles';
 import { getLayer, resolveCanonicalId } from '@/registry/mapLayerRegistry';
 import { SymbologyLegend } from './SymbologyLegend';
+import {
+  useOverlayRegistry,
+  useHudExclusiveExpandSubscription,
+} from '@/store/overlayRegistryStore';
 
 interface LegendSwatch {
   label: string;
@@ -154,7 +158,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
       }
     }
     if (next) {
-      window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'map-legend' } }));
+      useOverlayRegistry.getState().requestHudExclusiveExpand('map-legend');
     }
   };
 
@@ -169,17 +173,11 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
     }
   }, [forceMinimize]);
 
-  React.useEffect(() => {
-    const handleExclusive = (e: any) => {
-      if (e.detail?.source && e.detail.source !== 'map-legend') {
-        setIsOpen(false);
-      }
-    };
-    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
-    return () => {
-      window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
-    };
-  }, []);
+  useHudExclusiveExpandSubscription((source) => {
+    if (source !== 'map-legend') {
+      setIsOpen(false);
+    }
+  });
 
   // Keyboard accessibility: Escape key dismisses open legend
   React.useEffect(() => {

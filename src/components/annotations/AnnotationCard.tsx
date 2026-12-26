@@ -50,6 +50,7 @@
  */
 import React from 'react';
 import { Annotation } from '@/hooks/useAnnotations';
+import { toFirestoreTimestampMillis } from '@/lib/firestoreUtils';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { 
@@ -70,6 +71,7 @@ interface AnnotationCardProps {
   onDelete: (id: string) => void;
   onView: (annotation: Annotation) => void;
   projectName?: string;
+  headingAs?: 'h2' | 'h3' | 'h4';
 }
 
 export const AnnotationCard: React.FC<AnnotationCardProps> = ({ 
@@ -77,8 +79,10 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
   onEdit, 
   onDelete,
   onView,
-  projectName 
+  projectName,
+  headingAs = 'h3',
 }) => {
+  const HeadingTag = headingAs;
   const getTargetIcon = () => {
     switch (annotation.targetType) {
       case 'drawing': return MousePointer2;
@@ -90,6 +94,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
   };
 
   const TargetIcon = getTargetIcon();
+  const updatedAtMs = toFirestoreTimestampMillis(annotation.updatedAt);
 
   return (
     <Card className="hover:border-surface-300 transition-all border-surface-200">
@@ -102,12 +107,12 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
                 </div>
                 <span className="text-[10px] text-surface-400 font-medium flex items-center gap-1">
                    <Clock className="h-2.5 w-2.5" />
-                   {annotation.updatedAt?.toMillis ? format(annotation.updatedAt.toMillis(), 'MMM d, yyyy') : 'Recently'}
+                   {updatedAtMs !== null ? format(updatedAtMs, 'MMM d, yyyy') : 'Recently'}
                 </span>
              </div>
-             <h3 className="font-semibold text-surface-900 leading-tight truncate">
+             <HeadingTag className="font-semibold text-surface-900 leading-tight truncate">
                {annotation.title}
-             </h3>
+             </HeadingTag>
           </div>
         </div>
 

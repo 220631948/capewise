@@ -266,4 +266,68 @@ describe('BillingPlansTab UI states', () => {
       }
     );
   });
+
+  it('renders invoice history table with an accessible caption and scope="col" on every column header', async () => {
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'pro',
+              status: 'active',
+              currentPeriodStart: '2026-12-01T00:00:00.000Z',
+              currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+              exportQuota: 50,
+              exportsUsed: 5,
+              maxUsers: 5,
+              monthlyPriceZar: 299,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 2, maxUsers: 5 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(
+          JSON.stringify({
+            invoices: [
+              {
+                id: 'inv-1',
+                invoiceNumber: 'INV-2026-0001',
+                createdAt: '2026-12-01T00:00:00.000Z',
+                description: 'Pro Plan — Monthly',
+                vatZar: 39,
+                amountZar: 299,
+                status: 'succeeded',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true },
+      mockFetch,
+      async ({ container }) => {
+        const table = container.querySelector('table');
+        assert.ok(table, 'Invoice history table must render');
+        const caption = table.querySelector('caption');
+        assert.ok(caption, 'Invoice history table must render a <caption>');
+        assert.match(caption.textContent || '', /Billing invoice history/);
+        const headers = Array.from(table.querySelectorAll('thead th'));
+        assert.equal(headers.length, 7, 'Invoice history table must render 7 column headers');
+        for (const th of headers) {
+          assert.equal(th.getAttribute('scope'), 'col', `Header "${th.textContent}" must declare scope="col"`);
+        }
+      }
+    );
+  });
 });

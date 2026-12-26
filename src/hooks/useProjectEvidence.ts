@@ -42,6 +42,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { collection, query, where, orderBy, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, getDocs } from '@/lib/safeFirestore';
+import { compareByCreatedAtDesc } from '@/lib/firestoreUtils';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -91,7 +92,7 @@ export function useProjectEvidence(projectId?: string) {
         );
         const snap = await getDocs(q2);
         const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ProjectEvidence));
-        data.sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
+        data.sort(compareByCreatedAtDesc);
         setEvidence(data);
       } else {
         setError(err.message || 'Failed to load evidence.');
