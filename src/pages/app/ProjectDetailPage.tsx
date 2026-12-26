@@ -70,7 +70,7 @@ import {
   Layers,
   Printer
 } from 'lucide-react';
-import { Button, Skeleton, Card, ErrorState, CollectionStateView } from '@/components/ui';
+import { Button, Skeleton, Card, ErrorState, CollectionStateView, CollectionPaginationFooter } from '@/components/ui';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -91,9 +91,25 @@ export const ProjectDetailPage: React.FC = () => {
    const navigate = useNavigate();
    const { toast } = useToast();
    const { projects, isLoading, error: projectsError, fetchProjects, deleteProject } = useProjects();
-   const { bookmarks, isLoading: isLoadingBookmarks, error: bookmarksError, fetchBookmarks } = useBookmarks(projectId);
+   const {
+      bookmarks,
+      isLoading: isLoadingBookmarks,
+      isLoadingMore: isLoadingMoreBookmarks,
+      hasMore: hasMoreBookmarks,
+      error: bookmarksError,
+      fetchBookmarks,
+      loadMore: loadMoreBookmarks,
+   } = useBookmarks(projectId);
    const { drawings, isLoading: isLoadingDrawings, error: drawingsError, fetchDrawings } = useDrawings(projectId);
-   const { annotations, isLoading: isLoadingAnnotations, error: annotationsError, fetchAnnotations } = useAnnotations(projectId);
+   const {
+      annotations,
+      isLoading: isLoadingAnnotations,
+      isLoadingMore: isLoadingMoreAnnotations,
+      hasMore: hasMoreAnnotations,
+      error: annotationsError,
+      fetchAnnotations,
+      loadMore: loadMoreAnnotations,
+   } = useAnnotations(projectId);
    const { evidence: rawEvidence, isLoading: isLoadingEvidence, error: evidenceError, fetchEvidence, addEvidence } = useProjectEvidence(projectId);
    const { uploadImage, isUploading } = useStorage();
 
@@ -342,6 +358,13 @@ export const ProjectDetailPage: React.FC = () => {
                                  </Card>
                               ))}
                            </div>
+                           <CollectionPaginationFooter
+                              loadedCount={bookmarks.length}
+                              itemLabel="bookmarks"
+                              hasMore={hasMoreBookmarks}
+                              isLoadingMore={isLoadingMoreBookmarks}
+                              onLoadMore={loadMoreBookmarks}
+                           />
                         </CollectionStateView>
                      </section>
 
@@ -423,6 +446,13 @@ export const ProjectDetailPage: React.FC = () => {
                                  </Card>
                               ))}
                            </div>
+                           <CollectionPaginationFooter
+                              loadedCount={annotations.length}
+                              itemLabel="annotations"
+                              hasMore={hasMoreAnnotations}
+                              isLoadingMore={isLoadingMoreAnnotations}
+                              onLoadMore={loadMoreAnnotations}
+                           />
                         </CollectionStateView>
                      </section>
 

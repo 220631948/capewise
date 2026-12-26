@@ -83,13 +83,26 @@ export interface Annotation {
   };
 }
 
-export function useAnnotations(projectId?: string, targetId?: string) {
+export interface UseAnnotationsOptions {
+  pageSize?: number;
+  enabled?: boolean;
+}
+
+export function useAnnotations(
+  projectId?: string,
+  targetId?: string,
+  options?: UseAnnotationsOptions,
+) {
   const { user } = useAuth();
   const {
     items: annotations,
+    setItems: setAnnotations,
     isLoading,
+    isLoadingMore,
+    hasMore,
     error,
     fetchItems: fetchAnnotations,
+    loadMore,
   } = useTenantFirestoreCollection<Annotation>({
     collectionName: 'annotations',
     listenerPrefix: 'annotations',
@@ -98,6 +111,8 @@ export function useAnnotations(projectId?: string, targetId?: string) {
       { field: 'projectId', value: projectId },
       { field: 'targetId', value: targetId },
     ],
+    pageSize: options?.pageSize,
+    enabled: options?.enabled,
   });
 
   const createAnnotation = useCallback(async (annotation: Omit<Annotation, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'parcelId'> & { parcelId?: string | null }) => {
@@ -117,9 +132,8 @@ export function useAnnotations(projectId?: string, targetId?: string) {
     
      
     await setDoc(doc(db, 'annotations', id), sanitizeForFirestore(newAnnotation));
-    await fetchAnnotations();
     return id;
-  }, [user, fetchAnnotations]);
+  }, [user]);
 
   const updateAnnotation = useCallback(async (id: string, updates: Partial<Annotation>) => {
     if (!user) return;
@@ -128,14 +142,25 @@ export function useAnnotations(projectId?: string, targetId?: string) {
       ...updates,
       updatedAt: serverTimestamp()
     }));
-    await fetchAnnotations();
-  }, [user, fetchAnnotations]);
+    setAnnotations((prev) => prev.map((a) => (a.id === id ? { ...a, ...updates } : a)));
+  }, [user, setAnnotations]);
 
   const deleteAnnotation = useCallback(async (id: string) => {
     if (!user) return;
     await deleteDoc(doc(db, 'annotations', id));
-    await fetchAnnotations();
-  }, [user, fetchAnnotations]);
+    setAnnotations((prev) => prev.filter((a) => a.id !== id));
+  }, [user, setAnnotations]);
 
-  return { annotations, isLoading, error, fetchAnnotations, createAnnotation, updateAnnotation, deleteAnnotation };
+  return {
+    annotations,
+    isLoading,
+    isLoadingMore,
+    hasMore,
+    error,
+    fetchAnnotations,
+    loadMore,
+    createAnnotation,
+    updateAnnotation,
+    deleteAnnotation,
+  };
 }

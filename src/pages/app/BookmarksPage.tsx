@@ -44,7 +44,7 @@
 import React, { useState, useEffect } from 'react';
 import { Bookmark, Search, FolderKanban, ShieldCheck, Layers, RefreshCw, Trash2 } from 'lucide-react';
 import { useBookmarks } from '@/hooks/useBookmarks';
-import { CollectionStateView, Button, ErrorState, Skeleton } from '@/components/ui';
+import { CollectionStateView, CollectionPaginationFooter, Button, ErrorState, Skeleton } from '@/components/ui';
 import { Link } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
@@ -168,7 +168,16 @@ export const BookmarksPage = ({
 }: BookmarksPageProps = {}) => {
    useRouteMeta({ title: 'Bookmarks — CapeWise GIS' });
    const resolvedUseBookmarks = bookmarksHook ?? useBookmarksHook ?? useBookmarks;
-   const { bookmarks, isLoading, error, fetchBookmarks, deleteBookmark } = resolvedUseBookmarks();
+   const {
+      bookmarks,
+      isLoading,
+      isLoadingMore,
+      hasMore,
+      error,
+      fetchBookmarks,
+      loadMore,
+      deleteBookmark,
+   } = resolvedUseBookmarks();
    const { deferDelete, isPendingDelete } = useDestructiveAction();
    const [searchQuery, setSearchQuery] = useState('');
    const { addToCompare, isComparing, removeFromCompare } = useCompareState();
@@ -282,6 +291,15 @@ export const BookmarksPage = ({
                ))}
             </div>
          </CollectionStateView>
+         <CollectionPaginationFooter
+            loadedCount={visibleBookmarks.length}
+            itemLabel="bookmarks"
+            hasMore={hasMore}
+            isLoadingMore={isLoadingMore}
+            onLoadMore={loadMore}
+            hasActiveFilter={searchQuery.trim().length > 0}
+            filteredCount={filteredBookmarks.length}
+         />
       </div>
    );
 };

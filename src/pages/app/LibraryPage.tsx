@@ -60,6 +60,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
+import { CollectionPaginationFooter } from '@/components/ui/CollectionPaginationFooter';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useDrawings } from '@/hooks/useDrawings';
 import { useAnnotations } from '@/hooks/useAnnotations';
@@ -98,9 +99,33 @@ export const LibraryPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
 
   const { drawings, isLoading: drawingsLoading, error: drawingsError, fetchDrawings } = useDrawings();
-  const { annotations, isLoading: notesLoading, error: notesError, fetchAnnotations } = useAnnotations();
-  const { bookmarks, isLoading: bookmarksLoading, error: bookmarksError, fetchBookmarks } = useBookmarks();
-  const { savedMaps, isLoading: mapsLoading, error: mapsError, fetchSavedMaps } = useSavedMaps();
+  const {
+    annotations,
+    isLoading: notesLoading,
+    isLoadingMore: notesLoadingMore,
+    hasMore: hasMoreNotes,
+    error: notesError,
+    fetchAnnotations,
+    loadMore: loadMoreNotes,
+  } = useAnnotations();
+  const {
+    bookmarks,
+    isLoading: bookmarksLoading,
+    isLoadingMore: bookmarksLoadingMore,
+    hasMore: hasMoreBookmarks,
+    error: bookmarksError,
+    fetchBookmarks,
+    loadMore: loadMoreBookmarks,
+  } = useBookmarks();
+  const {
+    savedMaps,
+    isLoading: mapsLoading,
+    isLoadingMore: mapsLoadingMore,
+    hasMore: hasMoreMaps,
+    error: mapsError,
+    fetchSavedMaps,
+    loadMore: loadMoreMaps,
+  } = useSavedMaps();
   const { watchlists, matchLogs, isLoading: watchLoading, error: watchError, retry: retryWatchlists } = useWatchlists();
 
   const counts: Record<LibraryTabId, number> = useMemo(
@@ -131,6 +156,14 @@ export const LibraryPage: React.FC = () => {
   };
 
   const totalSaved = Object.values(counts).reduce((s, n) => s + n, 0);
+  const anyHasMore = hasMoreNotes || hasMoreBookmarks || hasMoreMaps;
+  const tabHasMoreMap: Record<LibraryTabId, boolean> = {
+    drawings: false,
+    notes: hasMoreNotes,
+    bookmarks: hasMoreBookmarks,
+    'saved-maps': hasMoreMaps,
+    watchlists: false,
+  };
   const activeTabLoading = tabLoadingMap[activeTab];
   const q = searchQuery.trim().toLowerCase();
 
@@ -170,7 +203,11 @@ export const LibraryPage: React.FC = () => {
                 Studio Collection
               </span>
               <span className="text-surface-500 text-xs font-mono">
-                {activeTabLoading ? 'Syncing tab…' : `${totalSaved} saved items`}
+                {activeTabLoading
+                  ? 'Syncing tab…'
+                  : anyHasMore
+                    ? `${totalSaved}+ loaded items`
+                    : `${totalSaved} saved items`}
               </span>
             </div>
             <h1 className="mt-1 flex items-center gap-2 text-3xl font-extrabold tracking-tight text-surface-900 font-display">
@@ -234,7 +271,11 @@ export const LibraryPage: React.FC = () => {
                         : 'bg-surface-100 text-surface-600',
                   )}
                 >
-                  {tabErrorMap[tab.id] ? '!' : tabLoadingMap[tab.id] ? '…' : counts[tab.id]}
+                  {tabErrorMap[tab.id]
+                    ? '!'
+                    : tabLoadingMap[tab.id]
+                      ? '…'
+                      : `${counts[tab.id]}${tabHasMoreMap[tab.id] ? '+' : ''}`}
                 </span>
               </TabsTrigger>
             ))}
@@ -309,6 +350,15 @@ export const LibraryPage: React.FC = () => {
                   </div>
                 ))}
               </div>
+              <CollectionPaginationFooter
+                loadedCount={annotations.length}
+                itemLabel="notes"
+                hasMore={hasMoreNotes}
+                isLoadingMore={notesLoadingMore}
+                onLoadMore={loadMoreNotes}
+                hasActiveFilter={q.length > 0}
+                filteredCount={filteredNotes.length}
+              />
             </CollectionStateView>
           )}
 
@@ -338,6 +388,15 @@ export const LibraryPage: React.FC = () => {
                   </div>
                 ))}
               </div>
+              <CollectionPaginationFooter
+                loadedCount={bookmarks.length}
+                itemLabel="bookmarks"
+                hasMore={hasMoreBookmarks}
+                isLoadingMore={bookmarksLoadingMore}
+                onLoadMore={loadMoreBookmarks}
+                hasActiveFilter={q.length > 0}
+                filteredCount={filteredBookmarks.length}
+              />
             </CollectionStateView>
           )}
 
@@ -367,6 +426,15 @@ export const LibraryPage: React.FC = () => {
                   </div>
                 ))}
               </div>
+              <CollectionPaginationFooter
+                loadedCount={savedMaps.length}
+                itemLabel="saved maps"
+                hasMore={hasMoreMaps}
+                isLoadingMore={mapsLoadingMore}
+                onLoadMore={loadMoreMaps}
+                hasActiveFilter={q.length > 0}
+                filteredCount={filteredMaps.length}
+              />
             </CollectionStateView>
           )}
 

@@ -302,11 +302,15 @@ describe('Workspace page ErrorState onRetry handlers', () => {
     const failingBookmarksHook: typeof useBookmarks = () => ({
       bookmarks: [],
       isLoading: false,
+      isLoadingMore: false,
+      hasMore: false,
       error: 'Bookmarks query timed out',
       fetchBookmarks: async () => {
         fetchCalls += 1;
       },
+      loadMore: async () => {},
       createBookmark: async () => 'b-1',
+      createBookmarksBatch: async () => [],
       updateBookmark: async () => {},
       deleteBookmark: async () => {},
     });
@@ -334,10 +338,13 @@ describe('Workspace page ErrorState onRetry handlers', () => {
     const failingSavedMapsHook: typeof useSavedMaps = () => ({
       savedMaps: [],
       isLoading: false,
+      isLoadingMore: false,
+      hasMore: false,
       error: 'Saved maps collection unreachable',
       fetchSavedMaps: async () => {
         fetchCalls += 1;
       },
+      loadMore: async () => {},
       createSavedMap: async () => '00000000-0000-0000-0000-000000000003' as const,
       updateSavedMap: async () => {},
       deleteSavedMap: async () => {},

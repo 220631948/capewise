@@ -51,6 +51,7 @@ export { Dialog, DialogTrigger, DialogPortal, DialogClose, DialogOverlay, Dialog
 export { ErrorState } from './ErrorState';
 export { InlineAlert, type InlineAlertProps, type InlineAlertVariant } from './InlineAlert';
 export { CollectionStateView } from './CollectionStateView';
+export { CollectionPaginationFooter, type CollectionPaginationFooterProps } from './CollectionPaginationFooter';
 export { Badge } from './Badge';
 export { Skeleton } from './Skeleton';
 export { ProvenanceCard } from './ProvenanceCard';

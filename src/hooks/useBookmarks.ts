@@ -42,7 +42,7 @@
  * ============================================================
  */
 import { doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';
+import { setDoc, updateDoc, commitSetDocsInBatches } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
@@ -74,22 +74,34 @@ export interface Bookmark {
   };
 }
 
-export function useBookmarks(projectId?: string) {
+export type NewBookmarkInput = Omit<Bookmark, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt'>;
+
+export interface UseBookmarksOptions {
+  pageSize?: number;
+  enabled?: boolean;
+}
+
+export function useBookmarks(projectId?: string, options?: UseBookmarksOptions) {
   const { user } = useAuth();
   const {
     items: bookmarks,
     setItems: setBookmarks,
     isLoading,
+    isLoadingMore,
+    hasMore,
     error,
     fetchItems: fetchBookmarks,
+    loadMore,
   } = useTenantFirestoreCollection<Bookmark>({
     collectionName: 'bookmarks',
     listenerPrefix: 'bookmarks',
     errorFallback: 'Failed to load bookmarks.',
     filters: [{ field: 'projectId', value: projectId }],
+    pageSize: options?.pageSize,
+    enabled: options?.enabled,
   });
 
-  const createBookmark = async (newBookmark: Omit<Bookmark, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt'>): Promise<string> => {
+  const createBookmark = async (newBookmark: NewBookmarkInput): Promise<string> => {
     if (!user) throw new Error("Must be logged in.");
     const id = crypto.randomUUID();
     const optimisticBookmark: Bookmark = {
@@ -114,13 +126,39 @@ export function useBookmarks(projectId?: string) {
         updatedAt: serverTimestamp(),
       });
       await setDoc(doc(db, 'bookmarks', id), bookmarkToSave);
-      await fetchBookmarks(); // reconcile with server state
       return id;
     } catch (err) {
       // Rollback: remove the optimistic entry.
       setBookmarks(prev => prev.filter(b => b.id !== id));
       throw err;
     }
+  };
+
+  const createBookmarksBatch = async (newBookmarks: ReadonlyArray<NewBookmarkInput>): Promise<string[]> => {
+    if (!user) throw new Error("Must be logged in.");
+    if (newBookmarks.length === 0) return [];
+
+    const tenantId = user.tenantId || user.uid;
+    const ids: string[] = [];
+    const operations = newBookmarks.map((newBookmark) => {
+      const id = crypto.randomUUID();
+      ids.push(id);
+      const payload = sanitizeForFirestore({
+        ...newBookmark,
+        id,
+        ownerUid: user.uid,
+        tenantId,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return {
+        reference: doc(db, 'bookmarks', id),
+        data: payload,
+      };
+    });
+
+    await commitSetDocsInBatches(db, operations);
+    return ids;
   };
 
   const updateBookmark = async (id: string, updates: Partial<Bookmark>): Promise<void> => {
@@ -132,7 +170,6 @@ export function useBookmarks(projectId?: string) {
 
     try {
       await updateDoc(doc(db, 'bookmarks', id), { ...updates, updatedAt: serverTimestamp() });
-      await fetchBookmarks();
     } catch (err) {
       // Rollback: restore previous snapshot.
       if (prevData) setBookmarks(prev => prev.map(b => b.id === id ? prevData : b));
@@ -150,7 +187,6 @@ export function useBookmarks(projectId?: string) {
 
     try {
       await deleteDoc(doc(db, 'bookmarks', id));
-      await fetchBookmarks();
     } catch (err) {
       // Rollback: restore removed entry.
       if (removed) setBookmarks([...prev, removed]);
@@ -158,5 +194,17 @@ export function useBookmarks(projectId?: string) {
     }
   };
 
-  return { bookmarks, isLoading, error, fetchBookmarks, createBookmark, updateBookmark, deleteBookmark };
+  return {
+    bookmarks,
+    isLoading,
+    isLoadingMore,
+    hasMore,
+    error,
+    fetchBookmarks,
+    loadMore,
+    createBookmark,
+    createBookmarksBatch,
+    updateBookmark,
+    deleteBookmark,
+  };
 }

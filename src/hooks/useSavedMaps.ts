@@ -81,18 +81,29 @@ export interface SavedMap {
   };
 }
 
-export function useSavedMaps(projectId?: string) {
+export interface UseSavedMapsOptions {
+  pageSize?: number;
+  enabled?: boolean;
+}
+
+export function useSavedMaps(projectId?: string, options?: UseSavedMapsOptions) {
   const { user } = useAuth();
   const {
     items: savedMaps,
+    setItems: setSavedMaps,
     isLoading,
+    isLoadingMore,
+    hasMore,
     error,
     fetchItems: fetchSavedMaps,
+    loadMore,
   } = useTenantFirestoreCollection<SavedMap>({
     collectionName: 'saved_views',
     listenerPrefix: 'saved-views',
     errorFallback: 'Failed to load saved maps.',
     filters: [{ field: 'projectId', value: projectId }],
+    pageSize: options?.pageSize,
+    enabled: options?.enabled,
   });
 
   const createSavedMap = async (savedMap: Omit<SavedMap, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt'>) => {
@@ -108,7 +119,6 @@ export function useSavedMaps(projectId?: string) {
     };
     
     await setDoc(doc(db, 'saved_views', id), sanitizeForFirestore(newSavedMap));
-    await fetchSavedMaps();
     return id;
   };
 
@@ -119,14 +129,25 @@ export function useSavedMaps(projectId?: string) {
       updatedAt: serverTimestamp()
     };
     await updateDoc(doc(db, 'saved_views', id), payload);
-    await fetchSavedMaps();
+    setSavedMaps((prev) => prev.map((m) => (m.id === id ? { ...m, ...updates } : m)));
   };
 
   const deleteSavedMap = async (id: string) => {
     if (!user) return;
     await deleteDoc(doc(db, 'saved_views', id));
-    await fetchSavedMaps();
+    setSavedMaps((prev) => prev.filter((m) => m.id !== id));
   };
 
-  return { savedMaps, isLoading, error, fetchSavedMaps, createSavedMap, updateSavedMap, deleteSavedMap };
+  return {
+    savedMaps,
+    isLoading,
+    isLoadingMore,
+    hasMore,
+    error,
+    fetchSavedMaps,
+    loadMore,
+    createSavedMap,
+    updateSavedMap,
+    deleteSavedMap,
+  };
 }
