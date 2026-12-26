@@ -337,7 +337,7 @@ export const ProjectDetailPage: React.FC = () => {
                                        <div className="flex items-center gap-1 text-[10px] font-bold text-state-success bg-state-success-bg px-1.5 py-0.5 rounded">
                                           <BookmarkIcon className="h-3 w-3" /> Saved bookmark
                                        </div>
-                                       <Button variant="ghost" size="sm" className="min-h-[44px] text-xs px-2 text-surface-500 hover:text-surface-900">View</Button>
+                                       <Button variant="ghost" size="sm" className="min-h-[44px] text-xs px-2 text-surface-500 hover:text-surface-900" itemContext={bk.label}>View</Button>
                                     </div>
                                  </Card>
                               ))}
@@ -381,7 +381,7 @@ export const ProjectDetailPage: React.FC = () => {
                                           <p className="text-[10px] text-surface-500 uppercase font-bold tracking-tight">{d.geometryType}</p>
                                        </div>
                                     </div>
-                                    <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase" onClick={() => navigate('/app/map', { state: { focusDrawing: d } })}>View</Button>
+                                    <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase" onClick={() => navigate('/app/map', { state: { focusDrawing: d } })} itemContext={d.title}>View</Button>
                                  </Card>
                               ))}
                            </div>
@@ -419,7 +419,7 @@ export const ProjectDetailPage: React.FC = () => {
                                        <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100 truncate">{note.title}</h4>
                                        <p className="text-[11px] text-surface-500 line-clamp-2">{note.body}</p>
                                     </div>
-                                    <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase shrink-0" onClick={() => navigate('/app/map', { state: { focusAnnotation: note } })}>View</Button>
+                                    <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase shrink-0" onClick={() => navigate('/app/map', { state: { focusAnnotation: note } })} itemContext={note.title}>View</Button>
                                  </Card>
                               ))}
                            </div>

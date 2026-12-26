@@ -75,6 +75,7 @@ import {
   Compass
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { RBACGuard } from '@/components/auth/RBACGuard';
 import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -357,7 +358,9 @@ export const TenantUsersPage: React.FC = () => {
                       </td>
                     </tr>
                   ) : (
-                    filteredUsers.map(u => (
+                    filteredUsers.map(u => {
+                      const userLabel = u.fullName || u.email || u.uid;
+                      return (
                       <tr key={u.uid} className="hover:bg-surface-50 transition-colors">
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
@@ -403,8 +406,9 @@ export const TenantUsersPage: React.FC = () => {
                                   className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning hover:text-state-warning border border-state-warning/20 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
                                   title="Gain safe administrative viewport bypass"
                                 >
-                                  <Key className="h-3 w-3" />
+                                  <Key className="h-3 w-3" aria-hidden="true" />
                                   <span>Login As</span>
+                                  <ActionItemContext itemName={userLabel} />
                                 </button>
                               )}
                               {u.uid !== profile?.uid && (
@@ -412,8 +416,9 @@ export const TenantUsersPage: React.FC = () => {
                                   onClick={() => navigate('/app/team/' + u.uid + '/edit')}
                                   className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 hover:text-primary-800 border border-primary-200 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
                                 >
-                                  <Edit2 className="h-3 w-3" />
+                                  <Edit2 className="h-3 w-3" aria-hidden="true" />
                                   <span>Edit</span>
+                                  <ActionItemContext itemName={userLabel} />
                                 </button>
                               )}
                               {u.uid !== profile?.uid && (
@@ -421,15 +426,17 @@ export const TenantUsersPage: React.FC = () => {
                                   onClick={() => handleRemoveUser(u)}
                                   className="flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error border border-state-error-border text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                   <span>Delete</span>
+                                  <ActionItemContext itemName={userLabel} />
                                 </button>
                               )}
                             </RBACGuard>
                           </div>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
