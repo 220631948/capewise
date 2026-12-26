@@ -595,6 +595,12 @@ import {
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
 import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
 import {
+  createTenantTelemetryHandler,
+  createGetOnboardingStateHandler,
+  createUpdateOnboardingStateHandler,
+  type TenantTelemetryRouteDependencies,
+} from './src/server/routes/tenantTelemetryRoutes.ts';
+import {
   createListApiKeysHandler,
   createCreateApiKeyHandler,
   createRevokeApiKeyHandler,
@@ -5538,6 +5544,15 @@ async function startServer() {
     increment: (n: number) => FieldValue.increment(n),
   };
   app.post('/api/quota/maps/increment', requireAuth(), createIncrementMapsQuotaHandler(quotaUsageDeps));
+
+  // Tenant-wide telemetry aggregation & persisted cross-device onboarding state
+  const tenantTelemetryDeps: TenantTelemetryRouteDependencies = {
+    getDb,
+    getAdminApp,
+  };
+  app.get('/api/tenant/telemetry', requireAuth(), createTenantTelemetryHandler(tenantTelemetryDeps));
+  app.get('/api/onboarding/state', requireAuth(), createGetOnboardingStateHandler(tenantTelemetryDeps));
+  app.patch('/api/onboarding/state', requireAuth(), createUpdateOnboardingStateHandler(tenantTelemetryDeps));
 
   // Tenant-scoped API key lifecycle management (tenants/{tenantId}/api_keys is client-denied in firestore.rules)
   const apiKeysDeps: ApiKeysRouteDependencies = {

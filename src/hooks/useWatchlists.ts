@@ -57,6 +57,7 @@ import { collection, query, where, doc, deleteDoc, onSnapshot } from 'firebase/f
 import { db } from '../lib/firebase';
 import { setDoc, updateDoc } from '../lib/safeFirestore';
 import { useAuth } from '../contexts/AuthContext';
+import { recordOnboardingStep } from './useOnboardingState';
 
 export interface WatchlistFilters {
   minPrice?: number;
@@ -185,6 +186,7 @@ export function useWatchlists() {
     try {
       const newDocRef = doc(collection(db, 'watchlists'));
       await setDoc(newDocRef, { ...optimisticWatchlist, id: newDocRef.id });
+      void recordOnboardingStep('bookmark_or_watchlist_saved', { metadata: { source: 'watchlist' } });
       // Replace optimistic placeholder with the real server-assigned id
       setWatchlists(prev => prev.map(w => w.id === optimisticId ? { ...w, id: newDocRef.id } : w));
       return newDocRef.id;

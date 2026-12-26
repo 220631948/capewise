@@ -58,66 +58,63 @@ import { CreateUserModal } from '@/components/admin/CreateUserModal';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
+import { useTenantTelemetry } from '@/hooks/useTenantTelemetry';
 
-export const TenantDashboard: React.FC = () => {
+export interface TenantDashboardProps {
+  telemetryHook?: typeof useTenantTelemetry;
+}
+
+export const TenantDashboard: React.FC<TenantDashboardProps> = ({
+  telemetryHook,
+} = {}) => {
   useRouteMeta({ title: 'Workspace Administration — CapeWise GIS' });
   const navigate = useNavigate();
   const { profile, isSuperAdmin } = useProfile();
   const { impersonateUser, isImpersonating } = useImpersonation();
   const { toast } = useToast();
+  const resolvedUseTelemetry = telemetryHook ?? useTenantTelemetry;
+  const {
+    telemetry,
+    isLoading: isTelemetryLoading,
+    refresh: refreshTelemetry,
+  } = resolvedUseTelemetry();
   const [users, setUsers] = useState<any[]>([]);
-  const [stats, setStats] = useState({
-    memberCount: 0,
-    projectCount: 4,
-    drawingsCount: 8,
-    activeTasks: 12
-  });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [impingUid, setImpingUid] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
-  const loadData = async () => {
+  const loadData = async (forceTelemetryRefresh = false) => {
     if (!profile?.tenantId) return;
     setLoading(true);
     try {
-      // Find team members
+      // Find team members and refresh backend telemetry totals in parallel
       const uRef = collection(db, 'user_profiles');
       const q = query(uRef, where('tenantId', '==', profile.tenantId));
-      const snap = await getDocs(q);
+      const [snap] = await Promise.all([
+        getDocs(q),
+        forceTelemetryRefresh ? refreshTelemetry(true) : Promise.resolve(null),
+      ]);
       const items = snap.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
       }));
       const uniqueItems = Array.from(new Map(items.map(item => [item.id, item])).values());
       setUsers(uniqueItems);
-      setStats({
-        memberCount: items.length || 0,
-        projectCount: 6,
-        drawingsCount: 14,
-        activeTasks: 19
-      });
       toast({
         title: "Workspace Synced",
-        description: `Synced ${items.length} team members.`,
+        description: `Synced ${uniqueItems.length} team members.`,
         variant: "default"
       });
     } catch (e: any) {
-      console.warn("Failed to fetch tenant specifics from Firestore:", e);
+      console.warn("Failed to fetch workspace team members:", e);
       toast({
         title: "Load Error",
-        description: `Error fetching tenant users: ${e.message}`,
+        description: `Error fetching workspace users: ${e.message}`,
         variant: "destructive"
       });
       setUsers([]);
-      setStats({
-        memberCount: 0,
-        projectCount: 6,
-        drawingsCount: 14,
-        activeTasks: 19
-      });
     } finally {
-      setLoading(false);
       setLoading(false);
     }
   };
@@ -184,7 +181,7 @@ export const TenantDashboard: React.FC = () => {
             </button>
           ) : null}
           <button
-            onClick={loadData}
+            onClick={() => void loadData(true)}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-white cursor-pointer transition-colors shadow-xs"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -193,14 +190,38 @@ export const TenantDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Stats Cards — TRACK R10: memberCount is live (Firestore); other three are DEMO placeholders until live project/drawing/task counts land. */}
+      {/* Authoritative Organization-Wide Telemetry Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Total Workspace Team', value: stats.memberCount, icon: Users, desc: 'Registered active analysts', demo: false, color: 'text-state-success bg-state-success-bg dark:bg-state-success/10 border-state-success-border dark:border-state-success/20' },
-          { label: 'Active Projects', value: stats.projectCount, icon: FolderKanban, desc: 'Pipeline dealboards active', demo: true, color: 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-500/10 border-primary-100 dark:border-primary-500/20' },
-          { label: 'Drawings & Parcels', value: stats.drawingsCount, icon: Activity, desc: 'Layer annotations created', demo: true, color: 'text-state-warning bg-state-warning-bg dark:bg-state-warning/10 border-state-warning-border dark:border-state-warning/20' },
-          { label: 'Active Tasks & Checklists', value: stats.activeTasks, icon: Key, desc: 'System checklists pending', demo: true, color: 'text-state-error bg-state-error-bg dark:bg-state-error/10 border-state-error-border dark:border-state-error/20' },
-        ].map((item, index) => (
+          {
+            label: 'Total Workspace Team',
+            value: telemetry ? telemetry.totals.userProfiles : (isTelemetryLoading ? '—' : users.length),
+            icon: Users,
+            desc: 'Registered active analysts',
+            color: 'text-state-success bg-state-success-bg dark:bg-state-success/10 border-state-success-border dark:border-state-success/20',
+          },
+          {
+            label: 'Active Projects',
+            value: telemetry ? telemetry.totals.savedProjects : (isTelemetryLoading ? '—' : 0),
+            icon: FolderKanban,
+            desc: 'Organization spatial workspaces',
+            color: 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-500/10 border-primary-100 dark:border-primary-500/20',
+          },
+          {
+            label: 'Drawings & Parcels',
+            value: telemetry ? telemetry.totals.drawings : (isTelemetryLoading ? '—' : 0),
+            icon: Activity,
+            desc: telemetry ? `${telemetry.totals.bookmarks} saved bookmarks` : 'Layer annotations created',
+            color: 'text-state-warning bg-state-warning-bg dark:bg-state-warning/10 border-state-warning-border dark:border-state-warning/20',
+          },
+          {
+            label: 'Active Tasks & Checklists',
+            value: telemetry ? telemetry.totals.openTasks : (isTelemetryLoading ? '—' : 0),
+            icon: Key,
+            desc: telemetry ? `${telemetry.totals.tasks} total workspace tasks` : 'Open workspace tasks',
+            color: 'text-state-error bg-state-error-bg dark:bg-state-error/10 border-state-error-border dark:border-state-error/20',
+          },
+        ].map((item) => (
           <div
             key={item.label}
             className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 flex items-center justify-between gap-4 shadow-sm"
@@ -208,11 +229,8 @@ export const TenantDashboard: React.FC = () => {
             <div className="space-y-1.5 min-w-0">
               <span className="text-[10px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
                 {item.label}
-                {item.demo && (
-                  <span className="rounded border border-state-warning-border bg-state-warning-bg px-1 py-px font-mono text-[11px] font-bold uppercase tracking-wider text-state-warning">DEMO</span>
-                )}
               </span>
-              <span className="text-2xl font-bold text-surface-900 dark:text-surface-300 tracking-tight">
+              <span className="text-2xl font-bold text-surface-900 dark:text-surface-300 tracking-tight tabular-nums">
                 {item.value}
               </span>
               <span className="text-[10px] text-surface-400 dark:text-surface-500 block truncate">

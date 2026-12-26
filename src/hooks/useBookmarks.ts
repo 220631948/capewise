@@ -47,6 +47,7 @@ import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
 import { useTenantFirestoreCollection } from '@/hooks/useTenantFirestoreCollection';
+import { recordOnboardingStep } from '@/hooks/useOnboardingState';
 
 export interface Bookmark {
   id: string;
@@ -114,6 +115,7 @@ export function useBookmarks(projectId?: string) {
         updatedAt: serverTimestamp(),
       });
       await setDoc(doc(db, 'bookmarks', id), bookmarkToSave);
+      void recordOnboardingStep('bookmark_or_watchlist_saved', { metadata: { source: 'bookmark' } });
       await fetchBookmarks(); // reconcile with server state
       return id;
     } catch (err) {

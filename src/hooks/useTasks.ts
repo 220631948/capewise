@@ -51,6 +51,7 @@ import { useAuth } from '../contexts/AuthContext';
 export interface Task {
   id: string;
   ownerUid: string;
+  tenantId?: string;
   title: string;
   description?: string;
   status: 'todo' | 'in_progress' | 'done';
@@ -83,14 +84,36 @@ export function useTasks() {
     if (!user) return;
     setIsLoading(true);
     try {
-      const q = query(
+      const tenantScope = (user as any).tenantId || user.uid;
+      const tenantQuery = query(
+        collection(db, 'tasks'),
+        where('tenantId', '==', tenantScope)
+      );
+      const ownerQuery = query(
         collection(db, 'tasks'),
         where('ownerUid', '==', user.uid)
       );
-      const snap = await getDocs(q);
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Task));
-      
-      setTasks(data);
+
+      const [tenantSnap, ownerSnap] = await Promise.all([
+        getDocs(tenantQuery),
+        getDocs(ownerQuery).catch(() => null),
+      ]);
+
+      const merged = new Map<string, Task>();
+      for (const d of tenantSnap.docs) {
+        merged.set(d.id, { id: d.id, ...d.data() } as Task);
+      }
+      if (ownerSnap) {
+        for (const d of ownerSnap.docs) {
+          const item = { id: d.id, ...d.data() } as Task;
+          // Include legacy un-backfilled owner tasks without leaking foreign tenants
+          if (!item.tenantId || item.tenantId === tenantScope) {
+            merged.set(d.id, item);
+          }
+        }
+      }
+
+      setTasks(Array.from(merged.values()));
     } catch (err) {
       console.error('Failed to fetch tasks:', err);
     } finally {
@@ -134,6 +157,7 @@ export function useTasks() {
     const newTask: Task = {
       id,
       ownerUid: user.uid,
+      tenantId: (user as any).tenantId || user.uid,
       title,
       description: description || '',
       status: 'todo',

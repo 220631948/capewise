@@ -46,6 +46,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useProjects } from '@/hooks/useProjects';
+import { useTenantTelemetry } from '@/hooks/useTenantTelemetry';
+import { useOnboardingState } from '@/hooks/useOnboardingState';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { TriPanelDashboard } from '@/components/dashboard/TriPanelDashboard';
 import { Skeleton, CollectionStateView, ErrorState, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
@@ -54,15 +56,35 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 export interface DashboardPageProps {
   projectsHook?: typeof useProjects;
   useProjectsHook?: typeof useProjects;
+  telemetryHook?: typeof useTenantTelemetry;
+  onboardingHook?: typeof useOnboardingState;
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   projectsHook,
   useProjectsHook,
+  telemetryHook,
+  onboardingHook,
 } = {}) => {
   useRouteMeta({ title: 'Dashboard — CapeWise GIS' });
   const resolvedUseProjects = projectsHook ?? useProjectsHook ?? useProjects;
+  const resolvedUseTelemetry = telemetryHook ?? useTenantTelemetry;
+  const resolvedUseOnboarding = onboardingHook ?? useOnboardingState;
+
   const { projects, isLoading, error, fetchProjects, createProject } = resolvedUseProjects();
+  const {
+    telemetry,
+    isLoading: isTelemetryLoading,
+    error: telemetryError,
+    refresh: refreshTelemetry,
+  } = resolvedUseTelemetry();
+  const {
+    onboarding,
+    isLoading: isOnboardingLoading,
+    completeStep,
+    dismissOnboarding,
+  } = resolvedUseOnboarding();
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const navigate = useNavigate();
@@ -73,12 +95,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     error: createError,
     reset: resetCreateError,
   } = useAsyncAction(
-    async (title: string) => createProject(title),
+    async (title: string, starterTemplate?: string) => {
+      const id = await createProject(title);
+      void completeStep('project_created', starterTemplate ? { starterTemplate } : undefined);
+      void refreshTelemetry(true);
+      return id;
+    },
     {
       errorTitle: 'Failed to create project',
-      onSuccess: (id) => {
-        setNewTitle('');
-        setIsModalOpen(false);
+      onSuccess: (id, _title, starterTemplate) => {
+        if (!starterTemplate) {
+          setNewTitle('');
+          setIsModalOpen(false);
+        }
         navigate(`/app/projects/${id}`);
       },
     },
@@ -89,6 +118,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     const trimmed = newTitle.trim();
     if (!trimmed) return;
     await executeCreateProject(trimmed);
+  };
+
+  const handleLaunchStarterTemplate = async (templateTitle: string) => {
+    await executeCreateProject(templateTitle, templateTitle);
   };
 
   const handleModalOpenChange = (open: boolean) => {
@@ -129,8 +162,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       className="my-8 mx-auto max-w-4xl"
     >
       <div className="h-full bg-surface-50 overflow-y-auto">
-        <TriPanelDashboard 
+        <TriPanelDashboard
           projects={projects}
+          telemetry={telemetry}
+          isTelemetryLoading={isTelemetryLoading}
+          telemetryError={telemetryError}
+          onRetryTelemetry={() => void refreshTelemetry(true)}
+          onboarding={onboarding}
+          isOnboardingLoading={isOnboardingLoading}
+          onDismissOnboarding={() => void dismissOnboarding()}
+          onLaunchStarterTemplate={(title) => void handleLaunchStarterTemplate(title)}
+          isLaunchingTemplate={isCreating}
           onCreateProject={() => {
             resetCreateError();
             setIsModalOpen(true);
