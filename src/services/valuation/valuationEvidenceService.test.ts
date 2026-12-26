@@ -28,9 +28,15 @@ import { SubscriptionStore } from '../billing/SubscriptionStore.ts';
 import { coctFY2025 } from '../SpatialComputationService.ts';
 import { DataConfidenceTier } from '../../types/confidence.ts';
 
+type MockSubDocRef = { __id: string };
+type MockSubTx = {
+  get: (ref: MockSubDocRef) => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+  update: (ref: MockSubDocRef, patch: Record<string, unknown>) => void;
+};
+
 function createMockSubscriptionStore(initial: { used: number; quota: number; tenantId?: string }) {
   const tenantId = initial.tenantId ?? 'tenant-alpha';
-  const docs: Record<string, any> = {
+  const docs: Record<string, Record<string, unknown>> = {
     [tenantId]: {
       tenantId,
       planId: 'pro',
@@ -52,18 +58,18 @@ function createMockSubscriptionStore(initial: { used: number; quota: number; ten
           exists: Boolean(docs[id]),
           data: () => docs[id],
         }),
-        set: async (data: any) => {
+        set: async (data: Record<string, unknown>) => {
           docs[id] = data;
         },
       }),
     }),
-    runTransaction: async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
-      const tx = {
-        get: async (ref: any) => ({
+    runTransaction: async <T>(fn: (tx: MockSubTx) => Promise<T>): Promise<T> => {
+      const tx: MockSubTx = {
+        get: async (ref: MockSubDocRef) => ({
           exists: Boolean(docs[ref.__id]),
           data: () => docs[ref.__id],
         }),
-        update: (ref: any, patch: any) => {
+        update: (ref: MockSubDocRef, patch: Record<string, unknown>) => {
           docs[ref.__id] = { ...docs[ref.__id], ...patch };
         },
       };

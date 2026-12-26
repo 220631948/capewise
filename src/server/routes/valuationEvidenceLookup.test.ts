@@ -20,7 +20,17 @@ import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { InMemoryEvidenceCacheStore } from '../../services/valuation/valuationEvidenceService.ts';
 import type { ValuationEvidenceProvider } from '../../services/valuation/valuationEvidenceProvider.ts';
 
+import type { ValuationEvidenceLookupResponse } from '../../types/valuationAppeal.ts';
+
 const realFetch = globalThis.fetch;
+
+type MockAuth = { identity?: { uid?: string; tenantId?: string | null; role?: string } };
+type MockAuthRequest = express.Request & { auth?: MockAuth };
+type MockDocRef = { __col: string; __id: string };
+type MockTx = {
+  get: (ref: MockDocRef) => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+  update: (ref: MockDocRef, patch: Record<string, unknown>) => void;
+};
 
 function createStubProvider(): ValuationEvidenceProvider {
   return {
@@ -65,17 +75,18 @@ function createStubProvider(): ValuationEvidenceProvider {
 }
 
 function mount(options?: {
-  auth?: { identity?: { uid?: string; tenantId?: string | null; role?: string } } | null;
-  db?: any;
+  auth?: MockAuth | null;
+  db?: ReturnType<Parameters<typeof createValuationEvidenceLookupHandler>[0]['getDb']>;
   provider?: ValuationEvidenceProvider;
 }) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
+    const authReq = req as MockAuthRequest;
     if (options && 'auth' in options) {
-      if (options.auth) (req as any).auth = options.auth;
+      if (options.auth) authReq.auth = options.auth;
     } else {
-      (req as any).auth = {
+      authReq.auth = {
         identity: { uid: 'u-test', tenantId: 'tenant-1', role: 'standard_user' },
       };
     }
@@ -87,10 +98,11 @@ function mount(options?: {
       getDb: () => options?.db,
       sanitizeAgentText,
       planningError: (res, err) => {
-        res.status(err?.status || 500).json({
+        const e = err as { status?: number; message?: string; code?: string } | undefined;
+        res.status(e?.status || 500).json({
           success: false,
-          error: err?.message || 'Planning request failed',
-          code: err?.code || 'PLANNING_ERROR',
+          error: e?.message || 'Planning request failed',
+          code: e?.code || 'PLANNING_ERROR',
         });
       },
       provider: options?.provider ?? createStubProvider(),
@@ -148,7 +160,7 @@ test('evidence-lookup rejects Null Island [0,0] with 400 NULL_ISLAND and missing
       body: JSON.stringify({ suburb: 'Claremont' }),
     });
     assert.equal(missingErfRes.status, 400);
-    const missingErfJson: any = await missingErfRes.json();
+    const missingErfJson = (await missingErfRes.json()) as { code?: string };
     assert.equal(missingErfJson.code, 'INVALID_ERF');
   });
 });
@@ -166,15 +178,15 @@ test('evidence-lookup returns 200 normalized provenance evidence and caches repe
       }),
     });
     assert.equal(firstRes.status, 200);
-    const firstJson: any = await firstRes.json();
+    const firstJson = (await firstRes.json()) as ValuationEvidenceLookupResponse;
     assert.equal(firstJson.success, true);
     assert.equal(firstJson.status, 'ok');
     assert.equal(firstJson.cache.hit, false);
-    assert.equal(firstJson.gv2022Roll.marketValueZar, 3400000);
-    assert.equal(firstJson.gv2025Roll.marketValueZar, 4750000);
+    assert.equal(firstJson.gv2022Roll?.marketValueZar, 3400000);
+    assert.equal(firstJson.gv2025Roll?.marketValueZar, 4750000);
     assert.equal(firstJson.comparables.length, 1);
     assert.equal(firstJson.comparables[0].transferReference, 'T19022/2025');
-    assert.match(firstJson.evidenceDigest, /^[0-9a-f]{64}$/);
+    assert.match(firstJson.evidenceDigest ?? '', /^[0-9a-f]{64}$/);
 
     const secondRes = await realFetch(`${baseUrl}/api/valuation/appeal/evidence-lookup`, {
       method: 'POST',
@@ -187,13 +199,13 @@ test('evidence-lookup returns 200 normalized provenance evidence and caches repe
       }),
     });
     assert.equal(secondRes.status, 200);
-    const secondJson: any = await secondRes.json();
+    const secondJson = (await secondRes.json()) as ValuationEvidenceLookupResponse;
     assert.equal(secondJson.cache.hit, true);
   });
 });
 
 test('evidence-lookup returns 429 EVIDENCE_QUOTA_EXCEEDED when tenant lookup quota is exhausted', async () => {
-  const store: Record<string, Record<string, any>> = {
+  const store: Record<string, Record<string, Record<string, unknown>>> = {
     subscriptions: {
       'tenant-1': {
         tenantId: 'tenant-1',
@@ -217,7 +229,7 @@ test('evidence-lookup returns 429 EVIDENCE_QUOTA_EXCEEDED when tenant lookup quo
           exists: Boolean(store[col]?.[id]),
           data: () => store[col]?.[id],
         }),
-        set: async (data: any) => {
+        set: async (data: Record<string, unknown>) => {
           store[col] = store[col] || {};
           store[col][id] = data;
         },
@@ -226,13 +238,13 @@ test('evidence-lookup returns 429 EVIDENCE_QUOTA_EXCEEDED when tenant lookup quo
         },
       }),
     }),
-    runTransaction: async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
-      const tx = {
-        get: async (ref: any) => ({
+    runTransaction: async <T>(fn: (tx: MockTx) => Promise<T>): Promise<T> => {
+      const tx: MockTx = {
+        get: async (ref: MockDocRef) => ({
           exists: Boolean(store[ref.__col]?.[ref.__id]),
           data: () => store[ref.__col]?.[ref.__id],
         }),
-        update: (ref: any, patch: any) => {
+        update: (ref: MockDocRef, patch: Record<string, unknown>) => {
           store[ref.__col][ref.__id] = { ...store[ref.__col][ref.__id], ...patch };
         },
       };
@@ -247,7 +259,7 @@ test('evidence-lookup returns 429 EVIDENCE_QUOTA_EXCEEDED when tenant lookup quo
       body: JSON.stringify({ erfNumber: '1042', suburb: 'Claremont' }),
     });
     assert.equal(res.status, 429);
-    const json: any = await res.json();
+    const json = (await res.json()) as ValuationEvidenceLookupResponse;
     assert.equal(json.code, 'EVIDENCE_QUOTA_EXCEEDED');
     assert.equal(json.allowManualEntry, true);
   });

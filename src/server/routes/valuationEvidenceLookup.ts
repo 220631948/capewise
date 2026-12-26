@@ -40,7 +40,7 @@
  * ============================================================
  */
 
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import {
   createValuationEvidenceProviderFromEnv,
@@ -53,10 +53,16 @@ import {
   type ValuationEvidenceCacheStore,
 } from '../../services/valuation/valuationEvidenceService.ts';
 
+type AuthenticatedRequest = Request & {
+  auth?: { identity?: { tenantId?: unknown } };
+};
+
+type EvidenceLookupDb = ConstructorParameters<typeof SubscriptionStore>[0]['db'];
+
 export interface ValuationEvidenceLookupDependencies {
-  getDb: () => any;
+  getDb: () => EvidenceLookupDb | null | undefined;
   sanitizeAgentText: (value: string, max?: number) => string;
-  planningError: (res: any, err: any) => void;
+  planningError: (res: Response, err: unknown) => void;
   provider?: ValuationEvidenceProvider;
   cacheStore?: ValuationEvidenceCacheStore;
 }
@@ -69,7 +75,7 @@ export function createValuationEvidenceLookupHandler(
 
   return async (req, res) => {
     try {
-      const rawTenantId = (req as any).auth?.identity?.tenantId;
+      const rawTenantId = (req as AuthenticatedRequest).auth?.identity?.tenantId;
       const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
       if (!tenantId) {
         return res.status(403).json({
@@ -150,7 +156,7 @@ export function createValuationEvidenceLookupHandler(
       }
 
       return res.json(result);
-    } catch (err: any) {
+    } catch (err: unknown) {
       planningError(res, err);
     }
   };
