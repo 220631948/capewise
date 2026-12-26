@@ -47,6 +47,7 @@
  */
 import { wgs84ToLo19 } from '@/services/coordinateTransformService';
 import { isNullIsland, isValidLngLat } from '@/types/domain';
+import { CSV_DIALECTS, serializeCsv, unquotedCell } from '@/utils/csv';
 
 export type DxfCoordinateMode = 'lo19' | 'local' | 'wgs84';
 
@@ -174,22 +175,15 @@ export function convertGeoJsonToCsv(geojson: any): string {
       }
     }
     
-    const rowValues = [
-      f.id || f.properties?.id || f.properties?.OBJECTID || '',
-      lat,
-      lng,
-      ...propKeys.map(k => {
-        const val = f.properties?.[k];
-        if (val === undefined || val === null) return '';
-        if (typeof val === 'object') return `"${JSON.stringify(val).replace(/"/g, '""')}"`;
-        return `"${String(val).replace(/"/g, '""')}"`;
-      })
+    return [
+      unquotedCell(f.id || f.properties?.id || f.properties?.OBJECTID || ''),
+      unquotedCell(lat),
+      unquotedCell(lng),
+      ...propKeys.map(k => f.properties?.[k]),
     ];
-    
-    return rowValues.join(',');
   });
-  
-  return [headers.join(','), ...rows].join('\n');
+
+  return serializeCsv(headers, rows, CSV_DIALECTS.QUOTED_DATA_LF);
 }
 
 export function convertGeoJsonToKml(geojson: any): string {

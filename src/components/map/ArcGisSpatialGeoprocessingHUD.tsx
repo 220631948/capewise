@@ -77,6 +77,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { formatZar } from '@/utils/formatters';
 import { downloadBlob } from '@/utils/blobDownload';
+import { CSV_DIALECTS, quotedCell, serializeCsv } from '@/utils/csv';
 import { 
   Compass, 
   Layers, 
@@ -474,17 +475,17 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
     const headers = ['Erf Number', 'Address', 'Suburb', 'Zoning Code', 'Extent (m²)', 'Valuation (ZAR)', 'Longitude', 'Latitude'];
     const rows = active.map(p => [
-      `"${p.erfNumber}"`,
-      `"${p.address}"`,
-      `"${p.suburb}"`,
-      `"${p.zoningCode}"`,
+      quotedCell(p.erfNumber),
+      quotedCell(p.address),
+      quotedCell(p.suburb),
+      quotedCell(p.zoningCode),
       p.extentM2 || Math.round(p.valuationZar / 2800) || 500,
       p.valuationZar,
       p.center.lng,
       p.center.lat
     ]);
 
-    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+    const csvContent = serializeCsv(headers, rows, CSV_DIALECTS.RFC4180_CRLF);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     downloadBlob(blob, `arcgis-geoprocessing-parcels-${new Date().toISOString().slice(0, 10)}.csv`);
     toast({
