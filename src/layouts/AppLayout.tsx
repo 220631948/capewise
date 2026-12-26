@@ -402,7 +402,7 @@ export const AppLayout = () => {
           <div
             role="alert"
             aria-live="assertive"
-            className="bg-state-error text-surface-50 px-4 py-1.5 text-meta font-mono tracking-[0.06em] flex items-center justify-center shrink-0 w-full z-40 border-b border-state-error"
+            className="bg-state-error-bg text-state-error px-4 py-1.5 text-meta font-mono tracking-[0.06em] flex items-center justify-center shrink-0 w-full z-40 border-b border-state-error-border"
           >
             <WifiOff className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
             Working Offline. Map layers and data tables are retrieved from local session cache.
