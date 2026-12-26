@@ -410,7 +410,10 @@ import {
 const MAP_VIEWPORT_STYLE: React.CSSProperties = { width: "100%", height: "100%" };
 
 import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
-import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import {
+  useOverlayRegistry,
+  forwardHudExclusiveExpandWindowEvent,
+} from "@/store/overlayRegistryStore";
 import { GuestMapTip } from "@/components/map/GuestMapTip";
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
@@ -1005,6 +1008,15 @@ export const MapPage = () => {
     setMapViewportRetryCount((count) => count + 1);
   }, [setMapViewportLoadError, setMapViewportRetryCount]);
 
+  // Single typed window bridge forwarding external capewise:hud:exclusive-expand
+  // CustomEvents (e.g. QA exclusivity probes) into useOverlayRegistry.
+  useEffect(() => {
+    window.addEventListener('capewise:hud:exclusive-expand', forwardHudExclusiveExpandWindowEvent);
+    return () => {
+      window.removeEventListener('capewise:hud:exclusive-expand', forwardHudExclusiveExpandWindowEvent);
+    };
+  }, []);
+
   useEffect(() => {
     const handler = (e: any) => {
       if (e.detail?.selectedParcel) {
@@ -1016,8 +1028,8 @@ export const MapPage = () => {
       setIsSuitabilityStudioOpen(true);
       useOverlayRegistry.getState().setActiveMajorOverlay('suitability-studio');
       // Yield: opening the studio collapses transient HUDs (FAB submenu,
-      // controller, legend, minimap) via the exclusive-expand bus.
-      window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'suitability-studio' } }));
+      // controller, legend, minimap) via the overlay registry exclusivity state.
+      useOverlayRegistry.getState().requestHudExclusiveExpand('suitability-studio');
     };
     window.addEventListener('capewise:open-suitability-studio', handler as EventListener);
     return () => window.removeEventListener('capewise:open-suitability-studio', handler as EventListener);
@@ -3359,13 +3371,13 @@ export const MapPage = () => {
     // Mount guard: ignore async setState results if the component unmounts while a query is in flight.
     let cancelled = false;
     const resolved = stateA;
-
+    if (!resolved) return;
 
     if (resolved.showBuffer) {
       setShowBuffer(true);
     }
 
-    if (resolved.activateLayers.length > 0) {
+    if (Array.isArray(resolved.activateLayers) && resolved.activateLayers.length > 0) {
       setActiveLayers((prev) => Array.from(new Set([...prev, ...resolved.activateLayers])));
     }
 
@@ -4705,7 +4717,7 @@ export const MapPage = () => {
       setShowMarketChat(false);
       setRightRailTab("agent");
       setActiveMajorOverlay('gis-agent');
-      window.dispatchEvent(new CustomEvent("capewise:hud:exclusive-expand", { detail: { source: "gis-agent" } }));
+      useOverlayRegistry.getState().requestHudExclusiveExpand('gis-agent');
     } else if (useOverlayRegistry.getState().activeMajorOverlay === 'gis-agent') {
       setActiveMajorOverlay('none');
     }
