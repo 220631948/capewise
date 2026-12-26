@@ -329,7 +329,7 @@ export function selectShardFiles(included, shard = null, isolatedTimingTests = I
 }
 
 function escapeMarkdownTableCell(value) {
-  return String(value).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  return String(value).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 }
 
 /**

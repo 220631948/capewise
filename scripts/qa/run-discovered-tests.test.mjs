@@ -387,6 +387,22 @@ test('writeStepSummary writes quarantine banner on unsharded runs and shard 1 on
       shard: null,
     });
     assert.match(emptyBanner, /Quarantined failing suites \(0\)/);
+
+    const escapedBanner = formatQuarantineSummary({
+      includedCount: 1,
+      envExcluded: [],
+      quarantined: [
+        {
+          file: 'scripts/a\\|b.test.ts',
+          reason: 'Escapes \\, |, and \\| across\nlines',
+        },
+      ],
+      shard: null,
+    });
+    assert.ok(
+      escapedBanner.includes('| `scripts/a\\\\\\|b.test.ts` | Escapes \\\\, \\|, and \\\\\\| across lines |'),
+      `Expected backslashes, pipes, and newlines to be escaped cleanly, got:\n${escapedBanner}`,
+    );
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
