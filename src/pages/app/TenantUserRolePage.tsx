@@ -182,7 +182,7 @@ export const TenantUserRolePage: React.FC = () => {
         <div className="lg:col-span-1 space-y-6">
           <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
             <div className="bg-surface-50 px-6 py-4 border-b border-surface-200">
-              <h3 className="font-bold text-surface-900 text-sm">Assign Role</h3>
+              <h2 className="font-bold text-surface-900 text-sm">Assign Role</h2>
               <p className="text-xs text-surface-500 mt-1">Select the user's primary role</p>
             </div>
             <div className="p-4 space-y-2 max-h-[500px] overflow-y-auto">
@@ -212,10 +212,10 @@ export const TenantUserRolePage: React.FC = () => {
           <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
             <div className="px-6 py-4 border-b border-surface-200 flex justify-between items-center bg-surface-50">
               <div>
-                <h3 className="font-bold text-surface-900 text-sm flex items-center gap-2">
+                <h2 className="font-bold text-surface-900 text-sm flex items-center gap-2">
                   <Shield className="w-4 h-4 text-primary-600" />
                   Effective Permissions
-                </h3>
+                </h2>
                 <p className="text-xs text-surface-500 mt-1">
                   Preview of access rights granted by the {activeRoleConfig?.name} role.
                 </p>
@@ -253,10 +253,10 @@ export const TenantUserRolePage: React.FC = () => {
           <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
             <div className="px-6 py-4 border-b border-surface-200 flex justify-between items-center bg-surface-50">
               <div>
-                <h3 className="font-bold text-surface-900 text-sm flex items-center gap-2">
+                <h2 className="font-bold text-surface-900 text-sm flex items-center gap-2">
                   <Shield className="w-4 h-4 text-primary-600 text-primary-600" />
                   Granular CRUD Overrides Matrix
-                </h3>
+                </h2>
                 <p className="text-xs text-surface-500 mt-1">
                   Explicit, user-specific data-level permissions for critical Cape Town spatial registers.
                 </p>

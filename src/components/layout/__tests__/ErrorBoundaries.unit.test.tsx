@@ -156,7 +156,9 @@ describe('RouteErrorBoundary', () => {
 
     // Recovery UI rendered without raw error message
     const text = container.textContent ?? '';
-    assert.ok(text.includes('This page ran into a problem'), 'recovery heading should render');
+    const recoveryHeading = container.querySelector('h1');
+    assert.ok(recoveryHeading, 'recovery heading should render as an h1');
+    assert.strictEqual(recoveryHeading.textContent?.trim(), 'This page ran into a problem', 'h1 should contain recovery heading text');
     assert.ok(!text.includes(secretMessage), 'production fallback must hide raw error message');
     assert.ok(findButtonByText('Retry'), 'Retry button must render');
     assert.ok(container.querySelector('a[href="/app/map"]'), 'safe navigation link to /app/map must render');

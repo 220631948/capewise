@@ -4878,9 +4878,9 @@ export const MapPage = () => {
           </div>
           
           <div className="space-y-2">
-            <h2 className="text-xl font-bold tracking-tight text-surface-900 font-display">
+            <h1 className="text-xl font-bold tracking-tight text-surface-900 font-display">
               SuperAdmin Map Barrier Mode
-            </h2>
+            </h1>
             <p className="text-xs text-surface-500 uppercase tracking-widest font-mono font-bold">
               System Invariant Enforced
             </p>
