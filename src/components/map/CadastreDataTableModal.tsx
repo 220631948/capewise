@@ -94,7 +94,7 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { formatExportToastSummary } from '@/utils/displayCopy';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { SortableTableHead } from '@/components/ui/Table';
+import { Table, TableHead, SortableTableHead } from '@/components/ui/Table';
 import { ReorderControls } from '@/components/ui/ReorderControls';
 import {
   X,
@@ -942,15 +942,15 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
         <div ref={tableWrapRef} className="flex-1 overflow-auto bg-surface-50 dark:bg-surface-100 scrollbar-thin" role="region" aria-label="Cadastral attribute table" tabIndex={0}>
           <div className="min-w-[1200px] p-2">
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-              <table className="w-full text-left border-collapse text-xs">
+              <Table disableWrapper caption="Cadastral parcel attributes" className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-[var(--z-tool-strip,30)] bg-surface-900 text-surface-300 border-b border-surface-800 text-[11px] font-mono uppercase tracking-wider select-none shadow-sm">
                   <tr>
-                    <th className="py-3 px-2 w-8 text-center sticky left-0 z-[var(--z-tool-strip,30)] bg-surface-900 border-r border-surface-800">
+                    <TableHead className="h-auto py-3 px-2 w-8 text-center sticky left-0 z-[var(--z-tool-strip,30)] bg-surface-900 text-inherit border-r border-surface-800">
                       <button type="button" onClick={handleToggleSelectAll} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded min-h-[44px] min-w-[44px]" title={sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id))?"Deselect All":"Select All"} aria-label="Toggle select all parcels">
                         {sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id)) ? <CheckSquare className="h-4 w-4 text-primary-400" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}
                       </button>
-                    </th>
-                    <th className="py-3 px-2 w-8 text-center sticky left-[44px] z-[var(--z-tool-strip,30)] bg-surface-900 border-r border-surface-800 shadow-[2px_0_4px_rgba(0,0,0,0.2)]">#</th>
+                    </TableHead>
+                    <TableHead className="h-auto py-3 px-2 w-8 text-center sticky left-[44px] z-[var(--z-tool-strip,30)] bg-surface-900 text-inherit border-r border-surface-800 shadow-[2px_0_4px_rgba(0,0,0,0.2)]">#</TableHead>
                     <SortableContext items={orderedVisibleColumns} strategy={horizontalListSortingStrategy}>
                       {orderedVisibleColumns.map((colKey, idx) => {
                         const def = COLUMN_DEFS.find(c=>c.key===colKey)!;
@@ -1049,7 +1049,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                   </>
                 )}
               </tbody>
-            </table>
+            </Table>
             </DndContext>
           </div>
         </div>

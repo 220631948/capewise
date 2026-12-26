@@ -68,6 +68,7 @@
  */
 
 import React, { useState, useId, useMemo, useEffect, useRef } from 'react';
+import { Table, TableHead } from '@/components/ui/Table';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   Scale,
@@ -699,43 +700,45 @@ export const ValuationAppealsPage: React.FC = () => {
 
             {/* Comparable Sales Evidence Schedule */}
             <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
-              <h2 className="text-base font-semibold text-surface-900">
+              <h2 id="verified-comparable-sales-heading" className="text-base font-semibold text-surface-900">
                 Verified Comparable Market Sales Schedule
               </h2>
               <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
                 Arm&apos;s length deeds registry transfers within 1.2km radius substantiating fair market value.
               </p>
 
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full text-left text-xs text-surface-700">
-                  <thead className="border-b border-surface-200 bg-surface-200/40 text-[11px] uppercase tracking-wider text-surface-600">
-                    <tr>
-                      <th scope="col" className="py-2.5 pl-3">Erf & Address</th>
-                      <th scope="col" className="py-2.5">Date</th>
-                      <th scope="col" className="py-2.5">Sale Price</th>
-                      <th scope="col" className="py-2.5">Rate / m²</th>
-                      <th scope="col" className="py-2.5 pr-3">Distance</th>
+              <Table
+                aria-labelledby="verified-comparable-sales-heading"
+                wrapperClassName="mt-4"
+                className="w-full text-left text-xs text-surface-700"
+              >
+                <thead className="border-b border-surface-200 bg-surface-200/40 text-[11px] uppercase tracking-wider text-surface-600">
+                  <tr>
+                    <TableHead className="h-auto px-0 py-2.5 pl-3 font-bold text-inherit">Erf & Address</TableHead>
+                    <TableHead className="h-auto px-0 py-2.5 font-bold text-inherit">Date</TableHead>
+                    <TableHead className="h-auto px-0 py-2.5 font-bold text-inherit">Sale Price</TableHead>
+                    <TableHead className="h-auto px-0 py-2.5 font-bold text-inherit">Rate / m²</TableHead>
+                    <TableHead className="h-auto px-0 py-2.5 pr-3 font-bold text-inherit">Distance</TableHead>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-200/60">
+                  {analysis.comparableEvidence.map((comp) => (
+                    <tr key={comp.id} className="hover:bg-surface-200/30">
+                      <td className="py-2.5 pl-3 font-medium text-surface-900">
+                        {comp.address} (Erf {comp.erfNumber})
+                      </td>
+                      <td className="py-2.5 text-surface-600">{comp.saleDate}</td>
+                      <td className="py-2.5 font-semibold text-surface-900">
+                        R {comp.salePriceZar.toLocaleString('en-ZA')}
+                      </td>
+                      <td className="py-2.5 font-mono text-surface-600 dark:text-surface-400">
+                        R {comp.ratePerM2Zar.toLocaleString('en-ZA')}/m²
+                      </td>
+                      <td className="py-2.5 pr-3 text-surface-600">{comp.distanceMeters}m</td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-surface-200/60">
-                    {analysis.comparableEvidence.map((comp) => (
-                      <tr key={comp.id} className="hover:bg-surface-200/30">
-                        <td className="py-2.5 pl-3 font-medium text-surface-900">
-                          {comp.address} (Erf {comp.erfNumber})
-                        </td>
-                        <td className="py-2.5 text-surface-600">{comp.saleDate}</td>
-                        <td className="py-2.5 font-semibold text-surface-900">
-                          R {comp.salePriceZar.toLocaleString('en-ZA')}
-                        </td>
-                        <td className="py-2.5 font-mono text-surface-600 dark:text-surface-400">
-                          R {comp.ratePerM2Zar.toLocaleString('en-ZA')}/m²
-                        </td>
-                        <td className="py-2.5 pr-3 text-surface-600">{comp.distanceMeters}m</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </tbody>
+              </Table>
             </div>
           </section>
 
