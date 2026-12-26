@@ -4,8 +4,9 @@
  * PURPOSE:
  *   Regression tests for the Phase 4 selection engines:
  *   attributeQueryService (operator semantics, AND/OR, validation) and
- *   locationQueryService (within / contains / intersects / distance /
- *   invalid-geometry handling).
+ *   locationQueryService (within / contains / intersects / touches / overlaps /
+ *   crosses / withinDistance / AABB pre-filtering equivalence / multi-source
+ *   candidate skipping / invalid-geometry handling).
  *
  * RUN:
  *   npx tsx --test src/services/__tests__/selectionQuery.test.ts
@@ -14,6 +15,17 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { feature as toFeature, featureCollection } from '@turf/helpers';
+import booleanIntersects from '@turf/boolean-intersects';
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import buffer from '@turf/buffer';
+import distance from '@turf/distance';
+import intersect from '@turf/intersect';
+import area from '@turf/area';
+import difference from '@turf/difference';
+import centroid from '@turf/centroid';
+import pointToPolygonDistance from '@turf/point-to-polygon-distance';
+import pointToLineDistance from '@turf/point-to-line-distance';
 import {
   and,
   andAll,
@@ -30,6 +42,7 @@ import {
   evaluateIndexedLocationQuery,
   selectByDistance,
   selectByLocation,
+  selectByLocationMultiSource,
   type SpatialRelation,
 } from '../locationQueryService.ts';
 import {
@@ -42,6 +55,11 @@ import {
   LocationQueryWorkerClient,
   type WorkerLike,
 } from '../locationQueryWorkerClient.ts';
+import { computeAABB } from '../../utils/spatialFilter.ts';
+import {
+  isSamePreviewCacheKey,
+  type SelectionPreviewCacheKey,
+} from '../../components/map/selection/SelectionWorkbench.tsx';
 
 type Props = Record<string, unknown>;
 
@@ -326,6 +344,536 @@ describe('locationQueryService', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Unfiltered Turf oracle (no AABB pre-filtering) for exact equivalence proofs
+// ---------------------------------------------------------------------------
+const ORACLE_AREA_TYPES = new Set(['Polygon', 'MultiPolygon']);
+
+function oracleIsArea(geometry: GeoJSON.Geometry | null | undefined): boolean {
+  return !!geometry && ORACLE_AREA_TYPES.has(geometry.type);
+}
+
+function oracleSafeIntersects(query: GeoJSON.Feature, target: GeoJSON.Feature): boolean {
+  try {
+    return booleanIntersects(query, target);
+  } catch {
+    return false;
+  }
+}
+
+function oracleFullyWithin(inner: GeoJSON.Feature, outer: GeoJSON.Feature): boolean {
+  if (!inner.geometry || !outer.geometry) return false;
+  if (inner.geometry.type === 'Point') {
+    if (!oracleIsArea(outer.geometry)) return false;
+    try {
+      return booleanPointInPolygon(
+        inner as GeoJSON.Feature<GeoJSON.Point>,
+        outer as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>
+      );
+    } catch {
+      return false;
+    }
+  }
+  if (oracleIsArea(inner.geometry) && oracleIsArea(outer.geometry)) {
+    try {
+      const remainder = difference(
+        featureCollection([
+          inner as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>,
+          outer as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>,
+        ])
+      );
+      return remainder === null || area(remainder) < 1;
+    } catch {
+      return false;
+    }
+  }
+  try {
+    const coords: number[][] = [];
+    const collect = (node: unknown): void => {
+      if (!Array.isArray(node)) return;
+      if (node.length >= 2 && typeof node[0] === 'number' && typeof node[1] === 'number') {
+        coords.push([node[0], node[1]]);
+        return;
+      }
+      node.forEach(collect);
+    };
+    collect((inner.geometry as unknown as { coordinates?: unknown }).coordinates);
+    if (coords.length === 0) return false;
+    return coords.every((pair) =>
+      booleanPointInPolygon(
+        pair as [number, number],
+        outer as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
+function oracleSharedArea(a: GeoJSON.Feature, b: GeoJSON.Feature): number {
+  if (!oracleIsArea(a.geometry) || !oracleIsArea(b.geometry)) return 0;
+  try {
+    const overlap = intersect(
+      featureCollection([
+        a as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>,
+        b as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>,
+      ])
+    );
+    return overlap ? area(overlap) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function oracleDistanceMetersTo(query: GeoJSON.Feature, target: GeoJSON.Feature): number {
+  if (!target.geometry) return Number.POSITIVE_INFINITY;
+  const anchor: GeoJSON.Feature<GeoJSON.Point> =
+    query.geometry?.type === 'Point'
+      ? (query as GeoJSON.Feature<GeoJSON.Point>)
+      : centroid(query);
+  const targetGeometry = target.geometry;
+  try {
+    if (oracleIsArea(targetGeometry)) {
+      return Math.max(
+        0,
+        pointToPolygonDistance(
+          anchor,
+          targetGeometry as GeoJSON.Polygon | GeoJSON.MultiPolygon,
+          { units: 'meters', method: 'geodesic' }
+        )
+      );
+    }
+    if (targetGeometry.type === 'LineString' || targetGeometry.type === 'MultiLineString') {
+      if (targetGeometry.type === 'MultiLineString') {
+        return Math.min(
+          ...targetGeometry.coordinates.map((line) =>
+            pointToLineDistance(
+              anchor,
+              { type: 'LineString', coordinates: line },
+              { units: 'meters' }
+            )
+          )
+        );
+      }
+      return pointToLineDistance(anchor, targetGeometry, { units: 'meters' });
+    }
+    const point =
+      targetGeometry.type === 'Point'
+        ? (target as GeoJSON.Feature<GeoJSON.Point>)
+        : centroid(target);
+    return distance(anchor, point, { units: 'meters' });
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
+function unfilteredLocationOracle(
+  features: GeoJSON.Feature[],
+  params: {
+    geometry: GeoJSON.Geometry;
+    relation: SpatialRelation;
+    distanceMeters?: number;
+    bufferMeters?: number;
+  }
+): string[] {
+  const { geometry, relation, distanceMeters = 0, bufferMeters = 0 } = params;
+  let query = toFeature(geometry);
+  if (bufferMeters > 0) {
+    const buffered = buffer(query, bufferMeters / 1000, { units: 'kilometers' });
+    if (buffered) query = buffered;
+  }
+  return features
+    .filter((target) => {
+      if (!target.geometry) return false;
+      switch (relation) {
+        case 'intersects':
+          return oracleSafeIntersects(query, target);
+        case 'within':
+          return oracleFullyWithin(target, query);
+        case 'contains':
+          return oracleFullyWithin(query, target);
+        case 'overlaps':
+          if (!oracleSafeIntersects(query, target)) return false;
+          if (oracleSharedArea(query, target) <= 0) return false;
+          return !oracleFullyWithin(target, query) && !oracleFullyWithin(query, target);
+        case 'touches':
+          return oracleSafeIntersects(query, target) && oracleSharedArea(query, target) <= 0;
+        case 'crosses': {
+          if (!oracleSafeIntersects(query, target)) return false;
+          const targetIsArea = oracleIsArea(target.geometry);
+          if (targetIsArea && !oracleIsArea(query.geometry)) return true;
+          return !targetIsArea && !oracleFullyWithin(target, query);
+        }
+        case 'withinDistance':
+          if (!Number.isFinite(distanceMeters) || distanceMeters <= 0) return false;
+          return oracleDistanceMetersTo(query, target) <= distanceMeters;
+        default:
+          return false;
+      }
+    })
+    .map((f) => String((f.properties as Props)?.ID ?? ''));
+}
+
+const ALL_RELATIONS: SpatialRelation[] = [
+  'intersects',
+  'within',
+  'contains',
+  'overlaps',
+  'touches',
+  'crosses',
+  'withinDistance',
+];
+
+describe('locationQueryService AABB pre-filtering equivalence', () => {
+  const queryPoly = squareFeature(18.42, -33.94, 18.44, -33.92, { ID: 'query-poly' });
+  const queryLine: GeoJSON.Feature = {
+    type: 'Feature',
+    properties: { ID: 'query-line' },
+    geometry: {
+      type: 'LineString',
+      coordinates: [[18.415, -33.93], [18.445, -33.93]],
+    },
+  };
+  const queryPoint = pointFeature(18.43, -33.93, { ID: 'query-pt' });
+
+  const mixedTargets: GeoJSON.Feature[] = [
+    // Points: inside, on boundary, near (~222m), far
+    pointFeature(18.43, -33.93, { ID: 'pt-inside' }),
+    pointFeature(18.44, -33.93, { ID: 'pt-boundary' }),
+    pointFeature(18.43, -33.918, { ID: 'pt-near' }),
+    pointFeature(18.60, -34.10, { ID: 'pt-far' }),
+    // LineStrings: inside, crossing, touching boundary, far
+    {
+      type: 'Feature',
+      properties: { ID: 'line-inside' },
+      geometry: { type: 'LineString', coordinates: [[18.425, -33.935], [18.435, -33.925]] },
+    },
+    {
+      type: 'Feature',
+      properties: { ID: 'line-cross' },
+      geometry: { type: 'LineString', coordinates: [[18.41, -33.93], [18.45, -33.93]] },
+    },
+    {
+      type: 'Feature',
+      properties: { ID: 'line-touch' },
+      geometry: { type: 'LineString', coordinates: [[18.44, -33.94], [18.44, -33.92]] },
+    },
+    {
+      type: 'Feature',
+      properties: { ID: 'line-far' },
+      geometry: { type: 'LineString', coordinates: [[18.70, -33.80], [18.72, -33.80]] },
+    },
+    // MultiLineString: one segment crossing, one far; and completely disjoint
+    {
+      type: 'Feature',
+      properties: { ID: 'multiline-cross' },
+      geometry: {
+        type: 'MultiLineString',
+        coordinates: [
+          [[18.415, -33.925], [18.435, -33.925]],
+          [[18.70, -33.70], [18.71, -33.70]],
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { ID: 'multiline-far' },
+      geometry: {
+        type: 'MultiLineString',
+        coordinates: [
+          [[18.75, -33.75], [18.76, -33.75]],
+          [[18.77, -33.76], [18.78, -33.76]],
+        ],
+      },
+    },
+    // Polygons: inside, containing, overlapping, boundary-touching, far
+    squareFeature(18.425, -33.935, 18.435, -33.925, { ID: 'poly-inside' }),
+    squareFeature(18.41, -33.95, 18.45, -33.91, { ID: 'poly-container' }),
+    squareFeature(18.435, -33.935, 18.455, -33.915, { ID: 'poly-overlap' }),
+    squareFeature(18.44, -33.94, 18.45, -33.92, { ID: 'poly-touch-east' }),
+    squareFeature(18.60, -34.10, 18.61, -34.09, { ID: 'poly-far' }),
+    // Boundary-sliver polygon: protrudes by ~0.000001 deg (~0.1 m) past east edge (< 1 m^2 sliver)
+    squareFeature(18.4399, -33.9301, 18.4400005, -33.93, { ID: 'poly-boundary-sliver' }),
+    // Tiny disjoint polygon (< 1 m^2 total area: ~0.5m x ~0.5m)
+    squareFeature(18.65, -34.15, 18.650005, -34.149995, { ID: 'poly-tiny-disjoint' }),
+    // MultiPolygon: one part inside, one part far; and completely disjoint
+    {
+      type: 'Feature',
+      properties: { ID: 'mp-mixed' },
+      geometry: {
+        type: 'MultiPolygon',
+        coordinates: [
+          (squareFeature(18.426, -33.934, 18.434, -33.926, {}).geometry as GeoJSON.Polygon).coordinates,
+          (squareFeature(18.62, -34.12, 18.63, -34.11, {}).geometry as GeoJSON.Polygon).coordinates,
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { ID: 'mp-far' },
+      geometry: {
+        type: 'MultiPolygon',
+        coordinates: [
+          (squareFeature(18.66, -34.16, 18.67, -34.15, {}).geometry as GeoJSON.Polygon).coordinates,
+          (squareFeature(18.68, -34.18, 18.69, -34.17, {}).geometry as GeoJSON.Polygon).coordinates,
+        ],
+      },
+    },
+    // Malformed / degenerate target geometries (must not throw and must match oracle)
+    { type: 'Feature', properties: { ID: 'bad-null' }, geometry: null as unknown as GeoJSON.Geometry },
+    { type: 'Feature', properties: { ID: 'bad-empty-poly' }, geometry: { type: 'Polygon', coordinates: [] } },
+    { type: 'Feature', properties: { ID: 'bad-nan-pt' }, geometry: { type: 'Point', coordinates: [Number.NaN, Number.NaN] } },
+  ];
+
+  it('matches unfiltered Turf oracle identically across all 7 relations for polygon, line, and point queries', () => {
+    const queries: Array<{ label: string; geometry: GeoJSON.Geometry; bufferMeters?: number }> = [
+      { label: 'polygon', geometry: queryPoly.geometry },
+      { label: 'polygon+buffer', geometry: queryPoly.geometry, bufferMeters: 300 },
+      { label: 'line', geometry: queryLine.geometry },
+      { label: 'point', geometry: queryPoint.geometry },
+      { label: 'point+buffer', geometry: queryPoint.geometry, bufferMeters: 1500 },
+    ];
+
+    for (const q of queries) {
+      for (const relation of ALL_RELATIONS) {
+        const params = {
+          geometry: q.geometry,
+          relation,
+          distanceMeters: relation === 'withinDistance' ? 2000 : 0,
+          bufferMeters: q.bufferMeters ?? 0,
+        };
+        const actual = selectByLocation(mixedTargets, params).features.map((f) =>
+          String((f.properties as Props)?.ID ?? '')
+        );
+        const expected = unfilteredLocationOracle(mixedTargets, params);
+        assert.deepStrictEqual(
+          actual,
+          expected,
+          `Mismatch for query=${q.label} relation=${relation}`
+        );
+      }
+    }
+  });
+
+  it('preserves contains equivalence when query polygon itself is tiny (< 1 m^2)', () => {
+    const tinyQuery = squareFeature(18.43, -33.93, 18.430005, -33.929995, { ID: 'tiny-query' });
+    const actual = selectByLocation(mixedTargets, {
+      geometry: tinyQuery.geometry,
+      relation: 'contains',
+    }).features.map((f) => String((f.properties as Props)?.ID ?? ''));
+    const expected = unfilteredLocationOracle(mixedTargets, {
+      geometry: tinyQuery.geometry,
+      relation: 'contains',
+    });
+    assert.deepStrictEqual(actual, expected);
+  });
+
+  it('falls back to full Turf distance evaluation when computeRadiusBBox returns null (antimeridian)', () => {
+    // Center near +179.99° with 50km radius causes computeRadiusBBox to return null
+    const antiCenter: [number, number] = [179.99, -18.0];
+    const nearWest = pointFeature(179.98, -18.0, { ID: 'near-west' });
+    const nearEast = pointFeature(-179.99, -18.0, { ID: 'near-east' });
+    const farAway = pointFeature(175.0, -18.0, { ID: 'far' });
+    const targets = [nearWest, nearEast, farAway];
+
+    const actual = selectByLocation(targets, {
+      geometry: { type: 'Point', coordinates: antiCenter },
+      relation: 'withinDistance',
+      distanceMeters: 50000,
+    }).features.map((f) => String((f.properties as Props)?.ID ?? ''));
+    const expected = unfilteredLocationOracle(targets, {
+      geometry: { type: 'Point', coordinates: antiCenter },
+      relation: 'withinDistance',
+      distanceMeters: 50000,
+    });
+    assert.deepStrictEqual(actual, expected);
+    assert.deepStrictEqual(actual, ['near-west', 'near-east']);
+  });
+});
+
+describe('locationQueryService AABB & multi-source regression guards', () => {
+  it('never touches coordinates of disjoint features with bbox or WeakMap-cached AABB across all 7 relations', () => {
+    const queryPoly = squareFeature(18.42, -33.94, 18.44, -33.92, { ID: 'q' });
+    const disjointRing = (squareFeature(19.5, -34.5, 19.52, -34.48, {}).geometry as GeoJSON.Polygon).coordinates;
+
+    // Trap 1: pre-populated disjoint bbox; if AABB rejection is removed, Turf reads coordinates.
+    let trap1Reads = 0;
+    const trapGeomWithBBox: Record<string, unknown> = {
+      type: 'Polygon',
+      bbox: [19.5, -34.5, 19.52, -34.48],
+    };
+    Object.defineProperty(trapGeomWithBBox, 'coordinates', {
+      enumerable: true,
+      get() {
+        trap1Reads += 1;
+        return disjointRing;
+      },
+    });
+    const trapFeature1: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'trap-bbox' },
+      geometry: trapGeomWithBBox as unknown as GeoJSON.Polygon,
+    };
+
+    // Trap 2: WeakMap-cached AABB; coordinates read once to prime, then 0 reads across all 7 relations.
+    let trap2Reads = 0;
+    const trapGeomCached: Record<string, unknown> = { type: 'Polygon' };
+    Object.defineProperty(trapGeomCached, 'coordinates', {
+      enumerable: true,
+      get() {
+        trap2Reads += 1;
+        return disjointRing;
+      },
+    });
+    const trapFeature2: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'trap-cached' },
+      geometry: trapGeomCached as unknown as GeoJSON.Polygon,
+    };
+    assert.ok(computeAABB(trapGeomCached) !== null);
+    const readsAfterPrime = trap2Reads;
+
+    for (const relation of ALL_RELATIONS) {
+      const res = selectByLocation([trapFeature1, trapFeature2], {
+        geometry: queryPoly.geometry,
+        relation,
+        distanceMeters: relation === 'withinDistance' ? 500 : 0,
+      });
+      assert.strictEqual(res.count, 0, `Expected 0 matches for disjoint trap on relation=${relation}`);
+    }
+
+    assert.strictEqual(
+      trap1Reads,
+      0,
+      `Expected 0 coordinate reads on disjoint bbox feature across all 7 relations, got ${trap1Reads}`
+    );
+    assert.strictEqual(
+      trap2Reads,
+      readsAfterPrime,
+      `Expected 0 additional coordinate reads on WeakMap-cached disjoint feature, got ${trap2Reads - readsAfterPrime}`
+    );
+  });
+
+  it('computes centroid(query) at most once per withinDistance call regardless of target count', () => {
+    const queryRing = (squareFeature(18.42, -33.94, 18.44, -33.92, {}).geometry as GeoJSON.Polygon).coordinates;
+    let queryCoordReads = 0;
+    const spiedQueryGeom: Record<string, unknown> = { type: 'Polygon' };
+    Object.defineProperty(spiedQueryGeom, 'coordinates', {
+      enumerable: true,
+      get() {
+        queryCoordReads += 1;
+        return queryRing;
+      },
+    });
+
+    // 25 nearby targets that all pass the radius bbox check and reach distanceMetersTo
+    const nearbyTargets = Array.from({ length: 25 }, (_, i) =>
+      pointFeature(18.43 + i * 0.0001, -33.93, { ID: `near-${i}` })
+    );
+
+    const res = selectByLocation(nearbyTargets, {
+      geometry: spiedQueryGeom as unknown as GeoJSON.Polygon,
+      relation: 'withinDistance',
+      distanceMeters: 5000,
+    });
+    assert.strictEqual(res.count, 25);
+    // validateGeometry + computeAABB + single centroid(query) = small constant (<= 6), NOT >= 25
+    assert.ok(
+      queryCoordReads < 10,
+      `Expected constant query coordinate reads (centroid hoisted once), got ${queryCoordReads}`
+    );
+  });
+
+  it('selectByLocationMultiSource excludes sources once and skips already-matched candidates across sources', () => {
+    const src1 = squareFeature(18.42, -33.94, 18.44, -33.92, { ID: 'src-1' });
+    const src2 = squareFeature(18.425, -33.935, 18.445, -33.915, { ID: 'src-2' });
+    const targetShared = pointFeature(18.43, -33.93, { ID: 'shared' });
+    const targetOnlySrc2 = pointFeature(18.442, -33.918, { ID: 'only-src-2' });
+    const targetFar = pointFeature(18.60, -34.10, { ID: 'far' });
+
+    const allFeatures = [src1, src2, targetShared, targetOnlySrc2, targetFar];
+    const seenBatchSizes: number[] = [];
+    const seenIdsPerSource: string[][] = [];
+
+    const result = selectByLocationMultiSource(
+      allFeatures,
+      [src1, src2],
+      { relation: 'intersects' },
+      (candidates, params) => {
+        seenBatchSizes.push(candidates.length);
+        seenIdsPerSource.push(candidates.map((f) => String((f.properties as Props)?.ID ?? '')));
+        return selectByLocation(candidates, params);
+      }
+    );
+
+    assert.strictEqual(result.error, undefined);
+    assert.deepStrictEqual(
+      result.features.map((f) => String((f.properties as Props)?.ID ?? '')),
+      ['shared', 'only-src-2']
+    );
+    // First source receives 3 non-source candidates (src-1 and src-2 excluded up front)
+    assert.deepStrictEqual(seenIdsPerSource[0], ['shared', 'only-src-2', 'far']);
+    // Second source skips `shared` because src-1 already matched it
+    assert.deepStrictEqual(seenIdsPerSource[1], ['only-src-2', 'far']);
+    assert.deepStrictEqual(seenBatchSizes, [3, 2]);
+  });
+
+  it('selectByLocationMultiSource still reports invalid geometry errors on later sources even when no candidates remain', () => {
+    const src1 = squareFeature(18.42, -33.94, 18.44, -33.92, { ID: 'src-1' });
+    const invalidSrc2: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'src-invalid' },
+      geometry: { type: 'Point', coordinates: [0, 0] },
+    };
+    const target = pointFeature(18.43, -33.93, { ID: 'only-target' });
+
+    const result = selectByLocationMultiSource(
+      [src1, target],
+      [src1, invalidSrc2],
+      { relation: 'intersects' }
+    );
+    assert.strictEqual(result.count, 0);
+    assert.ok(result.error, 'expected invalid geometry error from second source');
+  });
+
+  it('isSamePreviewCacheKey matches unchanged inputs and invalidates on any of the 8 key fields', () => {
+    const featA = pointFeature(18.42, -33.92, { ID: 'a' });
+    const featB = pointFeature(18.43, -33.93, { ID: 'b' });
+    const scoped = [featA, featB];
+    const conds = [{ id: 'c1', field: 'SUBURB', operator: 'equals' as const, value: 'Sea Point', high: '' }];
+
+    const base: SelectionPreviewCacheKey = {
+      tab: 'location',
+      scopedFeatures: scoped,
+      sourceFeatures: [featA],
+      relation: 'within',
+      distanceMeters: '500',
+      bufferMeters: '0',
+      conditions: conds,
+      conjunction: 'and',
+    };
+
+    // Unchanged inputs (including a fresh sourceFeatures array with identical feature references)
+    assert.strictEqual(isSamePreviewCacheKey(base, { ...base, sourceFeatures: [featA] }), true);
+
+    // Every single one of the 8 key fields must invalidate the cache when changed
+    assert.strictEqual(isSamePreviewCacheKey(base, { ...base, tab: 'attributes' }), false);
+    assert.strictEqual(isSamePreviewCacheKey(base, { ...base, scopedFeatures: [...scoped] }), false);
+    assert.strictEqual(isSamePreviewCacheKey(base, { ...base, sourceFeatures: [featB] }), false);
+    assert.strictEqual(isSamePreviewCacheKey(base, { ...base, relation: 'contains' }), false);
+    assert.strictEqual(isSamePreviewCacheKey(base, { ...base, distanceMeters: '1000' }), false);
+    assert.strictEqual(isSamePreviewCacheKey(base, { ...base, bufferMeters: '50' }), false);
+    assert.strictEqual(
+      isSamePreviewCacheKey(base, {
+        ...base,
+        conditions: [{ ...conds[0], value: 'Green Point' }],
+      }),
+      false
+    );
+    assert.strictEqual(isSamePreviewCacheKey(base, { ...base, conjunction: 'or' }), false);
+  });
+});
+
 describe('locationQueryWorker indexed evaluator & client', () => {
   const queryPolygon = squareFeature(18.41, -33.95, 18.45, -33.91, { ERF_NO: 'query' });
   const secondQueryPolygon = squareFeature(18.47, -33.95, 18.51, -33.91, { ERF_NO: 'query-2' });
@@ -360,16 +908,6 @@ describe('locationQueryWorker indexed evaluator & client', () => {
         ],
       },
     },
-  ];
-
-  const ALL_RELATIONS: SpatialRelation[] = [
-    'within',
-    'contains',
-    'intersects',
-    'touches',
-    'overlaps',
-    'crosses',
-    'withinDistance',
   ];
 
   it('matches synchronous selectByLocation exactly across all seven spatial relations', () => {

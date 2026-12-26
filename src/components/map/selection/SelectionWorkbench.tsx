@@ -38,6 +38,10 @@
  *   Output: onApply(action, matched features), onClear(), onClose()
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Switched multi-source location queries to selectByLocationMultiSource
+ *     (pre-filters excluded sources once and skips already-matched candidates across
+ *     sources) and added input-keyed preview QueryOutcome caching so Apply reuses
+ *     unchanged previews with zero extra spatial evaluations.
  *   - 2026-11-13: Created for Phase 4 Selection & Feature Inspection.
  *   - Query evaluation is explicit (Preview/Apply), never in render, because
  *     the feature snapshot can hold thousands of geometries.
@@ -112,7 +116,19 @@ interface CachedLocationPreview {
   outcome: QueryOutcome;
 }
 
-function sameSourceList(a: GeoJSON.Feature[], b: GeoJSON.Feature[]): boolean {
+export interface SelectionPreviewCacheKey {
+  tab: 'attributes' | 'location';
+  scopedFeatures: GeoJSON.Feature[] | null;
+  sourceFeatures: GeoJSON.Feature[];
+  relation: SpatialRelation;
+  distanceMeters: string;
+  bufferMeters: string;
+  conditions: Condition[];
+  conjunction: 'and' | 'or';
+}
+
+function sameFeatureList(a: GeoJSON.Feature[], b: GeoJSON.Feature[]): boolean {
+  if (a === b) return true;
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
     if (a[i] !== b[i]) return false;
@@ -120,6 +136,40 @@ function sameSourceList(a: GeoJSON.Feature[], b: GeoJSON.Feature[]): boolean {
   return true;
 }
 
+function sameConditionList(a: Condition[], b: Condition[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a[i];
+    const right = b[i];
+    if (
+      left.id !== right.id ||
+      left.field !== right.field ||
+      left.operator !== right.operator ||
+      left.value !== right.value ||
+      left.high !== right.high
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function isSamePreviewCacheKey(
+  a: SelectionPreviewCacheKey,
+  b: SelectionPreviewCacheKey
+): boolean {
+  return (
+    a.tab === b.tab &&
+    a.scopedFeatures === b.scopedFeatures &&
+    sameFeatureList(a.sourceFeatures, b.sourceFeatures) &&
+    a.relation === b.relation &&
+    a.distanceMeters === b.distanceMeters &&
+    a.bufferMeters === b.bufferMeters &&
+    a.conjunction === b.conjunction &&
+    sameConditionList(a.conditions, b.conditions)
+  );
+}
 const ACTION_OPTIONS: Array<{ value: SelectionAction; label: string }> = [
   { value: 'new', label: 'New' },
   { value: 'add', label: 'Add' },
@@ -283,6 +333,12 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
   const snapshotIdRef = useRef<number>(0);
   const requestSeqRef = useRef<number>(0);
   const cachedLocationPreviewRef = useRef<CachedLocationPreview | null>(null);
+  const previewCacheRef = useRef<{ key: SelectionPreviewCacheKey; outcome: QueryOutcome } | null>(null);
+
+  const clearOutcome = useCallback(() => {
+    previewCacheRef.current = null;
+    setOutcome(null);
+  }, []);
 
   const getLocationClient = useCallback((): LocationQueryClient => {
     if (!locationClientRef.current) {
@@ -332,8 +388,8 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
       const firstOperator = operatorsForFieldType(firstField.type)[0] ?? 'equals';
       return [newCondition(firstField.name, firstOperator)];
     });
-    setOutcome(null);
-  }, [getFeatures, invalidateLocationQuery]);
+    clearOutcome();
+  }, [clearOutcome, getFeatures, invalidateLocationQuery]);
 
   useEffect(() => {
     refresh();
@@ -343,7 +399,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
 
   const updateCondition = (id: string, patch: Partial<Condition>) => {
     setConditions((prev) => prev.map((condition) => (condition.id === id ? { ...condition, ...patch } : condition)));
-    setOutcome(null);
+    clearOutcome();
   };
 
   const addCondition = () => {
@@ -353,12 +409,12 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
       ...prev,
       newCondition(firstField.name, operatorsForFieldType(firstField.type)[0] ?? 'equals'),
     ]);
-    setOutcome(null);
+    clearOutcome();
   };
 
   const removeCondition = (id: string) => {
     setConditions((prev) => prev.filter((condition) => condition.id !== id));
-    setOutcome(null);
+    clearOutcome();
   };
 
   const runAttributeQuery = useCallback((): QueryOutcome => {
@@ -408,7 +464,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
         cached.relation === relation &&
         cached.distanceMeters === normalizedDistance &&
         cached.bufferMeters === normalizedBuffer &&
-        sameSourceList(cached.sources, sources)
+        sameFeatureList(cached.sources, sources)
       ) {
         setOutcome(cached.outcome);
         if (shouldApply && !cached.outcome.error) {
@@ -482,9 +538,25 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
     ]
   );
 
+  const currentPreviewKey = useMemo<SelectionPreviewCacheKey>(
+    () => ({
+      tab,
+      scopedFeatures,
+      sourceFeatures,
+      relation,
+      distanceMeters,
+      bufferMeters,
+      conditions,
+      conjunction,
+    }),
+    [tab, scopedFeatures, sourceFeatures, relation, distanceMeters, bufferMeters, conditions, conjunction]
+  );
+
   const preview = () => {
     if (tab === 'attributes') {
-      setOutcome(runAttributeQuery());
+      const result = runAttributeQuery();
+      previewCacheRef.current = { key: currentPreviewKey, outcome: result };
+      setOutcome(result);
       return;
     }
     void runLocationQueryAsync(false, action);
@@ -492,7 +564,12 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
 
   const apply = () => {
     if (tab === 'attributes') {
-      const result = runAttributeQuery();
+      const cached = previewCacheRef.current;
+      const result =
+        cached && isSamePreviewCacheKey(cached.key, currentPreviewKey)
+          ? cached.outcome
+          : runAttributeQuery();
+      previewCacheRef.current = { key: currentPreviewKey, outcome: result };
       setOutcome(result);
       if (!result.error) onApply(action, result.features);
       return;
@@ -564,7 +641,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
         onValueChange={(value) => {
           invalidateLocationQuery();
           setTab(value as 'attributes' | 'location');
-          setOutcome(null);
+          clearOutcome();
         }}
       >
         <TabsList variant="segmented" aria-label="Selection method" className="mb-2 grid grid-cols-2 w-full">
@@ -599,7 +676,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
               value={conjunction}
               onChange={(event) => {
                 setConjunction(event.target.value as 'and' | 'or');
-                setOutcome(null);
+                clearOutcome();
               }}
               className="min-h-[32px] rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
             >
@@ -722,7 +799,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
               onChange={(event) => {
                 invalidateLocationQuery();
                 setRelation(event.target.value as SpatialRelation);
-                setOutcome(null);
+                clearOutcome();
               }}
               className="min-h-[34px] w-full rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
             >
@@ -745,7 +822,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                 onChange={(event) => {
                   invalidateLocationQuery();
                   setDistanceMeters(event.target.value);
-                  setOutcome(null);
+                  clearOutcome();
                 }}
                 className="min-h-[34px] w-full rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
               />
@@ -764,7 +841,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
               onChange={(event) => {
                 invalidateLocationQuery();
                 setBufferMeters(event.target.value);
-                setOutcome(null);
+                clearOutcome();
               }}
               placeholder="0"
               className="min-h-[34px] w-full rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
@@ -813,7 +890,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           onClick={() => {
             invalidateLocationQuery();
             onClear();
-            setOutcome(null);
+            clearOutcome();
           }}
           className="inline-flex min-h-[36px] items-center gap-1 rounded-md px-2 text-xs font-semibold text-surface-600 hover:bg-surface-100 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-300 dark:hover:bg-surface-800"
         >
