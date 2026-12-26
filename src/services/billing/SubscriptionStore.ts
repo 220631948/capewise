@@ -14,6 +14,48 @@
 import { PLAN_CATALOG, type PaidPlanTier } from './planCatalog.js';
 import type { SubscriptionRecord } from './types.js';
 
+export type SanitizedSubscription<T extends object = SubscriptionRecord> = Omit<
+  T,
+  'gatewaySubscriptionToken' | 'previousGatewaySubscriptionToken'
+> & {
+  hasGatewayMandate: boolean;
+};
+
+/**
+ * Strips sensitive payment gateway mandate tokens from a subscription record
+ * before serializing it in client-facing HTTP responses.
+ * Returns null for null/undefined inputs and computes hasGatewayMandate
+ * strictly from a non-empty, non-whitespace gatewaySubscriptionToken.
+ */
+export function sanitizeSubscriptionForClient<T extends object>(
+  sub: T
+): SanitizedSubscription<T>;
+export function sanitizeSubscriptionForClient(sub: null | undefined): null;
+export function sanitizeSubscriptionForClient<T extends object>(
+  sub: T | null | undefined
+): SanitizedSubscription<T> | null;
+export function sanitizeSubscriptionForClient<T extends object>(
+  sub: T | null | undefined
+): SanitizedSubscription<T> | null {
+  if (!sub) {
+    return null;
+  }
+  const {
+    gatewaySubscriptionToken,
+    previousGatewaySubscriptionToken: _previousGatewaySubscriptionToken,
+    ...safeFields
+  } = sub as T & {
+    gatewaySubscriptionToken?: unknown;
+    previousGatewaySubscriptionToken?: unknown;
+  };
+  return {
+    ...safeFields,
+    hasGatewayMandate:
+      typeof gatewaySubscriptionToken === 'string' &&
+      gatewaySubscriptionToken.trim().length > 0,
+  };
+}
+
 export interface SubscriptionStoreDeps {
   db: {
     collection: (name: string) => {
