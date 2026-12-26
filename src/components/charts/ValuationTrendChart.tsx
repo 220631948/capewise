@@ -111,8 +111,8 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
           <AreaChart data={chartData} margin={{ top: 5, right: 0, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="valuationTrendGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#0e98d9" stopOpacity={0.3}/>
-                <stop offset="95%" stopColor="#0e98d9" stopOpacity={0}/>
+                <stop offset="5%" stopColor="var(--color-primary-500)" stopOpacity={0.3}/>
+                <stop offset="95%" stopColor="var(--color-primary-500)" stopOpacity={0}/>
               </linearGradient>
             </defs>
             <XAxis 
@@ -120,19 +120,19 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
               ticks={chartData.map(d => d.year)}
               axisLine={false} 
               tickLine={false} 
-              tick={{ fontSize: 10, fill: '#94a3b8' }} 
+              tick={{ fontSize: 10, fill: 'var(--fg-secondary)' }} 
               dy={5}
             />
             <Tooltip
-              contentStyle={{ backgroundColor: 'var(--surface-900)', border: '1px solid var(--surface-800)', borderRadius: '8px', color: 'var(--surface-50)', fontSize: '12px' }}
-              itemStyle={{ color: '#38bdf8' }}
+              contentStyle={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-default)', borderRadius: '8px', color: 'var(--fg-primary)', fontSize: '12px' }}
+              itemStyle={{ color: 'var(--color-primary-500)' }}
               formatter={(value: number) => [formatZarCompact(value, TREND_COMPACT_OPTIONS), 'Valuation']}
-              labelStyle={{ color: '#94a3b8', marginBottom: '4px' }}
+              labelStyle={{ color: 'var(--fg-secondary)', marginBottom: '4px' }}
             />
             <Area 
               type="monotone" 
               dataKey="value" 
-              stroke="#0e98d9" 
+              stroke="var(--color-primary-500)" 
               strokeWidth={2}
               fillOpacity={1} 
               fill="url(#valuationTrendGradient)" 
