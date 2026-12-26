@@ -307,6 +307,7 @@ describe('Workspace page ErrorState onRetry handlers', () => {
         fetchCalls += 1;
       },
       createBookmark: async () => 'b-1',
+      createBookmarksBatch: async () => [],
       updateBookmark: async () => {},
       deleteBookmark: async () => {},
     });
