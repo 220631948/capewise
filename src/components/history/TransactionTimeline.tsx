@@ -43,6 +43,7 @@ import { cn } from '../../lib/utils';
 import { TransactionEvent } from '../../types/history';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import { CHART_AXIS_TICK, CHART_COLORS, CHART_GRID_PROPS } from '@/lib/chartTheme';
 
 export interface TransactionTimelineProps {
   transactions: TransactionEvent[];
@@ -149,12 +150,12 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
       >
         <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1} initialDimension={{ width: 320, height: 192 }}>
           <LineChart data={data} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
+            <CartesianGrid {...CHART_GRID_PROPS} />
             <XAxis 
               dataKey="date" 
               axisLine={false} 
               tickLine={false} 
-              tick={{ fontSize: 10, fill: '#6B7280' }} 
+              tick={CHART_AXIS_TICK} 
               padding={{ left: 10, right: 10 }}
             />
             <YAxis 
@@ -165,14 +166,14 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
             <Line 
               type="monotone" 
               dataKey="price" 
-              stroke="#059669" 
+              stroke={CHART_COLORS.series2} 
               strokeWidth={2} 
-              dot={{ r: 4, strokeWidth: 2, fill: '#fff' }} 
-              activeDot={{ r: 6, fill: '#059669', stroke: '#fff', strokeWidth: 2 }} 
+              dot={{ r: 4, strokeWidth: 2, fill: CHART_COLORS.surfaceElevated }} 
+              activeDot={{ r: 6, fill: CHART_COLORS.series2, stroke: CHART_COLORS.surfaceElevated, strokeWidth: 2 }} 
               isAnimationActive={false}
             />
             {anomalies.map((anomaly, i) => (
-              <ReferenceLine key={i} x={anomaly.date} stroke="#e11d48" strokeDasharray="3 3" />
+              <ReferenceLine key={i} x={anomaly.date} stroke={CHART_COLORS.series5} strokeDasharray="3 3" />
             ))}
           </LineChart>
         </ResponsiveContainer>
