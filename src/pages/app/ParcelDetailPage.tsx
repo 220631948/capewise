@@ -40,6 +40,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Gated the "Google Street View™" overlay badge on GoogleStreetView's
+ *     onStreetViewLoadedChange callback so attribution appears only when a genuine
+ *     Street View image loads (hidden during cadastral fallback or unavailable states).
  *   - 2026-12-24: Passed active parcel coordinates, area, zoning, suburb,
  *     erfNumber, parcelId, and municipalValuationZar into ComparableSalesPanel
  *     so ParcelDetailPage uses the shared cadastre-backed comparable engine.
@@ -77,6 +80,8 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { GoogleStreetView } from '@/components/map/GoogleStreetView';
 import { GoogleNearbyPlaces } from '@/components/map/GoogleNearbyPlaces';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
@@ -134,6 +139,7 @@ export const ParcelDetailPage = ({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryTick, setRetryTick] = useState(0);
+  const [isStreetViewLoaded, setIsStreetViewLoaded] = useState(false);
 
   const parcelTitleOverride = parcelData?.erfNumber
     ? `ERF ${parcelData.erfNumber}`
@@ -307,7 +313,10 @@ export const ParcelDetailPage = ({
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
 
-      const { buildDossierPdfDocument } = await import('@/services/dossierPdfService');
+      const [resolvedBranding, { buildDossierPdfDocument }] = await Promise.all([
+        fetchActiveTenantBranding(),
+        import('@/services/dossierPdfService'),
+      ]);
       const pdfBytes = await buildDossierPdfDocument({
         erfNumber,
         suburb,
@@ -316,10 +325,20 @@ export const ParcelDetailPage = ({
         extentM2: parcelData?.properties?.SHAPE_Area ?? null,
         municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
         marketEstimateZar: valuation?.estimatedValue ?? null,
+        branding: resolvedBranding,
       });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-      downloadBlob(blob, `capewise-feasibility-dossier-erf-${erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
+      const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const filename = buildBrandedFilename(
+        resolvedBranding,
+        `feasibility-dossier-erf-${safeErf}.pdf`,
+        {
+          defaultFilename: `capewise-feasibility-dossier-erf-${safeErf}.pdf`,
+          lowercase: true,
+        }
+      );
+      downloadBlob(blob, filename);
 
       toast({
         title: 'Feasibility Dossier Downloaded',
@@ -962,13 +981,17 @@ export const ParcelDetailPage = ({
                          Street Level Context
                        </h3>
                        <div className="aspect-video bg-surface-100 rounded-xl overflow-hidden border border-surface-200 shadow-inner relative group">
-                          <GoogleStreetView 
-                             location={parcelData.center} 
+                          <GoogleStreetView
+                             location={parcelData.center}
+                             label={parcelData.erfNumber ? `ERF ${parcelData.erfNumber}` : undefined}
+                             onStreetViewLoadedChange={setIsStreetViewLoaded}
                              className="w-full h-full"
                           />
-                          <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-white text-[11px] px-2 py-0.5 rounded pointer-events-none">
-                             Google Street View™
-                          </div>
+                          {isStreetViewLoaded && (
+                            <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-surface-100 text-[11px] px-2 py-0.5 rounded pointer-events-none">
+                               Google Street View™
+                            </div>
+                          )}
                        </div>
                     </div>
                   )}
