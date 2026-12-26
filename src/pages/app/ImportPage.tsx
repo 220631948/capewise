@@ -1229,17 +1229,23 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
                 {gisPreview.previewRows.length > 0 && (
                   <div className="space-y-2">
-                    <h3 className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                    <h3
+                      id="gis-feature-preview-heading"
+                      className="text-xs font-semibold text-surface-600 uppercase tracking-wider"
+                    >
                       Feature Preview (first {gisPreview.previewRows.length} of {gisPreview.validFeatureCount.toLocaleString()} valid features)
                     </h3>
                     <div className="overflow-x-auto max-h-56 border border-surface-200 rounded bg-surface-50 text-xs">
-                      <table className="w-full text-left">
+                      <table
+                        aria-labelledby="gis-feature-preview-heading"
+                        className="w-full text-left"
+                      >
                         <thead>
                           <tr className="border-b border-surface-300 bg-surface-100">
-                            <th className="px-2.5 py-1.5 font-medium text-surface-600">#</th>
-                            <th className="px-2.5 py-1.5 font-medium text-surface-600">Geometry</th>
+                            <th scope="col" className="px-2.5 py-1.5 font-medium text-surface-600">#</th>
+                            <th scope="col" className="px-2.5 py-1.5 font-medium text-surface-600">Geometry</th>
                             {gisPreview.headers.slice(0, 6).map((h) => (
-                              <th key={h} className="px-2.5 py-1.5 font-medium text-surface-600">
+                              <th key={h} scope="col" className="px-2.5 py-1.5 font-medium text-surface-600">
                                 {h}
                               </th>
                             ))}
