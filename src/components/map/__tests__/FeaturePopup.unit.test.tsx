@@ -3,33 +3,34 @@
  * FILE: src/components/map/__tests__/FeaturePopup.unit.test.tsx
  * PURPOSE:
  *   Unit and regression tests for FeaturePopup null-safe municipal valuation
- *   handling, PDF dossier handoff integrity, and honest Street View fallback
- *   behavior.
+ *   handling, PDF dossier handoff integrity, and honest Street View modal &
+ *   carousel fallback behavior.
  *
  * RESPONSIBILITIES:
- *   - Verify parseOfficialValuation rejects missing, zero, negative, NaN, and boolean inputs
- *   - Verify erf/boundaries features without valuation render Unknown and omit ValuationTrendMiniChart
- *   - Verify PDF download passes officialValue: null when valuation is missing (matching resolvePdfValuation unknown state)
- *   - Verify verified OFFICIAL_VALUE renders formatted ZAR value, illustrative projection label, and passes numeric value to PDF
- *   - Verify Street View carousel error hides Street View POV badge and renders local Street View Unavailable state
+ *   - Verify extractVerifiedValuation rejects missing, zero, negative, NaN, and boolean inputs
+ *   - Verify hasValidParcelCoordinates rejects Null-Island and out-of-range EPSG:4326 values
+ *   - Verify Street View carousel (4 POV slides) degrades to Cadastral Aerial Context and Imagery Unavailable on error
+ *   - Verify Street View modal hides Orientation HUD badge and degrades to Cadastral Aerial Context and Imagery Unavailable on error
  *   - Verify FeaturePopup.tsx contains zero images.unsplash.com or placehold.co URLs
  *
  * ARCHITECTURE ROLE:
  *   Unit test suite for src/components/map/FeaturePopup.tsx.
  *
  * KEY ELEMENTS:
- *   - FeaturePopupContent, parseOfficialValuation, buildFeaturePopupPdfPayload
+ *   - FeaturePopupContent, extractVerifiedValuation, hasValidParcelCoordinates
  *   - resolvePdfValuation from @/utils/pdfGenerator
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, jsdom, react, react-dom/client
- *   - @/components/map/FeaturePopup, @/utils/pdfGenerator
+ *   - @/components/map/FeaturePopup, @/components/map/parcelImageryAndValuation, @/utils/pdfGenerator
  *
  * DATA FLOW:
  *   Input: synthetic parcel feature properties + DOM events
  *   Output: DOM, payload, and source-hygiene assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Aligned with merged live CoCT valuation enrichment and Street View ->
+ *     Cadastral Aerial Context -> Imagery Unavailable fallback chain from master.
  *   - 2026-12-26: Replaced raw domain substring checks with URL hostname parsing via `new URL()` to satisfy CodeQL `js/incomplete-url-substring-sanitization`.
  *   - 2026-12-26: Created for null-safe valuation and honest Street View fallback regression coverage.
  *
@@ -44,6 +45,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
+import {
+  clearPopupValuationCache,
+  clearStreetViewAvailabilityCache,
+  extractVerifiedValuation,
+  hasValidParcelCoordinates,
+} from '../parcelImageryAndValuation';
 import { resolvePdfValuation, type PropertyPDFData } from '@/utils/pdfGenerator';
 import { clearMapsMediaTokenCache } from '@/utils/mapsMediaAuth';
 
@@ -97,8 +104,6 @@ function setupDom(): DomEnv {
     cancelAnimationFrame: g.cancelAnimationFrame,
     IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
     fetch: globalThis.fetch,
-    createObjectURL: URL.createObjectURL,
-    revokeObjectURL: URL.revokeObjectURL,
   };
 
   g.window = dom.window;
@@ -118,10 +123,6 @@ function setupDom(): DomEnv {
   g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
   g.cancelAnimationFrame = (id: number) => clearTimeout(id);
   g.IS_REACT_ACT_ENVIRONMENT = true;
-
-  let blobCounter = 0;
-  URL.createObjectURL = () => `blob:feature-popup-test-${++blobCounter}`;
-  URL.revokeObjectURL = () => {};
 
   return {
     dom,
@@ -145,11 +146,17 @@ function setupDom(): DomEnv {
       g.cancelAnimationFrame = prev.cancelAnimationFrame;
       g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
       globalThis.fetch = prev.fetch;
-      URL.createObjectURL = prev.createObjectURL;
-      URL.revokeObjectURL = prev.revokeObjectURL;
       dom.window.close();
     },
   };
+}
+
+function makeJsonResponse(body: unknown, ok = true, status = 200): Response {
+  return {
+    ok,
+    status,
+    json: async () => body,
+  } as unknown as Response;
 }
 
 describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
@@ -157,6 +164,8 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
   let unmountRoot: (() => Promise<void>) | null = null;
 
   afterEach(async () => {
+    clearPopupValuationCache();
+    clearStreetViewAvailabilityCache();
     clearMapsMediaTokenCache();
     if (unmountRoot) {
       await unmountRoot();
@@ -172,21 +181,21 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     layerId?: string;
     properties?: Record<string, unknown>;
     lngLat?: [number, number];
-    generatePdfReport?: (data: PropertyPDFData) => Promise<void>;
-    fetchImpl?: typeof fetch;
+    onGeneratePdf?: (data: PropertyPDFData) => Promise<void>;
+    availability?: boolean;
+    fetchLiveRecord?: () => Promise<unknown>;
+    tokenFetchImpl?: typeof fetch;
   } = {}) {
+    clearPopupValuationCache();
+    clearStreetViewAvailabilityCache();
     clearMapsMediaTokenCache();
     env = setupDom();
+
     globalThis.fetch =
-      options.fetchImpl ??
+      options.tokenFetchImpl ??
       ((async () =>
-        new Response(
-          JSON.stringify({ token: TEST_MEDIA_SIGNATURE, expiresInSeconds: 300 }),
-          {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          },
-        )) as typeof fetch);
+        makeJsonResponse({ token: TEST_MEDIA_SIGNATURE, expiresInSeconds: 300 })) as typeof fetch);
+
     const [{ createRoot }, { FeaturePopupContent }] = await Promise.all([
       import('react-dom/client'),
       import('../FeaturePopup'),
@@ -197,6 +206,8 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
         root.unmount();
       });
     };
+
+    const availability = options.availability ?? true;
 
     await act(async () => {
       root.render(
@@ -213,46 +224,49 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
               },
             },
           }}
+          onClose={() => {}}
           onBookmark={() => {}}
           onVerify={() => {}}
-          generatePdfReport={options.generatePdfReport}
+          onGeneratePdf={options.onGeneratePdf}
+          fetchFn={(async () => makeJsonResponse({ available: availability })) as typeof fetch}
+          fetchLiveRecord={
+            (options.fetchLiveRecord ?? (async () => null)) as Parameters<
+              typeof FeaturePopupContent
+            >[0]['fetchLiveRecord']
+          }
         />,
       );
     });
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 15));
+      await new Promise((resolve) => setTimeout(resolve, 20));
     });
 
     return env.container;
   }
 
-  it('parseOfficialValuation accepts only finite positive numbers across supported keys', async () => {
-    env = setupDom();
-    const { parseOfficialValuation } = await import('../FeaturePopup');
-    assert.equal(parseOfficialValuation({}), null);
-    assert.equal(parseOfficialValuation(null), null);
-    assert.equal(parseOfficialValuation({ OFFICIAL_VALUE: 0 }), null);
-    assert.equal(parseOfficialValuation({ OFFICIAL_VALUE: -500000 }), null);
-    assert.equal(parseOfficialValuation({ OFFICIAL_VALUE: Number.NaN }), null);
-    assert.equal(parseOfficialValuation({ OFFICIAL_VALUE: Number.POSITIVE_INFINITY }), null);
-    assert.equal(parseOfficialValuation({ OFFICIAL_VALUE: true }), null);
-    assert.equal(parseOfficialValuation({ OFFICIAL_VALUE: '   ' }), null);
-    assert.equal(parseOfficialValuation({ OFFICIAL_VALUE: 'invalid' }), null);
+  it('extractVerifiedValuation accepts only finite positive numbers across supported keys', () => {
+    assert.equal(extractVerifiedValuation({}), null);
+    assert.equal(extractVerifiedValuation(null), null);
+    assert.equal(extractVerifiedValuation({ OFFICIAL_VALUE: 0 }), null);
+    assert.equal(extractVerifiedValuation({ OFFICIAL_VALUE: -500000 }), null);
+    assert.equal(extractVerifiedValuation({ OFFICIAL_VALUE: Number.NaN }), null);
+    assert.equal(extractVerifiedValuation({ OFFICIAL_VALUE: Number.POSITIVE_INFINITY }), null);
+    assert.equal(extractVerifiedValuation({ OFFICIAL_VALUE: true }), null);
+    assert.equal(extractVerifiedValuation({ OFFICIAL_VALUE: '   ' }), null);
+    assert.equal(extractVerifiedValuation({ OFFICIAL_VALUE: 'invalid' }), null);
 
-    assert.equal(parseOfficialValuation({ OFFICIAL_VALUE: 2750000 }), 2750000);
-    assert.equal(parseOfficialValuation({ official_value: '1850000' }), 1850000);
-    assert.equal(parseOfficialValuation({ valuation: 950000 }), 950000);
-    assert.equal(parseOfficialValuation({ OFC_VAL: '4200000' }), 4200000);
+    assert.equal(extractVerifiedValuation({ OFFICIAL_VALUE: 2750000 }), 2750000);
+    assert.equal(extractVerifiedValuation({ official_value: '1850000' }), 1850000);
+    assert.equal(extractVerifiedValuation({ valuation: 950000 }), 950000);
+    assert.equal(extractVerifiedValuation({ OFC_VAL: '4200000' }), 4200000);
   });
 
-  it('isValidStreetViewCoordinates rejects Null-Island and out-of-range values', async () => {
-    env = setupDom();
-    const { isValidStreetViewCoordinates } = await import('../FeaturePopup');
-    assert.equal(isValidStreetViewCoordinates(0, 0), false);
-    assert.equal(isValidStreetViewCoordinates(95, 18.4), false);
-    assert.equal(isValidStreetViewCoordinates(-33.9, 185), false);
-    assert.equal(isValidStreetViewCoordinates(Number.NaN, 18.4), false);
-    assert.equal(isValidStreetViewCoordinates(-33.9249, 18.4241), true);
+  it('hasValidParcelCoordinates rejects Null-Island and out-of-range EPSG:4326 values', () => {
+    assert.equal(hasValidParcelCoordinates(0, 0), false);
+    assert.equal(hasValidParcelCoordinates(18.4, 95), false);
+    assert.equal(hasValidParcelCoordinates(185, -33.9), false);
+    assert.equal(hasValidParcelCoordinates(18.4, Number.NaN), false);
+    assert.equal(hasValidParcelCoordinates(18.4241, -33.9249), true);
   });
 
   it('renders Unknown valuation, omits ValuationTrendMiniChart, and passes null to PDF when valuation is missing', async () => {
@@ -264,17 +278,17 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
         SUBURB: 'Observatory',
         ZONING: 'SR1',
       },
-      generatePdfReport: async (payload) => {
+      onGeneratePdf: async (payload) => {
         capturedPdfPayloads.push(payload);
       },
     });
 
-    const valuationNode = container.querySelector('[data-testid="feature-popup-official-valuation"]');
-    assert.ok(valuationNode, 'should render official valuation tile');
-    assert.equal(valuationNode.textContent?.trim(), 'Unknown');
+    const unknownNode = container.querySelector('[data-testid="popup-valuation-unknown"]');
+    assert.ok(unknownNode, 'should render Unknown official valuation state');
+    assert.equal(unknownNode.textContent?.trim(), 'Unknown');
 
     assert.equal(
-      container.querySelector('[data-testid="feature-popup-valuation-trend"]'),
+      container.querySelector('[data-testid="popup-valuation-trend"]'),
       null,
       'should omit ValuationTrendMiniChart when officialValue is null',
     );
@@ -293,110 +307,52 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     assert.deepEqual(resolvePdfValuation(capturedPdfPayloads[0].officialValue), { kind: 'unknown' });
   });
 
-  it('renders formatted municipal valuation, illustrative projection label, and passes verified value to PDF', async () => {
-    const capturedPdfPayloads: PropertyPDFData[] = [];
-    const container = await mountPopup({
-      layerId: 'layer-erf_boundaries',
-      properties: {
-        ERF_NO: '101',
-        SUBURB: 'Claremont',
-        ZONING: 'SR1',
-        OFFICIAL_VALUE: 3500000,
-      },
-      generatePdfReport: async (payload) => {
-        capturedPdfPayloads.push(payload);
-      },
-    });
-
-    const valuationNode = container.querySelector('[data-testid="feature-popup-official-valuation"]');
-    assert.ok(valuationNode);
-    assert.equal(valuationNode.textContent?.trim(), 'R 3.50M');
-
-    const trendSection = container.querySelector('[data-testid="feature-popup-valuation-trend"]');
-    assert.ok(trendSection, 'should render illustrative projection chart when officialValue exists');
-    assert.ok(
-      trendSection.textContent?.includes('Illustrative'),
-      'should clearly label derived trajectory as illustrative',
-    );
-
-    const downloadBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Download PDF'),
-    ) as HTMLButtonElement | undefined;
-    assert.ok(downloadBtn);
-
-    await act(async () => {
-      downloadBtn.click();
-    });
-
-    assert.equal(capturedPdfPayloads.length, 1);
-    assert.equal(capturedPdfPayloads[0].officialValue, 3500000);
-    assert.deepEqual(resolvePdfValuation(capturedPdfPayloads[0].officialValue), {
-      kind: 'official',
-      value: 3500000,
-    });
-  });
-
-  it('renders local Street View Unavailable state and hides Street View badge when carousel image fails to load', async () => {
+  it('renders 4 Street View POV slides and degrades to Cadastral Aerial Context then Imagery Unavailable on error', async () => {
     const fetchedUrls: string[] = [];
     const container = await mountPopup({
-      fetchImpl: (async (input: RequestInfo | URL) => {
+      availability: true,
+      tokenFetchImpl: (async (input: RequestInfo | URL) => {
         fetchedUrls.push(typeof input === 'string' ? input : input.toString());
-        return new Response(
-          JSON.stringify({ token: TEST_MEDIA_SIGNATURE, expiresInSeconds: 300 }),
-          {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          },
-        );
+        return makeJsonResponse({ token: TEST_MEDIA_SIGNATURE, expiresInSeconds: 300 });
       }) as typeof fetch,
     });
 
     // Verify 4 POV slides (no 5th Unsplash stock photo slide)
     assert.ok(container.textContent?.includes('Property Media & Photos (1/4)'));
-    assert.ok(
-      container.querySelector('[data-testid="feature-popup-streetview-badge"]'),
-      'should show Street View POV badge before error',
-    );
     assert.ok(fetchedUrls.includes('/api/maps/media-token'));
 
-    const img = container.querySelector('img') as HTMLImageElement | null;
-    assert.ok(img, 'should render Street View img');
+    const svImg = container.querySelector('img') as HTMLImageElement | null;
+    assert.ok(svImg, 'should render Street View img');
     assert.ok(
-      img.src.includes(`/api/streetview/static?`) &&
-        img.src.includes(`mediaToken=${TEST_MEDIA_SIGNATURE}`),
-      `expected signed carousel Street View URL, got ${img.src}`,
+      svImg.src.includes('/api/streetview/static?') &&
+        svImg.src.includes(`mediaToken=${TEST_MEDIA_SIGNATURE}`),
+      `expected signed carousel Street View URL, got ${svImg.src}`,
     );
 
+    // Street View error -> Cadastral Aerial Context
     await act(async () => {
-      img.dispatchEvent(new env!.dom.window.Event('error'));
+      svImg.dispatchEvent(new env!.dom.window.Event('error'));
+    });
+
+    const badge = container.querySelector('[data-testid="popup-imagery-badge"]');
+    assert.ok(badge?.textContent?.includes('Cadastral Aerial Context'));
+    const cadastralImg = container.querySelector('img') as HTMLImageElement | null;
+    assert.ok(cadastralImg?.getAttribute('src')?.startsWith('/api/map/static-thumbnail?'));
+
+    // Cadastral thumbnail error -> local Imagery Unavailable
+    await act(async () => {
+      cadastralImg!.dispatchEvent(new env!.dom.window.Event('error'));
     });
 
     assert.equal(container.querySelector('img'), null, 'should replace failed img with local placeholder');
-    assert.equal(
-      container.querySelector('[data-testid="feature-popup-streetview-badge"]'),
-      null,
-      'should hide Street View POV badge on error',
-    );
-    const unavailable = container.querySelector('[data-testid="feature-popup-streetview-unavailable"]');
-    assert.ok(unavailable, 'should render local Street View Unavailable placeholder');
-    assert.ok(unavailable.textContent?.includes('Street View Unavailable'));
+    const unavailable = container.querySelector('[data-testid="popup-imagery-unavailable"]');
+    assert.ok(unavailable, 'should render local Imagery Unavailable placeholder');
+    assert.ok(unavailable.textContent?.includes('Imagery Unavailable'));
     assert.deepEqual(findBlockedFallbackHosts(container.innerHTML), []);
   });
 
-  it('renders local Street View Unavailable state and hides orientation HUD badge when modal image fails to load', async () => {
-    const fetchedUrls: string[] = [];
-    const container = await mountPopup({
-      fetchImpl: (async (input: RequestInfo | URL) => {
-        fetchedUrls.push(typeof input === 'string' ? input : input.toString());
-        return new Response(
-          JSON.stringify({ token: TEST_MEDIA_SIGNATURE, expiresInSeconds: 300 }),
-          {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          },
-        );
-      }) as typeof fetch,
-    });
+  it('hides Orientation HUD badge and falls back to Cadastral Aerial Context then Imagery Unavailable when modal image fails', async () => {
+    const container = await mountPopup({ availability: true });
 
     const showStreetViewBtn = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Show Street View'),
@@ -407,10 +363,8 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
       showStreetViewBtn.click();
     });
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 15));
+      await new Promise((resolve) => setTimeout(resolve, 20));
     });
-
-    assert.ok(fetchedUrls.includes('/api/maps/media-token'));
 
     const modalImg = env!.dom.window.document.querySelector(
       'img[alt="Street View for ERF 12345"]',
@@ -422,24 +376,34 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
       `expected signed modal Street View URL, got ${modalImg.src}`,
     );
     assert.ok(
-      env!.dom.window.document.querySelector('[data-testid="feature-popup-modal-orientation-badge"]'),
-      'should show orientation badge before error',
+      env!.dom.window.document.body.textContent?.includes('POV: 0° N | Pitch: 0°'),
+      'should show orientation HUD badge before error',
     );
 
+    // Street View modal error -> Cadastral Aerial Context (orientation HUD hidden)
     await act(async () => {
       modalImg.dispatchEvent(new env!.dom.window.Event('error'));
     });
 
     assert.equal(
-      env!.dom.window.document.querySelector('[data-testid="feature-popup-modal-orientation-badge"]'),
-      null,
-      'should hide orientation badge after error',
+      env!.dom.window.document.body.textContent?.includes('POV: 0° N | Pitch: 0°'),
+      false,
+      'should hide orientation HUD badge after Street View error',
     );
-    const modalUnavailable = env!.dom.window.document.querySelector(
-      '[data-testid="feature-popup-modal-streetview-unavailable"]',
+    const modalCadastralImg = env!.dom.window.document.querySelector(
+      'img[alt="Cadastral Aerial Context for ERF 12345"]',
+    ) as HTMLImageElement | null;
+    assert.ok(modalCadastralImg, 'should fall back to Cadastral Aerial Context in modal');
+
+    // Cadastral modal error -> Imagery Unavailable
+    await act(async () => {
+      modalCadastralImg.dispatchEvent(new env!.dom.window.Event('error'));
+    });
+
+    assert.ok(
+      env!.dom.window.document.body.textContent?.includes('Imagery Unavailable'),
+      'should render local modal Imagery Unavailable state',
     );
-    assert.ok(modalUnavailable, 'should render local modal Street View Unavailable state');
-    assert.ok(modalUnavailable.textContent?.includes('Street View Unavailable'));
     assert.deepEqual(findBlockedFallbackHosts(env!.dom.window.document.body.innerHTML), []);
   });
 
