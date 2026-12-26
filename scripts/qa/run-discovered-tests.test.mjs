@@ -375,6 +375,24 @@ test('formatQuarantineSummaryMarkdown highlights promotion candidates and append
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
+
+  const escapedMarkdown = formatQuarantineSummaryMarkdown([
+    {
+      file: 'scripts/a\\|b`c\nd.test.ts',
+      passed: true,
+      exitCode: 0,
+      durationMs: 100,
+    },
+  ]);
+  const expectedEscapedCell = '`scripts/a\\\\\\|b\\`c d.test.ts`';
+  assert.ok(
+    escapedMarkdown.includes(`| ${expectedEscapedCell} | PASS |`),
+    `Expected backslashes, pipes, backticks, and newlines to be escaped in table row, got:\n${escapedMarkdown}`,
+  );
+  assert.ok(
+    escapedMarkdown.includes(`- ${expectedEscapedCell}`),
+    `Expected backslashes, pipes, backticks, and newlines to be escaped in promotion list, got:\n${escapedMarkdown}`,
+  );
 });
 
 test('writeStepSummary writes quarantine banner on unsharded runs and shard 1 only', () => {

@@ -456,10 +456,12 @@ function runTsxTestBatch(tsxBin, files, extraArgs = []) {
   return result.status ?? 1;
 }
 
-function escapeMarkdownCell(value) {
+function escapeMarkdownCodeSpan(value) {
   return String(value ?? '')
-    .replace(/\r?\n/g, ' ')
-    .replace(/\|/g, '\\|');
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/`/g, '\\`')
+    .replace(/\r?\n/g, ' ');
 }
 
 function formatDurationMs(durationMs) {
@@ -491,7 +493,7 @@ export function formatQuarantineSummaryMarkdown(results) {
   ];
 
   for (const result of results) {
-    const suiteCell = `\`${escapeMarkdownCell(result.file).replace(/`/g, '\\`')}\``;
+    const suiteCell = `\`${escapeMarkdownCodeSpan(result.file)}\``;
     const statusCell = result.passed
       ? 'PASS'
       : `FAIL (exit ${Number.isInteger(result.exitCode) ? result.exitCode : 1})`;
@@ -510,7 +512,7 @@ export function formatQuarantineSummaryMarkdown(results) {
     );
     lines.push('');
     for (const result of passed) {
-      lines.push(`- \`${escapeMarkdownCell(result.file).replace(/`/g, '\\`')}\``);
+      lines.push(`- \`${escapeMarkdownCodeSpan(result.file)}\``);
     }
   }
 
