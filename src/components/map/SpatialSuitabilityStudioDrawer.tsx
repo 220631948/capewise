@@ -89,6 +89,7 @@ import { SpatialComputationService } from '@/services/SpatialComputationService'
 import { DEFAULT_HOUSING_WEIGHTS } from '@/services/planning/HousingSuitabilityService';
 import type { HousingSuitabilityWeights, HousingSuitabilityScore } from '@/types/planning';
 import type { DossierGenerationResponse, CryptographicVerificationCertificate } from '@/types/dossier';
+import { useHudExclusiveExpand } from '@/hooks/useHudExclusiveExpand';
 
 interface SpatialSuitabilityStudioDrawerProps {
   isOpen: boolean;
@@ -182,16 +183,11 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
 
   // Bottom-right corner exclusivity (mirror of MapRightRail): when the user opens the GIS agent or
   // market chat rail, that floating rail would cover this fixed drawer — close the drawer instead.
-  useEffect(() => {
-    const handleExclusive = (event: Event) => {
-      const source = (event as CustomEvent<{ source?: string }>).detail?.source;
-      if (isOpen && (source === 'gis-agent' || source === 'market-chat')) {
-        onClose();
-      }
-    };
-    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive);
-    return () => window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive);
-  }, [isOpen, onClose]);
+  useHudExclusiveExpand((source) => {
+    if (source === 'gis-agent' || source === 'market-chat') {
+      onClose();
+    }
+  }, isOpen);
 
   // Update a single criteria weight
   const handleWeightChange = (key: keyof HousingSuitabilityWeights, val: number) => {

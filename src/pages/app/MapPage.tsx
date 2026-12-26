@@ -358,6 +358,7 @@ import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { executeMapParcelLookup } from "./map/MapParcelLookupErrorBanner";
 import { executeIntersectCreateDeal, type IntersectDealPayload } from "./map/intersectDealHandler";
 import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
+import { dispatchHudExclusiveExpand } from "@/hooks/useHudExclusiveExpand";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
 import { useErfSearch } from "@/hooks/useErfSearch";
@@ -1018,7 +1019,7 @@ export const MapPage = () => {
       useOverlayRegistry.getState().setActiveMajorOverlay('suitability-studio');
       // Yield: opening the studio collapses transient HUDs (FAB submenu,
       // controller, legend, minimap) via the exclusive-expand bus.
-      window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'suitability-studio' } }));
+      dispatchHudExclusiveExpand('suitability-studio');
     };
     window.addEventListener('capewise:open-suitability-studio', handler as EventListener);
     return () => window.removeEventListener('capewise:open-suitability-studio', handler as EventListener);
@@ -3354,14 +3355,14 @@ export const MapPage = () => {
     // Mount guard: ignore async setState results if the component unmounts while a query is in flight.
     let cancelled = false;
     const resolved = stateA;
-
+    if (!resolved) return;
 
     if (resolved.showBuffer) {
       setShowBuffer(true);
     }
 
-    if (resolved.activateLayers.length > 0) {
-      setActiveLayers((prev) => Array.from(new Set([...prev, ...resolved.activateLayers])));
+    if (resolved.activateLayers && resolved.activateLayers.length > 0) {
+      setActiveLayers((prev) => Array.from(new Set([...prev, ...resolved.activateLayers!])));
     }
 
     const moveCamera = (center: [number, number], zoom: number) => {
@@ -4700,7 +4701,7 @@ export const MapPage = () => {
       setShowMarketChat(false);
       setRightRailTab("agent");
       setActiveMajorOverlay('gis-agent');
-      window.dispatchEvent(new CustomEvent("capewise:hud:exclusive-expand", { detail: { source: "gis-agent" } }));
+      dispatchHudExclusiveExpand('gis-agent');
     } else if (useOverlayRegistry.getState().activeMajorOverlay === 'gis-agent') {
       setActiveMajorOverlay('none');
     }

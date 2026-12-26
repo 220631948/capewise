@@ -52,6 +52,7 @@ import { Minimize2, Maximize2, Compass, AlertTriangle, RefreshCw } from 'lucide-
 import { cn } from '@/lib/utils';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import { AccessibleResizeHandle, ResizePresetMenu } from '@/components/ui/AccessibleResizeHandle';
+import { useHudExclusiveExpand } from '@/hooks/useHudExclusiveExpand';
 
 const MIN_MINIMAP_WIDTH = 160;
 const MAX_MINIMAP_WIDTH = 400;
@@ -148,17 +149,11 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   const [isResizing, setIsResizing] = useState(false);
   const resizeRef = useRef<{ pointerId: number; target: HTMLDivElement | null; startX: number; startY: number; startW: number; startH: number } | null>(null);
 
-  useEffect(() => {
-    const handleExclusive = (e: any) => {
-      if (e.detail?.source && (e.detail.source === 'map-controller' || e.detail.source === 'fab-menu' || e.detail.source === 'time-series')) {
-        setIsOpen(false);
-      }
-    };
-    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
-    return () => {
-      window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
-    };
-  }, [setIsOpen]);
+  useHudExclusiveExpand((source) => {
+    if (source === 'map-controller' || source === 'fab-menu' || source === 'time-series') {
+      setIsOpen(false);
+    }
+  });
 
   // Compute a locked, zoomed-out zoom state for spatial context
   const miniZoom = useMemo(() => {
