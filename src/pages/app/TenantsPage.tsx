@@ -251,7 +251,7 @@ export const TenantsPage: React.FC = () => {
           
           <button
             onClick={() => setShowModal(true)}
-            className="flex items-center gap-1.5 px-4 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
+            className="flex items-center gap-1.5 px-4 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary text-xs font-semibold rounded-lg cursor-pointer transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>Add Organization</span>
@@ -440,7 +440,7 @@ export const TenantsPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white rounded-lg font-bold cursor-pointer disabled:opacity-40"
+                className="px-4 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg font-bold cursor-pointer disabled:opacity-40"
               >
                 {saving ? 'Creating...' : 'Register Organization'}
               </button>
@@ -524,7 +524,7 @@ export const TenantsPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={updating}
-                className="px-4 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white rounded-lg font-bold cursor-pointer disabled:opacity-40"
+                className="px-4 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg font-bold cursor-pointer disabled:opacity-40"
               >
                 {updating ? 'Saving...' : 'Save Workspace'}
               </button>

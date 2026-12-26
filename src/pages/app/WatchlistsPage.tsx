@@ -504,7 +504,7 @@ export const WatchlistsPage = ({
                </div>
             </div>
             <div className="mt-6 flex gap-3">
-               <Button onClick={() => handleSaveForm()} disabled={!newWatchlist.name.trim() || isSavingWatchlist} className="bg-state-error-solid hover:bg-state-error-solid/90">
+               <Button onClick={() => handleSaveForm()} disabled={!newWatchlist.name.trim() || isSavingWatchlist}>
                  {isSavingWatchlist
                    ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Saving...</>
                    : editingWatchlist ? 'Update Watchlist' : 'Save Watchlist'}
@@ -580,6 +580,7 @@ export const WatchlistsPage = ({
                            type="button"
                            onClick={() => handleToggleAlerts(wl)}
                            aria-label={wl.alertsEnabled ? `Disable alerts for ${wl.name}` : `Enable alerts for ${wl.name}`}
+                           aria-pressed={Boolean(wl.alertsEnabled)}
                            className="p-1 text-surface-400 hover:text-state-error transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                          >
                            {wl.alertsEnabled ? <Bell className="h-4 w-4 text-state-error" /> : <Bell className="h-4 w-4" />}

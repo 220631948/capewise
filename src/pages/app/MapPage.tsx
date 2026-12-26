@@ -349,6 +349,8 @@ import {
    ActiveVectorLayer,
    UnifiedMapContainer,
    LeftDiscoveryRail,
+   RailBookmarksPanel,
+   RailProjectsPanel,
  } from "./map/mapLazyChrome";
  export { deferredMapChrome } from "./map/mapLazyChrome";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
@@ -369,8 +371,6 @@ import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { useAnnotations, type Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps, type SavedMap } from "@/hooks/useSavedMaps";
-import { RailBookmarksPanel } from "@/components/map/rail/RailBookmarksPanel";
-import { RailProjectsPanel } from "@/components/map/rail/RailProjectsPanel";
 import { extractBookmarkTarget, extractGeometryAnchor } from "@/components/map/rail/savedWorkGeometry";
 import { getLiveErfRecord, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
 
@@ -484,8 +484,7 @@ import {
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
-import type { QueryableMapLike } from "@/utils/liveLayerExport";
-import { extractRenderedLayerSnapshots } from "@/utils/liveLayerExport";
+import type { ExportMapContext } from "@/components/map/ExportDataModal";
 import { useSpatialSelection } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
 import {
@@ -4827,13 +4826,10 @@ export const MapPage = () => {
       .filter((p: Record<string, unknown>) => Object.keys(p).length > 2);
   }, []);
 
-  const handleExtractRenderedLayers = useCallback((layerIds: string[]) => {
-    const map = mapRef.current?.getMap() as unknown as QueryableMapLike | undefined;
+  const handleGetExportMapContext = useCallback((): ExportMapContext => {
+    const map = mapRef.current?.getMap() as unknown as ExportMapContext['map'];
     const currentZoom = mapRef.current?.getZoom();
-    return extractRenderedLayerSnapshots(map, {
-      activeLayerIds: layerIds,
-      currentZoom,
-    });
+    return { map, currentZoom };
   }, []);
 
   const {
@@ -4935,44 +4931,48 @@ export const MapPage = () => {
               </div>
             }
             bookmarksContent={
-              <RailBookmarksPanel
-                bookmarks={activeBookmarks}
-                savedMaps={activeSavedMaps}
-                isLoadingBookmarks={isLoadingBookmarks}
-                isLoadingSavedMaps={isLoadingSavedMaps}
-                bookmarksError={bookmarksError}
-                savedMapsError={savedMapsError}
-                onAddBookmark={() => setBookmarkDialogOpen(true)}
-                onFocusBookmark={handleFocusBookmark}
-                onRenameBookmark={handleRenameBookmark}
-                onDeleteBookmark={handleDeleteBookmark}
-                onRestoreSavedMap={(sm) => restoreSavedMap(sm, { announce: true })}
-                onRenameSavedMap={handleRenameSavedMap}
-                onDeleteSavedMap={handleDeleteSavedMap}
-                onRetryBookmarks={fetchBookmarks}
-                onRetrySavedMaps={fetchSavedMaps}
-              />
+              <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading bookmarks...</div>}>
+                <RailBookmarksPanel
+                  bookmarks={activeBookmarks}
+                  savedMaps={activeSavedMaps}
+                  isLoadingBookmarks={isLoadingBookmarks}
+                  isLoadingSavedMaps={isLoadingSavedMaps}
+                  bookmarksError={bookmarksError}
+                  savedMapsError={savedMapsError}
+                  onAddBookmark={() => setBookmarkDialogOpen(true)}
+                  onFocusBookmark={handleFocusBookmark}
+                  onRenameBookmark={handleRenameBookmark}
+                  onDeleteBookmark={handleDeleteBookmark}
+                  onRestoreSavedMap={(sm) => restoreSavedMap(sm, { announce: true })}
+                  onRenameSavedMap={handleRenameSavedMap}
+                  onDeleteSavedMap={handleDeleteSavedMap}
+                  onRetryBookmarks={fetchBookmarks}
+                  onRetrySavedMaps={fetchSavedMaps}
+                />
+              </Suspense>
             }
             projectsContent={
-              <RailProjectsPanel
-                drawings={activeDrawings}
-                annotations={activeAnnotations}
-                isLoadingDrawings={isLoadingDrawings}
-                isLoadingAnnotations={isLoadingAnnotations}
-                drawingsError={drawingsError}
-                annotationsError={annotationsError}
-                onFocusDrawing={handleFocusDrawing}
-                onDeleteDrawing={handleDeleteRailDrawing}
-                onFocusAnnotation={handleFocusAnnotation}
-                onDeleteAnnotation={handleDeleteAnnotation}
-                onRetryDrawings={fetchDrawings}
-                onRetryAnnotations={fetchAnnotations}
-                selectedDrawingId={selectedDrawingId}
-                drawingAnnotations={drawingAnnotations}
-                editingNote={editingNote}
-                onEditAnnotation={handleEditDrawingAnnotation}
-                onOpenAnnotationEditor={handleOpenAnnotationEditor}
-              />
+              <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading projects...</div>}>
+                <RailProjectsPanel
+                  drawings={activeDrawings}
+                  annotations={activeAnnotations}
+                  isLoadingDrawings={isLoadingDrawings}
+                  isLoadingAnnotations={isLoadingAnnotations}
+                  drawingsError={drawingsError}
+                  annotationsError={annotationsError}
+                  onFocusDrawing={handleFocusDrawing}
+                  onDeleteDrawing={handleDeleteRailDrawing}
+                  onFocusAnnotation={handleFocusAnnotation}
+                  onDeleteAnnotation={handleDeleteAnnotation}
+                  onRetryDrawings={fetchDrawings}
+                  onRetryAnnotations={fetchAnnotations}
+                  selectedDrawingId={selectedDrawingId}
+                  drawingAnnotations={drawingAnnotations}
+                  editingNote={editingNote}
+                  onEditAnnotation={handleEditDrawingAnnotation}
+                  onOpenAnnotationEditor={handleOpenAnnotationEditor}
+                />
+              </Suspense>
             }
             layerPanelContent={
               <MapWorkspacePanels
@@ -6691,7 +6691,7 @@ export const MapPage = () => {
                   drawings={drawings}
                   annotations={annotations}
                   activeLayers={activeLayers}
-                  extractRenderedLayers={handleExtractRenderedLayers}
+                  getMapContext={handleGetExportMapContext}
                 />
               </Suspense>
             )}
@@ -7056,22 +7056,30 @@ export const MapPage = () => {
                 initial={{ scale: 0.9, y: -10, opacity: 0 }}
                 animate={{ scale: 1, y: 0, opacity: 1 }}
                 exit={{ scale: 0.9, y: -10, opacity: 0 }}
-                className="bg-state-error/95 backdrop-blur border border-state-error-border shadow-xl rounded-lg p-3 text-xs text-state-error pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-state-error/20"
+                className="bg-elevated rounded-lg shadow-xl pointer-events-auto max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-state-error/20"
               >
-                <AlertTriangle className="h-5 w-5 text-state-error shrink-0 mt-0.5" />
-                <div className="flex-1 min-w-0 pr-4">
-                  <span className="font-bold text-state-error block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
-                  <p className="leading-normal font-medium text-state-error">
-                    Your drawn shape lies within <span className="font-bold text-state-error">{proximityAlert.distance}m</span> of <span className="font-bold text-state-error decoration-state-error/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
-                  </p>
-                </div>
-                <button 
-                  onClick={() => setProximityAlert(null)}
-                  className="text-state-error hover:text-state-error text-base leading-none p-0.5 transition-colors shrink-0"
-                  aria-label="Dismiss alert"
+                <InlineAlert
+                  variant="error"
+                  icon={<AlertTriangle className="h-5 w-5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />}
+                  className="border-state-error-border"
                 >
-                  &times;
-                </button>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 min-w-0">
+                      <span className="font-bold text-state-error block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
+                      <p className="leading-normal font-medium text-state-error">
+                        Your drawn shape lies within <span className="font-bold text-state-error">{proximityAlert.distance}m</span> of <span className="font-bold text-state-error decoration-state-error/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setProximityAlert(null)}
+                      className="text-state-error hover:opacity-80 text-base leading-none p-0.5 transition-opacity shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+                      aria-label="Dismiss alert"
+                    >
+                      &times;
+                    </button>
+                  </div>
+                </InlineAlert>
               </motion.div>
             )}
           </AnimatePresence>
