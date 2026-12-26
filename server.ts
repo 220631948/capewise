@@ -389,6 +389,7 @@ import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
 import { createApiCorsOptionsDelegate } from './src/server/corsConfig.ts';
+import { sanitizeCsvCell, serializeCsv } from './src/utils/csv.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports, used server-side for spatial buffer/intersection/distance APIs.
@@ -1998,13 +1999,19 @@ async function startServer() {
       });
 
       if (req.query.format === 'csv') {
-        const sanitizeCsvCell = (val: unknown): string => {
-          const raw = String(val ?? '');
-          const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-          return `"${neutralized.replace(/"/g, '""')}"`;
-        };
-        const header = 'id,timestamp,tenantId,scope,action,outcome,actorUid,actorEmail,resourceType,resourceId\n';
-        const rows = logs.map(l =>
+        const headers = [
+          'id',
+          'timestamp',
+          'tenantId',
+          'scope',
+          'action',
+          'outcome',
+          'actorUid',
+          'actorEmail',
+          'resourceType',
+          'resourceId',
+        ];
+        const rows = logs.map((l) =>
           [
             l.id,
             l.timestamp,
@@ -2016,11 +2023,18 @@ async function startServer() {
             l.actor.email || '',
             l.resourceType || '',
             l.resourceId || '',
-          ].map(sanitizeCsvCell).join(',')
-        ).join('\n');
+          ].map(sanitizeCsvCell),
+        );
+        const csv = serializeCsv(headers, rows, {
+          bom: false,
+          lineEnding: '\n',
+          escapeHeaders: false,
+          escapeCells: false,
+          trailingNewlineWhenEmpty: true,
+        });
         res.setHeader('Content-Type', 'text/csv');
         res.setHeader('Content-Disposition', 'attachment; filename="audit-logs.csv"');
-        return res.send(header + rows);
+        return res.send(csv);
       }
 
       return res.json({ logs });
