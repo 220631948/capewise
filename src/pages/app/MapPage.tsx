@@ -555,6 +555,8 @@ import {
   applyMapStateToSearchParams,
   buildMapShareUrl,
 } from './map/useMapSessionBinding';
+import { useMapCollaboration } from './map/useMapCollaboration';
+import type { WorkspaceViewportSnapshot } from '@/services/mapWorkspacesService';
 import { useMapViewportState, INITIAL_VIEW_STATE } from './map/useMapViewportState';
 
 export {
@@ -827,6 +829,36 @@ export const MapPage = () => {
   const [baseMap, setBaseMap] = useState<import('@/types/spatial').UnifiedBaseStyle>(
     () => (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle) || "hybrid"
   );
+
+  const handleOpenCollaborationPanel = useCallback(() => {
+    setShowCollaborationPanel(true);
+  }, [setShowCollaborationPanel]);
+
+  const handleRestoreCollaborationViewport = useCallback(
+    (viewport: WorkspaceViewportSnapshot) => {
+      if (Number.isFinite(viewport.lng) && Number.isFinite(viewport.lat)) {
+        mapRef.current?.flyTo({
+          center: [viewport.lng, viewport.lat],
+          zoom: Number.isFinite(viewport.zoom) ? viewport.zoom : 15,
+          duration: 900,
+        });
+      }
+      if (Array.isArray(viewport.activeLayers) && viewport.activeLayers.length > 0) {
+        setActiveLayers(viewport.activeLayers);
+      }
+      if (viewport.baseMap) {
+        setBaseMap(viewport.baseMap as import('@/types/spatial').UnifiedBaseStyle);
+      }
+    },
+    [setActiveLayers, setBaseMap],
+  );
+
+  const collaboration = useMapCollaboration({
+    searchParams,
+    showCollaborationPanel,
+    onOpenCollaborationPanel: handleOpenCollaborationPanel,
+    onRestoreViewport: handleRestoreCollaborationViewport,
+  });
 
   // Slice 1 Stage 1: map runtime + lifecycle state extracted to
   // src/pages/app/map/useMapRuntime.ts (commit 3). Loaders, effects and
@@ -3816,6 +3848,16 @@ export const MapPage = () => {
       setContextMenu(null);
       return;
     }
+    if (collaboration.isPlacingCommentPin) {
+      const { lng, lat } = evt.lngLat;
+      try {
+        assertValidLngLat([lng, lat], 'comment pin');
+        collaboration.handleMapPinPlaced(lat, lng);
+      } catch {
+        // Ignore invalid coordinates (e.g. Null Island)
+      }
+      return;
+    }
     if (isBufferPicking) {
       const { lng, lat } = evt.lngLat;
       try {
@@ -3830,7 +3872,7 @@ export const MapPage = () => {
     if (drawMode !== "select") return;
     const { lng, lat } = evt.lngLat;
     await fetchParcelAtCoordinates(lng, lat);
-  }, [drawMode, fetchParcelAtCoordinates, isBufferPicking, parametricBuffer, setContextMenu, setIsBufferPicking]);
+  }, [collaboration, drawMode, fetchParcelAtCoordinates, isBufferPicking, parametricBuffer, setContextMenu, setIsBufferPicking]);
 
   // Task-2 perf: DrawControl mounts lazily on first draw-tool activation, i.e.
   // AFTER the click that requested the mode — flush any pending mode (+ its
@@ -5493,6 +5535,55 @@ export const MapPage = () => {
             </button>
           </Marker>
         ))}
+
+        {/* Workspace-scoped Spatial Comment Pins (only rendered when a shared workspace is active) */}
+        {collaboration.activeWorkspace && collaboration.comments.map((comment, idx) => {
+          const isSelected = collaboration.selectedCommentId === comment.id;
+          const isResolved = comment.status === 'resolved';
+          return (
+            <Marker
+              key={`spatial-comment-pin-${comment.id}`}
+              longitude={comment.lng}
+              latitude={comment.lat}
+              anchor="bottom"
+            >
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  collaboration.handlePinMarkerClick(comment);
+                }}
+                aria-label={`Open comment pin ${idx + 1} by ${comment.authorEmail || 'collaborator'}: ${comment.body.slice(0, 60)}`}
+                title={`${comment.authorEmail || 'Collaborator'}: ${comment.body}`}
+                className={`min-h-[36px] min-w-[36px] px-2.5 py-1 rounded-full border-2 shadow-lg text-[11px] font-bold flex items-center gap-1 transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                  isSelected ? 'scale-110 ring-2 ring-focus-ring' : 'hover:scale-105'
+                } ${
+                  isResolved
+                    ? 'bg-state-success-bg text-state-success border-state-success/40'
+                    : 'bg-primary-600 text-surface-50 border-surface-50'
+                }`}
+              >
+                <span>#{idx + 1}</span>
+                {comment.replies.length > 0 && (
+                  <span className="text-[10px] opacity-90">+{comment.replies.length}</span>
+                )}
+              </button>
+            </Marker>
+          );
+        })}
+
+        {collaboration.activeWorkspace && collaboration.pendingCommentCoords && (
+          <Marker
+            key="spatial-comment-draft-pin"
+            longitude={collaboration.pendingCommentCoords.lng}
+            latitude={collaboration.pendingCommentCoords.lat}
+            anchor="bottom"
+          >
+            <div className="px-2.5 py-1 rounded-full bg-state-warning-bg text-state-warning border-2 border-state-warning/40 shadow-lg text-[11px] font-bold">
+              New Pin
+            </div>
+          </Marker>
+        )}
 
         {isMapReady && (
           <Suspense fallback={null}>
@@ -7270,9 +7361,35 @@ export const MapPage = () => {
 
 
       {showCollaborationPanel && (
-        <div className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 shadow-2xl rounded-2xl border border-surface-200">
+        <div className="absolute top-20 right-4 z-[var(--z-dock,40)] w-96 max-w-[calc(100vw-2rem)] shadow-2xl rounded-2xl border border-surface-200">
           <Suspense fallback={null}>
-            <CollaborationPanel onClose={() => setShowCollaborationPanel(false)} />
+            <CollaborationPanel
+              onClose={() => setShowCollaborationPanel(false)}
+              currentViewport={{
+                lat: viewState.latitude,
+                lng: viewState.longitude,
+                zoom: viewState.zoom,
+                activeLayers,
+                baseMap: String(baseMap),
+              }}
+              activeWorkspace={collaboration.activeWorkspace}
+              activeShareToken={collaboration.activeShareToken}
+              workspaces={collaboration.workspaces}
+              workspacesLoading={collaboration.workspacesLoading}
+              workspacesError={collaboration.workspacesError}
+              onRefreshWorkspaces={collaboration.refreshWorkspaces}
+              onSelectWorkspace={collaboration.handleSelectWorkspace}
+              onWorkspaceUpdated={collaboration.handleWorkspaceUpdated}
+              comments={collaboration.comments}
+              commentsLoading={collaboration.commentsLoading}
+              selectedCommentId={collaboration.selectedCommentId}
+              isPlacingCommentPin={collaboration.isPlacingCommentPin}
+              pendingCommentCoords={collaboration.pendingCommentCoords}
+              onTogglePinPlacement={collaboration.handleTogglePinPlacement}
+              onCancelPinPlacement={collaboration.handleCancelPinPlacement}
+              onFocusComment={collaboration.handleFocusComment}
+              onCommentsChanged={collaboration.setComments}
+            />
           </Suspense>
         </div>
       )}

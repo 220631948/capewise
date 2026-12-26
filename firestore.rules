@@ -214,6 +214,32 @@ service cloud.firestore {
       return isAuth() && request.resource.data.get('uid', '') == request.auth.uid;
     }
 
+    function workspaceRole(wsData) {
+      return isSuperAdmin()
+        ? 'edit'
+        : (
+          wsData.get('ownerUid', '') == request.auth.uid
+            ? 'edit'
+            : (
+              request.auth.uid in wsData.get('members', {})
+                ? wsData.members[request.auth.uid].get('role', '')
+                : ''
+            )
+        );
+    }
+
+    function canViewWorkspace(wsData) {
+      return isAuth() && workspaceRole(wsData) in ['view', 'comment', 'edit'];
+    }
+
+    function canCommentWorkspace(wsData) {
+      return isAuth() && workspaceRole(wsData) in ['comment', 'edit'];
+    }
+
+    function canEditWorkspace(wsData) {
+      return isAuth() && workspaceRole(wsData) == 'edit';
+    }
+
     function isPrivilegedRoleValue(role) {
       return role in ['super_admin', 'superadmin', 'tenant_admin', 'owner'];
     }
@@ -542,6 +568,35 @@ service cloud.firestore {
       allow create: if isRequestTenantMatch();
       allow update: if isDocTenantMember() && isRequestTenantMatch() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
       allow delete: if (isDocTenantMember() && isDocOwner()) || isSuperAdmin();
+    }
+
+    // ─── Shared Map Workspaces (role-based isolation: view, comment, edit) ──
+    match /shared_map_workspaces/{workspaceId} {
+      allow read: if canViewWorkspace(resource.data);
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update: if canEditWorkspace(resource.data) && isTenantUnchanged();
+      allow delete: if isAuth() && (isSuperAdmin() || resource.data.get('ownerUid', '') == request.auth.uid);
+    }
+
+    // ─── Spatial Comments (workspace-scoped, pinned coordinates, comment/edit writes) ──
+    match /spatial_comments/{commentId} {
+      allow read: if isAuth() && (
+        isSuperAdmin() ||
+        canViewWorkspace(get(/databases/$(database)/documents/shared_map_workspaces/$(resource.data.workspaceId)).data)
+      );
+      allow create: if isAuth() &&
+        isRequestOwnerMatch() &&
+        isRequestTenantMatch() &&
+        canCommentWorkspace(get(/databases/$(database)/documents/shared_map_workspaces/$(request.resource.data.workspaceId)).data);
+      allow update: if isAuth() &&
+        isTenantUnchanged() &&
+        request.resource.data.get('workspaceId', '') == resource.data.get('workspaceId', '') &&
+        canCommentWorkspace(get(/databases/$(database)/documents/shared_map_workspaces/$(resource.data.workspaceId)).data);
+      allow delete: if isAuth() && (
+        isSuperAdmin() ||
+        isDocOwner() ||
+        canEditWorkspace(get(/databases/$(database)/documents/shared_map_workspaces/$(resource.data.workspaceId)).data)
+      );
     }
 
     // ─── Field Observations (tenant-scoped) ──────────────────────────
