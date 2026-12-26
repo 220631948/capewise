@@ -64,6 +64,7 @@ import {
   probeStreetViewAvailability,
 } from '../parcelImageryAndValuation';
 import { resolvePdfValuation, type PropertyPDFData } from '@/utils/pdfGenerator';
+import { clearMapsMediaTokenCache } from '@/utils/mapsMediaAuth';
 
 interface DomEnv {
   dom: JSDOM;
@@ -250,6 +251,7 @@ describe('FeaturePopupContent live valuation enrichment & imagery fallback', () 
     }
     clearPopupValuationCache();
     clearStreetViewAvailabilityCache();
+    clearMapsMediaTokenCache();
   });
 
   async function mountPopup(props: React.ComponentProps<typeof FeaturePopupContent>) {
@@ -516,6 +518,7 @@ describe('GoogleStreetView fallback chain & attribution coordination', () => {
       env = null;
     }
     clearStreetViewAvailabilityCache();
+    clearMapsMediaTokenCache();
   });
 
   async function mountStreetView(props: React.ComponentProps<typeof GoogleStreetView>) {
@@ -536,21 +539,12 @@ describe('GoogleStreetView fallback chain & attribution coordination', () => {
   it('shows Street View attribution ONLY after genuine Street View image loads, and falls back to Cadastral Aerial Context on error', async () => {
     const attributionEvents: boolean[] = [];
     const prevFetch = globalThis.fetch;
-    const prevCreateObjectURL = URL.createObjectURL;
-    const prevRevokeObjectURL = URL.revokeObjectURL;
-    const fetchedImageUrls: string[] = [];
-    const revokedUrls: string[] = [];
+    const tokenRequests: string[] = [];
 
-    URL.createObjectURL = () => 'blob:streetview-test-1';
-    URL.revokeObjectURL = (handle: string) => {
-      revokedUrls.push(handle);
-    };
     globalThis.fetch = (async (input: RequestInfo | URL) => {
-      fetchedImageUrls.push(typeof input === 'string' ? input : input.toString());
-      return new Response(new Blob(['jpeg-bytes'], { type: 'image/jpeg' }), {
-        status: 200,
-        headers: { 'Content-Type': 'image/jpeg' },
-      });
+      const url = typeof input === 'string' ? input : input.toString();
+      tokenRequests.push(url);
+      return makeJsonResponse({ token: 'signed-sv-token-1', expiresInSeconds: 300 });
     }) as typeof fetch;
 
     try {
@@ -565,9 +559,12 @@ describe('GoogleStreetView fallback chain & attribution coordination', () => {
 
       const svImg = container.querySelector('img') as HTMLImageElement | null;
       assert.ok(svImg);
-      assert.equal(fetchedImageUrls.length, 1);
-      assert.ok(fetchedImageUrls[0].startsWith('/api/streetview/static?'));
-      assert.equal(svImg.getAttribute('src'), 'blob:streetview-test-1');
+      assert.equal(tokenRequests.length, 1);
+      assert.equal(tokenRequests[0], '/api/maps/media-token');
+      assert.equal(
+        svImg.getAttribute('src'),
+        '/api/streetview/static?lat=-33.9249&lng=18.4241&size=600x400&mediaToken=signed-sv-token-1',
+      );
       assert.equal(
         attributionEvents[attributionEvents.length - 1],
         false,
@@ -589,7 +586,6 @@ describe('GoogleStreetView fallback chain & attribution coordination', () => {
       assert.ok(container.querySelector('[data-testid="imagery-cadastral"]'));
       assert.ok(container.textContent?.includes('Cadastral Aerial Context'));
       assert.ok(!container.textContent?.includes('Street View'));
-      assert.deepEqual(revokedUrls, ['blob:streetview-test-1']);
 
       // Fire error on cadastral thumbnail -> local Imagery Unavailable
       const thumbImg = container.querySelector('img') as HTMLImageElement | null;
@@ -601,8 +597,6 @@ describe('GoogleStreetView fallback chain & attribution coordination', () => {
       assert.ok(container.textContent?.includes('Imagery Unavailable'));
     } finally {
       globalThis.fetch = prevFetch;
-      URL.createObjectURL = prevCreateObjectURL;
-      URL.revokeObjectURL = prevRevokeObjectURL;
     }
   });
 

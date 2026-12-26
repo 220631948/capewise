@@ -65,7 +65,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { formatZarCompact } from '@/utils/formatters';
-import { useAuthenticatedImageUrl } from '@/hooks/useAuthenticatedImageUrl';
+import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
 import type { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import type { PropertyPDFData } from '@/utils/pdfGenerator';
 import {
@@ -126,6 +126,8 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
   availabilityTimeoutMs = DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
   onGeneratePdf,
 }) => {
+  const { token: streetViewMediaToken, loading: streetViewMediaTokenLoading } =
+    useMapsMediaToken('streetview:static');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [showStreetViewModal, setShowStreetViewModal] = useState(false);
   const [svHeading, setSvHeading] = useState(0);
@@ -297,22 +299,23 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
   const activeSlide = streetViewSlides[carouselIndex] ?? streetViewSlides[0];
 
   const activeStreetViewUrl =
-    imageryMode === 'streetview' && coordsValid ? (activeSlide?.url ?? null) : null;
-  const { objectUrl: activeCarouselObjectUrl, error: activeCarouselError } =
-    useAuthenticatedImageUrl(activeStreetViewUrl);
+    imageryMode === 'streetview' && coordsValid && streetViewMediaToken && activeSlide?.url
+      ? appendMediaToken(activeSlide.url, streetViewMediaToken)
+      : null;
 
   const modalStreetViewUrl =
-    showStreetViewModal && imageryMode === 'streetview' && coordsValid
-      ? `/api/streetview/static?lat=${lat}&lng=${lng}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`
+    showStreetViewModal && imageryMode === 'streetview' && coordsValid && streetViewMediaToken
+      ? appendMediaToken(
+          `/api/streetview/static?lat=${lat}&lng=${lng}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`,
+          streetViewMediaToken,
+        )
       : null;
-  const { objectUrl: modalStreetViewObjectUrl, error: modalStreetViewError } =
-    useAuthenticatedImageUrl(modalStreetViewUrl);
 
   useEffect(() => {
-    if (imageryMode === 'streetview' && (activeCarouselError || (showStreetViewModal && modalStreetViewError))) {
+    if (imageryMode === 'streetview' && !streetViewMediaTokenLoading && !streetViewMediaToken) {
       setImageryMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
     }
-  }, [imageryMode, activeCarouselError, showStreetViewModal, modalStreetViewError, cadastralThumbUrl]);
+  }, [imageryMode, streetViewMediaTokenLoading, streetViewMediaToken, cadastralThumbUrl]);
 
   // Environmental low-lying stormwater catchment check
   const isLowLyingCatchment = isCapeFlatsLowLyingCatchment(
@@ -719,9 +722,9 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                         setShowStreetViewModal(true);
                       }}
                     >
-                      {activeCarouselObjectUrl ? (
+                      {activeStreetViewUrl ? (
                         <img
-                          src={activeCarouselObjectUrl}
+                          src={activeStreetViewUrl}
                           alt={activeSlide.title}
                           className="w-full h-full object-cover transition-opacity duration-300"
                           onError={() => {
@@ -1025,9 +1028,9 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
             <div className="relative aspect-video w-full bg-surface-900 overflow-hidden flex items-center justify-center">
               {imageryMode === 'streetview' && coordsValid ? (
                 <>
-                  {modalStreetViewObjectUrl ? (
+                  {modalStreetViewUrl ? (
                     <img
-                      src={modalStreetViewObjectUrl}
+                      src={modalStreetViewUrl}
                       alt={`Street View for ERF ${erfNo}`}
                       className="w-full h-full object-cover"
                       onError={() => {

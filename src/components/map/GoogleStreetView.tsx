@@ -29,7 +29,7 @@
  * DEPENDENCIES:
  *   - React
  *   - ./parcelImageryAndValuation
- *   - @/hooks/useAuthenticatedImageUrl
+ *   - @/utils/mapsMediaAuth (useMapsMediaToken, appendMediaToken)
  *   - lucide-react (Camera, Loader2, Map as MapIcon)
  *
  * DATA FLOW:
@@ -52,7 +52,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Camera, Loader2, Map as MapIcon } from 'lucide-react';
-import { useAuthenticatedImageUrl } from '@/hooks/useAuthenticatedImageUrl';
+import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
 import {
   buildCadastralThumbnailUrl,
   DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
@@ -79,6 +79,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
   fetchFn,
   timeoutMs = DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
 }) => {
+  const { token: mediaToken, loading: mediaTokenLoading } = useMapsMediaToken('streetview:static');
   const lat = location?.lat;
   const lng = location?.lng;
   const coordsValid = hasValidParcelCoordinates(lng, lat);
@@ -95,11 +96,9 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
   onStreetViewLoadedChangeRef.current = onStreetViewLoadedChange;
 
   const streetViewStaticUrl =
-    coordsValid && mode === 'streetview'
-      ? `/api/streetview/static?lat=${lat}&lng=${lng}&size=600x400`
+    coordsValid && mode === 'streetview' && mediaToken
+      ? appendMediaToken(`/api/streetview/static?lat=${lat}&lng=${lng}&size=600x400`, mediaToken)
       : null;
-  const { objectUrl: streetViewObjectUrl, error: streetViewImageError } =
-    useAuthenticatedImageUrl(streetViewStaticUrl);
 
   useEffect(() => {
     setStreetViewLoaded(false);
@@ -135,12 +134,12 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
   }, [coordsValid, lng, lat, cadastralThumbUrl, timeoutMs, fetchFn]);
 
   useEffect(() => {
-    if (mode === 'streetview' && streetViewImageError) {
+    if (mode === 'streetview' && !mediaTokenLoading && !mediaToken) {
       setStreetViewLoaded(false);
       onStreetViewLoadedChangeRef.current?.(false);
       setMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
     }
-  }, [mode, streetViewImageError, cadastralThumbUrl]);
+  }, [mode, mediaTokenLoading, mediaToken, cadastralThumbUrl]);
 
   if (!coordsValid || mode === 'unavailable') {
     return (
@@ -202,9 +201,9 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
       data-testid="imagery-streetview"
       className={`relative bg-surface-100 dark:bg-surface-800 rounded-xl overflow-hidden border border-surface-200/70 dark:border-surface-700/60 shadow-md ${className || ''}`}
     >
-      {streetViewObjectUrl ? (
+      {streetViewStaticUrl ? (
         <img
-          src={streetViewObjectUrl}
+          src={streetViewStaticUrl}
           onLoad={() => {
             setStreetViewLoaded(true);
             onStreetViewLoadedChangeRef.current?.(true);
