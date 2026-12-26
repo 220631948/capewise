@@ -40,12 +40,42 @@
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { inflateSync } from 'node:zlib';
 import express from 'express';
 import type { Server } from 'node:http';
 import { createValuationAppealPacketHandler } from './valuationAppealPacket.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import { computeCanonicalPayloadDigest } from '../../services/reports/ReportSealEngine.ts';
+
+function decodePdfStreamText(streamText: string): string {
+  const decodedHex: string[] = [];
+  const hexRegex = /<([0-9A-Fa-f]{2,})>/g;
+  let hexMatch: RegExpExecArray | null;
+  while ((hexMatch = hexRegex.exec(streamText)) !== null) {
+    if (hexMatch[1].length % 2 === 0) {
+      decodedHex.push(Buffer.from(hexMatch[1], 'hex').toString('latin1'));
+    }
+  }
+  return `${streamText}\n${decodedHex.join(' ')}`;
+}
+
+function extractPdfText(pdfBase64: string): string {
+  const buf = Buffer.from(pdfBase64, 'base64');
+  const latin1 = buf.toString('latin1');
+  const parts: string[] = [latin1];
+  const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+  let match: RegExpExecArray | null;
+  while ((match = streamRegex.exec(latin1)) !== null) {
+    const rawStream = Buffer.from(match[1], 'latin1');
+    try {
+      parts.push(decodePdfStreamText(inflateSync(rawStream).toString('latin1')));
+    } catch {
+      parts.push(decodePdfStreamText(rawStream.toString('latin1')));
+    }
+  }
+  return parts.join('\n');
+}
 
 const realFetch = globalThis.fetch;
 let server: Server | undefined;
@@ -294,5 +324,111 @@ test('generate-packet rejects missing or empty req.auth.identity.tenantId with 4
     } finally {
       await new Promise<void>((resolve) => started.server.close(() => resolve()));
     }
+  }
+});
+
+test('generate-packet renders Not provided when previousValuationZar is omitted and never injects synthetic comps, spike labels, or placeholder objectors', async () => {
+  const res = await post({
+    erfNumber: '1042',
+    suburb: 'Claremont',
+    rollValuationZar: 4850000,
+    proposedValuationZar: 3950000,
+    selectedComparables: [],
+  });
+  assert.equal(res.status, 200);
+  const json: any = await res.json();
+  assert.equal(json.summary.previousRollValuationZar, null);
+  assert.equal(json.summary.percentageChange, null);
+  assert.equal(json.summary.comparablesCount, 0);
+
+  const pdfText = extractPdfText(json.pdfBase64);
+  assert.ok(pdfText.includes('Not provided'), 'PDF must display Not provided when GV2022 is omitted');
+  assert.ok(!pdfText.includes('+41.2% SPIKE'), 'PDF must never contain hardcoded +41.2% SPIKE');
+  assert.ok(!pdfText.includes(Math.round(4850000 * 0.71).toLocaleString()), 'PDF must never render rollValuationZar * 0.71');
+  for (const banned of [
+    'Nearby Road',
+    'Park Crescent',
+    'Avenue de Mist',
+    'Victoria Way',
+    '8501015024088',
+    'rates-appeals@capewise.co.za',
+    '+27 (0)21 400 1111',
+    'Registered Property Owner',
+  ]) {
+    assert.ok(!pdfText.includes(banned), `PDF must not contain fabricated/placeholder string: ${banned}`);
+  }
+  assert.ok(pdfText.includes('Comparable sales evidence not attached.'), 'PDF must print empty-schedule notice');
+  assert.ok(
+    pdfText.includes('No comparable sales schedule is attached'),
+    'Section 50 declaration must accurately reflect that no comparable sales schedule is attached'
+  );
+});
+
+test('generate-packet computes real GV2022->GV2025 percentage variance and renders user-supplied comparables', async () => {
+  const res = await post({
+    erfNumber: '1042',
+    suburb: 'Claremont',
+    streetAddress: '14 Main Road, Claremont',
+    previousValuationZar: 3000000,
+    rollValuationZar: 3750000,
+    proposedValuationZar: 3300000,
+    objector: {
+      fullName: 'Thabo Mokoena',
+      idOrRegistrationNumber: '8205145123081',
+      role: 'OWNER',
+      contactPhone: '+27 82 555 0192',
+      emailAddress: 'thabo@example.co.za',
+      postalAddress: '14 Main Road, Claremont',
+    },
+    selectedComparables: [
+      {
+        id: 'verified-1',
+        erfNumber: '1048',
+        address: '22 Oak Avenue, Claremont',
+        suburb: 'Claremont',
+        saleDate: '2025-02-15',
+        salePriceZar: 3250000,
+        extentM2: 650,
+        ratePerM2Zar: 5000,
+        distanceMeters: 180,
+        varianceFromSubjectPercent: -13.3,
+        evidenceSource: 'Deeds Transfer T9921/2025',
+        selected: true,
+      },
+    ],
+  });
+  assert.equal(res.status, 200);
+  const json: any = await res.json();
+  assert.equal(json.summary.previousRollValuationZar, 3000000);
+  assert.equal(json.summary.percentageChange, 25);
+  assert.equal(json.summary.comparablesCount, 1);
+
+  const pdfText = extractPdfText(json.pdfBase64);
+  assert.ok(pdfText.includes('3,000,000') || pdfText.includes('3 000 000'), 'PDF must render supplied GV2022 value');
+  assert.ok(pdfText.includes('+25% vs GV2022'), 'PDF must render real percentage variance');
+  assert.ok(pdfText.includes('Erf 1048'), 'PDF must render user-supplied comparable erf');
+  assert.ok(pdfText.includes('22 Oak Avenue'), 'PDF must render user-supplied comparable address');
+  assert.ok(!pdfText.includes('No comparable sales schedule is attached'), 'Declaration should reflect attached comparables');
+});
+
+test('generate-packet rejects malformed selectedComparables with 400 INVALID_COMPARABLES', async () => {
+  const malformedCases = [
+    { label: 'non-array', selectedComparables: 'not-an-array' },
+    { label: 'missing salePriceZar', selectedComparables: [{ erfNumber: '1048', saleDate: '2025-02-15', extentM2: 500 }] },
+    { label: 'invalid saleDate', selectedComparables: [{ erfNumber: '1048', saleDate: 'invalid-date', salePriceZar: 2000000, extentM2: 500 }] },
+    { label: 'zero extent', selectedComparables: [{ erfNumber: '1048', saleDate: '2025-02-15', salePriceZar: 2000000, extentM2: 0 }] },
+  ];
+
+  for (const tc of malformedCases) {
+    const res = await post({
+      erfNumber: '1042',
+      suburb: 'Claremont',
+      rollValuationZar: 3500000,
+      proposedValuationZar: 3000000,
+      selectedComparables: tc.selectedComparables,
+    });
+    assert.equal(res.status, 400, `${tc.label}: expected 400`);
+    const body: any = await res.json();
+    assert.equal(body.code, 'INVALID_COMPARABLES', `${tc.label}: expected INVALID_COMPARABLES`);
   }
 });

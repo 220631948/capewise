@@ -108,6 +108,7 @@ export interface ComparableAppealEvidence {
   ratePerM2Zar: number;
   distanceMeters: number;
   varianceFromSubjectPercent: number;
+  evidenceSource?: string;
   selected: boolean;
 }
 
@@ -117,15 +118,15 @@ export interface ValuationAnomalyAnalysis {
   suburb: string;
   address: string;
   coordinates: [number, number]; // [lng, lat] EPSG:4326
-  previousRoll: ValuationRollRecord; // GV2022
+  previousRoll: ValuationRollRecord | null; // GV2022 (null when not provided)
   currentRoll: ValuationRollRecord;  // GV2025
-  varianceZar: number;
-  percentageChange: number;
+  varianceZar: number | null;
+  percentageChange: number | null;
   suburbMedianPercentageChange: number;
-  relativeAnomalyDelta: number; // Percentage points above suburb median
+  relativeAnomalyDelta: number | null; // Percentage points above suburb median
   anomalyType: AnomalyType;
   anomalySeverity: AnomalySeverity;
-  anomalyScore: number; // 0-100 severity index
+  anomalyScore: number | null; // 0-100 severity index, null when baseline/roll missing
   appealViability: 'HIGH' | 'MODERATE' | 'LOW' | 'UNLIKELY';
   fairMarketEstimateZar: number;
   potentialMonthlySavingsZar: number;
@@ -171,6 +172,7 @@ export interface MpraObjectionPayload {
   streetAddress: string;
   sg21Code?: string;
   objector: ObjectorDetails;
+  previousValuationZar?: number | null;
   rollValuationZar: number;
   proposedValuationZar: number;
   currentRatesMonthlyZar: number;
@@ -178,6 +180,7 @@ export interface MpraObjectionPayload {
   selectedGrounds: string[];
   motivationNarrative: string;
   selectedComparables: ComparableAppealEvidence[];
+  evidenceAttestationConfirmed?: boolean;
   coordinates: [number, number]; // [lng, lat] EPSG:4326
   tenantId?: string;
   dualModelComparison?: {
