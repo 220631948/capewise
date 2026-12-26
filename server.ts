@@ -430,6 +430,7 @@ import {
   buildElevationUrl,
   buildPlaceDetailUrl,
   buildPlacePhotoUrl,
+  buildPlacesNearbyCacheKey,
 } from './src/server/googleApiUrl.ts';
 import { TARIFF_PLANS_REGISTRY } from './src/services/solar/tariffPlanStore.ts';
 import { TwoBranchComparisonService } from './src/services/solar/twoBranchComparisonService.ts';
@@ -582,6 +583,12 @@ import {
   createDeletePropertyNoteHandler,
   type PropertyNotesRouteDependencies
 } from './src/server/routes/propertyNotesRoutes.ts';
+import {
+  createListStatutoryDossiersHandler,
+  createGetStatutoryDossierHandler,
+  createSaveStatutoryDossierHandler,
+  type StatutoryDossiersRouteDependencies,
+} from './src/server/routes/statutoryDossiersRoutes.ts';
 import {
   createListFieldObservationsHandler,
   createSaveFieldObservationHandler,
@@ -1713,7 +1720,7 @@ async function startServer() {
   app.use('/api/import', importLimiter, requireAuth());
   app.use(createImportRouter({ getDb, getAdminApp }));
 
-  app.get('/api/streetview/static', mapsLimiter, async (req, res) => {
+  app.get('/api/streetview/static', mapsLimiter, requireAuth(), async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -1775,7 +1782,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.get('/api/map/static-thumbnail', mapsLimiter, createStaticThumbnailHandler());
 
-  app.get('/api/property/streetview-availability', mapsLimiter, async (req, res) => {
+  app.get('/api/property/streetview-availability', mapsLimiter, requireAuth(), async (req, res) => {
     const { lat, lng } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -3868,7 +3875,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/maps/tiles/:session/:z/:x/:y', mapsLimiter, async (req, res) => {
+  app.get('/api/maps/tiles/:session/:z/:x/:y', mapsLimiter, requireAuth(), async (req, res) => {
     let session: string;
     let z: number;
     let x: number;
@@ -3910,7 +3917,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/streetview/metadata', mapsLimiter, async (req, res) => {
+  app.get('/api/streetview/metadata', mapsLimiter, requireAuth(), async (req, res) => {
     const { lat, lng, location } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -3942,7 +3949,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/maps/solar', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/solar', mapsLimiter, requireAuth(), async (req, res) => {
      const { lat, lng } = req.body;
      const solarKeyResolution = resolveSolarProviderKey(process.env);
      const apiKey = solarKeyResolution.key;
@@ -4025,7 +4032,7 @@ async function startServer() {
      }
   });
 
-  app.all('/api/maps/elevation', mapsLimiter, async (req, res) => {
+  app.all('/api/maps/elevation', mapsLimiter, requireAuth(), async (req, res) => {
       const rawLat = req.method === 'POST' ? req.body?.lat : req.query?.lat;
       const rawLng = req.method === 'POST' ? req.body?.lng : req.query?.lng;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
@@ -4087,7 +4094,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/placesNearby', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/placesNearby', mapsLimiter, requireAuth(), async (req, res) => {
       const { locationRestriction } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!locationRestriction || !locationRestriction.circle || !locationRestriction.circle.center) {
@@ -4119,7 +4126,7 @@ async function startServer() {
         });
       }
       
-      const cacheKey = `places_nearby_${Buffer.from(JSON.stringify(locationRestriction)).toString('base64').substring(0, 50)}`;
+      const cacheKey = buildPlacesNearbyCacheKey(locationRestriction);
       const db = getDb();
 
       try {
@@ -4172,7 +4179,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/autocomplete', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/autocomplete', mapsLimiter, requireAuth(), async (req, res) => {
       const { input, sessionToken, locationBias } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -4216,7 +4223,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/addressvalidation', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/addressvalidation', mapsLimiter, requireAuth(), async (req, res) => {
       const { addressLines } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       const defaultFormatted = Array.isArray(addressLines) ? addressLines.join(', ') : (addressLines || '');
@@ -4263,7 +4270,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/places', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/places', mapsLimiter, requireAuth(), async (req, res) => {
       const { textQuery, locationBias } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -4288,7 +4295,7 @@ async function startServer() {
       }
   });
 
-  app.get('/api/maps/places/:placeId', mapsLimiter, async (req, res) => {
+  app.get('/api/maps/places/:placeId', mapsLimiter, requireAuth(), async (req, res) => {
       let placeId: string;
       let placeUrl: string;
       try {
@@ -4349,7 +4356,7 @@ async function startServer() {
       }
   });
 
-  app.get('/api/maps/places/photo/:photoName', mapsLimiter, async (req, res) => {
+  app.get('/api/maps/places/photo/:photoName', mapsLimiter, requireAuth(), async (req, res) => {
       let photoName: string;
       let maxwidth: number;
       try {
@@ -4384,7 +4391,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/routes', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/routes', mapsLimiter, requireAuth(), async (req, res) => {
       const { origin, destination, travelMode = 'DRIVE' } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -5688,6 +5695,30 @@ async function startServer() {
   app.get('/api/planning/heritage', planningLimiter, requireAuth(), async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
+
+  // Project-scoped statutory due-diligence dossiers (rezoning, heritage, valuation appeals)
+  const statutoryDossiersDeps: StatutoryDossiersRouteDependencies = {
+    getDb,
+    getAdminApp,
+  };
+  app.get(
+    '/api/projects/:projectId/statutory-dossiers',
+    planningLimiter,
+    requireAuth(),
+    createListStatutoryDossiersHandler(statutoryDossiersDeps)
+  );
+  app.get(
+    '/api/projects/:projectId/statutory-dossiers/:dossierId',
+    planningLimiter,
+    requireAuth(),
+    createGetStatutoryDossierHandler(statutoryDossiersDeps)
+  );
+  app.post(
+    '/api/projects/:projectId/statutory-dossiers',
+    planningLimiter,
+    requireAuth(),
+    createSaveStatutoryDossierHandler(statutoryDossiersDeps)
+  );
 
   // Environmental Flood & Coastal Setback Screener API (PBI-016 / FEAT-SPAT-002)
   app.post('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
