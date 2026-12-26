@@ -36,6 +36,9 @@
  *   Output: TAP test assertions on HTTP status, JSON body, Firestore docs, and claims
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added regression tests for createRegisterTenantHandler (POST /api/register-tenant)
+ *     covering bound standard_user/tenant_admin/partial-profile/auth-claim accounts, super_admin
+ *     blocking, unbound onboarding, cryptographic tenant IDs, and concurrent request atomicity.
  *   - 2026-12-21: Unified test coverage for both personal workspace provisioning handlers.
  *   - 2026-12-24: Added regression tests verifying organization standard_user and
  *     missing-role members retain standard_user and never self-promote to tenant_admin.
@@ -52,6 +55,7 @@ import type { AuthedRequest } from '../authGuard.ts';
 import {
   createProvisionPersonalWorkspaceHandler,
   createAutoProvisionWorkspaceHandler,
+  createRegisterTenantHandler,
 } from './workspaceProvisioningRoutes.ts';
 
 function createMockFirestore() {
@@ -829,4 +833,439 @@ test('auto-provision fails closed with 500 when Firebase Admin or DB is unavaila
 
   assert.equal(mockRes.getStatus(), 500);
   assert.match(mockRes.getBody().error, /not initialized/i);
+});
+
+// =========================================================================
+// POST /api/register-tenant (createRegisterTenantHandler) regression tests
+// =========================================================================
+
+function createTransactionalMockFirestore(
+  initial: Record<string, Record<string, Record<string, unknown>>> = {},
+) {
+  const store = new Map<string, Map<string, Record<string, unknown>>>();
+  for (const [colName, docs] of Object.entries(initial)) {
+    const col = new Map<string, Record<string, unknown>>();
+    for (const [docId, data] of Object.entries(docs)) {
+      col.set(docId, { ...data });
+    }
+    store.set(colName, col);
+  }
+
+  let writeCount = 0;
+  let commitCount = 0;
+  let txQueue = Promise.resolve();
+
+  const getCollection = (name: string) => {
+    if (!store.has(name)) {
+      store.set(name, new Map());
+    }
+    return store.get(name)!;
+  };
+
+  const makeDocRef = (colName: string, id: string) => ({
+    __colName: colName,
+    __id: id,
+    async get() {
+      const data = getCollection(colName).get(id);
+      return {
+        exists: data !== undefined,
+        data: () => (data ? { ...data } : undefined),
+      };
+    },
+    async set(payload: Record<string, unknown>, opts?: { merge?: boolean }) {
+      const col = getCollection(colName);
+      if (opts?.merge && col.has(id)) {
+        col.set(id, { ...col.get(id)!, ...payload });
+      } else {
+        col.set(id, { ...payload });
+      }
+      writeCount += 1;
+    },
+  });
+
+  const db = {
+    collection(name: string) {
+      return {
+        doc(id: string) {
+          return makeDocRef(name, id);
+        },
+      };
+    },
+    async runTransaction<T>(fn: (tx: any) => Promise<T>): Promise<T> {
+      const run = async (): Promise<T> => {
+        const staged: Array<{
+          colName: string;
+          id: string;
+          payload: Record<string, unknown>;
+          merge: boolean;
+        }> = [];
+
+        const tx = {
+          async get(ref: ReturnType<typeof makeDocRef>) {
+            const data = getCollection(ref.__colName).get(ref.__id);
+            return {
+              exists: data !== undefined,
+              data: () => (data ? { ...data } : undefined),
+            };
+          },
+          set(
+            ref: ReturnType<typeof makeDocRef>,
+            payload: Record<string, unknown>,
+            opts?: { merge?: boolean },
+          ) {
+            staged.push({
+              colName: ref.__colName,
+              id: ref.__id,
+              payload: { ...payload },
+              merge: Boolean(opts?.merge),
+            });
+          },
+        };
+
+        const result = await fn(tx);
+
+        for (const op of staged) {
+          const col = getCollection(op.colName);
+          if (op.merge && col.has(op.id)) {
+            col.set(op.id, { ...col.get(op.id)!, ...op.payload });
+          } else {
+            col.set(op.id, { ...op.payload });
+          }
+          writeCount += 1;
+        }
+        commitCount += 1;
+        return result;
+      };
+
+      const next = txQueue.then(run, run);
+      txQueue = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    },
+  };
+
+  return {
+    db,
+    getCollection,
+    getWriteCount: () => writeCount,
+    getCommitCount: () => commitCount,
+  };
+}
+
+test('register-tenant rejects already-bound standard_user in users/{uid} with 409 and zero writes', async () => {
+  const { db, getCollection, getWriteCount, getCommitCount } = createTransactionalMockFirestore({
+    users: {
+      u_std: { uid: 'u_std', email: 'member@org-a.example', role: 'standard_user', tenantId: 'org_a' },
+    },
+  });
+  const { adminAuth, setCalls, customTokenCalls, claimsByUid } = createMockAdminAuth({
+    u_std: { role: 'standard_user', tenantId: 'org_a' },
+  });
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Escalated Org' },
+    auth: {
+      decodedToken: { uid: 'u_std', email: 'member@org-a.example', role: 'standard_user', tenantId: 'org_a' },
+    },
+  };
+  const { res, getStatus, getBody } = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, res, () => {});
+
+  assert.equal(getStatus(), 409);
+  assert.equal(getBody().code, 'TENANT_REBIND_FORBIDDEN');
+  assert.equal(getWriteCount(), 0);
+  assert.equal(getCommitCount(), 0);
+  assert.equal(setCalls.length, 0);
+  assert.equal(customTokenCalls.length, 0);
+  assert.equal(getCollection('tenants').size, 0);
+  assert.deepEqual(claimsByUid.get('u_std'), { role: 'standard_user', tenantId: 'org_a' });
+});
+
+test('register-tenant rejects standard_user bound only in users/{uid} (stale token without tenantId) with 409 and zero writes', async () => {
+  const { db, getCollection, getWriteCount, getCommitCount } = createTransactionalMockFirestore({
+    users: {
+      u_std_firestore: { uid: 'u_std_firestore', role: 'standard_user', tenantId: 'org_a' },
+    },
+  });
+  const { adminAuth, setCalls, customTokenCalls } = createMockAdminAuth();
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Sneaky Org' },
+    auth: {
+      decodedToken: { uid: 'u_std_firestore', email: 'member@org-a.example' },
+    },
+  };
+  const { res, getStatus, getBody } = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, res, () => {});
+
+  assert.equal(getStatus(), 409);
+  assert.equal(getBody().code, 'TENANT_REBIND_FORBIDDEN');
+  assert.equal(getWriteCount(), 0);
+  assert.equal(getCommitCount(), 0);
+  assert.equal(setCalls.length, 0);
+  assert.equal(customTokenCalls.length, 0);
+  assert.equal(getCollection('tenants').size, 0);
+});
+
+test('register-tenant rejects already-bound tenant_admin with 409 and zero writes', async () => {
+  const { db, getCollection, getWriteCount, getCommitCount } = createTransactionalMockFirestore({
+    users: {
+      u_admin: { uid: 'u_admin', role: 'tenant_admin', tenantId: 'org_existing' },
+    },
+  });
+  const { adminAuth, setCalls, customTokenCalls } = createMockAdminAuth({
+    u_admin: { role: 'tenant_admin', tenantId: 'org_existing' },
+  });
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Second Org' },
+    auth: {
+      decodedToken: { uid: 'u_admin', email: 'admin@org.example', role: 'tenant_admin', tenantId: 'org_existing' },
+    },
+  };
+  const { res, getStatus, getBody } = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, res, () => {});
+
+  assert.equal(getStatus(), 409);
+  assert.equal(getBody().code, 'TENANT_REBIND_FORBIDDEN');
+  assert.equal(getWriteCount(), 0);
+  assert.equal(getCommitCount(), 0);
+  assert.equal(setCalls.length, 0);
+  assert.equal(customTokenCalls.length, 0);
+  assert.equal(getCollection('tenants').size, 0);
+});
+
+test('register-tenant rejects partial legacy record bound only in user_profiles/{uid} with 409 and zero writes', async () => {
+  const { db, getCollection, getWriteCount, getCommitCount } = createTransactionalMockFirestore({
+    user_profiles: {
+      u_legacy: { uid: 'u_legacy', role: 'standard_user', tenantId: 'org_legacy' },
+    },
+  });
+  const { adminAuth, setCalls, customTokenCalls } = createMockAdminAuth();
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Override Org' },
+    auth: {
+      decodedToken: { uid: 'u_legacy', email: 'legacy@org.example' },
+    },
+  };
+  const { res, getStatus, getBody } = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, res, () => {});
+
+  assert.equal(getStatus(), 409);
+  assert.equal(getBody().code, 'TENANT_REBIND_FORBIDDEN');
+  assert.equal(getWriteCount(), 0);
+  assert.equal(getCommitCount(), 0);
+  assert.equal(setCalls.length, 0);
+  assert.equal(customTokenCalls.length, 0);
+  assert.equal(getCollection('tenants').size, 0);
+});
+
+test('register-tenant rejects super_admin (even without tenantId) with 409 and zero writes', async () => {
+  const { db, getCollection, getWriteCount, getCommitCount } = createTransactionalMockFirestore();
+  const { adminAuth, setCalls, customTokenCalls, claimsByUid } = createMockAdminAuth({
+    u_super: { role: 'super_admin', superadmin: true },
+  });
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Super Org' },
+    auth: {
+      decodedToken: { uid: 'u_super', email: 'root@capewise.example', role: 'super_admin', superadmin: true },
+    },
+  };
+  const { res, getStatus, getBody } = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, res, () => {});
+
+  assert.equal(getStatus(), 409);
+  assert.equal(getBody().code, 'TENANT_REBIND_FORBIDDEN');
+  assert.equal(getWriteCount(), 0);
+  assert.equal(getCommitCount(), 0);
+  assert.equal(setCalls.length, 0);
+  assert.equal(customTokenCalls.length, 0);
+  assert.equal(getCollection('tenants').size, 0);
+  assert.deepEqual(claimsByUid.get('u_super'), { role: 'super_admin', superadmin: true });
+});
+
+test('register-tenant rejects super_admin stored only in Firestore users/{uid} with 409 and zero writes', async () => {
+  const { db, getWriteCount, getCommitCount } = createTransactionalMockFirestore({
+    users: {
+      u_super_fs: { uid: 'u_super_fs', role: 'super_admin', isSuperAdmin: true },
+    },
+  });
+  const { adminAuth, setCalls, customTokenCalls } = createMockAdminAuth();
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Super Firestore Org' },
+    auth: {
+      decodedToken: { uid: 'u_super_fs', email: 'super-fs@capewise.example' },
+    },
+  };
+  const { res, getStatus, getBody } = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, res, () => {});
+
+  assert.equal(getStatus(), 409);
+  assert.equal(getBody().code, 'TENANT_REBIND_FORBIDDEN');
+  assert.equal(getWriteCount(), 0);
+  assert.equal(getCommitCount(), 0);
+  assert.equal(setCalls.length, 0);
+  assert.equal(customTokenCalls.length, 0);
+});
+
+test('register-tenant allows an unbound newly signed-up user to register once with cryptographic tenantId', async () => {
+  const { db, getCollection, getCommitCount } = createTransactionalMockFirestore();
+  const { adminAuth, claimsByUid, setCalls, customTokenCalls } = createMockAdminAuth();
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: { tenantName: '  Table Mountain Planners  ' },
+    auth: {
+      decodedToken: { uid: 'u_fresh', email: 'founder@planners.example' },
+    },
+  };
+  const { res, getStatus, getBody } = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, res, () => {});
+
+  assert.equal(getStatus(), 200);
+  const body = getBody();
+  assert.equal(body.message, 'Tenant registered successfully');
+  assert.match(body.tenantId, /^tenant_[0-9a-f]{16}$/);
+  assert.equal(body.customToken, `mock-custom-token:u_fresh:${body.tenantId}`);
+  assert.equal(getCommitCount(), 1);
+  assert.equal(setCalls.length, 1);
+  assert.equal(customTokenCalls.length, 1);
+
+  const tenantDoc = getCollection('tenants').get(body.tenantId);
+  assert.ok(tenantDoc);
+  assert.equal(tenantDoc.name, 'Table Mountain Planners');
+  assert.equal(tenantDoc.ownerId, 'u_fresh');
+  assert.equal(tenantDoc.workspaceType, 'organization');
+  assert.equal(tenantDoc.maxUsers, 50);
+
+  const userDoc = getCollection('users').get('u_fresh');
+  assert.ok(userDoc);
+  assert.equal(userDoc.role, 'tenant_admin');
+  assert.equal(userDoc.tenantId, body.tenantId);
+  assert.equal(userDoc.isSuperAdmin, false);
+
+  const profileDoc = getCollection('user_profiles').get('u_fresh');
+  assert.ok(profileDoc);
+  assert.equal(profileDoc.role, 'tenant_admin');
+  assert.equal(profileDoc.tenantId, body.tenantId);
+  assert.equal(profileDoc.tenantName, 'Table Mountain Planners');
+
+  assert.deepEqual(claimsByUid.get('u_fresh'), {
+    role: 'tenant_admin',
+    tenantId: body.tenantId,
+  });
+});
+
+test('register-tenant prevents concurrent duplicate registration for the same uid', async () => {
+  const { db, getCollection, getCommitCount } = createTransactionalMockFirestore();
+  const { adminAuth, setCalls, customTokenCalls } = createMockAdminAuth();
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const makeReq = (name: string): unknown => ({
+    body: { tenantName: name },
+    auth: {
+      decodedToken: { uid: 'u_race', email: 'race@planners.example' },
+    },
+  });
+
+  const res1 = createMockRes();
+  const res2 = createMockRes();
+
+  await Promise.all([
+    handler(makeReq('Race Org One') as unknown as AuthedRequest, res1.res, () => {}),
+    handler(makeReq('Race Org Two') as unknown as AuthedRequest, res2.res, () => {}),
+  ]);
+
+  const statuses = [res1.getStatus(), res2.getStatus()].sort((a, b) => a - b);
+  assert.deepEqual(statuses, [200, 409]);
+
+  const rejectedBody = res1.getStatus() === 409 ? res1.getBody() : res2.getBody();
+  assert.equal(rejectedBody.code, 'TENANT_REBIND_FORBIDDEN');
+
+  assert.equal(getCollection('tenants').size, 1);
+  assert.equal(getCommitCount(), 1);
+  assert.equal(setCalls.length, 1);
+  assert.equal(customTokenCalls.length, 1);
+});
+
+test('register-tenant validates missing/blank tenantName and fails closed when Admin is unavailable', async () => {
+  const { db } = createTransactionalMockFirestore();
+  const { adminAuth } = createMockAdminAuth();
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const blankRes = createMockRes();
+  await handler(
+    { body: { tenantName: '   ' }, auth: { decodedToken: { uid: 'u_blank' } } } as any,
+    blankRes.res,
+    () => {},
+  );
+  assert.equal(blankRes.getStatus(), 400);
+  assert.match(blankRes.getBody().error, /tenantName/i);
+
+  const uninitHandler = createRegisterTenantHandler({
+    getDb: () => null,
+    getAdminAuth: () => null,
+  });
+  const uninitRes = createMockRes();
+  await uninitHandler(
+    { body: { tenantName: 'Any Org' }, auth: { decodedToken: { uid: 'u_uninit' } } } as any,
+    uninitRes.res,
+    () => {},
+  );
+  assert.equal(uninitRes.getStatus(), 500);
+  assert.match(uninitRes.getBody().error, /not initialized/i);
 });

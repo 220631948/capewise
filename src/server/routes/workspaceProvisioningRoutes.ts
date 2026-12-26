@@ -8,6 +8,10 @@
  *   double-clicks, or repeat logins.
  *
  * RESPONSIBILITIES:
+ *   - POST /api/register-tenant — register a new organization workspace once
+ *     for unbound, non-privileged callers inside a Firestore transaction,
+ *     rejecting already-bound users and super_admin accounts with HTTP 409
+ *     (TENANT_REBIND_FORBIDDEN) and zero writes.
  *   - POST /api/workspace/auto-provision — idempotently provision a personal
  *     workspace (tenants/tenant_personal_{uid}) for tenantless callers, write
  *     users/{uid} and user_profiles/{uid}, assign custom claims
@@ -26,6 +30,8 @@
  *
  * KEY ELEMENTS:
  *   - WorkspaceProvisioningDependencies
+ *   - createRegisterTenantHandler
+ *   - createProvisionPersonalWorkspaceHandler
  *   - createAutoProvisionWorkspaceHandler
  *
  * DEPENDENCIES:
@@ -43,6 +49,9 @@
  * CHANGE NOTES:
  *   - 2026-12-21: Unified personal workspace provisioning handlers across
  *     POST /api/provision-personal-workspace and POST /api/workspace/auto-provision.
+ *   - 2026-12-26: Added createRegisterTenantHandler for POST /api/register-tenant
+ *     with tenant-binding and super_admin guards (HTTP 409 TENANT_REBIND_FORBIDDEN),
+ *     cryptographic tenant IDs, and atomic Firestore transaction writes.
  *   - 2026-12-24: Preserve existing tenant roles (defaulting to standard_user when
  *     missing) whenever existingTenantId is set so organization members cannot
  *     self-promote to tenant_admin via POST /api/provision-personal-workspace.
@@ -54,6 +63,7 @@
  * ============================================================
  */
 
+import crypto from 'node:crypto';
 import type { RequestHandler } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
@@ -68,6 +78,231 @@ function nonEmptyString(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+class TenantRebindForbiddenError extends Error {
+  readonly existingTenantId: string | null;
+  readonly isSuperAdmin: boolean;
+
+  constructor(opts: { existingTenantId: string | null; isSuperAdmin: boolean }) {
+    super(
+      opts.isSuperAdmin
+        ? 'Super-admin accounts cannot self-register a new tenant.'
+        : `User is already bound to tenant "${opts.existingTenantId}". Multi-tenant rebinding is prohibited.`,
+    );
+    this.name = 'TenantRebindForbiddenError';
+    this.existingTenantId = opts.existingTenantId;
+    this.isSuperAdmin = opts.isSuperAdmin;
+  }
+}
+
+function hasSuperAdminPrivilege(sources: {
+  existingClaims?: Record<string, unknown>;
+  decodedToken?: Record<string, unknown>;
+  identity?: { isSuperAdmin?: boolean; role?: string | null } | null;
+  userData?: Record<string, unknown> | null;
+  profileData?: Record<string, unknown> | null;
+}): boolean {
+  const { existingClaims, decodedToken, identity, userData, profileData } = sources;
+  return (
+    existingClaims?.superadmin === true ||
+    existingClaims?.isSuperAdmin === true ||
+    existingClaims?.role === 'super_admin' ||
+    decodedToken?.superadmin === true ||
+    decodedToken?.isSuperAdmin === true ||
+    decodedToken?.role === 'super_admin' ||
+    identity?.isSuperAdmin === true ||
+    identity?.role === 'super_admin' ||
+    userData?.isSuperAdmin === true ||
+    userData?.role === 'super_admin' ||
+    profileData?.isSuperAdmin === true ||
+    profileData?.role === 'super_admin'
+  );
+}
+
+/**
+ * POST /api/register-tenant — register a new organization tenant once for an
+ * unbound, non-privileged authenticated caller. Rejects any caller that already
+ * has a tenantId (in Auth claims, decoded token, users/{uid}, or
+ * user_profiles/{uid}) or super_admin privileges with HTTP 409
+ * (TENANT_REBIND_FORBIDDEN) and performs zero writes.
+ */
+export function createRegisterTenantHandler(
+  deps: WorkspaceProvisioningDependencies,
+): RequestHandler {
+  return async (req, res) => {
+    const db = deps.getDb();
+    const adminAuth = deps.getAdminAuth();
+    if (!adminAuth || !db) {
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    }
+
+    const rawTenantName = req.body?.tenantName;
+    const tenantName = typeof rawTenantName === 'string' ? rawTenantName.trim() : '';
+    if (!tenantName) {
+      return res.status(400).json({ error: 'Missing tenantName' });
+    }
+
+    try {
+      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
+      const uid = decodedToken.uid;
+      const email = decodedToken.email || '';
+
+      let existingClaims: Record<string, unknown> = {};
+      if (typeof adminAuth.getUser === 'function') {
+        try {
+          const authUser = await adminAuth.getUser(uid);
+          if (authUser?.customClaims && typeof authUser.customClaims === 'object') {
+            existingClaims = { ...authUser.customClaims };
+          }
+        } catch {
+          // If getUser is unavailable in a minimal environment, fall back to token claims.
+          if (decodedToken.role) existingClaims.role = decodedToken.role;
+          if (decodedToken.tenantId) existingClaims.tenantId = decodedToken.tenantId;
+          if (decodedToken.superadmin) existingClaims.superadmin = decodedToken.superadmin;
+          if (decodedToken.isSuperAdmin) existingClaims.isSuperAdmin = decodedToken.isSuperAdmin;
+        }
+      }
+
+      const authTenantId =
+        nonEmptyString(existingClaims.tenantId) ||
+        nonEmptyString(decodedToken.tenantId) ||
+        nonEmptyString(identity?.tenantId);
+      const authIsSuperAdmin = hasSuperAdminPrivilege({
+        existingClaims,
+        decodedToken: decodedToken as Record<string, unknown>,
+        identity,
+      });
+
+      if (authIsSuperAdmin || authTenantId) {
+        return res.status(409).json({
+          error: authIsSuperAdmin
+            ? 'Super-admin accounts cannot self-register a new tenant.'
+            : `User is already bound to tenant "${authTenantId}". Multi-tenant rebinding is prohibited.`,
+          code: 'TENANT_REBIND_FORBIDDEN',
+        });
+      }
+
+      const userRef = db.collection('users').doc(uid);
+      const profileRef = db.collection('user_profiles').doc(uid);
+
+      // Fast-path read before opening a transaction so already-bound accounts fail
+      // closed with zero Firestore transaction commits.
+      const [preUserSnap, preProfileSnap] = await Promise.all([
+        userRef.get(),
+        profileRef.get(),
+      ]);
+      const preUserData = preUserSnap?.exists ? (preUserSnap.data() || {}) : {};
+      const preProfileData = preProfileSnap?.exists ? (preProfileSnap.data() || {}) : {};
+
+      const preFirestoreTenantId =
+        nonEmptyString(preUserData.tenantId) ||
+        nonEmptyString(preProfileData.tenantId);
+      const preFirestoreIsSuperAdmin = hasSuperAdminPrivilege({
+        userData: preUserData,
+        profileData: preProfileData,
+      });
+
+      if (preFirestoreIsSuperAdmin || preFirestoreTenantId) {
+        return res.status(409).json({
+          error: preFirestoreIsSuperAdmin
+            ? 'Super-admin accounts cannot self-register a new tenant.'
+            : `User is already bound to tenant "${preFirestoreTenantId}". Multi-tenant rebinding is prohibited.`,
+          code: 'TENANT_REBIND_FORBIDDEN',
+        });
+      }
+
+      const tenantId = `tenant_${crypto.randomBytes(8).toString('hex')}`;
+      const tenantRef = db.collection('tenants').doc(tenantId);
+      const nowIso = new Date().toISOString();
+
+      // Atomically verify unbound state and write tenant + user + profile documents so
+      // concurrent requests for the same uid cannot mint duplicate 50-seat tenants.
+      await db.runTransaction(async (tx: any) => {
+        const [userSnap, profileSnap] = await Promise.all([
+          tx.get(userRef),
+          tx.get(profileRef),
+        ]);
+        const userData = userSnap?.exists ? (userSnap.data() || {}) : {};
+        const profileData = profileSnap?.exists ? (profileSnap.data() || {}) : {};
+
+        const txTenantId =
+          nonEmptyString(userData.tenantId) ||
+          nonEmptyString(profileData.tenantId);
+        const txIsSuperAdmin = hasSuperAdminPrivilege({
+          userData,
+          profileData,
+        });
+
+        if (txIsSuperAdmin || txTenantId) {
+          throw new TenantRebindForbiddenError({
+            existingTenantId: txTenantId,
+            isSuperAdmin: txIsSuperAdmin,
+          });
+        }
+
+        tx.set(tenantRef, {
+          id: tenantId,
+          tenantId,
+          name: tenantName,
+          ownerId: uid,
+          workspaceType: 'organization',
+          maxUsers: 50,
+          currentUsers: 1,
+          status: 'active',
+          createdAt: nowIso,
+        });
+
+        tx.set(
+          userRef,
+          {
+            uid,
+            email,
+            role: 'tenant_admin',
+            tenantId,
+            workspaceType: 'organization',
+            isSuperAdmin: false,
+          },
+          { merge: true },
+        );
+
+        tx.set(
+          profileRef,
+          {
+            uid,
+            role: 'tenant_admin',
+            tenantId,
+            tenantName,
+            workspaceType: 'organization',
+            updatedAt: nowIso,
+          },
+          { merge: true },
+        );
+      });
+
+      const claims: Record<string, unknown> = {
+        ...existingClaims,
+        role: 'tenant_admin',
+        tenantId,
+      };
+      await adminAuth.setCustomUserClaims(uid, claims);
+
+      // Generate a fresh custom token so the client immediately receives the new claims.
+      const customToken = await adminAuth.createCustomToken(uid, claims);
+
+      return res.json({ message: 'Tenant registered successfully', tenantId, customToken });
+    } catch (err: unknown) {
+      if (err instanceof TenantRebindForbiddenError) {
+        return res.status(409).json({
+          error: err.message,
+          code: 'TENANT_REBIND_FORBIDDEN',
+        });
+      }
+      console.error('REGISTER_TENANT_ERROR', (err as Error)?.stack || err);
+      sendSafeError(res, err);
+    }
+  };
 }
 
 function derivePersonalWorkspaceName(displayName: string | null | undefined, email: string): string {
