@@ -1024,3 +1024,323 @@ test('areaSummary parallel upstream benchmark: cold latency tracks single longes
   );
 });
 
+async function withGatewayTestServer(
+  opts: {
+    getDb?: () => any;
+    getSubscription?: (tenantId: string) => Promise<any>;
+    tokens?: Record<string, Record<string, unknown>>;
+    fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
+  },
+  run: (base: string) => Promise<void>,
+) {
+  const prevKey = process.env.GEMINI_API_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.GEMINI_API_KEY = 'offline-test-key';
+
+  const tokenMap = opts.tokens ?? {
+    'standard-token': { uid: 'std-user', tenantId: 'tenant-1', role: 'standard_user' },
+    'pro-token': { uid: 'pro-user', tenantId: 'tenant-1', role: 'standard_user', plan: 'pro' },
+    'admin-token': { uid: 'admin-user', tenantId: 'tenant-1', role: 'tenant_admin' },
+  };
+
+  const stubAdminAuth = {
+    verifyIdToken: async (token: string) => {
+      const claims = tokenMap[token];
+      if (!claims) throw new Error('invalid token');
+      return claims;
+    },
+  } as any;
+
+  globalThis.fetch = (async (input: any, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input?.url ?? '';
+    if (opts.fetchImpl) return opts.fetchImpl(url, init);
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: { role: 'model', parts: [{ text: 'ok-from-gemini' }] },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }) as typeof fetch;
+
+  const app = express();
+  app.use(express.json());
+  app.post(
+    '/api/gemini',
+    createGeminiHandler({
+      getAdminAuth: () => stubAdminAuth,
+      getDb: opts.getDb,
+      getSubscription: opts.getSubscription,
+    }),
+  );
+  app.post(
+    '/api/spatial-analyze',
+    async (req, res, next) => {
+      const token = req.headers.authorization?.split('Bearer ')[1];
+      if (!token || !tokenMap[token]) {
+        return res.status(401).json({ error: 'invalid or expired token' });
+      }
+      const claims = tokenMap[token];
+      (req as any).auth = {
+        decodedToken: claims,
+        identity: {
+          uid: claims.uid,
+          role: claims.role ?? null,
+          tenantId: claims.tenantId ?? null,
+          isSuperAdmin: claims.role === 'super_admin',
+          email: null,
+        },
+      };
+      next();
+    },
+    createSpatialAnalyzeHandler({
+      getAdminAuth: () => stubAdminAuth,
+      getDb: opts.getDb,
+    }),
+  );
+
+  const localServer = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = localServer.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    await run(`http://127.0.0.1:${addr.port}`);
+  } finally {
+    localServer.close();
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+  }
+}
+
+test('gateway: POST /api/gemini chat rejects unallowlisted model and oversized systemInstruction with 400 and 0 Gemini calls', async () => {
+  let geminiCalls = 0;
+  await withGatewayTestServer(
+    {
+      getDb: () => null,
+      fetchImpl: async () => {
+        geminiCalls++;
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+      },
+    },
+    async (base) => {
+      const badModelRes = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer standard-token' },
+        body: JSON.stringify({
+          action: 'chat',
+          payload: {
+            message: 'ping',
+            prompt: 'ping',
+            model: 'arbitrary-client-model-marker',
+            systemInstruction: 'MARKER_SYS_INST_' + 'A'.repeat(20000),
+          },
+        }),
+      });
+      assert.equal(badModelRes.status, 400);
+
+      const bigSysRes = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer standard-token' },
+        body: JSON.stringify({
+          action: 'chat',
+          payload: {
+            message: 'ping',
+            prompt: 'ping',
+            model: 'gemini-2.5-flash',
+            systemInstruction: 'A'.repeat(2001),
+          },
+        }),
+      });
+      assert.equal(bigSysRes.status, 400);
+      assert.equal(geminiCalls, 0);
+    },
+  );
+});
+
+test('gateway: POST /api/gemini rejects enableThinking/enableSearch for unentitled standard_user with 403 and enforces maxOutputTokens for entitled callers', async () => {
+  let geminiCalls = 0;
+  let capturedBody: any = null;
+  const store = createInMemoryFirestore();
+
+  await withGatewayTestServer(
+    {
+      getDb: () => store.db,
+      getSubscription: async () => ({ planId: 'free', status: 'active' }),
+      fetchImpl: async (_url, init) => {
+        geminiCalls++;
+        if (typeof init?.body === 'string') {
+          capturedBody = JSON.parse(init.body);
+        }
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: { role: 'model', parts: [{ text: 'entitled-reply' }] },
+                finishReason: 'STOP',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      },
+    },
+    async (base) => {
+      const unentitledRes = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer standard-token' },
+        body: JSON.stringify({
+          action: 'insights',
+          payload: { prompt: 'ping', enableThinking: true, enableSearch: true },
+        }),
+      });
+      assert.equal(unentitledRes.status, 403);
+      assert.equal(geminiCalls, 0);
+
+      const entitledRes = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer pro-token' },
+        body: JSON.stringify({
+          action: 'insights',
+          payload: { prompt: 'ping', enableThinking: true, enableSearch: true },
+        }),
+      });
+      assert.equal(entitledRes.status, 200);
+      assert.equal(geminiCalls, 1);
+      assert.ok(
+        capturedBody?.generationConfig?.maxOutputTokens > 0 &&
+          capturedBody?.generationConfig?.maxOutputTokens <= 4096,
+        `expected positive bounded maxOutputTokens, got ${JSON.stringify(capturedBody?.generationConfig)}`,
+      );
+    },
+  );
+});
+
+test('gateway: POST /api/gemini chat/insights fail closed with 503 when quota store is unreachable and return 429 at daily limit', async () => {
+  let geminiCalls = 0;
+  await withGatewayTestServer(
+    {
+      getDb: () => null,
+      fetchImpl: async () => {
+        geminiCalls++;
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+      },
+    },
+    async (base) => {
+      const res = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer standard-token' },
+        body: JSON.stringify({ action: 'chat', payload: { message: 'hello', prompt: 'hello' } }),
+      });
+      assert.equal(res.status, 503);
+      assert.equal((await res.json()).code, 'TENANT_QUOTA_UNAVAILABLE');
+      assert.equal(geminiCalls, 0);
+    },
+  );
+
+  const exceededStore = createInMemoryFirestore();
+  const today = new Date().toISOString().split('T')[0];
+  exceededStore.getCollection('tenantQuotas').set(`tenant-1_${today}`, { geminiCalls: 50 });
+
+  await withGatewayTestServer(
+    {
+      getDb: () => exceededStore.db,
+      fetchImpl: async () => {
+        geminiCalls++;
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+      },
+    },
+    async (base) => {
+      const res = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer standard-token' },
+        body: JSON.stringify({ action: 'insights', payload: { prompt: 'hello' } }),
+      });
+      assert.equal(res.status, 429);
+      assert.equal((await res.json()).quotaExceeded, true);
+      assert.equal(geminiCalls, 0);
+    },
+  );
+});
+
+test('gateway: POST /api/spatial-analyze rejects >32 activeLayerIds with 400 and fails closed with 503/429 on quota', async () => {
+  let geminiCalls = 0;
+  await withGatewayTestServer(
+    {
+      getDb: () => null,
+      fetchImpl: async () => {
+        geminiCalls++;
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+      },
+    },
+    async (base) => {
+      // 500 activeLayerIds -> 400
+      const tooManyLayersRes = await realFetch(`${base}/api/spatial-analyze`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer standard-token' },
+        body: JSON.stringify({
+          userPrompt: 'ping',
+          activeLayerIds: Array.from({ length: 500 }, (_, i) => `layer_marker_${i}`),
+        }),
+      });
+      assert.equal(tooManyLayersRes.status, 400);
+
+      // Valid activeLayerIds but unreachable quota store -> 503
+      const quotaUnavailRes = await realFetch(`${base}/api/spatial-analyze`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer standard-token' },
+        body: JSON.stringify({
+          userPrompt: 'ping',
+          activeLayerIds: ['zoning'],
+        }),
+      });
+      assert.equal(quotaUnavailRes.status, 503);
+      assert.equal((await quotaUnavailRes.json()).code, 'TENANT_QUOTA_UNAVAILABLE');
+      assert.equal(geminiCalls, 0);
+    },
+  );
+
+  // Valid request with reachable quota store increments tenantQuotas
+  const store = createInMemoryFirestore();
+  await withGatewayTestServer(
+    {
+      getDb: () => store.db,
+      fetchImpl: async () => {
+        geminiCalls++;
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: { role: 'model', parts: [{ text: 'Spatial synthesis ok.' }] },
+                finishReason: 'STOP',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      },
+    },
+    async (base) => {
+      const okRes = await realFetch(`${base}/api/spatial-analyze`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer standard-token' },
+        body: JSON.stringify({
+          userPrompt: 'Analyse zoning',
+          activeLayerIds: ['zoning', 'parcels'],
+        }),
+      });
+      assert.equal(okRes.status, 200);
+      assert.equal(geminiCalls, 1);
+      const today = new Date().toISOString().split('T')[0];
+      assert.equal(store.getCollection('tenantQuotas').get(`tenant-1_${today}`)?.geminiCalls, 1);
+    },
+  );
+});
+
+

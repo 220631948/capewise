@@ -91,6 +91,8 @@ function createMockGisDeps(overrides: Partial<GisAgentDeps> = {}) {
     }),
     serverTimestamp: () => 'SERVER_TS',
     generateContent: async () => 'Spatial recommendation text',
+    checkTenantQuota: async () => ({ status: 'ok' }),
+    recordTenantQuotaCall: async () => true,
     ...overrides,
   };
 
@@ -261,6 +263,89 @@ test('gisAgent enforces bounded request body size and string limits', async () =
       deps
     );
     assert.equal(state.statusCode, 400);
+  }
+});
+
+test('gisAgent fails closed with 503 when quota store is unavailable and returns 429 when daily limit is reached', async () => {
+  // 1. Quota store unavailable -> 503, 0 Gemini calls, 0 report docs
+  {
+    let geminiCalled = false;
+    const { res, state } = createMockResponse();
+    const { deps, records } = createMockGisDeps({
+      checkTenantQuota: async () => ({ status: 'unavailable', reason: 'Firestore unreachable' }),
+      generateContent: async () => {
+        geminiCalled = true;
+        return 'should not run';
+      },
+    });
+    await handleGisAgentRequest(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer valid-jwt' },
+        body: { query: 'Analyze Erf 123' },
+      },
+      res,
+      deps
+    );
+    assert.equal(state.statusCode, 503);
+    assert.deepEqual(state.jsonBody, {
+      error: 'Tenant quota service unavailable',
+      code: 'TENANT_QUOTA_UNAVAILABLE',
+    });
+    assert.equal(geminiCalled, false);
+    assert.equal(records.length, 0);
+  }
+
+  // 2. Daily limit reached -> 429, 0 Gemini calls, 0 report docs
+  {
+    let geminiCalled = false;
+    const { res, state } = createMockResponse();
+    const { deps, records } = createMockGisDeps({
+      checkTenantQuota: async () => ({ status: 'exceeded', limit: 50, used: 50 }),
+      generateContent: async () => {
+        geminiCalled = true;
+        return 'should not run';
+      },
+    });
+    await handleGisAgentRequest(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer valid-jwt' },
+        body: { query: 'Analyze Erf 123' },
+      },
+      res,
+      deps
+    );
+    assert.equal(state.statusCode, 429);
+    assert.equal((state.jsonBody as any).quotaExceeded, true);
+    assert.equal(geminiCalled, false);
+    assert.equal(records.length, 0);
+  }
+
+  // 3. Successful call records tenant quota usage
+  {
+    const recordedCalls: Array<{ tenantId: string; quotaKey: string }> = [];
+    const { res, state } = createMockResponse();
+    const { deps, records } = createMockGisDeps({
+      recordTenantQuotaCall: async (tenantId, quotaKey) => {
+        recordedCalls.push({ tenantId, quotaKey });
+        return true;
+      },
+    });
+    await handleGisAgentRequest(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer valid-jwt' },
+        body: { query: 'Analyze Erf 123' },
+      },
+      res,
+      deps
+    );
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(state.statusCode, 200);
+    assert.equal(recordedCalls.length, 1);
+    assert.equal(recordedCalls[0].tenantId, 'tenant-alpha');
+    assert.ok(records.some((r) => r.op === 'update' && r.data.status === 'complete'));
   }
 });
 
