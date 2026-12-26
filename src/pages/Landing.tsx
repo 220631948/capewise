@@ -24,6 +24,7 @@
 
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import { ViewportHudShell } from "@/components/ui/ViewportHudShell";
@@ -256,6 +257,15 @@ export const LandingPage: React.FC = () => {
     }, 1250);
   }, [currentPose]);
 
+  const interactionHudRef = useRef<HTMLDivElement | null>(null);
+  useScrollPaddingOffset({
+    bottom: {
+      refs: interactionHudRef,
+    },
+    enabled: !isReducedMotion,
+    deps: [isReducedMotion, interactionMode],
+  });
+
   const handleWaypointSelect = useCallback((pose: CinematicCameraPose) => {
     canvasBridgeRef.current?.flyToPose(pose, 1500);
   }, []);
@@ -310,6 +320,7 @@ export const LandingPage: React.FC = () => {
             mode={interactionMode}
             onTakeFlight={handleTakeFlight}
             onResumeFilm={handleResumeFilm}
+            hudRef={interactionHudRef}
           />
         </ViewportHudShell>
       )}

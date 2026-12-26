@@ -38,6 +38,8 @@
  *   - 2026-12-21: Migrated ghost/surface variants and focus ring offset to semantic
  *     tokens (text-fg-secondary, text-fg-primary, bg-muted, border-border-default,
  *     ring-offset-canvas) to eliminate dark-mode double-inversion.
+ *   - 2026-12-26: Added `compact` size (min-h-6 min-w-6 / 24x24px per WCAG 2.2
+ *     Technique C42) for dense inline toolbars while keeping sm/md at 44x44px.
  *
  * AI AGENT NOTES:
  *   - surface / primary / state token families only; never white, black, slate or zinc.
@@ -57,19 +59,25 @@ export interface IconButtonProps
   iconClassName?: string;
   /** Required accessible name, e.g. "Close dialog" or "Dismiss notification". */
   label: string;
-  size?: "sm" | "md" | "lg";
+  size?: "compact" | "sm" | "md" | "lg";
   variant?: "ghost" | "surface";
   asChild?: boolean;
   ref?: React.Ref<HTMLButtonElement>;
 }
 
 const sizes = {
-  sm: "h-11 w-11", // 44px — never below the 2.5.8 floor even at the smallest step
+  compact: "min-h-6 min-w-6 h-6 w-6", // 24px — WCAG 2.2 SC 2.5.8 Level AA floor (Technique C42)
+  sm: "h-11 w-11", // 44px — WCAG 2.5.5 AAA touch target preserved
   md: "h-11 w-11",
   lg: "h-12 w-12",
 } as const;
 
-const iconSizes = { sm: "h-4 w-4", md: "h-5 w-5", lg: "h-6 w-6" } as const;
+const iconSizes = {
+  compact: "h-3.5 w-3.5",
+  sm: "h-4 w-4",
+  md: "h-5 w-5",
+  lg: "h-6 w-6",
+} as const;
 
 const variants = {
   ghost:

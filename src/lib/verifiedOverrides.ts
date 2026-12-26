@@ -42,6 +42,7 @@
  */
 
 import type { VerifiedLocation } from '../hooks/useVerifiedLocations';
+import { toFirestoreDate } from './firestoreUtils';
 
 export interface OverrideLayerMetadata {
   id: string;
@@ -303,13 +304,8 @@ export function prepareLayerExportGeoJSON(
 
       let verifiedAtStr = defaultVerifiedAt;
       if (override.verifiedAt) {
-        if (typeof override.verifiedAt.toDate === 'function') {
-          verifiedAtStr = override.verifiedAt.toDate().toISOString();
-        } else if (override.verifiedAt.seconds) {
-          verifiedAtStr = new Date(override.verifiedAt.seconds * 1000).toISOString();
-        } else {
-          verifiedAtStr = String(override.verifiedAt);
-        }
+        const verifiedDate = toFirestoreDate(override.verifiedAt);
+        verifiedAtStr = verifiedDate ? verifiedDate.toISOString() : String(override.verifiedAt);
       }
       properties.verifiedAt = verifiedAtStr;
       properties.coordinate_correction_applied = 'verified_analyst_override';

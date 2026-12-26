@@ -171,6 +171,7 @@ export default defineConfig(
       'custom-rules/no-clickable-non-semantic': 'error',
       'custom-rules/no-bare-outline-none': 'error',
       'custom-rules/no-raw-fixed-overlay': 'error',
+      'custom-rules/no-undersized-custom-controls': 'error',
       'custom-rules/require-accessible-table': 'error',
     },
   },
