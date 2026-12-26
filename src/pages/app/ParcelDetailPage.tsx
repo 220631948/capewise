@@ -104,6 +104,7 @@ import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLP
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
 export interface ParcelDetailPageProps {
   fetchParcelById?: typeof getLiveErfRecordById;
@@ -230,7 +231,7 @@ export const ParcelDetailPage = ({
     const fetchProximity = async () => {
       setIsLoadingProximity(true);
       try {
-        const response = await fetch('/api/maps/placesNearby', {
+        const response = await fetchWithAuthRetry('/api/maps/placesNearby', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

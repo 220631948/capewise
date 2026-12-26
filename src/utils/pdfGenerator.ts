@@ -48,6 +48,7 @@
  * ============================================================
  */
 import { getZoningDetails } from '@/utils/zoningLookup';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { formatZar } from './formatters';
 import { downloadBlob } from './blobDownload';
 
@@ -450,7 +451,7 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
   if (coordsValid) {
     try {
       const staticUrl = `${window.location.origin}/api/streetview/static?lat=${lat}&lng=${lng}&size=600x300`;
-      const imageRes = await fetch(staticUrl);
+      const imageRes = await fetchWithAuthRetry(staticUrl);
       if (imageRes.ok) {
         imageEmbedded = await embedImageBytes(await imageRes.arrayBuffer());
       }
