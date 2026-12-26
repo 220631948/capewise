@@ -30,7 +30,7 @@
  *
  * DEPENDENCIES:
  *   - pdf-lib (dynamically imported inside async PDF builders only)
- *   - @/services/dossierPdfService (DOSSIER_STATUTORY_DISCLAIMER)
+ *   - @/services/dossierStatutoryConstants (DOSSIER_STATUTORY_DISCLAIMER)
  *   - @/utils/blobDownload (downloadBlob)
  *   - @/utils/formatters (formatZar, formatNumberZa)
  *   - @/types/siteAssembly, @/types/tax, @/services/SpatialComputationService
@@ -56,7 +56,7 @@
  */
 
 import type { PDFDocument, PDFFont, PDFPage, RGB } from 'pdf-lib';
-import { DOSSIER_STATUTORY_DISCLAIMER } from '@/services/dossierPdfService';
+import { DOSSIER_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
 import type {
   ComputeCoctRatesResult,
   CoctRatesCategory,
