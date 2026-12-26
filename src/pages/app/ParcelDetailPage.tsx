@@ -650,6 +650,30 @@ export const ParcelDetailPage = ({
                     <Button
                       variant="outline"
                       className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
+                      onClick={() => {
+                        const erf = String(parcelData?.erfNumber || parcelId || '').trim();
+                        if (erf) navigate(`/app/heritage?erf=${encodeURIComponent(erf)}`);
+                      }}
+                      disabled={isParcelActionDisabled}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
+                      Run Heritage Screening
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
+                      onClick={() => {
+                        const erf = String(parcelData?.erfNumber || parcelId || '').trim();
+                        if (erf) navigate(`/app/planning/wizard?erf=${encodeURIComponent(erf)}`);
+                      }}
+                      disabled={isParcelActionDisabled}
+                    >
+                      <Layers className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
+                      Open Rezoning Wizard
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
                       onClick={() => { void handleDownloadFeasibilityDossier(); }}
                       disabled={isParcelActionDisabled || isDownloadingDossier}
                     >

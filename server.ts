@@ -584,6 +584,12 @@ import {
   type PropertyNotesRouteDependencies
 } from './src/server/routes/propertyNotesRoutes.ts';
 import {
+  createListStatutoryDossiersHandler,
+  createGetStatutoryDossierHandler,
+  createSaveStatutoryDossierHandler,
+  type StatutoryDossiersRouteDependencies,
+} from './src/server/routes/statutoryDossiersRoutes.ts';
+import {
   createListFieldObservationsHandler,
   createSaveFieldObservationHandler,
   type FieldObservationsRouteDependencies
@@ -5651,6 +5657,30 @@ async function startServer() {
   app.get('/api/planning/heritage', planningLimiter, requireAuth(), async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
+
+  // Project-scoped statutory due-diligence dossiers (rezoning, heritage, valuation appeals)
+  const statutoryDossiersDeps: StatutoryDossiersRouteDependencies = {
+    getDb,
+    getAdminApp,
+  };
+  app.get(
+    '/api/projects/:projectId/statutory-dossiers',
+    planningLimiter,
+    requireAuth(),
+    createListStatutoryDossiersHandler(statutoryDossiersDeps)
+  );
+  app.get(
+    '/api/projects/:projectId/statutory-dossiers/:dossierId',
+    planningLimiter,
+    requireAuth(),
+    createGetStatutoryDossierHandler(statutoryDossiersDeps)
+  );
+  app.post(
+    '/api/projects/:projectId/statutory-dossiers',
+    planningLimiter,
+    requireAuth(),
+    createSaveStatutoryDossierHandler(statutoryDossiersDeps)
+  );
 
   // Environmental Flood & Coastal Setback Screener API (PBI-016 / FEAT-SPAT-002)
   app.post('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
