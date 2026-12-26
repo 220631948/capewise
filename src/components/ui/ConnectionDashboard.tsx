@@ -36,6 +36,9 @@
  *     values, so the inherited `dark:text-surface-200` landed ~1.17:1 on the
  *     `bg-surface-50` card header. Hover stays readable via existing
  *     `dark:hover:bg-surface-800` + `dark:hover:text-white`.
+ *   - 2026-12-26 WCAG 1.4.10: Added flex-wrap, min-w-0, shrink-0 on status icons,
+ *     and responsive max-w-full endpoint truncation so rows, badges, and Retry
+ *     button reflow cleanly at 320px width and under SC 1.4.12 text spacing.
  *   - Display-only; state is owned by the connection health context
  *
  * AI AGENT NOTES:
@@ -53,36 +56,36 @@ export const ConnectionDashboard: React.FC = () => {
 
    return (
       <div className="bg-elevated border border-border-default rounded-lg shadow-sm overflow-hidden mb-8">
-         <div className="bg-elevated border-b border-border-default p-4 flex items-center justify-between">
+         <div className="bg-elevated border-b border-border-default p-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-semibold text-fg-primary flex items-center gap-2">
-               <Activity className="h-4 w-4 text-fg-secondary" />
+               <Activity className="h-4 w-4 text-fg-secondary shrink-0" />
                Live System Diagnostics
             </h2>
-            <Button variant="outline" size="sm" onClick={checkAllServices} className="h-8 text-xs">
-               <RefreshCw className="h-3 w-3 mr-1.5" /> Retry Connections
+            <Button variant="outline" size="sm" onClick={checkAllServices} className="min-h-8 h-auto py-1 text-xs max-w-full">
+               <RefreshCw className="h-3 w-3 mr-1.5 shrink-0" /> Retry Connections
             </Button>
          </div>
          <div className="divide-y divide-border-default">
             {services.map(service => (
-               <div key={service.id} className="p-4 flex items-center justify-between hover:bg-muted/50 transition-colors">
-                  <div className="flex items-center gap-4">
+               <div key={service.id} className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-muted/50 transition-colors">
+                  <div className="flex items-center gap-4 min-w-0 flex-1">
                      {service.status === 'operational' ? (
-                        <CheckCircle2 className="h-5 w-5 text-state-success" />
+                        <CheckCircle2 className="h-5 w-5 text-state-success shrink-0" />
                      ) : service.status === 'offline' ? (
-                        <XCircle className="h-5 w-5 text-state-error" />
+                        <XCircle className="h-5 w-5 text-state-error shrink-0" />
                      ) : (
-                        <RefreshCw className="h-5 w-5 text-state-warning animate-spin" />
+                        <RefreshCw className="h-5 w-5 text-state-warning animate-spin shrink-0" />
                      )}
-                     <div>
-                        <p className="text-sm font-medium text-fg-primary">
+                     <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-fg-primary break-words">
                            {service.name}
                         </p>
-                        <p className="text-xs text-fg-secondary font-mono mt-0.5 truncate max-w-[280px] sm:max-w-md">
+                        <p className="text-xs text-fg-secondary font-mono mt-0.5 truncate max-w-full sm:max-w-md" title={service.endpoint}>
                            {service.endpoint}
                         </p>
                      </div>
                   </div>
-                  <div className="text-right flex flex-col items-end gap-1">
+                  <div className="text-right flex flex-col items-end gap-1 max-w-full min-w-0">
                      <Badge
                         variant={
                            service.status === 'operational'
@@ -91,7 +94,7 @@ export const ConnectionDashboard: React.FC = () => {
                               ? 'destructive'
                               : 'warning'
                         }
-                        className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5"
+                        className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 max-w-full whitespace-normal break-words text-left"
                      >
                         {service.status === 'offline' && service.errorMessage ? `OFFLINE (${service.errorMessage})` : service.status}
                      </Badge>
