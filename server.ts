@@ -333,22 +333,30 @@ import {
 } from './src/server/services/adminUserSyncService.ts';
 import dotenv from 'dotenv';
 dotenv.config();
-import { initServerSentry, setupServerErrorHandler } from './src/server/sentry';
+import {
+  captureServerException,
+  flushServerSentry,
+  initServerSentry,
+  registerServerProcessErrorHandlers,
+  setupServerErrorHandler,
+} from './src/server/sentry';
 
 // Initialize server-side Sentry error tracking and performance monitoring
 initServerSentry();
 
-// @google-cloud/firestore (via google-gax GrpcClient.createStub) emits
-// unhandled rejections when Application Default Credentials are absent in
-// local/CI environments, even when callers await Firestore calls inside
-// try/catch. Prevent missing-ADC background rejections from crashing the server.
-process.on('unhandledRejection', (reason) => {
-  const message = reason instanceof Error ? reason.message : String(reason);
-  if (message.includes('Could not load the default credentials')) {
-    console.warn('[SERVER] Ignored google-gax missing ADC rejection:', message);
-    return;
-  }
-  console.error('[SERVER] Unhandled promise rejection:', reason);
+let activeHttpServer: http.Server | null = null;
+
+// Capture unhandled rejections / uncaught exceptions (while suppressing benign
+// local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
+registerServerProcessErrorHandlers({
+  onShutdown: async (signal) => {
+    console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
+    if (activeHttpServer) {
+      await new Promise<void>((resolve) => {
+        activeHttpServer?.close(() => resolve());
+      });
+    }
+  },
 });
 
 import http from 'http';
@@ -9089,24 +9097,15 @@ async function startServer() {
     const status = (err as { status?: number; statusCode?: number }).status || (err as { status?: number; statusCode?: number }).statusCode || 500;
     res.status(status).json({ error: isProd ? 'Internal server error' : (err as Error).message });
   });
+  activeHttpServer = httpServer;
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
 }
 
-// Guard against detached async rejections (e.g. google-gax GrpcClient.createStub
-// emitting NO_ADC_FOUND when running without GCP Application Default Credentials)
-// crashing the Express process in Node 22.
-process.on('unhandledRejection', (reason: unknown) => {
-  const message = reason instanceof Error ? reason.message : String(reason);
-  if (message.includes('Could not load the default credentials')) {
-    console.warn('[INIT] Suppressed background GoogleAuth ADC rejection (no GCP credentials configured):', message);
-    return;
-  }
-  console.error('[UNHANDLED REJECTION]', message);
-});
-
-startServer().catch(err => {
+startServer().catch(async (err) => {
   console.error("[FATAL] Server failed to start:", err);
+  captureServerException(err, { tags: { mechanism: 'startup' } });
+  await flushServerSentry(2000);
   process.exit(1);
 });

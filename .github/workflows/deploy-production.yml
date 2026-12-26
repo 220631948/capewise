@@ -109,6 +109,12 @@ jobs:
         uses: ./.github/actions/setup-node-npm
 
       - name: Build production bundles
+        env:
+          SENTRY_ENVIRONMENT: ${{ vars.SENTRY_ENVIRONMENT || 'production' }}
+          SENTRY_RELEASE: capewise@${{ github.sha }}
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          VITE_SENTRY_ENVIRONMENT: ${{ vars.VITE_SENTRY_ENVIRONMENT || 'production' }}
+          VITE_SENTRY_RELEASE: capewise@${{ github.sha }}
         run: npm run build
 
       - name: Package Azure App Service Zip
@@ -138,6 +144,10 @@ jobs:
         uses: ./.github/actions/setup-node-npm
 
       - name: Build production SPA
+        env:
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          VITE_SENTRY_ENVIRONMENT: ${{ vars.VITE_SENTRY_ENVIRONMENT || 'production' }}
+          VITE_SENTRY_RELEASE: capewise@${{ github.sha }}
         run: npm run build
 
       - name: Deploy to Firebase Hosting
