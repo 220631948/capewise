@@ -52,7 +52,6 @@ import {
   getStatutoryDossier,
   saveStatutoryDossier,
 } from '@/services/statutoryDossierClient';
-import { buildStatutorySummaryPdf } from '@/services/dossierPdfService';
 
 export interface HeritageScreeningResult {
   parcelId: string;
@@ -294,6 +293,7 @@ export const HeritagePage: React.FC = () => {
     if (!result) return;
     setExportingPdf(true);
     try {
+      const { buildStatutorySummaryPdf } = await import('@/services/dossierPdfService');
       const bytes = await buildStatutorySummaryPdf({
         dossierType: 'heritage',
         title: 'Heritage Overlay & NHRA Compliance Screening',
