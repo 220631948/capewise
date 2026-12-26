@@ -63,6 +63,7 @@ const LARGE_PX = 18.66;
 const ROUTES = [
   { path: '/', label: 'landing' },
   { path: '/sources', label: 'sources' },
+  { path: '/privacy', label: 'privacy' },
   { path: '/app/map', label: 'app/map (auth)' },
   { path: '/app/dashboard', label: 'app/dashboard (auth)' },
 ];
@@ -230,6 +231,93 @@ function pageAudit(opts) {
     }
   }
 
+  // WCAG 2.2 SC 2.5.8 Target Size (Minimum): 24x24 CSS px or 24px-diameter
+  // circle spacing exception (no intersection with adjacent targets or circles).
+  const MIN_TARGET_PX = 24;
+  const TARGET_TOLERANCE_PX = 0.5;
+  const targetCandidates = [];
+  const interactiveSelector =
+    'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="switch"], [role="checkbox"], [role="link"]';
+  for (const el of document.querySelectorAll(interactiveSelector)) {
+    if (el.closest('.maplibregl-ctrl') || el.closest('[aria-hidden="true"]')) continue;
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+    if (!vis(el)) continue;
+    const s = getComputedStyle(el);
+    // WCAG 2.5.8 Inline exception: inline text links within prose sentences/blocks.
+    const isInlineLink =
+      el.tagName === 'A' &&
+      s.display === 'inline' &&
+      Boolean(el.closest('p, li, dd, blockquote, td'));
+    if (isInlineLink) continue;
+
+    // If a native checkbox/radio is inside a wrapping <label>, the effective
+    // pointer target is the wrapping <label>'s bounding box.
+    const wrappingLabel =
+      el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')
+        ? el.closest('label')
+        : null;
+    const rect = (wrappingLabel || el).getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+
+    targetCandidates.push({
+      el,
+      sel: label(el),
+      name: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 32),
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+      width: rect.width,
+      height: rect.height,
+      cx: rect.left + rect.width / 2,
+      cy: rect.top + rect.height / 2,
+      undersized:
+        rect.width < MIN_TARGET_PX - TARGET_TOLERANCE_PX ||
+        rect.height < MIN_TARGET_PX - TARGET_TOLERANCE_PX,
+    });
+  }
+
+  const circleIntersectsRect = (cx, cy, radius, r) => {
+    const nearestX = Math.max(r.left, Math.min(cx, r.right));
+    const nearestY = Math.max(r.top, Math.min(cy, r.bottom));
+    const dx = cx - nearestX;
+    const dy = cy - nearestY;
+    return dx * dx + dy * dy < radius * radius - 0.25;
+  };
+
+  const targetSizeViolations = [];
+  const RADIUS = MIN_TARGET_PX / 2;
+  for (let i = 0; i < targetCandidates.length; i += 1) {
+    const t = targetCandidates[i];
+    if (!t.undersized) continue;
+    let failsSpacing = false;
+    let nearestDist = Infinity;
+    for (let j = 0; j < targetCandidates.length; j += 1) {
+      if (i === j) continue;
+      const other = targetCandidates[j];
+      if (t.el.contains(other.el) || other.el.contains(t.el)) continue;
+      const centerDist = Math.hypot(t.cx - other.cx, t.cy - other.cy);
+      if (centerDist < nearestDist) nearestDist = centerDist;
+      if (circleIntersectsRect(t.cx, t.cy, RADIUS, other)) {
+        failsSpacing = true;
+        break;
+      }
+      if (other.undersized && centerDist < MIN_TARGET_PX - TARGET_TOLERANCE_PX) {
+        failsSpacing = true;
+        break;
+      }
+    }
+    if (failsSpacing) {
+      targetSizeViolations.push({
+        sel: t.sel,
+        name: t.name,
+        w: +t.width.toFixed(1),
+        h: +t.height.toFixed(1),
+        nearest: Number.isFinite(nearestDist) ? +nearestDist.toFixed(1) : null,
+      });
+    }
+  }
+
   return {
     contrast: contrast.slice(0, 25),
     contrastCount: contrast.length,
@@ -237,6 +325,8 @@ function pageAudit(opts) {
     gradient: gradient.slice(0, 6),
     overlap: overlap.slice(0, 15),
     overlapCount: overlap.length,
+    targetSizeViolations: targetSizeViolations.slice(0, 20),
+    targetSizeCount: targetSizeViolations.length,
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
     darkMode: document.documentElement.classList.contains('dark'),
@@ -318,6 +408,14 @@ async function auditPage(browser, route, viewport) {
       }
     } else {
       record('PASS', where, 'no chrome/content overlap');
+    }
+    if (out.targetSizeCount > 0) {
+      record('FAIL', where, `${out.targetSizeCount} interactive target(s) failed WCAG 2.2 SC 2.5.8 (24x24px / 24px spacing)`);
+      for (const t of out.targetSizeViolations.slice(0, 6)) {
+        console.log(`        "${t.name}" ${t.w}x${t.h}px (nearest ${t.nearest ?? 'n/a'}px) ${t.sel}`);
+      }
+    } else {
+      record('PASS', where, 'target size & 24px spacing clean (WCAG 2.2 SC 2.5.8)');
     }
     if (out.scrollWidth > out.innerWidth + 1) {
       record('FAIL', where, `horizontal overflow: scrollWidth ${out.scrollWidth} > viewport ${out.innerWidth}`);

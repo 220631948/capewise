@@ -309,6 +309,7 @@ import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspens
 import { useLocation, useNavigate } from "react-router";
 import { recordMapActivity } from "@/components/map/RecentActivityUtils";
 import { InlineAlert } from "@/components/ui/InlineAlert";
+import { IconButton } from "@/components/ui/IconButton";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
 
 import {
@@ -7088,14 +7089,15 @@ export const MapPage = () => {
                         Your drawn shape lies within <span className="font-bold text-state-error">{proximityAlert.distance}m</span> of <span className="font-bold text-state-error decoration-state-error/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
                       </p>
                     </div>
-                    <button
+                    <IconButton
                       type="button"
+                      size="compact"
+                      variant="ghost"
+                      icon={X}
                       onClick={() => setProximityAlert(null)}
-                      className="text-state-error hover:opacity-80 text-base leading-none p-0.5 transition-opacity shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
-                      aria-label="Dismiss alert"
-                    >
-                      &times;
-                    </button>
+                      className="text-state-error hover:text-state-error hover:bg-state-error/10"
+                      label="Dismiss alert"
+                    />
                   </div>
                 </InlineAlert>
               </motion.div>
