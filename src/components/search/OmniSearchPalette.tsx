@@ -103,6 +103,7 @@
 import React, { useState, useEffect, useRef, useId, useCallback, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import type { ParcelRecord } from '@/types/domain';
 import {
   Search,
@@ -600,7 +601,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     const timer = window.setTimeout(async () => {
       setIsGoogleSearching(true);
       try {
-        const response = await fetch('/api/maps/autocomplete', {
+        const response = await fetchWithAuthRetry('/api/maps/autocomplete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -845,7 +846,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     // Google Place needs detail fetch
     if (hit._isGooglePlace && hit._placePrediction) {
       try {
-        const res = await fetch(`/api/maps/places/${hit._placePrediction.placeId}`);
+        const res = await fetchWithAuthRetry(`/api/maps/places/${hit._placePrediction.placeId}`);
         if (res.ok) {
           const details = await res.json();
           const loc = details.location || details.geometry?.location || details?.places?.[0]?.location;
