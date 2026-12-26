@@ -198,6 +198,11 @@ test.describe('WCAG 2.2 SC 2.4.11 Focus Not Obscured — Public Routes', () => {
       await page.goto(route, { waitUntil: 'domcontentloaded' });
       await page.locator('header').first().waitFor({ state: 'visible', timeout: 15000 });
       await page.locator('footer').first().waitFor({ state: 'visible', timeout: 15000 });
+      if (route === '/') {
+        // Wait for async CinematicMapCanvas + ScrollDirector (GSAP pin-spacer) to mount
+        // so layout height does not jump by ~400vh mid-Tab-sweep.
+        await page.locator('.pin-spacer').first().waitFor({ state: 'attached', timeout: 15000 }).catch(() => {});
+      }
       // Allow initial layout/fonts to settle.
       await page.waitForTimeout(300);
 
