@@ -636,6 +636,7 @@ import {
 } from './src/server/routes/earthEngineRoutes.ts';
 import {
   createPlanningDossierHandler,
+  createPermitwiseDossierCompileHandler,
   type PlanningDossierDependencies,
 } from './src/server/routes/planningDossierRoutes.ts';
 import {
@@ -6477,6 +6478,14 @@ async function startServer() {
   app.get('/api/permitwise/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
+
+  // Server-side feasibility dossier compilation (guest-accessible, rate-limited,
+  // strictly validated) so ReportSealEngine / node:crypto never enter browser bundles.
+  app.post(
+    '/api/permitwise/parcels/:sg26/dossier/compile',
+    planningLimiter,
+    createPermitwiseDossierCompileHandler({ planningError })
+  );
 
   // PBI-032: authenticated registration of the client-computed feasibility
   // dossier into the cryptographic seal ledger so /api/reports/verify/:sealId

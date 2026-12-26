@@ -26,12 +26,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import { FeasibilityDossierExportModal } from '../FeasibilityDossierExportModal';
-import {
-  FeasibilityDossierService,
-  type FeasibilityDossierPayload,
-} from '@/services/permitwise/FeasibilityDossierService';
+import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
 import { buildDossierPdfFromPayload } from '@/services/dossierPdfService';
 import { mapDossierToSealPayload } from '@/services/permitwise/dossierSealMapping';
 import {
@@ -195,11 +193,26 @@ test('8. Bundle Hygiene: dossierPdfService, FeasibilityDossierExportModal, and P
     'dossierPdfService.ts must load pdf-lib dynamically inside buildDossierPdfFromPayload'
   );
 
-  // 2. FeasibilityDossierExportModal.tsx must not statically import dossierPdfService or CommercialSnapshotCheckoutModal
+  // 2. FeasibilityDossierExportModal.tsx must not statically import dossierPdfService, CommercialSnapshotCheckoutModal, FeasibilityDossierService, or ReportSealEngine
   assert.doesNotMatch(
     modalSrc,
     /^\s*import\s+(?!type\b)[\s\S]*?from\s+['"][^'"]*dossierPdfService['"]/m,
     'FeasibilityDossierExportModal.tsx must not statically import dossierPdfService'
+  );
+  assert.doesNotMatch(
+    modalSrc,
+    /^\s*import\s+(?!type\b)[^;]*?from\s+['"][^'"]*FeasibilityDossierService['"]/m,
+    'FeasibilityDossierExportModal.tsx must not runtime-import FeasibilityDossierService'
+  );
+  assert.doesNotMatch(
+    modalSrc,
+    /^\s*import\s+(?!type\b)[^;]*?from\s+['"][^'"]*ReportSealEngine['"]/m,
+    'FeasibilityDossierExportModal.tsx must not import ReportSealEngine'
+  );
+  assert.doesNotMatch(
+    dossierPdfSrc,
+    /^\s*import\s+(?!type\b)[^;]*?from\s+['"][^'"]*FeasibilityDossierService['"]/m,
+    'dossierPdfService.ts must not runtime-import FeasibilityDossierService'
   );
   assert.match(
     modalSrc,
@@ -316,30 +329,14 @@ test('10. Web Crypto Unavailable: browserSealDigest throws a clear error when cr
   }
 });
 
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (reason?: unknown) => void;
-}
-
-function createDeferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
+async function withModalDom<T>(
+  fn: (ctx: { container: HTMLDivElement; document: Document; window: Window }) => Promise<T>
+): Promise<T> {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: 'http://localhost:3000/app/map',
   });
-  return { promise, resolve, reject };
-}
-
-async function withModalDom(
-  fn: (ctx: { dom: JSDOM; container: HTMLElement; mount: (el: React.ReactElement) => Promise<void> }) => Promise<void>
-): Promise<void> {
-  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
-    url: 'http://localhost/app/map',
-  });
-
-  const globals = globalThis as Record<string, unknown>;
+  const win = dom.window;
+  const g = globalThis as Record<string, unknown>;
   const keys = [
     'window',
     'document',
@@ -347,9 +344,6 @@ async function withModalDom(
     'EventTarget',
     'Event',
     'CustomEvent',
-    'MouseEvent',
-    'KeyboardEvent',
-    'PointerEvent',
     'NodeFilter',
     'HTMLElement',
     'HTMLFormElement',
@@ -361,262 +355,333 @@ async function withModalDom(
     'requestAnimationFrame',
     'cancelAnimationFrame',
     'IS_REACT_ACT_ENVIRONMENT',
-  ] as const;
-
+  ];
   const prev = new Map<string, PropertyDescriptor | undefined>();
-  for (const key of keys) {
-    prev.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+  for (const k of keys) {
+    prev.set(k, Object.getOwnPropertyDescriptor(g, k));
   }
 
-  const setGlobal = (key: string, value: unknown) => {
-    Object.defineProperty(globalThis, key, {
-      value,
-      configurable: true,
-      writable: true,
-    });
+  const defineGlobal = (key: string, value: unknown) => {
+    Object.defineProperty(g, key, { value, configurable: true, writable: true });
   };
 
-  setGlobal('window', dom.window);
-  setGlobal('document', dom.window.document);
-  setGlobal('navigator', dom.window.navigator);
-  setGlobal('EventTarget', dom.window.EventTarget);
-  setGlobal('Event', dom.window.Event);
-  setGlobal('CustomEvent', dom.window.CustomEvent);
-  setGlobal('MouseEvent', dom.window.MouseEvent);
-  setGlobal('KeyboardEvent', dom.window.KeyboardEvent);
-  setGlobal('PointerEvent', dom.window.MouseEvent);
-  setGlobal('NodeFilter', dom.window.NodeFilter);
-  setGlobal('HTMLElement', dom.window.HTMLElement);
-  setGlobal('HTMLFormElement', dom.window.HTMLFormElement);
-  setGlobal('SVGElement', dom.window.SVGElement);
-  setGlobal('Element', dom.window.Element);
-  setGlobal('Node', dom.window.Node);
-  setGlobal('getComputedStyle', dom.window.getComputedStyle.bind(dom.window));
-  setGlobal('MutationObserver', dom.window.MutationObserver);
-  setGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
-  setGlobal('cancelAnimationFrame', (id: ReturnType<typeof setTimeout>) => clearTimeout(id));
-  setGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  defineGlobal('window', win);
+  defineGlobal('document', win.document);
+  defineGlobal('navigator', win.navigator);
+  defineGlobal('EventTarget', win.EventTarget);
+  defineGlobal('Event', win.Event);
+  defineGlobal('CustomEvent', win.CustomEvent);
+  defineGlobal('NodeFilter', win.NodeFilter);
+  defineGlobal('HTMLElement', win.HTMLElement);
+  defineGlobal('HTMLFormElement', win.HTMLFormElement);
+  defineGlobal('SVGElement', win.SVGElement);
+  defineGlobal('Element', win.Element);
+  defineGlobal('Node', win.Node);
+  defineGlobal('getComputedStyle', win.getComputedStyle.bind(win));
+  defineGlobal('MutationObserver', win.MutationObserver);
+  defineGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
+  defineGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+  defineGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 
-  const { createRoot } = await import('react-dom/client');
-  const container = dom.window.document.getElementById('app')!;
-  const root = createRoot(container);
-
+  const container = win.document.getElementById('root') as HTMLDivElement;
   try {
-    await fn({
-      dom,
-      container,
-      mount: async (el) => {
-        await act(async () => {
-          root.render(el);
-        });
-      },
-    });
+    return await fn({ container, document: win.document, window: win as unknown as Window });
   } finally {
-    await act(async () => {
-      root.unmount();
-    });
-    for (const key of keys) {
-      const desc = prev.get(key);
+    dom.window.close();
+    for (const [k, desc] of prev.entries()) {
       if (desc) {
-        Object.defineProperty(globalThis, key, desc);
+        Object.defineProperty(g, k, desc);
       } else {
-        delete globals[key];
+        delete g[k];
       }
     }
-    dom.window.close();
   }
 }
 
-test('11. Modal Error Recovery: renders ErrorState on rejection and recovers when Retry is clicked', async () => {
-  const realGenerateDossier = FeasibilityDossierService.generateDossier;
-  const realConsoleError = console.error;
-  const compiledDossier = await realGenerateDossier.call(FeasibilityDossierService, mockFeature, {
+async function flushMicrotasks(ticks = 6): Promise<void> {
+  for (let i = 0; i < ticks; i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+}
+
+function findButtonByText(doc: Document, textFragment: string): HTMLButtonElement | undefined {
+  return Array.from(doc.querySelectorAll('button')).find((btn) =>
+    (btn.textContent || '').includes(textFragment)
+  );
+}
+
+test('11. Modal renders ErrorState with error subtitle and recovers when Retry succeeds after HTTP failure', async () => {
+  const serverDossier = await FeasibilityDossierService.generateDossier(mockFeature, {
     profile: 'TIER_2_FEASIBILITY',
-    fixedTimestamp: '2026-12-25T10:00:00.000Z',
+    opportunityScore: 81,
+    departuresCount: 1,
   });
 
-  let callCount = 0;
-  FeasibilityDossierService.generateDossier = async () => {
-    callCount += 1;
-    if (callCount === 1) {
-      throw new Error('Simulated Web Crypto failure');
+  const origFetch = globalThis.fetch;
+  let compileCalls = 0;
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      compileCalls += 1;
+      if (compileCalls === 1) {
+        return new Response(
+          JSON.stringify({ error: 'Dossier compilation service temporarily unavailable.' }),
+          { status: 503, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify(serverDossier), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
     }
-    return compiledDossier;
-  };
-  console.error = () => {};
+    return new Response(JSON.stringify({ isEntitled: false }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
 
   try {
-    await withModalDom(async ({ dom, mount }) => {
-      await mount(
-        React.createElement(FeasibilityDossierExportModal, {
-          isOpen: true,
-          onClose: () => {},
-          feature: mockFeature,
-          initialProfile: 'TIER_2_FEASIBILITY',
-        })
-      );
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: mockFeature,
+              opportunityScore: 81,
+              departuresCount: 1,
+            })
+          );
+        });
+        await flushMicrotasks();
 
-      const doc = dom.window.document;
-      const bodyText = doc.body.textContent ?? '';
+        assert.equal(compileCalls, 1, 'initial render must call /dossier/compile once');
 
-      // 1. Spinner must be gone, subtitle updated, ErrorState rendered with role="alert"
-      assert.ok(
-        !bodyText.includes('Compiling Tier 2 records…'),
-        'Loading spinner must disappear after generation failure'
-      );
-      assert.ok(
-        !bodyText.includes('Generating report snapshot…'),
-        'DialogDescription must not remain stuck on Generating report snapshot…'
-      );
-      assert.ok(
-        bodyText.includes('Snapshot generation failed'),
-        'DialogDescription must show concise failure label'
-      );
+        const alertEl = document.querySelector('[role="alert"]');
+        assert.ok(alertEl, 'ErrorState with role="alert" must render on HTTP 503');
+        assert.ok(
+          (alertEl.textContent || '').includes('Dossier compilation service temporarily unavailable.'),
+          'ErrorState must display the server error message'
+        );
+        assert.ok(
+          (document.body.textContent || '').includes('Compilation failed — retry required'),
+          'DialogDescription must update to error subtitle'
+        );
+        assert.equal(
+          document.querySelector('[role="status"][aria-busy="true"]'),
+          null,
+          'loading spinner must be hidden in error state'
+        );
 
-      const alertEl = doc.querySelector('[role="alert"]');
-      assert.ok(alertEl, 'ErrorState must render an accessible role="alert" panel');
-      assert.ok(
-        alertEl.textContent?.includes('Simulated Web Crypto failure'),
-        'ErrorState must display the generation error message'
-      );
+        const printBtn = findButtonByText(document, 'Print Dossier');
+        const unlockBtn = findButtonByText(document, 'Unlock PDF');
+        assert.ok(printBtn?.disabled, 'Print Dossier button must remain disabled on error');
+        assert.ok(unlockBtn?.disabled, 'Unlock PDF button must remain disabled on error');
 
-      // Footer action buttons must stay disabled while dossier is null
-      const buttons = Array.from(doc.querySelectorAll('button')) as HTMLButtonElement[];
-      const printBtn = buttons.find((b) => b.textContent?.includes('Print Dossier'));
-      const unlockBtn = buttons.find((b) => b.textContent?.includes('Unlock PDF'));
-      assert.ok(printBtn?.disabled, 'Print Dossier button must stay disabled on error');
-      assert.ok(unlockBtn?.disabled, 'Unlock PDF button must stay disabled on error');
+        const retryBtn = findButtonByText(document, 'Retry');
+        assert.ok(retryBtn, 'ErrorState must render a Retry button');
 
-      // 2. Click Retry -> clears error, re-runs generation, displays compiled dossier
-      const retryBtn = buttons.find((b) => b.textContent?.trim() === 'Retry');
-      assert.ok(retryBtn, 'ErrorState must render a Retry button');
+        await act(async () => {
+          retryBtn.click();
+        });
+        await flushMicrotasks();
 
-      await act(async () => {
-        retryBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-      });
-
-      assert.strictEqual(callCount, 2, 'Clicking Retry must re-invoke FeasibilityDossierService.generateDossier');
-      const recoveredText = doc.body.textContent ?? '';
-      assert.ok(
-        !doc.querySelector('[role="alert"]'),
-        'ErrorState alert must clear after successful retry'
-      );
-      assert.ok(
-        recoveredText.includes(compiledDossier.dossierId),
-        'DialogDescription must display compiled dossierId after retry succeeds'
-      );
-      assert.ok(
-        recoveredText.includes(compiledDossier.legalAndProvenance.cryptographicSealSha256),
-        'Compiled SHA-256 seal must render after retry succeeds'
-      );
-
-      const recoveredButtons = Array.from(doc.querySelectorAll('button')) as HTMLButtonElement[];
-      const recoveredPrintBtn = recoveredButtons.find((b) => b.textContent?.includes('Print Dossier'));
-      assert.strictEqual(recoveredPrintBtn?.disabled, false, 'Print Dossier button must enable after retry succeeds');
+        assert.equal(compileCalls, 2, 'clicking Retry must trigger a second /dossier/compile request');
+        assert.equal(document.querySelector('[role="alert"]'), null, 'ErrorState must clear after retry succeeds');
+        assert.ok(
+          (document.body.textContent || '').includes(serverDossier.dossierId),
+          'DialogDescription must show compiled dossierId after recovery'
+        );
+        assert.ok(
+          (document.body.textContent || '').includes(serverDossier.legalAndProvenance.cryptographicSealSha256),
+          'compiled SHA-256 seal must render after recovery'
+        );
+        assert.equal(findButtonByText(document, 'Print Dossier')?.disabled, false, 'Print button must enable after recovery');
+        assert.equal(findButtonByText(document, 'Unlock PDF')?.disabled, false, 'Unlock PDF button must enable after recovery');
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
     });
   } finally {
-    FeasibilityDossierService.generateDossier = realGenerateDossier;
-    console.error = realConsoleError;
+    globalThis.fetch = origFetch;
   }
 });
 
-test('12. Profile-Switch Cancellation: clears prior dossier immediately and discards late-resolving stale responses', async () => {
-  const realGenerateDossier = FeasibilityDossierService.generateDossier;
-  const tier2Dossier = await realGenerateDossier.call(FeasibilityDossierService, mockFeature, {
-    profile: 'TIER_2_FEASIBILITY',
-    fixedTimestamp: '2026-12-25T10:00:00.000Z',
-  });
-  tier2Dossier.dossierId = 'DOS-1029-STALE-TIER2';
-
-  const tier1Dossier = await realGenerateDossier.call(FeasibilityDossierService, mockFeature, {
-    profile: 'TIER_1_FACTUAL',
-    fixedTimestamp: '2026-12-25T10:00:01.000Z',
-  });
-  tier1Dossier.dossierId = 'DOS-1029-ACTIVE-TIER1';
-
-  const tier2Deferred = createDeferred<FeasibilityDossierPayload>();
-  const tier1Deferred = createDeferred<FeasibilityDossierPayload>();
-
-  FeasibilityDossierService.generateDossier = (_feature, options) => {
-    if (options?.profile === 'TIER_1_FACTUAL') {
-      return tier1Deferred.promise;
+test('12. Modal handles network failure without trapping user in an infinite spinner', async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      throw new TypeError('Network connection lost');
     }
-    return tier2Deferred.promise;
-  };
+    return new Response(JSON.stringify({ isEntitled: false }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
 
   try {
-    await withModalDom(async ({ dom, mount }) => {
-      await mount(
-        React.createElement(FeasibilityDossierExportModal, {
-          isOpen: true,
-          onClose: () => {},
-          feature: mockFeature,
-          initialProfile: 'TIER_2_FEASIBILITY',
-        })
-      );
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: mockFeature,
+            })
+          );
+        });
+        await flushMicrotasks();
 
-      const doc = dom.window.document;
-      const tier1TabBtn = (Array.from(doc.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
-        b.textContent?.includes('Tier 1')
-      );
-      assert.ok(tier1TabBtn, 'Tier 1 profile button must be rendered');
-
-      // Switch to TIER_1_FACTUAL before TIER_2_FEASIBILITY resolves
-      await act(async () => {
-        tier1TabBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-      });
-
-      // Resolve TIER_1_FACTUAL first
-      await act(async () => {
-        tier1Deferred.resolve(tier1Dossier);
-        await tier1Deferred.promise;
-      });
-
-      assert.ok(
-        doc.body.textContent?.includes('DOS-1029-ACTIVE-TIER1'),
-        'Active TIER_1_FACTUAL dossier must render'
-      );
-
-      // Now resolve the superseded TIER_2_FEASIBILITY promise late
-      await act(async () => {
-        tier2Deferred.resolve(tier2Dossier);
-        await tier2Deferred.promise;
-      });
-
-      const finalText = doc.body.textContent ?? '';
-      assert.ok(
-        finalText.includes('DOS-1029-ACTIVE-TIER1'),
-        'Active TIER_1_FACTUAL dossier must remain displayed after stale promise resolves'
-      );
-      assert.ok(
-        !finalText.includes('DOS-1029-STALE-TIER2'),
-        'Stale TIER_2_FEASIBILITY dossier must never overwrite the active TIER_1_FACTUAL tab'
-      );
-
-      // Switching back to TIER_2_FEASIBILITY must immediately clear the prior TIER_1_FACTUAL dossier
-      const tier2SecondDeferred = createDeferred<FeasibilityDossierPayload>();
-      FeasibilityDossierService.generateDossier = () => tier2SecondDeferred.promise;
-
-      const tier2TabBtn = (Array.from(doc.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
-        b.textContent?.includes('Tier 2')
-      );
-      assert.ok(tier2TabBtn, 'Tier 2 profile button must be rendered');
-
-      await act(async () => {
-        tier2TabBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-      });
-
-      const switchingText = doc.body.textContent ?? '';
-      assert.ok(
-        !switchingText.includes('DOS-1029-ACTIVE-TIER1'),
-        'Switching profiles must immediately clear the prior dossierId'
-      );
-      assert.ok(
-        switchingText.includes('Generating report snapshot…'),
-        'Switching profiles must show loading state while the new profile compiles'
-      );
+        const alertEl = document.querySelector('[role="alert"]');
+        assert.ok(alertEl, 'ErrorState must render on network rejection');
+        assert.ok(
+          (alertEl.textContent || '').includes('Network connection lost'),
+          'ErrorState must display the network error message'
+        );
+        assert.ok(findButtonByText(document, 'Retry'), 'Retry button must be present');
+        assert.ok(findButtonByText(document, 'Print Dossier')?.disabled, 'Print button must be disabled');
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
     });
   } finally {
-    FeasibilityDossierService.generateDossier = realGenerateDossier;
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('13. Rapid profile switching aborts superseded request via AbortController and never renders stale dossier', async () => {
+  const tier2Dossier = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 91,
+  });
+  const tier1Dossier = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_1_FACTUAL',
+  });
+
+  const origFetch = globalThis.fetch;
+  const compileSignals: AbortSignal[] = [];
+  const pendingResolvers: Array<(resp: Response) => void> = [];
+
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      const signal = init?.signal as AbortSignal;
+      compileSignals.push(signal);
+      return new Promise<Response>((resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          const abortErr = new Error('The operation was aborted.');
+          abortErr.name = 'AbortError';
+          reject(abortErr);
+        });
+        pendingResolvers.push(resolve);
+      });
+    }
+    return Promise.resolve(
+      new Response(JSON.stringify({ isEntitled: false }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    );
+  }) as typeof fetch;
+
+  try {
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: mockFeature,
+              initialProfile: 'TIER_2_FEASIBILITY',
+              opportunityScore: 91,
+            })
+          );
+        });
+        await flushMicrotasks(2);
+
+        assert.equal(compileSignals.length, 1, 'first compile request should be in flight');
+        assert.equal(compileSignals[0].aborted, false, 'first request should not be aborted yet');
+
+        // Rapidly switch to Profile A (TIER_1_FACTUAL) while TIER_2_FEASIBILITY is still in flight
+        const tier1Btn = findButtonByText(document, 'Public Records & Rates');
+        assert.ok(tier1Btn, 'Tier 1 profile toggle button must exist');
+        await act(async () => {
+          tier1Btn.click();
+        });
+        await flushMicrotasks(2);
+
+        assert.equal(compileSignals.length, 2, 'switching profile must start a new compile request');
+        assert.equal(compileSignals[0].aborted, true, 'prior profile compile request must be aborted');
+        assert.equal(compileSignals[1].aborted, false, 'active profile compile request must remain active');
+        assert.equal(document.querySelector('[role="alert"]'), null, 'AbortError must be ignored and not render ErrorState');
+
+        // Resolve the active TIER_1_FACTUAL request (and attempt to resolve the stale one)
+        await act(async () => {
+          pendingResolvers[0]?.(
+            new Response(JSON.stringify(tier2Dossier), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          );
+          pendingResolvers[1]?.(
+            new Response(JSON.stringify(tier1Dossier), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          );
+        });
+        await flushMicrotasks();
+
+        assert.ok(
+          (document.body.textContent || '').includes(tier1Dossier.dossierId),
+          'modal must render the newly selected TIER_1_FACTUAL dossier'
+        );
+        assert.equal(
+          (document.body.textContent || '').includes('Score: 91/100'),
+          false,
+          'stale TIER_2_FEASIBILITY score must never render under TIER_1_FACTUAL'
+        );
+
+        // Switch back to TIER_2_FEASIBILITY and immediately unmount to verify cleanup abort
+        const tier2Btn = findButtonByText(document, '3D Massing, Departures');
+        assert.ok(tier2Btn, 'Tier 2 profile toggle button must exist');
+        await act(async () => {
+          tier2Btn.click();
+        });
+        await flushMicrotasks(2);
+        assert.equal(compileSignals.length, 3);
+        assert.equal(compileSignals[2].aborted, false);
+        assert.equal(
+          (document.body.textContent || '').includes(tier1Dossier.dossierId),
+          false,
+          'previous dossierId must be cleared immediately while recompiling'
+        );
+
+        await act(async () => {
+          root.unmount();
+        });
+        assert.equal(compileSignals[2].aborted, true, 'unmounting modal must abort in-flight compile request');
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
   }
 });

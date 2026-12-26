@@ -42,7 +42,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import type { Server } from 'node:http';
-import { createPlanningDossierHandler } from './planningDossierRoutes.ts';
+import {
+  createPlanningDossierHandler,
+  createPermitwiseDossierCompileHandler,
+} from './planningDossierRoutes.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 
@@ -72,6 +75,18 @@ before(async () => {
     resolvePlanningTenant: async () => ({ tenantId: 'char-test-tenant' }),
     verificationLedger: ledger,
   }));
+  app.post(
+    '/api/permitwise/parcels/:sg26/dossier/compile',
+    createPermitwiseDossierCompileHandler({
+      planningError: (res, err) => {
+        res.status(err?.status || 500).json({
+          success: false,
+          error: 'Failed to compile feasibility dossier.',
+          code: err?.code || 'PLANNING_ERROR',
+        });
+      },
+    })
+  );
   server = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -116,4 +131,110 @@ test('dossier generate returns an attested PDF and records the ledger entry', as
   assert.ok(ledger.has(json.sha256Digest.toLowerCase()), 'digest must be recorded in shared ledger');
   const expected = coctFY2025(3500000, 'SR1');
   assert.equal(json.metadata.monthlyRatesZar, expected.monthlyPropertyRatesZar);
+});
+
+async function postCompile(sg26: string, body: unknown) {
+  return realFetch(`${baseUrl}/api/permitwise/parcels/${encodeURIComponent(sg26)}/dossier/compile`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+test('permitwise dossier compile returns sealed TIER_1_FACTUAL payload', async () => {
+  const res = await postCompile('C016000000000000102900000', {
+    profile: 'TIER_1_FACTUAL',
+    feature: {
+      id: 'erf-1029-claremont',
+      propertyId: 'C016000000000000102900000',
+      erfNumber: '1029',
+      suburb: 'Claremont',
+      zoning: 'SR1',
+      areaSqm: 850,
+      lastValuation: 3_500_000,
+      center: { lng: 18.465, lat: -33.985 },
+    },
+  });
+  assert.equal(res.status, 200);
+  const payload: any = await res.json();
+  assert.equal(payload.dossierProfile, 'TIER_1_FACTUAL');
+  assert.equal(payload.property.erfNumber, '1029');
+  assert.equal(payload.property.sg26Code, 'C016000000000000102900000');
+  assert.match(payload.legalAndProvenance.cryptographicSealSha256, /^[0-9a-f]{64}$/);
+  assert.match(payload.legalAndProvenance.shortCode, /^CW-[0-9A-F]{8}$/);
+  assert.equal(payload.statutoryEnvelope, undefined);
+  assert.equal(payload.departures, undefined);
+  assert.equal(payload.opportunityScoring, undefined);
+  const expected = coctFY2025(3_500_000, 'SR1');
+  assert.equal(payload.municipalRates.promulgatedModel.monthlyRatesZar, expected.monthlyPropertyRatesZar);
+});
+
+test('permitwise dossier compile returns sealed TIER_2_FEASIBILITY payload with envelope and scoring', async () => {
+  const res = await postCompile('C016000000000000102900000', {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 84,
+    departuresCount: 2,
+    hardBlockers: ['Heritage Overlay'],
+    feature: {
+      id: 'erf-1029-claremont',
+      propertyId: 'C016000000000000102900000',
+      erfNumber: '1029',
+      suburb: 'Claremont',
+      zoning: 'SR1',
+      areaSqm: 850,
+      lastValuation: 4_200_000,
+      center: { lng: 18.465, lat: -33.985 },
+    },
+  });
+  assert.equal(res.status, 200);
+  const payload: any = await res.json();
+  assert.equal(payload.dossierProfile, 'TIER_2_FEASIBILITY');
+  assert.match(payload.legalAndProvenance.cryptographicSealSha256, /^[0-9a-f]{64}$/);
+  assert.match(payload.legalAndProvenance.shortCode, /^CW-[0-9A-F]{8}$/);
+  assert.ok(payload.statutoryEnvelope && typeof payload.statutoryEnvelope.permissibleGfaM2 === 'number');
+  assert.equal(payload.departures?.requiredDeparturesCount, 2);
+  assert.equal(payload.departures?.hardBlockersDetected, true);
+  assert.equal(payload.opportunityScoring?.score, 84);
+  const expected = coctFY2025(4_200_000, 'SR1');
+  assert.equal(payload.municipalRates.promulgatedModel.monthlyRatesZar, expected.monthlyPropertyRatesZar);
+});
+
+test('permitwise dossier compile enforces strict payload validation', async () => {
+  // Missing feature
+  const missingFeature = await postCompile('ERF-1029', { profile: 'TIER_1_FACTUAL' });
+  assert.equal(missingFeature.status, 400);
+  assert.equal((await missingFeature.json() as any).code, 'INVALID_FEATURE');
+
+  // Invalid profile
+  const badProfile = await postCompile('ERF-1029', {
+    profile: 'TIER_99_UNKNOWN',
+    feature: { erfNumber: '1029' },
+  });
+  assert.equal(badProfile.status, 400);
+  assert.equal((await badProfile.json() as any).code, 'INVALID_PROFILE');
+
+  // Null Island [0, 0]
+  const nullIsland = await postCompile('ERF-1029', {
+    profile: 'TIER_1_FACTUAL',
+    feature: { erfNumber: '1029', center: { lng: 0, lat: 0 } },
+  });
+  assert.equal(nullIsland.status, 400);
+  assert.equal((await nullIsland.json() as any).code, 'NULL_ISLAND');
+
+  // Out-of-bounds opportunityScore
+  const badScore = await postCompile('ERF-1029', {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 150,
+    feature: { erfNumber: '1029' },
+  });
+  assert.equal(badScore.status, 400);
+  assert.equal((await badScore.json() as any).code, 'INVALID_OPPORTUNITY_SCORE');
+
+  // SG26 mismatch
+  const mismatch = await postCompile('ERF-1029', {
+    profile: 'TIER_1_FACTUAL',
+    feature: { erfNumber: '1029', sg26Code: 'ERF-9999' },
+  });
+  assert.equal(mismatch.status, 400);
+  assert.equal((await mismatch.json() as any).code, 'SG26_MISMATCH');
 });
