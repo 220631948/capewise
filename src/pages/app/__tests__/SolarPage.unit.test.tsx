@@ -3,10 +3,10 @@
  * FILE: src/pages/app/__tests__/SolarPage.unit.test.tsx
  * PURPOSE:
  *   Unit tests for SolarPage, ScreenTab, and SitesTab verifying that
- *   direct visits to /app/solar render an honest authenticated preview
- *   banner with links to operational Spatial views, no infinite tile
- *   loading skeleton, explicit sample-data labeling, no dead Save Polygon
- *   button, and zero internal spec tags or contradictory public/no-login claims.
+ *   direct visits to /app/solar render the live API-backed authenticated
+ *   workspace, never trap users on an infinite tile loading skeleton,
+ *   omit hardcoded demo tenant data and unwired Save Polygon stubs,
+ *   and expose zero internal spec tags or contradictory public/no-login claims.
  * ============================================================
  */
 
@@ -17,6 +17,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { JSDOM } from 'jsdom';
 
 async function withSolarDom(
+  fetchImpl: typeof fetch,
   renderElement: () => Promise<React.ReactElement>,
   fn: (ctx: { dom: JSDOM; container: HTMLElement }) => Promise<void>
 ): Promise<void> {
@@ -41,6 +42,7 @@ async function withSolarDom(
   const prevGetComputedStyle = globalThis.getComputedStyle;
   const prevRAF = globalThis.requestAnimationFrame;
   const prevCAF = globalThis.cancelAnimationFrame;
+  const prevFetch = globalThis.fetch;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
 
   (globalThis as Record<string, unknown>).window = dom.window;
@@ -65,6 +67,7 @@ async function withSolarDom(
   (globalThis as Record<string, unknown>).requestAnimationFrame = (cb: FrameRequestCallback) =>
     setTimeout(() => cb(Date.now()), 0) as unknown as number;
   (globalThis as Record<string, unknown>).cancelAnimationFrame = (id: number) => clearTimeout(id);
+  globalThis.fetch = fetchImpl;
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
   const { createRoot } = await import('react-dom/client');
@@ -89,12 +92,16 @@ async function withSolarDom(
         )
       );
     });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
 
     await fn({ dom, container });
   } finally {
     await act(async () => {
       root.unmount();
     });
+    globalThis.fetch = prevFetch;
     (globalThis as Record<string, unknown>).window = prevWindow;
     (globalThis as Record<string, unknown>).document = prevDocument;
     (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
@@ -117,9 +124,45 @@ async function withSolarDom(
   }
 }
 
-describe('SolarPage & Solar Preview Tabs', () => {
-  it('renders an honest preview banner, operational Spatial links, and unavailable ScreenTab state without internal tags or public/no-login claims', async () => {
+const LIVE_SCREENING_FETCH: typeof fetch = (async (input: RequestInfo | URL) => {
+  const url = typeof input === 'string' ? input : input.toString();
+  if (url.includes('/api/solar/screening')) {
+    return new Response(
+      JSON.stringify({
+        status: 'ok',
+        tileVersion: '2026-11-12-v1',
+        generatedAt: '2026-12-25T10:00:00.000Z',
+        suburbCount: 1,
+        metrics: [
+          {
+            suburbId: 'sea_point',
+            suburbName: 'Sea Point',
+            centroid: [18.3886, -33.9169],
+            metric: 'roi',
+            value: 1120000,
+            unit: 'ZAR/yr',
+            provenance: 'Modelled',
+            sourceCitation: 'PVGIS TMY v6 · CoCT Home User tariff',
+            tileVersion: '2026-11-12-v1',
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+  if (url.includes('/api/solar/sites')) {
+    return new Response(JSON.stringify({ sites: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+}) as typeof fetch;
+
+describe('SolarPage & Live Solar Tabs', () => {
+  it('renders authenticated SolarPage with live screening data and zero internal tags or public/no-login claims', async () => {
     await withSolarDom(
+      LIVE_SCREENING_FETCH,
       async () => {
         const { SolarPage } = await import('@/pages/app/SolarPage');
         return React.createElement(SolarPage);
@@ -127,18 +170,10 @@ describe('SolarPage & Solar Preview Tabs', () => {
       async ({ container }) => {
         const text = container.textContent ?? '';
 
-        // Preview banner & honest unavailable state
-        assert.ok(text.includes('Solar Analysis is currently in development'), 'must render development preview banner');
-        assert.ok(
-          text.includes('Pre-computed solar screening tiles are not yet active'),
-          'ScreenTab must render honest unavailable state'
-        );
+        assert.ok(text.includes('Solar Analysis'), 'must render Solar Analysis heading');
+        assert.ok(text.includes('Authenticated Workspace'), 'must indicate authenticated workspace');
+        assert.ok(text.includes('Sea Point'), 'ScreenTab must render live screening suburbs');
         assert.ok(!text.includes('Loading solar tiles'), 'must never trap users on Loading solar tiles skeleton');
-
-        // Links back to operational Spatial modules
-        const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'));
-        assert.ok(hrefs.includes('/app/map'), 'must link back to /app/map');
-        assert.ok(hrefs.includes('/app/planning'), 'must link back to /app/planning');
 
         // Zero internal spec IDs or contradictory public/no-login claims
         for (const forbidden of [
@@ -157,32 +192,21 @@ describe('SolarPage & Solar Preview Tabs', () => {
     );
   });
 
-  it('labels SitesTab fixture explicitly as sample data, omits PBI-046, and removes the dead Save Polygon button', async () => {
+  it('loads tenant-scoped SitesTab without DEMO_SOLAR_SITE, PBI-046, or unwired Save Polygon stub', async () => {
     await withSolarDom(
+      LIVE_SCREENING_FETCH,
       async () => {
         const { SitesTab } = await import('@/components/solar/SitesTab');
         return React.createElement(SitesTab);
       },
-      async ({ dom, container }) => {
+      async ({ container }) => {
         const text = container.textContent ?? '';
         assert.ok(!text.includes('PBI-046'), 'SitesTab must not expose PBI-046');
-        assert.ok(text.includes('Sample Data'), 'SitesTab must explicitly badge sample data');
-        assert.ok(text.includes('Sample Site Data'), 'Site card must explicitly label sample site data');
-
-        // Open MobileCaptureDialog and verify Save Polygon button is absent
-        const previewBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-          b.textContent?.includes('Mobile Capture Preview')
-        );
-        assert.ok(previewBtn, 'Mobile Capture Preview button must render');
-
-        await act(async () => {
-          previewBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-        });
-
-        const dialogText = dom.window.document.body.textContent ?? '';
+        assert.ok(!text.includes('tenant_companya'), 'SitesTab must not render hardcoded demo tenant data');
+        assert.ok(!text.includes('Save Polygon'), 'SitesTab must not render unwired Save Polygon stub');
         assert.ok(
-          !dialogText.includes('Save Polygon'),
-          'MobileCaptureDialog must not render an unwired Save Polygon button'
+          text.includes('No saved solar sites yet') && text.includes('Capture Roof Site'),
+          'SitesTab must render live empty state with Capture Roof Site CTA'
         );
       }
     );
