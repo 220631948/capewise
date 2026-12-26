@@ -38,6 +38,9 @@
  *     hover:border-rose-500/40 → hover:border-primary-400/40,
  *     shadow-[...rgba(0,0,0,0.35)] → shadow-elevation-3. All colors now
  *     come from primary-*, surface-*, and state-* tokens only.
+ *   - 2026-12-26 WCAG 1.4.10: Added min-w-0 flex-1 to header and metadata flex
+ *     children, flex-wrap on heading, and replaced truncate with break-words on
+ *     Coverage / Category so metadata reflows cleanly at 320px and 1280px.
  *
  * AI AGENT NOTES:
  *   - Sync integration labels with SourceBadge/DataStatusBanner semantics
@@ -76,8 +79,8 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
   return (
     <Card className={`relative overflow-hidden border border-surface-800/80 bg-surface-900/40 hover:bg-surface-900/75 hover:border-primary-400/40 transition-all duration-300 backdrop-blur-md shadow-elevation-3 focus-within:ring-2 focus-within:ring-focus-ring ${className}`}>
       <div className="p-5 bg-surface-900/80 border-b border-surface-800/60 flex items-start justify-between">
-        <div>
-          <h3 className="font-semibold text-surface-50 text-base flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <h3 className="font-semibold text-surface-50 text-base flex flex-wrap items-center gap-2">
              {detailTo ? (
                <Link
                  to={detailTo}
@@ -108,25 +111,25 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
         <div className="space-y-4">
           <div className="flex items-start gap-3">
              <ShieldCheck className="h-4 w-4 text-state-success mt-0.5 shrink-0" />
-             <div>
+             <div className="min-w-0 flex-1">
                  <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Quality / License</p>
-                 <p className="text-sm text-surface-100 font-light">{source.qualityBadge} &middot; {source.licenseNote}</p>
+                 <p className="text-sm text-surface-100 font-light break-words">{source.qualityBadge} &middot; {source.licenseNote}</p>
              </div>
           </div>
           
           <div className="flex items-start gap-3">
              <Database className="h-4 w-4 text-state-info mt-0.5 shrink-0" />
-             <div>
+             <div className="min-w-0 flex-1">
                  <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Coverage / Category</p>
-                 <p className="text-sm text-surface-100 font-light truncate">{source.coverage} &middot; {source.category}</p>
+                 <p className="text-sm text-surface-100 font-light break-words">{source.coverage} &middot; {source.category}</p>
              </div>
           </div>
           
           <div className="flex items-start gap-3">
              <Calendar className="h-4 w-4 text-state-info mt-0.5 shrink-0" />
-             <div>
+             <div className="min-w-0 flex-1">
                  <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Verification Status</p>
-                 <p className="text-sm text-surface-100 font-light">{getIntegrationLabel()}</p>
+                 <p className="text-sm text-surface-100 font-light break-words">{getIntegrationLabel()}</p>
              </div>
           </div>
         </div>
