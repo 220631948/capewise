@@ -25,7 +25,23 @@ import {
   predicate,
   validateFilter,
 } from '../attributeQueryService.ts';
-import { selectByDistance, selectByLocation } from '../locationQueryService.ts';
+import {
+  buildSpatialFeatureIndex,
+  evaluateIndexedLocationQuery,
+  selectByDistance,
+  selectByLocation,
+  type SpatialRelation,
+} from '../locationQueryService.ts';
+import {
+  createLocationQueryWorkerHandler,
+  type IncomingLocationWorkerMessage,
+  type OutgoingLocationWorkerMessage,
+  type QueryResultMessage,
+} from '../../workers/locationQueryWorker.ts';
+import {
+  LocationQueryWorkerClient,
+  type WorkerLike,
+} from '../locationQueryWorkerClient.ts';
 
 type Props = Record<string, unknown>;
 
@@ -307,5 +323,266 @@ describe('locationQueryService', () => {
     });
     assert.equal(result.count, 0);
     assert.ok(result.error, 'expected a geometry rejection message');
+  });
+});
+
+describe('locationQueryWorker indexed evaluator & client', () => {
+  const queryPolygon = squareFeature(18.41, -33.95, 18.45, -33.91, { ERF_NO: 'query' });
+  const secondQueryPolygon = squareFeature(18.47, -33.95, 18.51, -33.91, { ERF_NO: 'query-2' });
+
+  const mixedTargets: GeoJSON.Feature[] = [
+    pointFeature(18.43, -33.93, { ERF_NO: 'pt-inside' }),
+    pointFeature(18.49, -33.93, { ERF_NO: 'pt-inside-2' }),
+    pointFeature(18.55, -34.05, { ERF_NO: 'pt-outside' }),
+    squareFeature(18.42, -33.94, 18.43, -33.93, { ERF_NO: 'poly-nested' }),
+    squareFeature(18.44, -33.92, 18.46, -33.90, { ERF_NO: 'poly-overlap' }),
+    squareFeature(18.45, -33.95, 18.47, -33.91, { ERF_NO: 'poly-touch-east' }),
+    squareFeature(18.40, -33.96, 18.46, -33.90, { ERF_NO: 'poly-enclosing' }),
+    {
+      type: 'Feature',
+      properties: { ERF_NO: 'line-crossing' },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [18.40, -33.93],
+          [18.46, -33.93],
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { ERF_NO: 'line-inside' },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [18.42, -33.93],
+          [18.44, -33.93],
+        ],
+      },
+    },
+  ];
+
+  const ALL_RELATIONS: SpatialRelation[] = [
+    'within',
+    'contains',
+    'intersects',
+    'touches',
+    'overlaps',
+    'crosses',
+    'withinDistance',
+  ];
+
+  it('matches synchronous selectByLocation exactly across all seven spatial relations', () => {
+    const handler = createLocationQueryWorkerHandler();
+    const responses: OutgoingLocationWorkerMessage[] = [];
+
+    handler.handleMessage(
+      {
+        type: 'SET_SNAPSHOT',
+        snapshotId: 1,
+        geometries: mixedTargets.map((f) => f.geometry),
+      },
+      (msg) => responses.push(msg)
+    );
+    assert.equal(handler.getIndexBuildCount(), 1);
+
+    let requestId = 1;
+    for (const relation of ALL_RELATIONS) {
+      const distanceMeters = relation === 'withinDistance' ? 2500 : 0;
+      const syncResult = selectByLocation(mixedTargets, {
+        geometry: queryPolygon.geometry,
+        relation,
+        distanceMeters,
+      });
+
+      const queryResponses: OutgoingLocationWorkerMessage[] = [];
+      handler.handleMessage(
+        {
+          type: 'QUERY',
+          requestId: requestId++,
+          snapshotId: 1,
+          sources: [queryPolygon.geometry],
+          relation,
+          distanceMeters,
+        },
+        (msg) => queryResponses.push(msg)
+      );
+
+      assert.equal(queryResponses.length, 1);
+      const workerResult = queryResponses[0] as QueryResultMessage;
+      assert.equal(workerResult.type, 'QUERY_RESULT');
+      assert.equal(workerResult.error, undefined);
+      assert.equal(workerResult.totalCount, syncResult.totalCount);
+
+      const workerErfs = workerResult.matchedIndices.map(
+        (idx) => (mixedTargets[idx].properties as Props).ERF_NO
+      );
+      const syncErfs = syncResult.features.map(
+        (feature) => (feature.properties as Props).ERF_NO
+      );
+      assert.deepEqual(
+        workerErfs,
+        syncErfs,
+        `Worker and synchronous selectByLocation must match for relation="${relation}"`
+      );
+    }
+
+    // Index must be cached and reused across all 7 queries on the same snapshotId.
+    assert.equal(handler.getIndexBuildCount(), 1);
+  });
+
+  it('matches multi-source deduplication, exclusion, buffering, and EPSG:4326 error rules', () => {
+    const handler = createLocationQueryWorkerHandler();
+    handler.handleMessage(
+      {
+        type: 'SET_SNAPSHOT',
+        snapshotId: 10,
+        geometries: mixedTargets.map((f) => f.geometry),
+      },
+      () => {}
+    );
+
+    // Multi-source union with excluded index 0
+    const syncUnion = new Set<GeoJSON.Feature>();
+    for (const src of [queryPolygon, secondQueryPolygon]) {
+      const res = selectByLocation(mixedTargets, {
+        geometry: src.geometry,
+        relation: 'intersects',
+        bufferMeters: 150,
+      });
+      res.features.forEach((f) => {
+        if (f !== mixedTargets[0]) syncUnion.add(f);
+      });
+    }
+
+    const out: OutgoingLocationWorkerMessage[] = [];
+    handler.handleMessage(
+      {
+        type: 'QUERY',
+        requestId: 99,
+        snapshotId: 10,
+        sources: [queryPolygon.geometry, secondQueryPolygon.geometry],
+        relation: 'intersects',
+        bufferMeters: 150,
+        excludedIndices: [0],
+      },
+      (msg) => out.push(msg)
+    );
+
+    const res = out[0] as QueryResultMessage;
+    const workerSet = new Set(res.matchedIndices.map((i) => mixedTargets[i]));
+    assert.equal(workerSet.size, syncUnion.size);
+    for (const f of syncUnion) {
+      assert.ok(workerSet.has(f));
+    }
+
+    // Null-Island rejection parity
+    const invalidSync = selectByLocation(mixedTargets, {
+      geometry: { type: 'Point', coordinates: [0, 0] },
+      relation: 'intersects',
+    });
+    const invalidOut: OutgoingLocationWorkerMessage[] = [];
+    handler.handleMessage(
+      {
+        type: 'QUERY',
+        requestId: 100,
+        snapshotId: 10,
+        sources: [{ type: 'Point', coordinates: [0, 0] }],
+        relation: 'intersects',
+      },
+      (msg) => invalidOut.push(msg)
+    );
+    const invalidWorker = invalidOut[0] as QueryResultMessage;
+    assert.equal(invalidWorker.matchedIndices.length, 0);
+    assert.equal(invalidWorker.error, invalidSync.error);
+  });
+
+  it('supports synchronous fallback when Worker is unavailable and wires mock WorkerLike cleanly', async () => {
+    // 1. Synchronous fallback (workerFactory returns null)
+    const fallbackClient = new LocationQueryWorkerClient({ workerFactory: () => null });
+    const snapId = fallbackClient.setSnapshot(mixedTargets);
+    const fallbackResult = await fallbackClient.query({
+      snapshotId: snapId,
+      sources: [queryPolygon.geometry],
+      relation: 'within',
+    });
+    assert.equal(fallbackResult.error, null);
+    assert.deepEqual(
+      fallbackResult.features.map((f) => (f.properties as Props).ERF_NO),
+      ['pt-inside', 'poly-nested', 'line-inside']
+    );
+    fallbackClient.terminate();
+
+    // 2. Mock WorkerLike backed by createLocationQueryWorkerHandler
+    const handler = createLocationQueryWorkerHandler();
+    let terminated = false;
+    const mockWorker: WorkerLike = {
+      onmessage: null,
+      onerror: null,
+      postMessage: (msg: IncomingLocationWorkerMessage) => {
+        handler.handleMessage(msg, (reply) => {
+          queueMicrotask(() => {
+            mockWorker.onmessage?.({ data: reply } as MessageEvent<OutgoingLocationWorkerMessage>);
+          });
+        });
+      },
+      terminate: () => {
+        terminated = true;
+      },
+    };
+
+    const workerClient = new LocationQueryWorkerClient({ workerFactory: () => mockWorker });
+    const wSnap = workerClient.setSnapshot(mixedTargets);
+    const wRes = await workerClient.query({
+      snapshotId: wSnap,
+      sources: [queryPolygon.geometry],
+      relation: 'overlaps',
+    });
+    assert.equal(wRes.error, null);
+    assert.deepEqual(
+      wRes.features.map((f) => (f.properties as Props).ERF_NO),
+      ['poly-overlap']
+    );
+    workerClient.terminate();
+    assert.equal(terminated, true);
+  });
+
+  it('evaluates 5 sources across 2,000 parcels in under 150 ms after index construction', () => {
+    const parcelGeometries: GeoJSON.Geometry[] = [];
+    const cols = 50;
+    const rows = 40; // 2,000 parcels
+    const step = 0.0005;
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        const w = 18.4 + c * step;
+        const s = -33.95 + r * step;
+        parcelGeometries.push(
+          squareFeature(w, s, w + step * 0.8, s + step * 0.8, {}).geometry
+        );
+      }
+    }
+
+    const index = buildSpatialFeatureIndex(parcelGeometries);
+    const sources: GeoJSON.Geometry[] = [
+      squareFeature(18.4009, -33.9491, 18.4016, -33.9484, {}).geometry,
+      squareFeature(18.4079, -33.9441, 18.4086, -33.9434, {}).geometry,
+      squareFeature(18.4139, -33.9391, 18.4146, -33.9384, {}).geometry,
+      squareFeature(18.4179, -33.9351, 18.4186, -33.9344, {}).geometry,
+      squareFeature(18.4209, -33.9321, 18.4216, -33.9314, {}).geometry,
+    ];
+
+    const start = performance.now();
+    const res = evaluateIndexedLocationQuery(index, {
+      sources,
+      relation: 'within',
+    });
+    const elapsedMs = performance.now() - start;
+
+    assert.equal(res.error, undefined);
+    assert.ok(res.matchedIndices.length > 0, 'expected matched parcels');
+    assert.ok(
+      elapsedMs < 150,
+      `Expected indexed 5x2000 query to finish under 150 ms, took ${elapsedMs.toFixed(1)} ms`
+    );
   });
 });

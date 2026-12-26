@@ -41,12 +41,15 @@
  *   - 2026-11-13: Created for Phase 4 Selection & Feature Inspection.
  *   - Query evaluation is explicit (Preview/Apply), never in render, because
  *     the feature snapshot can hold thousands of geometries.
+ *   - 2026-12-26: Offloaded select-by-location queries to a dedicated Web Worker
+ *     via LocationQueryWorkerClient with snapshot-level spatial index caching,
+ *     request-ID cancellation, cached preview reuse on Apply, and unmount cleanup.
  * ============================================================
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Check, Filter, MapPin, Plus, RefreshCw, Table2, Trash2, X } from 'lucide-react';
+import { Check, Filter, Loader2, MapPin, Plus, RefreshCw, Table2, Trash2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import type { SelectionAction } from '@/hooks/useSpatialSelection';
@@ -62,7 +65,11 @@ import {
   type AttributeOperator,
   type FieldDescriptor,
 } from '@/services/attributeQueryService';
-import { selectByLocation, type SpatialRelation } from '@/services/locationQueryService';
+import type { SpatialRelation } from '@/services/locationQueryService';
+import {
+  createLocationQueryWorkerClient,
+  type LocationQueryClient,
+} from '@/services/locationQueryWorkerClient';
 import { useGeographicScope } from '@/hooks/useGeographicScope';
 import { filterFeatures } from '@/services/attributeTableService';
 
@@ -77,6 +84,8 @@ export interface SelectionWorkbenchProps {
   onClose: () => void;
   /** Opens the generic attribute table; omitted when the host has no table. */
   onOpenTable?: () => void;
+  /** Optional custom location query client factory (primarily for unit tests). */
+  createLocationClient?: () => LocationQueryClient;
   className?: string;
 }
 
@@ -92,6 +101,23 @@ interface QueryOutcome {
   features: GeoJSON.Feature[];
   error: string | null;
   total: number;
+}
+
+interface CachedLocationPreview {
+  snapshotId: number;
+  relation: SpatialRelation;
+  distanceMeters: number;
+  bufferMeters: number;
+  sources: GeoJSON.Feature[];
+  outcome: QueryOutcome;
+}
+
+function sameSourceList(a: GeoJSON.Feature[], b: GeoJSON.Feature[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 const ACTION_OPTIONS: Array<{ value: SelectionAction; label: string }> = [
@@ -233,6 +259,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
   onClear,
   onClose,
   onOpenTable,
+  createLocationClient,
   className,
 }) => {
   const [tab, setTab] = useState<'attributes' | 'location'>('attributes');
@@ -250,8 +277,50 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
   const [bufferMeters, setBufferMeters] = useState('');
   const [action, setAction] = useState<SelectionAction>('new');
   const [outcome, setOutcome] = useState<QueryOutcome | null>(null);
+  const [isLocationQueryRunning, setIsLocationQueryRunning] = useState(false);
+
+  const locationClientRef = useRef<LocationQueryClient | null>(null);
+  const snapshotIdRef = useRef<number>(0);
+  const requestSeqRef = useRef<number>(0);
+  const cachedLocationPreviewRef = useRef<CachedLocationPreview | null>(null);
+
+  const getLocationClient = useCallback((): LocationQueryClient => {
+    if (!locationClientRef.current) {
+      locationClientRef.current = (createLocationClient ?? createLocationQueryWorkerClient)();
+    }
+    return locationClientRef.current;
+  }, [createLocationClient]);
+
+  const invalidateLocationQuery = useCallback(() => {
+    requestSeqRef.current += 1;
+    cachedLocationPreviewRef.current = null;
+    setIsLocationQueryRunning(false);
+  }, []);
+
+  // Terminate the dedicated location query worker cleanly on unmount.
+  useEffect(() => {
+    return () => {
+      requestSeqRef.current += 1;
+      cachedLocationPreviewRef.current = null;
+      locationClientRef.current?.terminate();
+      locationClientRef.current = null;
+    };
+  }, []);
+
+  // Sync the scoped feature snapshot to the worker once per refresh or scope change.
+  useEffect(() => {
+    invalidateLocationQuery();
+    if (!scopedFeatures) return;
+    snapshotIdRef.current = getLocationClient().setSnapshot(scopedFeatures);
+  }, [getLocationClient, invalidateLocationQuery, scopedFeatures]);
+
+  // Invalidate cached preview / in-flight query when selected source features change.
+  useEffect(() => {
+    invalidateLocationQuery();
+  }, [invalidateLocationQuery, sourceFeatures]);
 
   const refresh = useCallback(() => {
+    invalidateLocationQuery();
     const snapshot = getFeatures().filter((feature) => Boolean(feature?.geometry));
     const descriptors = describeFields(snapshot);
     setFeatures(snapshot);
@@ -264,7 +333,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
       return [newCondition(firstField.name, firstOperator)];
     });
     setOutcome(null);
-  }, [getFeatures]);
+  }, [getFeatures, invalidateLocationQuery]);
 
   useEffect(() => {
     refresh();
@@ -306,46 +375,129 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
     return { features: result.features, error: null, total: result.totalCount };
   }, [conditions, conjunction, scopedFeatures]);
 
-  const runLocationQuery = useCallback((): QueryOutcome => {
-    if (!scopedFeatures) return { features: [], error: 'No features loaded yet.', total: 0 };
-    const sources = sourceFeatures.filter((feature) => Boolean(feature.geometry));
-    if (sources.length === 0) {
-      return {
-        features: [],
-        error: 'Select one or more features on the map to use as the source geometry.',
-        total: scopedFeatures.length,
-      };
-    }
-
-    const excluded = new Set(sources);
-    const matched = new Set<GeoJSON.Feature>();
-    const numericDistance = Number(distanceMeters);
-    const numericBuffer = Number(bufferMeters);
-
-    for (const source of sources) {
-      const result = selectByLocation(scopedFeatures, {
-        geometry: source.geometry,
-        relation,
-        distanceMeters: Number.isFinite(numericDistance) ? numericDistance : 0,
-        bufferMeters: Number.isFinite(numericBuffer) && numericBuffer > 0 ? numericBuffer : 0,
-      });
-      if (result.error) {
-        return { features: [], error: result.error, total: scopedFeatures.length };
+  const runLocationQueryAsync = useCallback(
+    async (shouldApply: boolean, applyAction: SelectionAction): Promise<void> => {
+      if (!scopedFeatures) {
+        invalidateLocationQuery();
+        setOutcome({ features: [], error: 'No features loaded yet.', total: 0 });
+        return;
       }
-      result.features.forEach((feature) => {
-        if (!excluded.has(feature)) matched.add(feature);
-      });
+
+      const sources = sourceFeatures.filter((feature) => Boolean(feature.geometry));
+      if (sources.length === 0) {
+        invalidateLocationQuery();
+        setOutcome({
+          features: [],
+          error: 'Select one or more features on the map to use as the source geometry.',
+          total: scopedFeatures.length,
+        });
+        return;
+      }
+
+      const numericDistance = Number(distanceMeters);
+      const numericBuffer = Number(bufferMeters);
+      const normalizedDistance = Number.isFinite(numericDistance) ? numericDistance : 0;
+      const normalizedBuffer = Number.isFinite(numericBuffer) && numericBuffer > 0 ? numericBuffer : 0;
+      const snapshotId = snapshotIdRef.current;
+
+      // Reuse a verified preview outcome on Apply when snapshot, sources, and parameters are unchanged.
+      const cached = cachedLocationPreviewRef.current;
+      if (
+        cached &&
+        cached.snapshotId === snapshotId &&
+        cached.relation === relation &&
+        cached.distanceMeters === normalizedDistance &&
+        cached.bufferMeters === normalizedBuffer &&
+        sameSourceList(cached.sources, sources)
+      ) {
+        setOutcome(cached.outcome);
+        if (shouldApply && !cached.outcome.error) {
+          onApply(applyAction, cached.outcome.features);
+        }
+        return;
+      }
+
+      const excludedSet = new Set(sources);
+      const excludedIndices: number[] = [];
+      for (let i = 0; i < scopedFeatures.length; i += 1) {
+        if (excludedSet.has(scopedFeatures[i])) {
+          excludedIndices.push(i);
+        }
+      }
+
+      const requestId = requestSeqRef.current + 1;
+      requestSeqRef.current = requestId;
+      setIsLocationQueryRunning(true);
+
+      try {
+        const result = await getLocationClient().query({
+          snapshotId,
+          sources: sources.map((source) => source.geometry),
+          relation,
+          distanceMeters: normalizedDistance,
+          bufferMeters: normalizedBuffer,
+          excludedIndices,
+        });
+
+        // Discard superseded or canceled responses cleanly.
+        if (requestSeqRef.current !== requestId) return;
+
+        const nextOutcome: QueryOutcome = {
+          features: result.features,
+          error: result.error,
+          total: result.totalCount,
+        };
+        cachedLocationPreviewRef.current = {
+          snapshotId,
+          relation,
+          distanceMeters: normalizedDistance,
+          bufferMeters: normalizedBuffer,
+          sources,
+          outcome: nextOutcome,
+        };
+        setIsLocationQueryRunning(false);
+        setOutcome(nextOutcome);
+        if (shouldApply && !nextOutcome.error) {
+          onApply(applyAction, nextOutcome.features);
+        }
+      } catch (error: unknown) {
+        if (requestSeqRef.current !== requestId) return;
+        setIsLocationQueryRunning(false);
+        setOutcome({
+          features: [],
+          error: error instanceof Error ? error.message : 'Unable to complete spatial query.',
+          total: scopedFeatures.length,
+        });
+      }
+    },
+    [
+      bufferMeters,
+      distanceMeters,
+      getLocationClient,
+      invalidateLocationQuery,
+      onApply,
+      relation,
+      scopedFeatures,
+      sourceFeatures,
+    ]
+  );
+
+  const preview = () => {
+    if (tab === 'attributes') {
+      setOutcome(runAttributeQuery());
+      return;
     }
-
-    return { features: Array.from(matched), error: null, total: scopedFeatures.length };
-  }, [bufferMeters, distanceMeters, relation, scopedFeatures, sourceFeatures]);
-
-  const preview = () => setOutcome(tab === 'attributes' ? runAttributeQuery() : runLocationQuery());
+    void runLocationQueryAsync(false, action);
+  };
 
   const apply = () => {
-    const result = tab === 'attributes' ? runAttributeQuery() : runLocationQuery();
-    setOutcome(result);
-    if (!result.error) onApply(action, result.features);
+    if (tab === 'attributes') {
+      const result = runAttributeQuery();
+      setOutcome(result);
+      if (!result.error) onApply(action, result.features);
+      return;
+    }
+    void runLocationQueryAsync(true, action);
   };
 
   const previewLabel = outcome
@@ -410,6 +562,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
       <Tabs
         value={tab}
         onValueChange={(value) => {
+          invalidateLocationQuery();
           setTab(value as 'attributes' | 'location');
           setOutcome(null);
         }}
@@ -567,6 +720,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
               id="location-relation"
               value={relation}
               onChange={(event) => {
+                invalidateLocationQuery();
                 setRelation(event.target.value as SpatialRelation);
                 setOutcome(null);
               }}
@@ -589,6 +743,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                 min={1}
                 value={distanceMeters}
                 onChange={(event) => {
+                  invalidateLocationQuery();
                   setDistanceMeters(event.target.value);
                   setOutcome(null);
                 }}
@@ -607,6 +762,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
               min={0}
               value={bufferMeters}
               onChange={(event) => {
+                invalidateLocationQuery();
                 setBufferMeters(event.target.value);
                 setOutcome(null);
               }}
@@ -655,6 +811,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
         <button
           type="button"
           onClick={() => {
+            invalidateLocationQuery();
             onClear();
             setOutcome(null);
           }}
@@ -664,7 +821,27 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
         </button>
       </div>
 
-      {previewLabel && (
+      {isLocationQueryRunning && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-2 flex items-center justify-between gap-2 rounded-md border border-surface-200 bg-surface-100 px-2 py-1.5 text-[11px] font-medium text-surface-700 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-primary-500" aria-hidden="true" />
+            Running location query…
+          </span>
+          <button
+            type="button"
+            onClick={invalidateLocationQuery}
+            className="inline-flex min-h-[28px] items-center rounded px-2 text-[11px] font-semibold text-surface-700 hover:bg-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-200 dark:hover:bg-surface-700"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {!isLocationQueryRunning && previewLabel && (
         <p
           role="status"
           aria-live="polite"
