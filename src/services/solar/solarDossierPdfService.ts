@@ -64,14 +64,23 @@ import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import type { SolarScreeningDossier } from '../../types/solarReport';
 import { createReportSealRecordWithArtifact } from '../reports/ReportSealEngine';
 import { ReportSealStore } from '../reports/ReportSealStore';
+import {
+  embedBrandingLogoInPdf,
+  resolvePdfBranding,
+  tryFetchLogoPngBytes,
+} from '../branding/pdfBrandingAdapter';
+import type {
+  BrandingResolutionInput,
+  ResolvedPdfBranding,
+} from '../branding/types';
 
 const PAGE_WIDTH = 595.28; // A4 width in points
 const PAGE_HEIGHT = 841.89; // A4 height in points
 const MARGIN = 54;
 const CONTENT_WIDTH = PAGE_WIDTH - 2 * MARGIN;
 
-const primaryColor = rgb(0.055, 0.596, 0.851); // #0e98d9 canonical primary blue
-const primaryDark = rgb(0.02, 0.35, 0.55);
+const DEFAULT_PRIMARY_COLOR = rgb(0.055, 0.596, 0.851); // #0e98d9 canonical primary blue
+const DEFAULT_PRIMARY_DARK = rgb(0.02, 0.35, 0.55);
 const surfaceLight = rgb(0.96, 0.97, 0.98);
 const dividerColor = rgb(0.85, 0.88, 0.92);
 const textDark = rgb(0.10, 0.14, 0.18);
@@ -91,6 +100,8 @@ export interface SolarDossierPdfOptions {
   generatedByUserId?: string;
   /** Optional data-quality notice drawn beside the site coordinates. */
   assumptionsNotice?: string;
+  /** Optional tenant white-label branding configuration. */
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
 export interface SolarDossierPdfResult {
@@ -109,9 +120,16 @@ function zar(amount: number): string {
 /**
  * Draws a section heading band on a page.
  */
-function headingBand(page: any, y: number, text: string, font: any, size = 13): number {
+function headingBand(
+  page: any,
+  y: number,
+  text: string,
+  font: any,
+  bandColor: any = DEFAULT_PRIMARY_COLOR,
+  size = 13
+): number {
   page.drawRectangle({
-    x: MARGIN, y, width: CONTENT_WIDTH, height: 22, color: primaryColor,
+    x: MARGIN, y, width: CONTENT_WIDTH, height: 22, color: bandColor,
   });
   page.drawText(text, {
     x: MARGIN + 10, y: y + 7, size, font, color: rgb(1, 1, 1),
@@ -149,11 +167,19 @@ function statsGrid(page: any, y: number, rows: Array<[string, string]>, font: an
  */
 async function buildSolarDossierPdfDocument(
   dossier: SolarScreeningDossier,
-  options: SolarDossierPdfOptions
+  options: SolarDossierPdfOptions,
+  resolvedBranding: ResolvedPdfBranding
 ): Promise<PDFDocument> {
   const pdfDoc = await PDFDocument.create();
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+  const primaryColor = resolvedBranding.isWhiteLabeled
+    ? rgb(resolvedBranding.primaryRgb.r, resolvedBranding.primaryRgb.g, resolvedBranding.primaryRgb.b)
+    : DEFAULT_PRIMARY_COLOR;
+  const primaryDark = resolvedBranding.isWhiteLabeled
+    ? rgb(resolvedBranding.primaryDarkRgb.r, resolvedBranding.primaryDarkRgb.g, resolvedBranding.primaryDarkRgb.b)
+    : DEFAULT_PRIMARY_DARK;
 
   const manifest = dossier.manifest;
   const comparison = dossier.twoBranchComparison;
@@ -164,10 +190,29 @@ async function buildSolarDossierPdfDocument(
   {
     const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
     page.drawRectangle({ x: 0, y: PAGE_HEIGHT - 60, width: PAGE_WIDTH, height: 60, color: primaryDark });
-    page.drawText('CAPEWISE SOLAR SCREENING DOSSIER', { x: MARGIN, y: PAGE_HEIGHT - 40, size: 16, font: boldFont, color: rgb(1, 1, 1) });
-    page.drawText(`Dossier ${dossier.dossierId}  ·  ${dossier.generatedAt.slice(0, 10)}`, { x: MARGIN, y: PAGE_HEIGHT - 56, size: 9, font, color: rgb(0.9, 0.92, 0.95) });
 
-    let y = headingBand(page, PAGE_HEIGHT - 100, '1 · Property Identification', boldFont);
+    const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+      maxWidth: 36,
+      maxHeight: 36,
+    });
+    let headerTextX = MARGIN;
+    if (embeddedLogo) {
+      page.drawImage(embeddedLogo.image, {
+        x: MARGIN,
+        y: PAGE_HEIGHT - 30 - embeddedLogo.height / 2,
+        width: embeddedLogo.width,
+        height: embeddedLogo.height,
+      });
+      headerTextX = MARGIN + embeddedLogo.width + 12;
+    }
+
+    const headerTitle = resolvedBranding.isWhiteLabeled
+      ? `${resolvedBranding.displayNameUpper} — SOLAR SCREENING DOSSIER`
+      : 'CAPEWISE SOLAR SCREENING DOSSIER';
+    page.drawText(headerTitle, { x: headerTextX, y: PAGE_HEIGHT - 40, size: 15, font: boldFont, color: rgb(1, 1, 1) });
+    page.drawText(`Dossier ${dossier.dossierId}  ·  ${dossier.generatedAt.slice(0, 10)}`, { x: headerTextX, y: PAGE_HEIGHT - 56, size: 9, font, color: rgb(0.9, 0.92, 0.95) });
+
+    let y = headingBand(page, PAGE_HEIGHT - 100, '1 · Property Identification', boldFont, primaryColor);
     y = fieldRow(page, y, 'Site ID', manifest.siteId, font);
     y = fieldRow(page, y, 'ERF Number', manifest.erfNumber ?? '—', font);
     y = fieldRow(page, y, 'Suburb', manifest.suburb ?? '—', font);
@@ -179,7 +224,7 @@ async function buildSolarDossierPdfDocument(
     y = fieldRow(page, y, 'Projected CRS', manifest.projectedCrs, font);
     y -= 8;
 
-    y = headingBand(page, y, '2 · Roof Footprint & System Sizing', boldFont);
+    y = headingBand(page, y, '2 · Roof Footprint & System Sizing', boldFont, primaryColor);
     y = fieldRow(page, y, 'Capacity (kWp)', `${manifest.pvSystem.capacityKwp} kWp`, font);
     y = fieldRow(page, y, 'Azimuth (°)', `${manifest.pvSystem.azimuthDegrees.toFixed(0)}°`, font);
     y = fieldRow(page, y, 'Tilt (°)', `${manifest.pvSystem.tiltDegrees.toFixed(0)}°`, font);
@@ -187,7 +232,7 @@ async function buildSolarDossierPdfDocument(
     y = fieldRow(page, y, 'PV Provenance', manifest.pvSystem.provenance, font);
     y -= 8;
 
-    y = headingBand(page, y, '3 · Two-Branch CoCT vs Eskom Comparison', boldFont);
+    y = headingBand(page, y, '3 · Two-Branch CoCT vs Eskom Comparison', boldFont, primaryColor);
     const coct = comparison.coctBranch;
     const eskom = comparison.eskomBranch;
     y = fieldRow(page, y, 'CoCT Tariff Plan', coct.tariffPlan.tariffName, font);
@@ -209,7 +254,7 @@ async function buildSolarDossierPdfDocument(
   // ---------- Page 2: Energy Balance, Dispatch, Self-Consumption ----------
   {
     const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    let y = headingBand(page, PAGE_HEIGHT - 70, '4 · Monthly Energy Balance & Dispatch', boldFont);
+    let y = headingBand(page, PAGE_HEIGHT - 70, '4 · Monthly Energy Balance & Dispatch', boldFont, primaryColor);
 
     const coctSummary = comparison.coctBranch.causalSummary;
     y = fieldRow(page, y, 'Total PV Yield (kWh)', coctSummary.totalPvYieldKwh.toLocaleString(undefined, { minimumFractionDigits: 1 }), font);
@@ -220,7 +265,7 @@ async function buildSolarDossierPdfDocument(
     y = fieldRow(page, y, 'Grid Import (kWh)', coctSummary.totalGridImportKwh.toLocaleString(undefined, { minimumFractionDigits: 1 }), font);
     y -= 8;
 
-    y = headingBand(page, y, '5 · Self-Consumption vs Feed-In', boldFont);
+    y = headingBand(page, y, '5 · Self-Consumption vs Feed-In', boldFont, primaryColor);
     y = fieldRow(page, y, 'Self-Consumption (kWh)', coctSummary.selfConsumptionKwh.toLocaleString(undefined, { minimumFractionDigits: 1 }), font);
     y = fieldRow(page, y, 'Self-Consumption %', `${coctSummary.selfConsumptionPercent.toFixed(1)}%`, font);
     y = fieldRow(page, y, 'Solar Fraction %', `${coctSummary.solarFractionPercent.toFixed(1)}%`, font);
@@ -240,7 +285,7 @@ async function buildSolarDossierPdfDocument(
   // ---------- Page 3: 20-Year Cash Flows, NPV, IRR, Sensitivity ----------
   {
     const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    let y = headingBand(page, PAGE_HEIGHT - 70, '6 · 20-Year Lifecycle Cash Flows', boldFont);
+    let y = headingBand(page, PAGE_HEIGHT - 70, '6 · 20-Year Lifecycle Cash Flows', boldFont, primaryColor);
 
     y = fieldRow(page, y, 'Net Present Value (NPV)', zar(financing.netPresentValueZar), font);
     y = fieldRow(page, y, 'Internal Rate of Return (IRR)', financing.internalRateOfReturnPercent === null ? 'n/a' : `${financing.internalRateOfReturnPercent.toFixed(2)}%`, font);
@@ -250,7 +295,7 @@ async function buildSolarDossierPdfDocument(
     y = fieldRow(page, y, 'Total Lifetime Net Benefit', zar(financing.totalLifetimeNetBenefitZar), font);
     y -= 8;
 
-    y = headingBand(page, y, '7 · Sensitivity Grid (3×3)', boldFont);
+    y = headingBand(page, y, '7 · Sensitivity Grid (3×3)', boldFont, primaryColor);
     const scenarios = (financing as any).sensitivityScenarios ?? [];
     if (scenarios.length > 0) {
       const headerRow = ['Escalation', 'Capex ×', 'Adjusted Capex', 'NPV', 'Payback', 'IRR'];
@@ -281,7 +326,7 @@ async function buildSolarDossierPdfDocument(
   // ---------- Page 4: Permissions Checklist, Official Links, Seal ----------
   {
     const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    let y = headingBand(page, PAGE_HEIGHT - 70, '8 · Permissions Checklist (PROPOSED references)', boldFont);
+    let y = headingBand(page, PAGE_HEIGHT - 70, '8 · Permissions Checklist (PROPOSED references)', boldFont, primaryColor);
 
     y = fieldRow(page, y, 'SSEG Application Required', String(permissions.ssegApplicationRequired), font);
     y = fieldRow(page, y, 'SSEG Category', permissions.ssegCategory, font);
@@ -299,7 +344,7 @@ async function buildSolarDossierPdfDocument(
     }
     y -= 8;
 
-    y = headingBand(page, y, '9 · Official References (PROPOSED_REFERENCE)', boldFont);
+    y = headingBand(page, y, '9 · Official References (PROPOSED_REFERENCE)', boldFont, primaryColor);
     for (const ref of permissions.officialReferences) {
       page.drawText(`• ${ref.title}`, { x: MARGIN, y, size: 9, font, color: textDark });
       page.drawText(`[${ref.regulatoryAuthority}] ${ref.url}`, { x: MARGIN + 12, y: y + 10, size: 7, font, color: textMuted });
@@ -309,10 +354,20 @@ async function buildSolarDossierPdfDocument(
     y -= 8;
 
     // Licensing attributions
-    y = headingBand(page, y, '10 · Dataset Licensing Attributions', boldFont);
+    y = headingBand(page, y, '10 · Dataset Licensing Attributions', boldFont, primaryColor);
     for (const lic of manifest.datasetLicences) {
       page.drawText(`• ${lic.dataset} — ${lic.licenceType} ${lic.attributionRequired ? '(attribution required)' : ''}`, { x: MARGIN, y, size: 9, font, color: textDark });
       y -= 14;
+    }
+
+    if (resolvedBranding.customDisclaimer) {
+      page.drawText(resolvedBranding.customDisclaimer.slice(0, 115), {
+        x: MARGIN,
+        y: 128,
+        size: 7,
+        font,
+        color: textMuted,
+      });
     }
 
     // Cryptographic seal stamp
@@ -385,7 +440,17 @@ export async function generateDossierPdf(
   dossier: SolarScreeningDossier,
   options: SolarDossierPdfOptions
 ): Promise<SolarDossierPdfResult> {
-  const pdfDoc = await buildSolarDossierPdfDocument(dossier, options);
+  const baseResolved = resolvePdfBranding(options.branding ?? null);
+  const prefetchedLogoBytes =
+    baseResolved.isWhiteLabeled && !baseResolved.logoPngBytes && baseResolved.logoUrl
+      ? await tryFetchLogoPngBytes(baseResolved.logoUrl)
+      : baseResolved.logoPngBytes ?? null;
+  const resolvedBranding: ResolvedPdfBranding = {
+    ...baseResolved,
+    logoPngBytes: prefetchedLogoBytes,
+  };
+
+  const pdfDoc = await buildSolarDossierPdfDocument(dossier, options, resolvedBranding);
   const pdfBytes = await pdfDoc.save();
 
   if (options.tier === 'SEALED') {
