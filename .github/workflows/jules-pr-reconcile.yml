@@ -65,6 +65,13 @@
 #     targeting `master`, and extended the settings health check to
 #     report `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY`
 #     configuration status.
+#   - 2026-12-26: added `Recover action_required PR CI` step to detect
+#     same-repository open non-draft PRs targeting `master` with 0
+#     `CI & Security Checks` runs and >=1 `action_required` check suite,
+#     and dispatch `ci.yml` once per head SHA (capped at 5 per sweep,
+#     skipping forks, drafts, and `do-not-merge`/`manual-review` PRs).
+#     Note: `workflow_dispatch` on `ci.yml` does not trigger the other
+#     6 `pull_request` workflows and adds up to 30 minutes of delay.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata and bare Git objects,
@@ -345,7 +352,7 @@ jobs:
             --repo "${{ github.repository }}" \
             --state open \
             --limit 100 \
-            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state \
+            --json number,title,isDraft,isCrossRepository,labels,headRefName,baseRefName,mergeable,headRefOid,state \
             2>&1)
 
           PR_COUNT=$(echo "$OPEN_PRS" | jq 'length')
@@ -753,3 +760,158 @@ jobs:
             echo "::warning::Failed to dispatch fallback ci.yml run for master HEAD $SHORT_SHA."
             echo "- ❌ Failed to dispatch fallback \`ci.yml\` run for \`$SHORT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Recover action_required PR CI
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
+          MAX_RECOVERY_DISPATCHES: "5"
+        run: |
+          set -euo pipefail
+
+          {
+            echo ""
+            echo "### Action-required PR CI recovery"
+            echo ""
+            echo "> **Limitation:** Automated \`workflow_dispatch\` recovery only runs \`ci.yml\` (\`CI & Security Checks\`) on up to 30-minute reconciliation intervals and does not trigger the other 6 \`pull_request\` workflows (\`codeql.yml\`, \`lighthouse-ci.yml\`, \`pr-labeler.yml\`, \`pr-title-lint.yml\`, etc.) until \`AUTOMATION_APP_ID\` and \`AUTOMATION_APP_PRIVATE_KEY\` are configured."
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if ! printf '%s\n' "${OPEN_PRS:-[]}" | jq -e 'type == "array"' >/dev/null 2>&1; then
+            echo "::warning::Unable to parse open PR list; skipping action_required PR CI recovery."
+            echo "- ⚠️ Unable to parse open PR list; skipped recovery sweep." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          {
+            echo "| PR | Branch | Head SHA | Check Suites | Action |"
+            echo "|----|--------|----------|--------------|--------|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          DISPATCHED_COUNT=0
+          ALREADY_RUNNING_COUNT=0
+          DEFERRED_COUNT=0
+          SKIPPED_FORK_COUNT=0
+          ERROR_COUNT=0
+
+          while IFS= read -r pr; do
+            [[ -z "$pr" ]] && continue
+
+            PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
+            PR_STATE=$(printf '%s\n' "$pr" | jq -r '.state // ""')
+            BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName // ""')
+            HEAD_REF=$(printf '%s\n' "$pr" | jq -r '.headRefName // ""')
+            HEAD_SHA=$(printf '%s\n' "$pr" | jq -r '.headRefOid // ""')
+            IS_DRAFT=$(printf '%s\n' "$pr" | jq -r '.isDraft')
+            IS_CROSS_REPO=$(printf '%s\n' "$pr" | jq -r '.isCrossRepository')
+
+            if [[ "$PR_STATE" != "OPEN" || "$BASE_REF" != "master" ]]; then
+              continue
+            fi
+
+            SAFE_HEAD_REF=$(printf '%s' "$HEAD_REF" | tr -d '`\r\n|' | cut -c1-80)
+            SHORT_SHA="${HEAD_SHA:0:8}"
+
+            # Security guardrail: never dispatch workflow_dispatch for cross-repository fork PRs.
+            if [[ "$IS_CROSS_REPO" != "false" ]]; then
+              echo "PR #$PR_NUM: skipping cross-repository fork PR (isCrossRepository=$IS_CROSS_REPO)."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | \`$SHORT_SHA\` | - | ⏭ Skipped (cross-repository fork) |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_FORK_COUNT=$((SKIPPED_FORK_COUNT + 1))
+              continue
+            fi
+
+            # Never dispatch for draft PRs or PRs carrying opt-out labels.
+            if [[ "$IS_DRAFT" != "false" ]]; then
+              continue
+            fi
+
+            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review")' >/dev/null 2>&1; then
+              continue
+            fi
+
+            if [[ -z "$HEAD_SHA" || "$HEAD_SHA" == "null" || -z "$HEAD_REF" || "$HEAD_REF" == "null" ]]; then
+              echo "::warning::PR #$PR_NUM missing headRefOid or headRefName; skipping CI recovery."
+              continue
+            fi
+
+            CI_CHECK_COUNT=$(gh api \
+              "repos/${REPO}/commits/${HEAD_SHA}/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.name == "CI & Security Checks")] | length' \
+              2>/dev/null || echo "")
+
+            if ! [[ "$CI_CHECK_COUNT" =~ ^[0-9]+$ ]]; then
+              echo "::warning::PR #$PR_NUM ($SHORT_SHA): unable to query check-runs; skipping CI recovery."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | \`$SHORT_SHA\` | API error (check-runs) | ⚠️ Skipped |" >> "$GITHUB_STEP_SUMMARY"
+              ERROR_COUNT=$((ERROR_COUNT + 1))
+              continue
+            fi
+
+            if [[ "$CI_CHECK_COUNT" -gt 0 ]]; then
+              continue
+            fi
+
+            ACTION_REQUIRED_SUITES=$(gh api \
+              "repos/${REPO}/commits/${HEAD_SHA}/check-suites?per_page=100" \
+              --jq '[.check_suites[] | select(.conclusion == "action_required")] | length' \
+              2>/dev/null || echo "")
+
+            if ! [[ "$ACTION_REQUIRED_SUITES" =~ ^[0-9]+$ ]]; then
+              echo "::warning::PR #$PR_NUM ($SHORT_SHA): unable to query check-suites; skipping CI recovery."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | \`$SHORT_SHA\` | API error (check-suites) | ⚠️ Skipped |" >> "$GITHUB_STEP_SUMMARY"
+              ERROR_COUNT=$((ERROR_COUNT + 1))
+              continue
+            fi
+
+            if [[ "$ACTION_REQUIRED_SUITES" -eq 0 ]]; then
+              continue
+            fi
+
+            ENCODED_BRANCH=$(jq -rn --arg b "$HEAD_REF" '$b | @uri')
+            NON_ACTION_REQUIRED_RUNS=$(gh api \
+              "repos/${REPO}/actions/workflows/ci.yml/runs?branch=${ENCODED_BRANCH}&head_sha=${HEAD_SHA}&per_page=5" \
+              --jq '[.workflow_runs[] | select(.conclusion != "action_required")] | length' \
+              2>/dev/null || echo "")
+
+            if ! [[ "$NON_ACTION_REQUIRED_RUNS" =~ ^[0-9]+$ ]]; then
+              echo "::warning::PR #$PR_NUM ($SHORT_SHA): unable to query ci.yml runs; skipping dispatch to avoid duplicates."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | \`$SHORT_SHA\` | $ACTION_REQUIRED_SUITES \`action_required\` | ⚠️ API error (workflow runs) |" >> "$GITHUB_STEP_SUMMARY"
+              ERROR_COUNT=$((ERROR_COUNT + 1))
+              continue
+            fi
+
+            if [[ "$NON_ACTION_REQUIRED_RUNS" -gt 0 ]]; then
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | \`$SHORT_SHA\` | $ACTION_REQUIRED_SUITES \`action_required\` | ⏳ Existing \`ci.yml\` run(s) ($NON_ACTION_REQUIRED_RUNS) — skipping duplicate |" >> "$GITHUB_STEP_SUMMARY"
+              ALREADY_RUNNING_COUNT=$((ALREADY_RUNNING_COUNT + 1))
+              continue
+            fi
+
+            if [[ "$DISPATCHED_COUNT" -ge "$MAX_RECOVERY_DISPATCHES" ]]; then
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | \`$SHORT_SHA\` | $ACTION_REQUIRED_SUITES \`action_required\` | ⏸ Deferred (per-sweep cap $MAX_RECOVERY_DISPATCHES reached) |" >> "$GITHUB_STEP_SUMMARY"
+              DEFERRED_COUNT=$((DEFERRED_COUNT + 1))
+              continue
+            fi
+
+            echo "::notice::PR #$PR_NUM ($SHORT_SHA) has 0 'CI & Security Checks' runs and $ACTION_REQUIRED_SUITES action_required check suite(s); dispatching ci.yml on ref $HEAD_REF."
+            if gh workflow run ci.yml \
+              --repo "$REPO" \
+              --ref "$HEAD_REF" 2>&1; then
+              DISPATCHED_COUNT=$((DISPATCHED_COUNT + 1))
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | \`$SHORT_SHA\` | $ACTION_REQUIRED_SUITES \`action_required\` | 🚀 Dispatched \`ci.yml\` |" >> "$GITHUB_STEP_SUMMARY"
+              sleep 3
+            else
+              ERROR_COUNT=$((ERROR_COUNT + 1))
+              echo "::warning::PR #$PR_NUM ($SHORT_SHA): failed to dispatch ci.yml on ref $HEAD_REF."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | \`$SHORT_SHA\` | $ACTION_REQUIRED_SUITES \`action_required\` | ❌ Dispatch failed |" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[]')
+
+          {
+            echo ""
+            echo "- Dispatched \`ci.yml\` recovery runs: $DISPATCHED_COUNT (cap: $MAX_RECOVERY_DISPATCHES)"
+            echo "- Already queued/in-progress/completed (skipped duplicate): $ALREADY_RUNNING_COUNT"
+            echo "- Deferred to next sweep (cap reached): $DEFERRED_COUNT"
+            echo "- Cross-repository forks skipped: $SKIPPED_FORK_COUNT"
+            echo "- API/dispatch errors: $ERROR_COUNT"
+          } >> "$GITHUB_STEP_SUMMARY"
