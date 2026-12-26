@@ -365,6 +365,8 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             }}
             title={isExpanded ? 'Collapse Panel' : 'Expand Panel'}
             aria-label={isExpanded ? 'Collapse Discovery Panel' : 'Expand Discovery Panel'}
+            aria-expanded={isExpanded}
+            aria-controls="left-discovery-rail-drawer"
             className="flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
           >
             {isExpanded ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
@@ -374,7 +376,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
 
       {/* Expandable Tool Content Drawer */}
       {isExpanded && (
-        <div className="flex-1 h-full flex flex-col min-w-0 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border-r border-surface-200/70 dark:border-surface-700/60 shadow-xl overflow-hidden">
+        <div id="left-discovery-rail-drawer" className="flex-1 h-full flex flex-col min-w-0 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border-r border-surface-200/70 dark:border-surface-700/60 shadow-xl overflow-hidden">
           {/* Header */}
           <div className="px-3.5 py-2 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center justify-between bg-surface-50/90 dark:bg-surface-900/90 shrink-0 h-13">
             <h2 className="text-xs font-semibold text-surface-900 dark:text-surface-100 font-display truncate">
