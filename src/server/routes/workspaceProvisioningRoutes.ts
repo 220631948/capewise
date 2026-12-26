@@ -58,6 +58,7 @@ import type { RequestHandler } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import { TenantMembershipService } from '../../services/tenancy/TenantMembershipService.ts';
 
 export interface WorkspaceProvisioningDependencies {
   getDb: () => any;
@@ -220,6 +221,17 @@ export function createProvisionPersonalWorkspaceHandler(
           },
           { merge: true },
         ),
+        new TenantMembershipService(db)
+          .upsertMembership({
+            uid,
+            tenantId,
+            tenantName,
+            role: resolvedRole,
+            status: 'active',
+            email,
+            source: 'provisioning',
+          })
+          .catch(() => null),
       ]);
 
       const nextClaims: Record<string, unknown> = {
@@ -397,6 +409,17 @@ export function createAutoProvisionWorkspaceHandler(
           },
           { merge: true },
         ),
+        new TenantMembershipService(db)
+          .upsertMembership({
+            uid,
+            tenantId,
+            tenantName: workspaceName,
+            role: 'tenant_admin',
+            status: 'active',
+            email,
+            source: 'provisioning',
+          })
+          .catch(() => null),
       ]);
 
       const customToken = await authService.createCustomToken(uid, claims);

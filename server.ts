@@ -601,7 +601,19 @@ import {
   type ApiKeysRouteDependencies,
 } from './src/server/routes/apiKeysRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
-import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
+import {
+  createWorkspacesHandler,
+  createWorkspaceMembershipsHandler,
+  createSwitchWorkspaceHandler,
+  createUpdateWorkspaceSeatsHandler,
+} from './src/server/routes/workspacesRoutes.ts';
+import {
+  TenantMembershipService,
+  MembershipSeatLimitError,
+  membershipDocId,
+  resolveEffectiveMaxUsers,
+  TENANT_MEMBERSHIPS_COLLECTION,
+} from './src/services/tenancy/TenantMembershipService.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 import { warmChoroplethCache } from './src/server/routes/suburbRoutes.ts';
 import {
@@ -5661,6 +5673,17 @@ async function startServer() {
           },
           { merge: true },
         ),
+        new TenantMembershipService(db)
+          .upsertMembership({
+            uid,
+            tenantId,
+            tenantName,
+            role: 'tenant_admin',
+            status: 'active',
+            email,
+            source: 'onboard',
+          })
+          .catch(() => null),
       ]);
       
       // We must generate a new custom token for the user to sign in with,
@@ -5694,8 +5717,13 @@ async function startServer() {
     }),
   );
 
-  // Handler lives in src/server/routes/workspacesRoutes.ts; requireAuth() stays inline here.
-  app.get('/api/workspaces', requireAuth(), createWorkspacesHandler({ getDb }));
+  // Workspace directory, memberships, switch, and seat override handlers live in
+  // src/server/routes/workspacesRoutes.ts; requireAuth() stays inline here.
+  const workspacesRouteDeps = { getDb, getAdminAuth, getAuditLogService };
+  app.get('/api/workspaces', requireAuth(), createWorkspacesHandler(workspacesRouteDeps));
+  app.get('/api/workspaces/memberships', requireAuth(), createWorkspaceMembershipsHandler(workspacesRouteDeps));
+  app.post('/api/workspaces/switch', requireAuth(), createSwitchWorkspaceHandler(workspacesRouteDeps));
+  app.patch('/api/workspaces/:tenantId/seats', requireAuth(), createUpdateWorkspaceSeatsHandler(workspacesRouteDeps));
 
   // =========================================================================
   // CAPEWISE URBAN PLANNING INTELLIGENCE API ROUTES (Features 1-10)
@@ -8042,6 +8070,24 @@ async function startServer() {
         updatedAt: new Date()
       }, { merge: true });
 
+      // 5. Server-managed Tenant Membership Document
+      const onboardNowIso = new Date().toISOString();
+      const membershipRef = db
+        .collection(TENANT_MEMBERSHIPS_COLLECTION)
+        .doc(membershipDocId(uid, sanitizedTenantId));
+      batch.set(membershipRef, {
+        id: membershipDocId(uid, sanitizedTenantId),
+        uid,
+        tenantId: sanitizedTenantId,
+        tenantName,
+        role: targetRole,
+        status: 'active',
+        email: decodedToken.email || null,
+        source: 'onboard',
+        createdAt: onboardNowIso,
+        updatedAt: onboardNowIso,
+      }, { merge: true });
+
       // Commit the database updates with superadmin privileges
       await batch.commit();
       console.log(`[API Onboard] Server-side database batch committed successfully for UID: ${uid}`);
@@ -8147,13 +8193,47 @@ async function startServer() {
         (existingProfileSnap.exists ? existingProfileSnap.data()?.tenantId : undefined);
 
       const inviteService = getTenantInviteService();
+      const membershipService = new TenantMembershipService(db);
       let isPersonalWorkspaceUpgrade = false;
+
+      const preCheck = await inviteService.getInvite(cleanCode);
+      if (preCheck) {
+        // Enforce live maxUsers seat parity before redeeming invite for a non-member
+        const alreadyClaimedByCaller = Array.isArray(preCheck.claimedBy) && preCheck.claimedBy.includes(uid);
+        const existingMembership = await membershipService.getMembership(uid, preCheck.tenantId);
+        if (!alreadyClaimedByCaller && existingMembership?.status !== 'active') {
+          const [targetTenantSnap, targetSubSnap, activeCount] = await Promise.all([
+            db.collection('tenants').doc(preCheck.tenantId).get(),
+            db.collection('subscriptions').doc(preCheck.tenantId).get().catch(() => null),
+            membershipService.countActiveMembersForTenant(preCheck.tenantId),
+          ]);
+          if (targetTenantSnap.exists) {
+            const targetTenantData = targetTenantSnap.data() || {};
+            const targetSubData = targetSubSnap?.exists ? targetSubSnap.data() : null;
+            const maxUsers = resolveEffectiveMaxUsers(targetTenantData, targetSubData);
+            const storedCurrent = Number(targetTenantData.currentUsers ?? 0);
+            const currentUsers = Math.max(
+              Number.isFinite(storedCurrent) ? storedCurrent : 0,
+              activeCount ?? 0,
+            );
+            if (currentUsers >= maxUsers) {
+              return res.status(409).json({
+                error: `Workspace seat limit reached (${currentUsers} of ${maxUsers} seats used). Ask your workspace administrator to upgrade the plan.`,
+                code: 'SEAT_LIMIT_REACHED',
+                upgradeRequired: true,
+                upgradeUrl: '/app/settings?tab=billing',
+                currentUsers,
+                maxUsers,
+              });
+            }
+          }
+        }
+      }
 
       // Invariant: An account cannot be rebound to another organization tenant.
       // Single-owner auto-provisioned personal workspaces may upgrade ONLY after
       // server-side Firestore verification and explicit user confirmation.
       if (existingTenantId) {
-        const preCheck = await inviteService.getInvite(cleanCode);
         if (preCheck && preCheck.tenantId !== existingTenantId) {
           const existingTenantSnap = await db.collection('tenants').doc(existingTenantId).get();
           const existingTenantData = existingTenantSnap.exists ? existingTenantSnap.data() : null;
@@ -8256,6 +8336,16 @@ async function startServer() {
       }, { merge: true });
 
       await batch.commit();
+      await membershipService.upsertMembership({
+        uid,
+        tenantId,
+        tenantName,
+        role,
+        status: 'active',
+        email: decodedToken.email || null,
+        source: 'invite',
+        syncTenantSeatCount: !alreadyClaimed,
+      });
       console.log(`[API Invite] Database updates successfully committed for UID: ${uid}`);
 
       // Apply Custom Custom User Claims
@@ -8403,6 +8493,38 @@ async function startServer() {
             error: access.error ?? 'Forbidden',
           });
         }
+      }
+
+      // Enforce live maxUsers seat limit parity on new member activation
+      const membershipService = new TenantMembershipService(db);
+      const targetTenantSnap = await db.collection('tenants').doc(targetTenantId).get();
+      const targetTenantData = targetTenantSnap.exists ? (targetTenantSnap.data() || {}) : {};
+      const targetTenantName =
+        (typeof targetTenantData.name === 'string' && targetTenantData.name.trim()) || targetTenantId;
+      try {
+        await membershipService.upsertMembership({
+          uid: targetUser.uid,
+          tenantId: targetTenantId,
+          tenantName: targetTenantName,
+          role,
+          status: 'active',
+          email,
+          source: 'admin_add',
+          enforceSeatLimit: true,
+          syncTenantSeatCount: true,
+        });
+      } catch (seatErr) {
+        if (seatErr instanceof MembershipSeatLimitError) {
+          return res.status(seatErr.statusCode).json({
+            error: seatErr.message,
+            code: seatErr.code,
+            upgradeRequired: seatErr.upgradeRequired,
+            upgradeUrl: seatErr.upgradeUrl,
+            currentUsers: seatErr.currentUsers,
+            maxUsers: seatErr.maxUsers,
+          });
+        }
+        throw seatErr;
       }
 
       const claims = { role, tenantId: targetTenantId, isSuperAdmin: role === 'super_admin' };

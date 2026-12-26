@@ -278,6 +278,16 @@ service cloud.firestore {
       allow read, write: if false; // Legacy invites locked
     }
 
+    // ─── Tenant Memberships (Server Admin SDK writes only; read scoped to owner/tenant_admin/super_admin) ────
+    match /tenant_memberships/{membershipId} {
+      allow read: if isAuth() && (
+        isSuperAdmin() ||
+        resource.data.get('uid', '') == request.auth.uid ||
+        isTenantAdmin(resource.data.get('tenantId', ''))
+      );
+      allow create, update, delete: if false; // Server Admin SDK writes only
+    }
+
     // ─── Users Collection (mirror with anti-role-escalation guard) ────
     match /users/{uid} {
       allow read: if isOwner(uid) || isDocTenantMember() || isSuperAdmin();
