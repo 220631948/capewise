@@ -7524,6 +7524,41 @@ async function startServer() {
         console.warn('[WEBHOOK_LEDGER] Failed to record transaction:', ledgerErr);
       }
 
+      // Send fulfillment receipt email with shortCode, sealId, and 24-hour signed download link
+      // on first-time fulfillment only. Email failures must never fail the PayFast HTTP 200 response.
+      if (result.success && !result.alreadyProcessed && buyerEmail && result.entitlementToken) {
+        try {
+          const apiBaseUrl = (
+            process.env.API_BASE_URL ||
+            process.env.APP_BASE_URL ||
+            'https://capewise.co.za'
+          ).replace(/\/$/, '');
+          const appBaseUrl = (
+            process.env.APP_BASE_URL ||
+            process.env.API_BASE_URL ||
+            'https://capewise.co.za'
+          ).replace(/\/$/, '');
+          const signedDownloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(fulfilled.sealRecord.id)}/download?token=${encodeURIComponent(result.entitlementToken)}`;
+          const recoveryUrl = `${appBaseUrl}/support/report-recovery`;
+          const fulfillmentEmailService = new CommercialRecoveryEmailService({ db });
+          await fulfillmentEmailService.deliverFulfillmentReceipt({
+            toEmail: buyerEmail,
+            sealId: fulfilled.sealRecord.id,
+            shortCode: fulfilled.sealRecord.shortCode,
+            downloadUrl: signedDownloadUrl,
+            expiresInHours: 24,
+            erfNumber: fulfilled.sealRecord.erfNumber,
+            suburb: fulfilled.sealRecord.allotmentArea,
+            recoveryUrl,
+          });
+        } catch (emailErr: unknown) {
+          const msg = emailErr instanceof Error ? emailErr.message : String(emailErr);
+          console.warn(
+            `[WEBHOOK_EMAIL] Failed to dispatch fulfillment receipt for seal=${fulfilled.sealRecord.id}: ${msg}`
+          );
+        }
+      }
+
       res.json({
         success: result.success,
         alreadyProcessed: result.alreadyProcessed,
