@@ -117,3 +117,98 @@ test('dossier generate returns an attested PDF and records the ledger entry', as
   const expected = coctFY2025(3500000, 'SR1');
   assert.equal(json.metadata.monthlyRatesZar, expected.monthlyPropertyRatesZar);
 });
+
+test('dossier generate applies Enterprise white-label branding and falls back cleanly on unreachable logo URL', async () => {
+  const brandedDb = {
+    collection: (col: string) => ({
+      doc: (id: string) => ({
+        get: async () => {
+          if (col === 'tenants' && id === 'ent-tenant') {
+            return {
+              exists: true,
+              data: () => ({
+                id: 'ent-tenant',
+                name: 'Knight Frank Cape Town',
+                tier: 'enterprise',
+                settings: {
+                  themeAccent: 'emerald',
+                  whiteLabeling: true,
+                },
+              }),
+            };
+          }
+          if (col === 'subscriptions' && id === 'ent-tenant') {
+            return {
+              exists: true,
+              data: () => ({ tenantId: 'ent-tenant', plan: 'enterprise', status: 'active' }),
+            };
+          }
+          return { exists: false, data: () => undefined };
+        },
+        collection: (sub: string) => ({
+          doc: (subId: string) => ({
+            get: async () => {
+              if (col === 'tenants' && id === 'ent-tenant' && sub === 'settings' && subId === 'branding') {
+                return {
+                  exists: true,
+                  data: () => ({
+                    agencyName: 'Knight Frank Cape Town',
+                    primaryColorHex: '#047857',
+                    logoUrl: 'http://127.0.0.1:1/unreachable-logo.png',
+                    customDisclaimer: 'Advisory prepared exclusively for institutional investment committee.',
+                    whiteLabeling: true,
+                  }),
+                };
+              }
+              return { exists: false, data: () => undefined };
+            },
+          }),
+        }),
+      }),
+    }),
+  };
+
+  const brandedApp = express();
+  brandedApp.use(express.json());
+  brandedApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => brandedDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'ent-tenant' }),
+    verificationLedger: new Map<string, any>(),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = brandedApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ erfNumber: '2048', suburb: 'Camps Bay', zoningCode: 'SR1', valuationZar: 8500000 }),
+    });
+    assert.equal(res.status, 200);
+    const json: any = await res.json();
+    assert.equal(json.success, true);
+    assert.match(json.filename, /^knight_frank_cape_town_dossier_erf_2048_.*\.pdf$/);
+    assert.match(json.sha256Digest, /^[0-9a-f]{64}$/);
+    const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
+    assert.ok(pdf.startsWith('%PDF-'), 'branded PDF must still generate when logo URL is unreachable');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
