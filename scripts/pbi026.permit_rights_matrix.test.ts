@@ -33,15 +33,36 @@ import {
   filterForGuestView,
   handleZoningFeasibilityRequest,
   isValidSg26,
+  type FeasibilityRouteDeps,
   type ZoningFeasibilityResponse,
 } from '../src/services/permitwise/PermitFeasibilityService';
+import { createPermitwiseSg26ParcelMiddleware } from '../src/services/permitwise/permitwiseSg26ParcelMiddleware';
+
+async function invokeZoningFeasibilityRoute(
+  req: any,
+  res: any,
+  deps?: FeasibilityRouteDeps & { parcelsStore?: any[] }
+): Promise<void> {
+  const { parcelsStore, ...handlerDeps } = deps ?? {};
+  let proceeded = false;
+  const middleware = createPermitwiseSg26ParcelMiddleware({
+    parcelsStore,
+    parcelMatchMode: 'legacyErfFallback',
+  });
+  middleware(req, res, () => {
+    proceeded = true;
+  });
+  if (proceeded) {
+    await handleZoningFeasibilityRequest(req, res, deps ? handlerDeps : undefined);
+  }
+}
 
 test('GET feasibility never grants full results for a verifier result without a valid uid', async (t) => {
   for (const principal of [null, {}, { uid: '' }, { uid: ' ' }, { uid: 7 }]) {
     await t.test(JSON.stringify(principal), async () => {
       let statusCode = 200;
       let body: any;
-      await handleZoningFeasibilityRequest({
+      await invokeZoningFeasibilityRoute({
         params: { sg26: 'C01600070000102900000' }, headers: { authorization: 'Bearer opaque' },
       }, {
         status(code: number) { statusCode = code; return this; },
@@ -57,7 +78,7 @@ test('GET feasibility never grants full results for a verifier result without a 
 test('GET feasibility handles malformed header arrays as guest without a server error', async () => {
   let statusCode = 200;
   let body: any;
-  await handleZoningFeasibilityRequest({
+  await invokeZoningFeasibilityRoute({
     params: { sg26: 'C01600070000102900000' }, headers: { authorization: ['Bearer opaque'] },
     query: { zoning: 'SR1' },
   }, {
@@ -220,7 +241,7 @@ test('handleZoningFeasibilityRequest - returns guest view for unauthenticated re
     json(data: any) { body = data; return this; }
   };
 
-  await handleZoningFeasibilityRequest(req as any, res as any);
+  await invokeZoningFeasibilityRoute(req as any, res as any);
 
   assert.strictEqual(statusCode, 200);
   assert.strictEqual(body.success, true);
@@ -249,7 +270,7 @@ test('handleZoningFeasibilityRequest - returns full schedule for authenticated r
     verifyToken: async (_token: string) => ({ uid: 'user-123', role: 'standard_user' }),
   };
 
-  await handleZoningFeasibilityRequest(req as any, res as any, deps);
+  await invokeZoningFeasibilityRoute(req as any, res as any, deps);
 
   assert.strictEqual(statusCode, 200);
   assert.strictEqual(body.success, true);
@@ -274,7 +295,7 @@ test('handleZoningFeasibilityRequest - returns guest tier when token passed with
   };
 
   // Calling without deps
-  await handleZoningFeasibilityRequest(req as any, res as any);
+  await invokeZoningFeasibilityRoute(req as any, res as any);
 
   assert.strictEqual(statusCode, 200);
   assert.strictEqual(body.success, true);
@@ -295,7 +316,7 @@ test('handleZoningFeasibilityRequest - rejects invalid SG26 code with HTTP 400',
     json(data: any) { body = data; return this; }
   };
 
-  await handleZoningFeasibilityRequest(req as any, res as any);
+  await invokeZoningFeasibilityRoute(req as any, res as any);
 
   assert.strictEqual(statusCode, 400);
   assert.strictEqual(body.success, false);
@@ -331,7 +352,7 @@ test('handleZoningFeasibilityRequest - handles parcelsStore integration and head
     parcelsStore,
   };
 
-  await handleZoningFeasibilityRequest(req as any, res as any, deps);
+  await invokeZoningFeasibilityRoute(req as any, res as any, deps);
 
   assert.strictEqual(statusCode, 200);
   assert.strictEqual(body.success, true);
@@ -370,7 +391,7 @@ test('GET feasibility rejects an unresolvable zoning code instead of fabricating
     await test(label, async () => {
       let statusCode = 200;
       let body: any;
-      await handleZoningFeasibilityRequest(
+      await invokeZoningFeasibilityRoute(
         { params: { sg26: 'C01600070000102900000' }, headers: {}, query },
         { status(code: number) { statusCode = code; return this; }, json(payload: any) { body = payload; return this; } },
         { parcelsStore: [] },
@@ -385,7 +406,7 @@ test('GET feasibility rejects an unresolvable zoning code instead of fabricating
 test('GET feasibility still resolves zoning from the parcel store when the caller omits it', async () => {
   let statusCode = 200;
   let body: any;
-  await handleZoningFeasibilityRequest(
+  await invokeZoningFeasibilityRoute(
     { params: { sg26: 'C01600070000102900000' }, headers: {}, query: {} },
     { status(code: number) { statusCode = code; return this; }, json(payload: any) { body = payload; return this; } },
     { parcelsStore: [{ id: 'C01600070000102900000', erfNumber: '1029', zoning: 'GB1' }] },

@@ -47,8 +47,12 @@ import {
   CHECKLIST_PROVENANCE,
   getChecklistForVerdict,
 } from './consentPrerequisiteChecklist';
-import { isValidSg26 } from './PermitFeasibilityService';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
+import {
+  findPermitwiseParcel,
+  getPermitwiseSg26Locals,
+  type PermitwiseSg26ParcelLocals,
+} from './permitwiseSg26ParcelMiddleware';
 
 export type PrerequisiteVerdict =
   | RegulatoryStatus
@@ -126,7 +130,6 @@ import type { Auth } from 'firebase-admin/auth';
 export interface PrerequisiteRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
   adminAuth?: Auth | null;
-  parcelsStore?: any[];
   scheduleRepo?: DmsScheduleRepository;
 }
 
@@ -247,13 +250,12 @@ export class ConsentPrerequisiteService {
     // 1. Resolve Zoning Code
     let rawZone = options.zoningCode;
     if (!rawZone && options.parcelsStore && Array.isArray(options.parcelsStore)) {
-      const targetSg = options.sg26?.trim()?.toUpperCase();
-      const match = options.parcelsStore.find(
-        (p) =>
-          (p.sg26Code && String(p.sg26Code).trim().toUpperCase() === targetSg) ||
-          (p.id && String(p.id).trim().toUpperCase() === targetSg) ||
-          (p.sg26 && String(p.sg26).trim().toUpperCase() === targetSg)
-      );
+      const targetSg = options.sg26?.trim()?.toUpperCase() || '';
+      const match = findPermitwiseParcel(
+        options.parcelsStore,
+        targetSg,
+        'caseInsensitiveCore'
+      ) as { zoning?: string; zoningCode?: string } | undefined;
       if (match) {
         rawZone = match.zoning || match.zoningCode;
       }
@@ -805,7 +807,11 @@ export class ConsentPrerequisiteService {
  */
 export async function handleConsentPrerequisiteRequest(
   req: any,
-  res: any,
+  res: {
+    locals?: { permitwise?: PermitwiseSg26ParcelLocals; [key: string]: unknown };
+    status: (code: number) => any;
+    json: (body: any) => any;
+  },
   deps?: PrerequisiteRouteDeps
 ): Promise<void> {
   // 1. Feature flag guard
@@ -833,15 +839,14 @@ export async function handleConsentPrerequisiteRequest(
   });
   if (!auth.ok) return;
 
-  // 3. Cadastral SG26 validation
-  const rawSg26 = req.params?.sg26;
-  if (!isValidSg26(rawSg26)) {
-    res.status(400).json({
-      error: 'SG26 code must be 26 alphanumeric characters',
-      code: 'INVALID_SG26_CODE',
-    });
-    return;
-  }
+  // 3. Cadastral SG26 & preloaded parcel from route middleware
+  const permitwise = getPermitwiseSg26Locals(res, { includeSuccessField: false });
+  if (!permitwise) return;
+
+  const cleanSg26 = permitwise.sg26;
+  const preloadedParcel = permitwise.parcel as
+    | { zoning?: string; zoningCode?: string }
+    | undefined;
 
   // 4. Input concept validation
   const body = req.body || {};
@@ -885,13 +890,13 @@ export async function handleConsentPrerequisiteRequest(
 
   const service = new ConsentPrerequisiteService(deps?.scheduleRepo);
   const result = service.evaluatePrerequisites({
-    sg26: rawSg26.trim().toUpperCase(),
-    zoningCode: zoning || req.query?.zoning,
+    sg26: cleanSg26,
+    zoningCode:
+      zoning || req.query?.zoning || preloadedParcel?.zoning || preloadedParcel?.zoningCode,
     canonicalUse: hasCanonical ? canonicalUse.trim() : undefined,
     intentQuery: hasIntent ? intentQuery.trim() : undefined,
     scale,
     correlationId: typeof correlationId === 'string' ? correlationId : String(correlationId),
-    parcelsStore: deps?.parcelsStore,
     scheduleRepo: deps?.scheduleRepo,
   });
 

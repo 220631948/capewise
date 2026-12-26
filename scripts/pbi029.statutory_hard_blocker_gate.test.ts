@@ -17,6 +17,26 @@ import {
   type BlockerRouteDeps,
 } from '../src/services/permitwise/StatutoryHardBlockerService';
 import { DepartureDeltaService } from '../src/services/permitwise/DepartureDeltaService';
+import { createPermitwiseSg26ParcelMiddleware } from '../src/services/permitwise/permitwiseSg26ParcelMiddleware';
+
+async function invokeStatutoryBlockerRoute(
+  req: any,
+  res: any,
+  deps?: BlockerRouteDeps & { parcelsStore?: any[] }
+): Promise<void> {
+  const { parcelsStore, ...handlerDeps } = deps ?? {};
+  let proceeded = false;
+  const middleware = createPermitwiseSg26ParcelMiddleware({
+    parcelsStore,
+    parcelMatchMode: 'exactSpatial',
+  });
+  middleware(req, res, () => {
+    proceeded = true;
+  });
+  if (proceeded) {
+    await handleStatutoryBlockerRequest(req, res, deps ? handlerDeps : undefined);
+  }
+}
 
 test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
 
@@ -269,17 +289,17 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     };
 
     // Case A: Invalid SG26
-    await handleStatutoryBlockerRequest({ params: { sg26: 'INVALID' } }, res as any);
+    await invokeStatutoryBlockerRoute({ params: { sg26: 'INVALID' } }, res as any);
     assert.strictEqual(statusCode, 400);
     assert.strictEqual(jsonPayload.code, 'INVALID_SG26_CODE');
 
     // Case B: Unauthenticated request
-    await handleStatutoryBlockerRequest({ params: { sg26: 'C01600070000102900000' } }, res as any);
+    await invokeStatutoryBlockerRoute({ params: { sg26: 'C01600070000102900000' } }, res as any);
     assert.strictEqual(statusCode, 401);
     assert.strictEqual(jsonPayload.code, 'UNAUTHENTICATED');
 
     // Case C: Authenticated with mock verifyToken
-    const validDeps: BlockerRouteDeps = {
+    const validDeps: BlockerRouteDeps & { parcelsStore?: any[] } = {
       verifyToken: async (token) => {
         if (token === 'valid-user-token') return { uid: 'user_123' };
         throw new Error('Invalid token');
@@ -303,7 +323,7 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
       headers: { authorization: 'Bearer valid-user-token' },
     };
 
-    await handleStatutoryBlockerRequest(validReq as any, res as any, validDeps);
+    await invokeStatutoryBlockerRoute(validReq as any, res as any, validDeps);
     assert.strictEqual(statusCode, 200);
     assert.strictEqual(jsonPayload.success, true);
     assert.strictEqual(jsonPayload.assessment.hasFatalBlocker, true);

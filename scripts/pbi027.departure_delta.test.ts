@@ -35,9 +35,30 @@ import {
   DepartureDeltaService,
   handleDepartureEvaluationRequest,
   isValidSg26,
+  type DepartureRouteDeps,
   type ProposedBuildingEnvelope,
   type ParcelSpatialContext,
 } from '../src/services/permitwise/DepartureDeltaService';
+import { createPermitwiseSg26ParcelMiddleware } from '../src/services/permitwise/permitwiseSg26ParcelMiddleware';
+
+async function invokeDepartureEvaluationRoute(
+  req: any,
+  res: any,
+  deps?: DepartureRouteDeps & { parcelsStore?: any[] }
+): Promise<void> {
+  const { parcelsStore, ...handlerDeps } = deps ?? {};
+  let proceeded = false;
+  const middleware = createPermitwiseSg26ParcelMiddleware({
+    parcelsStore,
+    parcelMatchMode: 'legacyErfFallback',
+  });
+  middleware(req, res, () => {
+    proceeded = true;
+  });
+  if (proceeded) {
+    await handleDepartureEvaluationRequest(req, res, deps ? handlerDeps : undefined);
+  }
+}
 
 
 const VALID_SG26 = 'C0160001000004920000100000';
@@ -57,7 +78,7 @@ test('departure authentication rejects malformed headers before using a verifier
     await t.test(JSON.stringify(authorization), async () => {
       const res = responseCapture();
       let verifierCalls = 0;
-      await handleDepartureEvaluationRequest({
+      await invokeDepartureEvaluationRoute({
         params: { sg26: VALID_SG26 }, headers: { authorization }, body: {},
       }, res, { verifyToken: async () => { verifierCalls++; return { uid: 'must-not-admit' }; } });
       assert.equal(res.statusCode, 401);
@@ -72,7 +93,7 @@ test('departure authentication requires a nonempty verified Firebase uid', async
   for (const principal of [null, undefined, {}, { uid: '' }, { uid: ' ' }, { uid: 7 }, { sub: 'only-sub' }]) {
     await t.test(JSON.stringify(principal) ?? 'undefined', async () => {
       const res = responseCapture();
-      await handleDepartureEvaluationRequest({
+      await invokeDepartureEvaluationRoute({
         params: { sg26: VALID_SG26 }, headers: { authorization: 'Bearer opaque' }, body: {},
       }, res, { verifyToken: async () => principal });
       assert.equal(res.statusCode, 401);
@@ -84,7 +105,7 @@ test('departure authentication requires a nonempty verified Firebase uid', async
 
 test('departure authentication reuses middleware decoded principal without another verification', async () => {
   const res = responseCapture();
-  await handleDepartureEvaluationRequest({
+  await invokeDepartureEvaluationRoute({
     params: { sg26: VALID_SG26 }, body: { zoneCode: 'SR1' },
     auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } },
   } as any, res, { verifyToken: async () => { throw new Error('must reuse middleware verification'); } });
@@ -94,7 +115,7 @@ test('departure authentication reuses middleware decoded principal without anoth
 
 test('departure authentication accepts case-insensitive Bearer scheme and Admin verifier', async () => {
   const res = responseCapture();
-  await handleDepartureEvaluationRequest({
+  await invokeDepartureEvaluationRoute({
     params: { sg26: VALID_SG26 }, headers: { authorization: 'bearer opaque' }, body: { zoneCode: 'SR1' },
   }, res, { adminAuth: { verifyIdToken: async () => ({ uid: 'admin-verified' }) } as any });
   assert.equal(res.statusCode, 200);
@@ -122,10 +143,16 @@ test('mounted departure guard returns structured 401 and passes one verified pri
     legacyHeaders: false,
     validate: { trustProxy: false, forwardedHeader: false },
   });
-  app.post('/api/permitwise/parcels/:sg26/departure-eval', departureTestLimiter, guard, async (req, res) => {
-    handlerCalls++;
-    await handleDepartureEvaluationRequest(req, res);
-  });
+  app.post(
+    '/api/permitwise/parcels/:sg26/departure-eval',
+    departureTestLimiter,
+    createPermitwiseSg26ParcelMiddleware({ parcelMatchMode: 'legacyErfFallback' }),
+    guard,
+    async (req, res) => {
+      handlerCalls++;
+      await handleDepartureEvaluationRequest(req, res);
+    }
+  );
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise<void>((resolve, reject) => {
     server.close((err) => err ? reject(err) : resolve());
@@ -362,7 +389,7 @@ test('handleDepartureEvaluationRequest - rejects invalid SG26 code with 400', as
     },
   };
 
-  await handleDepartureEvaluationRequest(mockReq, mockRes);
+  await invokeDepartureEvaluationRoute(mockReq, mockRes);
 
   assert.strictEqual(statusCode, 400);
   assert.strictEqual(jsonPayload?.code, 'INVALID_SG26_CODE');
@@ -389,7 +416,7 @@ test('handleDepartureEvaluationRequest - rejects unauthenticated request with 40
     },
   };
 
-  await handleDepartureEvaluationRequest(mockReq, mockRes, {
+  await invokeDepartureEvaluationRoute(mockReq, mockRes, {
     verifyToken: async () => ({ uid: 'user_1' }),
   });
 
@@ -418,7 +445,7 @@ test('handleDepartureEvaluationRequest - rejects invalid token with 401 UNAUTHEN
     },
   };
 
-  await handleDepartureEvaluationRequest(mockReq, mockRes, {
+  await invokeDepartureEvaluationRoute(mockReq, mockRes, {
     verifyToken: async () => {
       throw new Error('Invalid token');
     },
@@ -449,7 +476,7 @@ test('handleDepartureEvaluationRequest - returns 401 fail-closed when deps are o
     },
   };
 
-  await handleDepartureEvaluationRequest(mockReq, mockRes);
+  await invokeDepartureEvaluationRoute(mockReq, mockRes);
 
   assert.strictEqual(statusCode, 401);
   assert.strictEqual(jsonPayload?.success, false);
@@ -476,7 +503,7 @@ test('handleDepartureEvaluationRequest - returns 500 AUTH_PROVIDER_UNAVAILABLE w
     },
   };
 
-  await handleDepartureEvaluationRequest(mockReq, mockRes);
+  await invokeDepartureEvaluationRoute(mockReq, mockRes);
 
   assert.strictEqual(statusCode, 500);
   assert.strictEqual(jsonPayload?.success, false);
@@ -513,7 +540,7 @@ test('handleDepartureEvaluationRequest - evaluates valid SG26 and proposal paylo
     },
   };
 
-  await handleDepartureEvaluationRequest(mockReq, mockRes, {
+  await invokeDepartureEvaluationRoute(mockReq, mockRes, {
     verifyToken: async (_t: string) => ({ uid: 'test_user_1', tenantId: 'tenant_1' }),
   });
 
@@ -565,7 +592,7 @@ test('handleDepartureEvaluationRequest - behavioral execution matches route cont
     },
   ];
 
-  await handleDepartureEvaluationRequest(mockReq, mockRes, {
+  await invokeDepartureEvaluationRoute(mockReq, mockRes, {
     verifyToken: async () => ({ uid: 'user_contract_test' }),
     parcelsStore,
   });
@@ -584,7 +611,7 @@ test('departure evaluation rejects an unresolvable zoning code instead of fabric
   for (const body of [{}, { zoneCode: '' }, { zoneCode: '   ' }]) {
     await test(JSON.stringify(body), async () => {
       const res = responseCapture();
-      await handleDepartureEvaluationRequest(
+      await invokeDepartureEvaluationRoute(
         { params: { sg26: VALID_SG26 }, body, auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } } } as any,
         res,
         { parcelsStore: [] },
@@ -600,7 +627,7 @@ test('departure evaluation refuses to score a zone the DMS schedule does not car
   for (const zoneCode of ['R1', 'MU3', 'NOTAZONE']) {
     await test(zoneCode, async () => {
       const res = responseCapture();
-      await handleDepartureEvaluationRequest(
+      await invokeDepartureEvaluationRoute(
         { params: { sg26: VALID_SG26 }, body: { zoneCode, proposal: { proposedHeightM: 8 } }, auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } } } as any,
         res,
       );

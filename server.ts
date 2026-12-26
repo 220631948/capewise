@@ -466,6 +466,7 @@ import { deriveShortCode, createReportSealRecord } from "./src/services/reports/
 import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
 import { handleConsentPrerequisiteRequest } from './src/services/permitwise/ConsentPrerequisiteService.ts';
+import { createPermitwiseSg26ParcelMiddleware } from './src/services/permitwise/permitwiseSg26ParcelMiddleware.ts';
 import {
   SolarSiteService,
   handleCreateSolarSiteRequest,
@@ -6355,12 +6356,19 @@ async function startServer() {
   // - Unauthenticated guests: top 3 primary uses + sign-up paywall call to action
   // - Authenticated users: full primary, additional, and consent use matrix
   // ---------------------------------------------------------------------------
-  app.get('/api/permitwise/parcels/:sg26/zoning-feasibility', planningLimiter, async (req, res) => {
-    await handleZoningFeasibilityRequest(req, res, {
-      adminAuth: getAdminAuth(),
+  app.get(
+    '/api/permitwise/parcels/:sg26/zoning-feasibility',
+    planningLimiter,
+    createPermitwiseSg26ParcelMiddleware({
       parcelsStore: CADASTRE_PARCELS_STORE,
-    });
-  });
+      parcelMatchMode: 'legacyErfFallback',
+    }),
+    async (req, res) => {
+      await handleZoningFeasibilityRequest(req, res, {
+        adminAuth: getAdminAuth(),
+      });
+    }
+  );
 
   // ---------------------------------------------------------------------------
   // PermitWise Consent Use & Rezoning Prerequisite Engine (PBI-038 / FEAT-PERM-001)
@@ -6381,10 +6389,16 @@ async function startServer() {
       next();
     },
     requireAuth({ structuredErrors: true }),
+    createPermitwiseSg26ParcelMiddleware({
+      includeSuccessField: false,
+      invalidSg26Code: 'INVALID_SG26_CODE',
+      invalidSg26Error: 'SG26 code must be 26 alphanumeric characters',
+      parcelsStore: CADASTRE_PARCELS_STORE,
+      parcelMatchMode: 'caseInsensitiveCore',
+    }),
     async (req, res) => {
       await handleConsentPrerequisiteRequest(req, res, {
         adminAuth: getAdminAuth(),
-        parcelsStore: CADASTRE_PARCELS_STORE,
       });
     }
   );
@@ -6393,23 +6407,39 @@ async function startServer() {
   // PermitWise Planning Departure Delta & Hard Blocker Rules Engine (PBI-027 / FEAT-PERM-002)
   // Computes Section 42(b) permanent departure variances and enforces fatal blocker gates
   // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/parcels/:sg26/departure-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleDepartureEvaluationRequest(req, res, {
-      adminAuth: getAdminAuth(),
+  app.post(
+    '/api/permitwise/parcels/:sg26/departure-eval',
+    planningLimiter,
+    createPermitwiseSg26ParcelMiddleware({
       parcelsStore: CADASTRE_PARCELS_STORE,
-    });
-  });
+      parcelMatchMode: 'legacyErfFallback',
+    }),
+    requireAuth({ structuredErrors: true }),
+    async (req, res) => {
+      await handleDepartureEvaluationRequest(req, res, {
+        adminAuth: getAdminAuth(),
+      });
+    }
+  );
 
   // ---------------------------------------------------------------------------
   // PermitWise Statutory Hard Blocker Gate (PBI-029 / FEAT-PERM-002)
   // Deterministic evaluation of statutory fatal blockers and conditional gates
   // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/parcels/:sg26/blockers', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleStatutoryBlockerRequest(req, res, {
-      adminAuth: getAdminAuth(),
+  app.post(
+    '/api/permitwise/parcels/:sg26/blockers',
+    planningLimiter,
+    createPermitwiseSg26ParcelMiddleware({
       parcelsStore: CADASTRE_PARCELS_STORE,
-    });
-  });
+      parcelMatchMode: 'exactSpatial',
+    }),
+    requireAuth({ structuredErrors: true }),
+    async (req, res) => {
+      await handleStatutoryBlockerRequest(req, res, {
+        adminAuth: getAdminAuth(),
+      });
+    }
+  );
 
   // ---------------------------------------------------------------------------
   // PBI-046: /app/solar Site Shell, Roof Capture, and Per-Site CRS
@@ -6462,13 +6492,27 @@ async function startServer() {
   // PermitWise Development Opportunity & Bulk Headroom Scoring Engine (PBI-028 / FEAT-PERM-003)
   // Computes statutory envelopes, PT1/PT2 parking relief, and ADR-0025 MCDA scores
   // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/parcels/:sg26/opportunity-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleOpportunityEvaluationRequest(req, res, {
-      adminAuth: getAdminAuth(),
+  app.post(
+    '/api/permitwise/parcels/:sg26/opportunity-eval',
+    planningLimiter,
+    createPermitwiseSg26ParcelMiddleware({
+      allowDemoFixtureId: true,
+      invalidSg26Code: 'INVALID_SG26',
+      invalidSg26Error: (rawSg26) =>
+        `Invalid 26-character SG code: "${rawSg26}". Must match standard South African Surveyor-General cadastre formatting.`,
       parcelsStore: CADASTRE_PARCELS_STORE,
-      parcelsStoreProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
-    });
-  });
+      parcelMatchMode: 'caseInsensitiveFull',
+      skipParcelLookupWhen: (req) =>
+        req.body?.siteAreaSqm !== undefined && req.body?.baseZoningCode !== undefined,
+    }),
+    requireAuth({ structuredErrors: true }),
+    async (req, res) => {
+      await handleOpportunityEvaluationRequest(req, res, {
+        adminAuth: getAdminAuth(),
+        parcelsStoreProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+      });
+    }
+  );
 
   // ---------------------------------------------------------------------------
   // PermitWise Feasibility Assessment Job Queue & Status Polling (PBI-034 / FEAT-PERM-001)

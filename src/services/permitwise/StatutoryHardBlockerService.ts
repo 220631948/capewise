@@ -13,8 +13,12 @@
  *   - Delegates SG26 validation to ./sg26 and Bearer auth to ./permitwiseRouteAuth.
  */
 
-import { isValidSg26, normalizeSg26 } from './sg26';
+import { isValidSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
+import {
+  getPermitwiseSg26Locals,
+  type PermitwiseSg26ParcelLocals,
+} from './permitwiseSg26ParcelMiddleware';
 
 export { isValidSg26 };
 
@@ -439,7 +443,6 @@ import type { Auth } from 'firebase-admin/auth';
 export interface BlockerRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
   adminAuth?: Auth | null;
-  parcelsStore?: any[];
 }
 
 /**
@@ -454,24 +457,17 @@ export async function handleStatutoryBlockerRequest(
     auth?: { decodedToken?: { uid?: unknown }; identity?: unknown };
   },
   res: {
+    locals?: { permitwise?: PermitwiseSg26ParcelLocals; [key: string]: unknown };
     status: (code: number) => any;
     json: (body: any) => any;
   },
   deps?: BlockerRouteDeps
 ): Promise<void> {
   try {
-    const rawSg26 = req.params.sg26 || '';
-    if (!isValidSg26(rawSg26)) {
-      res.status(400).json({
-        success: false,
-        error:
-          'Invalid SG26 cadastral key. Expected 18-26 alphanumeric characters (e.g. C01600070000102900000).',
-        code: 'INVALID_SG26_CODE',
-      });
-      return;
-    }
+    const permitwise = getPermitwiseSg26Locals(res);
+    if (!permitwise) return;
 
-    const cleanSg26 = normalizeSg26(rawSg26);
+    const cleanSg26 = permitwise.sg26;
 
     // Fail-closed Bearer authentication guard
     const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
@@ -491,37 +487,30 @@ export async function handleStatutoryBlockerRequest(
     let spatialContext: SpatialBlockerContext = body.spatialContext || {};
     const proposal: ProposalContext = body.proposal || {};
 
-    // If parcel exists in parcelsStore, augment server-verified evidence
-    if (deps?.parcelsStore && Array.isArray(deps.parcelsStore)) {
-      const found = deps.parcelsStore.find(
-        (p) =>
-          p.sg26 === cleanSg26 ||
-          p.id === cleanSg26 ||
-          p.properties?.SG26 === cleanSg26
-      );
-      if (found) {
-        const props = found.properties || found;
-        spatialContext = {
-          ...spatialContext,
-          isHeritageGrade1Or2: Boolean(props.isHeritageGrade1Or2 ?? props.isHeritage),
-          heritageGrade: props.heritageGrade ?? spatialContext.heritageGrade,
-          isCoastalHazardZone: Boolean(props.isCoastalHazardZone ?? props.isCoastalSetback),
-          isCoastalSetbackZone: Boolean(props.isCoastalSetbackZone),
-          isFloodLineHazard: Boolean(props.isFloodLineHazard ?? props.isFloodline100Yr),
-          hasRoadReservation: Boolean(props.hasRoadReservation),
-          hasCriticalInfrastructureMoratorium: Boolean(
-            props.hasCriticalInfrastructureMoratorium ??
-              props.infrastructureTier === 'CRITICAL_MORATORIUM'
-          ),
-          slopePercentage: props.slopePercentage ?? spatialContext.slopePercentage,
-          isProtectedNatureReserve: Boolean(props.isProtectedNatureReserve),
-          // A record flagged non-authoritative is a synthetic demo fixture, not surveyed
-          // evidence; grading it SERVER_VERIFIED would let a demo data point issue an
-          // authoritative statutory prohibition (PBI-029 evidence tiers).
-          evidenceProvenance:
-            props.isAuthoritative === false ? 'DEMO_FIXTURE_SPATIAL' : 'SERVER_VERIFIED_SPATIAL',
-        };
-      }
+    // If parcel was preloaded by middleware, augment server-verified evidence
+    const found = permitwise.parcel as any;
+    if (found) {
+      const props = found.properties || found;
+      spatialContext = {
+        ...spatialContext,
+        isHeritageGrade1Or2: Boolean(props.isHeritageGrade1Or2 ?? props.isHeritage),
+        heritageGrade: props.heritageGrade ?? spatialContext.heritageGrade,
+        isCoastalHazardZone: Boolean(props.isCoastalHazardZone ?? props.isCoastalSetback),
+        isCoastalSetbackZone: Boolean(props.isCoastalSetbackZone),
+        isFloodLineHazard: Boolean(props.isFloodLineHazard ?? props.isFloodline100Yr),
+        hasRoadReservation: Boolean(props.hasRoadReservation),
+        hasCriticalInfrastructureMoratorium: Boolean(
+          props.hasCriticalInfrastructureMoratorium ??
+            props.infrastructureTier === 'CRITICAL_MORATORIUM'
+        ),
+        slopePercentage: props.slopePercentage ?? spatialContext.slopePercentage,
+        isProtectedNatureReserve: Boolean(props.isProtectedNatureReserve),
+        // A record flagged non-authoritative is a synthetic demo fixture, not surveyed
+        // evidence; grading it SERVER_VERIFIED would let a demo data point issue an
+        // authoritative statutory prohibition (PBI-029 evidence tiers).
+        evidenceProvenance:
+          props.isAuthoritative === false ? 'DEMO_FIXTURE_SPATIAL' : 'SERVER_VERIFIED_SPATIAL',
+      };
     }
 
     const assessment = StatutoryHardBlockerService.evaluate(

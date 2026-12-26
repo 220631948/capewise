@@ -60,7 +60,33 @@ import {
   type SynergyTier,
 } from '../src/services/permitwise/OpportunityScoringService';
 import { isValidSg26 } from '../src/services/permitwise/DepartureDeltaService';
+import { createPermitwiseSg26ParcelMiddleware } from '../src/services/permitwise/permitwiseSg26ParcelMiddleware';
 import { CADASTRE_PARCELS_STORE } from '../src/source_connectors/cctOpenDataClient';
+
+async function invokeOpportunityEvaluationRoute(
+  req: any,
+  res: any,
+  deps?: Parameters<typeof handleOpportunityEvaluationRequest>[2] & { parcelsStore?: any[] }
+): Promise<void> {
+  const { parcelsStore, ...handlerDeps } = deps ?? {};
+  let proceeded = false;
+  const middleware = createPermitwiseSg26ParcelMiddleware({
+    allowDemoFixtureId: true,
+    invalidSg26Code: 'INVALID_SG26',
+    invalidSg26Error: (rawSg26) =>
+      `Invalid 26-character SG code: "${rawSg26}". Must match standard South African Surveyor-General cadastre formatting.`,
+    parcelsStore,
+    parcelMatchMode: 'caseInsensitiveFull',
+    skipParcelLookupWhen: (r) =>
+      r.body?.siteAreaSqm !== undefined && r.body?.baseZoningCode !== undefined,
+  });
+  middleware(req, res, () => {
+    proceeded = true;
+  });
+  if (proceeded) {
+    await handleOpportunityEvaluationRequest(req, res, deps ? handlerDeps : undefined);
+  }
+}
 
 const VALID_SG26 = 'C0160001000004920000100000';
 const INVALID_SG26 = 'BAD_SG26_CODE';
@@ -327,7 +353,7 @@ test('OpportunityScoringService - reported potential blockers cap a scenario and
 // ------------------------------------------------------------
 test('handleOpportunityEvaluationRequest - rejects malformed SG26 code with 400', async () => {
   const res = responseCapture();
-  await handleOpportunityEvaluationRequest(
+  await invokeOpportunityEvaluationRoute(
     {
       params: { sg26: INVALID_SG26 },
       headers: { authorization: 'Bearer test-token' },
@@ -344,7 +370,7 @@ test('handleOpportunityEvaluationRequest - rejects malformed SG26 code with 400'
 
 test('handleOpportunityEvaluationRequest - rejects unauthenticated requests with 401', async () => {
   const res = responseCapture();
-  await handleOpportunityEvaluationRequest(
+  await invokeOpportunityEvaluationRoute(
     {
       params: { sg26: VALID_SG26 },
       headers: {},
@@ -361,7 +387,7 @@ test('handleOpportunityEvaluationRequest - rejects unauthenticated requests with
 
 test('handleOpportunityEvaluationRequest - rejects invalid Bearer token with 401', async () => {
   const res = responseCapture();
-  await handleOpportunityEvaluationRequest(
+  await invokeOpportunityEvaluationRoute(
     {
       params: { sg26: VALID_SG26 },
       headers: { authorization: 'Bearer invalid-token' },
@@ -382,7 +408,7 @@ test('handleOpportunityEvaluationRequest - rejects invalid Bearer token with 401
 
 test('handleOpportunityEvaluationRequest - fails closed when auth provider unconfigured with 500', async () => {
   const res = responseCapture();
-  await handleOpportunityEvaluationRequest(
+  await invokeOpportunityEvaluationRoute(
     {
       params: { sg26: VALID_SG26 },
       headers: { authorization: 'Bearer some-token' },
@@ -399,7 +425,7 @@ test('handleOpportunityEvaluationRequest - fails closed when auth provider uncon
 
 test('handleOpportunityEvaluationRequest - evaluates valid request for authenticated user', async () => {
   const res = responseCapture();
-  await handleOpportunityEvaluationRequest(
+  await invokeOpportunityEvaluationRoute(
     {
       params: { sg26: VALID_SG26 },
       headers: { authorization: 'Bearer valid-token' },
@@ -430,7 +456,7 @@ test('handleOpportunityEvaluationRequest - evaluates valid request for authentic
 
 test('handleOpportunityEvaluationRequest - rejects missing parcel inputs with 400 MISSING_PARCEL_FACTS', async () => {
   const res = responseCapture();
-  await handleOpportunityEvaluationRequest(
+  await invokeOpportunityEvaluationRoute(
     {
       params: { sg26: VALID_SG26 },
       headers: { authorization: 'Bearer valid-token' },
@@ -446,7 +472,7 @@ test('handleOpportunityEvaluationRequest - rejects missing parcel inputs with 40
 
 test('handleOpportunityEvaluationRequest - rejects invalid scenario input with 400 INVALID_SCENARIO_INPUT', async () => {
   const res = responseCapture();
-  await handleOpportunityEvaluationRequest(
+  await invokeOpportunityEvaluationRoute(
     {
       params: { sg26: VALID_SG26 },
       headers: { authorization: 'Bearer valid-token' },
@@ -571,7 +597,7 @@ test('OpportunityScoringService - badged DEMO_FIXTURE evidence scores identicall
 
 test('handler - an undeclared parcelsStore cannot mint an authoritative verdict', async () => {
   const res = responseCapture();
-  await handleOpportunityEvaluationRequest(
+  await invokeOpportunityEvaluationRoute(
     {
       params: { sg26: 'wcgp-1029' },
       headers: { authorization: 'Bearer valid-token' },
@@ -594,7 +620,7 @@ test('handler - an undeclared parcelsStore cannot mint an authoritative verdict'
 
 test('handler - a store explicitly declared authoritative still reports authoritative', async () => {
   const res = responseCapture();
-  await handleOpportunityEvaluationRequest(
+  await invokeOpportunityEvaluationRoute(
     {
       params: { sg26: 'wcgp-1029' },
       headers: { authorization: 'Bearer valid-token' },
@@ -706,7 +732,7 @@ test('OpportunityScoringService - enforces tiered blocker verdicts and dimension
 test('handleOpportunityEvaluationRequest - resolves store facts and badges them DEMO unless provenance is declared', async () => {
   const res = responseCapture();
   // Call with empty body on fixture parcel wcgp-1029
-  await handleOpportunityEvaluationRequest(
+  await invokeOpportunityEvaluationRoute(
     {
       params: { sg26: 'wcgp-1029' },
       headers: { authorization: 'Bearer valid-token' },
@@ -734,7 +760,7 @@ test('handleOpportunityEvaluationRequest - resolves store facts and badges them 
 
   // Caller override on same parcel triggers scenario simulation
   const overrideRes = responseCapture();
-  await handleOpportunityEvaluationRequest(
+  await invokeOpportunityEvaluationRoute(
     {
       params: { sg26: 'wcgp-1029' },
       headers: { authorization: 'Bearer valid-token' },
@@ -764,7 +790,7 @@ test('handleOpportunityEvaluationRequest - resolves store facts and badges them 
 
 test('handleOpportunityEvaluationRequest - mixed inputs cannot erase stored flags or gain authority', async () => {
   const res = responseCapture();
-  await handleOpportunityEvaluationRequest(
+  await invokeOpportunityEvaluationRoute(
     {
       params: { sg26: 'wcgp-1029' },
       headers: { authorization: 'Bearer valid-token' },
@@ -802,7 +828,7 @@ test('handleOpportunityEvaluationRequest - rejects malformed spatial context and
     parcelsStore: [{ id: 'wcgp-1029', erfNumber: '1029', extentM2: 495, zoningCode: 'SR1' }],
   };
   const malformed = responseCapture();
-  await handleOpportunityEvaluationRequest(
+  await invokeOpportunityEvaluationRoute(
     { params: { sg26: 'wcgp-1029' }, headers: { authorization: 'Bearer token' }, body: { spatialContext: 'bad' } },
     malformed,
     deps
@@ -811,7 +837,7 @@ test('handleOpportunityEvaluationRequest - rejects malformed spatial context and
   assert.equal(malformed.body.code, 'INVALID_SCENARIO_INPUT');
 
   const collision = responseCapture();
-  await handleOpportunityEvaluationRequest(
+  await invokeOpportunityEvaluationRoute(
     { params: { sg26: 'C0160007000010290000000000' }, headers: { authorization: 'Bearer token' }, body: {} },
     collision,
     deps
