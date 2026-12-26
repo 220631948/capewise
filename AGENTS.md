@@ -20,7 +20,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
 - `npm run typecheck` — `tsc --noEmit && tsc -p scripts/learning/tsconfig.json --noEmit` (covers `src/`, `server.ts`, `bin/`, and strict `scripts/learning/`)
 - `npm run lint` — `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`
-- `npm run test:discover` — auto-discovered CI-safe test suite (`scripts/qa/run-discovered-tests.mjs`; supports `--list` and `--shard=<index>/<total>`, used by the 4-leg CI `tests` matrix)
+- `npm run test:discover` — auto-discovered CI-safe test suite (`scripts/qa/run-discovered-tests.mjs`; supports `--list` and `--shard=<index>/<total>`, splits `ENV_EXCLUDED_TESTS` vs `QUARANTINED_TESTS` with a ratchet cap enforced by `scripts/qa/run-discovered-tests.test.mjs`, and emits a quarantined suite banner to `$GITHUB_STEP_SUMMARY` on unsharded/shard-1 CI runs; used by the 4-leg CI `tests` matrix)
 - `npm run test:all` — delegates to `npm run test:discover` (used by `npm run gates` and `.github/workflows/deploy-production.yml`)
 - `npm run test:quality`, `npm run test:authz`, `npm run test:domain`, `npm run test:unit` — focused manual test lanes (validated by `npm run qa:test-scripts`)
 - `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
@@ -103,7 +103,7 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 
 ## Git workflow
 
-- Never commit/work on trunk. Resolve trunk dynamically: `git rev-parse --abbrev-ref origin/HEAD` (→ `origin/master`; a `main` branch also exists — do not assume rename completed).
+- Never commit/work on trunk. Resolve trunk dynamically: `git rev-parse --abbrev-ref origin/HEAD` (→ `origin/master`; CI enforces `master` as the sole trunk branch).
 - Fetch upstream first (`git fetch --all --prune`), work on short-lived `feat/*`/`fix/*`/`chore/*` branches, rebase onto trunk, one branch per task, never mix unrelated work.
 - `git push --force` forbidden without authorization (use `--force-with-lease` on isolated branches only). Never force-push to trunk.
 - Diff hygiene before completing: `git status`, `git diff --stat`, `git diff`. Stage explicit paths, never `git add -A`. Conventional commits `type(scope): subject`.
@@ -116,8 +116,13 @@ Run before push/merge; paste output tails.
 ```bash
 npm run typecheck
 npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
+npm run ui:tokens
+npm run build
+npm run qa:lazy-chunks
 npm run test:discover
+npm run qa:conflict-markers
 npm run qa:test-scripts
+npm run qa:reachability
 npm run security:scan
 npm run security:gate
 npm run security:env-names
@@ -128,6 +133,7 @@ npm run docs:specs
 npm run docs:mermaid
 npm run governance:gate -- --dir .
 npm run jargon:gate -- --dir .
+npm --prefix functions run build
 ```
 
 Shell scripts additionally: `bash -n` + `shellcheck`.
