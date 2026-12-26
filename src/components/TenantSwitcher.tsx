@@ -2,101 +2,56 @@
  * ============================================================
  * FILE: src/components/TenantSwitcher.tsx
  * PURPOSE:
- *   Sidebar control for switching the active municipal tenant context.
- *   On switch it re-mints Firebase custom claims, updates the profile
- *   tenancy, and re-authenticates so all downstream Firestore/API
- *   scoping follows the new workspace.
+ *   Sidebar workspace control. Renders a clean, read-only current workspace
+ *   badge for standard users and workspace administrators, and provides an
+ *   interactive live-tenant switcher exclusively for platform administrators.
  *
  * RESPONSIBILITIES:
- *   - Renders the user's assigned sub-workspaces from `SYSTEM_TENANTS`
- *     and, for super admins, the full registry from the `tenants`
- *     collection.
- *   - `handleSwitchTenant`: audit-log the switch, POST `/api/onboard` to
- *     swap custom claims, clear transient caches, update the profile,
- *     then sign in with the freshly minted custom token.
- *   - Emits an icon-only variant when `isCollapsed` is true.
- *   - ADM-003: verifies the minted tenant claim actually took effect after
- *     re-auth and, when it did not, rolls the profile write back and shows a
- *     persistent failure card with a Retry action instead of reverting
- *     silently.
+ *   - Render a read-only workspace badge (expanded & collapsed) for
+ *     standard_user and tenant_admin with verified organization name and ID.
+ *   - For super_admin only: load live workspaces from the `tenants` collection
+ *     and switch context via POST /api/admin/workspaces/switch (never
+ *     POST /api/onboard).
+ *   - ADM-003: verify the minted tenant claim actually took effect after
+ *     re-auth and, when it did not, roll the profile write back and show a
+ *     persistent failure card with a Retry action instead of reverting silently.
  *
  * ARCHITECTURE ROLE:
- *   Mounted in the app-shell sidebar. It is the pivotal tenancy control:
- *   changing the tenant changes the effective data and permission scope
- *   for the entire session.
+ *   Mounted in the app-shell sidebar footer (CollapsibleSidebar.tsx).
  *
  * KEY ELEMENTS:
- *   - `TenantSwitcher` — React.FC<TenantSwitcherProps> (named + default
- *     export); prop `isCollapsed?: boolean`.
- *   - `SYSTEM_TENANTS` — static CoCT default tenant list.
- *   - `TenantSwitchFailure` — record of a switch that did not take effect
- *     (tenantId, tenantName, message, rolledBack); drives the failure card.
- *   - `switchError` state — non-null while a failed switch is unresolved.
- *   - `serverSettledTenantId` — the tenant id echoed by `/api/onboard`, which
- *     lowercases and strips non-[a-z0-9_-] characters.
+ *   - `TenantSwitcher` — React.FC<TenantSwitcherProps> (named + default export)
+ *   - `TenantSwitchFailure` — ADM-003 failure state driving the persistent card
  *
  * DEPENDENCIES:
  *   - react, lucide-react, motion/react, `cn` from '@/lib/utils'
- *   - `useAuth`, `useProfile` from '@/contexts/...', `useWorkspace`,
- *     `useAppStore`
- *   - `auth`, `db` from '@/lib/firebase'; `signInWithCustomToken` from
- *     'firebase/auth'; Firestore `tenants` collection queries
+ *   - `useAuth`, `useProfile`, `useWorkspace`, `useAppStore`, `useToast`
+ *   - `auth`, `db` from '@/lib/firebase'; `signInWithCustomToken`; Firestore
  *   - `auditService` from '@/services/AuditService'
+ *   - `formatWorkspaceLabel` from '@/utils/displayCopy'
  *
  * DATA FLOW:
  *   Input:
- *     Auth user, profile (tenantId, role), active workspace project, and
- *     the `tenants` registry (super admins only).
+ *     Auth user/claims, profile (tenantId, tenantName, role), active project,
+ *     and live `tenants` registry (super_admin only).
  *   Output:
- *     POST /api/onboard; `updateProfile`; `signInWithCustomToken`;
- *     `auditService.logAction('tenant_switch', ...)`; cache clearing.
+ *     Read-only badge for non-super-admins; POST /api/admin/workspaces/switch,
+ *     `updateProfile`, `signInWithCustomToken`, and `auditService.logAction`
+ *     for super_admin switches.
  *
  * CHANGE NOTES:
- *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
- *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
- *   - 2026-10-28: Standardized dark sidebar tokens to neutral-900/800 per AGENTS.md §7
- *     to prevent dark mode surface inversion and guarantee >=4.5:1 WCAG AA contrast.
- *   - Tenancy switch performs an atomic custom token exchange.
- *   - Accessibility: increased label contrast to text-surface-400 for WCAG AA compliance on dark backgrounds.
- *   - 2026-09-12 (Palette): Enhanced keyboard navigation & ARIA attributes on toggle buttons (semantic button in collapsed view, focus-visible states, aria-label, aria-expanded).
- *   - Ordering matters: claims first, then profile, then re-auth. Do not
- *     reorder or impersonation/tenancy can desync.
- *   - 2026-11-27 (ADM-003): a failed switch no longer reverts silently.
- *     `signInWithCustomToken` returns a NEW User object with the SAME uid, so
- *     the `useProfile` listener (keyed on user?.uid) does not resubscribe and
- *     AuthContext's claims refresh is asynchronous — claims.tenantId and
- *     profile.tenantId can disagree with no UI symptom. The handler now
- *     force-reads `auth.currentUser.getIdTokenResult(true)` after re-auth and
- *     compares the claim to the tenant id the server echoed, throwing when they
- *     differ. The catch block rolls the `user_profiles/{uid}` write back to the
- *     pre-switch tenant (best-effort; a failed rollback never masks the
- *     original error) and sets `switchError`, which renders a persistent
- *     `role="status"` card (expanded) or an AlertTriangle chip (collapsed)
- *     that is itself the Retry button.
- *   - The tenant id compared is ALWAYS the server-echoed one, never the raw
- *     caller input: `/api/onboard` normalizes it, so the two can legitimately
- *     differ and a comparison against the raw string would either false-fail
- *     or accept a partition the server never bound.
- *   - `activeTenantId` falls back to `SYSTEM_TENANTS[0].id`.
- *   - 2026-09-04 Noise reduction: Guarded tenant list fetch against permission-denied
- *     warnings to prevent console pollution.
- *   - 2026-09-11: Replaced unassociated label element with span for Municipal Boundary header to eliminate Chrome DevTools form accessibility issue.
+ *   - 2026-12-26: Removed static SYSTEM_TENANTS list and myTenants dropdown.
+ *     Made switcher read-only for standard_user and tenant_admin in both
+ *     expanded and collapsed states. Routed super_admin switches to
+ *     POST /api/admin/workspaces/switch so POST /api/onboard Invariant 1 is
+ *     never triggered by sidebar controls.
+ *   - 2026-11-27 (ADM-003): Retained force-read claim verification and
+ *     best-effort profile rollback with persistent failure card & retry.
  *
  * AI AGENT NOTES:
- *   - Only super admins may enumerate the platform `tenants` registry;
- *     users must not self-escalate roles (AGENTS.md §3).
- *   - The rollback write is valid only because reaching `profileCommitted`
- *     requires the server to have accepted the switch, which for a differing
- *     target tenant means super_admin: `firestore.rules` pins `tenantId` on
- *     `user_profiles/{uid}` updates for everyone else. Do not remove the
- *     `try/catch` around it — the rules can still reject (emulator drift,
- *     concurrent claim revocation) and the explicit failure card is what the
- *     operator relies on either way.
- *   - The failure card uses `state-error` for the headline and
- *     `text-surface-700 dark:text-surface-300` for the body copy; the tint is
- *     `bg-state-error/10 border-state-error/40` (matches ZoningSection's
- *     state-info precedent). Do not swap in raw accent colors.
- *   - Keep the audit-log write on every switch — it is a hard invariant.
+ *   - Only super_admin may enumerate the platform `tenants` registry.
+ *   - Keep the ADM-003 claim verification + rollback and audit-log write on
+ *     every super_admin switch.
  * ============================================================
  */
 
@@ -107,32 +62,58 @@ import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { auth, db } from '@/lib/firebase';
 import { signInWithCustomToken } from 'firebase/auth';
 import { collection, getDocs } from 'firebase/firestore';
-import { AlertTriangle, Building2, ChevronDown, Check, Loader2, RefreshCw, Shield, UserCheck } from 'lucide-react';
+import {
+  AlertTriangle,
+  Building2,
+  ChevronDown,
+  Check,
+  Loader2,
+  RefreshCw,
+  Shield,
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
 import { auditService } from '@/services/AuditService';
 import { useAppStore } from '@/store/appStore';
 import { useToast } from '@/components/ui/useToast';
+import { formatWorkspaceLabel } from '@/utils/displayCopy';
 
-// Static/default municipal tenants in Cape Town
-const SYSTEM_TENANTS = [
-  { id: 'tenant_coct_statutory', name: 'CoCT Statutory Valuation', desc: 'Central Municipal Records' },
-  { id: 'tenant_primary', name: 'CT Southern Suburbs Hub', desc: 'Suburbs Property Portfolio' },
-  { id: 'tenant_tygervalley', name: 'TygerValley Planning Hub', desc: 'Northern Districts Scheme' },
-  { id: 'tenant_coct_milnerton', name: 'Milnerton Logistics District', desc: 'Saldanha Rail Corridor' },
-];
+export interface SwitcherTenantOption {
+  id: string;
+  name: string;
+  desc?: string;
+}
 
-interface TenantSwitcherProps {
+export interface SwitchWorkspaceResponse {
+  success: boolean;
+  tenantId?: string;
+  tenantName?: string;
+  customToken?: string;
+  error?: string;
+}
+
+export interface TenantSwitcherProps {
   isCollapsed?: boolean;
+  /** Optional live-tenant loader override for unit tests (super_admin only). */
+  fetchPlatformTenants?: () => Promise<SwitcherTenantOption[]>;
+  /** Optional switch-endpoint caller override for unit tests. */
+  requestSwitchWorkspace?: (tenantId: string, idToken: string) => Promise<SwitchWorkspaceResponse>;
+  /** Optional custom-token sign-in override for unit tests. */
+  signInWithToken?: (customToken: string) => Promise<void>;
+  /** Optional claim read-back override for ADM-003 unit tests. */
+  readSettledTenantClaim?: () => Promise<string | null>;
+  /** Optional client audit-log override for unit tests. */
+  logSwitchAudit?: (payload: {
+    action: string;
+    targetId: string;
+    targetTenant: string;
+    metadata: Record<string, unknown>;
+  }) => Promise<unknown>;
 }
 
 /**
  * ADM-003: a failed workspace switch that leaves the UI and the server-side
- * authorization in disagreement. The tenant switch is a multi-step sequence
- * (server claim mint -> profile write -> custom-token re-auth), so any step can
- * fail after the previous ones already committed. Reverting silently is the
- * defect: the operator cannot tell which partition they are actually in. This
- * record makes the failure explicit and carries enough state to retry it.
+ * authorization in disagreement.
  */
 interface TenantSwitchFailure {
   /** The tenant that was requested and could not be applied. */
@@ -144,14 +125,28 @@ interface TenantSwitchFailure {
   rolledBack: boolean;
 }
 
-export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = false }) => {
-  const { user } = useAuth();
-  const { profile, updateProfile, isSuperAdmin } = useProfile();
-  const workspace = useWorkspace(); // Consuming WorkspaceContext as requested
-  
+export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({
+  isCollapsed = false,
+  fetchPlatformTenants,
+  requestSwitchWorkspace,
+  signInWithToken,
+  readSettledTenantClaim,
+  logSwitchAudit,
+}) => {
+  const { user, claims, isSuperAdmin: authIsSuperAdmin } = useAuth();
+  const { profile, updateProfile, isSuperAdmin: profileIsSuperAdmin } = useProfile();
+  const workspace = useWorkspace();
+
+  const isSuperAdmin = Boolean(
+    (typeof authIsSuperAdmin === 'function' ? authIsSuperAdmin() : authIsSuperAdmin) ||
+      profileIsSuperAdmin,
+  );
+
   const [isOpen, setIsOpen] = useState(false);
   const [isSwitching, setIsSwitching] = useState<string | null>(null);
-  const [fetchedTenants, setFetchedTenants] = useState<Array<{ id: string; name: string; desc?: string }>>([]);
+  const [fetchedTenants, setFetchedTenants] = useState<SwitcherTenantOption[]>([]);
+  const [loadingTenants, setLoadingTenants] = useState(false);
+  const [tenantsError, setTenantsError] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<TenantSwitchFailure | null>(null);
   const listboxRef = useRef<HTMLDivElement>(null);
   const switcherDescId = useId();
@@ -166,61 +161,151 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();
-    const options = Array.from(listboxRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
+    const options = Array.from(
+      listboxRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [],
+    );
     if (options.length === 0) return;
     const step = event.key === 'ArrowDown' ? 1 : -1;
     const current = options.indexOf(document.activeElement as HTMLElement);
-    const next = current === -1
-      ? (step === 1 ? 0 : options.length - 1)
-      : (current + step + options.length) % options.length;
+    const next =
+      current === -1
+        ? step === 1
+          ? 0
+          : options.length - 1
+        : (current + step + options.length) % options.length;
     options[next].focus();
   };
 
-  // Fetch all tenants from database if super_admin to provide global registry access
+  // Fetch live tenants from database ONLY if super_admin
   useEffect(() => {
     let isMounted = true;
-    async function fetchAllTenants() {
+    async function loadPlatformTenants() {
+      setLoadingTenants(true);
+      setTenantsError(null);
       try {
-        const snap = await getDocs(collection(db, 'tenants'));
-        if (!snap.empty && isMounted) {
-          const list = snap.docs.map(doc => ({
-            id: doc.id,
-            name: doc.data().name || doc.id,
-            desc: doc.data().description || 'Municipal partition dataset'
-          }));
-          setFetchedTenants(list);
+        if (fetchPlatformTenants) {
+          const list = await fetchPlatformTenants();
+          if (isMounted) setFetchedTenants(list);
+        } else {
+          const snap = await getDocs(collection(db, 'tenants'));
+          if (isMounted) {
+            const list = snap.docs.map((d) => ({
+              id: d.id,
+              name: d.data().name || d.id,
+              desc: d.data().description || 'Customer workspace',
+            }));
+            setFetchedTenants(list);
+          }
         }
       } catch (err: any) {
-        if (err?.code === 'permission-denied' || String(err?.message || err).includes('permission-denied') || String(err?.message || err).includes('Missing or insufficient permissions')) {
-          // Expected in development or restricted environments; clean fallback to SYSTEM_TENANTS
-          return;
+        if (isMounted) {
+          setFetchedTenants([]);
+          setTenantsError(
+            err instanceof Error && err.message
+              ? err.message
+              : 'Unable to load platform workspaces.',
+          );
         }
-        console.warn('[TenantSwitcher] Failed to load list of workspace tenants from database.', err);
+      } finally {
+        if (isMounted) setLoadingTenants(false);
       }
     }
+
     if (user && isSuperAdmin) {
-      fetchAllTenants();
+      void loadPlatformTenants();
+    } else {
+      setFetchedTenants([]);
+      setLoadingTenants(false);
+      setTenantsError(null);
     }
-    return () => { isMounted = false; };
-  }, [user, isSuperAdmin]);
 
-  const activeTenantId = profile?.tenantId || (user as any)?.tenantId || SYSTEM_TENANTS[0].id;
+    return () => {
+      isMounted = false;
+    };
+  }, [user, isSuperAdmin, fetchPlatformTenants]);
 
-  // Compile Tenants List
-  // My Tenants (Assigned/Default static ones)
-  const myTenants = SYSTEM_TENANTS;
-  
-  // Platform Tenants (Full registry available mainly to SuperAdmins)
-  const platformTenants = fetchedTenants.length > 0 
-    ? fetchedTenants 
-    : SYSTEM_TENANTS.map(t => ({ ...t, desc: 'Global Platform Tenant' }));
+  if (!user) {
+    return null;
+  }
 
-  const activeTenant = platformTenants.find(t => t.id === activeTenantId) || 
-                       myTenants.find(t => t.id === activeTenantId) || 
-                       { id: activeTenantId, name: profile?.tenantName || 'Municipal Hub', desc: 'Current Active Partition' };
+  const activeTenantId =
+    (typeof claims?.tenantId === 'string' && claims.tenantId.trim()) ||
+    (typeof profile?.tenantId === 'string' && profile.tenantId.trim()) ||
+    (typeof (user as { tenantId?: unknown } | null)?.tenantId === 'string' &&
+      ((user as { tenantId?: string }).tenantId?.trim() || '')) ||
+    '';
+
+  const matchedTenant = fetchedTenants.find((t) => t.id === activeTenantId);
+  const activeTenantName =
+    matchedTenant?.name ||
+    (typeof profile?.tenantName === 'string' && profile.tenantName.trim()) ||
+    formatWorkspaceLabel({
+      tenantName: profile?.tenantName,
+      tenantId: activeTenantId,
+      fallback: 'Active Workspace',
+    });
+
+  const activeTenant: SwitcherTenantOption = {
+    id: activeTenantId,
+    name: activeTenantName,
+    desc: matchedTenant?.desc || 'Verified workspace',
+  };
+
+  // Non-super-admin users always see a clean, read-only current workspace badge.
+  if (!isSuperAdmin) {
+    const shortId = activeTenant.id ? activeTenant.id.substring(0, 18) : '';
+    const badgeLabel = shortId
+      ? `Current workspace: ${activeTenant.name} (${shortId})`
+      : `Current workspace: ${activeTenant.name}`;
+
+    if (isCollapsed) {
+      return (
+        <div
+          className="flex flex-col items-center justify-center p-1"
+          data-testid="workspace-badge-readonly"
+        >
+          <div
+            role="group"
+            aria-label={badgeLabel}
+            title={badgeLabel}
+            className="w-10 h-10 rounded-xl bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success flex items-center justify-center shadow-sm"
+          >
+            <Building2 className="w-5 h-5 text-state-success" aria-hidden="true" />
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="w-full px-1" data-testid="workspace-badge-readonly">
+        <div className="flex flex-col gap-1 mb-1 px-1">
+          <span className="text-[10px] uppercase font-bold tracking-widest text-surface-600 block font-mono">
+            Active Workspace
+          </span>
+        </div>
+        <div
+          role="group"
+          aria-label={badgeLabel}
+          className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border bg-surface-100/80 dark:bg-surface-200/80 border-surface-200 dark:border-surface-300 text-left text-xs text-surface-900 shadow-sm"
+        >
+          <div className="w-8 h-8 rounded-lg bg-state-success/10 border border-state-success/30 flex items-center justify-center shrink-0">
+            <Building2 className="w-4 h-4 text-state-success" aria-hidden="true" />
+          </div>
+          <div className="flex flex-col min-w-0">
+            <span className="font-bold truncate text-surface-900 text-xs leading-tight">
+              {activeTenant.name}
+            </span>
+            <span className="text-[9px] text-surface-600 font-mono truncate leading-none mt-1 uppercase tracking-wider">
+              {shortId ? `ID: ${shortId}` : 'Verified Workspace'}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const handleSwitchTenant = async (tenantId: string, tenantName: string) => {
-    if (!user || tenantId === activeTenantId || isSwitching) return;
+    if (!user || !isSuperAdmin || tenantId === activeTenantId || isSwitching) return;
 
     setIsSwitching(tenantId);
     setIsOpen(false);
@@ -228,55 +313,60 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
     // ADM-003: captured BEFORE any write so a late failure can be rolled back to
     // a known-good partition instead of leaving the UI half-migrated.
     const previousTenantId = activeTenantId;
-    // True once the server has minted the new claim and the profile write has
-    // landed; only then does a failure leave two sources of truth disagreeing.
+    const previousTenantName = activeTenant.name;
     let profileCommitted = false;
     let serverSettledTenantId: string | null = null;
-    console.log(`[TenantSwitcher] Swapping tenant context to ${tenantName} (ID: ${tenantId})`);
 
     try {
-      // 1. Log transition attempt
-      await auditService.logAction({
+      // 1. Log client-side transition attempt
+      const auditPayload = {
         action: 'tenant_switch',
         targetId: tenantId,
         targetTenant: tenantId,
         metadata: {
           previousTenantId: activeTenantId,
           tenantName,
-          workspaceId: workspace?.activeProject?.id || 'none'
-        }
-      });
-
-      // 2. Refresh tokens and custom claims
-      const idToken = await user.getIdToken(true);
-      const response = await fetch('/api/onboard', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${idToken}`
+          workspaceId: workspace?.activeProject?.id || 'none',
         },
-        body: JSON.stringify({
-          tenantId,
-          tenantName,
-          role: profile?.role || 'user'
-        })
-      });
+      };
+      if (logSwitchAudit) {
+        await logSwitchAudit(auditPayload);
+      } else {
+        await auditService.logAction(auditPayload);
+      }
 
-      const data = await response.json();
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || 'Failed to assign custom claims key swap.');
+      // 2. Call dedicated super_admin-only workspace switch endpoint (preserves /api/onboard Invariant 1)
+      const idToken = await user.getIdToken(true);
+      let data: SwitchWorkspaceResponse;
+      if (requestSwitchWorkspace) {
+        data = await requestSwitchWorkspace(tenantId, idToken);
+      } else {
+        const response = await fetch('/api/admin/workspaces/switch', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ tenantId }),
+        });
+        const parsed = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(parsed?.error || 'Failed to switch workspace context.');
+        }
+        data = parsed as SwitchWorkspaceResponse;
+      }
+
+      if (!data.success) {
+        throw new Error(data.error || 'Failed to switch workspace context.');
       }
 
       // ADM-003: trust the server's normalised tenant id, never the raw input.
-      // /api/onboard lowercases and strips non-[a-z0-9_-] characters, so the
-      // caller's string and the minted claim can legitimately differ, and a
-      // comparison against the raw input would either false-fail or silently
-      // accept a partition the server never bound.
-      serverSettledTenantId = typeof data.tenantId === 'string' && data.tenantId
-        ? data.tenantId
-        : tenantId;
+      serverSettledTenantId =
+        typeof data.tenantId === 'string' && data.tenantId ? data.tenantId : tenantId;
+      const settledTenantName =
+        typeof data.tenantName === 'string' && data.tenantName ? data.tenantName : tenantName;
 
-      // 3. Clear transient local caches or stores
+      // 3. Clear transient local caches
       if (typeof window !== 'undefined') {
         localStorage.removeItem('gis_layers_cache_key');
       }
@@ -284,70 +374,71 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       // 4. Update the DB Profile properties for tenant scoping
       await updateProfile({
         tenantId: serverSettledTenantId,
-        tenantName,
+        tenantName: settledTenantName,
       });
       profileCommitted = true;
 
       // 5. Apply the custom token claims to authenticate again if available
       if (data.customToken) {
-        await signInWithCustomToken(auth, data.customToken);
+        if (signInWithToken) {
+          await signInWithToken(data.customToken);
+        } else {
+          await signInWithCustomToken(auth, data.customToken);
+        }
       } else {
         await user.getIdToken(true);
       }
 
       // ADM-003: verify the claim actually took effect instead of assuming it did.
-      // signInWithCustomToken returns a NEW User object with the SAME uid, so the
-      // profile listener in useProfile (keyed on user?.uid) does not resubscribe
-      // and AuthContext's claims refresh is asynchronous. Without this read-back
-      // a failed propagation leaves claims.tenantId at the OLD partition while the
-      // sidebar renders the NEW one: server authorization and UI disagree, silently.
-      const settledToken = await auth.currentUser?.getIdTokenResult(true);
-      const settledClaimTenant = typeof settledToken?.claims?.tenantId === 'string'
-        ? settledToken.claims.tenantId
-        : null;
-      if (settledClaimTenant !== serverSettledTenantId) {
+      const settledClaimTenant = readSettledTenantClaim
+        ? await readSettledTenantClaim()
+        : (() =>
+            auth.currentUser?.getIdTokenResult(true).then((res) =>
+              typeof res?.claims?.tenantId === 'string' ? res.claims.tenantId : null,
+            ) ?? Promise.resolve(null))();
+
+      const verifiedClaimTenant = await settledClaimTenant;
+      if (verifiedClaimTenant !== serverSettledTenantId) {
         throw new Error(
-          'Workspace did not take effect: the active tenant claim is still unchanged. ' +
-          'The switch was reversed to keep the interface and server permissions in agreement.'
+          'Workspace did not take effect: the active workspace claim is still unchanged. ' +
+            'The switch was reversed to keep the interface and server permissions in agreement.',
         );
       }
 
-      // Update global Zustand store with active tenants
+      // Update global Zustand store
       useAppStore.setState({ isMapFullscreen: false });
 
-      console.log(`[TenantSwitcher] Context re-route successfully completed for tenant: ${tenantName}`);
       toast({
-        title: 'Tenant switched',
-        description: `Active workspace is now ${tenantName}.`,
+        title: 'Workspace switched',
+        description: `Active workspace is now ${settledTenantName}.`,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Tenant switch failed.';
-      console.error('[TenantSwitcher] Switching sequence encountered an error:', err);
+      const msg = err instanceof Error ? err.message : 'Workspace switch failed.';
 
-      // ADM-003: if the profile write already landed, the sidebar now shows the
-      // requested tenant while the ID-token claims still carry the previous one.
-      // Roll the write back so both sources of truth agree on the OLD partition.
-      // Best-effort: a failed rollback must not mask the original error, and the
-      // explicit failure card below is what tells the operator what happened.
+      // ADM-003: best-effort rollback so UI profile and server claims agree on the OLD partition.
       let rolledBack = false;
-      if (profileCommitted && serverSettledTenantId && previousTenantId !== serverSettledTenantId) {
+      if (
+        profileCommitted &&
+        serverSettledTenantId &&
+        previousTenantId !== serverSettledTenantId
+      ) {
         try {
           await updateProfile({
             tenantId: previousTenantId,
-            tenantName: activeTenant.name,
+            tenantName: previousTenantName,
           });
           rolledBack = true;
-          console.warn(
-            `[TenantSwitcher] Rolled tenant profile back to ${previousTenantId} after a failed switch to ${serverSettledTenantId}.`
-          );
         } catch (rollbackErr) {
-          console.error('[TenantSwitcher] Tenant profile rollback failed; state may diverge.', rollbackErr);
+          console.error(
+            '[TenantSwitcher] Workspace profile rollback failed; state may diverge.',
+            rollbackErr,
+          );
         }
       }
 
       setSwitchError({ tenantId, tenantName, message: msg, rolledBack });
       toast({
-        title: 'Tenant switch failed',
+        title: 'Workspace switch failed',
         description: msg,
         variant: 'destructive',
       });
@@ -363,22 +454,23 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
           type="button"
           onClick={() => setIsOpen(!isOpen)}
           disabled={isSwitching !== null}
-          aria-label={`Switch municipal tenant. Current: ${activeTenant.name}`}
+          aria-label={`Switch workspace. Current: ${activeTenant.name}`}
           aria-haspopup="listbox"
           aria-expanded={isOpen}
-          className="w-10 h-10 rounded-xl bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success flex items-center justify-center cursor-pointer hover:bg-surface-200 dark:hover:bg-surface-300 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring transition-all shadow-md disabled:opacity-70 disabled:cursor-not-allowed"
+          className="w-10 h-10 rounded-xl bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-error flex items-center justify-center cursor-pointer hover:bg-surface-200 dark:hover:bg-surface-300 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring transition-all shadow-md disabled:opacity-70 disabled:cursor-not-allowed"
           title={activeTenant.name}
         >
-          {isSwitching ? <Loader2 className="w-4 h-4 animate-spin text-state-success" /> : <Building2 className="w-5 h-5 text-state-success" />}
+          {isSwitching ? (
+            <Loader2 className="w-4 h-4 animate-spin text-state-error" />
+          ) : (
+            <Shield className="w-5 h-5 text-state-error" />
+          )}
         </button>
-        {/* ADM-003: collapsed rail has room for no prose, so the failure is a
-            labelled chip that doubles as the retry. Expanding the rail shows the
-            full reason. */}
         {switchError && (
           <button
             type="button"
             role="status"
-            onClick={() => handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
+            onClick={() => void handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
             disabled={isSwitching !== null}
             aria-label={`Workspace switch to ${switchError.tenantName} failed: ${switchError.message} Retry the switch.`}
             title={`Switch to ${switchError.tenantName} failed: ${switchError.message} Click to retry.`}
@@ -393,17 +485,17 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
 
   return (
     <div className="relative w-full px-1" onKeyDown={handleListboxKeyDown}>
-      {/* ADM-003: a workspace switch that did not take effect must stay visible.
-          A toast is transient and dismissible; this card states which partition is
-          authoritative now and offers the retry, so the operator is never left
-          reading a tenant label that the server does not agree with. */}
+      {/* ADM-003: persistent failure card with retry */}
       {switchError && (
         <div
           role="status"
           className="mb-2 flex flex-col gap-1.5 rounded-xl border border-state-error/40 bg-state-error/10 px-3 py-2.5"
         >
           <div className="flex items-start gap-2 min-w-0">
-            <AlertTriangle className="w-3.5 h-3.5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
+            <AlertTriangle
+              className="w-3.5 h-3.5 text-state-error shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
             <p className="text-[11px] leading-snug min-w-0 text-surface-700 dark:text-surface-300">
               <span className="block font-bold uppercase tracking-wider text-[10px] text-state-error">
                 Workspace switch did not take effect
@@ -416,13 +508,15 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
           </div>
           <button
             type="button"
-            onClick={() => handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
+            onClick={() => void handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
             disabled={isSwitching !== null}
             className="self-start inline-flex items-center gap-1.5 rounded-md border border-state-error/40 bg-surface-100 dark:bg-surface-200 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-state-error hover:bg-state-error/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            {isSwitching === switchError.tenantId
-              ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-              : <RefreshCw className="w-3 h-3" aria-hidden="true" />}
+            {isSwitching === switchError.tenantId ? (
+              <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="w-3 h-3" aria-hidden="true" />
+            )}
             Retry switch
           </button>
         </div>
@@ -430,7 +524,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
 
       <div className="flex flex-col gap-1 mb-1 px-1">
         <span className="text-[10px] uppercase font-bold tracking-widest text-surface-600 block font-mono">
-          Municipal Boundary
+          Platform Workspace
         </span>
       </div>
 
@@ -442,18 +536,16 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         className={cn(
-          "w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-surface-100/80 dark:bg-surface-200/80 border-surface-200 dark:border-surface-300 text-left text-xs text-surface-900 hover:bg-surface-100 dark:hover:bg-surface-200 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.98] transition-all cursor-pointer group shadow-sm",
-          isSwitching ? "opacity-70 cursor-not-allowed" : ""
+          'w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-surface-100/80 dark:bg-surface-200/80 border-surface-200 dark:border-surface-300 text-left text-xs text-surface-900 hover:bg-surface-100 dark:hover:bg-surface-200 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.98] transition-all cursor-pointer group shadow-sm',
+          isSwitching ? 'opacity-70 cursor-not-allowed' : '',
         )}
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-state-success/10 border border-state-success/30 flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-state-error/10 border border-state-error/30 flex items-center justify-center shrink-0">
             {isSwitching ? (
-              <Loader2 className="w-4 h-4 text-state-success animate-spin" />
-            ) : isSuperAdmin ? (
-              <Shield className="w-4 h-4 text-state-error" />
+              <Loader2 className="w-4 h-4 text-state-error animate-spin" />
             ) : (
-              <Building2 className="w-4 h-4 text-state-success" />
+              <Shield className="w-4 h-4 text-state-error" />
             )}
           </div>
           <div className="flex flex-col min-w-0">
@@ -461,21 +553,30 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
               {activeTenant.name}
             </span>
             <span className="text-[9px] text-surface-600 font-mono truncate leading-none mt-1 uppercase tracking-wider">
-              {isSuperAdmin ? 'Global Root Control' : `ID: ${activeTenant.id.substring(0, 15)}`}
+              Global Root Control
             </span>
           </div>
         </div>
-        <ChevronDown className={cn("w-4 h-4 text-surface-500 group-hover:text-surface-900 transition-transform shrink-0", isOpen ? "rotate-180" : "")} />
+        <ChevronDown
+          className={cn(
+            'w-4 h-4 text-surface-500 group-hover:text-surface-900 transition-transform shrink-0',
+            isOpen ? 'rotate-180' : '',
+          )}
+        />
       </button>
       <span id={switcherDescId} className="sr-only">
-        Switch municipal tenant
+        Switch active customer workspace
       </span>
 
       <AnimatePresence>
         {isOpen && (
           <>
             {/* Click backdrop */}
-            <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
+            <div
+              aria-hidden="true"
+              className="fixed inset-0 z-40"
+              onClick={() => setIsOpen(false)}
+            />
 
             {/* Dropdown Card */}
             <motion.div
@@ -485,75 +586,55 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
               exit={{ opacity: 0, y: 4, scale: 0.98 }}
               transition={{ duration: 0.12 }}
               role="listbox"
-              aria-label="Available municipal workspaces"
+              aria-label="Available platform workspaces"
               className="absolute left-0 right-0 bottom-full mb-2 bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-xl shadow-[0_4px_30px_rgba(0,0,0,0.85)] z-50 overflow-hidden p-1 max-h-72 overflow-y-auto"
             >
-              {/* Dynamic Categories */}
-              {isSuperAdmin && fetchedTenants.length > 0 ? (
-                <>
-                  <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-[9px] text-state-error font-bold tracking-wider uppercase font-mono">
-                    <Shield className="w-3.5 h-3.5" />
-                    Platform Tenants (SuperAdmin Only)
-                  </div>
-                  <div className="p-1 space-y-0.5">
-                    {platformTenants.map((ten) => {
-                      const isCur = ten.id === activeTenantId;
-                      return (
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={isCur}
-                          key={ten.id}
-                          onClick={() => handleSwitchTenant(ten.id, ten.name)}
-                          className={cn(
-                            "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                            isCur 
-                              ? "bg-state-error/10 border-state-error/20 font-medium" 
-                              : "hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900 text-surface-600"
-                          )}
-                        >
-                          <div className="flex flex-col min-w-0">
-                            <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">{ten.name}</span>
-                            <span className="text-[9px] text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
-                          </div>
-                          {isCur && <Check className="w-3.5 h-3.5 text-state-error shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
-              ) : null}
+              <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-[9px] text-state-error font-bold tracking-wider uppercase font-mono">
+                <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+                Platform Workspaces
+              </div>
 
-              <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-[9px] text-state-success font-bold tracking-wider uppercase font-mono mt-1">
-                <UserCheck className="w-3.5 h-3.5" />
-                My Assigned Sub-Workspaces
-              </div>
-              <div className="p-1 space-y-0.5">
-                {myTenants.map((ten) => {
-                  const isCur = ten.id === activeTenantId;
-                  return (
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={isCur}
-                      key={ten.id}
-                      onClick={() => handleSwitchTenant(ten.id, ten.name)}
-                      className={cn(
-                        "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                        isCur 
-                          ? "bg-state-success/10 border-state-success/15 font-medium" 
-                          : "hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900 text-surface-600"
-                      )}
-                    >
-                      <div className="flex flex-col min-w-0">
-                        <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">{ten.name}</span>
-                        <span className="text-[9px] text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
-                      </div>
-                      {isCur && <Check className="w-3.5 h-3.5 text-state-success shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
+              {loadingTenants ? (
+                <div className="p-3 flex items-center gap-2 text-xs text-surface-600">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  <span>Loading workspaces...</span>
+                </div>
+              ) : tenantsError ? (
+                <div className="p-3 text-xs text-state-error">{tenantsError}</div>
+              ) : fetchedTenants.length === 0 ? (
+                <div className="p-3 text-xs text-surface-600">No workspaces available.</div>
+              ) : (
+                <div className="p-1 space-y-0.5">
+                  {fetchedTenants.map((ten) => {
+                    const isCur = ten.id === activeTenantId;
+                    return (
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={isCur}
+                        key={ten.id}
+                        onClick={() => void handleSwitchTenant(ten.id, ten.name)}
+                        className={cn(
+                          'w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                          isCur
+                            ? 'bg-state-error/10 border-state-error/20 font-medium'
+                            : 'hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900 text-surface-600',
+                        )}
+                      >
+                        <div className="flex flex-col min-w-0">
+                          <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">
+                            {ten.name}
+                          </span>
+                          <span className="text-[9px] text-surface-500 font-normal truncate mt-1">
+                            {ten.desc || ten.id}
+                          </span>
+                        </div>
+                        {isCur && <Check className="w-3.5 h-3.5 text-state-error shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </motion.div>
           </>
         )}

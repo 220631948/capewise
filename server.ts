@@ -627,7 +627,11 @@ import {
   type ApiKeysRouteDependencies,
 } from './src/server/routes/apiKeysRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
-import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
+import {
+  createWorkspacesHandler,
+  createUpdateWorkspaceSeatsHandler,
+  createSwitchWorkspaceHandler,
+} from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 import { warmChoroplethCache } from './src/server/routes/suburbRoutes.ts';
 import {
@@ -5439,8 +5443,20 @@ async function startServer() {
     }),
   );
 
-  // Handler lives in src/server/routes/workspacesRoutes.ts; requireAuth() stays inline here.
+  // Handlers live in src/server/routes/workspacesRoutes.ts; auth guards stay inline here.
   app.get('/api/workspaces', requireAuth(), createWorkspacesHandler({ getDb }));
+  app.patch(
+    '/api/admin/workspaces/:tenantId/seats',
+    adminWriteLimiter,
+    adminRequireRole(['super_admin']),
+    createUpdateWorkspaceSeatsHandler({ getDb, getAuditLogService }),
+  );
+  app.post(
+    '/api/admin/workspaces/switch',
+    adminWriteLimiter,
+    adminRequireRole(['super_admin']),
+    createSwitchWorkspaceHandler({ getDb, getAdminAuth, getAuditLogService }),
+  );
 
   // =========================================================================
   // CAPEWISE URBAN PLANNING INTELLIGENCE API ROUTES (Features 1-10)
