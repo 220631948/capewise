@@ -87,6 +87,8 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
       <button
         type="button"
         onClick={() => setIsExpanded(!isExpanded)}
+        aria-expanded={isExpanded}
+        aria-controls={`amenity-category-places-${summary.category}`}
         className="w-full flex items-center justify-between p-3.5 text-left hover:bg-surface-100/50 dark:hover:bg-surface-800/50 transition-colors"
       >
         <div className="flex items-center gap-2.5 min-w-0 pr-2">
@@ -119,7 +121,7 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
 
       {/* Expanded Place List */}
       {isExpanded && summary.places.length > 0 && (
-        <div className="border-t border-surface-200 dark:border-surface-800 p-2.5 space-y-1.5 bg-surface-100/40 dark:bg-surface-900/40">
+        <div id={`amenity-category-places-${summary.category}`} className="border-t border-surface-200 dark:border-surface-800 p-2.5 space-y-1.5 bg-surface-100/40 dark:bg-surface-900/40">
           {summary.places.map(place => (
             <div
               key={place.id}
