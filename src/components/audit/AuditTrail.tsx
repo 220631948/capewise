@@ -47,6 +47,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import { db } from '@/lib/firebase';
+import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { collection, query, orderBy, limit, getDocs } from 'firebase/firestore';
 import { useProfile } from '@/contexts/useProfile';
 import { Loader2, ShieldCheck, Clock, Activity, FileText } from 'lucide-react';
@@ -114,7 +115,7 @@ export const AuditTrail = () => {
                      <span className="text-xs font-bold text-white uppercase tracking-wider">{log.action?.replace(/_/g, ' ')}</span>
                      <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-surface-800 border border-surface-700 font-mono text-surface-400 flex items-center gap-1">
                         <Clock className="w-3 h-3" />
-                        {log.timestamp?.toDate ? log.timestamp.toDate().toLocaleString() : new Date().toLocaleString()}
+                        {(toFirestoreDate(log.timestamp) ?? new Date()).toLocaleString()}
                      </span>
                    </div>
                    <span className="text-[10px] uppercase font-mono text-primary-400/80 font-bold bg-primary-950/30 px-2 py-0.5 rounded">
