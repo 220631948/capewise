@@ -223,7 +223,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
       )}
 
       {risk.band === 'High' || risk.band === 'Critical' ? (
-         <div className="mt-3 p-2 bg-state-error/50 border border-state-error-border rounded flex gap-2">
+         <div className="mt-3 p-2 bg-state-error-bg border border-state-error-border rounded flex gap-2">
            <AlertTriangle className="w-3.5 h-3.5 text-state-error mt-0.5 shrink-0" />
            <p className="text-[10px] text-state-error">
              This property exhibits elevated risk factors. Comprehensive professional assessment is advised before development or transaction.
