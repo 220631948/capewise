@@ -136,7 +136,9 @@ function getFirestoreSingleton(): Firestore {
        localCache: memoryLocalCache(),
      }, customDbId);
    } catch (e) {
-     dbInstance = getFirestore(getFirebaseApp(), customDbId);
+     dbInstance = customDbId
+       ? getFirestore(getFirebaseApp(), customDbId)
+       : getFirestore(getFirebaseApp());
    }
 
    globalThis.__FIREBASE_DB_SINGLETON__ = dbInstance;
