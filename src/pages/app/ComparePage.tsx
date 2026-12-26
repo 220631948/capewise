@@ -43,6 +43,8 @@
  *   - 2026-09-22 (CW-DEC-003 MVP): criteria weighting (extent, affordability,
  *     evidence) with deterministic ranking; missing fields render
  *     "Insufficient data", never hallucinated scores.
+ *   - 2026-12-26: Unified around canonical ComparisonDossier snapshot,
+ *     weight-preserving share URLs, and multi-format export dialog (CSV/GeoJSON/PDF).
  *
  * AI AGENT NOTES:
  *   - CompareItemType union drives both icons and LiveCompareColumn behavior
@@ -50,16 +52,60 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { ArrowLeft, Trash2, Map, LayoutDashboard, Component, Bookmark, Building2, MapPin, Tag, MessageSquare, Plus, ShieldCheck, Info, Link2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  Trash2,
+  Map as MapIcon,
+  LayoutDashboard,
+  Component,
+  Bookmark,
+  Building2,
+  MapPin,
+  Tag,
+  MessageSquare,
+  Plus,
+  ShieldCheck,
+  Info,
+  Link2,
+  Download,
+} from 'lucide-react';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { Button, EmptyState } from '@/components/ui';
-import { downloadBlob } from '@/utils/blobDownload';
 import { useToast } from '@/components/ui/useToast';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useProjects } from '@/hooks/useProjects';
 import { LiveCompareColumn } from '@/components/compare/LiveCompareColumn';
 import { AIComparisonSummary } from '@/components/compare/AIComparisonSummary';
+import {
+  CompareExportDialog,
+  type CompareExportFormat,
+} from '@/components/compare/CompareExportDialog';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import {
+  DEFAULT_SCENARIO_WEIGHTS,
+  assembleComparisonDossier,
+  exportComparisonDossierCsv,
+  exportComparisonDossierGeoJson,
+  normalizeParcelToDossierEntry,
+  scoreComparisonDossierEntries,
+  type ComparisonDossierEntry,
+  type ScenarioScore,
+  type ScenarioWeights,
+} from '@/services/comparisonDossierService';
+import { generateComparisonDossierPDF } from '@/utils/pdfGenerator';
+
+const WEIGHT_PARAM_KEYS = {
+  extent: 'w_extent',
+  affordability: 'w_affordability',
+  evidence: 'w_evidence',
+} as const;
+
+function clampWeight(raw: string | null, fallback: number): number {
+  if (raw === null || raw.trim() === '') return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(5, Math.max(0, Math.round(parsed)));
+}
 
 /**
  * Parses a comma-separated `?erfs=id1,id2` query value into deduplicated,
@@ -80,113 +126,98 @@ export function parseCompareErfsParam(raw: string | null): string[] {
 }
 
 /**
+ * Parses optional scenario weight query parameters (`w_extent`, `w_affordability`,
+ * `w_evidence`), clamping valid integers to `[0, 5]` and falling back to defaults.
+ */
+export function parseCompareWeightsParam(params: URLSearchParams): ScenarioWeights {
+  return {
+    extent: clampWeight(params.get(WEIGHT_PARAM_KEYS.extent), DEFAULT_SCENARIO_WEIGHTS.extent),
+    affordability: clampWeight(
+      params.get(WEIGHT_PARAM_KEYS.affordability),
+      DEFAULT_SCENARIO_WEIGHTS.affordability
+    ),
+    evidence: clampWeight(
+      params.get(WEIGHT_PARAM_KEYS.evidence),
+      DEFAULT_SCENARIO_WEIGHTS.evidence
+    ),
+  };
+}
+
+/**
  * Builds the canonical shareable URL for `/app/compare` preserving existing
- * query parameters while setting or removing `erfs`.
+ * query parameters while setting or removing `erfs` and optionally encoding
+ * scenario weights (`w_extent`, `w_affordability`, `w_evidence`).
  */
 export function buildCompareShareUrl(
   origin: string,
   pathname: string,
   currentParams: URLSearchParams,
-  parcelIds: string[]
+  parcelIds: string[],
+  weights?: ScenarioWeights
 ): string {
   const nextParams = new URLSearchParams(currentParams);
   const capped = parseCompareErfsParam(parcelIds.join(','));
   if (capped.length > 0) {
     nextParams.set('erfs', capped.join(','));
+    if (weights) {
+      nextParams.set(WEIGHT_PARAM_KEYS.extent, String(clampWeight(String(weights.extent), DEFAULT_SCENARIO_WEIGHTS.extent)));
+      nextParams.set(
+        WEIGHT_PARAM_KEYS.affordability,
+        String(clampWeight(String(weights.affordability), DEFAULT_SCENARIO_WEIGHTS.affordability))
+      );
+      nextParams.set(
+        WEIGHT_PARAM_KEYS.evidence,
+        String(clampWeight(String(weights.evidence), DEFAULT_SCENARIO_WEIGHTS.evidence))
+      );
+    }
   } else {
     nextParams.delete('erfs');
+    if (weights) {
+      nextParams.delete(WEIGHT_PARAM_KEYS.extent);
+      nextParams.delete(WEIGHT_PARAM_KEYS.affordability);
+      nextParams.delete(WEIGHT_PARAM_KEYS.evidence);
+    }
   }
   const qs = nextParams.toString();
   return `${origin}${pathname}${qs ? `?${qs}` : ''}`;
 }
 
-interface ScenarioWeights {
-  extent: number;
-  affordability: number;
-  evidence: number;
-}
-
-interface ScenarioScore {
-  id: string;
-  label: string;
-  extent: number | null;
-  affordability: number | null;
-  evidence: number | null;
-  total: number | null;
-  rank: number;
-  missing: string[];
-}
-
-function getLiveData(item: { data?: unknown }): Record<string, unknown> {
-  const d = (item.data ?? {}) as Record<string, unknown>;
-  return ((d.liveData ?? d) as Record<string, unknown>) ?? {};
-}
-
-function toNum(v: unknown): number | null {
-  const n = typeof v === 'string' ? Number(v.replace(/[^0-9.-]/g, '')) : (v as number);
-  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
-}
-
 export function scoreCompareScenarios(
-  items: Array<{ id: string; title?: string; data?: unknown }>,
+  items: Array<ComparisonDossierEntry | { id: string; title?: string; data?: unknown }>,
   weights: ScenarioWeights
 ): ScenarioScore[] {
-  const rows = items.map((item) => {
-    const live = getLiveData(item);
-    const extent = toNum(live.areaSqm ?? live.extent ?? live.AREA);
-    const valuation = toNum(live.valuationZar ?? live.officialValue ?? live.value);
-    const zoning = live.zoning ?? live.zoningCode ?? live.ZONING;
-    const missing: string[] = [];
-    if (extent === null) missing.push('extent');
-    if (valuation === null) missing.push('valuation');
-    if (zoning === undefined || zoning === null || zoning === '') missing.push('zoning');
-    const evidence = Math.round(((3 - missing.length) / 3) * 100);
-    return { id: item.id, label: item.title ?? item.id, extent, valuation, evidence, missing };
+  const entries = items.map((item) => {
+    if ('hydrationStatus' in item && 'provenance' in item) {
+      return item as ComparisonDossierEntry;
+    }
+    return normalizeParcelToDossierEntry({
+      id: item.id,
+      type: 'parcel',
+      title: item.title ?? item.id,
+      projectId: null,
+      data: item.data,
+    });
   });
-  const maxExtent = Math.max(0, ...rows.map((r) => r.extent ?? 0));
-  const minVal = Math.min(...rows.map((r) => r.valuation ?? Number.POSITIVE_INFINITY));
-  const scored = rows.map((r) => {
-    const extentScore = r.extent !== null && maxExtent > 0 ? Math.round((r.extent / maxExtent) * 100) : null;
-    const affordScore =
-      r.valuation !== null && Number.isFinite(minVal) && minVal !== Number.POSITIVE_INFINITY && r.valuation > 0
-        ? Math.round((minVal / r.valuation) * 100)
-        : null;
-    const wSum = weights.extent + weights.affordability + weights.evidence;
-    const parts: Array<{ s: number | null; w: number }> = [
-      { s: extentScore, w: weights.extent },
-      { s: affordScore, w: weights.affordability },
-      { s: r.evidence, w: weights.evidence },
-    ];
-    const used = parts.filter((p) => p.s !== null && p.w > 0);
-    const usedW = used.reduce((a, p) => a + p.w, 0);
-    const total = usedW > 0 && wSum > 0 ? Math.round(used.reduce((a, p) => a + (p.s as number) * p.w, 0) / wSum) : null;
-    return { ...r, extentScore, affordScore, total };
-  });
-  const ranked = [...scored].sort((a, b) => (b.total ?? -1) - (a.total ?? -1));
-  return ranked.map((r, idx) => ({
-    id: r.id,
-    label: r.label,
-    extent: r.extentScore,
-    affordability: r.affordScore,
-    evidence: r.evidence,
-    total: r.total,
-    rank: idx + 1,
-    missing: r.missing,
-  }));
+  return scoreComparisonDossierEntries(entries, weights);
 }
 
 export const ComparePage = () => {
   useRouteMeta({ title: 'Compare Targets — CapeWise GIS' });
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { compareItems, addToCompare, removeFromCompare, clearCompare } = useCompareState();
+  const { compareItems, dossierEntries, addToCompare, removeFromCompare, clearCompare } =
+    useCompareState();
   const { projects } = useProjects();
   const { toast } = useToast();
-  const [weights, setWeights] = useState<ScenarioWeights>({ extent: 4, affordability: 3, evidence: 3 });
+  const [weights, setWeights] = useState<ScenarioWeights>(() =>
+    parseCompareWeightsParam(searchParams)
+  );
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [activeExportFormat, setActiveExportFormat] = useState<CompareExportFormat | null>(null);
   const hasHydratedErfsRef = useRef(false);
   const skipNextSyncRef = useRef(false);
 
-  // Hydrate parcel stubs from `?erfs=id1,id2` on mount so LiveCompareColumn fetches live records.
+  // Hydrate parcel stubs from `?erfs=id1,id2` on mount so CompareContext hydrates live records.
   useEffect(() => {
     if (hasHydratedErfsRef.current) return;
     hasHydratedErfsRef.current = true;
@@ -215,7 +246,7 @@ export const ComparePage = () => {
     }
   }, [searchParams, compareItems, addToCompare]);
 
-  // Sync parcel compare items back to `?erfs` with `{ replace: true }`.
+  // Sync parcel compare items and scenario weights back to URL params with `{ replace: true }`.
   useEffect(() => {
     if (!hasHydratedErfsRef.current) return;
     if (skipNextSyncRef.current) {
@@ -226,18 +257,41 @@ export const ComparePage = () => {
       .filter((item) => item.type === 'parcel')
       .map((item) => item.id)
       .slice(0, MAX_COMPARE_ITEMS);
-    const targetParam = parcelIds.join(',');
-    const currentParam = searchParams.get('erfs') ?? '';
-    if (targetParam === currentParam) return;
+    const targetErfs = parcelIds.join(',');
+    const currentErfs = searchParams.get('erfs') ?? '';
+    const hasCustomWeights =
+      weights.extent !== DEFAULT_SCENARIO_WEIGHTS.extent ||
+      weights.affordability !== DEFAULT_SCENARIO_WEIGHTS.affordability ||
+      weights.evidence !== DEFAULT_SCENARIO_WEIGHTS.evidence;
+    const hasUrlWeights =
+      searchParams.has(WEIGHT_PARAM_KEYS.extent) ||
+      searchParams.has(WEIGHT_PARAM_KEYS.affordability) ||
+      searchParams.has(WEIGHT_PARAM_KEYS.evidence);
+
+    const shouldEncodeWeights = parcelIds.length > 0 && (hasCustomWeights || hasUrlWeights);
 
     const nextParams = new URLSearchParams(searchParams);
     if (parcelIds.length > 0) {
-      nextParams.set('erfs', targetParam);
+      nextParams.set('erfs', targetErfs);
     } else {
       nextParams.delete('erfs');
     }
+
+    if (shouldEncodeWeights) {
+      nextParams.set(WEIGHT_PARAM_KEYS.extent, String(weights.extent));
+      nextParams.set(WEIGHT_PARAM_KEYS.affordability, String(weights.affordability));
+      nextParams.set(WEIGHT_PARAM_KEYS.evidence, String(weights.evidence));
+    } else if (parcelIds.length === 0) {
+      nextParams.delete(WEIGHT_PARAM_KEYS.extent);
+      nextParams.delete(WEIGHT_PARAM_KEYS.affordability);
+      nextParams.delete(WEIGHT_PARAM_KEYS.evidence);
+    }
+
+    if (nextParams.toString() === searchParams.toString() && targetErfs === currentErfs) {
+      return;
+    }
     setSearchParams(nextParams, { replace: true });
-  }, [compareItems, searchParams, setSearchParams]);
+  }, [compareItems, weights, searchParams, setSearchParams]);
 
   const handleCopyCompareLink = useCallback(async () => {
     const parcelIds = compareItems
@@ -245,7 +299,7 @@ export const ComparePage = () => {
       .map((item) => item.id);
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const pathname = typeof window !== 'undefined' ? window.location.pathname : '/app/compare';
-    const shareUrl = buildCompareShareUrl(origin, pathname, searchParams, parcelIds);
+    const shareUrl = buildCompareShareUrl(origin, pathname, searchParams, parcelIds, weights);
     try {
       if (!navigator?.clipboard?.writeText) {
         throw new Error('Clipboard API unavailable');
@@ -253,7 +307,7 @@ export const ComparePage = () => {
       await navigator.clipboard.writeText(shareUrl);
       toast({
         title: 'Comparison link copied',
-        description: 'Share this URL to open the same parcel comparison.',
+        description: 'Share this URL to restore the exact parcels and scenario weights.',
         variant: 'success',
       });
     } catch {
@@ -263,36 +317,71 @@ export const ComparePage = () => {
         variant: 'destructive',
       });
     }
-  }, [compareItems, searchParams, toast]);
+  }, [compareItems, searchParams, weights, toast]);
 
-  const scores = useMemo(
-    () => (compareItems.length >= 2 ? scoreCompareScenarios(compareItems as Array<{ id: string; title?: string; data?: unknown }>, weights) : []),
-    [compareItems, weights]
+  // Single canonical ComparisonDossier snapshot powering scoring, columns, AI summary, and exports
+  const dossier = useMemo(
+    () => assembleComparisonDossier(compareItems, dossierEntries, weights),
+    [compareItems, dossierEntries, weights]
   );
+
+  const scores = dossier.scores;
   const leader = scores.length > 0 ? scores[0] : null;
+  const entryById = useMemo(
+    () => new Map(dossier.entries.map((entry) => [entry.id, entry])),
+    [dossier.entries]
+  );
+  const scoreById = useMemo(
+    () => new Map(scores.map((s) => [s.id, s])),
+    [scores]
+  );
 
-  const exportCsv = () => {
-    const header = 'rank,label,total,extent,affordability,evidence,missing\n';
-    const rows = scores.map((s) => [s.rank, `"${s.label.replace(/"/g, '""')}"`, s.total ?? '', s.extent ?? '', s.affordability ?? '', s.evidence ?? '', `"${s.missing.join(';')}"`].join(',')).join('\n');
-    const blob = new Blob([header + rows], { type: 'text/csv' });
-    downloadBlob(blob, 'capewise-scenario-scores.csv');
-  };
-
+  const handleExportDossier = useCallback(
+    async (format: CompareExportFormat) => {
+      if (dossier.entries.length === 0 || activeExportFormat !== null) return;
+      setActiveExportFormat(format);
+      try {
+        let filename = '';
+        if (format === 'csv') {
+          filename = exportComparisonDossierCsv(dossier);
+        } else if (format === 'geojson') {
+          filename = exportComparisonDossierGeoJson(dossier);
+        } else {
+          filename = await generateComparisonDossierPDF(dossier);
+        }
+        toast({
+          title: `Exported ${format.toUpperCase()} dossier`,
+          description: `Downloaded ${filename}`,
+          variant: 'success',
+        });
+        setExportDialogOpen(false);
+      } catch (err: unknown) {
+        toast({
+          title: `Failed to export ${format.toUpperCase()}`,
+          description: err instanceof Error ? err.message : 'An unexpected export error occurred.',
+          variant: 'destructive',
+        });
+      } finally {
+        setActiveExportFormat(null);
+      }
+    },
+    [dossier, activeExportFormat, toast]
+  );
 
   const getIcon = (type: CompareItemType) => {
     switch (type) {
       case 'parcel': return <Component className="w-5 h-5 text-primary-500" />;
-      case 'area': return <Map className="w-5 h-5 text-state-success" />;
+      case 'area': return <MapIcon className="w-5 h-5 text-state-success" />;
       case 'saved-map': return <LayoutDashboard className="w-5 h-5 text-primary-500" />;
       case 'bookmark': return <Bookmark className="w-5 h-5 text-state-warning" />;
     }
   };
 
-  const hasBookmarks = compareItems.some(item => item.type === 'bookmark');
+  const hasBookmarks = compareItems.some((item) => item.type === 'bookmark');
 
-  const getProjectName = (projectId?: string) => {
+  const getProjectName = (projectId?: string | null) => {
     if (!projectId) return 'Not associated';
-    return projects.find(p => p.id === projectId)?.title || 'Unknown Project';
+    return projects.find((p) => p.id === projectId)?.title || 'Unknown Project';
   };
 
   return (
@@ -301,16 +390,26 @@ export const ComparePage = () => {
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-               <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="text-surface-700">
-                 <ArrowLeft className="w-4 h-4 mr-2" /> Back
-               </Button>
-               <div>
-                  <h1 className="text-xl font-bold text-surface-900 tracking-tight">Compare Targets</h1>
-                  <p className="text-xs text-surface-600">Comparing {compareItems.length} of 4 items</p>
-               </div>
+              <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="text-surface-700">
+                <ArrowLeft className="w-4 h-4 mr-2" /> Back
+              </Button>
+              <div>
+                <h1 className="text-xl font-bold text-surface-900 tracking-tight">Compare Targets</h1>
+                <p className="text-xs text-surface-600">
+                  Comparing {compareItems.length} of {MAX_COMPARE_ITEMS} items
+                </p>
+              </div>
             </div>
             {compareItems.length > 0 && (
               <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setExportDialogOpen(true)}
+                  aria-label="Export underwriting dossier"
+                >
+                  <Download className="w-4 h-4 mr-2" /> Export Dossier
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"
@@ -319,7 +418,12 @@ export const ComparePage = () => {
                 >
                   <Link2 className="w-4 h-4 mr-2" /> Copy Link
                 </Button>
-                <Button variant="outline" size="sm" onClick={clearCompare} className="text-state-error hover:text-state-error hover:bg-state-error/15">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={clearCompare}
+                  className="text-state-error hover:text-state-error hover:bg-state-error/15"
+                >
                   <Trash2 className="w-4 h-4 mr-2" /> Clear All
                 </Button>
               </div>
@@ -330,137 +434,174 @@ export const ComparePage = () => {
 
       <div role="region" aria-label="Comparison Matrix" className="flex-1 overflow-x-auto overflow-y-auto">
         <div className="min-w-fit max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
-           {/* Global messaging */}
-           <div className="space-y-4">
-             <DataStatusBanner 
-               status="Data Integrity: Authoritative City of Cape Town and Western Cape Province layers are active. Performance caching enabled for large datasets."
-             />
-             
-             {hasBookmarks && (
-                <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 shadow-sm">
-                   <h3 className="text-sm font-semibold text-state-success mb-1">Authoritative Data Linkage</h3>
-                   <p className="text-sm text-state-success">Property details in your comparison view are synchronized with authoritative municipal records. Stale mocks have been purged in favor of live source verification.</p>
-                </div>
-             )}
-           </div>
+          {/* Global messaging */}
+          <div className="space-y-4">
+            <DataStatusBanner
+              status="Data Integrity: Authoritative City of Cape Town and Western Cape Province layers are active. Performance caching enabled for large datasets."
+            />
 
-           {compareItems.length === 0 ? (
-             <EmptyState
-               icon={LayoutDashboard}
-               title="Nothing to compare yet"
-               description="Add items to compare from the map, parcel details, area details, or bookmarks. You can compare up to 4 items side-by-side."
-               actionLabel="Explore Map"
-               onAction={() => navigate('/app/map')}
-               className="min-h-[400px]"
-             />
-           ) : (
-              <div className="space-y-6">
-                  <AIComparisonSummary items={compareItems} />
+            {hasBookmarks && (
+              <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 shadow-sm">
+                <h3 className="text-sm font-semibold text-state-success mb-1">Authoritative Data Linkage</h3>
+                <p className="text-sm text-state-success">
+                  Property details in your comparison view are synchronized with authoritative municipal records. Stale mocks have been purged in favor of live source verification.
+                </p>
+              </div>
+            )}
+          </div>
 
-                  {compareItems.length >= 2 ? (
-                    <section aria-label="Scenario weighting" className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                          <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100">Scenario weighting (MVP)</h2>
-                          <p className="text-xs text-surface-500">Deterministic ranking from observed fields only. Missing fields show as insufficient data.</p>
-                        </div>
-                        <Button variant="outline" size="sm" onClick={exportCsv} accessibleDescription="Export scenario scores as CSV">
-                          Export CSV
-                        </Button>
-                      </div>
-                      <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                        {(['extent', 'affordability', 'evidence'] as const).map((k) => (
-                          <label key={k} className="block rounded-lg border border-surface-200 bg-surface-100 p-3 dark:border-surface-700 dark:bg-surface-800">
-                            <span className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500">
-                              <span>{k}</span>
-                              <span className="font-mono">{weights[k]}</span>
-                            </span>
-                            <input
-                              type="range"
-                              min={0}
-                              max={5}
-                              step={1}
-                              value={weights[k]}
-                              onChange={(e) => setWeights({ ...weights, [k]: Number(e.target.value) })}
-                              aria-label={`${k} weight 0 to 5`}
-                              className="mt-2 w-full"
-                            />
-                          </label>
+          {compareItems.length === 0 ? (
+            <EmptyState
+              icon={LayoutDashboard}
+              title="Nothing to compare yet"
+              description={`Add items to compare from the map, parcel details, area details, or bookmarks. You can compare up to ${MAX_COMPARE_ITEMS} items side-by-side.`}
+              actionLabel="Explore Map"
+              onAction={() => navigate('/app/map')}
+              className="min-h-[400px]"
+            />
+          ) : (
+            <div className="space-y-6">
+              <AIComparisonSummary items={compareItems} dossier={dossier} />
+
+              {compareItems.length >= 2 ? (
+                <section
+                  aria-label="Scenario weighting"
+                  className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100">
+                        Scenario weighting
+                      </h2>
+                      <p className="text-xs text-surface-500">
+                        Deterministic ranking from observed dossier fields only. Missing fields show as insufficient data.
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setExportDialogOpen(true)}
+                      accessibleDescription="Open multi-format dossier export menu (CSV, GeoJSON, PDF)"
+                    >
+                      <Download className="w-4 h-4 mr-2" aria-hidden="true" />
+                      Export Dossier (CSV / GeoJSON / PDF)
+                    </Button>
+                  </div>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                    {(['extent', 'affordability', 'evidence'] as const).map((k) => (
+                      <label
+                        key={k}
+                        className="block rounded-lg border border-surface-200 bg-surface-100 p-3 dark:border-surface-700 dark:bg-surface-800"
+                      >
+                        <span className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500">
+                          <span>{k}</span>
+                          <span className="font-mono">{weights[k]}</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={5}
+                          step={1}
+                          value={weights[k]}
+                          onChange={(e) => setWeights({ ...weights, [k]: Number(e.target.value) })}
+                          aria-label={`${k} weight 0 to 5`}
+                          className="mt-2 w-full"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  {leader && leader.total !== null ? (
+                    <div role="status" className="mt-3 rounded-lg border border-primary-500/20 bg-primary-500/5 p-3">
+                      <p className="text-sm font-bold text-surface-900 dark:text-surface-100">
+                        Leading: {leader.label} — {leader.total}/100 (rank 1 of {scores.length})
+                      </p>
+                      <p className="mt-1 text-xs text-surface-600 dark:text-surface-300">
+                        Why: extent {leader.extent ?? 'insufficient data'} • affordability{' '}
+                        {leader.affordability ?? 'insufficient data'} • evidence{' '}
+                        {leader.evidence ?? 'insufficient data'}
+                        {leader.missing.length > 0
+                          ? ` • missing: ${leader.missing.join(', ')}`
+                          : ' • all key fields present'}
+                        . See Planning, Valuation and Environment tabs for source evidence.
+                      </p>
+                      <ol className="mt-2 space-y-1">
+                        {scores.map((s) => (
+                          <li key={s.id} className="font-mono text-xs text-surface-600 dark:text-surface-300">
+                            #{s.rank} {s.label} — {s.total ?? 'insufficient data'}/100
+                            {s.missing.length > 0 ? ` (missing ${s.missing.join(', ')})` : ''}
+                          </li>
                         ))}
-                      </div>
-                      {leader && leader.total !== null ? (
-                        <div role="status" className="mt-3 rounded-lg border border-primary-500/20 bg-primary-500/5 p-3">
-                          <p className="text-sm font-bold text-surface-900 dark:text-surface-100">
-                            Leading: {leader.label} — {leader.total}/100 (rank 1 of {scores.length})
-                          </p>
-                          <p className="mt-1 text-xs text-surface-600 dark:text-surface-300">
-                            Why: extent {leader.extent ?? 'insufficient data'} • affordability {leader.affordability ?? 'insufficient data'} • evidence {leader.evidence ?? 'insufficient data'}
-                            {leader.missing.length > 0 ? ` • missing: ${leader.missing.join(', ')}` : ' • all key fields present'}.
-                            See Planning, Valuation and Environment tabs for source evidence.
-                          </p>
-                          <ol className="mt-2 space-y-1">
-                            {scores.map((s) => (
-                              <li key={s.id} className="font-mono text-xs text-surface-600 dark:text-surface-300">
-                                #{s.rank} {s.label} — {s.total ?? 'insufficient data'}/100
-                                {s.missing.length > 0 ? ` (missing ${s.missing.join(', ')})` : ''}
-                              </li>
-                            ))}
-                          </ol>
-                        </div>
-                      ) : (
-                        <p role="status" className="mt-3 text-xs text-surface-500">Insufficient data to rank: add at least 2 parcels with extent or valuation.</p>
-                      )}
-                    </section>
+                      </ol>
+                    </div>
                   ) : (
-                    <p role="status" className="rounded-lg border border-dashed border-surface-300 p-3 text-xs text-surface-500">
-                      Add at least 2 items to enable weighted scenario ranking.
+                    <p role="status" className="mt-3 text-xs text-surface-500">
+                      Insufficient data to rank: add at least 2 parcels with extent or valuation.
                     </p>
                   )}
-                  
-                 <div className="flex gap-6 pb-8 overflow-x-auto">
-                    {/* Left labels column */}
-                    <div className="w-48 shrink-0 flex flex-col gap-6 pt-[72px]">
-                    <SectionLabel icon={<Info />} label="Summary" />
-                    <SectionLabel icon={<Building2 />} label="Planning & Zoning" />
-                    <SectionLabel icon={<Tag />} label="Market & Activity" />
-                    <SectionLabel icon={<MapPin />} label="Context & Accessibility" />
-                    <SectionLabel icon={<MessageSquare />} label="User Notes" />
-                    <SectionLabel icon={<ShieldCheck />} label="Provenance" />
-                 </div>
+                </section>
+              ) : (
+                <p
+                  role="status"
+                  className="rounded-lg border border-dashed border-surface-300 p-3 text-xs text-surface-500"
+                >
+                  Add at least 2 items to enable weighted scenario ranking.
+                </p>
+              )}
 
-                 {/* Comparison Columns */}
-                 {compareItems.map(item => (
-                    <LiveCompareColumn 
-                       key={item.id}
-                       item={item}
-                       getIcon={getIcon}
-                       getProjectName={getProjectName}
-                       onRemove={removeFromCompare}
-                    />
-                 ))}
-                 
-                 {/* Add more column */}
-                 {compareItems.length < MAX_COMPARE_ITEMS && (
-                    <Link
-                      to="/app/map"
-                      className="w-[300px] shrink-0 border-2 border-dashed border-surface-200 rounded-lg flex flex-col items-center justify-center p-6 text-center text-surface-500 hover:text-surface-700 hover:border-surface-300 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                    >
-                       <Plus className="w-8 h-8 mb-2 text-surface-400" aria-hidden="true" />
-                       <span className="font-medium text-sm">Add Item</span>
-                    </Link>
-                 )}
-                 </div>
+              <div className="flex gap-6 pb-8 overflow-x-auto">
+                {/* Left labels column */}
+                <div className="w-48 shrink-0 flex flex-col gap-6 pt-[72px]">
+                  <SectionLabel icon={<Info />} label="Summary" />
+                  <SectionLabel icon={<Building2 />} label="Planning & Zoning" />
+                  <SectionLabel icon={<Tag />} label="Market & Activity" />
+                  <SectionLabel icon={<MapPin />} label="Context & Accessibility" />
+                  <SectionLabel icon={<MessageSquare />} label="User Notes" />
+                  <SectionLabel icon={<ShieldCheck />} label="Provenance" />
+                </div>
+
+                {/* Comparison Columns */}
+                {compareItems.map((item) => (
+                  <LiveCompareColumn
+                    key={item.id}
+                    item={item}
+                    entry={entryById.get(item.id)}
+                    score={scoreById.get(item.id)}
+                    getIcon={getIcon}
+                    getProjectName={getProjectName}
+                    onRemove={removeFromCompare}
+                  />
+                ))}
+
+                {/* Add more column */}
+                {compareItems.length < MAX_COMPARE_ITEMS && (
+                  <Link
+                    to="/app/map"
+                    className="w-[300px] shrink-0 border-2 border-dashed border-surface-200 rounded-lg flex flex-col items-center justify-center p-6 text-center text-surface-500 hover:text-surface-700 hover:border-surface-300 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <Plus className="w-8 h-8 mb-2 text-surface-400" aria-hidden="true" />
+                    <span className="font-medium text-sm">Add Item</span>
+                  </Link>
+                )}
               </div>
-           )}
+            </div>
+          )}
         </div>
       </div>
+
+      <CompareExportDialog
+        isOpen={exportDialogOpen}
+        onClose={() => setExportDialogOpen(false)}
+        dossier={dossier}
+        activeExportFormat={activeExportFormat}
+        onExport={handleExportDossier}
+      />
     </div>
   );
 };
 
-const SectionLabel = ({ icon, label }: { icon: React.ReactElement, label: string }) => (
-  <div className="flex items-center gap-2 text-surface-900 font-semibold h-[200px] opacity-80 pt-4 px-2 select-none border-b border-transparent">
-     {React.cloneElement(icon, { className: 'w-5 h-5 text-surface-400' } as React.SVGProps<SVGSVGElement>)}
-     {label}
+const SectionLabel = ({ icon, label }: { icon: React.ReactElement; label: string }) => (
+  <div className="flex items-center gap-2 text-surface-900 font-semibold h-[220px] opacity-80 pt-4 px-2 select-none border-b border-transparent">
+    {React.cloneElement(icon, { className: 'w-5 h-5 text-surface-400' } as React.SVGProps<SVGSVGElement>)}
+    {label}
   </div>
 );
