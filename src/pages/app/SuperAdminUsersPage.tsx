@@ -218,7 +218,7 @@ export const SuperAdminUsersPage: React.FC = () => {
           <button
             onClick={handleSyncAllUserRoles}
             disabled={syncingAll || loading}
-            className="px-3 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-bold shadow-xs transition-all disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            className="px-3 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-bold shadow-xs transition-all disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             title="Sync all roles between Firebase Auth, SQL database, and Firestore"
             aria-label={syncingAll ? "Syncing All Roles..." : "Sync All Roles: reconcile Firebase Auth, SQL database, and Firestore"}
           >
@@ -439,7 +439,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                             disabled={syncingUid === user.id}
                             className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold rounded-md cursor-pointer transition-all border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
                               hasInconsistency
-                                ? 'bg-state-warning-solid hover:bg-state-warning-solid/90 text-white border-state-warning shadow-xs'
+                                ? 'bg-state-warning-bg hover:bg-state-warning/20 text-state-warning border-state-warning-border shadow-xs'
                                 : 'bg-surface-50 dark:bg-surface-900 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-800'
                             }`}
                             title={`Sync roles for ${user.email}: reconcile Auth custom claims, SQL users, and Firestore`}
