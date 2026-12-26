@@ -354,6 +354,12 @@ assert(taxExtractHuge.capexZar === 10000000, `Over-cap R999 billion falls back t
 const taxExtractQuad = extractTaxInputs('What is the SARS Section 13quad tax incentive for Cape Town CBD?');
 assert(taxExtractQuad.capexZar === 10000000, `Section 13quad digits never parse as capex (got ${taxExtractQuad.capexZar})`);
 
+const redosStart = performance.now();
+const taxExtractRedos = extractTaxInputs(`${'0'.repeat(50_000)}a`);
+const redosElapsedMs = performance.now() - redosStart;
+assert(taxExtractRedos.capexZar === 10000000, `Repeated-zeros adversarial input falls back to default capex (got ${taxExtractRedos.capexZar})`);
+assert(redosElapsedMs < 250, `extractTaxInputs stays linear-time on 50k repeated zeros (took ${redosElapsedMs.toFixed(2)}ms)`);
+
 const taxPlanE2E = plan({
   query: 'Calculate UDZ depreciation for a R50m new erection',
   center: [18.4241, -33.9249],

@@ -20,10 +20,11 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
 - `npm run typecheck` — `tsc --noEmit && tsc -p scripts/learning/tsconfig.json --noEmit` (covers `src/`, `server.ts`, `bin/`, and strict `scripts/learning/`)
 - `npm run lint` — `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`
-- `npm run test:discover` — auto-discovered CI-safe test suite (`scripts/qa/run-discovered-tests.mjs`; supports `--list` and `--shard=<index>/<total>`, used by the 4-leg CI `tests` matrix)
+- `npm run test:discover` — auto-discovered CI-safe test suite (`scripts/qa/run-discovered-tests.mjs`; supports `--list` and `--shard=<index>/<total>`, splits `ENV_EXCLUDED_TESTS` vs `QUARANTINED_TESTS` with a ratchet cap enforced by `scripts/qa/run-discovered-tests.test.mjs`, and emits a quarantined suite banner to `$GITHUB_STEP_SUMMARY` on unsharded/shard-1 CI runs; used by the 4-leg CI `tests` matrix)
 - `npm run test:all` — delegates to `npm run test:discover` (used by `npm run gates` and `.github/workflows/deploy-production.yml`)
 - `npm run test:quality`, `npm run test:authz`, `npm run test:domain`, `npm run test:unit` — focused manual test lanes (validated by `npm run qa:test-scripts`)
 - `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
+- `npm run qa:ci-parity` — verify blocking `.github/workflows/ci.yml` gates match `package.json` `gates` and `AGENTS.md` and block retired commands across live instruction surfaces (CI `security-compliance` job)
 - `npm run citations:gate` — verify instruction citations have no dead numbered sections or unresolved heading references (CI `security-compliance` job)
 - `npm run jargon:gate -- --dir .` — verify user-facing copy under `src/` contains no internal engineering jargon leaks (CI `security-compliance` job)
 - `npm run security:scan` — gitleaks (whole history)
@@ -103,7 +104,7 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 
 ## Git workflow
 
-- Never commit/work on trunk. Resolve trunk dynamically: `git rev-parse --abbrev-ref origin/HEAD` (→ `origin/master`; a `main` branch also exists — do not assume rename completed).
+- Never commit/work on trunk. Resolve trunk dynamically: `git rev-parse --abbrev-ref origin/HEAD` (→ `origin/master`; CI enforces `master` as the sole trunk branch).
 - Fetch upstream first (`git fetch --all --prune`), work on short-lived `feat/*`/`fix/*`/`chore/*` branches, rebase onto trunk, one branch per task, never mix unrelated work.
 - `git push --force` forbidden without authorization (use `--force-with-lease` on isolated branches only). Never force-push to trunk.
 - Diff hygiene before completing: `git status`, `git diff --stat`, `git diff`. Stage explicit paths, never `git add -A`. Conventional commits `type(scope): subject`.
@@ -111,13 +112,19 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 
 ## Quality gates
 
-Run before push/merge; paste output tails.
+Run before push/merge; paste output tails. For a unified local sweep of fast blocking checks, run `npm run gates` (runs lint/typecheck, `ui:tokens`, `test:all`, `qa:conflict-markers`, `qa:test-scripts`, `verify-lazy-chunk-boundaries.mjs --if-built`, `qa:reachability`, `security:env-names`, `security:gate`, `compliance:check`, `docs:links`, `citations:gate`, `docs:specs`, `docs:mermaid`, `governance:gate`, `jargon:gate`, `qa:ci-parity`, and `npm --prefix functions run build`).
 
 ```bash
 npm run typecheck
 npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
+npm run ui:tokens
+npm run build
+npm run qa:lazy-chunks
 npm run test:discover
+npm run qa:conflict-markers
 npm run qa:test-scripts
+npm run qa:reachability
+npm run qa:ci-parity
 npm run security:scan
 npm run security:gate
 npm run security:env-names
@@ -128,15 +135,23 @@ npm run docs:specs
 npm run docs:mermaid
 npm run governance:gate -- --dir .
 npm run jargon:gate -- --dir .
+npm --prefix functions run build
 ```
 
 Shell scripts additionally: `bash -n` + `shellcheck`.
 
-GitHub Actions workflows additionally (mirrors `jobs.security-compliance` in `.github/workflows/ci.yml`):
+GitHub Actions workflows additionally (mirrors `jobs.security-compliance` in `.github/workflows/ci.yml`; not part of offline `npm run gates` because CI downloads `actionlint`):
 
 ```bash
 actionlint
 zizmor --no-online-audits .github/workflows/ .github/actions/
+```
+
+Accessibility audit (mirrors `jobs.a11y-audit` in `.github/workflows/ci.yml`; browser-dependent Playwright + `@axe-core/playwright` suite, run separately against a built local server rather than inside `npm run gates`):
+
+```bash
+npm run build
+node scripts/qa/a11y-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out
 ```
 
 **Proof discipline:** a gate that did not run is NOT RUN, never green. Wrapper exit codes can mask earlier failures (tsx IPC EPERM returns 0) — verify by reading the actual output. Evidence beats assertion; state exact commands and their tails.
