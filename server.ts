@@ -278,6 +278,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     and enforced strict same-principal validation in handleMcpPost (HTTP 403
  *     MCP_SESSION_FORBIDDEN on cross-user, cross-tenant, or mismatched-auth-mode
  *     POSTs) with cleanup on close and initialization errors.
+ *   - 2026-12-26 (Area Summary hardening): Mounted geminiLimiter ahead of
+ *     requireAuth() on POST /api/analytics/area-summary and delegated to
+ *     createAreaSummaryHandler (src/server/routes/areaSummaryRoutes.ts) to
+ *     enforce bbox span caps, BigQuery maximumBytesBilled, and fail-closed
+ *     daily tenant quotas.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -632,6 +637,10 @@ import {
   createBigQueryAnalyticsHandler,
   type BigQueryClientLike,
 } from './src/server/routes/bigqueryAnalyticsRoutes.ts';
+import {
+  createAreaSummaryHandler,
+  type AreaSummaryBigQueryClientLike,
+} from './src/server/routes/areaSummaryRoutes.ts';
 import {
   createEnrichPropertyContextHandler,
   evaluateEnrichmentTenantAccess,
@@ -5230,126 +5239,22 @@ async function startServer() {
     createEarthEngineTileHandler()
   );
 
-  app.post('/api/analytics/area-summary', requireAuth(), async (req, res) => {
-    try {
-      const { bbox } = req.body;
-      if (!Array.isArray(bbox) || bbox.length !== 4) {
-        return res.status(400).json({ error: "Invalid bounding box: Must be an array of 4 coordinates [minLng, minLat, maxLng, maxLat]." });
-      }
+  let bqClient: BigQuery | null = null;
 
-      const [minLng, minLat, maxLng, maxLat] = bbox.map(n => Number(n));
-      if ([minLng, minLat, maxLng, maxLat].some(n => !Number.isFinite(n))) {
-        return res.status(400).json({ error: "Invalid bounding box: Coordinates must be finite numbers." });
-      }
-
-      if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90) {
-        return res.status(400).json({ error: "SpatialBoundaryFailure: Bounding box coordinates out of EPSG:4326 bounds." });
-      }
-
-      if (minLng >= maxLng || minLat >= maxLat) {
-        return res.status(400).json({ error: "Invalid bounding box: minLng must be < maxLng and minLat must be < maxLat." });
-      }
-
-      if (Math.abs((minLng + maxLng) / 2) < 0.0001 && Math.abs((minLat + maxLat) / 2) < 0.0001) {
-        return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island [0,0] coordinates strictly rejected." });
-      }
-
-      // 1. Earth Engine Integration (using REST API for spatial processing if EE library not loaded)
-      // Since this is a server environment without the earth-engine python client, we use the REST API
-      // TRUST: no real EE computation exists yet — never emit invented
-      // measurements. Consumers (RadiusResultsPanel AI summary prompt)
-      // must see explicit unavailability with provenance.
-      const eeApiKey = process.env.GOOGLE_EARTH_ENGINE_API;
-      let terrainStats = {
-        avgElevation: "Unavailable — Earth Engine terrain computation not implemented",
-        maxSlope: "Unavailable — Earth Engine terrain computation not implemented",
-        provenance: "earth-engine-not-implemented"
-      };
-      if (eeApiKey) {
-          // Key present but no EE computePixels flow wired yet; keep honest
-          // unavailability rather than simulating an extraction.
-          terrainStats = {
-            avgElevation: "Unavailable — Earth Engine terrain computation not implemented",
-            maxSlope: "Unavailable — Earth Engine terrain computation not implemented",
-            provenance: "earth-engine-not-implemented"
-          };
-      }
-
-      // 2. BigQuery dataset querying
-      let bqResults = "No BigQuery data connected.";
-      try {
-        if (!bqClient) bqClient = new BigQuery();
-        // A real spatial query using BigQuery GIS functions with parameterized inputs
-        const query = `
-          SELECT count(*) as feature_count, string_agg(type, ', ' LIMIT 5) as types
-          FROM \`bigquery-public-data.geo_openstreetmap.planet_features\`
-          WHERE ST_INTERSECTS(
-            geometry,
-            ST_MAKEPOLYGON(ST_MAKELINE([
-              ST_GEOGPOINT(@minLng, @minLat),
-              ST_GEOGPOINT(@maxLng, @minLat),
-              ST_GEOGPOINT(@maxLng, @maxLat),
-              ST_GEOGPOINT(@minLng, @maxLat),
-              ST_GEOGPOINT(@minLng, @minLat)
-            ]))
-          )
-        `;
-        const [rows] = await bqClient.query({
-          query,
-          params: { minLng, minLat, maxLng, maxLat },
-        });
-        bqResults = `Found ${rows[0]?.feature_count || 0} OpenStreetMap features in this area. Types include: ${rows[0]?.types || 'None'}.`;
-      } catch (err) {
-        if (err.message?.includes('BigQuery API has not been used in project') || err.message?.includes('disabled')) {
-           console.warn("BigQuery skipped: API not enabled.");
-        } else {
-           console.warn("BigQuery skipped or failed:", err.message);
-        }
-      }
-
-      // 3. Integrate @google/genai for natural language summary
-      const genaiKey = process.env.GEMINI_API_KEY;
-      let aiSummary = "";
-      if (genaiKey) {
-        try {
-          const { GoogleGenAI } = await import('@google/genai');
-          const ai = new GoogleGenAI({ apiKey: genaiKey });
-          const prompt = `You are a Senior Geospatial Analyst. Analyze the following data bounds and return a natural language summary of the area's geography and statistics.
-          Bounding Box: [${bbox.join(', ')}]
-          Earth Engine Terrain Stats: ${JSON.stringify(terrainStats)}
-          BigQuery Analysis: ${bqResults}
-          Provide a concise 2-paragraph summary covering infrastructure potential and terrain suitability.`;
-
-          const response = await ai.models.generateContent({
-            model: 'gemini-2.5-flash',
-            contents: prompt
-          });
-          aiSummary = response.text || "Failed to generate AI summary.";
-        } catch (genAiErr) {
-          console.warn("Gemini API error during summary (503/unavailable usually):", genAiErr.message);
-          aiSummary = "AI analysis is currently unavailable (model experiencing high demand or quota exceeded).";
-        }
-      } else {
-        aiSummary = "Gemini API Key missing, AI analysis skipped.";
-      }
-
-      res.json({
-        success: true,
-        summary: aiSummary,
-        data: {
-          bbox,
-          terrainStats,
-          bigquery: bqResults
-        }
-      });
-    } catch (err) {
-      console.error("Pipeline Error:", err);
-      sendSafeError(res, err);
-    }
-  });
+  app.post(
+    '/api/analytics/area-summary',
+    geminiLimiter,
+    requireAuth(),
+    createAreaSummaryHandler({
+      getDb,
+      getBigQueryClient: () => bqClient as unknown as AreaSummaryBigQueryClientLike | null,
+      setBigQueryClient: (client) => {
+        bqClient = client as unknown as BigQuery;
+      },
+    }),
+  );
 
   // Geospatial Analytics via BigQuery (allowlisted parameterized templates only)
-  let bqClient: BigQuery | null = null;
   app.post('/api/analytics/bigquery', geminiLimiter, adminRequireRole(['super_admin', 'tenant_admin']), createBigQueryAnalyticsHandler({
     isAdminInitialized: () => Boolean(getAdminApp()),
     getBigQueryClient: () => bqClient as unknown as BigQueryClientLike | null,
