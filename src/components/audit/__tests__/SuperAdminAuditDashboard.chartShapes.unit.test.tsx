@@ -46,7 +46,7 @@ describe('SuperAdminAuditDashboard Recharts shape renderer', () => {
     assert.ok(!/<Cell\b/.test(source), 'SuperAdminAuditDashboard.tsx must not render <Cell> elements');
   });
 
-  it('colors delete and quota events red (#ef4444) and other events indigo (#6366f1)', () => {
+  it('colors delete and quota events with var(--state-error) and other events with var(--color-zoning-industrial)', () => {
     const baseProps = {
       x: 12,
       y: 24,
@@ -62,20 +62,20 @@ describe('SuperAdminAuditDashboard Recharts shape renderer', () => {
       payload: { name: 'user delete', count: 3 },
     } as unknown as BarShapeProps);
     assert.equal(deleteBar.type, Rectangle);
-    assert.equal(deleteBar.props.fill, '#ef4444');
+    assert.equal(deleteBar.props.fill, 'var(--state-error)');
     assert.deepEqual(deleteBar.props.radius, [4, 4, 0, 0]);
 
     const quotaBar = renderAuditEventBarShape({
       ...baseProps,
       payload: { name: 'quota exceeded', count: 5 },
     } as unknown as BarShapeProps);
-    assert.equal(quotaBar.props.fill, '#ef4444');
+    assert.equal(quotaBar.props.fill, 'var(--state-error)');
 
     const standardBar = renderAuditEventBarShape({
       ...baseProps,
       payload: { name: 'impersonation start', count: 2 },
     } as unknown as BarShapeProps);
-    assert.equal(standardBar.props.fill, '#6366f1');
+    assert.equal(standardBar.props.fill, 'var(--color-zoning-industrial)');
 
     const svgHtml = renderToStaticMarkup(
       <svg>
@@ -83,11 +83,11 @@ describe('SuperAdminAuditDashboard Recharts shape renderer', () => {
         {standardBar}
       </svg>,
     );
-    assert.ok(svgHtml.includes('fill="#ef4444"'), 'Audit delete bar should render fill="#ef4444"');
-    assert.ok(svgHtml.includes('fill="#6366f1"'), 'Audit standard bar should render fill="#6366f1"');
+    assert.ok(svgHtml.includes('fill="var(--state-error)"'), 'Audit delete bar should render fill="var(--state-error)"');
+    assert.ok(svgHtml.includes('fill="var(--color-zoning-industrial)"'), 'Audit standard bar should render fill="var(--color-zoning-industrial)"');
   });
 
-  it('safely falls back to #6366f1 when payload or payload.name is missing or non-string', () => {
+  it('safely falls back to var(--color-zoning-industrial) when payload or payload.name is missing or non-string', () => {
     const baseProps = {
       x: 0,
       y: 0,
@@ -100,15 +100,15 @@ describe('SuperAdminAuditDashboard Recharts shape renderer', () => {
 
     assert.equal(
       renderAuditEventBarShape(baseProps as unknown as BarShapeProps).props.fill,
-      '#6366f1',
+      'var(--color-zoning-industrial)',
     );
     assert.equal(
       renderAuditEventBarShape({ ...baseProps, payload: { name: null } } as unknown as BarShapeProps).props.fill,
-      '#6366f1',
+      'var(--color-zoning-industrial)',
     );
     assert.equal(
       renderAuditEventBarShape({ ...baseProps, payload: { name: 42 } } as unknown as BarShapeProps).props.fill,
-      '#6366f1',
+      'var(--color-zoning-industrial)',
     );
   });
 });
