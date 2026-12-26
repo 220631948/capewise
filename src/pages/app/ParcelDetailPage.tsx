@@ -83,7 +83,7 @@ import { GoogleNearbyPlaces } from '@/components/map/GoogleNearbyPlaces';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
 import { LinkToProjectDialog, type LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
 import { useCompareState } from '@/contexts/CompareContext';
-import { stripGeometryForStorage } from '@/services/comparisonDossierService';
+import { normalizeCompareParcelRecord } from '@/utils/compareParcelData';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { extractNearestProximity, isValidCoordinate, type ParcelProximitySummary } from '@/utils/parcelProximity';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
@@ -105,6 +105,7 @@ import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLP
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
 export interface ParcelDetailPageProps {
   fetchParcelById?: typeof getLiveErfRecordById;
@@ -231,7 +232,7 @@ export const ParcelDetailPage = ({
     const fetchProximity = async () => {
       setIsLoadingProximity(true);
       try {
-        const response = await fetch('/api/maps/placesNearby', {
+        const response = await fetchWithAuthRetry('/api/maps/placesNearby', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -341,12 +342,14 @@ export const ParcelDetailPage = ({
     if (isComparing(parcelId)) {
       removeFromCompare(parcelId);
     } else {
+      const normalized = parcelData ? normalizeCompareParcelRecord(parcelData) : null;
       addToCompare({
         id: parcelId,
         type: 'parcel',
         title: parcelData?.erfNumber ? `ERF ${parcelData.erfNumber}` : `Parcel ${parcelId}`,
+        subtitle: parcelData?.suburb || parcelData?.allotmentArea || undefined,
         projectId: null,
-        ...(parcelData ? { data: stripGeometryForStorage(parcelData) } : {}),
+        ...(normalized ? { data: normalized } : {}),
       });
     }
   };
