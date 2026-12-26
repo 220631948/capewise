@@ -38,8 +38,12 @@ import {
   createWorkspaceMembershipsHandler,
   createSwitchWorkspaceHandler,
   createUpdateWorkspaceSeatsHandler,
+  type WorkspaceAuditLogger,
   type WorkspacesRouteDependencies,
 } from './workspacesRoutes.ts';
+
+type RecordedAuditEvent = Parameters<WorkspaceAuditLogger['logEvent']>[0];
+type AdminAuthStub = NonNullable<ReturnType<NonNullable<WorkspacesRouteDependencies['getAdminAuth']>>>;
 
 const realFetch = globalThis.fetch;
 
@@ -51,11 +55,11 @@ interface DbTrace {
 }
 
 function makeRichFakeDb(seed?: {
-  tenants?: Record<string, Record<string, any>>;
-  subscriptions?: Record<string, Record<string, any>>;
-  users?: Record<string, Record<string, any>>;
-  user_profiles?: Record<string, Record<string, any>>;
-  tenant_memberships?: Record<string, Record<string, any>>;
+  tenants?: Record<string, Record<string, unknown>>;
+  subscriptions?: Record<string, Record<string, unknown>>;
+  users?: Record<string, Record<string, unknown>>;
+  user_profiles?: Record<string, Record<string, unknown>>;
+  tenant_memberships?: Record<string, Record<string, unknown>>;
 }) {
   const trace: DbTrace = {
     collectionCalls: [],
@@ -64,7 +68,7 @@ function makeRichFakeDb(seed?: {
     whereCalls: [],
   };
 
-  const stores: Record<string, Map<string, Record<string, any>>> = {
+  const stores: Record<string, Map<string, Record<string, unknown>>> = {
     tenants: new Map(Object.entries(seed?.tenants || {})),
     subscriptions: new Map(Object.entries(seed?.subscriptions || {})),
     users: new Map(Object.entries(seed?.users || {})),
@@ -92,7 +96,7 @@ function makeRichFakeDb(seed?: {
               }
               return { exists: true, id, data: () => ({ ...record }) };
             },
-            async set(payload: Record<string, any>, opts?: { merge?: boolean }) {
+            async set(payload: Record<string, unknown>, opts?: { merge?: boolean }) {
               if (opts?.merge && store.has(id)) {
                 store.set(id, { ...store.get(id)!, ...payload });
               } else {
@@ -161,7 +165,7 @@ function makeFakeAdminAuth(initialClaims?: Record<string, Record<string, unknown
     },
   };
 
-  return { adminAuth: adminAuth as any, claimsByUid, mintedTokens };
+  return { adminAuth: adminAuth as unknown as AdminAuthStub, claimsByUid, mintedTokens };
 }
 
 interface TestIdentity {
@@ -179,24 +183,25 @@ async function withServer(
 ) {
   const app = express();
   app.use(express.json());
-  app.use((req: any, _res, next) => {
+  app.use((req: express.Request & { auth?: Record<string, unknown> }, _res, next) => {
     const uid = identity.uid ?? 'test-uid';
     const email = identity.email ?? 'test@example.com';
     const role = identity.role ?? (identity.isSuperAdmin ? 'super_admin' : 'standard_user');
-    req.auth = {
-      decodedToken: { uid, email, role },
-      identity: {
-        role,
-        uid,
-        email,
-        tenantId: identity.tenantId ?? null,
-        isSuperAdmin: identity.isSuperAdmin,
-        isTenantAdmin: identity.isSuperAdmin || role === 'tenant_admin',
-      },
+    const authIdentity: Record<string, unknown> = {
+      role,
+      uid,
+      email,
+      tenantId: identity.tenantId ?? null,
+      isSuperAdmin: identity.isSuperAdmin,
+      isTenantAdmin: identity.isSuperAdmin || role === 'tenant_admin',
     };
     if (identity.tenantId === undefined) {
-      req.auth.identity.tenantId = undefined;
+      authIdentity.tenantId = undefined;
     }
+    req.auth = {
+      decodedToken: { uid, email, role },
+      identity: authIdentity,
+    };
     next();
   });
 
@@ -437,7 +442,7 @@ test('GET /api/workspaces/memberships returns only active verified memberships f
       assert.equal(body.success, true);
       assert.equal(body.canSwitch, true);
       assert.deepEqual(
-        body.memberships.map((m: any) => m.tenantId),
+        body.memberships.map((m: { tenantId: string }) => m.tenantId),
         ['tenant-alpha', 'tenant-beta']
       );
     }
@@ -478,7 +483,7 @@ test('POST /api/workspaces/switch switches verified multi-workspace member, mint
   const { adminAuth, claimsByUid, mintedTokens } = makeFakeAdminAuth({
     'consultant-1': { tenantId: 'tenant-alpha', role: 'standard_user' },
   });
-  const auditEvents: any[] = [];
+  const auditEvents: RecordedAuditEvent[] = [];
 
   await withServer(
     {
@@ -523,7 +528,7 @@ test('POST /api/workspaces/switch switches verified multi-workspace member, mint
       assert.equal(auditEvents.length, 1);
       assert.equal(auditEvents[0].action, 'tenant.workspace.switched');
       assert.equal(auditEvents[0].tenantId, 'tenant-beta');
-      assert.equal(auditEvents[0].metadata.previousTenantId, 'tenant-alpha');
+      assert.equal(auditEvents[0].metadata?.previousTenantId, 'tenant-alpha');
     }
   );
 });
@@ -552,7 +557,7 @@ test('POST /api/workspaces/switch rejects non-member tenant with 403 and leaves 
   const { adminAuth, claimsByUid, mintedTokens } = makeFakeAdminAuth({
     'user-alpha': { tenantId: 'tenant-alpha', role: 'standard_user' },
   });
-  const auditEvents: any[] = [];
+  const auditEvents: RecordedAuditEvent[] = [];
 
   await withServer(
     {
@@ -595,7 +600,7 @@ test('POST /api/workspaces/switch allows super_admin to switch to any existing t
   const { adminAuth, claimsByUid } = makeFakeAdminAuth({
     'super-1': { role: 'super_admin', superadmin: true, tenantId: 'tenant-alpha' },
   });
-  const auditEvents: any[] = [];
+  const auditEvents: RecordedAuditEvent[] = [];
 
   await withServer(
     {
@@ -621,7 +626,7 @@ test('POST /api/workspaces/switch allows super_admin to switch to any existing t
       assert.equal(claimsByUid.get('super-1')?.superadmin, true);
       assert.equal(claimsByUid.get('super-1')?.tenantId, 'tenant-beta');
       assert.equal(auditEvents.length, 1);
-      assert.equal(auditEvents[0].metadata.switchedAsSuperAdmin, true);
+      assert.equal(auditEvents[0].metadata?.switchedAsSuperAdmin, true);
     }
   );
 });
@@ -633,7 +638,7 @@ test('PATCH /api/workspaces/:tenantId/seats applies audited super_admin override
     tenants: SEEDED_TENANTS,
     subscriptions: SEEDED_SUBSCRIPTIONS,
   });
-  const auditEvents: any[] = [];
+  const auditEvents: RecordedAuditEvent[] = [];
 
   await withServer(
     {
