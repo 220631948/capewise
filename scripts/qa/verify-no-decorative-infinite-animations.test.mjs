@@ -88,6 +88,7 @@ const ALLOWED_LOADING_ANIMATIONS = new Map([
   ['src/components/property/RatesScorecard.tsx', { tokens: ['animate-pulse'], max: 1, reason: 'Scorecard loading skeleton' }],
   ['src/components/property/RatesServicesScorecard.tsx', { tokens: ['animate-pulse'], max: 2, reason: 'Scorecard loading skeleton' }],
   ['src/components/search/OmniSearchPalette.tsx', { tokens: ['animate-pulse'], max: 1, reason: 'Active voice listening state' }],
+  ['src/components/solar/ScreenTab.tsx', { tokens: ['animate-pulse'], max: 1, reason: 'Solar screening metrics loading skeleton' }],
   ['src/components/suburb/SuburbTable.tsx', { tokens: ['animate-pulse'], max: 1, reason: 'Table row loading skeleton' }],
   ['src/components/ui/Skeleton.tsx', { tokens: ['animate-pulse'], max: 1, reason: 'Core Skeleton primitive' }],
   ['src/components/ui/SkeletonBlock.tsx', { tokens: ['animate-pulse'], max: 1, reason: 'Core SkeletonBlock primitive' }],
