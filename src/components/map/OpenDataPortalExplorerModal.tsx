@@ -603,12 +603,13 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                           </div>
                         ) : (
                           <table className="w-full text-left text-[11px] font-mono">
+                            <caption className="sr-only">Open data portal dataset sample attributes</caption>
                             <thead className="bg-surface-50 dark:bg-surface-100 text-surface-600 sticky top-0 border-b border-surface-200 dark:border-surface-300">
                               <tr>
                                 {Object.keys(previewPayload.featureCollection.features[0]?.properties || {})
                                   .slice(0, 4)
                                   .map(k => (
-                                    <th key={k} className="p-2 whitespace-nowrap">{k}</th>
+                                    <th key={k} scope="col" className="p-2 whitespace-nowrap">{k}</th>
                                   ))}
                               </tr>
                             </thead>

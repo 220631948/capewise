@@ -253,7 +253,7 @@ export const TenantUserRolePage: React.FC = () => {
           <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
             <div className="px-6 py-4 border-b border-surface-200 flex justify-between items-center bg-surface-50">
               <div>
-                <h3 className="font-bold text-surface-900 text-sm flex items-center gap-2">
+                <h3 id="tenant-crud-overrides-heading" className="font-bold text-surface-900 text-sm flex items-center gap-2">
                   <Shield className="w-4 h-4 text-primary-600 text-primary-600" />
                   Granular CRUD Overrides Matrix
                 </h3>
@@ -265,14 +265,14 @@ export const TenantUserRolePage: React.FC = () => {
 
             <div className="p-6">
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
+                <table aria-labelledby="tenant-crud-overrides-heading" className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-surface-100 text-[10px] font-mono uppercase tracking-wider text-surface-400 text-surface-500">
-                      <th className="py-2.5 px-4 font-semibold">Authoritative Dataset</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-state-success">Create</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-primary-600">Read</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-state-warning">Update</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-state-error">Delete</th>
+                      <th scope="col" className="py-2.5 px-4 font-semibold">Authoritative Dataset</th>
+                      <th scope="col" className="py-2.5 px-4 text-center font-semibold text-state-success">Create</th>
+                      <th scope="col" className="py-2.5 px-4 text-center font-semibold text-primary-600">Read</th>
+                      <th scope="col" className="py-2.5 px-4 text-center font-semibold text-state-warning">Update</th>
+                      <th scope="col" className="py-2.5 px-4 text-center font-semibold text-state-error">Delete</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-100">

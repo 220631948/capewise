@@ -499,19 +499,19 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           ) : (
             <div className="space-y-4">
             <div className="space-y-2">
-            <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
+            <h4 id="deals-property-audit-heading" className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
               Side-By-Side Property Audit
             </h4>
             <div className="border border-surface-200/80 dark:border-surface-800 rounded-xl overflow-hidden shadow-xs bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs">
-              <table className="w-full text-left border-collapse text-xs">
+              <table aria-labelledby="deals-property-audit-heading" className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-surface-100/60 dark:bg-surface-800/60 border-b border-surface-200/80 dark:border-surface-800 text-surface-500 font-semibold uppercase tracking-wider text-[10px] font-mono">
-                    <th className="p-2.5">Attribute</th>
-                    <th className="p-2.5 text-primary-600 dark:text-primary-400 bg-primary-500/10">
+                    <th scope="col" className="p-2.5">Attribute</th>
+                    <th scope="col" className="p-2.5 text-primary-600 dark:text-primary-400 bg-primary-500/10">
                       {currentKey}
                     </th>
-                    <th className="p-2.5 text-surface-700 dark:text-surface-300">{compKey}</th>
-                    <th className="p-2.5 text-right">Variance</th>
+                    <th scope="col" className="p-2.5 text-surface-700 dark:text-surface-300">{compKey}</th>
+                    <th scope="col" className="p-2.5 text-right">Variance</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-800 font-medium text-surface-700 dark:text-surface-300">

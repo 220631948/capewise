@@ -806,15 +806,16 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         >
           <div className="overflow-x-auto rounded-2xl border border-surface-200">
             <table className="w-full text-left text-xs">
+              <caption className="sr-only">Workspace billing invoice history and receipts</caption>
               <thead className="bg-surface-100 text-surface-600 uppercase text-[10px] tracking-wider">
                 <tr>
-                  <th className="px-4 py-3 font-bold">Invoice</th>
-                  <th className="px-4 py-3 font-bold">Date</th>
-                  <th className="px-4 py-3 font-bold">Description</th>
-                  <th className="px-4 py-3 font-bold text-right">VAT (15%)</th>
-                  <th className="px-4 py-3 font-bold text-right">Total</th>
-                  <th className="px-4 py-3 font-bold">Status</th>
-                  <th className="px-4 py-3 font-bold text-right">Receipt</th>
+                  <th scope="col" className="px-4 py-3 font-bold">Invoice</th>
+                  <th scope="col" className="px-4 py-3 font-bold">Date</th>
+                  <th scope="col" className="px-4 py-3 font-bold">Description</th>
+                  <th scope="col" className="px-4 py-3 font-bold text-right">VAT (15%)</th>
+                  <th scope="col" className="px-4 py-3 font-bold text-right">Total</th>
+                  <th scope="col" className="px-4 py-3 font-bold">Status</th>
+                  <th scope="col" className="px-4 py-3 font-bold text-right">Receipt</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-200 bg-surface-50">

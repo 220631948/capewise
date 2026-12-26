@@ -1037,20 +1037,20 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                 {/* Mapped Values Preview */}
                 <div className="pt-4 border-t border-surface-200 space-y-2">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                    <h3 id="import-mapped-preview-heading" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
                       Mapped Preview (first {Math.min(10, rows.length)} of {rows.length} rows)
                     </h3>
                   </div>
                   <div className="overflow-x-auto max-h-56 border border-surface-200 rounded bg-surface-50 text-xs">
-                    <table className="w-full text-left">
+                    <table aria-labelledby="import-mapped-preview-heading" className="w-full text-left">
                       <thead>
                         <tr className="border-b border-surface-300 bg-surface-100">
-                          <th className="px-2.5 py-1.5 font-medium text-surface-600">#</th>
-                          <th className="px-2.5 py-1.5 font-medium text-surface-600">Street Address</th>
-                          <th className="px-2.5 py-1.5 font-medium text-surface-600">Erf Number</th>
-                          <th className="px-2.5 py-1.5 font-medium text-surface-600">Suburb</th>
-                          <th className="px-2.5 py-1.5 font-medium text-surface-600">Lng, Lat</th>
-                          <th className="px-2.5 py-1.5 font-medium text-surface-600">WKT / GeoJSON</th>
+                          <th scope="col" className="px-2.5 py-1.5 font-medium text-surface-600">#</th>
+                          <th scope="col" className="px-2.5 py-1.5 font-medium text-surface-600">Street Address</th>
+                          <th scope="col" className="px-2.5 py-1.5 font-medium text-surface-600">Erf Number</th>
+                          <th scope="col" className="px-2.5 py-1.5 font-medium text-surface-600">Suburb</th>
+                          <th scope="col" className="px-2.5 py-1.5 font-medium text-surface-600">Lng, Lat</th>
+                          <th scope="col" className="px-2.5 py-1.5 font-medium text-surface-600">WKT / GeoJSON</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1615,16 +1615,17 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
                 <div className="overflow-x-auto max-h-96 border border-surface-200 rounded bg-surface-50">
                   <table className="w-full text-left text-xs">
+                    <caption className="sr-only">Imported parcel matching results and actions</caption>
                     <thead className="sticky top-0 bg-surface-100 border-b border-surface-300">
                       <tr>
-                        <th className="px-2.5 py-2 font-medium text-surface-600">Row</th>
-                        <th className="px-2.5 py-2 font-medium text-surface-600">Status</th>
-                        <th className="px-2.5 py-2 font-medium text-surface-600">Erf</th>
-                        <th className="px-2.5 py-2 font-medium text-surface-600">Address / Suburb</th>
-                        <th className="px-2.5 py-2 font-medium text-surface-600">Zoning</th>
-                        <th className="px-2.5 py-2 font-medium text-surface-600">Extent (m²)</th>
-                        <th className="px-2.5 py-2 font-medium text-surface-600">Provenance / Details</th>
-                        <th className="px-2.5 py-2 font-medium text-surface-600 text-right">Actions</th>
+                        <th scope="col" className="px-2.5 py-2 font-medium text-surface-600">Row</th>
+                        <th scope="col" className="px-2.5 py-2 font-medium text-surface-600">Status</th>
+                        <th scope="col" className="px-2.5 py-2 font-medium text-surface-600">Erf</th>
+                        <th scope="col" className="px-2.5 py-2 font-medium text-surface-600">Address / Suburb</th>
+                        <th scope="col" className="px-2.5 py-2 font-medium text-surface-600">Zoning</th>
+                        <th scope="col" className="px-2.5 py-2 font-medium text-surface-600">Extent (m²)</th>
+                        <th scope="col" className="px-2.5 py-2 font-medium text-surface-600">Provenance / Details</th>
+                        <th scope="col" className="px-2.5 py-2 font-medium text-surface-600 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody>

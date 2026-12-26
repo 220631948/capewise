@@ -188,6 +188,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
       {/* Side-by-side Feature Comparison Matrix */}
       <div className="overflow-x-auto rounded-lg border border-surface-200">
         <table className="w-full text-left border-collapse text-xs">
+          <caption className="sr-only">Dossier tier capability comparison between Tier 1 and Tier 2</caption>
           <thead>
             <tr className="bg-surface-100 border-b border-surface-200">
               <th scope="col" className="py-2 px-2.5 font-semibold text-surface-700">

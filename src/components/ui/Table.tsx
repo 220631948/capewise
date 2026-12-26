@@ -73,8 +73,8 @@ const TableRow = ({ className, ref, ...props }: React.ComponentProps<"tr">) => (
 );
 TableRow.displayName = "TableRow";
 
-const TableHead = ({ className, ref, ...props }: React.ComponentProps<"th">) => (
-  <th ref={ref} className={cn("h-12 px-4 text-left align-middle font-medium text-surface-600 [&:has([role=checkbox])]:pr-0", className)} {...props} />
+const TableHead = ({ className, scope = "col", ref, ...props }: React.ComponentProps<"th">) => (
+  <th ref={ref} scope={scope} className={cn("h-12 px-4 text-left align-middle font-medium text-surface-600 [&:has([role=checkbox])]:pr-0", className)} {...props} />
 );
 TableHead.displayName = "TableHead";
 

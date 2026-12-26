@@ -100,13 +100,14 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
+            <caption className="sr-only">Loading Cape Town suburb valuation benchmarks</caption>
             <thead>
               <tr className="border-b border-surface-200 dark:border-surface-700">
-                <th className="py-3 px-4 font-medium text-surface-500">Suburb</th>
-                <th className="py-3 px-4 font-medium text-surface-500">Median Value (ZAR)</th>
-                <th className="py-3 px-4 font-medium text-surface-500">ZAR/m²</th>
-                <th className="py-3 px-4 font-medium text-surface-500">Properties on Record</th>
-                <th className="py-3 px-4 font-medium text-surface-500">Actions</th>
+                <th scope="col" className="py-3 px-4 font-medium text-surface-500">Suburb</th>
+                <th scope="col" className="py-3 px-4 font-medium text-surface-500">Median Value (ZAR)</th>
+                <th scope="col" className="py-3 px-4 font-medium text-surface-500">ZAR/m²</th>
+                <th scope="col" className="py-3 px-4 font-medium text-surface-500">Properties on Record</th>
+                <th scope="col" className="py-3 px-4 font-medium text-surface-500">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -170,6 +171,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
 
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
+          <caption className="sr-only">Cape Town suburb valuation benchmarks</caption>
           <thead className="bg-surface-100 dark:bg-surface-800/50">
             <tr className="border-b border-surface-200 dark:border-surface-700">
               <th

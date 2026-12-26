@@ -263,16 +263,17 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
         {/* Comparable mini-table */}
         <div className="mt-3 overflow-x-auto rounded-lg border border-surface-200 dark:border-surface-800">
           <table className="w-full min-w-[520px] text-left text-xs">
+            <caption className="sr-only">Comparable property sales used for valuation estimate</caption>
             <thead className="bg-surface-100 text-[10px] font-bold uppercase tracking-widest text-surface-500 dark:bg-surface-800 dark:text-surface-400">
               <tr>
-                <th className="px-3 py-2">#</th>
-                <th className="px-3 py-2">ID</th>
-                <th className="px-3 py-2 text-right">Price (ZAR)</th>
-                <th className="px-3 py-2 text-right">Area (m²)</th>
-                <th className="px-3 py-2 text-right">ZAR/sqm</th>
-                <th className="px-3 py-2 text-right">Dist (m)</th>
-                <th className="px-3 py-2">Date</th>
-                <th className="px-3 py-2">Provenance</th>
+                <th scope="col" className="px-3 py-2">#</th>
+                <th scope="col" className="px-3 py-2">ID</th>
+                <th scope="col" className="px-3 py-2 text-right">Price (ZAR)</th>
+                <th scope="col" className="px-3 py-2 text-right">Area (m²)</th>
+                <th scope="col" className="px-3 py-2 text-right">ZAR/sqm</th>
+                <th scope="col" className="px-3 py-2 text-right">Dist (m)</th>
+                <th scope="col" className="px-3 py-2">Date</th>
+                <th scope="col" className="px-3 py-2">Provenance</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-200 dark:divide-surface-800">

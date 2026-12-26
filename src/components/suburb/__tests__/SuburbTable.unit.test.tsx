@@ -84,6 +84,25 @@ if (!html.includes('<button type="button"')) {
   throw new Error('Sortable headers must contain native <button type="button"> triggers');
 }
 
+// Verify accessible table caption and scoped headers (WCAG 2.2 SC 1.3.1)
+if (!html.includes('<caption class="sr-only">Cape Town suburb valuation benchmarks</caption>')) {
+  throw new Error('Main suburb table must render an accessible sr-only caption');
+}
+const mainThTags = html.match(/<th\b[^>]*>/g) ?? [];
+if (mainThTags.length === 0 || mainThTags.some((tag) => !tag.includes('scope="col"'))) {
+  throw new Error('Every <th> in the main suburb table must include scope="col"');
+}
+
+// Verify loading skeleton table renders accessible caption and scoped headers
+const loadingHtml = renderToStaticMarkup(<SuburbTable {...defaultProps} isLoading={true} />);
+if (!loadingHtml.includes('<caption class="sr-only">Loading Cape Town suburb valuation benchmarks</caption>')) {
+  throw new Error('Loading skeleton table must render an accessible sr-only caption');
+}
+const loadingThTags = loadingHtml.match(/<th\b[^>]*>/g) ?? [];
+if (loadingThTags.length !== 5 || loadingThTags.some((tag) => !tag.includes('scope="col"'))) {
+  throw new Error(`Expected 5 loading skeleton <th> headers with scope="col", found ${loadingThTags.length}`);
+}
+
 // Verify profile links and per-row map actions
 if (!html.includes('/app/areas/camps-bay')) {
   throw new Error('Camps Bay row must link to /app/areas/camps-bay');

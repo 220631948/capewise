@@ -264,14 +264,15 @@ export const WorkspacesPage: React.FC = () => {
       {/* Workspaces Table */}
       <div className="rounded-xl border border-surface-200 dark:border-surface-800 overflow-hidden bg-surface-50 dark:bg-surface-900 shadow-2xs">
         <table className="w-full text-left text-sm border-collapse">
+          <caption className="sr-only">Tenant workspaces with subscription tier, seat utilization, and status</caption>
           <thead className="bg-surface-100 dark:bg-surface-800/60 text-xs font-semibold uppercase text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-800">
             <tr>
-              <th className="px-4 py-3">Workspace Name</th>
-              <th className="px-4 py-3">Subscription Tier</th>
-              <th className="px-4 py-3">Seat Utilization</th>
-              <th className="px-4 py-3">Admin Email</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3 text-right">Actions</th>
+              <th scope="col" className="px-4 py-3">Workspace Name</th>
+              <th scope="col" className="px-4 py-3">Subscription Tier</th>
+              <th scope="col" className="px-4 py-3">Seat Utilization</th>
+              <th scope="col" className="px-4 py-3">Admin Email</th>
+              <th scope="col" className="px-4 py-3">Status</th>
+              <th scope="col" className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-surface-200 dark:divide-surface-800">

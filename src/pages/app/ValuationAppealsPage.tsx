@@ -699,7 +699,7 @@ export const ValuationAppealsPage: React.FC = () => {
 
             {/* Comparable Sales Evidence Schedule */}
             <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
-              <h2 className="text-base font-semibold text-surface-900">
+              <h2 id="comparable-sales-schedule-heading" className="text-base font-semibold text-surface-900">
                 Verified Comparable Market Sales Schedule
               </h2>
               <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
@@ -707,7 +707,7 @@ export const ValuationAppealsPage: React.FC = () => {
               </p>
 
               <div className="mt-4 overflow-x-auto">
-                <table className="w-full text-left text-xs text-surface-700">
+                <table aria-labelledby="comparable-sales-schedule-heading" className="w-full text-left text-xs text-surface-700">
                   <thead className="border-b border-surface-200 bg-surface-200/40 text-[11px] uppercase tracking-wider text-surface-600">
                     <tr>
                       <th scope="col" className="py-2.5 pl-3">Erf & Address</th>

@@ -382,13 +382,14 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
           ) : (
             <div className="overflow-x-auto border border-surface-200 dark:border-surface-900 rounded-xl">
               <table className="w-full text-left text-xs text-surface-700 dark:text-surface-300">
+                <caption className="sr-only">User identity mismatches across authentication and profile records</caption>
                 <thead className="bg-surface-50 dark:bg-surface-900/60 font-mono text-[10px] text-surface-500 uppercase tracking-wider border-b border-surface-200 dark:border-surface-900">
                   <tr>
-                    <th className="py-2.5 px-3">Severity / Type</th>
-                    <th className="py-2.5 px-3">Target UID / Identifier</th>
-                    <th className="py-2.5 px-3">Email Address</th>
-                    <th className="py-2.5 px-3">Issue Description</th>
-                    <th className="py-2.5 px-3">Recommended Fix</th>
+                    <th scope="col" className="py-2.5 px-3">Severity / Type</th>
+                    <th scope="col" className="py-2.5 px-3">Target UID / Identifier</th>
+                    <th scope="col" className="py-2.5 px-3">Email Address</th>
+                    <th scope="col" className="py-2.5 px-3">Issue Description</th>
+                    <th scope="col" className="py-2.5 px-3">Recommended Fix</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-900">

@@ -116,13 +116,14 @@ export const FirebaseAuthUsersTable: React.FC = () => {
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
+            <caption className="sr-only">Authentication users with status, role, workspace, and creation date</caption>
             <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
-                <th className="py-3 px-4">UID / Email</th>
-                <th className="py-3 px-4">Status & Login</th>
-                <th className="py-3 px-4">Context Role</th>
-                <th className="py-3 px-4">Context Tenant</th>
-                <th className="py-3 px-4 text-right">Created</th>
+                <th scope="col" className="py-3 px-4">UID / Email</th>
+                <th scope="col" className="py-3 px-4">Status & Login</th>
+                <th scope="col" className="py-3 px-4">Context Role</th>
+                <th scope="col" className="py-3 px-4">Context Tenant</th>
+                <th scope="col" className="py-3 px-4 text-right">Created</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">

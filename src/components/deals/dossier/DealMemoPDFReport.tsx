@@ -260,18 +260,18 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
 
       {/* Section 2: Statutory Municipal Rates & Utilities Underwriting */}
       <div className="mb-6">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+        <h2 id="deal-memo-rates-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
           <ShieldCheck className="w-3.5 h-3.5 text-sky-700" />
           2. Statutory Rates & Municipal Utility Overhead
         </h2>
         <div className="border border-slate-200 rounded-lg overflow-hidden">
-          <table className="w-full text-[11px] text-left">
+          <table aria-labelledby="deal-memo-rates-heading" className="w-full text-[11px] text-left">
             <thead className="bg-slate-100 text-slate-700 font-mono text-[10px] uppercase border-b border-slate-200">
               <tr>
-                <th className="p-2">Cost Category</th>
-                <th className="p-2">Basis & Statutory Formula</th>
-                <th className="p-2 text-right">Rate / Factor</th>
-                <th className="p-2 text-right">Monthly Cost (ZAR)</th>
+                <th scope="col" className="p-2">Cost Category</th>
+                <th scope="col" className="p-2">Basis & Statutory Formula</th>
+                <th scope="col" className="p-2 text-right">Rate / Factor</th>
+                <th scope="col" className="p-2 text-right">Monthly Cost (ZAR)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-mono">
@@ -358,7 +358,7 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
 
       {/* Section 4: Spatial Findings & Environmental Constraints */}
       <div className="mb-6">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+        <h2 id="deal-memo-spatial-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
           <ShieldCheck className="w-3.5 h-3.5 text-sky-700" />
           4. Spatial Evidence & Environmental Constraints ({spatialFindings.length})
         </h2>
@@ -368,13 +368,13 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
           </div>
         ) : (
           <div className="border border-slate-200 rounded-lg overflow-hidden">
-            <table className="w-full text-[10px] text-left">
+            <table aria-labelledby="deal-memo-spatial-heading" className="w-full text-[10px] text-left">
               <thead className="bg-slate-100 text-slate-700 font-mono uppercase border-b border-slate-200">
                 <tr>
-                  <th className="p-2">Finding / Overlay Constraint</th>
-                  <th className="p-2">Data Source</th>
-                  <th className="p-2 text-center">Confidence</th>
-                  <th className="p-2">Details & Statutory Impact</th>
+                  <th scope="col" className="p-2">Finding / Overlay Constraint</th>
+                  <th scope="col" className="p-2">Data Source</th>
+                  <th scope="col" className="p-2 text-center">Confidence</th>
+                  <th scope="col" className="p-2">Details & Statutory Impact</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -396,7 +396,7 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
 
       {/* Section 5: Due Diligence Audit & Verification Trail */}
       <div className="mb-8">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+        <h2 id="deal-memo-dd-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
           <CheckCircle2 className="w-3.5 h-3.5 text-sky-700" />
           5. Due Diligence Verification Audit Trail ({verifiedCount}/{dueDiligenceList.length} Verified)
         </h2>
@@ -406,13 +406,13 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
           </div>
         ) : (
           <div className="border border-slate-200 rounded-lg overflow-hidden">
-            <table className="w-full text-[10px] text-left">
+            <table aria-labelledby="deal-memo-dd-heading" className="w-full text-[10px] text-left">
               <thead className="bg-slate-100 text-slate-700 font-mono uppercase border-b border-slate-200">
                 <tr>
-                  <th className="p-2">Item Category</th>
-                  <th className="p-2">Verification Requirement</th>
-                  <th className="p-2 text-center">Status</th>
-                  <th className="p-2">Audit Notes / Reason Flagged</th>
+                  <th scope="col" className="p-2">Item Category</th>
+                  <th scope="col" className="p-2">Verification Requirement</th>
+                  <th scope="col" className="p-2 text-center">Status</th>
+                  <th scope="col" className="p-2">Audit Notes / Reason Flagged</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

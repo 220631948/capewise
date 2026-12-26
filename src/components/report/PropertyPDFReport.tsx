@@ -217,11 +217,12 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
 
         <div className="border border-surface-200 rounded-lg overflow-hidden animate-in fade-in">
           <table className="w-full text-left border-collapse text-xs">
+            <caption className="sr-only">Historical and estimated property valuation trends by year</caption>
             <thead>
               <tr className="bg-surface-100 text-surface-700 font-bold border-b border-surface-200">
-                <th className="p-2 border-r border-surface-200">Year</th>
-                <th className="p-2 border-r border-surface-200">Historical / Estimated Value</th>
-                <th className="p-2">Market Comp Momentum</th>
+                <th scope="col" className="p-2 border-r border-surface-200">Year</th>
+                <th scope="col" className="p-2 border-r border-surface-200">Historical / Estimated Value</th>
+                <th scope="col" className="p-2">Market Comp Momentum</th>
               </tr>
             </thead>
             <tbody>

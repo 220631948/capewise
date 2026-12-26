@@ -191,14 +191,14 @@ export const PrivacyPage: React.FC = () => {
 
         {/* Third parties */}
         <section className="space-y-6">
-          <h2 className="text-xl font-bold text-surface-50">Who receives your data</h2>
+          <h2 id="privacy-recipients-heading" className="text-xl font-bold text-surface-50">Who receives your data</h2>
           <div className="bg-surface-900 border border-surface-800 rounded-xl p-5">
-            <table className="w-full text-left text-sm">
+            <table aria-labelledby="privacy-recipients-heading" className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-surface-800">
-                  <th className="pb-2 text-surface-200 font-mono">Recipient</th>
-                  <th className="pb-2 text-surface-200 font-mono">What is shared</th>
-                  <th className="pb-2 text-surface-200 font-mono">Purpose</th>
+                  <th scope="col" className="pb-2 text-surface-200 font-mono">Recipient</th>
+                  <th scope="col" className="pb-2 text-surface-200 font-mono">What is shared</th>
+                  <th scope="col" className="pb-2 text-surface-200 font-mono">Purpose</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-800">
@@ -236,16 +236,16 @@ export const PrivacyPage: React.FC = () => {
 
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WCAG 2.2 SC 2.1.1 scrollable-region-focusable requires keyboard focus on overflow-x-auto table containers */}
           <div tabIndex={0} role="region" aria-label="POPIA Section 72 Cross-Border Processing Register" className="bg-surface-900 border border-surface-800 rounded-xl p-5 overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-            <h3 className="text-sm font-semibold text-surface-100 mb-3">
+            <h3 id="privacy-popia-register-heading" className="text-sm font-semibold text-surface-100 mb-3">
               POPIA Section 72 Cross-Border Processing Register
             </h3>
-            <table className="w-full text-left text-xs">
+            <table aria-labelledby="privacy-popia-register-heading" className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-surface-800">
-                  <th className="pb-2 pr-3 text-surface-200 font-mono">Processor / Service</th>
-                  <th className="pb-2 pr-3 text-surface-200 font-mono">Hosting Region</th>
-                  <th className="pb-2 pr-3 text-surface-200 font-mono">Data Scope</th>
-                  <th className="pb-2 text-surface-200 font-mono">Section 72 Safeguard</th>
+                  <th scope="col" className="pb-2 pr-3 text-surface-200 font-mono">Processor / Service</th>
+                  <th scope="col" className="pb-2 pr-3 text-surface-200 font-mono">Hosting Region</th>
+                  <th scope="col" className="pb-2 pr-3 text-surface-200 font-mono">Data Scope</th>
+                  <th scope="col" className="pb-2 text-surface-200 font-mono">Section 72 Safeguard</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-800">

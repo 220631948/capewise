@@ -158,12 +158,13 @@ export const RBACDiagnosticView: React.FC = () => {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
+                <caption className="sr-only">Active impersonation and access audit log sessions</caption>
                 <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
                   <tr>
-                    <th className="py-2.5 px-3">Administrator</th>
-                    <th className="py-2.5 px-3">Target UID</th>
-                    <th className="py-2.5 px-3">Time</th>
-                    <th className="py-2.5 px-3 text-right">Status</th>
+                    <th scope="col" className="py-2.5 px-3">Administrator</th>
+                    <th scope="col" className="py-2.5 px-3">Target UID</th>
+                    <th scope="col" className="py-2.5 px-3">Time</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
