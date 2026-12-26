@@ -46,7 +46,7 @@ import { useState, useCallback, useEffect, useMemo } from 'react';
 import { collection, query, where, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc } from '../lib/safeFirestore';
 import { db } from '../lib/firebase';
-import { useAuth } from '../contexts/AuthContext';
+import { useOptionalAuth } from '../contexts/AuthContext';
 
 export interface Task {
   id: string;
@@ -73,15 +73,22 @@ export interface Task {
 }
 
 export function useTasks() {
-  const { user } = useAuth();
+  const { user = null } = useOptionalAuth() ?? {};
   const [tasks, setTasks] = useState<Task[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [filterPriority, setFilterPriority] = useState<Task['priority'] | 'all'>('all');
   const [sortBy, setSortBy] = useState<'order' | 'priority' | 'dueDate'>('order');
 
   const fetchTasks = useCallback(async () => {
-    if (!user) return;
+    if (!user) {
+      setTasks([]);
+      setError(null);
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
+    setError(null);
     try {
       const q = query(
         collection(db, 'tasks'),
@@ -91,8 +98,9 @@ export function useTasks() {
       const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Task));
       
       setTasks(data);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to fetch tasks:', err);
+      setError(err?.message || 'Failed to load tasks.');
     } finally {
       setIsLoading(false);
     }
@@ -196,6 +204,7 @@ export function useTasks() {
     tasks: filteredAndSortedTasks, 
     rawTasks: tasks,
     isLoading, 
+    error,
     filterPriority, 
     setFilterPriority, 
     sortBy, 
