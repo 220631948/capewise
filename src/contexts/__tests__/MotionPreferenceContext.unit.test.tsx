@@ -346,7 +346,7 @@ describe('MotionPreferenceContext & MotionToggle', () => {
           MotionPreferenceProvider,
           null,
           React.createElement(
-            AuthContext.Provider,
+            AuthContext,
             { value: authValue },
             React.createElement(
               MemoryRouter,

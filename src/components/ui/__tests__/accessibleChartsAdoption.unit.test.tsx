@@ -223,9 +223,9 @@ describe('AccessibleChartContainer adoption across updated chart components', ()
 
   test('AnalyticsPage wraps all 4 Recharts charts with 3 sibling sr-only tables and 1 table-free donut chart', () => {
     const html = renderToStaticMarkup(
-      <ProfileContext.Provider value={mockProfileContext}>
+      <ProfileContext value={mockProfileContext}>
         <AnalyticsPage />
-      </ProfileContext.Provider>,
+      </ProfileContext>,
     );
 
     assert.equal(countMatches(html, /role="img"/g), 4, 'should render 4 role="img" chart containers');
@@ -259,9 +259,9 @@ describe('AccessibleChartContainer adoption across updated chart components', ()
   test('FeatureVerificationPage wraps Predictive Analytics LineChart with role="img" and sibling sr-only table', () => {
     const html = renderToStaticMarkup(
       <AuthProvider>
-        <ProfileContext.Provider value={mockProfileContext}>
+        <ProfileContext value={mockProfileContext}>
           <FeatureVerificationPage />
-        </ProfileContext.Provider>
+        </ProfileContext>
       </AuthProvider>,
     );
 
