@@ -10,7 +10,10 @@
 # RESPONSIBILITIES:
 #   - Apply path-based area:* labels via actions/labeler@v5 on PR events
 #   - Classify open, non-draft PRs targeting master or main:
-#     - Sensitive path match -> add `manual-review`, omit/remove `auto-merge`
+#     - Sensitive path match -> add `manual-review`, omit/remove `auto-merge`,
+#       and revoke native `autoMergeRequest` via `gh pr merge --disable-auto`
+#     - Existing `manual-review` or `do-not-merge` -> preserve label and revoke
+#       native `autoMergeRequest` if enabled
 #     - Zero sensitive path matches & no `do-not-merge`/`manual-review` ->
 #       add `auto-merge`
 #   - Support manual workflow_dispatch single-PR or open-PR backfill
@@ -45,6 +48,9 @@
 #   - 2026-12-25: added risk-classification step using shared
 #     .github/sensitive-paths.txt + .github/scripts/check-sensitive-paths.sh,
 #     added ready_for_review trigger, and added workflow_dispatch backfill.
+#   - 2026-12-26: queried `autoMergeRequest` and revoked native auto-merge via
+#     `gh pr merge --disable-auto` on sensitive-path, `manual-review`, and
+#     `do-not-merge` PRs.
 #
 # AI AGENT NOTES:
 #   - When adding repo areas, update .github/labeler.yml
@@ -107,11 +113,11 @@ jobs:
 
           classify_pr() {
             local pr_num="$1"
-            local pr_json state is_draft base_ref has_dnm has_mr has_am changed_files risk_reason risk_exit
+            local pr_json state is_draft base_ref has_dnm has_mr has_am has_automerge changed_files risk_reason risk_exit disable_output disable_note
 
             if ! pr_json=$(gh pr view "$pr_num" \
               --repo "$REPO" \
-              --json number,state,isDraft,baseRefName,labels \
+              --json number,state,isDraft,baseRefName,labels,autoMergeRequest \
               2>&1); then
               echo "::warning::Failed to fetch PR #$pr_num metadata: $pr_json"
               echo "| #$pr_num | - | ⚠️ error | Skipped (metadata fetch failed) |" >> "$GITHUB_STEP_SUMMARY"
@@ -140,13 +146,24 @@ jobs:
             has_dnm=$(printf '%s\n' "$pr_json" | jq -r 'any(.labels[]?; .name == "do-not-merge")')
             has_mr=$(printf '%s\n' "$pr_json" | jq -r 'any(.labels[]?; .name == "manual-review")')
             has_am=$(printf '%s\n' "$pr_json" | jq -r 'any(.labels[]?; .name == "auto-merge")')
+            has_automerge=$(printf '%s\n' "$pr_json" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
 
             if ! changed_files=$(gh api --paginate \
               "repos/$REPO/pulls/$pr_num/files" \
               --jq '.[].filename' \
               2>&1); then
               echo "::warning::Failed to fetch changed files for PR #$pr_num: $changed_files"
-              echo "| #$pr_num | \`$base_ref\` | ⚠️ error | Skipped (file list fetch failed) |" >> "$GITHUB_STEP_SUMMARY"
+              disable_note=""
+              if [[ "$has_automerge" == "true" && ( "$has_mr" == "true" || "$has_dnm" == "true" ) ]]; then
+                if disable_output=$(gh pr merge "$pr_num" --repo "$REPO" --disable-auto 2>&1); then
+                  echo "Disabled auto-merge on PR #$pr_num (existing blocking label)."
+                  disable_note=", disabled auto-merge"
+                else
+                  echo "::warning::Failed to disable auto-merge on PR #$pr_num: $disable_output"
+                  disable_note=", auto-merge disable failed"
+                fi
+              fi
+              echo "| #$pr_num | \`$base_ref\` | ⚠️ error | Skipped (file list fetch failed)${disable_note} |" >> "$GITHUB_STEP_SUMMARY"
               return 0
             fi
 
@@ -159,23 +176,42 @@ jobs:
               risk_exit=1
             fi
 
+            disable_note=""
             if [[ $risk_exit -eq 1 ]]; then
               echo "PR #$pr_num matches sensitive path: $risk_reason"
+              if [[ "$has_automerge" == "true" ]]; then
+                if disable_output=$(gh pr merge "$pr_num" --repo "$REPO" --disable-auto 2>&1); then
+                  echo "Disabled auto-merge on PR #$pr_num (sensitive path)."
+                  disable_note=", disabled auto-merge"
+                else
+                  echo "::warning::Failed to disable auto-merge on PR #$pr_num: $disable_output"
+                  disable_note=", auto-merge disable failed"
+                fi
+              fi
               if [[ "$has_mr" == "false" && "$has_am" == "true" ]]; then
                 gh pr edit "$pr_num" --repo "$REPO" --add-label "manual-review" --remove-label "auto-merge" 2>&1
-                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Added \`manual-review\`, removed \`auto-merge\` |" >> "$GITHUB_STEP_SUMMARY"
+                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Added \`manual-review\`, removed \`auto-merge\`${disable_note} |" >> "$GITHUB_STEP_SUMMARY"
               elif [[ "$has_mr" == "false" ]]; then
                 gh pr edit "$pr_num" --repo "$REPO" --add-label "manual-review" 2>&1
-                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Added \`manual-review\` |" >> "$GITHUB_STEP_SUMMARY"
+                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Added \`manual-review\`${disable_note} |" >> "$GITHUB_STEP_SUMMARY"
               elif [[ "$has_am" == "true" ]]; then
                 gh pr edit "$pr_num" --repo "$REPO" --remove-label "auto-merge" 2>&1
-                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Removed \`auto-merge\` (\`manual-review\` already set) |" >> "$GITHUB_STEP_SUMMARY"
+                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Removed \`auto-merge\` (\`manual-review\` already set)${disable_note} |" >> "$GITHUB_STEP_SUMMARY"
               else
-                echo "| #$pr_num | \`$base_ref\` | 🔴 high | ✅ Already \`manual-review\` |" >> "$GITHUB_STEP_SUMMARY"
+                echo "| #$pr_num | \`$base_ref\` | 🔴 high | ✅ Already \`manual-review\`${disable_note} |" >> "$GITHUB_STEP_SUMMARY"
               fi
             elif [[ $risk_exit -eq 0 ]]; then
               if [[ "$has_dnm" == "true" || "$has_mr" == "true" ]]; then
-                echo "| #$pr_num | \`$base_ref\` | 🟢 low | ⏭ Preserved existing blocking label |" >> "$GITHUB_STEP_SUMMARY"
+                if [[ "$has_automerge" == "true" ]]; then
+                  if disable_output=$(gh pr merge "$pr_num" --repo "$REPO" --disable-auto 2>&1); then
+                    echo "Disabled auto-merge on PR #$pr_num (blocking label present)."
+                    disable_note=", disabled auto-merge"
+                  else
+                    echo "::warning::Failed to disable auto-merge on PR #$pr_num: $disable_output"
+                    disable_note=", auto-merge disable failed"
+                  fi
+                fi
+                echo "| #$pr_num | \`$base_ref\` | 🟢 low | ⏭ Preserved existing blocking label${disable_note} |" >> "$GITHUB_STEP_SUMMARY"
               elif [[ "$has_am" == "true" ]]; then
                 echo "| #$pr_num | \`$base_ref\` | 🟢 low | ✅ Already \`auto-merge\` |" >> "$GITHUB_STEP_SUMMARY"
               else
