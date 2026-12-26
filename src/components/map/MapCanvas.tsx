@@ -72,6 +72,9 @@
  *   - 2026-10-03 (Workspace Composition Remediation): Converted full-canvas inset-0
  *     blocking empty state into a compact, non-occluding floating chip at top-24 with
  *     data-overlay-id="map-empty-state" to prevent baseline viewport occlusion.
+ *   - 2026-12-26: Gated MapCanvasStatusOverlay stuck-load interval on active loading
+ *     layers, preserved statusByLayer object identity on no-op ticks, and paused ticks
+ *     while document.hidden with an immediate visibilitychange recheck on return.
  *
  * AI AGENT NOTES:
  *   - Add new layers via registry — do not hard-code paint here beyond
@@ -248,36 +251,14 @@ export interface MapCanvasStatusOverlayProps {
   onRetry?: (layerId: string) => void;
 }
 
+// Stuck-load detection threshold: any layer loading > 10s without a terminal event
+// is converted to an error state with a retry affordance (DEF-006).
+const STUCK_LOAD_MS = 10_000;
+
 export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({ activeLayers, emptyTitle, hasSelection = false, onRetry }) => {
   const [statusByLayer, setStatusByLayer] = useState<Record<string, LayerFetchStatus>>({});
   const [isInitialMapLoading, setIsInitialMapLoading] = useState(true);
   const loadStartTimes = useRef<Record<string, number>>({});
-
-  // Stuck-load detection: any layer loading > 10s without a terminal event
-  // is converted to an error state with a retry affordance (DEF-006).
-  const STUCK_LOAD_MS = 10_000;
-  useEffect(() => {
-    const t = setInterval(() => {
-      const now = Date.now();
-      setStatusByLayer((prev) => {
-        const next = { ...prev };
-        for (const [id, status] of Object.entries(next)) {
-          if (!status.loading) continue;
-          const start = loadStartTimes.current[id] ?? now;
-          loadStartTimes.current[id] = start;
-          if (now - start > STUCK_LOAD_MS) {
-            next[id] = {
-              ...status,
-              loading: false,
-              error: 'Layer load timed out. Tiles may be blocked by CSP or the source is unreachable.',
-            };
-          }
-        }
-        return next;
-      });
-    }, 1000);
-    return () => clearInterval(t);
-  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => setIsInitialMapLoading(false), 900);
@@ -292,7 +273,7 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
         const next = Object.fromEntries(Object.entries(prev).filter(([layerId]) => activeLayers.includes(layerId)));
         if (loading) {
           // Record start time when entering loading state
-          if (!prev[id] || !prev[id].loading) {
+          if (!prev[id] || !prev[id].loading || loadStartTimes.current[id] === undefined) {
             loadStartTimes.current[id] = Date.now();
           }
         } else {
@@ -311,6 +292,62 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
     () => Object.entries(statusByLayer).filter(([, s]) => s.loading),
     [statusByLayer]
   );
+  const hasLoadingLayers = loadingLayers.length > 0;
+
+  useEffect(() => {
+    if (!hasLoadingLayers) return;
+
+    const checkStuckLoads = () => {
+      const now = Date.now();
+      const startEntries = Object.entries(loadStartTimes.current);
+      if (startEntries.length > 0 && !startEntries.some(([, start]) => now - start > STUCK_LOAD_MS)) {
+        return;
+      }
+      setStatusByLayer((prev) => {
+        let next: Record<string, LayerFetchStatus> | null = null;
+        for (const [id, status] of Object.entries(prev)) {
+          if (!status.loading) continue;
+          const start = loadStartTimes.current[id] ?? now;
+          loadStartTimes.current[id] = start;
+          if (now - start > STUCK_LOAD_MS) {
+            if (!next) {
+              next = { ...prev };
+            }
+            next[id] = {
+              ...status,
+              loading: false,
+              error: 'Layer load timed out. Tiles may be blocked by CSP or the source is unreachable.',
+            };
+            delete loadStartTimes.current[id];
+          }
+        }
+        return next ?? prev;
+      });
+    };
+
+    const intervalId = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      checkStuckLoads();
+    }, 1000);
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        checkStuckLoads();
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    return () => {
+      clearInterval(intervalId);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
+  }, [hasLoadingLayers]);
+
   const errorLayers = useMemo(
     () => Object.entries(statusByLayer).filter(([, s]) => !!s.error),
     [statusByLayer]
@@ -319,9 +356,8 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
     () => Object.entries(statusByLayer).filter(([id, s]) => activeLayers.includes(id) && s.zoomGated),
     [statusByLayer, activeLayers]
   );
-  const loadingCount = loadingLayers.length;
   const hasActiveLayers = activeLayers.length > 0;
-  const isAnyLoading = loadingLayers.length > 0 || isInitialMapLoading;
+  const isAnyLoading = hasLoadingLayers || isInitialMapLoading;
   const isEmpty = !hasActiveLayers && !isAnyLoading && !hasSelection;
 
   // Error banner — always surfaced when any WFS fails, with retry affordance

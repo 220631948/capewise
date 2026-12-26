@@ -77,6 +77,7 @@
  *     attribution into MapLibre and the zoom swap follows the descriptor maxzoom
  *     instead of a duplicated literal.
  *   - 2026-11-29 (symbology loop): graduated-symbol radius and colour stops now use the real class boundaries. Pushing a constant 0 as every radius break made size never vary, and pushing the loop index made colour key to class ordinal rather than value. Graduated colours uses the first scheme colour as the step base output (the fallback there shifted every colour up one class and lied to the legend), accepts breaks from classificationService as well as manualBreaks, and treats a hand-entered manual list as explicit separators rather than class upper bounds. The layer's discovered attribute schema and numeric sample values are published to the symbology store so the editor can offer real fields.
+ *   - 2026-12-26: Assigned deterministic layer-scoped ingestion IDs to untagged features in `processedData` (without mutating raw payloads) and incremented the monotonic live-layer version counter via `setActiveVectorLayerData`/`deleteActiveVectorLayerData` on mount, update, and unmount. Note: layer-scoped ingestion IDs do not deduplicate identical untagged geometries across two different layers.
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -97,6 +98,11 @@ import { getSchemeColours } from '@/services/colourSchemeService';
 import { resolveApiUrl } from '../../utils/apiConfig';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLayerSymbologyStore, type LayerFieldInfo } from '@/store/layerSymbologyStore';
+import {
+  assignLayerIngestionIds,
+  setActiveVectorLayerData,
+  deleteActiveVectorLayerData,
+} from '@/utils/featureId';
 import type { LayerSymbologyConfig } from './SymbologyPanel';
 
 const THEMATIC_LAYER_IDS = new Set(['zoning_dms', 'zoning_overlay', 'land_use_overlay', 'zonation_overlay', 'sdf']);
@@ -638,21 +644,18 @@ export const ActiveVectorLayer: React.FC<{
     }
   }, [effectiveSymbology]);
 
+  // Assign deterministic layer-scoped IDs to untagged features (cloning the wrapper
+  // without mutating raw payloads). Layer-scoped IDs do not deduplicate identical
+  // untagged geometries across two different layers.
   const processedData = useMemo(() => ({
     ...data,
-    features: validFeatures
-  }), [data, validFeatures]);
+    features: assignLayerIngestionIds(layerId, validFeatures),
+  }), [data, layerId, validFeatures]);
 
   useEffect(() => {
-    const w = window as any;
-    if (!w.vectorActiveLayersData) {
-      w.vectorActiveLayersData = {};
-    }
-    w.vectorActiveLayersData[layerId] = processedData;
+    setActiveVectorLayerData(layerId, processedData as GeoJSON.FeatureCollection);
     return () => {
-      if (w.vectorActiveLayersData) {
-        delete w.vectorActiveLayersData[layerId];
-      }
+      deleteActiveVectorLayerData(layerId);
     };
   }, [processedData, layerId]);
 

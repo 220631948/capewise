@@ -51,6 +51,7 @@ import {
   buildPlaceDetailUrl,
   buildPlacePhotoUrl,
   buildEarthEngineTileUrl,
+  buildPlacesNearbyCacheKey,
 } from './googleApiUrl.ts';
 
 const TEST_KEY = 'TEST-SECRET-KEY-987654';
@@ -285,4 +286,47 @@ test('resolveEarthEngineMapId and buildEarthEngineTileUrl construct verified ear
     () => buildEarthEngineTileUrl({ mapId: '../../canary-proj/maps/canary', z: '1', x: '2', y: '3', apiKey: TEST_KEY }),
     (err: any) => err instanceof GoogleApiValidationError && !err.message.includes(TEST_KEY),
   );
+});
+
+test('buildPlacesNearbyCacheKey produces fixed-length SHA-256 hex doc ID without slashes', () => {
+  const key = buildPlacesNearbyCacheKey({
+    circle: {
+      center: { latitude: -33.9249, longitude: 18.4241 },
+      radius: 1000,
+    },
+  });
+
+  assert.match(key, /^places_nearby_[0-9a-f]{64}$/);
+  assert.equal(key.length, 'places_nearby_'.length + 64);
+  assert.ok(!key.includes('/'), 'cache key must never contain Firestore path separators');
+
+  // Payloads containing '?' characters that encode to '/' in standard base64 must stay slash-free
+  const adversarialKey = buildPlacesNearbyCacheKey({
+    circle: {
+      center: { latitude: -33.9249, longitude: 18.4241 },
+      radius: '??????' as unknown as number,
+    },
+    // Extra properties must not affect the canonical digest
+    extra: '???///???',
+  } as any);
+  assert.match(adversarialKey, /^places_nearby_[0-9a-f]{64}$/);
+  assert.ok(!adversarialKey.includes('/'));
+
+  // Key order and extraneous fields do not alter canonical digest
+  const sameCanonical = buildPlacesNearbyCacheKey({
+    circle: {
+      radius: 1000,
+      center: { longitude: 18.4241, latitude: -33.9249 },
+    },
+  });
+  assert.equal(sameCanonical, key);
+
+  // Distinct radius produces distinct digest
+  const differentRadius = buildPlacesNearbyCacheKey({
+    circle: {
+      center: { latitude: -33.9249, longitude: 18.4241 },
+      radius: 2000,
+    },
+  });
+  assert.notEqual(differentRadius, key);
 });
