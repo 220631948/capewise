@@ -37,6 +37,12 @@
  *     Popup UI; PDF print action; detail-drawer navigation.
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Removed randomized valuation fabrication, stock photo slide, and
+ *     external placeholder onError swaps. Added cancellation-guarded live CoCT
+ *     valuation enrichment with bounded timeout & session cache, honest null PDF
+ *     handoff, illustrative trajectory labeling, and /api/property/streetview-availability
+ *     probe with /api/map/static-thumbnail ("Cadastral Aerial Context") and local
+ *     "Imagery Unavailable" fallbacks.
  *   - Popup content is derived from feature properties; missing fields degrade gracefully.
  *   - 2026-09-03: Removed unused hidden PropertyPDFReport and react-to-print ref which caused
  *     React error #185 (infinite update loop in Recharts inside hidden container). Direct PDF
@@ -51,21 +57,27 @@
  *   - Popup anchor position is managed by the map's popup API.
  * ============================================================
  */
-import React, { useState, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 import { Popup } from "react-map-gl/maplibre";
-import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck } from 'lucide-react';
+import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck, Map as MapIcon } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
-import { useProfile } from '@/contexts/useProfile';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { formatZarCompact } from '@/utils/formatters';
 import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
-
-const CAROUSEL_FALLBACK_URL =
-  'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop';
-const MODAL_FALLBACK_URL =
-  'https://placehold.co/1024x768/090d16/10b981?text=Street+View+Panorama+Unavailable+At+Coordinates';
+import type { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
+import type { PropertyPDFData } from '@/utils/pdfGenerator';
+import {
+  buildCadastralThumbnailUrl,
+  DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
+  extractParcelLookupId,
+  extractVerifiedValuation,
+  hasValidParcelCoordinates,
+  lookupLivePopupValuation,
+  probeStreetViewAvailability,
+  type ValuationResolutionState,
+} from './parcelImageryAndValuation';
 
 const FEATURE_POPUP_COMPACT_OPTIONS = {
   millionDecimals: 2,
@@ -75,7 +87,9 @@ const FEATURE_POPUP_COMPACT_OPTIONS = {
 
 const ValuationTrendMiniChart = lazy(() => import('./ValuationTrendMiniChart'));
 
-interface FeaturePopupProps {
+export type PopupImageryMode = 'checking' | 'streetview' | 'cadastral' | 'unavailable';
+
+export interface FeaturePopupProps {
   popupInfo: { lngLat: [number, number]; feature: any; layerId: string };
   onClose: () => void;
   onBookmark: () => void;
@@ -92,78 +106,37 @@ interface FeaturePopupProps {
     properties: any;
     lngLat: [number, number];
   }) => void;
+  /** Optional dependency injection overrides for deterministic unit testing. */
+  fetchLiveRecord?: typeof getLiveErfRecordById;
+  fetchFn?: typeof fetch;
+  valuationTimeoutMs?: number;
+  availabilityTimeoutMs?: number;
+  onGeneratePdf?: (data: PropertyPDFData) => Promise<void>;
 }
 
-export const FeaturePopup: React.FC<FeaturePopupProps> = ({ 
-  popupInfo, 
-  onClose, 
-  onBookmark, 
-  onVerify,
+export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
+  popupInfo,
+  onBookmark,
   onOpenDrawer,
   onStartMeasure,
-  onFindSimilar
+  onFindSimilar,
+  fetchLiveRecord,
+  fetchFn,
+  valuationTimeoutMs = DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
+  availabilityTimeoutMs = DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
+  onGeneratePdf,
 }) => {
-  const { profile } = useProfile();
-  const { token: streetViewMediaToken } = useMapsMediaToken('streetview:static');
+  const { token: streetViewMediaToken, loading: streetViewMediaTokenLoading } =
+    useMapsMediaToken('streetview:static');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [showStreetViewModal, setShowStreetViewModal] = useState(false);
   const [svHeading, setSvHeading] = useState(0);
   const [svPitch, setSvPitch] = useState(0);
   const [carouselIndex, setCarouselIndex] = useState(0);
 
-  const lat = popupInfo.lngLat[1];
   const lng = popupInfo.lngLat[0];
-
-  const buildSignedStreetViewUrl = (svLat: number, svLng: number, heading: number, pitch: number, size: string): string =>
-    appendMediaToken(
-      `/api/streetview/static?lat=${svLat}&lng=${svLng}&heading=${heading}&pitch=${pitch}&fov=90&size=${size}`,
-      streetViewMediaToken,
-    );
-
-  const propertyPhotos = [
-    {
-      title: 'Front Ground POV (0°)',
-      category: 'Street View POV',
-      url: buildSignedStreetViewUrl(lat, lng, 0, 0, '600x400'),
-      heading: 0,
-      pitch: 0
-    },
-    {
-      title: 'East Facing POV (90°)',
-      category: 'Street View POV',
-      url: buildSignedStreetViewUrl(lat, lng, 90, 0, '600x400'),
-      heading: 90,
-      pitch: 0
-    },
-    {
-      title: 'South Facing POV (180°)',
-      category: 'Street View POV',
-      url: buildSignedStreetViewUrl(lat, lng, 180, 0, '600x400'),
-      heading: 180,
-      pitch: 0
-    },
-    {
-      title: 'West Facing POV (270°)',
-      category: 'Street View POV',
-      url: buildSignedStreetViewUrl(lat, lng, 270, 0, '600x400'),
-      heading: 270,
-      pitch: 0
-    },
-    {
-      title: 'Property Structure Record',
-      category: 'Metadata Image',
-      url: CAROUSEL_FALLBACK_URL,
-      heading: 0,
-      pitch: 0
-    }
-  ];
-
-  let osint: any = null;
-  if (typeof popupInfo.feature.properties?._osint === 'string') {
-    try { osint = JSON.parse(popupInfo.feature.properties._osint); } catch { /* Ignore malformed JSON override */ }
-  } else if (popupInfo.feature.properties?._osint) {
-    osint = popupInfo.feature.properties._osint;
-  }
+  const lat = popupInfo.lngLat[1];
+  const coordsValid = hasValidParcelCoordinates(lng, lat);
 
   const layerName = popupInfo.layerId.replace("layer-", "").replace(/_/g, " ");
   const isDrawingAnnotation = popupInfo.layerId === 'drawing-annotation';
@@ -176,6 +149,173 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
 
   const erfNo = props.ERF_NO || props.erf_no || props.erfNumber || props.PARCEL_ID || props.OBJECTID || 'N/A';
   const suburb = props.SUBURB || props.suburb || props.address || 'Cape Town Metro';
+  const parcelLookupId = extractParcelLookupId(props, popupInfo.feature?.id);
+  const tileValuation = extractVerifiedValuation(props);
+
+  const parcelIdentityKey = `${popupInfo.layerId}::${parcelLookupId ?? ''}::${String(erfNo)}::${String(suburb)}::${lng.toFixed(6)},${lat.toFixed(6)}`;
+
+  // Cancellation-guarded live valuation enrichment when tile omits finite valuation
+  const [valuationState, setValuationState] = useState<ValuationResolutionState>(() => {
+    if (tileValuation !== null) {
+      return { status: 'official', value: tileValuation, source: 'tile' };
+    }
+    if (isDrawingAnnotation || !parcelLookupId) {
+      return { status: 'unknown', value: null, source: 'none' };
+    }
+    return { status: 'loading', value: null, source: 'none' };
+  });
+
+  useEffect(() => {
+    if (tileValuation !== null) {
+      setValuationState({ status: 'official', value: tileValuation, source: 'tile' });
+      return;
+    }
+
+    if (isDrawingAnnotation || !parcelLookupId) {
+      setValuationState({ status: 'unknown', value: null, source: 'none' });
+      return;
+    }
+
+    const controller = new AbortController();
+    setValuationState({ status: 'loading', value: null, source: 'none' });
+
+    void lookupLivePopupValuation({
+      parcelId: parcelLookupId,
+      erfNo: String(erfNo),
+      suburb: String(suburb),
+      signal: controller.signal,
+      timeoutMs: valuationTimeoutMs,
+      fetchLiveRecord,
+    }).then((result) => {
+      if (controller.signal.aborted || result.status === 'aborted') return;
+      if (result.status === 'official') {
+        setValuationState({ status: 'official', value: result.value, source: 'live-coct' });
+      } else {
+        setValuationState({ status: 'unknown', value: null, source: 'none' });
+      }
+    });
+
+    return () => {
+      controller.abort();
+    };
+  }, [parcelIdentityKey, tileValuation, isDrawingAnnotation, parcelLookupId, erfNo, suburb, valuationTimeoutMs, fetchLiveRecord]);
+
+  const cadastralThumbUrl = useMemo(
+    () =>
+      coordsValid
+        ? buildCadastralThumbnailUrl(lng, lat, {
+            width: 600,
+            height: 400,
+            label: `ERF ${String(erfNo)}`,
+          })
+        : null,
+    [coordsValid, lng, lat, erfNo],
+  );
+
+  const cadastralModalUrl = useMemo(
+    () =>
+      coordsValid
+        ? buildCadastralThumbnailUrl(lng, lat, {
+            width: 1024,
+            height: 768,
+            label: `ERF ${String(erfNo)}`,
+          })
+        : null,
+    [coordsValid, lng, lat, erfNo],
+  );
+
+  // Street View availability probe -> Cadastral Aerial Context -> Imagery Unavailable
+  const [imageryMode, setImageryMode] = useState<PopupImageryMode>(() =>
+    isDrawingAnnotation || !coordsValid ? 'unavailable' : 'checking',
+  );
+
+  useEffect(() => {
+    setCarouselIndex(0);
+    setSvHeading(0);
+    setSvPitch(0);
+
+    if (isDrawingAnnotation || !coordsValid) {
+      setImageryMode('unavailable');
+      return;
+    }
+
+    const controller = new AbortController();
+    setImageryMode('checking');
+
+    void probeStreetViewAvailability(lng, lat, {
+      signal: controller.signal,
+      timeoutMs: availabilityTimeoutMs,
+      fetchFn,
+    }).then((result) => {
+      if (controller.signal.aborted || result.status === 'aborted') return;
+      if (result.status === 'available') {
+        setImageryMode('streetview');
+      } else if (cadastralThumbUrl) {
+        setImageryMode('cadastral');
+      } else {
+        setImageryMode('unavailable');
+      }
+    });
+
+    return () => {
+      controller.abort();
+    };
+  }, [parcelIdentityKey, isDrawingAnnotation, coordsValid, lng, lat, cadastralThumbUrl, availabilityTimeoutMs, fetchFn]);
+
+  const streetViewSlides = useMemo(
+    () => [
+      {
+        title: 'Front Ground POV (0°)',
+        category: 'Street View POV',
+        url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=0&pitch=0&fov=90&size=600x400`,
+        heading: 0,
+        pitch: 0,
+      },
+      {
+        title: 'East Facing POV (90°)',
+        category: 'Street View POV',
+        url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=90&pitch=0&fov=90&size=600x400`,
+        heading: 90,
+        pitch: 0,
+      },
+      {
+        title: 'South Facing POV (180°)',
+        category: 'Street View POV',
+        url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=180&pitch=0&fov=90&size=600x400`,
+        heading: 180,
+        pitch: 0,
+      },
+      {
+        title: 'West Facing POV (270°)',
+        category: 'Street View POV',
+        url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=270&pitch=0&fov=90&size=600x400`,
+        heading: 270,
+        pitch: 0,
+      },
+    ],
+    [lat, lng],
+  );
+
+  const activeSlide = streetViewSlides[carouselIndex] ?? streetViewSlides[0];
+
+  const activeStreetViewUrl =
+    imageryMode === 'streetview' && coordsValid && streetViewMediaToken && activeSlide?.url
+      ? appendMediaToken(activeSlide.url, streetViewMediaToken)
+      : null;
+
+  const modalStreetViewUrl =
+    showStreetViewModal && imageryMode === 'streetview' && coordsValid && streetViewMediaToken
+      ? appendMediaToken(
+          `/api/streetview/static?lat=${lat}&lng=${lng}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`,
+          streetViewMediaToken,
+        )
+      : null;
+
+  useEffect(() => {
+    if (imageryMode === 'streetview' && !streetViewMediaTokenLoading && !streetViewMediaToken) {
+      setImageryMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
+    }
+  }, [imageryMode, streetViewMediaTokenLoading, streetViewMediaToken, cadastralThumbUrl]);
 
   // Environmental low-lying stormwater catchment check
   const isLowLyingCatchment = isCapeFlatsLowLyingCatchment(
@@ -228,23 +368,20 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
 
   const ownerClass = getOwnerClassification(ownerTypeRaw, zoningRaw);
 
-  // Get active or simulated official valuation for property trends
-  const officialValue = props.OFFICIAL_VALUE 
-    || props.official_value 
-    || props.valuation 
-    || props.OFC_VAL
-    || (popupInfo.layerId.includes('erf') || popupInfo.layerId.includes('boundaries') ? Math.floor(Math.random() * 4000000) + 1200000 : null);
+  // Only verified numeric valuations (tile or completed live CoCT lookup) are used.
+  const verifiedOfficialValue =
+    valuationState.status === 'official' ? valuationState.value : null;
 
   const trendData = useMemo(() => {
-    if (!officialValue) return null;
+    if (verifiedOfficialValue === null) return null;
     return [2020, 2021, 2022, 2023, 2024, 2025].map((year, index) => {
       const multiplier = Math.pow(1.04, index - 5);
       return {
         year: String(year),
-        value: Math.round(officialValue * multiplier)
+        value: Math.round(verifiedOfficialValue * multiplier)
       };
     });
-  }, [officialValue]);
+  }, [verifiedOfficialValue]);
 
   const yMin = trendData ? Math.min(...trendData.map(d => d.value)) : 0;
   const yMax = trendData ? Math.max(...trendData.map(d => d.value)) : 0;
@@ -255,17 +392,22 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
   const handleDownloadPdf = async () => {
     try {
       setIsGeneratingPdf(true);
-      const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
-      await generatePropertyPDFReport({
+      const pdfPayload: PropertyPDFData = {
         erfNumber: String(erfNo),
         suburb: String(suburb),
         zoningCode: String(zoningRaw || zoningDetails?.code || 'N/A'),
-        officialValue: officialValue,
+        officialValue: verifiedOfficialValue,
         lngLat: popupInfo.lngLat,
         areaSqm: props.SHAPE_Area || props.Shape_Area || null,
         layerName: layerName,
         properties: props,
-      });
+      };
+      if (onGeneratePdf) {
+        await onGeneratePdf(pdfPayload);
+      } else {
+        const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
+        await generatePropertyPDFReport(pdfPayload);
+      }
     } catch (err) {
       console.error('PDF generation error:', err);
     } finally {
@@ -273,17 +415,15 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
     }
   };
 
+  const imageryActionLabel =
+    imageryMode === 'streetview'
+      ? 'Street View'
+      : imageryMode === 'cadastral'
+        ? 'Cadastral View'
+        : 'Site Imagery';
+
   return (
-    <Popup
-      longitude={popupInfo.lngLat[0]}
-      latitude={popupInfo.lngLat[1]}
-      onClose={onClose}
-      closeOnClick={false}
-      focusAfterOpen={false}
-      offset={12}
-      className="z-[var(--z-dock,40)] !p-0"
-      maxWidth="380px"
-    >
+    <>
       <div data-overlay-id="feature-popup" className="flex flex-col w-[310px] sm:w-[360px] max-h-[80vh] sm:max-h-[540px] overflow-hidden -m-px rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md text-surface-900 dark:text-surface-100 shadow-2xl border border-surface-200/70 dark:border-surface-700/60 pointer-events-auto">
         {/* Header */}
         <div className="bg-surface-100/80 dark:bg-surface-800/80 border-b border-surface-200/70 dark:border-surface-700/60 p-3.5 flex items-start justify-between shrink-0">
@@ -317,10 +457,10 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     type="button"
                     onClick={() => setShowStreetViewModal(true)}
                     className="min-h-[44px] px-3 bg-primary-500/10 hover:bg-primary-500/20 text-primary-700 dark:text-primary-300 border border-primary-500/30 rounded-xl text-xs font-semibold tracking-wider transition-[color,background-color,border-color,opacity,transform] flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                    title="Open full interactive Street View window for this parcel"
+                    title="Open site imagery window for this parcel"
                   >
                     <Camera className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
-                    Street View
+                    {imageryActionLabel}
                   </button>
                   {onFindSimilar && (
                     <button
@@ -383,11 +523,41 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     {areaSqm ? `${Math.round(Number(areaSqm))} m²` : 'N/A'}
                   </span>
                 </div>
-                <div className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-xl border border-surface-200 dark:border-surface-700">
-                  <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Official Valuation</span>
-                  <span className="block text-xs tabular-nums font-mono font-bold text-state-success">
-                    {officialValue ? formatZarCompact(officialValue, FEATURE_POPUP_COMPACT_OPTIONS) : 'N/A'}
-                  </span>
+                <div
+                  data-testid="popup-official-valuation"
+                  className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-xl border border-surface-200 dark:border-surface-700"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Official Valuation</span>
+                    {valuationState.status === 'official' && (
+                      <span
+                        data-testid="popup-valuation-source-badge"
+                        className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-state-success/10 text-state-success border border-state-success/30 shrink-0"
+                      >
+                        Official Roll
+                      </span>
+                    )}
+                  </div>
+                  {valuationState.status === 'loading' ? (
+                    <span
+                      data-testid="popup-valuation-loading"
+                      className="mt-0.5 flex items-center gap-1 text-xs font-medium text-surface-500"
+                    >
+                      <Loader2 className="w-3 h-3 animate-spin text-primary-500" aria-hidden="true" />
+                      Checking roll...
+                    </span>
+                  ) : valuationState.status === 'official' ? (
+                    <span className="block text-xs tabular-nums font-mono font-bold text-state-success mt-0.5">
+                      {formatZarCompact(valuationState.value, FEATURE_POPUP_COMPACT_OPTIONS)}
+                    </span>
+                  ) : (
+                    <span
+                      data-testid="popup-valuation-unknown"
+                      className="block text-xs font-semibold text-surface-500 mt-0.5"
+                    >
+                      Unknown
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -453,106 +623,191 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
             </div>
           )}
 
-          {/* Property Photos & Street View Carousel Section */}
+          {/* Property Photos & Cadastral Fallback Imagery Section */}
           {!isDrawingAnnotation && (
             <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl p-2.5 space-y-2 shadow-sm">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
                   <ImageIcon className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
-                  Property Media & Photos ({carouselIndex + 1}/{propertyPhotos.length})
+                  {imageryMode === 'streetview'
+                    ? `Property Media & Photos (${carouselIndex + 1}/${streetViewSlides.length})`
+                    : 'Parcel Visual Context'}
                 </span>
-                <span className="text-[10px] font-bold text-primary-700 dark:text-primary-300 bg-primary-500/10 border border-primary-500/30 px-1.5 py-0.5 rounded">
-                  {propertyPhotos[carouselIndex].category}
-                </span>
-              </div>
-
-              {/* Carousel Viewport Frame */}
-              <div className="relative h-36 w-full rounded-lg border border-surface-200 dark:border-surface-700 overflow-hidden group bg-surface-100 dark:bg-surface-800">
-                <button
-                  type="button"
-                  aria-label={`Open Street View for ${propertyPhotos[carouselIndex].title}`}
-                  className="block w-full h-full p-0 border-0 bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
-                  onClick={() => {
-                    setSvHeading(propertyPhotos[carouselIndex].heading);
-                    setSvPitch(propertyPhotos[carouselIndex].pitch);
-                    setShowStreetViewModal(true);
-                  }}
-                >
-                  <img
-                    src={propertyPhotos[carouselIndex].url}
-                    alt={propertyPhotos[carouselIndex].title}
-                    className="w-full h-full object-cover transition-opacity duration-300"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = CAROUSEL_FALLBACK_URL;
-                    }}
-                  />
-                </button>
-
-                {/* Left Arrow */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setCarouselIndex((prev) => (prev === 0 ? propertyPhotos.length - 1 : prev - 1));
-                  }}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute left-1.5 top-1/2 -translate-y-1/2 rounded-full bg-surface-50/90 dark:bg-surface-900/90 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-200 border border-surface-300/80 dark:border-surface-700/80 shadow-md transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  title="Previous Property Photo"
-                  aria-label="Previous image"
-                >
-                  <ChevronLeft aria-hidden="true" className="w-4 h-4" />
-                </button>
-
-                {/* Right Arrow */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setCarouselIndex((prev) => (prev === propertyPhotos.length - 1 ? 0 : prev + 1));
-                  }}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full bg-surface-50/90 dark:bg-surface-900/90 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-200 border border-surface-300/80 dark:border-surface-700/80 shadow-md transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  title="Next Property Photo"
-                  aria-label="Next image"
-                >
-                  <ChevronRight aria-hidden="true" className="w-4 h-4" />
-                </button>
-
-                {/* Image Overlay Label & Fullscreen Hint */}
-                <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-surface-100 truncate">
-                    {propertyPhotos[carouselIndex].title}
+                {imageryMode === 'streetview' && (
+                  <span
+                    data-testid="popup-imagery-badge"
+                    className="text-[10px] font-bold text-primary-700 dark:text-primary-300 bg-primary-500/10 border border-primary-500/30 px-1.5 py-0.5 rounded"
+                  >
+                    {activeSlide.category}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSvHeading(propertyPhotos[carouselIndex].heading);
-                      setSvPitch(propertyPhotos[carouselIndex].pitch);
-                      setShowStreetViewModal(true);
-                    }}
-                    className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-surface-900/80 border border-primary-500/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+                )}
+                {imageryMode === 'cadastral' && (
+                  <span
+                    data-testid="popup-imagery-badge"
+                    className="text-[10px] font-bold text-primary-700 dark:text-primary-300 bg-primary-500/10 border border-primary-500/30 px-1.5 py-0.5 rounded flex items-center gap-1"
                   >
-                    <Camera className="w-3.5 h-3.5" />
-                    Expand
-                  </button>
-                </div>
+                    <MapIcon className="w-3 h-3" aria-hidden="true" />
+                    Cadastral Aerial Context
+                  </span>
+                )}
               </div>
 
-              {/* Carousel Dot Indicators */}
-              <div className="flex items-center justify-center gap-1 pt-0.5">
-                {propertyPhotos.map((_, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setCarouselIndex(idx)}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-full"
-                    title={`Jump to photo ${idx + 1}`}
-                    aria-label={`Go to image ${idx + 1}`}
+              {/* Imagery Viewport Frame */}
+              <div className="relative h-36 w-full rounded-lg border border-surface-200 dark:border-surface-700 overflow-hidden group bg-surface-100 dark:bg-surface-800">
+                {imageryMode === 'checking' && (
+                  <div
+                    data-testid="popup-imagery-checking"
+                    className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-surface-500"
                   >
-                    <span className={`h-1.5 rounded-full transition-[color,background-color,border-color,opacity,transform] ${
-                      carouselIndex === idx ? 'w-5 bg-primary-500 dark:bg-primary-400' : 'w-1.5 bg-surface-400 dark:bg-surface-600'
-                    }`} />
-                  </button>
-                ))}
+                    <Loader2 className="w-5 h-5 animate-spin text-primary-500" aria-hidden="true" />
+                    <span className="text-[10px] font-bold uppercase tracking-wider">Checking imagery...</span>
+                  </div>
+                )}
+
+                {imageryMode === 'unavailable' && (
+                  <div
+                    data-testid="popup-imagery-unavailable"
+                    className="w-full h-full flex flex-col items-center justify-center p-3 text-center"
+                  >
+                    <Camera className="w-5 h-5 text-surface-400 mb-1" aria-hidden="true" />
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-600 dark:text-surface-300">
+                      Imagery Unavailable
+                    </span>
+                    <span className="text-[10px] text-surface-500 mt-0.5">
+                      {coordsValid ? 'Street View and cadastral thumbnail unavailable' : 'Invalid parcel coordinates'}
+                    </span>
+                  </div>
+                )}
+
+                {imageryMode === 'cadastral' && cadastralThumbUrl && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label={`Open Cadastral Aerial Context for ERF ${erfNo}`}
+                      className="block w-full h-full p-0 border-0 bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+                      onClick={() => setShowStreetViewModal(true)}
+                    >
+                      <img
+                        src={cadastralThumbUrl}
+                        alt={`Cadastral Aerial Context for ERF ${erfNo}`}
+                        className="w-full h-full object-cover transition-opacity duration-300"
+                        onError={() => setImageryMode('unavailable')}
+                      />
+                    </button>
+                    <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-surface-100 truncate">
+                        Cadastral Aerial Context
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowStreetViewModal(true)}
+                        className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-surface-900/80 border border-primary-500/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+                      >
+                        <MapIcon className="w-3.5 h-3.5" />
+                        Expand
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {imageryMode === 'streetview' && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label={`Open Street View for ${activeSlide.title}`}
+                      className="block w-full h-full p-0 border-0 bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+                      onClick={() => {
+                        setSvHeading(activeSlide.heading);
+                        setSvPitch(activeSlide.pitch);
+                        setShowStreetViewModal(true);
+                      }}
+                    >
+                      {activeStreetViewUrl ? (
+                        <img
+                          src={activeStreetViewUrl}
+                          alt={activeSlide.title}
+                          className="w-full h-full object-cover transition-opacity duration-300"
+                          onError={() => {
+                            setImageryMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
+                          }}
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-surface-500">
+                          <Loader2 className="w-5 h-5 animate-spin text-primary-500" aria-hidden="true" />
+                          <span className="text-[10px] font-bold uppercase tracking-wider">Loading Street View...</span>
+                        </div>
+                      )}
+                    </button>
+
+                    {/* Left Arrow */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCarouselIndex((prev) => (prev === 0 ? streetViewSlides.length - 1 : prev - 1));
+                      }}
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute left-1.5 top-1/2 -translate-y-1/2 rounded-full bg-surface-50/90 dark:bg-surface-900/90 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-200 border border-surface-300/80 dark:border-surface-700/80 shadow-md transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      title="Previous Property Photo"
+                      aria-label="Previous image"
+                    >
+                      <ChevronLeft aria-hidden="true" className="w-4 h-4" />
+                    </button>
+
+                    {/* Right Arrow */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCarouselIndex((prev) => (prev === streetViewSlides.length - 1 ? 0 : prev + 1));
+                      }}
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full bg-surface-50/90 dark:bg-surface-900/90 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-200 border border-surface-300/80 dark:border-surface-700/80 shadow-md transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      title="Next Property Photo"
+                      aria-label="Next image"
+                    >
+                      <ChevronRight aria-hidden="true" className="w-4 h-4" />
+                    </button>
+
+                    {/* Image Overlay Label & Fullscreen Hint */}
+                    <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-surface-100 truncate">
+                        {activeSlide.title}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSvHeading(activeSlide.heading);
+                          setSvPitch(activeSlide.pitch);
+                          setShowStreetViewModal(true);
+                        }}
+                        className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-surface-900/80 border border-primary-500/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        Expand
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
+
+              {/* Carousel Dot Indicators (Street View only) */}
+              {imageryMode === 'streetview' && (
+                <div className="flex items-center justify-center gap-1 pt-0.5">
+                  {streetViewSlides.map((_, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setCarouselIndex(idx)}
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-full"
+                      title={`Jump to photo ${idx + 1}`}
+                      aria-label={`Go to image ${idx + 1}`}
+                    >
+                      <span className={`h-1.5 rounded-full transition-[color,background-color,border-color,opacity,transform] ${
+                        carouselIndex === idx ? 'w-5 bg-primary-500 dark:bg-primary-400' : 'w-1.5 bg-surface-400 dark:bg-surface-600'
+                      }`} />
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -562,10 +817,10 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
               type="button"
               onClick={() => setShowStreetViewModal(true)}
               className="min-h-[44px] px-3 text-xs text-primary-700 dark:text-primary-300 hover:text-primary-800 dark:hover:text-primary-200 bg-primary-500/10 border border-primary-500/30 rounded-xl flex items-center gap-1.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              title="Open Street View Window"
+              title={`Open ${imageryActionLabel} Window`}
             >
               <Camera className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
-              Show Street View
+              {imageryMode === 'streetview' ? 'Show Street View' : imageryActionLabel}
             </button>
             <a 
               href={`https://www.google.com/maps/search/?api=1&query=${popupInfo.lngLat[1]},${popupInfo.lngLat[0]}`}
@@ -602,12 +857,20 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
             ))}
           </div>
 
-          {/* Valuation Trend Chart */}
+          {/* Valuation Trend Chart (shown only when verified official valuation exists) */}
           {trendData && (
-            <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl p-2.5 shadow-sm">
-              <span className="text-[10px] text-state-success uppercase font-bold tracking-wider mb-1 flex items-center gap-1.5 leading-none">
-                <TrendingUp className="h-3.5 w-3.5 text-state-success" /> AVM Valuation Trend (ZAR)
-              </span>
+            <div
+              data-testid="popup-valuation-trend"
+              className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl p-2.5 shadow-sm"
+            >
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-[10px] text-state-success uppercase font-bold tracking-wider flex items-center gap-1.5 leading-none">
+                  <TrendingUp className="h-3.5 w-3.5 text-state-success" /> Illustrative Valuation Trajectory (ZAR)
+                </span>
+                <span className="text-[9px] uppercase font-semibold tracking-wider text-surface-500">
+                  Illustrative
+                </span>
+              </div>
               <div className="h-20 w-full mt-1.5" style={{ width: '100%', height: '80px', minHeight: '80px' }}>
                 <Suspense fallback={
                   <div className="h-full w-full flex items-center justify-center text-xs text-surface-500">
@@ -622,6 +885,9 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                   />
                 </Suspense>
               </div>
+              <p className="text-[10px] text-surface-500 mt-1">
+                Illustrative 6-year projection anchored to official roll valuation.
+              </p>
             </div>
           )}
         </div>
@@ -665,10 +931,10 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
               <button 
                 onClick={() => setShowStreetViewModal(true)}
                 className="flex-1 min-h-[44px] bg-primary-500/10 border border-primary-500/30 text-primary-700 dark:text-primary-300 text-xs px-2.5 py-2 rounded-xl hover:bg-primary-500/20 font-semibold transition-colors flex items-center justify-center gap-1 min-w-[110px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                title="Open Google Street View Window"
+                title={`Open ${imageryActionLabel} Window`}
               >
                 <Camera className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
-                Show Street View
+                {imageryMode === 'streetview' ? 'Show Street View' : imageryActionLabel}
               </button>
               {onStartMeasure && (
                 <button 
@@ -708,23 +974,37 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
         )}
       </div>
 
-      {/* Full Interactive Google Street View Window Modal */}
+      {/* Full Site Imagery / Street View Window Modal */}
       <Dialog open={showStreetViewModal} onOpenChange={setShowStreetViewModal}>
         <DialogContent
           size="4xl"
           hideCloseButton
-          aria-label={`Google Street View for ERF ${erfNo}`}
+          aria-label={
+            imageryMode === 'streetview'
+              ? `Google Street View for ERF ${erfNo}`
+              : imageryMode === 'cadastral'
+                ? `Cadastral Aerial Context for ERF ${erfNo}`
+                : `Parcel Imagery for ERF ${erfNo}`
+          }
           className="bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 rounded-2xl overflow-hidden shadow-2xl flex flex-col p-0 gap-0 text-surface-900 dark:text-surface-100"
         >
             {/* Modal Header */}
             <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-700 p-3.5 sm:p-4 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-primary-500/10 border border-primary-500/30 rounded-xl">
-                  <Camera className="w-5 h-5 text-primary-600 dark:text-primary-400" />
+                  {imageryMode === 'cadastral' ? (
+                    <MapIcon className="w-5 h-5 text-primary-600 dark:text-primary-400" />
+                  ) : (
+                    <Camera className="w-5 h-5 text-primary-600 dark:text-primary-400" />
+                  )}
                 </div>
                 <div>
                   <DialogTitle className="font-bold text-surface-900 dark:text-surface-100 text-sm sm:text-base flex items-center gap-2">
-                    Google Street View — ERF {erfNo}
+                    {imageryMode === 'streetview'
+                      ? `Google Street View — ERF ${erfNo}`
+                      : imageryMode === 'cadastral'
+                        ? `Cadastral Aerial Context — ERF ${erfNo}`
+                        : `Parcel Imagery — ERF ${erfNo}`}
                     <span className="text-xs font-normal text-surface-500">({suburb})</span>
                   </DialogTitle>
                   <DialogDescription className="text-xs text-surface-500 tabular-nums font-mono mt-0.5">
@@ -737,81 +1017,128 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 size="md"
                 variant="surface"
                 icon={X}
-                label="Close Street View Window"
-                title="Close Street View Window"
+                label="Close Imagery Window"
+                title="Close Imagery Window"
                 onClick={() => setShowStreetViewModal(false)}
                 className="rounded-xl"
               />
             </div>
 
-            {/* Street View Image Display */}
+            {/* Imagery Display */}
             <div className="relative aspect-video w-full bg-surface-900 overflow-hidden flex items-center justify-center">
-              <img 
-                src={buildSignedStreetViewUrl(popupInfo.lngLat[1], popupInfo.lngLat[0], svHeading, svPitch, '1024x768')}
-                alt={`Street View for ERF ${erfNo}`}
-                className="w-full h-full object-cover"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = MODAL_FALLBACK_URL;
-                }}
-              />
-
-              {/* Orientation HUD Badge */}
-              <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg tabular-nums">
-                <Compass className="w-3.5 h-3.5 text-primary-400" />
-                POV: {svHeading}° {svHeading === 0 ? 'N' : svHeading === 90 ? 'E' : svHeading === 180 ? 'S' : 'W'} | Pitch: {svPitch}°
-              </div>
+              {imageryMode === 'streetview' && coordsValid ? (
+                <>
+                  {modalStreetViewUrl ? (
+                    <img
+                      src={modalStreetViewUrl}
+                      alt={`Street View for ERF ${erfNo}`}
+                      className="w-full h-full object-cover"
+                      onError={() => {
+                        setImageryMode(cadastralModalUrl ? 'cadastral' : 'unavailable');
+                      }}
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center p-6 text-center text-surface-300">
+                      <Loader2 className="w-6 h-6 animate-spin text-primary-400 mb-2" aria-hidden="true" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-surface-300">
+                        Loading Street View...
+                      </span>
+                    </div>
+                  )}
+                  {/* Orientation HUD Badge */}
+                  <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg tabular-nums">
+                    <Compass className="w-3.5 h-3.5 text-primary-400" />
+                    POV: {svHeading}° {svHeading === 0 ? 'N' : svHeading === 90 ? 'E' : svHeading === 180 ? 'S' : 'W'} | Pitch: {svPitch}°
+                  </div>
+                </>
+              ) : imageryMode === 'cadastral' && cadastralModalUrl ? (
+                <>
+                  <img
+                    src={cadastralModalUrl}
+                    alt={`Cadastral Aerial Context for ERF ${erfNo}`}
+                    className="w-full h-full object-cover"
+                    onError={() => setImageryMode('unavailable')}
+                  />
+                  <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg">
+                    <MapIcon className="w-3.5 h-3.5 text-primary-400" />
+                    Cadastral Aerial Context
+                  </div>
+                </>
+              ) : (
+                <div className="flex flex-col items-center justify-center p-6 text-center text-surface-300">
+                  <Camera className="w-8 h-8 text-surface-400 mb-2" aria-hidden="true" />
+                  <span className="text-sm font-bold uppercase tracking-wider text-surface-100">
+                    Imagery Unavailable
+                  </span>
+                  <span className="text-xs text-surface-400 mt-1">
+                    {coordsValid
+                      ? 'No Street View panorama or cadastral thumbnail could be loaded for this parcel.'
+                      : 'Parcel coordinates are invalid.'}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Controls & Action Bar */}
             <div className="bg-surface-50 dark:bg-surface-900 border-t border-surface-200 dark:border-surface-700 p-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
-              {/* Heading Direction Selectors */}
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Compass POV:</span>
-                <div className="flex gap-1 bg-surface-100 dark:bg-surface-800 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
-                  {[
-                    { label: 'North (0°)', heading: 0 },
-                    { label: 'East (90°)', heading: 90 },
-                    { label: 'South (180°)', heading: 180 },
-                    { label: 'West (270°)', heading: 270 }
-                  ].map(dir => (
-                    <button
-                      key={dir.heading}
-                      onClick={() => setSvHeading(dir.heading)}
-                      className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                        svHeading === dir.heading
-                          ? 'bg-primary-600 text-white shadow-md'
-                          : 'text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/60 dark:hover:bg-surface-700/60'
-                      }`}
-                    >
-                      {dir.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              {imageryMode === 'streetview' ? (
+                <>
+                  {/* Heading Direction Selectors */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Compass POV:</span>
+                    <div className="flex gap-1 bg-surface-100 dark:bg-surface-800 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
+                      {[
+                        { label: 'North (0°)', heading: 0 },
+                        { label: 'East (90°)', heading: 90 },
+                        { label: 'South (180°)', heading: 180 },
+                        { label: 'West (270°)', heading: 270 }
+                      ].map(dir => (
+                        <button
+                          key={dir.heading}
+                          onClick={() => setSvHeading(dir.heading)}
+                          className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                            svHeading === dir.heading
+                              ? 'bg-primary-600 text-white shadow-md'
+                              : 'text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/60 dark:hover:bg-surface-700/60'
+                          }`}
+                        >
+                          {dir.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-              {/* Pitch Angle Controls */}
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Pitch:</span>
-                <div className="flex gap-1 bg-surface-100 dark:bg-surface-800 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
-                  {[
-                    { label: 'Ground (-10°)', pitch: -10 },
-                    { label: 'Horizon (0°)', pitch: 0 },
-                    { label: 'Upper (+20°)', pitch: 20 }
-                  ].map(p => (
-                    <button
-                      key={p.pitch}
-                      onClick={() => setSvPitch(p.pitch)}
-                      className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                        svPitch === p.pitch
-                          ? 'bg-primary-600 text-white shadow-md'
-                          : 'text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/60 dark:hover:bg-surface-700/60'
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                  {/* Pitch Angle Controls */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Pitch:</span>
+                    <div className="flex gap-1 bg-surface-100 dark:bg-surface-800 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
+                      {[
+                        { label: 'Ground (-10°)', pitch: -10 },
+                        { label: 'Horizon (0°)', pitch: 0 },
+                        { label: 'Upper (+20°)', pitch: 20 }
+                      ].map(p => (
+                        <button
+                          key={p.pitch}
+                          onClick={() => setSvPitch(p.pitch)}
+                          className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                            svPitch === p.pitch
+                              ? 'bg-primary-600 text-white shadow-md'
+                              : 'text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/60 dark:hover:bg-surface-700/60'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <span className="text-xs text-surface-500">
+                  {imageryMode === 'cadastral'
+                    ? 'Showing coordinate-matched cadastral static thumbnail (Street View unavailable at this parcel).'
+                    : 'No imagery source available for these coordinates.'}
+                </span>
+              )}
 
               {/* External Google Maps Link */}
               <div className="flex items-center gap-2">
@@ -827,6 +1154,23 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
             </div>
         </DialogContent>
       </Dialog>
+    </>
+  );
+};
+
+export const FeaturePopup: React.FC<FeaturePopupProps> = (props) => {
+  return (
+    <Popup
+      longitude={props.popupInfo.lngLat[0]}
+      latitude={props.popupInfo.lngLat[1]}
+      onClose={props.onClose}
+      closeOnClick={false}
+      focusAfterOpen={false}
+      offset={12}
+      className="z-[var(--z-dock,40)] !p-0"
+      maxWidth="380px"
+    >
+      <FeaturePopupContent {...props} />
     </Popup>
   );
 };
