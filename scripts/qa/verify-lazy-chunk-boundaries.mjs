@@ -21,7 +21,8 @@
  *   - Verify RightDetailDrawer does not statically import (directly or
  *     transitively) vendor-pdf, CartesianChart, or UdzTaxSimulatorStudio
  *   - Verify PlanningTab does not statically import (directly or
- *     transitively) vendor-pdf
+ *     transitively) vendor-pdf, DepartureDeltaSimulator,
+ *     OpportunityScoreCard, or Planning3DMassingView
  *
  * ARCHITECTURE ROLE:
  *   Build-artifact regression gate. Invoked by CI (`validate` job right
@@ -59,7 +60,12 @@ export const FORBIDDEN_STATIC_IMPORTS = [
   },
   {
     sourcePrefix: 'PlanningTab',
-    forbiddenPrefixes: ['vendor-pdf'],
+    forbiddenPrefixes: [
+      'vendor-pdf',
+      'DepartureDeltaSimulator',
+      'OpportunityScoreCard',
+      'Planning3DMassingView',
+    ],
   },
 ];
 
