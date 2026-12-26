@@ -177,6 +177,9 @@
     "protobufjs": "^7.6.5",
     "qs": "^6.17.1",
     "shell-quote": "^1.9.0",
+    "typescript-eslint": {
+      "typescript": "$typescript"
+    },
     "uuid": "$uuid",
     "websocket-driver": "^0.8.3",
     "ws": "^8.23.1"
