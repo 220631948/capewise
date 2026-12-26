@@ -51,12 +51,35 @@ export const REQUIRED_STANDALONE_CHUNKS = [
   'EnvironmentTab',
   'DealsTab',
   'RecentActivityPanel',
+  'SiteMeasurementHUD',
+  'ArcGisSpatialGeoprocessingHUD',
+  'SpatialCommandBar',
+  'RailBookmarksPanel',
+  'RailProjectsPanel',
+  'SectionalUnitsTab',
+  'MultiParcelPortfolioSummary',
+  'AddDealDialog',
+  'CommercialSnapshotCheckoutModal',
+  'AnnotationEditor',
+  'AnnotationCard',
 ];
 
 export const FORBIDDEN_STATIC_IMPORTS = [
   {
+    sourcePrefix: 'MapPage',
+    forbiddenPrefixes: ['geoExport', 'geminiService'],
+  },
+  {
     sourcePrefix: 'RightDetailDrawer',
-    forbiddenPrefixes: ['vendor-pdf', 'CartesianChart', 'UdzTaxSimulatorStudio'],
+    forbiddenPrefixes: [
+      'vendor-pdf',
+      'CartesianChart',
+      'UdzTaxSimulatorStudio',
+      'AddDealDialog',
+      'CommercialSnapshotCheckoutModal',
+      'AnnotationEditor',
+      'AnnotationCard',
+    ],
   },
   {
     sourcePrefix: 'PlanningTab',
