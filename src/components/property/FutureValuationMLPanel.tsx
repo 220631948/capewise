@@ -232,6 +232,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
         {/* Model Selector Pills */}
         <div className="flex items-center gap-1 bg-surface-100 p-1 rounded-xl shrink-0 self-start md:self-auto">
           <button
+            type="button"
+            aria-pressed={modelType === 'ensemble'}
             onClick={() => setModelType('ensemble')}
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
@@ -243,6 +245,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             Spatial Ensemble
           </button>
           <button
+            type="button"
+            aria-pressed={modelType === 'gradient_boost'}
             onClick={() => setModelType('gradient_boost')}
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
@@ -254,6 +258,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             XGBoost Cadastre
           </button>
           <button
+            type="button"
+            aria-pressed={modelType === 'cagr_spatial'}
             onClick={() => setModelType('cagr_spatial')}
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
@@ -284,6 +290,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             {[1, 3, 5, 10].map(yr => (
               <button
                 key={yr}
+                type="button"
+                aria-pressed={horizonYears === yr}
                 onClick={() => setHorizonYears(yr)}
                 className={cn(
                   "flex-1 py-1.5 rounded-lg text-xs font-semibold border transition-all",
@@ -306,6 +314,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
           </span>
           <div className="grid grid-cols-2 gap-1.5">
             <button
+              type="button"
+              aria-pressed={scenario === 'base'}
               onClick={() => setScenario('base')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -317,6 +327,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               📊 Baseline Trend
             </button>
             <button
+              type="button"
+              aria-pressed={scenario === 'optimistic_infra'}
               onClick={() => setScenario('optimistic_infra')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -328,6 +340,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               🚀 Infra & Transit TOD
             </button>
             <button
+              type="button"
+              aria-pressed={scenario === 'rezoning_uplift'}
               onClick={() => setScenario('rezoning_uplift')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -339,6 +353,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               🏗️ High-Density Rezoning
             </button>
             <button
+              type="button"
+              aria-pressed={scenario === 'high_interest_rates'}
               onClick={() => setScenario('high_interest_rates')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",

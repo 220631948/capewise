@@ -72,6 +72,9 @@
  *     exposed via @theme utilities. Removed the blanket !important Radix portal override block so
  *     portals inherit semantic theme tokens cleanly. Semantic tokens are the preferred standard for
  *     new and migrated components; legacy --surface-* tokens remain intact for backward compatibility.
+ *   - 2026-12-26: Added WCAG 2.2 SC 2.4.11 / Technique C43 global scroll-padding CSS custom
+ *     properties (--scroll-padding-top/bottom/sticky-header/project-header/bottom-bar/frozen-cols),
+ *     applied scroll-padding-top/bottom to html, and added reusable scroll-pad-* utilities.
  *
  * AI AGENT NOTES:
  *   - Prefer semantic tokens (bg-canvas/elevated/muted/inverse/primary-fill, text-fg-primary/
@@ -523,6 +526,18 @@
   --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
   --hud-mobile-reopen-bottom-with-tip: calc(env(safe-area-inset-bottom, 0px) + 21rem);
 
+  /* WCAG 2.2 SC 2.4.11 (Focus Not Obscured) / Technique C43 scroll-padding tokens.
+     Architectural tradeoff: static CSS custom properties add zero runtime layout reads
+     or scroll listeners and work across Safari, Chrome, and Firefox, but fixed offsets
+     can lag if a sticky header wraps to extra lines at 200% text zoom or while the
+     collapsible mobile menu in PublicLayout.tsx is expanded. */
+  --scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 5.25rem); /* 84px: clears 65px mobile header + 19px focus-ring buffer */
+  --scroll-padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 2rem); /* 32px: mobile bottom focus-ring buffer */
+  --scroll-padding-sticky-header: 5rem; /* 80px: clears internal sticky table headers + buffer */
+  --scroll-padding-project-header: 12rem; /* 192px: clears stacked mobile ProjectDetailPage sticky header + tabs */
+  --scroll-padding-bottom-bar: calc(env(safe-area-inset-bottom, 0px) + 6rem); /* 96px: clears fixed bottom action bar + buffer */
+  --scroll-padding-frozen-cols: 13.5rem; /* 216px: clears frozen checkbox (44px) + # (44px) + Erf No. (110px) + buffer */
+
   background-color: var(--color-surface-50);
   color: var(--color-surface-900);
 }
@@ -535,6 +550,9 @@
     --hud-control-stack-clearance: calc(var(--hud-side-inset) + 5.75rem);
     --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
     --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
+    --scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 6.25rem); /* 100px: clears 81px desktop header + 19px focus-ring buffer */
+    --scroll-padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6rem); /* 96px: clears fixed bottom landing HUD + focus-ring buffer */
+    --scroll-padding-project-header: 9.5rem; /* 152px: clears desktop ProjectDetailPage sticky header + tabs */
   }
 }
 
@@ -714,6 +732,31 @@
 
 @utility style-text-glow {
   text-shadow: 0 0 40px rgba(255,255,255,0.3);
+}
+
+@utility scroll-pad-sticky-header {
+  scroll-padding-top: var(--scroll-padding-sticky-header);
+}
+
+@utility scroll-pad-project-header {
+  scroll-padding-top: var(--scroll-padding-project-header);
+}
+
+@utility scroll-pad-bottom-bar {
+  scroll-padding-bottom: var(--scroll-padding-bottom-bar);
+}
+
+@utility scroll-pad-frozen-cols {
+  scroll-padding-left: var(--scroll-padding-frozen-cols);
+}
+
+.scroll-pad-has-bottom-bar:has([data-fixed-bottom-bar="true"]) {
+  scroll-padding-bottom: var(--scroll-padding-bottom-bar);
+}
+
+html {
+  scroll-padding-top: var(--scroll-padding-top);
+  scroll-padding-bottom: var(--scroll-padding-bottom);
 }
 
 body {
