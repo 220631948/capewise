@@ -1821,7 +1821,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     <button
                       type="button"
                       onClick={clearAllRecentSearches}
-                      className="inline-flex min-h-6 items-center px-1.5 rounded text-[10px] font-bold text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="inline-flex min-h-6 items-center px-1.5 rounded text-[10px] font-bold text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 transition-colors cursor-pointer target-min-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       Clear All
                     </button>
