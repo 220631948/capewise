@@ -44,6 +44,9 @@ import React from 'react';
 import { Camera } from 'lucide-react';
 import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
 
+const STREET_VIEW_FALLBACK_URL =
+  'https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=500&h=300&fit=crop';
+
 interface GoogleStreetViewProps {
   location: { lat: number; lng: number };
   className?: string;
@@ -83,7 +86,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({ location, cl
          <img 
             src={imageSrc}
             onError={(e) => {
-              e.currentTarget.src = "https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=500&h=300&fit=crop";
+              e.currentTarget.src = STREET_VIEW_FALLBACK_URL;
             }}
             alt="Street View / Property Context"
             referrerPolicy="no-referrer"

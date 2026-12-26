@@ -62,6 +62,11 @@ import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { formatZarCompact } from '@/utils/formatters';
 import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
 
+const CAROUSEL_FALLBACK_URL =
+  'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop';
+const MODAL_FALLBACK_URL =
+  'https://placehold.co/1024x768/090d16/10b981?text=Street+View+Panorama+Unavailable+At+Coordinates';
+
 const FEATURE_POPUP_COMPACT_OPTIONS = {
   millionDecimals: 2,
   trimTrailingZeros: false,
@@ -147,12 +152,12 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
     {
       title: 'Property Structure Record',
       category: 'Metadata Image',
-      url: 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop',
+      url: CAROUSEL_FALLBACK_URL,
       heading: 0,
       pitch: 0
     }
   ];
-  
+
   let osint: any = null;
   if (typeof popupInfo.feature.properties?._osint === 'string') {
     try { osint = JSON.parse(popupInfo.feature.properties._osint); } catch { /* Ignore malformed JSON override */ }
@@ -478,7 +483,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     alt={propertyPhotos[carouselIndex].title}
                     className="w-full h-full object-cover transition-opacity duration-300"
                     onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop';
+                      (e.target as HTMLImageElement).src = CAROUSEL_FALLBACK_URL;
                     }}
                   />
                 </button>
@@ -746,7 +751,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 alt={`Street View for ERF ${erfNo}`}
                 className="w-full h-full object-cover"
                 onError={(e) => {
-                  (e.target as HTMLImageElement).src = 'https://placehold.co/1024x768/090d16/10b981?text=Street+View+Panorama+Unavailable+At+Coordinates';
+                  (e.target as HTMLImageElement).src = MODAL_FALLBACK_URL;
                 }}
               />
 
