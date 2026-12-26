@@ -23,6 +23,7 @@
  * DEPENDENCIES:
  *   - @sentry/node
  *   - express
+ *   - ../utils/sentryScrubber (scrubSentryText, scrubSentryEvent)
  *
  * DATA FLOW:
  *   Input:
@@ -31,6 +32,7 @@
  *     Redacted, POPIA-compliant error payloads transmitted to Sentry
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Delegated text and event scrubbing to shared pure src/utils/sentryScrubber.ts with server profile.
  *   - 2026-11-01: Initial implementation for Express 5 runtime
  *
  * AI AGENT NOTES:
@@ -39,75 +41,31 @@
  */
 import * as Sentry from '@sentry/node';
 import type { Express } from 'express';
+import {
+  scrubSentryEvent,
+  scrubSentryText,
+  type SentryScrubProfile,
+} from '../utils/sentryScrubber';
 
-const SECRET_PATTERNS = [
-  /AIzaSy[A-Za-z0-9-_]{35}/g,
-  /sk-[a-zA-Z0-9]{20,}/g,
-  /Bearer\s+[A-Za-z0-9-_.]+/gi,
-  /(key|secret|token|password)\s*[:=]\s*['"][a-zA-Z0-9-_]+['"]/gi,
-  /(owner|holder|contact_name)\s*[:=]\s*["'][^"']+["']/gi,
-  /postgres:\/\/[^@]+@/gi,
-];
+const SERVER_SCRUB_PROFILE: SentryScrubProfile = {
+  popia: {
+    idToken: '[REDACTED_ID]',
+    emailPattern: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g,
+    emailToken: '[REDACTED_EMAIL]',
+    phoneToken: '[REDACTED_PHONE]',
+  },
+  extraSecretPatterns: [/postgres:\/\/[^@]+@/gi],
+};
 
 export function scrubServerText(input: string): string {
-  let result = input;
-  // SA ID numbers
-  result = result.replace(/\b\d{13}\b/g, '[REDACTED_ID]');
-  // Emails
-  result = result.replace(
-    /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g,
-    '[REDACTED_EMAIL]'
-  );
-  // Phone numbers
-  result = result.replace(/(?:\+27|0)\d{9}/g, '[REDACTED_PHONE]');
-  // Secrets and DB credentials
-  for (const pattern of SECRET_PATTERNS) {
-    result = result.replace(pattern, '[REDACTED_SECRET]');
-  }
-  return result;
+  return scrubSentryText(input, SERVER_SCRUB_PROFILE);
 }
 
 export function serverBeforeSendScrubber(
   event: Sentry.ErrorEvent,
   _hint?: Sentry.EventHint
 ): Sentry.ErrorEvent | null {
-  if (event.message) {
-    event.message = scrubServerText(event.message);
-  }
-
-  if (event.exception?.values) {
-    for (const val of event.exception.values) {
-      if (val.value) {
-        val.value = scrubServerText(val.value);
-      }
-    }
-  }
-
-  if (event.breadcrumbs) {
-    for (const crumb of event.breadcrumbs) {
-      if (crumb.message) {
-        crumb.message = scrubServerText(crumb.message);
-      }
-      if (crumb.data && typeof crumb.data === 'object') {
-        for (const [key, val] of Object.entries(crumb.data)) {
-          if (typeof val === 'string') {
-            (crumb.data as Record<string, unknown>)[key] = scrubServerText(val);
-          }
-        }
-      }
-    }
-  }
-
-  if (event.user) {
-    delete event.user.ip_address;
-    delete event.user.email;
-    delete event.user.username;
-    if (event.user.id !== undefined && event.user.id !== null) {
-      event.user.id = String(event.user.id).slice(0, 8);
-    }
-  }
-
-  return event;
+  return scrubSentryEvent(event, SERVER_SCRUB_PROFILE);
 }
 
 /**
