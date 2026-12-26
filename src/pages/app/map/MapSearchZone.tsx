@@ -33,6 +33,7 @@
  *   Output: Search query execution, tool deactivation, mode transitions
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Converted SpatialCommandBar to React.lazy() wrapped in a local Suspense boundary so geminiService is deferred off MapPage initial load.
  *    - 2026-11-29 (unslop pass 8/9): search icon no longer scales on group hover -
  *     it now steps to primary-600 via transition-colors (M7). Morphing strip and
  *     AI Query button transition named properties, not transition-all (L17).
@@ -46,9 +47,11 @@
  * ============================================================
  */
 
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { X, PenTool, Ruler, Layers, Sparkles } from "lucide-react";
-import { SpatialCommandBar } from "@/components/ai/SpatialCommandBar";
+const SpatialCommandBar = lazy(() =>
+  import("@/components/ai/SpatialCommandBar").then((m) => ({ default: m.SpatialCommandBar }))
+);
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { cn } from "@/lib/utils";
 
@@ -135,11 +138,13 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
       {/* Spatial Command Bar (AI Natural Language Queries) */}
       {showSpatialBuilder && (
         <div className="w-full max-w-2xl px-2 animate-in fade-in slide-in-from-top-2 duration-200">
-          <SpatialCommandBar
-            onFiltersApplied={onSpatialFiltersApplied}
-            onClose={() => setShowSpatialBuilder(false)}
-            className="w-full shadow-2xl"
-          />
+          <Suspense fallback={null}>
+            <SpatialCommandBar
+              onFiltersApplied={onSpatialFiltersApplied}
+              onClose={() => setShowSpatialBuilder(false)}
+              className="w-full shadow-2xl"
+            />
+          </Suspense>
         </div>
       )}
     </div>
