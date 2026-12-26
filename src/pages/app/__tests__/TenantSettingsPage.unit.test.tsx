@@ -48,6 +48,7 @@ interface TestHarnessOptions {
   saveTenant?: (tenantId: string, data: Partial<Tenant>) => Promise<void>;
   updateProfile?: ProfileContextValue['updateProfile'];
   getIdToken?: () => Promise<string | null>;
+  uploadLogo?: (tenantId: string, file: File) => Promise<string>;
   initialEntry?: string;
   profileOverrides?: Partial<NonNullable<ProfileContextValue['profile']>>;
 }
@@ -160,6 +161,7 @@ async function withTenantSettingsDom(
                     loadTenant: async () => tenant,
                     saveTenant: options.saveTenant,
                     getIdToken: options.getIdToken,
+                    uploadLogo: options.uploadLogo,
                   }),
                   React.createElement(LocationProbe)
                 ),
@@ -674,6 +676,191 @@ describe('TenantSettingsPage', () => {
         {
           initialEntry: '/app/settings?tab=api',
           getIdToken: async () => 'test-id-token',
+        }
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('uploads PNG logo, syncs branding via PUT /api/tenants/branding, and displays persisted logo after reload', async () => {
+    const persistedTenant: Tenant = {
+      id: 'tenant-brand-1',
+      name: 'Broll Cape Valuations',
+      ownerId: 'user-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      maxUsers: 25,
+      currentUsers: 5,
+      status: 'active',
+      tier: 'enterprise',
+      themeAccent: 'emerald',
+      whiteLabeling: true,
+    };
+    const brandingRecord: {
+      agencyName: string;
+      primaryColorHex: string;
+      logoUrl?: string;
+      customDisclaimer?: string;
+      whiteLabeling?: boolean;
+      themeAccent?: string;
+    } = {
+      agencyName: 'Broll Cape Valuations',
+      primaryColorHex: '#10b981',
+      whiteLabeling: true,
+      themeAccent: 'emerald',
+    };
+
+    const uploadedFiles: Array<{ tenantId: string; name: string; size: number; type: string }> = [];
+    const putBrandingBodies: Array<Record<string, unknown>> = [];
+    const prevFetch = globalThis.fetch;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url === '/api/keys' && method === 'GET') {
+        return new Response(JSON.stringify({ keys: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+
+      if (url === '/api/tenants/branding' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            branding: { ...brandingRecord },
+            enterpriseEligible: true,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+
+      if (url === '/api/tenants/branding' && method === 'PUT') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        putBrandingBodies.push(body);
+        if (typeof body.agencyName === 'string') brandingRecord.agencyName = body.agencyName;
+        if (typeof body.primaryColorHex === 'string') brandingRecord.primaryColorHex = body.primaryColorHex;
+        if (typeof body.logoUrl === 'string') brandingRecord.logoUrl = body.logoUrl;
+        if (typeof body.customDisclaimer === 'string') brandingRecord.customDisclaimer = body.customDisclaimer;
+        if (typeof body.whiteLabeling === 'boolean') brandingRecord.whiteLabeling = body.whiteLabeling;
+        return new Response(
+          JSON.stringify({
+            branding: { ...brandingRecord },
+            enterpriseEligible: true,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+
+      return new Response(JSON.stringify({ error: 'unexpected route' }), { status: 404 });
+    }) as typeof fetch;
+
+    const uploadedUrl = 'https://firebasestorage.googleapis.com/v0/b/capewise/o/tenants%2Ftenant-brand-1%2Fbranding%2Flogo.png?alt=media';
+    const uploadLogo = async (tenantId: string, file: File) => {
+      uploadedFiles.push({ tenantId, name: file.name, size: file.size, type: file.type });
+      return uploadedUrl;
+    };
+
+    const saveTenant = async (_tenantId: string, data: Partial<Tenant>) => {
+      Object.assign(persistedTenant, data);
+    };
+
+    try {
+      await withTenantSettingsDom(
+        persistedTenant,
+        async ({ dom, container }) => {
+          const fileInput = container.querySelector('input[aria-label="Upload PNG Brand Icon"]') as HTMLInputElement;
+          assert.ok(fileInput, 'logo file input must exist');
+
+          // 1. Reject non-PNG file without uploading
+          const badFile = new dom.window.File(['not-a-png'], 'bad.jpg', { type: 'image/jpeg' });
+          Object.defineProperty(fileInput, 'files', { value: [badFile], configurable: true });
+          await act(async () => {
+            fileInput.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+            await flushMicrotasks();
+          });
+          assert.ok(
+            container.querySelector('[role="alert"]')?.textContent?.toLowerCase().includes('png'),
+            'non-PNG file must show PNG validation error'
+          );
+
+          // 2. Reject oversized PNG (>200KB)
+          const bigFile = new dom.window.File([new Uint8Array(205 * 1024)], 'huge.png', { type: 'image/png' });
+          Object.defineProperty(fileInput, 'files', { value: [bigFile], configurable: true });
+          await act(async () => {
+            fileInput.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+            await flushMicrotasks();
+          });
+          assert.ok(
+            container.querySelector('[role="alert"]')?.textContent?.includes('200KB'),
+            'oversized PNG must show 200KB validation error'
+          );
+
+          // 3. Select a valid PNG (<=200KB)
+          const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+          const goodFile = new dom.window.File([pngBytes], 'broll-logo.png', { type: 'image/png' });
+          Object.defineProperty(fileInput, 'files', { value: [goodFile], configurable: true });
+          await act(async () => {
+            fileInput.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+            await flushMicrotasks();
+          });
+
+          // Enter custom disclaimer
+          const disclaimerEl = container.querySelector('#tenant-custom-disclaimer') as HTMLTextAreaElement;
+          assert.ok(disclaimerEl, 'custom disclaimer textarea must exist');
+          const nativeTextAreaSetter = Object.getOwnPropertyDescriptor(
+            dom.window.HTMLTextAreaElement.prototype,
+            'value'
+          )?.set;
+          await act(async () => {
+            nativeTextAreaSetter?.call(disclaimerEl, 'Prepared by Broll Cape Valuations.');
+            disclaimerEl.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+          });
+
+          // Click Save Configurations
+          const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Save Configurations')
+          ) as HTMLButtonElement | undefined;
+          assert.ok(saveBtn, 'Save Configurations button must exist');
+          await act(async () => {
+            saveBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+
+          assert.equal(uploadedFiles.length, 1, 'uploadLogo must be called once on save');
+          assert.equal(uploadedFiles[0].tenantId, 'tenant-brand-1');
+          assert.equal(uploadedFiles[0].type, 'image/png');
+          assert.equal(putBrandingBodies.length, 1, 'PUT /api/tenants/branding must be called once');
+          assert.equal(putBrandingBodies[0].logoUrl, uploadedUrl);
+          assert.equal(putBrandingBodies[0].customDisclaimer, 'Prepared by Broll Cape Valuations.');
+          assert.equal(putBrandingBodies[0].whiteLabeling, true);
+          assert.equal(persistedTenant.logoUrl, uploadedUrl);
+        },
+        {
+          initialEntry: '/app/settings?tab=customization',
+          getIdToken: async () => 'test-id-token',
+          uploadLogo,
+          saveTenant,
+          profileOverrides: { tenantId: 'tenant-brand-1' },
+        }
+      );
+
+      // 4. Reload (remount) and confirm persisted logo <img> and disclaimer are displayed
+      await withTenantSettingsDom(
+        persistedTenant,
+        async ({ container }) => {
+          const img = container.querySelector('img[alt="Organization brand logo"]') as HTMLImageElement | null;
+          assert.ok(img, 'persisted logo preview <img> must render after reload');
+          assert.equal(img.getAttribute('src'), uploadedUrl);
+          const disclaimerEl = container.querySelector('#tenant-custom-disclaimer') as HTMLTextAreaElement;
+          assert.equal(disclaimerEl.value, 'Prepared by Broll Cape Valuations.');
+        },
+        {
+          initialEntry: '/app/settings?tab=customization',
+          getIdToken: async () => 'test-id-token',
+          uploadLogo,
+          saveTenant,
+          profileOverrides: { tenantId: 'tenant-brand-1' },
         }
       );
     } finally {
