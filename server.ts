@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-26 (webhook payment validation): enforced merchant_id, currency, ZAR amount,
+ *     and persisted checkout session checks on POST /api/commercial/webhook/payment and
+ *     POST /api/billing/webhook (removing the || 199 fallback) so underpaid or mismatched
+ *     webhooks fail closed with HTTP 400 before PDF generation, ledger writes, or token minting.
  *   - 2026-12-25 (order status lookup hardening): removed direct commercial_transactions/{reference}
  *     document lookup from GET /api/commercial/orders/:reference/status and restricted lookups to
  *     validated high-entropy sessionId queries via isValidOrderLookupToken (blocking sequential
@@ -486,7 +490,10 @@ import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/pe
 import {
   PaymentGatewayService,
   MockPaymentProvider,
+  PayFastPaymentProvider,
   buildPaymentGatewayService,
+  isValidCurrencyZar,
+  isValidDossierProfile,
   isValidOrderLookupToken,
   resolvePaymentProvider,
   resolvePaymentSecretKey,
@@ -2915,10 +2922,26 @@ async function startServer() {
           code: 'PSP_NOT_CONFIGURED',
         });
       }
+      if (provider instanceof PayFastPaymentProvider && !provider.verifyMerchantId(payload)) {
+        return res.status(400).json({ error: "Invalid merchant ID", code: "INVALID_MERCHANT_ID" });
+      }
       const isValid = await paymentService.verifyWebhookSignature(req.headers, payload);
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
+
+      const rawCurrency = payload.currency ?? payload.currency_code;
+      if (!isValidCurrencyZar(rawCurrency)) {
+        return res.status(400).json({ error: "Invalid payment currency", code: "INVALID_CURRENCY" });
+      }
+      const normalizedCurrency =
+        typeof rawCurrency === 'string' && rawCurrency.trim() ? rawCurrency.trim().toUpperCase() : undefined;
+
+      const rawAmountInput = payload.amount_gross ?? payload.amountZar;
+      const parsedAmountZar =
+        rawAmountInput !== undefined && rawAmountInput !== null && String(rawAmountInput).trim() !== ''
+          ? Number(rawAmountInput)
+          : NaN;
 
       const isSubscriptionWebhook =
         payload.custom_str3 === 'subscription' ||
@@ -2947,7 +2970,8 @@ async function startServer() {
             gatewayPaymentId,
             gatewayId: provider.name || 'payfast',
             status: normalizedStatus,
-            amountZar: Number(payload.amount_gross || payload.amountZar || 0),
+            amountZar: parsedAmountZar,
+            currency: normalizedCurrency,
             subscriptionToken: typeof payload.token === 'string' ? payload.token : null,
           }),
           new Promise<never>((_, reject) =>
@@ -2955,8 +2979,17 @@ async function startServer() {
           ),
         ]);
 
-        if (!subResult.success && subResult.message === 'INVALID_PLAN_TIER') {
-          return res.status(400).json({ error: 'Invalid subscription plan tier', code: 'INVALID_PLAN_TIER' });
+        if (!subResult.success) {
+          const code = subResult.message || 'SUBSCRIPTION_WEBHOOK_INVALID';
+          const errorMessage =
+            code === 'INVALID_PLAN_TIER'
+              ? 'Invalid subscription plan tier'
+              : code === 'UNDERPAID_AMOUNT'
+                ? 'Payment amount does not meet required plan price'
+                : code === 'INVALID_CURRENCY'
+                  ? 'Invalid payment currency'
+                  : 'Subscription webhook validation failed';
+          return res.status(400).json({ error: errorMessage, code });
         }
 
         return res.status(200).json({
@@ -2969,12 +3002,21 @@ async function startServer() {
       }
 
       const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
-      const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
+      const sessionId = String(
+        payload.sessionId || (payload.m_payment_id ? `pf_${payload.m_payment_id}` : pspReference)
+      ).trim();
       const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
       const buyerEmail = payload.email_address || payload.buyerEmail || 'buyer@example.com';
       const custom_str1 = payload.custom_str1 || payload.uid;
       const custom_str2 = payload.custom_str2 || payload.sg26;
-      const custom_str3 = payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL';
+      const rawProfile = payload.custom_str3 ?? payload.profile;
+      const normalizedProfile =
+        rawProfile !== undefined && rawProfile !== null && String(rawProfile).trim() !== ''
+          ? String(rawProfile).trim()
+          : 'TIER_1_FACTUAL';
+      if (!isValidDossierProfile(normalizedProfile)) {
+        return res.status(400).json({ error: "Invalid dossier profile", code: "INVALID_PROFILE" });
+      }
 
       // A Firestore transaction never rejects when the backend is unreachable — it
       // never settles, so the webhook would hang with no response at all. Bound
@@ -2982,20 +3024,28 @@ async function startServer() {
       const result = await Promise.race([
         paymentService.processWebhookPayment({
           pspReference,
-          sessionId: payload.sessionId || pspReference,
-          amountZar,
+          sessionId,
+          amountZar: parsedAmountZar,
+          currency: normalizedCurrency,
           status: status as any,
           buyerEmail,
           uid: custom_str1,
           sg26: custom_str2,
           erfNumber: payload.item_name || 'Parcel',
           suburb: 'Cape Town',
-          profile: custom_str3 as DossierProfile,
+          profile: normalizedProfile,
         }),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
         ),
       ]);
+
+      if (!result.success) {
+        return res.status(400).json({
+          error: result.message || 'Payment validation failed',
+          code: result.message || 'PAYMENT_VALIDATION_FAILED',
+        });
+      }
 
       return res.status(200).json({
         received: true,
@@ -7403,16 +7453,29 @@ async function startServer() {
       const sessionId = String(
         rawBody.sessionId || (rawBody.m_payment_id ? `pf_${rawBody.m_payment_id}` : '')
       ).trim();
-      const amountZar = Number(rawBody.amount_gross ?? rawBody.amountZar ?? 0);
+      const rawAmountInput = rawBody.amount_gross ?? rawBody.amountZar;
+      const amountZar =
+        rawAmountInput !== undefined && rawAmountInput !== null && String(rawAmountInput).trim() !== ''
+          ? Number(rawAmountInput)
+          : NaN;
+      const rawCurrency = rawBody.currency ?? rawBody.currency_code;
+      const normalizedCurrency =
+        typeof rawCurrency === 'string' && rawCurrency.trim() ? rawCurrency.trim().toUpperCase() : undefined;
       const buyerEmail = String(rawBody.email_address || rawBody.buyerEmail || '').trim();
       const erfNumber = String(rawBody.custom_str1 || rawBody.erfNumber || '').trim();
       const suburb = String(rawBody.custom_str2 || rawBody.suburb || 'Cape Town').trim();
-      const profile = (
-        String(rawBody.custom_str3 || rawBody.profile || 'TIER_1_FACTUAL').trim() === 'TIER_2_FEASIBILITY'
-          ? 'TIER_2_FEASIBILITY'
-          : 'TIER_1_FACTUAL'
-      ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+      const rawProfile = rawBody.custom_str3 ?? rawBody.profile;
+      const normalizedProfile =
+        rawProfile !== undefined && rawProfile !== null && String(rawProfile).trim() !== ''
+          ? String(rawProfile).trim()
+          : 'TIER_1_FACTUAL';
       const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
+
+      // Validate merchant_id explicitly so wrong-merchant PayFast ITNs fail closed with HTTP 400
+      const activeProvider = (gateway as any).provider;
+      if (activeProvider instanceof PayFastPaymentProvider && !activeProvider.verifyMerchantId(rawBody)) {
+        return res.status(400).json({ error: 'Invalid merchant ID', code: 'INVALID_MERCHANT_ID' });
+      }
 
       // Verify cryptographic signature via the configured payment provider
       const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
@@ -7424,9 +7487,39 @@ async function startServer() {
         return res.status(400).json({ error: 'PAYMENT_NOT_COMPLETE', code: 'PAYMENT_NOT_COMPLETE' });
       }
 
+      if (!isValidCurrencyZar(rawCurrency)) {
+        return res.status(400).json({ error: 'Invalid payment currency', code: 'INVALID_CURRENCY' });
+      }
+
+      if (!isValidDossierProfile(normalizedProfile)) {
+        return res.status(400).json({ error: 'Invalid dossier profile', code: 'INVALID_PROFILE' });
+      }
+      const profile: DossierProfile = normalizedProfile;
+
       const db = getDb();
       if (!db) {
         return res.status(503).json({ error: 'Seal ledger is unreachable', code: 'SEAL_STORE_UNAVAILABLE' });
+      }
+
+      // Validate amount and pending checkout session BEFORE generating or uploading sealed PDFs
+      const paymentValidation = await gateway.validateWebhookPayment({
+        pspReference,
+        sessionId,
+        amountZar,
+        currency: normalizedCurrency,
+        status: 'COMPLETE',
+        buyerEmail,
+        erfNumber,
+        suburb,
+        profile,
+        uid: rawBody.uid,
+        sg26,
+      });
+      if (!paymentValidation.valid) {
+        return res.status(400).json({
+          error: paymentValidation.message || 'Payment validation failed',
+          code: paymentValidation.code || 'PAYMENT_VALIDATION_FAILED',
+        });
       }
 
       // Idempotency fast-path: if already processed, return existing entitlement without rebuilding PDF
@@ -7489,6 +7582,7 @@ async function startServer() {
         pspReference,
         sessionId,
         amountZar,
+        currency: normalizedCurrency,
         status: 'COMPLETE',
         buyerEmail,
         erfNumber: fulfilled.sealRecord.erfNumber,
@@ -7501,6 +7595,12 @@ async function startServer() {
       };
 
       const result = await gateway.processWebhookPayment(payload as any);
+      if (!result.success) {
+        return res.status(400).json({
+          error: result.message || 'Payment validation failed',
+          code: result.message || 'PAYMENT_VALIDATION_FAILED',
+        });
+      }
 
       // Record in TransactionLedger for append-only audit trail (idempotent on gatewayPaymentId)
       try {

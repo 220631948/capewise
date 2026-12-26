@@ -29,12 +29,15 @@
  *   Output: Atomic Firestore writes across transactions, subscriptions, and tenants collections
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Enforced currency (ZAR) and minimum payment amount validation against
+ *     PLAN_CATALOG[planId].monthlyPriceZar before activating subscriptions or writing receipts.
  *   - 2026-12-21: Initial atomic subscription ITN processor with idempotency guard.
  * ============================================================
  */
 
 import { PLAN_CATALOG, calculateVatBreakdownZar, isPaidPlanTier } from './planCatalog.js';
 import type { PaymentTransactionRecord, PlanTier, SubscriptionRecord } from './types.js';
+import { isAmountSufficientZar, isValidCurrencyZar } from '../commercial/PaymentGatewayService.js';
 
 export interface SubscriptionWebhookInput {
   tenantId: string;
@@ -43,6 +46,7 @@ export interface SubscriptionWebhookInput {
   gatewayId: string;
   status: 'COMPLETE' | 'CANCELLED' | 'FAILED';
   amountZar?: number;
+  currency?: string;
   subscriptionToken?: string | null;
   now?: Date;
 }
@@ -139,6 +143,22 @@ export class SubscriptionWebhookProcessor {
         success: false,
         alreadyProcessed: false,
         message: 'PAYMENT_NOT_COMPLETE',
+      };
+    }
+
+    if (!isValidCurrencyZar(input.currency)) {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'INVALID_CURRENCY',
+      };
+    }
+
+    if (!isAmountSufficientZar(input.amountZar, plan.monthlyPriceZar)) {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'UNDERPAID_AMOUNT',
       };
     }
 

@@ -349,6 +349,8 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
       gatewayPaymentId: 'pf_pay_replacement_1',
       gatewayId: 'payfast',
       status: 'COMPLETE',
+      amountZar: 660,
+      currency: 'ZAR',
       subscriptionToken: 'tok_new_team',
       now: new Date('2026-12-24T12:00:00.000Z'),
     });
@@ -369,6 +371,8 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
       gatewayPaymentId: 'pf_pay_replacement_1',
       gatewayId: 'payfast',
       status: 'COMPLETE',
+      amountZar: 660,
+      currency: 'ZAR',
       subscriptionToken: 'tok_new_team',
     });
     assert.equal(replay.alreadyProcessed, true);
