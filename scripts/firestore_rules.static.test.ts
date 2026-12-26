@@ -336,3 +336,43 @@ test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant
   assert.match(rowsBody, /allow update, delete:\s*if\s+isDocTenantMember\(\)/);
 });
 
+test('Firestore Rules: /deals/{dealId} allows same-tenant member updates with immutable tenantId and restricts hard delete to owner/admin/superadmin', () => {
+  const dealsMatch = rulesContent.match(/match\s+\/deals\/\{dealId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(dealsMatch, 'match /deals/{dealId} rule block must exist in firestore.rules');
+  const body = dealsMatch[1];
+
+  assert.match(
+    body,
+    /allow update:\s*if\s+isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\)\s*&&\s*isTenantUnchanged\(\);/,
+    '/deals/{dealId} update must allow tenant members while enforcing isRequestTenantMatch() && isTenantUnchanged()',
+  );
+  assert.match(
+    body,
+    /allow delete:\s*if\s+isDocOwnerInScope\(\)\s*\|\|\s*isTenantAdmin\(resource\.data\.get\('tenantId',\s*''\)\)\s*\|\|\s*isSuperAdmin\(\);/,
+    '/deals/{dealId} delete must be restricted to solo/scoped owner, tenant_admin, or super_admin',
+  );
+});
+
+test('Firestore Indexes: deals collection defines composite index on tenantId + archivedAt', () => {
+  const indexesPath = path.resolve(process.cwd(), 'firestore.indexes.json');
+  const indexesJson = JSON.parse(fs.readFileSync(indexesPath, 'utf8')) as {
+    indexes?: Array<{
+      collectionGroup?: string;
+      fields?: Array<{ fieldPath?: string; order?: string }>;
+    }>;
+  };
+  const hasDealsArchiveIndex = (indexesJson.indexes ?? []).some(
+    (idx) =>
+      idx.collectionGroup === 'deals' &&
+      Array.isArray(idx.fields) &&
+      idx.fields.length >= 2 &&
+      idx.fields[0]?.fieldPath === 'tenantId' &&
+      idx.fields[1]?.fieldPath === 'archivedAt',
+  );
+  assert.equal(
+    hasDealsArchiveIndex,
+    true,
+    'firestore.indexes.json must include a composite index on deals (tenantId, archivedAt)',
+  );
+});
+

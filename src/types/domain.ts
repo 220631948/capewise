@@ -405,6 +405,7 @@ export interface StatutoryUnderwritingSnapshot {
   fixedElectricityServiceZar: number;
   fixedRefuseChargeZar: number;
   totalMonthlyMunicipalCostZar: number;
+  targetNetYieldPercent?: number | null;
   formulaReference: string;
   fiscalYear: string;
 }
@@ -430,9 +431,10 @@ export interface SpatialFindingSnapshot {
 }
 
 export interface DealEvidenceDossier {
-  snapshotVersion: '1.0';
+  snapshotVersion: string;
   capturedAt: string;
   capturedByUid: string;
+  changeSummary?: string;
   coordinates?: LngLatTuple;
   erfNumber?: string;
   parcelId: string;
@@ -462,6 +464,7 @@ export interface DealRecord {
   value: number;
   estimatedValue?: number;
   offerAmount?: number;
+  capRate?: number | null;
   notes?: string;
   tags?: string[];
   assignedTo?: string[];
@@ -469,9 +472,12 @@ export interface DealRecord {
   tenantId?: string;
   createdAt: string | Date | unknown;
   updatedAt: string | Date | unknown;
-  expectedCloseDate?: string;
-  closedAt?: string;
+  expectedCloseDate?: string | null;
+  closedAt?: string | null;
+  archivedAt?: string | null;
+  archivedByUid?: string | null;
   evidenceDossier?: DealEvidenceDossier;
+  dossierHistory?: DealEvidenceDossier[];
   stageHistory?: Array<{
     stage: DealStage;
     enteredAt: string;

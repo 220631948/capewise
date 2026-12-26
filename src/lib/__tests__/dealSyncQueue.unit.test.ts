@@ -42,7 +42,9 @@ import type { DealRecord } from '@/types/domain';
 import { purgeCapewiseStorage } from '../capewiseStorage';
 import {
   classifyDealWriteError,
+  enqueuePendingDealArchive,
   enqueuePendingDealCreate,
+  enqueuePendingDealUpdate,
   enqueuePendingStageUpdate,
   getPendingDealsStorageKey,
   mergeDealsWithPendingQueue,
@@ -256,4 +258,86 @@ test('mergeDealsWithPendingQueue preserves unsynced drafts and prunes confirmed 
   assert.equal(mergedDeals.find((d) => d.id === 'deal-unsynced')?.stage, 'lead');
   assert.equal(mergedDeals.find((d) => d.id === 'deal-existing')?.stage, 'negotiation');
   assert.equal(mergedDeals.find((d) => d.id === 'deal-synced')?.stage, 'valuation');
+});
+
+test('enqueuePendingDealUpdate and enqueuePendingDealArchive preserve offline edits against incoming snapshots and replay idempotently', async () => {
+  const storage = createMemoryStorage();
+  const remoteDeal = makeDeal({
+    id: 'deal-collab-1',
+    projectName: 'Original Name',
+    value: 5000000,
+    archivedAt: null,
+    updatedAt: '2026-12-25T10:00:00.000Z',
+  });
+  const remoteArchiveTarget = makeDeal({
+    id: 'deal-collab-2',
+    projectName: 'Archive Target',
+    archivedAt: null,
+    updatedAt: '2026-12-25T10:00:00.000Z',
+  });
+
+  // Queue an offline edit and an offline archive
+  const updateEnqueue = enqueuePendingDealUpdate(
+    'user-a',
+    'tenant-1',
+    'deal-collab-1',
+    { projectName: 'Offline Edited Name', value: 6200000 },
+    '2026-12-25T11:00:00.000Z',
+    { lastError: 'offline', storage },
+  );
+  assert.equal(updateEnqueue.ok, true);
+
+  const archiveEnqueue = enqueuePendingDealArchive(
+    'user-a',
+    'tenant-1',
+    'deal-collab-2',
+    '2026-12-25T11:05:00.000Z',
+    'user-a',
+    '2026-12-25T11:05:00.000Z',
+    'offline',
+    storage,
+  );
+  assert.equal(archiveEnqueue.ok, true);
+
+  // Incoming onSnapshot event with older remote data must NOT overwrite local staged edits
+  const pending = readPendingDealQueue('user-a', 'tenant-1', storage);
+  const { mergedDeals, remainingPending } = mergeDealsWithPendingQueue(
+    [remoteDeal, remoteArchiveTarget],
+    pending,
+  );
+  assert.equal(remainingPending.length, 2);
+  assert.equal(mergedDeals.find((d) => d.id === 'deal-collab-1')?.projectName, 'Offline Edited Name');
+  assert.equal(mergedDeals.find((d) => d.id === 'deal-collab-1')?.value, 6200000);
+  assert.equal(mergedDeals.find((d) => d.id === 'deal-collab-2')?.archivedAt, '2026-12-25T11:05:00.000Z');
+  assert.equal(mergedDeals.find((d) => d.id === 'deal-collab-2')?.archivedByUid, 'user-a');
+
+  // Replay both operations
+  const replayedUpdates: Array<{ dealId: string; patch: Partial<DealRecord> }> = [];
+  const replayedArchives: Array<{ dealId: string; archivedAt: string | null }> = [];
+
+  const replayRes = await replayPendingDealQueue(
+    'user-a',
+    'tenant-1',
+    {
+      persistCreate: async () => {},
+      persistStageUpdate: async () => {},
+      persistUpdate: async (dealId, patch) => {
+        replayedUpdates.push({ dealId, patch });
+      },
+      persistArchive: async (dealId, archivedAt) => {
+        replayedArchives.push({ dealId, archivedAt });
+      },
+    },
+    { storage },
+  );
+
+  assert.equal(replayRes.result.syncedCount, 2);
+  assert.equal(replayRes.result.failedCount, 0);
+  assert.equal(replayRes.result.remainingCount, 0);
+  assert.equal(replayedUpdates.length, 1);
+  assert.equal(replayedUpdates[0].dealId, 'deal-collab-1');
+  assert.equal(replayedUpdates[0].patch.projectName, 'Offline Edited Name');
+  assert.equal(replayedArchives.length, 1);
+  assert.equal(replayedArchives[0].dealId, 'deal-collab-2');
+  assert.equal(replayedArchives[0].archivedAt, '2026-12-25T11:05:00.000Z');
 });

@@ -409,14 +409,15 @@ service cloud.firestore {
     }
 
     // ─── Deals ───────────────────────────────────────────────────────
-    // 2026-09-04 BACKEND/SECURITY: tightened per P1 TRUST review — create
-    // requires owner + tenant match; update requires owner/tenant-admin plus
-    // request tenant match so cross-tenant members cannot overwrite deals.
+    // 2026-12-26 COLLABORATION/SECURITY: allow tenant-wide member updates with
+    // strict isTenantUnchanged() + isRequestTenantMatch() guards so analysts can
+    // collaborate on shared deals and soft-archive them; restrict permanent hard
+    // deletes to solo owners, same-tenant admins, and super_admin.
     match /deals/{dealId} {
       allow read: if isDocTenantMember() || isSuperAdmin();
       allow create: if (isRequestOwnerMatch() && isRequestTenantMatch()) || isSuperAdmin();
-      allow update: if (isDocOwnerInScope() || isTenantAdmin(resource.data.get('tenantId', ''))) && isRequestTenantMatch();
-      allow delete: if isDocOwnerInScope() || isSuperAdmin();
+      allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged();
+      allow delete: if isDocOwnerInScope() || isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
     }
 
     // ─── Tasks (user-scoped) ─────────────────────────────────────────

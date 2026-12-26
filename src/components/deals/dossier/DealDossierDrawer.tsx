@@ -61,10 +61,10 @@
  * ============================================================
  */
 
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { useReactToPrint } from 'react-to-print';
-import type { DealRecord, DealStage } from '@/types/domain';
+import type { DealEvidenceDossier, DealRecord, DealStage } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
@@ -73,7 +73,6 @@ import { useToast } from '@/components/ui/useToast';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
-
 
 import {
   X,
@@ -89,6 +88,12 @@ import {
   CheckSquare,
   Square,
   ExternalLink,
+  Pencil,
+  Archive,
+  RotateCcw,
+  Trash2,
+  History,
+  User,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
@@ -96,11 +101,11 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 
 export interface DealDossierDrawerProps {
   deal: (DealRecord & {
-    zoning?: string;
-    floorFactor?: number;
-    capRate?: number;
-    monthlyRatesZar?: number;
-    netAnnualYield?: number;
+    zoning?: string | null;
+    floorFactor?: number | null;
+    capRate?: number | null;
+    monthlyRatesZar?: number | null;
+    netAnnualYield?: number | null;
   }) | null;
   isOpen: boolean;
   onClose: () => void;
@@ -108,6 +113,12 @@ export interface DealDossierDrawerProps {
   onStageChange?: (id: string, newStage: DealStage) => Promise<boolean | void> | boolean | void;
   isStageUpdating?: boolean;
   onLocate?: (deal: DealRecord) => void;
+  onEdit?: (deal: DealRecord) => void;
+  onArchive?: (deal: DealRecord) => void;
+  onRestore?: (deal: DealRecord) => void;
+  onPermanentDelete?: (deal: DealRecord) => void;
+  canHardDelete?: boolean;
+  assigneeLabel?: string;
 }
 
 type DossierTab = 'underwriting' | 'zoning' | 'evidence' | 'checklist';
@@ -122,11 +133,22 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   onStageChange,
   isStageUpdating = false,
   onLocate,
+  onEdit,
+  onArchive,
+  onRestore,
+  onPermanentDelete,
+  canHardDelete = false,
+  assigneeLabel,
 }) => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
+  const [selectedSnapshotKey, setSelectedSnapshotKey] = useState<string>('latest');
   const reportRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setSelectedSnapshotKey('latest');
+  }, [deal?.id, deal?.evidenceDossier?.snapshotVersion]);
 
   const { execute: executeStageChange, isPending: isStageActionPending } = useAsyncAction(
     async (dealId: string, targetStage: DealStage) => {
@@ -143,7 +165,33 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     documentTitle: deal ? `CapeWise_IC_Memo_${deal.parcelId}_${deal.projectName.replace(/\s+/g, '_')}` : 'CapeWise_IC_Memo',
   });
 
-  const dossier = deal?.evidenceDossier;
+  const snapshotOptions = useMemo(() => {
+    const options: Array<{ key: string; label: string; dossier: DealEvidenceDossier; isLatest: boolean }> = [];
+    if (deal?.evidenceDossier) {
+      options.push({
+        key: 'latest',
+        label: `v${deal.evidenceDossier.snapshotVersion} (Latest)`,
+        dossier: deal.evidenceDossier,
+        isLatest: true,
+      });
+    }
+    const history = Array.isArray(deal?.dossierHistory) ? [...deal.dossierHistory].reverse() : [];
+    history.forEach((entry, idx) => {
+      const dateStr = entry.capturedAt ? entry.capturedAt.slice(0, 10) : '';
+      options.push({
+        key: `history-${idx}-${entry.snapshotVersion}`,
+        label: `v${entry.snapshotVersion}${dateStr ? ` · ${dateStr}` : ''}`,
+        dossier: entry,
+        isLatest: false,
+      });
+    });
+    return options;
+  }, [deal?.evidenceDossier, deal?.dossierHistory]);
+
+  const selectedOption =
+    snapshotOptions.find((opt) => opt.key === selectedSnapshotKey) ?? snapshotOptions[0] ?? null;
+  const dossier = selectedOption?.dossier ?? deal?.evidenceDossier;
+  const isViewingHistorical = Boolean(selectedOption && !selectedOption.isLatest);
 
   // Resolve statutory rates math: either from frozen dossier or canonical coctFY2025()
   const ratesData = useMemo(() => {
@@ -164,7 +212,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       };
     }
 
-    const matrix = coctFY2025(deal.value || 0, deal.zoning || 'Single Residential 1');
+    const matrix = coctFY2025(deal.value || 0, deal.zoning || '');
     const factor = matrix.isCommercial ? matrix.band.commercialRateFactor : matrix.band.residentialRateFactor;
 
     return {
@@ -186,29 +234,56 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     if (!deal) return null;
     if (dossier?.zoningEnvelope) {
       return {
-        ...dossier.zoningEnvelope,
-        primaryPermittedUses: dossier.zoningEnvelope.primaryPermittedUses ?? ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
+        zoningCode: dossier.zoningEnvelope.zoningCode || null,
+        category: dossier.zoningEnvelope.category || null,
+        floorFactor:
+          typeof dossier.zoningEnvelope.floorFactor === 'number' && Number.isFinite(dossier.zoningEnvelope.floorFactor)
+            ? dossier.zoningEnvelope.floorFactor
+            : null,
+        maxHeightMeters:
+          typeof dossier.zoningEnvelope.maxHeightMeters === 'number' &&
+          Number.isFinite(dossier.zoningEnvelope.maxHeightMeters)
+            ? dossier.zoningEnvelope.maxHeightMeters
+            : null,
+        maxCoveragePercent:
+          typeof dossier.zoningEnvelope.maxCoveragePercent === 'number' &&
+          Number.isFinite(dossier.zoningEnvelope.maxCoveragePercent)
+            ? dossier.zoningEnvelope.maxCoveragePercent
+            : null,
+        primaryPermittedUses: Array.isArray(dossier.zoningEnvelope.primaryPermittedUses)
+          ? dossier.zoningEnvelope.primaryPermittedUses
+          : [],
       };
     }
     return {
-      zoningCode: deal.zoning || 'GR4',
-      category: 'General Residential 4',
-      floorFactor: deal.floorFactor ?? 1.5,
-      maxHeightMeters: 15,
-      maxCoveragePercent: 60,
-      primaryPermittedUses: ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
+      zoningCode: deal.zoning && deal.zoning.trim() ? deal.zoning.trim() : null,
+      category: null as string | null,
+      floorFactor:
+        typeof deal.floorFactor === 'number' && Number.isFinite(deal.floorFactor)
+          ? deal.floorFactor
+          : null,
+      maxHeightMeters: null as number | null,
+      maxCoveragePercent: null as number | null,
+      primaryPermittedUses: [] as string[],
     };
   }, [dossier, deal]);
 
   if (!isOpen || !deal || !ratesData || !zoningInfo) return null;
 
+  const targetNetYieldPercent =
+    dossier?.statutoryUnderwriting?.targetNetYieldPercent ??
+    deal.capRate ??
+    deal.netAnnualYield ??
+    null;
+
   const spatialFindings = dossier?.spatialFindings ?? [];
   const dueDiligenceList = dossier?.dueDiligenceChecklist ?? [];
   const verifiedCount = dueDiligenceList.filter(item => item.status === 'verified').length;
   const isAllVerified = dueDiligenceList.length > 0 && verifiedCount === dueDiligenceList.length;
+  const isArchived = Boolean(deal.archivedAt);
 
   const handleToggleChecklistItem = async (itemId: string) => {
-    if (!dossier || !onUpdateDeal) return;
+    if (!dossier || !onUpdateDeal || isViewingHistorical) return;
     const currentList = dossier.dueDiligenceChecklist ?? [];
     const itemIndex = currentList.findIndex(i => i.id === itemId);
     if (itemIndex < 0) return;
@@ -218,10 +293,11 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     const now = new Date().toISOString();
 
     const updatedList = [...currentList];
+    const { verifiedAt: _prevVerifiedAt, ...restItem } = currentItem;
     updatedList[itemIndex] = {
-      ...currentItem,
+      ...restItem,
       status: newStatus,
-      verifiedAt: newStatus === 'verified' ? now : undefined,
+      ...(newStatus === 'verified' ? { verifiedAt: now } : {}),
     };
 
     const updatedDossier = {
@@ -317,25 +393,96 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-2 text-xs text-surface-400 font-mono">
+            <div className="flex items-center gap-2 text-xs text-surface-400 font-mono flex-wrap">
               <MapPin className="w-3.5 h-3.5 text-surface-500 shrink-0" />
               <span className="text-primary-400 font-semibold">[{deal.parcelId}]</span>
               <span className="truncate">{deal.address || 'Cape Town Metro'}</span>
+              {assigneeLabel && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-800 text-surface-300 border border-surface-700 text-[10px]">
+                  <User className="w-3 h-3" aria-hidden="true" />
+                  {assigneeLabel}
+                </span>
+              )}
+              {isArchived && (
+                <span className="px-1.5 py-0.5 rounded bg-surface-800 text-surface-300 border border-surface-700 text-[10px] uppercase font-bold">
+                  Archived
+                </span>
+              )}
               {dossier && (
-                <span className="px-1.5 py-0.2 rounded bg-primary-500/10 text-primary-400 border border-primary-500/20 text-[10px]">
+                <span className="px-1.5 py-0.5 rounded bg-primary-500/10 text-primary-400 border border-primary-500/20 text-[10px]">
                   v{dossier.snapshotVersion} Snapshot
                 </span>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+            {!isArchived && onEdit && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onEdit(deal)}
+                className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs gap-1.5 min-h-[36px]"
+                title="Edit Deal Details & Underwriting"
+                aria-label="Edit deal"
+              >
+                <Pencil className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
+                <span className="hidden sm:inline">Edit</span>
+              </Button>
+            )}
+
+            {!isArchived && onArchive && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onArchive(deal)}
+                className="bg-surface-800 hover:bg-state-warning/20 border-surface-700 text-surface-200 hover:text-state-warning text-xs gap-1.5 min-h-[36px]"
+                title="Archive Deal"
+                aria-label="Archive deal"
+              >
+                <Archive className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Archive</span>
+              </Button>
+            )}
+
+            {isArchived && onRestore && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onRestore(deal)}
+                className="bg-surface-800 hover:bg-state-success/20 border-surface-700 text-surface-200 hover:text-state-success text-xs gap-1.5 min-h-[36px]"
+                title="Restore Archived Deal"
+                aria-label="Restore deal"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Restore</span>
+              </Button>
+            )}
+
+            {isArchived && canHardDelete && onPermanentDelete && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onPermanentDelete(deal)}
+                className="bg-surface-800 hover:bg-state-error/20 border-state-error/40 text-state-error text-xs gap-1.5 min-h-[36px]"
+                title="Permanently Delete Deal"
+                aria-label="Permanently delete deal"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Delete</span>
+              </Button>
+            )}
+
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={handleInspectMap}
-              className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs gap-1.5 h-8"
+              className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs gap-1.5 min-h-[36px]"
               title="Inspect on Interactive Map"
             >
               <MapIcon className="w-3.5 h-3.5 text-primary-400" />
@@ -347,7 +494,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               variant="outline"
               size="sm"
               onClick={() => handlePrint()}
-              className="bg-primary-600 hover:bg-primary-500 text-surface-50 border-primary-500 font-semibold text-xs gap-1.5 h-8 shadow-sm"
+              className="bg-primary-600 hover:bg-primary-500 text-surface-50 border-primary-500 font-semibold text-xs gap-1.5 min-h-[36px] shadow-sm"
               title="Export 1-Click Investment Committee Deal Memo PDF"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -364,6 +511,47 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Snapshot History Switcher (shown when prior snapshots exist) */}
+        {snapshotOptions.length > 1 && (
+          <div className="px-4 py-2 border-b border-surface-800 bg-surface-900/50 flex items-center justify-between gap-3 text-xs font-mono">
+            <div className="flex items-center gap-2 text-surface-300">
+              <History className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
+              <span>Dossier Snapshots ({snapshotOptions.length})</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={selectedOption?.key ?? 'latest'}
+                onChange={(e) => setSelectedSnapshotKey(e.target.value)}
+                aria-label="Select dossier snapshot version"
+                className="min-h-[32px] bg-surface-800 border border-surface-700 text-surface-100 rounded-lg px-2 py-1 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
+              >
+                {snapshotOptions.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              {isViewingHistorical && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedSnapshotKey('latest')}
+                  className="text-[11px] text-primary-400 hover:text-primary-300 underline cursor-pointer"
+                >
+                  Latest
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {isViewingHistorical && dossier && (
+          <div className="px-4 py-2 border-b border-primary-500/30 bg-primary-500/10 text-primary-300 text-[11px] font-mono flex items-center justify-between gap-2">
+            <span>
+              Viewing historical snapshot v{dossier.snapshotVersion} (captured {dossier.capturedAt.slice(0, 10)}) — read-only.
+            </span>
+          </div>
+        )}
 
         {/* Due Diligence Advisory / Audit Banner */}
         <div className={cn(
@@ -444,7 +632,9 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Net Yield</span>
                   <span className="text-base font-bold text-state-warning font-mono">
-                    {deal.netAnnualYield ?? 8.5}%
+                    {targetNetYieldPercent !== null && Number.isFinite(targetNetYieldPercent)
+                      ? `${targetNetYieldPercent}%`
+                      : 'Not recorded'}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
@@ -522,28 +712,38 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Zoning Scheme</span>
-                  <span className="text-base font-bold text-primary-400 font-mono">{zoningInfo.zoningCode}</span>
+                  <span className="text-base font-bold text-primary-400 font-mono">
+                    {zoningInfo.zoningCode || 'Not recorded'}
+                  </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Floor Factor (FAR)</span>
-                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.floorFactor}</span>
+                  <span className="text-base font-bold text-surface-100 font-mono">
+                    {zoningInfo.floorFactor !== null ? zoningInfo.floorFactor : 'Not recorded'}
+                  </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Height</span>
-                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.maxHeightMeters}m</span>
+                  <span className="text-base font-bold text-surface-100 font-mono">
+                    {zoningInfo.maxHeightMeters !== null ? `${zoningInfo.maxHeightMeters}m` : 'Not recorded'}
+                  </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Coverage</span>
-                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.maxCoveragePercent}%</span>
+                  <span className="text-base font-bold text-surface-100 font-mono">
+                    {zoningInfo.maxCoveragePercent !== null ? `${zoningInfo.maxCoveragePercent}%` : 'Not recorded'}
+                  </span>
                 </div>
               </div>
 
               <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
                 <span className="text-xs font-semibold text-surface-200 block">Zoning Scheme Category</span>
-                <p className="text-xs text-surface-300 font-sans">{zoningInfo.category}</p>
+                <p className="text-xs text-surface-300 font-sans">
+                  {zoningInfo.category || 'Not recorded'}
+                </p>
               </div>
 
-              {zoningInfo.primaryPermittedUses && zoningInfo.primaryPermittedUses.length > 0 && (
+              {zoningInfo.primaryPermittedUses.length > 0 && (
                 <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
                   <span className="text-xs font-semibold text-surface-200 block">Primary Permissible Uses (DMS 2015)</span>
                   <div className="flex flex-wrap gap-1.5 pt-1">
@@ -630,8 +830,9 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       >
                         <button
                           type="button"
+                          disabled={isViewingHistorical}
                           onClick={() => handleToggleChecklistItem(item.id)}
-                          className="mt-0.5 text-surface-400 hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded"
+                          className="mt-0.5 text-surface-400 hover:text-primary-400 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded"
                           aria-label={`Toggle ${item.title}`}
                         >
                           {isVerified ? (
@@ -712,7 +913,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       {/* Hidden Printable IC Deal Memo Target for react-to-print */}
       <div className="hidden">
         <div ref={reportRef}>
-          <DealMemoPDFReport deal={deal} />
+          <DealMemoPDFReport deal={deal} dossierOverride={dossier ?? null} assigneeLabel={assigneeLabel} />
         </div>
       </div>
       </SheetContent>

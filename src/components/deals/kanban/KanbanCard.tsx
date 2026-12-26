@@ -60,7 +60,25 @@
 
 import React from 'react';
 import { Link } from 'react-router';
-import { GripVertical, MapPin, Calendar, Clock3, User, Building2, Map as MapIcon, FileText, ChevronLeft, ChevronRight, FileCheck, RefreshCw, CloudOff } from 'lucide-react';
+import {
+  GripVertical,
+  MapPin,
+  Calendar,
+  Clock3,
+  User,
+  Building2,
+  Map as MapIcon,
+  FileText,
+  ChevronLeft,
+  ChevronRight,
+  FileCheck,
+  RefreshCw,
+  CloudOff,
+  Pencil,
+  Archive,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
@@ -85,8 +103,16 @@ function nextActionForStage(stage: string): string {
 }
 
 interface KanbanCardProps {
-  deal: DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority };
+  deal: DealRecord & {
+    zoning?: string | null;
+    floorFactor?: number | null;
+    capRate?: number | null;
+    monthlyRatesZar: number;
+    netAnnualYield?: number | null;
+    priority: DealPriority;
+  };
   stageConfig: PipelineStageConfig;
+  assigneeLabel?: string;
   isUnsynced?: boolean;
   isSyncing?: boolean;
   onRetrySync?: () => void;
@@ -94,18 +120,44 @@ interface KanbanCardProps {
   onAdvance: () => void;
   onPrev: () => void;
   onSelect?: () => void;
+  onEdit?: () => void;
+  onArchive?: () => void;
+  onRestore?: () => void;
+  onPermanentDelete?: () => void;
+  canHardDelete?: boolean;
 }
 
-export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUnsynced = false, isSyncing = false, onRetrySync, onLocate, onAdvance, onPrev, onSelect }) => {
+export const KanbanCard: React.FC<KanbanCardProps> = ({
+  deal,
+  stageConfig,
+  assigneeLabel,
+  isUnsynced = false,
+  isSyncing = false,
+  onRetrySync,
+  onLocate,
+  onAdvance,
+  onPrev,
+  onSelect,
+  onEdit,
+  onArchive,
+  onRestore,
+  onPermanentDelete,
+  canHardDelete = false,
+}) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: deal.id, data: { stage: deal.stage } });
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.6 : 1,
   };
-  const assigned = (deal.assignedTo ?? []).join(', ') || (deal.ownerUid ?? '—');
+  const assigned =
+    assigneeLabel ||
+    (deal.ownerUid === 'system' ? 'CapeWise Demo' : deal.ownerUid ? 'Team Member' : 'Unassigned');
   const updatedAt = typeof deal.updatedAt === 'string' ? deal.updatedAt.slice(0, 10) : '—';
   const createdAt = typeof deal.createdAt === 'string' ? deal.createdAt.slice(0, 10) : '—';
+  const isArchived = Boolean(deal.archivedAt);
+  const priorSnapshotsCount = Array.isArray(deal.dossierHistory) ? deal.dossierHistory.length : 0;
+
   return (
     <div
       ref={setNodeRef}
@@ -143,6 +195,11 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
             </h3>
           </div>
           <div className="flex items-center gap-1 shrink-0">
+            {isArchived && (
+              <span className="inline-flex items-center gap-1 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border bg-surface-700 text-surface-300 border-surface-600 min-h-[20px]">
+                Archived
+              </span>
+            )}
             {isUnsynced && (
               <span
                 className="inline-flex items-center gap-1 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border bg-state-warning/20 text-state-warning border-state-warning/40 min-h-[20px]"
@@ -187,7 +244,9 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
         </div>
         <div className="flex items-baseline justify-between mb-2 gap-2">
           <div className="font-mono text-sm font-bold text-state-success">{formatZar(deal.value)}</div>
-          <div className="text-[10px] font-mono text-state-warning font-bold bg-state-warning/10 px-1.5 py-0.5 rounded shrink-0">{deal.netAnnualYield}% Yield</div>
+          <div className="text-[10px] font-mono text-state-warning font-bold bg-state-warning/10 px-1.5 py-0.5 rounded shrink-0">
+            {deal.netAnnualYield != null ? `${deal.netAnnualYield}% Yield` : 'Yield —'}
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-1 text-[10px] font-mono text-surface-400 bg-surface-900/80 p-2 rounded-lg border border-surface-800 mb-2">
           <div>
@@ -198,7 +257,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
           <div>
             <span className="text-surface-500 block">FAR / Zoning:</span>
             <span className="text-primary-300 font-semibold">
-              {deal.floorFactor} FAR ({deal.zoning})
+              {deal.floorFactor != null ? `${deal.floorFactor} FAR` : '—'} ({deal.zoning || 'Not recorded'})
             </span>
           </div>
         </div>
@@ -224,6 +283,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
             <span className="inline-flex items-center gap-1 bg-primary-500/10 text-primary-400 border border-primary-500/20 px-2 py-0.5 rounded-full">
               <FileCheck className="h-3 w-3" />
               v{deal.evidenceDossier.snapshotVersion} Snapshot
+              {priorSnapshotsCount > 0 ? ` (${priorSnapshotsCount} prior)` : ''}
             </span>
             {deal.evidenceDossier.dueDiligenceChecklist && deal.evidenceDossier.dueDiligenceChecklist.length > 0 && (
               <span className={cn(
@@ -243,8 +303,8 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
         </p>
         {deal.notes && <p className="text-[10px] text-surface-400 font-light line-clamp-2 bg-surface-900/60 p-2 rounded-lg border border-surface-800">{deal.notes}</p>}
       </div>
-      <div className="flex items-center justify-between pt-2 border-t border-surface-700/80 text-xs">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between pt-2 border-t border-surface-700/80 text-xs gap-1">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
             onClick={onLocate}
@@ -271,8 +331,52 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
             <Building2 className="h-3 w-3" aria-hidden /> ERF
           </Link>
         </div>
-        <div className="flex items-center gap-1">
-          {deal.stage !== 'lead' && (
+        <div className="flex items-center gap-1 shrink-0">
+          {!isArchived && onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              aria-label={`Edit ${deal.projectName}`}
+              className="p-1 rounded bg-surface-700 hover:bg-surface-600 text-surface-300 hover:text-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
+              title="Edit Deal"
+            >
+              <Pencil className="h-3 w-3" aria-hidden="true" />
+            </button>
+          )}
+          {!isArchived && onArchive && (
+            <button
+              type="button"
+              onClick={onArchive}
+              aria-label={`Archive ${deal.projectName}`}
+              className="p-1 rounded bg-surface-700 hover:bg-state-warning/20 text-surface-300 hover:text-state-warning transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
+              title="Archive Deal"
+            >
+              <Archive className="h-3 w-3" aria-hidden="true" />
+            </button>
+          )}
+          {isArchived && onRestore && (
+            <button
+              type="button"
+              onClick={onRestore}
+              aria-label={`Restore ${deal.projectName}`}
+              className="p-1 rounded bg-surface-700 hover:bg-state-success/20 text-surface-300 hover:text-state-success transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
+              title="Restore Deal"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+            </button>
+          )}
+          {isArchived && canHardDelete && onPermanentDelete && (
+            <button
+              type="button"
+              onClick={onPermanentDelete}
+              aria-label={`Permanently delete ${deal.projectName}`}
+              className="p-1 rounded bg-surface-700 hover:bg-state-error/20 text-surface-300 hover:text-state-error transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
+              title="Permanently Delete Deal"
+            >
+              <Trash2 className="h-3 w-3" aria-hidden="true" />
+            </button>
+          )}
+          {!isArchived && deal.stage !== 'lead' && (
             <button
               type="button"
               onClick={onPrev}
@@ -283,7 +387,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
               <ChevronLeft className="h-3 w-3" aria-hidden />
             </button>
           )}
-          {deal.stage !== 'closed' && deal.stage !== 'lost' && (
+          {!isArchived && deal.stage !== 'closed' && deal.stage !== 'lost' && (
             <button
               type="button"
               onClick={onAdvance}
