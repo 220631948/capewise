@@ -14,7 +14,7 @@
  *   - Poll/retry custom claims with Firestore profile fallback (30x200ms=6s)
  *   - Provide signIn/signUp/logout and Google token access
  *   - Evaluate role-based permissions (hasPermission, isSuperAdmin)
- *   - Expose auth readiness contract via authReadyPromise/isAuthInitialized
+ *   - Expose auth readiness contract via authReadyPromise/authInitialized
  *   - Handle auth-required token refresh events
  *   - Defers Firebase auth initialization on public routes to improve LCP
  *   - Seeds the per-tenant sectional-title demo fixture on first sign-in
@@ -28,8 +28,8 @@
  * KEY ELEMENTS:
  *   - AuthProvider, useAuth
  *   - ROLE_PERMISSIONS mapping
- *   - resolveAuthReady / isAuthReady / authReadyPromise / isAuthReadyPromise
- *   - authInitialized, isAuthInitialized, isAuthInitializedPromise
+ *   - resolveAuthReady / isAuthReady / authReadyPromise
+ *   - authInitialized
  *   - Lazy auth initialization using requestIdleCallback for public routes
  *   - justSignedUpUidRef: one-shot flag so a brand-new self-signup skips the claims wait
  *
@@ -170,7 +170,6 @@ export const isAuthReady = new Promise<void>((resolve) => {
   };
 });
 export const authReadyPromise = isAuthReady;
-export const isAuthReadyPromise = isAuthReady;
 
 /**
  * Forced refresh of the caller's Firebase ID token + custom claims, used by
@@ -186,12 +185,6 @@ export const isAuthReadyPromise = isAuthReady;
 export let refreshCustomClaims: () => Promise<void> = async () => {};
 
 export let authInitialized = false;
-export const isAuthInitializedPromise = isAuthReady;
-/**
- * Helper for callers that strictly need a user: await authReadyPromise then check auth.currentUser.
- * True auth readiness means first onIdTokenChanged has fired (authInitialized=true).
- */
-export function isAuthInitialized() { return authInitialized; }
 
 const IMMEDIATE_AUTH_PREFIXES = [
   '/app',
@@ -217,32 +210,6 @@ export function isAuthRequiredPath(pathname: string): boolean {
   return IMMEDIATE_AUTH_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
-}
-
-/**
- * Lightweight synchronous check for whether the browser already holds a
- * returning CapeWise/Firebase auth session indicator, without loading the
- * Firebase SDK on cold anonymous landing visits.
- */
-export function hasBrowserAuthSessionIndicator(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    if (
-      window.localStorage.getItem('capewise_cached_claims') ||
-      window.localStorage.getItem('capewise_last_token_refresh')
-    ) {
-      return true;
-    }
-    for (let i = 0; i < window.localStorage.length; i += 1) {
-      const key = window.localStorage.key(i);
-      if (key && key.startsWith('firebase:authUser:')) {
-        return true;
-      }
-    }
-  } catch {
-    // Storage restricted (private/sandboxed mode): treat as no session indicator.
-  }
-  return false;
 }
 
 let activeAuthInitializer: (() => Promise<void>) | null = null;
