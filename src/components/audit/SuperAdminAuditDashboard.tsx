@@ -49,12 +49,12 @@
  */
 import React, { useState, useEffect } from 'react';
 import { db } from '@/lib/firebase';
-import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { collection, query, orderBy, limit, getDocs } from 'firebase/firestore';
 import { useProfile } from '@/contexts/useProfile';
 import { Loader2, ServerCrash, Terminal, Globe, Calendar, Activity } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import { formatFirestoreAuditTimestamp } from '@/lib/firestoreDateFormat';
 import {
   CHART_AXIS_TICK,
   CHART_COLORS,
@@ -247,7 +247,7 @@ export const SuperAdminAuditDashboard = () => {
                        </span>
                        <span className="text-[10px] text-surface-600 flex items-center gap-1 font-mono">
                           <Calendar className="w-3 h-3" />
-                          {(toFirestoreDate(log.timestamp) ?? new Date()).toLocaleString()}
+                          {formatFirestoreAuditTimestamp(log.timestamp)}
                        </span>
                      </div>
                      <span className="text-xs text-surface-700 truncate">

@@ -61,8 +61,8 @@ import { useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { getTenantUsers, getTenant, removeMemberFromTenant, type Tenant } from '@/lib/tenancy';
-import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { formatRoleLabel } from '@/utils/displayCopy';
+import { formatFirestoreLocaleDate } from '@/lib/firestoreDateFormat';
 import { 
   Shield, 
   CheckCircle2, 
@@ -390,7 +390,7 @@ export const TenantUsersPage: React.FC = () => {
                           </span>
                         </td>
                         <td className="px-6 py-4 text-right text-xs text-surface-400 font-mono">
-                          {toFirestoreDate(u.createdAt)?.toLocaleDateString() ?? 'N/A'}
+                          {formatFirestoreLocaleDate(u.createdAt)}
                         </td>
                         <td className="px-6 py-4">
                           <div className="flex items-center justify-end gap-1.5">

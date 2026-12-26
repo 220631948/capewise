@@ -72,6 +72,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import type { App } from 'firebase-admin/app';
 import { FieldValue } from 'firebase-admin/firestore';
+import { getFirestoreTimestampMillisOrNull } from '../../lib/firestoreUtils';
 import {
   enrichCsvBatch,
   enrichGisFeaturesBatch,
@@ -80,7 +81,6 @@ import {
   type EnrichedRowResult,
   type ImportColumnMapping,
 } from '../services/csvEnrichmentService.ts';
-import { toFirestoreTimestampMillis } from '../../lib/firestoreUtils.ts';
 import {
   GisUploadValidationError,
   MAX_COMPRESSED_UPLOAD_BYTES,
@@ -289,8 +289,8 @@ function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enriche
     statusRaw === 'queued' || statusRaw === 'running' || statusRaw === 'completed' || statusRaw === 'failed'
       ? statusRaw
       : 'completed';
-  const createdAt = toFirestoreTimestampMillis(data.createdAt, { allowString: true }) ?? 0;
-  const updatedAt = toFirestoreTimestampMillis(data.updatedAt, { allowString: true }) ?? createdAt;
+  const createdAt = getFirestoreTimestampMillisOrNull(data.createdAt, { parseStrings: true }) ?? 0;
+  const updatedAt = getFirestoreTimestampMillisOrNull(data.updatedAt, { parseStrings: true }) ?? createdAt;
   const errorRows = Array.isArray(data.errorRows) ? (data.errorRows as ImportErrorRow[]) : [];
 
   return {

@@ -52,12 +52,12 @@ import { Building2, Search, Plus, Mail, RefreshCw, Edit2, Trash2 } from 'lucide-
 import { db } from '@/lib/firebase';
 import { collection, getDocs, serverTimestamp, doc, deleteDoc as firestoreDeleteDoc } from 'firebase/firestore';
 import { addDoc, updateDoc as firestoreUpdateDoc } from '@/lib/safeFirestore';
-import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { useAuth } from '@/contexts/AuthContext';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/Dialog';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { formatFirestoreLocaleDate } from '@/lib/firestoreDateFormat';
 
 export const TenantsPage: React.FC = () => {
   useRouteMeta({ title: 'Tenant Directory — CapeWise GIS' });
@@ -322,7 +322,7 @@ export const TenantsPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-4 px-4 text-right transform-none text-[11px] font-mono text-surface-400 dark:text-surface-500">
-                      {toFirestoreDate(tenant.createdAt, { allowString: true })?.toLocaleDateString() ?? 'N/A'}
+                      {formatFirestoreLocaleDate(tenant.createdAt, { parseStrings: true })}
                     </td>
                     <td className="py-4 px-4 text-right">
                       <div className="flex justify-end gap-2">

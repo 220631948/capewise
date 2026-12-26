@@ -5,46 +5,58 @@
  *   Provides zero-dependency Firestore data utilities:
  *   - sanitizeForFirestore: recursively converts undefined values to null
  *     so payloads can be written to Firestore without schema errors.
- *   - toFirestoreTimestampMillis / getFirestoreTimestampMillis: normalize
- *     Firestore Timestamp-like values into epoch milliseconds (nullable or 0-fallback).
- *   - toFirestoreDate: normalizes Firestore Timestamp-like values into valid Date | null.
- *   - getFirestoreTimestampCacheKey: derives a stable cache-version string preserving
- *     arbitrary strings and nanosecond precision.
- *   - compareByUpdatedAtDesc / compareByCreatedAtDesc: descending comparators.
+ *   - getFirestoreTimestampMillis: normalizes Firestore Timestamp-like values
+ *     into epoch milliseconds (0 fallback).
+ *   - getFirestoreTimestampMillisOrNull / toFirestoreTimestampMillis: normalize
+ *     Firestore Timestamp-like values into epoch milliseconds or null (with
+ *     optional string parsing via parseStrings or allowString).
+ *   - toFirestoreDate: converts Firestore Timestamp-like values into a valid
+ *     Date or null.
+ *   - compareByUpdatedAtDesc / compareByCreatedAtDesc: descending comparators
+ *     for records with updatedAt / createdAt.
+ *   - getFirestoreTimestampCacheKey: derives a stable nanosecond-preserving
+ *     cache version string from Firestore Timestamp-like values.
  *
  * RESPONSIBILITIES:
  *   - Recursively sanitize objects/arrays for Firestore compatibility
  *   - Convert undefined values to null
- *   - Normalize Firestore Timestamp-like objects/values to epoch milliseconds, Date, or cache keys
- *   - Sort records newest-first by updatedAt or createdAt without importing firebase/firestore
+ *   - Normalize Firestore Timestamp-like objects/values to epoch milliseconds,
+ *     valid Date instances, or nanosecond-preserving cache keys
+ *   - Sort records newest-first by updatedAt or createdAt without importing
+ *     firebase/firestore
  *
  * ARCHITECTURE ROLE:
  *   Shared zero-dependency utility module used by safeFirestore, Firestore
- *   collection helpers, server routes, UI components, and workspace data hooks
- *   (including lazy-loaded Firebase hooks such as useProjects).
+ *   collection helpers, server routes, workspace data hooks (including
+ *   lazy-loaded Firebase hooks such as useProjects), and firestoreDateFormat.
  *
  * KEY ELEMENTS:
  *   - sanitizeForFirestore (exported generic function)
- *   - HasUpdatedAt, HasCreatedAt (exported interfaces)
- *   - FirestoreTimestampLike, FirestoreTimestampParseOptions (exported interfaces)
- *   - toFirestoreTimestampMillis, getFirestoreTimestampMillis (exported pure functions)
- *   - toFirestoreDate, getFirestoreTimestampCacheKey (exported pure functions)
- *   - compareByUpdatedAtDesc, compareByCreatedAtDesc (exported pure comparators)
+ *   - HasUpdatedAt / HasCreatedAt (exported interfaces)
+ *   - FirestoreTimestampLike / FirestoreTimestampParseOptions (exported interfaces)
+ *   - getFirestoreTimestampMillisOrNull / toFirestoreTimestampMillis / getFirestoreTimestampMillis (exported pure functions)
+ *   - toFirestoreDate (exported pure function)
+ *   - compareByUpdatedAtDesc / compareByCreatedAtDesc (exported pure comparators)
+ *   - getFirestoreTimestampCacheKey (exported pure function)
  *
  * DEPENDENCIES:
  *   - None (no imports; preserves lazy Firebase loading boundaries)
  *
  * DATA FLOW:
  *   Input:
- *     arbitrary data (T), Firestore timestamp-like values, or records with updatedAt/createdAt
+ *     arbitrary data (T), Firestore timestamp-like values, or records with
+ *     updatedAt/createdAt
  *   Output:
- *     sanitized data with undefined -> null, epoch millis, valid Date, cache key, or sort order delta
+ *     sanitized data with undefined -> null, epoch millis (number | null),
+ *     valid Date | null, cache key string | null, or sort order delta
  *
  * CHANGE NOTES:
  *   - Replaced the previous leading comment block with this header
  *   - Added pure getFirestoreTimestampMillis and compareByUpdatedAtDesc helpers
- *   - Extended FirestoreTimestampLike and added toFirestoreTimestampMillis, toFirestoreDate,
- *     compareByCreatedAtDesc, and getFirestoreTimestampCacheKey
+ *   - Expanded FirestoreTimestampLike and added nullable millis/Date converters
+ *     (supporting both getFirestoreTimestampMillisOrNull and toFirestoreTimestampMillis),
+ *     compareByCreatedAtDesc, and getFirestoreTimestampCacheKey while preserving
+ *     zero static imports and existing getFirestoreTimestampMillis semantics
  *
  * AI AGENT NOTES:
  *   - Keep this module free of external/Firebase imports so callers with lazy
@@ -93,10 +105,13 @@ export interface FirestoreTimestampLike {
 }
 
 export interface FirestoreTimestampParseOptions {
+  /** When true, parses date strings via Date.parse(). Defaults to false. */
+  parseStrings?: boolean;
+  /** Alias for parseStrings preserved for backward compatibility. */
   allowString?: boolean;
 }
 
-export function toFirestoreTimestampMillis(
+export function getFirestoreTimestampMillisOrNull(
   value: unknown,
   options?: FirestoreTimestampParseOptions,
 ): number | null {
@@ -107,7 +122,7 @@ export function toFirestoreTimestampMillis(
   }
 
   if (typeof value === 'string') {
-    if (!options?.allowString) return null;
+    if (!options?.parseStrings && !options?.allowString) return null;
     const parsed = Date.parse(value);
     return Number.isFinite(parsed) ? parsed : null;
   }
@@ -150,18 +165,33 @@ export function toFirestoreTimestampMillis(
   return null;
 }
 
+export function toFirestoreTimestampMillis(
+  value: unknown,
+  options?: FirestoreTimestampParseOptions,
+): number | null {
+  return getFirestoreTimestampMillisOrNull(value, options);
+}
+
 export function getFirestoreTimestampMillis(value: unknown): number {
-  return toFirestoreTimestampMillis(value) ?? 0;
+  return getFirestoreTimestampMillisOrNull(value) ?? 0;
 }
 
 export function toFirestoreDate(
   value: unknown,
   options?: FirestoreTimestampParseOptions,
 ): Date | null {
-  const ms = toFirestoreTimestampMillis(value, options);
+  const ms = getFirestoreTimestampMillisOrNull(value, options);
   if (ms === null) return null;
   const date = new Date(ms);
   return Number.isFinite(date.getTime()) ? date : null;
+}
+
+export function compareByUpdatedAtDesc(a: HasUpdatedAt, b: HasUpdatedAt): number {
+  return getFirestoreTimestampMillis(b.updatedAt) - getFirestoreTimestampMillis(a.updatedAt);
+}
+
+export function compareByCreatedAtDesc(a: HasCreatedAt, b: HasCreatedAt): number {
+  return getFirestoreTimestampMillis(b.createdAt) - getFirestoreTimestampMillis(a.createdAt);
 }
 
 export function getFirestoreTimestampCacheKey(value: unknown): string | null {
@@ -209,12 +239,4 @@ export function getFirestoreTimestampCacheKey(value: unknown): string | null {
   }
 
   return null;
-}
-
-export function compareByUpdatedAtDesc(a: HasUpdatedAt, b: HasUpdatedAt): number {
-  return getFirestoreTimestampMillis(b.updatedAt) - getFirestoreTimestampMillis(a.updatedAt);
-}
-
-export function compareByCreatedAtDesc(a: HasCreatedAt, b: HasCreatedAt): number {
-  return getFirestoreTimestampMillis(b.createdAt) - getFirestoreTimestampMillis(a.createdAt);
 }
