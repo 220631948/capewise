@@ -959,6 +959,26 @@ async function main(): Promise<void> {
     assert.ok(block.includes("user_profiles"), 'add-member missing user_profiles sync');
   });
 
+  // 32b. Add-member rate-limit and transactional seat-quota enforcement in server.ts
+  await check('api/add-member-rate-limit-and-seat-quota', () => {
+    const src = readRepo('server.ts');
+    const anchor = src.indexOf("app.post('/api/add-member'");
+    assert.ok(anchor > 0, '/api/add-member route missing');
+    const nextRoute = src.indexOf("app.post('/api/validateAccess'", anchor);
+    const block = src.slice(anchor, nextRoute > anchor ? nextRoute : anchor + 6000);
+    const headerLine = block.slice(0, block.indexOf('\n'));
+    assert.ok(
+      headerLine.includes('requireAuth()') && headerLine.includes('adminWriteLimiter'),
+      'POST /api/add-member must mount both requireAuth() and adminWriteLimiter'
+    );
+    const reserveIdx = block.indexOf('reserveTenantSeat(');
+    const createIdx = block.indexOf('createUser(');
+    const rollbackIdx = block.indexOf('releaseTenantSeatSafe(');
+    assert.ok(reserveIdx > 0, 'POST /api/add-member must call reserveTenantSeat');
+    assert.ok(createIdx > reserveIdx, 'POST /api/add-member must reserve a seat before calling createUser');
+    assert.ok(rollbackIdx > createIdx, 'POST /api/add-member must roll back reserved seat on provisioning failure');
+  });
+
   // 33. Enhanced Property Search Autocomplete with Instant SG26 Canonical Keys & Statutory Zoning Badges (Backlog P0-2)
   await check('cadastre/search-autocomplete-sg26-and-zoning-badges', () => {
     const seaPointSynth = generateSyntheticErfRecord('5432', 'Sea Point');
