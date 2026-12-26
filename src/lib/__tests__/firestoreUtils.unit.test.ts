@@ -34,7 +34,11 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   getFirestoreTimestampMillis,
+  toFirestoreTimestampMillis,
+  toFirestoreDate,
+  getFirestoreTimestampCacheKey,
   compareByUpdatedAtDesc,
+  compareByCreatedAtDesc,
 } from '../firestoreUtils';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -70,6 +74,161 @@ describe('getFirestoreTimestampMillis', () => {
     assert.strictEqual(getFirestoreTimestampMillis({ toMillis: () => Number.NaN }), 0);
     assert.strictEqual(getFirestoreTimestampMillis({ seconds: Number.NaN }), 0);
     assert.strictEqual(getFirestoreTimestampMillis('2026-01-01T00:00:00Z'), 0);
+  });
+
+  test('supports toDate(), nanoseconds, and {_seconds, _nanoseconds} shapes', () => {
+    assert.strictEqual(
+      getFirestoreTimestampMillis({ toDate: () => new Date(1700001234567) }),
+      1700001234567,
+    );
+    assert.strictEqual(
+      getFirestoreTimestampMillis({ seconds: 1700000000, nanoseconds: 500_000_000 }),
+      1700000000500,
+    );
+    assert.strictEqual(
+      getFirestoreTimestampMillis({ _seconds: 1700000000, _nanoseconds: 250_000_000 }),
+      1700000000250,
+    );
+    assert.strictEqual(
+      getFirestoreTimestampMillis({ _seconds: 1700000000 }),
+      1700000000000,
+    );
+  });
+});
+
+describe('toFirestoreTimestampMillis', () => {
+  test('converts all supported timestamp shapes to epoch milliseconds', () => {
+    assert.strictEqual(toFirestoreTimestampMillis({ toMillis: () => 1700005000123 }), 1700005000123);
+    assert.strictEqual(toFirestoreTimestampMillis({ toMillis: () => 0, seconds: 9999 }), 0);
+    assert.strictEqual(
+      toFirestoreTimestampMillis({ toDate: () => new Date(1700001234567) }),
+      1700001234567,
+    );
+    assert.strictEqual(
+      toFirestoreTimestampMillis({ seconds: 1700000000, nanoseconds: 750_000_000 }),
+      1700000000750,
+    );
+    assert.strictEqual(
+      toFirestoreTimestampMillis({ _seconds: 1700000000, _nanoseconds: 125_000_000 }),
+      1700000000125,
+    );
+    assert.strictEqual(toFirestoreTimestampMillis(new Date(1700001234000)), 1700001234000);
+    assert.strictEqual(toFirestoreTimestampMillis(1700009999000), 1700009999000);
+    assert.strictEqual(toFirestoreTimestampMillis(0), 0);
+  });
+
+  test('ignores strings by default and parses date strings only when allowString is true', () => {
+    const iso = '2026-01-15T12:30:00.000Z';
+    assert.strictEqual(toFirestoreTimestampMillis(iso), null);
+    assert.strictEqual(toFirestoreTimestampMillis(iso, { allowString: true }), Date.parse(iso));
+    assert.strictEqual(toFirestoreTimestampMillis('not-a-date', { allowString: true }), null);
+    assert.strictEqual(toFirestoreTimestampMillis('', { allowString: true }), null);
+  });
+
+  test('returns null for missing, empty, or invalid inputs', () => {
+    assert.strictEqual(toFirestoreTimestampMillis(null), null);
+    assert.strictEqual(toFirestoreTimestampMillis(undefined), null);
+    assert.strictEqual(toFirestoreTimestampMillis({}), null);
+    assert.strictEqual(toFirestoreTimestampMillis(new Date('invalid')), null);
+    assert.strictEqual(toFirestoreTimestampMillis(Number.NaN), null);
+    assert.strictEqual(toFirestoreTimestampMillis(Number.POSITIVE_INFINITY), null);
+    assert.strictEqual(toFirestoreTimestampMillis({ toMillis: () => Number.NaN }), null);
+    assert.strictEqual(toFirestoreTimestampMillis({ toDate: () => new Date('invalid') }), null);
+    assert.strictEqual(toFirestoreTimestampMillis({ seconds: Number.NaN }), null);
+    assert.strictEqual(toFirestoreTimestampMillis({ _seconds: Number.NaN }), null);
+  });
+});
+
+describe('toFirestoreDate', () => {
+  test('returns a valid Date across supported timestamp shapes and respects allowString', () => {
+    assert.strictEqual(
+      toFirestoreDate({ toDate: () => new Date('2026-02-01T00:00:00.000Z') })?.toISOString(),
+      '2026-02-01T00:00:00.000Z',
+    );
+    assert.strictEqual(
+      toFirestoreDate({ toMillis: () => Date.UTC(2026, 1, 2) })?.toISOString(),
+      '2026-02-02T00:00:00.000Z',
+    );
+    assert.strictEqual(
+      toFirestoreDate({ seconds: 1700000000, nanoseconds: 500_000_000 })?.getTime(),
+      1700000000500,
+    );
+    assert.strictEqual(
+      toFirestoreDate({ _seconds: 1700000000, _nanoseconds: 250_000_000 })?.getTime(),
+      1700000000250,
+    );
+    assert.strictEqual(toFirestoreDate('2026-03-01T00:00:00.000Z'), null);
+    assert.strictEqual(
+      toFirestoreDate('2026-03-01T00:00:00.000Z', { allowString: true })?.toISOString(),
+      '2026-03-01T00:00:00.000Z',
+    );
+  });
+
+  test('returns null for invalid or out-of-range timestamps', () => {
+    assert.strictEqual(toFirestoreDate(null), null);
+    assert.strictEqual(toFirestoreDate(undefined), null);
+    assert.strictEqual(toFirestoreDate({}), null);
+    assert.strictEqual(toFirestoreDate(new Date('invalid')), null);
+    assert.strictEqual(toFirestoreDate(1e20), null);
+  });
+});
+
+describe('getFirestoreTimestampCacheKey', () => {
+  test('preserves arbitrary strings, nanosecond precision, and converts supported shapes', () => {
+    assert.strictEqual(getFirestoreTimestampCacheKey('v42-custom'), 'v42-custom');
+    assert.strictEqual(getFirestoreTimestampCacheKey('2026-01-01T00:00:00Z'), '2026-01-01T00:00:00Z');
+    assert.strictEqual(getFirestoreTimestampCacheKey(1700009999000), '1700009999000');
+    assert.strictEqual(getFirestoreTimestampCacheKey(new Date(1700001234000)), '1700001234000');
+    assert.strictEqual(getFirestoreTimestampCacheKey({ toMillis: () => 1700005000123 }), '1700005000123');
+    assert.strictEqual(
+      getFirestoreTimestampCacheKey({ seconds: 1700000000, nanoseconds: 123456789 }),
+      '1700000000.123456789',
+    );
+    assert.strictEqual(getFirestoreTimestampCacheKey({ seconds: 1700000000 }), '1700000000.0');
+    assert.strictEqual(
+      getFirestoreTimestampCacheKey({ _seconds: 1700000000, _nanoseconds: 987654321 }),
+      '1700000000.987654321',
+    );
+    assert.strictEqual(
+      getFirestoreTimestampCacheKey({ toDate: () => new Date(1700001234000) }),
+      '1700001234000',
+    );
+  });
+
+  test('returns null for missing or invalid cache key inputs', () => {
+    assert.strictEqual(getFirestoreTimestampCacheKey(null), null);
+    assert.strictEqual(getFirestoreTimestampCacheKey(undefined), null);
+    assert.strictEqual(getFirestoreTimestampCacheKey({}), null);
+    assert.strictEqual(getFirestoreTimestampCacheKey(Number.NaN), null);
+    assert.strictEqual(getFirestoreTimestampCacheKey(new Date('invalid')), null);
+  });
+});
+
+describe('compareByCreatedAtDesc', () => {
+  test('orders newer createdAt records first across mixed timestamp shapes', () => {
+    const items = [
+      { id: 'missing' },
+      { id: 'older-seconds', createdAt: { seconds: 1700000000 } },
+      { id: 'newest-underscore', createdAt: { _seconds: 1700006000, _nanoseconds: 500_000_000 } },
+      { id: 'middle-todate', createdAt: { toDate: () => new Date(1700002000000) } },
+    ];
+
+    const sorted = [...items].sort(compareByCreatedAtDesc);
+    assert.deepStrictEqual(
+      sorted.map((item) => item.id),
+      ['newest-underscore', 'middle-todate', 'older-seconds', 'missing'],
+    );
+  });
+
+  test('returns 0 for equal or missing createdAt timestamps', () => {
+    assert.strictEqual(
+      compareByCreatedAtDesc(
+        { createdAt: { seconds: 1700000000 } },
+        { createdAt: { toMillis: () => 1700000000000 } },
+      ),
+      0,
+    );
+    assert.strictEqual(compareByCreatedAtDesc({}, { createdAt: null }), 0);
   });
 });
 

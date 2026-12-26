@@ -41,6 +41,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { collection, query, where, doc, deleteDoc, serverTimestamp, orderBy } from 'firebase/firestore';
 import { setDoc, getDocs } from '@/lib/safeFirestore';
+import { compareByCreatedAtDesc } from '@/lib/firestoreUtils';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -84,11 +85,7 @@ export function usePropertyAttachments(propertyId?: string) {
         );
         const snap = await getDocs(q2);
         const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as PropertyAttachment));
-        data.sort((a, b) => {
-          const tA = a.createdAt?.seconds || 0;
-          const tB = b.createdAt?.seconds || 0;
-          return tB - tA;
-        });
+        data.sort(compareByCreatedAtDesc);
         setAttachments(data);
       } catch (fallbackErr: any) {
         setError(fallbackErr.message || 'Failed to load attachments.');
