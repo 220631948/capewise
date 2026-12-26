@@ -65,6 +65,14 @@ import {
   type PieSectorShapeProps,
   type BarShapeProps,
 } from 'recharts';
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_GRID_PROPS,
+  CHART_TOOLTIP_CONTENT_STYLE,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+} from '@/lib/chartTheme';
 import { 
   TrendingUp, 
   Info, 
@@ -103,7 +111,7 @@ export const renderPropertyTypeBarShape = (props: BarShapeProps) => (
 );
 
 export const renderSubAreaPriceBarShape = (props: BarShapeProps) => (
-  <Rectangle {...props} fill={props.index === 0 ? 'var(--state-success)' : 'var(--color-primary-500)'} />
+  <Rectangle {...props} fill={props.index === 0 ? CHART_COLORS.series2 : CHART_COLORS.series1} />
 );
 
 interface AnalyticsData {
@@ -135,10 +143,10 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
       totalTransactionVolume: 'R 3.42B'
     },
     propertyTypeDistribution: [
-      { name: 'Coastal Premium', value: 45, count: 194, color: 'var(--state-success)' },
-      { name: 'Suburban Villa', value: 25, count: 108, color: 'var(--color-primary-500)' },
-      { name: 'High-Density Apartment', value: 20, count: 86, color: 'var(--color-zoning-industrial)' },
-      { name: 'Mixed-Use/Commercial', value: 10, count: 44, color: 'var(--state-warning)' }
+      { name: 'Coastal Premium', value: 45, count: 194, color: CHART_COLORS.series6 },
+      { name: 'Suburban Villa', value: 25, count: 108, color: CHART_COLORS.series1 },
+      { name: 'High-Density Apartment', value: 20, count: 86, color: CHART_COLORS.series3 },
+      { name: 'Mixed-Use/Commercial', value: 10, count: 44, color: CHART_COLORS.series4 }
     ],
     averagePriceBySubArea: [
       { name: 'Clifton', value: 28500000 },
@@ -155,10 +163,10 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
       { range: '> R20M', count: 82, percentage: 19 }
     ],
     zoningDistribution: [
-      { name: 'General Residential (GR)', percentage: 48, count: 207, color: 'var(--color-primary-500)' },
-      { name: 'Single Residential (SR1)', percentage: 32, count: 138, color: 'var(--state-success)' },
-      { name: 'General Business (GB)', percentage: 15, count: 65, color: 'var(--state-warning)' },
-      { name: 'Mixed Use (MU)', percentage: 5, count: 22, color: 'var(--color-zoning-mixed-use)' }
+      { name: 'General Residential (GR)', percentage: 48, count: 207, color: CHART_COLORS.series1 },
+      { name: 'Single Residential (SR1)', percentage: 32, count: 138, color: CHART_COLORS.series2 },
+      { name: 'General Business (GB)', percentage: 15, count: 65, color: CHART_COLORS.series4 },
+      { name: 'Mixed Use (MU)', percentage: 5, count: 22, color: CHART_COLORS.series5 }
     ],
     valuationTrendOverTime: [
       { year: 2020, avgValue: 9800000, volume: 182 },
@@ -180,10 +188,10 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
       totalTransactionVolume: 'R 2.15B'
     },
     propertyTypeDistribution: [
-      { name: 'High-Density Apartment', value: 50, count: 306, color: 'var(--color-zoning-industrial)' },
-      { name: 'Suburban Townhouse', value: 20, count: 122, color: 'var(--color-primary-500)' },
-      { name: 'Mixed-Use/Commercial', value: 18, count: 110, color: 'var(--state-warning)' },
-      { name: 'Coastal/Slope Premium', value: 12, count: 74, color: 'var(--state-success)' }
+      { name: 'High-Density Apartment', value: 50, count: 306, color: CHART_COLORS.series3 },
+      { name: 'Suburban Townhouse', value: 20, count: 122, color: CHART_COLORS.series1 },
+      { name: 'Mixed-Use/Commercial', value: 18, count: 110, color: CHART_COLORS.series4 },
+      { name: 'Coastal/Slope Premium', value: 12, count: 74, color: CHART_COLORS.series6 }
     ],
     averagePriceBySubArea: [
       { name: 'Oranjezicht', value: 8900000 },
@@ -200,10 +208,10 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
       { range: '> R12M', count: 49, percentage: 8 }
     ],
     zoningDistribution: [
-      { name: 'General Residential (GR)', percentage: 38, count: 232, color: 'var(--color-primary-500)' },
-      { name: 'General Business (GB)', percentage: 32, count: 196, color: 'var(--state-warning)' },
-      { name: 'Mixed Use (MU)', percentage: 18, count: 110, color: 'var(--color-zoning-mixed-use)' },
-      { name: 'Single Residential (SR1)', percentage: 12, count: 74, color: 'var(--state-success)' }
+      { name: 'General Residential (GR)', percentage: 38, count: 232, color: CHART_COLORS.series1 },
+      { name: 'General Business (GB)', percentage: 32, count: 196, color: CHART_COLORS.series4 },
+      { name: 'Mixed Use (MU)', percentage: 18, count: 110, color: CHART_COLORS.series5 },
+      { name: 'Single Residential (SR1)', percentage: 12, count: 74, color: CHART_COLORS.series2 }
     ],
     valuationTrendOverTime: [
       { year: 2020, avgValue: 4100000, volume: 320 },
@@ -225,10 +233,10 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
       totalTransactionVolume: 'R 4.85B'
     },
     propertyTypeDistribution: [
-      { name: 'Suburban Family Housing', value: 55, count: 448, color: 'var(--color-primary-500)' },
-      { name: 'High-Density Apartment', value: 25, count: 204, color: 'var(--color-zoning-industrial)' },
-      { name: 'Coastal/Wooded Premium', value: 15, count: 122, color: 'var(--state-success)' },
-      { name: 'Mixed-Use/Commercial', value: 5, count: 41, color: 'var(--state-warning)' }
+      { name: 'Suburban Family Housing', value: 55, count: 448, color: CHART_COLORS.series1 },
+      { name: 'High-Density Apartment', value: 25, count: 204, color: CHART_COLORS.series3 },
+      { name: 'Coastal/Wooded Premium', value: 15, count: 122, color: CHART_COLORS.series6 },
+      { name: 'Mixed-Use/Commercial', value: 5, count: 41, color: CHART_COLORS.series4 }
     ],
     averagePriceBySubArea: [
       { name: 'Constantia', value: 16500000 },
@@ -245,10 +253,10 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
       { range: '> R15M', count: 49, percentage: 6 }
     ],
     zoningDistribution: [
-      { name: 'Single Residential (SR1)', percentage: 62, count: 505, color: 'var(--state-success)' },
-      { name: 'General Residential (GR)', percentage: 25, count: 204, color: 'var(--color-primary-500)' },
-      { name: 'General Business (GB)', percentage: 8, count: 65, color: 'var(--state-warning)' },
-      { name: 'Open Space/Other', percentage: 5, count: 41, color: 'var(--fg-secondary)' }
+      { name: 'Single Residential (SR1)', percentage: 62, count: 505, color: CHART_COLORS.series2 },
+      { name: 'General Residential (GR)', percentage: 25, count: 204, color: CHART_COLORS.series1 },
+      { name: 'General Business (GB)', percentage: 8, count: 65, color: CHART_COLORS.series4 },
+      { name: 'Open Space/Other', percentage: 5, count: 41, color: CHART_COLORS.axis }
     ],
     valuationTrendOverTime: [
       { year: 2020, avgValue: 5600000, volume: 490 },
@@ -270,10 +278,10 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
       totalTransactionVolume: 'R 3.90B'
     },
     propertyTypeDistribution: [
-      { name: 'Suburban Family Housing', value: 65, count: 637, color: 'var(--color-primary-500)' },
-      { name: 'High-Density Apartment', value: 15, count: 147, color: 'var(--color-zoning-industrial)' },
-      { name: 'Mixed-Use/Commercial', value: 12, count: 118, color: 'var(--state-warning)' },
-      { name: 'Peri-Urban / Agricultural', value: 8, count: 78, color: 'var(--state-success)' }
+      { name: 'Suburban Family Housing', value: 65, count: 637, color: CHART_COLORS.series1 },
+      { name: 'High-Density Apartment', value: 15, count: 147, color: CHART_COLORS.series3 },
+      { name: 'Mixed-Use/Commercial', value: 12, count: 118, color: CHART_COLORS.series4 },
+      { name: 'Peri-Urban / Agricultural', value: 8, count: 78, color: CHART_COLORS.series2 }
     ],
     averagePriceBySubArea: [
       { name: 'Welgemoed', value: 7200000 },
@@ -290,10 +298,10 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
       { range: '> R10M', count: 20, percentage: 2 }
     ],
     zoningDistribution: [
-      { name: 'Single Residential (SR1)', percentage: 68, count: 666, color: 'var(--state-success)' },
-      { name: 'General Residential (GR)', percentage: 15, count: 147, color: 'var(--color-primary-500)' },
-      { name: 'General Industrial (GI)', percentage: 10, count: 98, color: 'var(--state-warning)' },
-      { name: 'Agricultural (AG)', percentage: 7, count: 69, color: 'var(--color-zoning-industrial)' }
+      { name: 'Single Residential (SR1)', percentage: 68, count: 666, color: CHART_COLORS.series2 },
+      { name: 'General Residential (GR)', percentage: 15, count: 147, color: CHART_COLORS.series1 },
+      { name: 'General Industrial (GI)', percentage: 10, count: 98, color: CHART_COLORS.series4 },
+      { name: 'Agricultural (AG)', percentage: 7, count: 69, color: CHART_COLORS.series6 }
     ],
     valuationTrendOverTime: [
       { year: 2020, avgValue: 3200000, volume: 640 },
@@ -315,10 +323,10 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
       totalTransactionVolume: 'R 1.28B'
     },
     propertyTypeDistribution: [
-      { name: 'Suburban Family Housing', value: 80, count: 1136, color: 'var(--color-primary-500)' },
-      { name: 'High-Density Apartment', value: 12, count: 170, color: 'var(--color-zoning-industrial)' },
-      { name: 'Mixed-Use/Commercial', value: 5, count: 71, color: 'var(--state-warning)' },
-      { name: 'Rural / Unregistered', value: 3, count: 43, color: 'var(--fg-secondary)' }
+      { name: 'Suburban Family Housing', value: 80, count: 1136, color: CHART_COLORS.series1 },
+      { name: 'High-Density Apartment', value: 12, count: 170, color: CHART_COLORS.series3 },
+      { name: 'Mixed-Use/Commercial', value: 5, count: 71, color: CHART_COLORS.series4 },
+      { name: 'Rural / Unregistered', value: 3, count: 43, color: CHART_COLORS.axis }
     ],
     averagePriceBySubArea: [
       { name: 'Athlone', value: 1850000 },
@@ -335,10 +343,10 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
       { range: '> R3M', count: 14, percentage: 1 }
     ],
     zoningDistribution: [
-      { name: 'Single Residential (SR1)', percentage: 85, count: 1207, color: 'var(--state-success)' },
-      { name: 'General Residential (GR)', percentage: 8, count: 113, color: 'var(--color-primary-500)' },
-      { name: 'General Business (GB)', percentage: 4, count: 57, color: 'var(--state-warning)' },
-      { name: 'Limited Use / Open Space', percentage: 3, count: 43, color: 'var(--color-zoning-mixed-use)' }
+      { name: 'Single Residential (SR1)', percentage: 85, count: 1207, color: CHART_COLORS.series2 },
+      { name: 'General Residential (GR)', percentage: 8, count: 113, color: CHART_COLORS.series1 },
+      { name: 'General Business (GB)', percentage: 4, count: 57, color: CHART_COLORS.series4 },
+      { name: 'Limited Use / Open Space', percentage: 3, count: 43, color: CHART_COLORS.series5 }
     ],
     valuationTrendOverTime: [
       { year: 2020, avgValue: 710000, volume: 890 },
@@ -360,10 +368,10 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
       totalTransactionVolume: 'R 2.45B'
     },
     propertyTypeDistribution: [
-      { name: 'Suburban Family Housing', value: 50, count: 290, color: 'var(--color-primary-500)' },
-      { name: 'Coastal Premium', value: 25, count: 145, color: 'var(--state-info)' },
-      { name: 'High-Density Apartment', value: 15, count: 87, color: 'var(--color-zoning-industrial)' },
-      { name: 'Peri-Urban / Agricultural', value: 10, count: 58, color: 'var(--state-success)' }
+      { name: 'Suburban Family Housing', value: 50, count: 290, color: CHART_COLORS.series1 },
+      { name: 'Coastal Premium', value: 25, count: 145, color: CHART_COLORS.series6 },
+      { name: 'High-Density Apartment', value: 15, count: 87, color: CHART_COLORS.series3 },
+      { name: 'Peri-Urban / Agricultural', value: 10, count: 58, color: CHART_COLORS.series2 }
     ],
     averagePriceBySubArea: [
       { name: 'Erinvale Estate', value: 12500000 },
@@ -380,10 +388,10 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
       { range: '> R12M', count: 29, percentage: 5 }
     ],
     zoningDistribution: [
-      { name: 'Single Residential (SR1)', percentage: 60, count: 348, color: 'var(--state-success)' },
-      { name: 'General Residential (GR)', percentage: 20, count: 116, color: 'var(--color-primary-500)' },
-      { name: 'Agricultural / Rural', percentage: 12, count: 70, color: 'var(--color-zoning-industrial)' },
-      { name: 'General Business (GB)', percentage: 8, count: 46, color: 'var(--state-warning)' }
+      { name: 'Single Residential (SR1)', percentage: 60, count: 348, color: CHART_COLORS.series2 },
+      { name: 'General Residential (GR)', percentage: 20, count: 116, color: CHART_COLORS.series1 },
+      { name: 'Agricultural / Rural', percentage: 12, count: 70, color: CHART_COLORS.series6 },
+      { name: 'General Business (GB)', percentage: 8, count: 46, color: CHART_COLORS.series4 }
     ],
     valuationTrendOverTime: [
       { year: 2020, avgValue: 3300000, volume: 380 },
@@ -405,10 +413,10 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
       totalTransactionVolume: 'R 2.80B'
     },
     propertyTypeDistribution: [
-      { name: 'Peri-Urban / Estate', value: 40, count: 188, color: 'var(--state-success)' },
-      { name: 'Suburban Family Housing', value: 30, count: 141, color: 'var(--color-primary-500)' },
-      { name: 'High-Density Student Housing', value: 20, count: 94, color: 'var(--color-zoning-industrial)' },
-      { name: 'Mixed-Use/Commercial', value: 10, count: 47, color: 'var(--state-warning)' }
+      { name: 'Peri-Urban / Estate', value: 40, count: 188, color: CHART_COLORS.series2 },
+      { name: 'Suburban Family Housing', value: 30, count: 141, color: CHART_COLORS.series1 },
+      { name: 'High-Density Student Housing', value: 20, count: 94, color: CHART_COLORS.series3 },
+      { name: 'Mixed-Use/Commercial', value: 10, count: 47, color: CHART_COLORS.series4 }
     ],
     averagePriceBySubArea: [
       { name: 'Mostertsdrift', value: 14200000 },
@@ -425,10 +433,10 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
       { range: '> R15M', count: 24, percentage: 5 }
     ],
     zoningDistribution: [
-      { name: 'Single Residential (SR1)', percentage: 45, count: 211, color: 'var(--state-success)' },
-      { name: 'Agricultural (AG)', percentage: 25, count: 118, color: 'var(--color-zoning-industrial)' },
-      { name: 'General Residential (GR)', percentage: 20, count: 94, color: 'var(--color-primary-500)' },
-      { name: 'General Business (GB)', percentage: 10, count: 47, color: 'var(--state-warning)' }
+      { name: 'Single Residential (SR1)', percentage: 45, count: 211, color: CHART_COLORS.series2 },
+      { name: 'Agricultural (AG)', percentage: 25, count: 118, color: CHART_COLORS.series6 },
+      { name: 'General Residential (GR)', percentage: 20, count: 94, color: CHART_COLORS.series1 },
+      { name: 'General Business (GB)', percentage: 10, count: 47, color: CHART_COLORS.series4 }
     ],
     valuationTrendOverTime: [
       { year: 2020, avgValue: 4600000, volume: 290 },
@@ -1332,25 +1340,26 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   <AreaChart data={currentData.valuationTrendOverTime} margin={{ top: 10, right: 10, left: 20, bottom: 0 }}>
                     <defs>
                       <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="var(--color-primary-500)" stopOpacity={0.25}/>
-                        <stop offset="95%" stopColor="var(--color-primary-500)" stopOpacity={0.01}/>
+                        <stop offset="5%" stopColor={CHART_COLORS.series1} stopOpacity={0.25}/>
+                        <stop offset="95%" stopColor={CHART_COLORS.series1} stopOpacity={0.01}/>
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-default)" />
-                    <XAxis dataKey="year" tickLine={false} axisLine={false} tick={{ fill: 'var(--fg-secondary)', fontSize: 11, fontFamily: 'monospace' }} />
+                    <CartesianGrid {...CHART_GRID_PROPS} />
+                    <XAxis dataKey="year" tickLine={false} axisLine={false} tick={{ ...CHART_AXIS_TICK, fontSize: 11, fontFamily: 'monospace' }} />
                     <YAxis 
                       tickFormatter={(val) => `R${(val/1000000).toFixed(1)}M`} 
                       tickLine={false} 
                       axisLine={false} 
-                      tick={{ fill: 'var(--fg-secondary)', fontSize: 10, fontFamily: 'monospace' }}
+                      tick={{ ...CHART_AXIS_TICK, fontSize: 10, fontFamily: 'monospace' }}
                     />
                     <Tooltip 
                       formatter={(val) => [formatZar(Number(val)), 'Average Valuation']}
                       labelFormatter={(label) => `Year: ${label}`}
-                      contentStyle={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--fg-primary)', borderRadius: '8px', border: '1px solid var(--border-default)', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', fontFamily: 'sans-serif' }}
-                      labelStyle={{ color: 'var(--fg-secondary)' }}
+                      contentStyle={{ ...CHART_TOOLTIP_CONTENT_STYLE, boxShadow: '0 4px 12px rgba(0,0,0,0.08)', fontFamily: 'sans-serif' }}
+                      itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                      labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                     />
-                    <Area type="monotone" dataKey="avgValue" stroke="var(--color-primary-500)" strokeWidth={2.5} fillOpacity={1} fill="url(#colorValue)" />
+                    <Area type="monotone" dataKey="avgValue" stroke={CHART_COLORS.series1} strokeWidth={2.5} fillOpacity={1} fill="url(#colorValue)" />
                   </AreaChart>
                 </ResponsiveContainer>
               </AccessibleChartContainer>
@@ -1394,8 +1403,9 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       />
                       <Tooltip 
                         formatter={(val) => [`${val}%`, 'Of Total Area']}
-                        contentStyle={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--fg-primary)', borderRadius: '8px', border: '1px solid var(--border-default)', fontFamily: 'sans-serif' }}
-                        itemStyle={{ color: 'var(--fg-primary)' }}
+                        contentStyle={{ ...CHART_TOOLTIP_CONTENT_STYLE, fontFamily: 'sans-serif' }}
+                        itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                        labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                       />
                     </PieChart>
                   </ResponsiveContainer>
@@ -1456,7 +1466,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     data={currentData.propertyTypeDistribution} 
                     margin={{ top: 10, right: 10, left: 40, bottom: 5 }}
                   >
-                    <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="var(--border-default)" />
+                    <CartesianGrid {...CHART_GRID_PROPS} horizontal={true} />
                     <XAxis type="number" hide={true} />
                     <YAxis 
                       dataKey="name" 
@@ -1464,12 +1474,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       tickLine={false} 
                       axisLine={false} 
                       width={110} 
-                      tick={{ fill: 'var(--fg-secondary)', fontSize: 10, fontWeight: 500 }} 
+                      tick={{ ...CHART_AXIS_TICK, fontSize: 10, fontWeight: 500 }} 
                     />
                     <Tooltip
                       formatter={(val) => [`${val}%`, 'Segment Size']}
-                      contentStyle={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--fg-primary)', borderRadius: '8px', border: '1px solid var(--border-default)', fontFamily: 'sans-serif' }}
-                      labelStyle={{ color: 'var(--fg-secondary)' }}
+                      contentStyle={{ ...CHART_TOOLTIP_CONTENT_STYLE, fontFamily: 'sans-serif' }}
+                      itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                      labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                     />
                     <Bar dataKey="value" radius={[0, 6, 6, 0]} shape={renderPropertyTypeBarShape} />
                   </BarChart>
@@ -1510,20 +1521,21 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               >
                 <ResponsiveContainer width="100%" height={300} minHeight={280} minWidth={100}>
                   <BarChart data={currentData.averagePriceBySubArea} margin={{ top: 10, right: 10, left: 15, bottom: 20 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-default)" />
-                    <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: 'var(--fg-secondary)', fontSize: 10, fontWeight: 500 }} />
+                    <CartesianGrid {...CHART_GRID_PROPS} />
+                    <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ ...CHART_AXIS_TICK, fontSize: 10, fontWeight: 500 }} />
                     <YAxis 
                       tickFormatter={(val) => `R${(val/1000000).toFixed(1)}M`} 
                       tickLine={false} 
                       axisLine={false} 
-                      tick={{ fill: 'var(--fg-secondary)', fontSize: 9, fontFamily: 'monospace' }}
+                      tick={{ ...CHART_AXIS_TICK, fontSize: 9, fontFamily: 'monospace' }}
                     />
                     <Tooltip 
                       formatter={(val) => [formatZar(Number(val)), 'Average Price']}
-                      contentStyle={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--fg-primary)', borderRadius: '8px', border: '1px solid var(--border-default)', fontFamily: 'sans-serif' }}
-                      labelStyle={{ color: 'var(--fg-secondary)' }}
+                      contentStyle={{ ...CHART_TOOLTIP_CONTENT_STYLE, fontFamily: 'sans-serif' }}
+                      itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                      labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                     />
-                    <Bar dataKey="value" fill="var(--color-primary-500)" radius={[6, 6, 0, 0]} barSize={28} shape={renderSubAreaPriceBarShape} />
+                    <Bar dataKey="value" fill={CHART_COLORS.series1} radius={[6, 6, 0, 0]} barSize={28} shape={renderSubAreaPriceBarShape} />
                   </BarChart>
                 </ResponsiveContainer>
               </AccessibleChartContainer>

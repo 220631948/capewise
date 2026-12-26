@@ -1805,7 +1805,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 <p className="font-bold">Virtual Workspace Room Created</p>
                 <div className="flex items-center justify-between gap-2 p-1.5 bg-surface-50 border border-state-success/25 rounded-lg">
                   <span className="font-mono text-[10px] text-surface-900 select-all font-bold">{createdMeet?.code}</span>
-                  <a href={createdMeet?.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-xs text-surface-50 bg-state-success hover:bg-state-success/90 px-2.5 py-1 rounded-md transition-all active:scale-95 shadow-sm">
+                  <a href={createdMeet?.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-xs text-fg-on-primary bg-primary-fill hover:bg-primary-fill-hover px-2.5 py-1 rounded-md transition-all active:scale-95 shadow-sm">
                     Join Call <ExternalLink className="w-2.5 h-2.5" />
                   </a>
                 </div>

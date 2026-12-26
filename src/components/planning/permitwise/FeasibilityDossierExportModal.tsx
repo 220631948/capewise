@@ -471,7 +471,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       </span>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success text-surface-50 shadow-xs">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-bg border border-state-success-border text-state-success shadow-xs">
                     UNLOCKED
                   </span>
                 </div>
@@ -511,7 +511,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 <div className="p-3.5 rounded-xl bg-surface-100 border border-surface-200 space-y-2">
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-state-success text-surface-50 flex items-center justify-center shrink-0 shadow-xs">
+                      <div className="w-8 h-8 rounded-lg bg-state-success-bg border border-state-success-border text-state-success flex items-center justify-center shrink-0 shadow-xs">
                         <Lock className="w-4 h-4" />
                       </div>
                       <div>
@@ -771,7 +771,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       <p className="text-[10px] text-state-success font-mono">
                         Ledger-registered: <span className="font-bold">{sealInfo.shortCode}</span> · {sealInfo.verificationPath}
                       </p>
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-success-solid text-white">
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-success-bg border border-state-success-border text-state-success">
                         ACTIVE
                       </span>
                     </div>
@@ -885,7 +885,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   }
                 }}
                 disabled={isGenerating || !dossier || isCheckingOut}
-                className="min-h-[44px] text-xs flex items-center gap-1.5 bg-state-success hover:bg-state-success/90 text-surface-50 font-bold cursor-pointer"
+                className="min-h-[44px] text-xs flex items-center gap-1.5 font-bold cursor-pointer"
               >
                 {isCheckingOut ? (
                   <>

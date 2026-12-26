@@ -290,7 +290,7 @@ const SortableTaskItem = ({
            whileTap={{ scale: 0.9 }}
            whileHover={{ scale: 1.05 }}
            className={cn("mt-1 w-5 h-5 rounded border-2 flex items-center justify-center transition-all shrink-0 cursor-pointer overflow-hidden", 
-             isDone ? "bg-state-success-solid border-state-success text-white" : "border-surface-300 hover:border-primary-500" )}
+             isDone ? "bg-state-success-bg border-state-success-border text-state-success" : "border-surface-300 hover:border-primary-500" )}
         >
           <AnimatePresence initial={false} mode="wait">
             {isDone ? (
@@ -300,7 +300,7 @@ const SortableTaskItem = ({
                 animate={{ scale: 1, rotate: 0 }}
                 exit={{ scale: 0, rotate: 45 }}
                 transition={{ duration: 0.2, ease: "easeOut" }}
-                className="flex items-center justify-center w-full h-full text-white"
+                className="flex items-center justify-center w-full h-full text-state-success"
               >
                 <Check className="w-3.5 h-3.5 stroke-[3]" />
               </motion.div>

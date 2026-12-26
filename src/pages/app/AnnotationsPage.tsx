@@ -199,7 +199,7 @@ export const AnnotationsPage = () => {
              <div className="h-16 w-16 bg-surface-50 rounded-full flex items-center justify-center mb-4 border border-surface-100">
                 <Search className="h-8 w-8 text-surface-300" />
              </div>
-             <h3 className="text-lg font-semibold text-surface-900">No matching notes</h3>
+             <h2 className="text-lg font-semibold text-surface-900">No matching notes</h2>
              <p className="text-surface-500 max-w-xs mt-1">Try refining your search terms or clearing filters.</p>
              <Button variant="link" onClick={() => { setSearchQuery(''); setFilterType('all'); }} className="mt-2 text-surface-900 font-bold uppercase tracking-widest text-[10px]">
                 Clear all filters
@@ -215,6 +215,7 @@ export const AnnotationsPage = () => {
                 onDelete={handleDeleteAnnotation}
                 onView={handleView}
                 projectName={getProjectName(annotation.projectId)}
+                headingAs="h2"
               />
             ))}
           </div>
