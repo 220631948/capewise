@@ -41,6 +41,7 @@
  *   - TRACK R7: retitled to Diagnostics Lab with admin-lab DEMO banner (copy-only; routes preserved)
  *   - 2026-09-14 (TD-1): OSINT insights fetch forwards Firebase ID token;
  *     HTTP 401 throws into the existing failover/error UI
+ *   - 2026-12-26: Wrapped Predictive Analytics LineChart in AccessibleChartContainer with dynamic summary and sr-only data table.
  *
  * AI AGENT NOTES:
  *   - Console log array is stateful; avoid unbounded growth on repeated runs
@@ -69,6 +70,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { 
   ResponsiveContainer, 
   LineChart, 
@@ -825,39 +827,58 @@ export const FeatureVerificationPage: React.FC = () => {
 
                 {/* CHART INJECTIONS */}
                 <div className="h-64 border border-surface-200 bg-surface-900/20 rounded-xl overflow-hidden p-4 relative font-mono text-xs">
-                  <ResponsiveContainer width="100%" height={256} minWidth={100} minHeight={200}>
-                    <LineChart data={PREDICTIVE_SURVEYS} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" opacity={0.6} />
-                      <XAxis dataKey="year" stroke="#64748b" fontSize={10} fontStyle="bold" />
-                      <YAxis stroke="#64748b" fontSize={10} fontStyle="bold" label={{ value: 'Index %', angle: -90, position: 'insideLeft', offset: 10, fill: '#64748b' }} />
-                      <Tooltip 
-                        contentStyle={{ backgroundColor: '#0f172a', borderColor: '#312e81', color: '#fff', borderRadius: '8px', fontSize: '11px', fontFamily: 'monospace' }}
-                      />
-                      {/* Prediction Reference Area */}
-                      <ReferenceArea 
-                        x1="2026" 
-                        x2="2030" 
-                        fill="#0e98d9" 
-                        fillOpacity={0.06} 
-                        label={{ value: 'PREDICTED MODELING WINDOW', position: 'top', fill: '#0e98d9', fontSize: 8, fontWeight: 'bold' }} 
-                      />
-                      <Line 
-                        type="monotone" 
-                        dataKey="baseline" 
-                        stroke="#0ea5e9" 
-                        strokeWidth={2} 
-                        dot={false}
-                        name="Baseline Model index" 
-                      />
-                      <Line 
-                        type="monotone" 
-                        dataKey={analyticMode === 'precinct' ? 'precinct' : 'commercial'} 
-                        stroke="#0e98d9" 
-                        strokeWidth={2.5} 
-                        name={analyticMode === 'precinct' ? 'Precinct Alpha Forecast' : 'Logistics Sector Index'} 
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
+                  <AccessibleChartContainer
+                    label="Predictive analytics and temporal charting line chart"
+                    summary={`Compares Baseline Model index and ${analyticMode === 'precinct' ? 'Precinct Alpha Forecast' : 'Logistics Sector Index'} from ${PREDICTIVE_SURVEYS[0].year} to ${PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].year}, reaching ${analyticMode === 'precinct' ? PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].precinct : PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].commercial}% versus ${PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].baseline}% baseline.`}
+                    tableData={{
+                      caption: `Predictive analytics forecast (${analyticMode === 'precinct' ? 'Precinct Alpha Forecast' : 'Logistics Sector Index'}, ${PREDICTIVE_SURVEYS[0].year}–${PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].year})`,
+                      headers: [
+                        'Year',
+                        'Baseline Model Index (%)',
+                        analyticMode === 'precinct' ? 'Precinct Alpha Forecast (%)' : 'Logistics Sector Index (%)',
+                      ],
+                      rows: PREDICTIVE_SURVEYS.map((point) => [
+                        point.year,
+                        `${point.baseline}%`,
+                        `${analyticMode === 'precinct' ? point.precinct : point.commercial}%`,
+                      ]),
+                    }}
+                  >
+                    <ResponsiveContainer width="100%" height={256} minWidth={100} minHeight={200}>
+                      <LineChart data={PREDICTIVE_SURVEYS} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border-default)" opacity={0.6} />
+                        <XAxis dataKey="year" stroke="var(--fg-secondary)" tick={{ fill: 'var(--fg-secondary)' }} fontSize={10} fontStyle="bold" />
+                        <YAxis stroke="var(--fg-secondary)" tick={{ fill: 'var(--fg-secondary)' }} fontSize={10} fontStyle="bold" label={{ value: 'Index %', angle: -90, position: 'insideLeft', offset: 10, fill: 'var(--fg-secondary)' }} />
+                        <Tooltip 
+                          contentStyle={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-default)', color: 'var(--fg-primary)', borderRadius: '8px', fontSize: '11px', fontFamily: 'monospace' }}
+                          labelStyle={{ color: 'var(--fg-secondary)' }}
+                        />
+                        {/* Prediction Reference Area */}
+                        <ReferenceArea 
+                          x1="2026" 
+                          x2="2030" 
+                          fill="var(--color-primary-500)" 
+                          fillOpacity={0.06} 
+                          label={{ value: 'PREDICTED MODELING WINDOW', position: 'top', fill: 'var(--fg-secondary)', fontSize: 8, fontWeight: 'bold' }} 
+                        />
+                        <Line 
+                          type="monotone" 
+                          dataKey="baseline" 
+                          stroke="var(--state-info)" 
+                          strokeWidth={2} 
+                          dot={false}
+                          name="Baseline Model index" 
+                        />
+                        <Line 
+                          type="monotone" 
+                          dataKey={analyticMode === 'precinct' ? 'precinct' : 'commercial'} 
+                          stroke="var(--color-primary-500)" 
+                          strokeWidth={2.5} 
+                          name={analyticMode === 'precinct' ? 'Precinct Alpha Forecast' : 'Logistics Sector Index'} 
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </AccessibleChartContainer>
                 </div>
 
                 <div className="bg-surface-50 rounded-xl p-4 border border-surface-200 text-xs text-surface-600 flex gap-3">
