@@ -295,7 +295,7 @@ function findRouteMiddlewareArgs(
   let matchedArgs: string[] | null = null;
 
   const visit = (node: ts.Node): void => {
-    if (matchedArgs) return;
+    if (matchedArgs !== null) return;
     if (
       ts.isCallExpression(node) &&
       ts.isPropertyAccessExpression(node.expression) &&
@@ -345,6 +345,30 @@ test('Admin workspace mutation routes must apply adminWriteLimiter before adminR
     assert.ok(
       limiterIdx < authIdx,
       `Route ${route.method.toUpperCase()} ${route.path} must run adminWriteLimiter before adminRequireRole() so authorization is rate-limited. Got order: ${args.join(' -> ')}`,
+    );
+  }
+});
+
+test('Tenant branding routes must apply rate limiting before authorization middleware (CodeQL js/missing-rate-limiting)', () => {
+  const brandingRoutes = [
+    { method: 'get', path: '/api/tenants/branding', authPrefix: 'requireAuth(' },
+    { method: 'put', path: '/api/tenants/branding', authPrefix: 'adminRequireRole(' },
+  ];
+
+  for (const route of brandingRoutes) {
+    const args = findRouteMiddlewareArgs(serverContent, route.method, route.path);
+    assert.ok(args !== null, `Route ${route.method.toUpperCase()} ${route.path} must exist in server.ts`);
+
+    const authIdx = args.findIndex((arg) => arg.startsWith(route.authPrefix));
+    assert.ok(
+      authIdx >= 0,
+      `${route.method.toUpperCase()} ${route.path} must include ${route.authPrefix} middleware. Got: ${args.join(', ')}`
+    );
+
+    const limiterIdx = args.findIndex((arg) => /Limiter$/.test(arg));
+    assert.ok(
+      limiterIdx >= 0 && limiterIdx < authIdx,
+      `${route.method.toUpperCase()} ${route.path} must apply a rate limiter before ${route.authPrefix} (limiterIdx=${limiterIdx}, authIdx=${authIdx}). Got: ${args.join(', ')}`
     );
   }
 });
