@@ -496,6 +496,19 @@
   --state-info-solid: #0369a1;
   --focus-ring: #006699;
 
+  /* Semantic chart tokens (light mode — WCAG 2.2 AA verified on #FFFFFF / #F8FAFC / #F1F5F9) */
+  --chart-axis: #475569;
+  --chart-grid: #CBD5E1;
+  --chart-tooltip-bg: #0F172A;
+  --chart-tooltip-border: #334155;
+  --chart-tooltip-fg: #F8FAFC;
+  --chart-series-1: #006699;
+  --chart-series-2: #15803D;
+  --chart-series-3: #4F46E5;
+  --chart-series-4: #B45309;
+  --chart-series-5: #BE123C;
+  --chart-series-6: #0F766E;
+
   /* Elevation shadows (light mode) */
   --elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 1px rgb(0 0 0 / 0.06);
   --elevation-2: 0 2px 4px -1px rgb(0 0 0 / 0.07), 0 4px 14px -2px rgb(0 0 0 / 0.10);
@@ -675,6 +688,19 @@
   --state-info-border: rgba(125, 211, 252, 0.28);
   --state-info-solid: #0369a1;
   --focus-ring: #38bdf8;
+
+  /* Semantic chart tokens (dark mode — WCAG 2.2 AA verified on #0F172A / #1E293B) */
+  --chart-axis: #CBD5E1;
+  --chart-grid: #334155;
+  --chart-tooltip-bg: #1E293B;
+  --chart-tooltip-border: #475569;
+  --chart-tooltip-fg: #F8FAFC;
+  --chart-series-1: #38BDF8;
+  --chart-series-2: #4ADE80;
+  --chart-series-3: #A5B4FC;
+  --chart-series-4: #FBBF24;
+  --chart-series-5: #FB7185;
+  --chart-series-6: #2DD4BF;
 
   /* Elevation shadows (dark mode) — stronger to stay visible on dark surfaces */
   --elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.40), 0 1px 3px 1px rgb(0 0 0 / 0.30);

@@ -79,6 +79,13 @@ import {
   CartesianGrid,
   ReferenceArea
 } from 'recharts';
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_TOOLTIP_CONTENT_STYLE,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+} from '@/lib/chartTheme';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { auth, db } from '@/lib/firebase';
@@ -824,35 +831,44 @@ export const FeatureVerificationPage: React.FC = () => {
                 </div>
 
                 {/* CHART INJECTIONS */}
-                <div className="h-64 border border-surface-200 bg-surface-900/20 rounded-xl overflow-hidden p-4 relative font-mono text-xs">
+                <div className="h-64 border border-surface-200 bg-surface-50 rounded-xl overflow-hidden p-4 relative font-mono text-xs">
                   <ResponsiveContainer width="100%" height={256} minWidth={100} minHeight={200}>
                     <LineChart data={PREDICTIVE_SURVEYS} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" opacity={0.6} />
-                      <XAxis dataKey="year" stroke="#64748b" fontSize={10} fontStyle="bold" />
-                      <YAxis stroke="#64748b" fontSize={10} fontStyle="bold" label={{ value: 'Index %', angle: -90, position: 'insideLeft', offset: 10, fill: '#64748b' }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.grid} opacity={0.6} />
+                      <XAxis dataKey="year" stroke={CHART_COLORS.axis} tick={CHART_AXIS_TICK} fontSize={10} fontStyle="bold" />
+                      <YAxis
+                        stroke={CHART_COLORS.axis}
+                        tick={CHART_AXIS_TICK}
+                        fontSize={10}
+                        fontStyle="bold"
+                        label={{ value: 'Index %', angle: -90, position: 'insideLeft', offset: 10, fill: CHART_COLORS.axis }}
+                      />
                       <Tooltip 
-                        contentStyle={{ backgroundColor: '#0f172a', borderColor: '#312e81', color: '#fff', borderRadius: '8px', fontSize: '11px', fontFamily: 'monospace' }}
+                        contentStyle={{ ...CHART_TOOLTIP_CONTENT_STYLE, fontFamily: 'monospace' }}
+                        itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                        labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                       />
                       {/* Prediction Reference Area */}
                       <ReferenceArea 
                         x1="2026" 
                         x2="2030" 
-                        fill="#0e98d9" 
-                        fillOpacity={0.06} 
-                        label={{ value: 'PREDICTED MODELING WINDOW', position: 'top', fill: '#0e98d9', fontSize: 8, fontWeight: 'bold' }} 
+                        fill={CHART_COLORS.series1} 
+                        fillOpacity={0.08} 
+                        label={{ value: 'PREDICTED MODELING WINDOW', position: 'top', fill: CHART_COLORS.axis, fontSize: 10, fontWeight: 'bold' }} 
                       />
                       <Line 
                         type="monotone" 
                         dataKey="baseline" 
-                        stroke="#0ea5e9" 
+                        stroke={CHART_COLORS.series3} 
                         strokeWidth={2} 
+                        strokeDasharray="4 4"
                         dot={false}
                         name="Baseline Model index" 
                       />
                       <Line 
                         type="monotone" 
                         dataKey={analyticMode === 'precinct' ? 'precinct' : 'commercial'} 
-                        stroke="#0e98d9" 
+                        stroke={CHART_COLORS.series1} 
                         strokeWidth={2.5} 
                         name={analyticMode === 'precinct' ? 'Precinct Alpha Forecast' : 'Logistics Sector Index'} 
                       />
