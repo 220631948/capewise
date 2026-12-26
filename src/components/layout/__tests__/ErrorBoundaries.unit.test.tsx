@@ -154,9 +154,11 @@ describe('RouteErrorBoundary', () => {
     assert.ok(container.querySelector('[data-testid="shell-header"]'), 'header must remain visible');
     assert.ok(container.querySelector('[data-testid="shell-sidebar"]'), 'sidebar must remain visible');
 
-    // Recovery UI rendered without raw error message
+    // Recovery UI rendered with h1 heading and without raw error message
     const text = container.textContent ?? '';
-    assert.ok(text.includes('This page ran into a problem'), 'recovery heading should render');
+    const heading = container.querySelector('h1');
+    assert.ok(heading, 'RouteErrorBoundary must render an h1 element on route crashes');
+    assert.ok(heading.textContent?.includes('This page ran into a problem'), 'recovery heading should render inside h1');
     assert.ok(!text.includes(secretMessage), 'production fallback must hide raw error message');
     assert.ok(findButtonByText('Retry'), 'Retry button must render');
     assert.ok(container.querySelector('a[href="/app/map"]'), 'safe navigation link to /app/map must render');
@@ -369,6 +371,9 @@ describe('RouteErrorBoundary', () => {
 
     assert.ok(container.querySelector('[data-testid="public-header"]'), 'public header must stay visible');
     assert.ok(container.querySelector('[data-testid="public-footer"]'), 'public footer must stay visible');
+    const publicHeading = container.querySelector('h1');
+    assert.ok(publicHeading, 'public-layout RouteErrorBoundary must render an h1 element on route crashes');
+    assert.ok(publicHeading.textContent?.includes('This page ran into a problem'), 'public recovery heading should render inside h1');
     const homeLink = container.querySelector('a[href="/"]') as HTMLAnchorElement | null;
     assert.ok(homeLink, 'Return to Home link must render');
     assert.strictEqual(calls.length, 1);
@@ -397,7 +402,9 @@ describe('RouteErrorBoundary', () => {
     });
 
     const text = container.textContent ?? '';
-    assert.ok(text.includes('Connection Interrupted'), 'chunk error heading should render');
+    const chunkHeading = container.querySelector('h1');
+    assert.ok(chunkHeading, 'chunk error recovery view must render an h1 element');
+    assert.ok(chunkHeading.textContent?.includes('Connection Interrupted'), 'chunk error heading should render inside h1');
     assert.ok(text.includes('automatic refresh'), 'should mention reload guard already triggered');
     assert.ok(findButtonByText('Reload Page'), 'should offer Reload Page button');
     assert.ok(!text.includes('Analytics-abc.js'), 'must not leak raw chunk URL in production');

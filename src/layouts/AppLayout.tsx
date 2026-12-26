@@ -38,6 +38,7 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added scroll-pad-has-bottom-bar on the inner main scroll container so descendant fixed bottom action bars (e.g. TenantSettingsPage) automatically receive bottom scroll-padding clearance via CSS :has().
  *   - 2026-12-24: Budgeted mobile header width below sm: (icon-only 44x44px brand link, tightened px-2/gap-1.5 spacing, shrink-0 mobile menu button and search slot) so all guest and authenticated controls fit within 320px without collapsing the 44x44px OmniSearchPalette trigger.
  *   - 2026-12-21: Consolidated header chrome and banner priority: single CapeWise GIS brand mark per viewport, merged duplicate connectivity pills into one status pill with EPSG:4326 on lg+, coordinated operational banners (offline > profileError > apiError) beneath ImpersonationBanner, and removed continuous animate-pulse/animate-bounce from static chrome.
  *   - 2026-12-21: Guest header CTAs replace the signed-in account dropdown when
@@ -398,7 +399,7 @@ export const AppLayout = () => {
           <div
             role="alert"
             aria-live="assertive"
-            className="bg-state-error text-surface-50 px-4 py-1.5 text-meta font-mono tracking-[0.06em] flex items-center justify-center shrink-0 w-full z-40 border-b border-state-error"
+            className="bg-state-error-bg text-state-error px-4 py-1.5 text-meta font-mono tracking-[0.06em] flex items-center justify-center shrink-0 w-full z-40 border-b border-state-error-border"
           >
             <WifiOff className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
             Working Offline. Map layers and data tables are retrieved from local session cache.
@@ -612,7 +613,7 @@ export const AppLayout = () => {
 
         {/* Dynamic Outlet Route Layout rendering */}
         <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
-          <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col">
+          <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col scroll-pad-has-bottom-bar">
             <RouteErrorBoundary
               shellName="app-layout"
               fallbackRoute="/app/map"
