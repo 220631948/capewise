@@ -26,8 +26,9 @@
  *
  * DEPENDENCIES:
  *   - ./dms2015RulesMatrix (getDmsZoningRules, DmsZoneRules, DmsUseEntry)
- *   - ./sg26 (isValidSg26, normalizeSg26)
+ *   - ./sg26 (isValidSg26)
  *   - ./permitwiseRouteAuth (resolvePermitwiseRouteAuth)
+ *   - ./permitwiseSg26ParcelMiddleware (getPermitwiseSg26Locals, sendMissingParcelFacts)
  *
  * DATA FLOW:
  *   Input: Parcel SG26, zoning code, optional extent and erf details

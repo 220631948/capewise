@@ -32,7 +32,8 @@
  *
  * DEPENDENCIES:
  *   - express (type-only Request, Response, NextFunction, RequestHandler imports)
- *   - ./sg26 (isValidSg26, normalizeSg26)
+ *   - ./permitwiseRouteHelpers (validatePermitwiseSg26Param, findParcelInStore,
+ *     sendMissingParcelFactsResponse, PermitwiseParcelMatchMode, PermitwiseParcelRecord)
  *
  * DATA FLOW:
  *   Input: Express req/res/next and per-route middleware configuration options
@@ -42,6 +43,8 @@
  * CHANGE NOTES:
  *   - Preserves all four parcel matching modes (legacyErfFallback, exactSpatial,
  *     caseInsensitiveCore, caseInsensitiveFull) and exact per-route 400 contracts.
+ *   - Delegates low-level SG26 validation, parcelsStore lookup, and
+ *     MISSING_PARCEL_FACTS formatting to ./permitwiseRouteHelpers.
  *   - Omits the optional `parcel` property when no parcel is matched so objects
  *     never carry explicit `undefined` values.
  *
@@ -53,13 +56,15 @@
  */
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import { isValidSg26, normalizeSg26 } from './sg26';
+import {
+  findParcelInStore,
+  sendMissingParcelFactsResponse,
+  validatePermitwiseSg26Param,
+  type PermitwiseParcelMatchMode,
+  type PermitwiseParcelRecord,
+} from './permitwiseRouteHelpers';
 
-export type PermitwiseParcelMatchMode =
-  | 'legacyErfFallback'
-  | 'exactSpatial'
-  | 'caseInsensitiveCore'
-  | 'caseInsensitiveFull';
+export type { PermitwiseParcelMatchMode };
 
 export interface PermitwiseSg26ParcelLocals {
   sg26: string;
@@ -107,75 +112,11 @@ export function findPermitwiseParcel(
   normalizedSg26: string,
   mode: PermitwiseParcelMatchMode
 ): unknown | undefined {
-  if (!parcelsStore || !Array.isArray(parcelsStore) || !normalizedSg26) {
-    return undefined;
-  }
-
-  switch (mode) {
-    case 'legacyErfFallback':
-      return parcelsStore.find((raw: unknown) => {
-        if (!raw || typeof raw !== 'object') return false;
-        const p = raw as Record<string, unknown>;
-        return (
-          p.id === normalizedSg26 ||
-          p.sg26Code === normalizedSg26 ||
-          (p.erfNumber !== undefined &&
-            p.erfNumber !== null &&
-            normalizedSg26.includes(String(p.erfNumber)))
-        );
-      });
-
-    case 'exactSpatial':
-      return parcelsStore.find((raw: unknown) => {
-        if (!raw || typeof raw !== 'object') return false;
-        const p = raw as Record<string, unknown>;
-        const props =
-          p.properties && typeof p.properties === 'object'
-            ? (p.properties as Record<string, unknown>)
-            : undefined;
-        return (
-          p.sg26 === normalizedSg26 ||
-          p.id === normalizedSg26 ||
-          props?.SG26 === normalizedSg26
-        );
-      });
-
-    case 'caseInsensitiveCore':
-      return parcelsStore.find((raw: unknown) => {
-        if (!raw || typeof raw !== 'object') return false;
-        const p = raw as Record<string, unknown>;
-        return (
-          (Boolean(p.sg26Code) &&
-            String(p.sg26Code).trim().toUpperCase() === normalizedSg26) ||
-          (Boolean(p.id) &&
-            String(p.id).trim().toUpperCase() === normalizedSg26) ||
-          (Boolean(p.sg26) &&
-            String(p.sg26).trim().toUpperCase() === normalizedSg26)
-        );
-      });
-
-    case 'caseInsensitiveFull':
-      return parcelsStore.find((raw: unknown) => {
-        if (!raw || typeof raw !== 'object') return false;
-        const p = raw as Record<string, unknown>;
-        const props =
-          p.properties && typeof p.properties === 'object'
-            ? (p.properties as Record<string, unknown>)
-            : undefined;
-        const idUpper = typeof p.id === 'string' ? p.id.toUpperCase() : undefined;
-        const sg26CodeUpper =
-          typeof p.sg26Code === 'string' ? p.sg26Code.toUpperCase() : undefined;
-        const sg26Upper = typeof p.sg26 === 'string' ? p.sg26.toUpperCase() : undefined;
-        const propsSg26Upper =
-          typeof props?.SG26 === 'string' ? props.SG26.toUpperCase() : undefined;
-        return (
-          idUpper === normalizedSg26 ||
-          sg26CodeUpper === normalizedSg26 ||
-          sg26Upper === normalizedSg26 ||
-          propsSg26Upper === normalizedSg26
-        );
-      });
-  }
+  return findParcelInStore(
+    parcelsStore as readonly PermitwiseParcelRecord[] | undefined,
+    normalizedSg26,
+    mode
+  );
 }
 
 /**
@@ -193,29 +134,17 @@ export function createPermitwiseSg26ParcelMiddleware(
   const parcelMatchMode = options.parcelMatchMode ?? 'legacyErfFallback';
 
   return (req: Request, res: Response, next: NextFunction): void => {
-    const rawParam = req.params?.sg26;
-    const rawSg26 = typeof rawParam === 'string' ? rawParam : '';
-
-    if (!isValidSg26(rawSg26, { allowDemoFixtureId })) {
-      const errorMessage =
-        typeof invalidSg26Error === 'function'
-          ? invalidSg26Error(rawSg26)
-          : invalidSg26Error;
-      const body: Record<string, unknown> = includeSuccessField
-        ? {
-            success: false,
-            code: invalidSg26Code,
-            error: errorMessage,
-          }
-        : {
-            error: errorMessage,
-            code: invalidSg26Code,
-          };
-      res.status(400).json(body);
+    const validation = validatePermitwiseSg26Param(req, res, {
+      allowDemoFixtureId,
+      includeSuccessField,
+      code: invalidSg26Code,
+      error: invalidSg26Error,
+    });
+    if (!validation.ok) {
       return;
     }
 
-    const cleanSg26 = normalizeSg26(rawSg26);
+    const cleanSg26 = validation.sg26;
     const shouldSkipLookup = options.skipParcelLookupWhen?.(req) ?? false;
     const resolvedStore =
       typeof options.parcelsStore === 'function'
@@ -278,9 +207,5 @@ export function sendMissingParcelFacts(
   const message =
     errorMessage ??
     `Zoning code for parcel "${sg26}" is not available. Supply a zoning code explicitly, or select a parcel indexed with a DMS zoning code.`;
-  res.status(400).json({
-    success: false,
-    code: 'MISSING_PARCEL_FACTS',
-    error: message,
-  });
+  sendMissingParcelFactsResponse(res, message);
 }

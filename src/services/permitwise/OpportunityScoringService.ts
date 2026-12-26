@@ -28,8 +28,9 @@
  * DEPENDENCIES:
  *   - ./dms2015RulesMatrix (zoning rules schedule)
  *   - ./StatutoryHardBlockerService (blocker evaluation)
- *   - ./sg26 (isValidSg26, normalizeSg26)
+ *   - ./sg26 (isValidSg26)
  *   - ./permitwiseRouteAuth (resolvePermitwiseRouteAuth)
+ *   - ./permitwiseSg26ParcelMiddleware (getPermitwiseSg26Locals, sendMissingParcelFacts)
  *
  * CHANGE NOTES:
  *   - 2026-10-28: Caller labels and synthetic store facts cannot assert authority;

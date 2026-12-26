@@ -23,8 +23,8 @@
  *   - ./dms2015RulesMatrix
  *   - ./DmsScheduleRepository
  *   - ./consentPrerequisiteChecklist
- *   - ./PermitFeasibilityService (isValidSg26)
  *   - ./permitwiseRouteAuth (resolvePermitwiseRouteAuth)
+ *   - ./permitwiseSg26ParcelMiddleware (findPermitwiseParcel, getPermitwiseSg26Locals)
  * ============================================================
  */
 

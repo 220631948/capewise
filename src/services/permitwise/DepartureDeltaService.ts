@@ -32,8 +32,9 @@
  *
  * DEPENDENCIES:
  *   - ./dms2015RulesMatrix (getDmsZoningRules, DmsZoneRules)
- *   - ./sg26 (isValidSg26, normalizeSg26)
+ *   - ./sg26 (isValidSg26)
  *   - ./permitwiseRouteAuth (resolvePermitwiseRouteAuth)
+ *   - ./permitwiseSg26ParcelMiddleware (getPermitwiseSg26Locals, sendMissingParcelFacts)
  *   - ./StatutoryHardBlockerService (StatutoryHardBlockerService)
  *
  * DATA FLOW:

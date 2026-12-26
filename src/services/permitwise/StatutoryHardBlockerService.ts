@@ -10,7 +10,7 @@
  *     still requires SERVER_VERIFIED_SPATIAL, so a fatal blocker detected from the synthetic
  *     cadastre fixture now yields PROVISIONAL_SCENARIO_CAP instead of a statutory prohibition.
  *     The <=25 score cap is unchanged for every capped verdict.
- *   - Delegates SG26 validation to ./sg26 and Bearer auth to ./permitwiseRouteAuth.
+ *   - Consumes SG26 and preloaded parcel from ./permitwiseSg26ParcelMiddleware, delegates SG26 re-export to ./sg26, and Bearer auth to ./permitwiseRouteAuth.
  */
 
 import { isValidSg26 } from './sg26';
