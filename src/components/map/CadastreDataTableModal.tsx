@@ -939,7 +939,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
           </div>
         )}
 
-        <div ref={tableWrapRef} className="flex-1 overflow-auto bg-surface-50 dark:bg-surface-100 scrollbar-thin" role="region" aria-label="Cadastral attribute table" tabIndex={0}>
+        <div ref={tableWrapRef} className="flex-1 overflow-auto bg-surface-50 dark:bg-surface-100 scrollbar-thin scroll-pad-sticky-header scroll-pad-frozen-cols" role="region" aria-label="Cadastral attribute table" tabIndex={0}>
           <div className="min-w-[1200px] p-2">
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
               <table className="w-full text-left border-collapse text-xs">
