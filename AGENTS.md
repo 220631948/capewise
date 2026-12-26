@@ -104,7 +104,7 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 
 ## Git workflow
 
-- Never commit/work on trunk. CI enforces `master` as the sole trunk branch (resolve dynamically via `git rev-parse --abbrev-ref origin/HEAD` → `origin/master`; legacy `main` was retired from CI triggers).
+- Never commit/work on trunk. Resolve trunk dynamically: `git rev-parse --abbrev-ref origin/HEAD` (→ `origin/master`; CI enforces `master` as the sole trunk branch).
 - Fetch upstream first (`git fetch --all --prune`), work on short-lived `feat/*`/`fix/*`/`chore/*` branches, rebase onto trunk, one branch per task, never mix unrelated work.
 - `git push --force` forbidden without authorization (use `--force-with-lease` on isolated branches only). Never force-push to trunk.
 - Diff hygiene before completing: `git status`, `git diff --stat`, `git diff`. Stage explicit paths, never `git add -A`. Conventional commits `type(scope): subject`.

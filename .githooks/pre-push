@@ -10,10 +10,10 @@
 #   - Run ESLint (--max-warnings=1879) across src/, server.ts, bin/, scripts/learning/, scripts/qa/, scripts/data/, functions/src/, and firestore.rules
 #   - Run TypeScript typecheck (npm run typecheck)
 #   - Run UI design token verification (npm run ui:tokens)
-#   - Run VITE_ secret name guard (npm run security:env-names)
-#   - Run module reachability gate (npm run qa:reachability)
-#   - Run test script manifest integrity gate (npm run qa:test-scripts)
-#   - Run Cloud Functions TypeScript build (npm --prefix functions run build)
+#   - Run VITE_ secret name check (npm run security:env-names)
+#   - Run module reachability check (npm run qa:reachability)
+#   - Run test script manifest integrity check (npm run qa:test-scripts)
+#   - Run Cloud Functions build (npm --prefix functions run build)
 #
 # DEPENDENCIES:
 #   - scripts/quality/security-gate.sh + gitleaks (fail-closed when absent)
@@ -66,29 +66,29 @@ if ! npm run ui:tokens; then
   exit 1
 fi
 
-# 5. Run VITE_ Secret Name Guard
-echo "🔐 [Pre-Push Gate] Running VITE_ secret name check..."
+# 5. Run VITE_ Secret Name Check
+echo "🔐 [Pre-Push Gate] Verifying VITE_ secret names..."
 if ! npm run security:env-names; then
   echo "❌ [Pre-Push Gate Error] VITE_ secret name check failed! Push aborted."
   exit 1
 fi
 
-# 6. Run Module Reachability Gate
-echo "🕸️  [Pre-Push Gate] Running module reachability check..."
+# 6. Run Module Reachability Check
+echo "🧭 [Pre-Push Gate] Verifying module reachability..."
 if ! npm run qa:reachability; then
   echo "❌ [Pre-Push Gate Error] Module reachability check failed! Push aborted."
   exit 1
 fi
 
-# 7. Run Test Script Manifest Integrity Gate
-echo "🧪 [Pre-Push Gate] Running test script manifest check..."
+# 7. Run Test Script Manifest Integrity Check
+echo "🧪 [Pre-Push Gate] Verifying test script manifest integrity..."
 if ! npm run qa:test-scripts; then
   echo "❌ [Pre-Push Gate Error] Test script manifest check failed! Push aborted."
   exit 1
 fi
 
 # 8. Run Cloud Functions Build
-echo "☁️  [Pre-Push Gate] Running Cloud Functions build..."
+echo "☁️  [Pre-Push Gate] Building Cloud Functions..."
 if ! npm --prefix functions run build; then
   echo "❌ [Pre-Push Gate Error] Cloud Functions build failed! Push aborted."
   exit 1

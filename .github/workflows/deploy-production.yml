@@ -37,8 +37,8 @@
 #     persist-credentials: false on all checkout steps.
 #   - 2026-12-25: validate_and_test runs all discovered CI-safe tests via
 #     `npm run test:all` (which delegates to `npm run test:discover`).
-#   - 2026-12-26: replaced inline ESLint and typecheck steps in validate_and_test
-#     with shared composite action `./.github/actions/run-gates`.
+#   - 2026-12-26: validate_and_test delegates ESLint and TypeScript typecheck to
+#     `./.github/actions/run-gates` to stay aligned with `.github/workflows/ci.yml`.
 #
 # AI AGENT NOTES:
 #   - Never add push triggers on feature branches here
