@@ -499,6 +499,7 @@ describe('CommercialRecoveryEmailService unit tests', () => {
 
   test('buildFulfillmentEmailMessage escapes HTML and includes shortCode, sealId, 24h link, and recovery instructions', () => {
     const svc = new CommercialRecoveryEmailService({ env: {} });
+    const expectedRecoveryUrl = 'https://capewise.co.za/support/report-recovery';
     const message = svc.buildFulfillmentEmailMessage({
       toEmail: BUYER_EMAIL,
       sealId: SEAL_ID_64,
@@ -507,7 +508,7 @@ describe('CommercialRecoveryEmailService unit tests', () => {
       expiresInHours: 24,
       erfNumber: '1042',
       suburb: 'Sea Point <script>alert(1)</script>',
-      recoveryUrl: 'https://capewise.co.za/support/report-recovery',
+      recoveryUrl: expectedRecoveryUrl,
     });
 
     assert.ok(message.subject.includes(SHORT_CODE));
@@ -515,7 +516,10 @@ describe('CommercialRecoveryEmailService unit tests', () => {
     assert.ok(message.text.includes(SEAL_ID_64));
     assert.ok(message.text.includes('token=abc.def&x=1'));
     assert.ok(message.text.includes('24 hours'));
-    assert.ok(message.text.includes('https://capewise.co.za/support/report-recovery'));
+    assert.ok(
+      message.text.split('\n').some((line) => line === expectedRecoveryUrl),
+      'plain-text body must include exact recovery URL line'
+    );
     assert.equal(message.html.includes('<script>'), false, 'HTML must escape untrusted suburb text');
     assert.ok(message.html.includes('&lt;script&gt;'));
     assert.ok(message.html.includes('token=abc.def&amp;x=1'));
