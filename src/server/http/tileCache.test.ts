@@ -421,9 +421,21 @@ describe('server.ts tile cache wiring contract', () => {
       propertyTileServiceSource.includes('return buildTileCacheScope(isSuper, callerTenant);'),
       'propertyTileService.ts must derive cache scopes via buildTileCacheScope(isSuper, callerTenant)',
     );
+    const layerTileServiceSource = fs.readFileSync(
+      path.join(repoRoot, 'src/server/tiles/layerTileService.ts'),
+      'utf8',
+    );
     assert.ok(
-      serverSource.includes('const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);'),
-      'server.ts must build layer tile cache keys with buildLayerTileCacheKey(layerId, isSuper, callerTenant)',
+      serverSource.includes('const result = await layerTileService.getTilePbf({'),
+      'server.ts must delegate generic layer vector tiles to layerTileService.getTilePbf',
+    );
+    assert.ok(
+      layerTileServiceSource.includes('const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);'),
+      'layerTileService.ts must build layer tile cache keys with buildLayerTileCacheKey(layerId, isSuper, callerTenant)',
+    );
+    assert.ok(
+      layerTileServiceSource.includes('if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {'),
+      'layerTileService.ts must enforce imported_geojson tenant ownership isolation',
     );
     assert.ok(
       !serverSource.includes("`property_data_tiles_${callerTenant || 'public'}`"),
@@ -433,14 +445,18 @@ describe('server.ts tile cache wiring contract', () => {
       !serverSource.includes("`layer_${layerId}_${callerTenant || 'public'}`"),
       'server.ts must not use the legacy unprivileged layer tile cache key',
     );
-    assert.equal(
-      serverSource.match(/setTileCacheEntry\(tileCache, cacheKey, tileIndex\);/g)?.length,
-      1,
-      'layer tile endpoint must store entries via setTileCacheEntry for consistent TTL eviction',
+    assert.ok(
+      !layerTileServiceSource.includes("`layer_${layerId}_${callerTenant || 'public'}`"),
+      'layerTileService.ts must not use the legacy unprivileged layer tile cache key',
     );
     assert.ok(
-      serverSource.includes('invalidateLayerTileCache(tileCache, ['),
-      'provincial cadastre background hydration must invalidate all scoped layer cache keys',
+      layerTileServiceSource.includes('new BoundedTtlLruCache<string, CachedLayerIndex>(') &&
+        layerTileServiceSource.includes('new BoundedTtlLruCache<string, Buffer | null>('),
+      'layerTileService.ts must use BoundedTtlLruCache for bounded TTL eviction on layer indexes and PBF buffers',
+    );
+    assert.ok(
+      serverSource.includes('layerTileService.refreshProvincialCadastre('),
+      'provincial cadastre background hydration must atomically refresh scoped layer cache entries via layerTileService',
     );
   });
 });

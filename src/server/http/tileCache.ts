@@ -94,7 +94,7 @@ export function setTileCacheEntry<T>(
   return timer;
 }
 
-function isScopedKeyForLayer(cacheKey: string, layerId: string): boolean {
+export function isScopedKeyForLayer(cacheKey: string, layerId: string): boolean {
   if (cacheKey === layerId) return true;
   const prefix = `layer_${layerId}_`;
   if (!cacheKey.startsWith(prefix)) return false;

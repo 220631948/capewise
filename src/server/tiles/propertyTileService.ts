@@ -178,6 +178,31 @@ export class BoundedTtlLruCache<K, V> {
     return this.store.delete(key);
   }
 
+  activeKeys(): K[] {
+    const now = this.now();
+    const keys: K[] = [];
+    for (const [key, entry] of this.store.entries()) {
+      if (now >= entry.expiresAt) {
+        this.store.delete(key);
+        this.evictions += 1;
+      } else {
+        keys.push(key);
+      }
+    }
+    return keys;
+  }
+
+  deleteWhere(predicate: (key: K) => boolean): number {
+    let removed = 0;
+    for (const key of Array.from(this.store.keys())) {
+      if (predicate(key)) {
+        this.store.delete(key);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
   clear(): void {
     this.store.clear();
   }
