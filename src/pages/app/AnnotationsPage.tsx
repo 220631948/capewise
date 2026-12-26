@@ -46,7 +46,7 @@ import { useAnnotations, Annotation } from '@/hooks/useAnnotations';
 import { useProjects } from '@/hooks/useProjects';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { AnnotationEditor } from '@/components/annotations/AnnotationEditor';
-import { EmptyState, Skeleton, Button, CollectionStateView, Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui';
+import { EmptyState, Skeleton, Button, CollectionStateView, CollectionPaginationFooter, Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { MessageSquare, Search, Map as MapIcon } from 'lucide-react';
@@ -57,7 +57,17 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const AnnotationsPage = () => {
   useRouteMeta({ title: 'My Annotations — CapeWise GIS' });
   const navigate = useNavigate();
-  const { annotations, isLoading, error, fetchAnnotations, deleteAnnotation, updateAnnotation } = useAnnotations();
+  const {
+    annotations,
+    isLoading,
+    isLoadingMore,
+    hasMore,
+    error,
+    fetchAnnotations,
+    loadMore,
+    deleteAnnotation,
+    updateAnnotation,
+  } = useAnnotations();
   const { projects } = useProjects();
   const { deferDelete, isPendingDelete } = useDestructiveAction();
   const [searchQuery, setSearchQuery] = useState('');
@@ -218,6 +228,15 @@ export const AnnotationsPage = () => {
           </div>
         )}
       </CollectionStateView>
+      <CollectionPaginationFooter
+        loadedCount={visibleAnnotations.length}
+        itemLabel="annotations"
+        hasMore={hasMore}
+        isLoadingMore={isLoadingMore}
+        onLoadMore={loadMore}
+        hasActiveFilter={searchQuery.trim().length > 0 || filterType !== 'all'}
+        filteredCount={filteredAnnotations.length}
+      />
 
       <Dialog
         open={Boolean(editingAnnotation)}

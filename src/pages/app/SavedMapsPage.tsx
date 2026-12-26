@@ -45,7 +45,7 @@
 
 import React, { useState } from 'react';
 import { LayoutDashboard, Search, FolderKanban, Layers, Map as MapIcon } from 'lucide-react';
-import { EmptyState, CollectionStateView, Skeleton, Button } from '@/components/ui';
+import { EmptyState, CollectionStateView, CollectionPaginationFooter, Skeleton, Button } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
@@ -64,7 +64,16 @@ export const SavedMapsPage = ({
 }: SavedMapsPageProps = {}) => {
   useRouteMeta({ title: 'Saved Maps — CapeWise GIS' });
   const resolvedUseSavedMaps = savedMapsHook ?? useSavedMapsHook ?? useSavedMaps;
-  const { savedMaps, isLoading, error, deleteSavedMap, fetchSavedMaps } = resolvedUseSavedMaps();
+  const {
+    savedMaps,
+    isLoading,
+    isLoadingMore,
+    hasMore,
+    error,
+    deleteSavedMap,
+    fetchSavedMaps,
+    loadMore,
+  } = resolvedUseSavedMaps();
   const { deferDelete, isPendingDelete } = useDestructiveAction();
   const [searchQuery, setSearchQuery] = useState('');
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
@@ -212,6 +221,15 @@ export const SavedMapsPage = ({
             ))}
          </div>
       </CollectionStateView>
+      <CollectionPaginationFooter
+         loadedCount={visibleMaps.length}
+         itemLabel="saved maps"
+         hasMore={hasMore}
+         isLoadingMore={isLoadingMore}
+         onLoadMore={loadMore}
+         hasActiveFilter={searchQuery.trim().length > 0}
+         filteredCount={filteredMaps.length}
+      />
     </div>
   );
 };
