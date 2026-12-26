@@ -42,6 +42,7 @@
  */
 
 import React, { useState, useMemo } from 'react';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { ErfRecord } from '@/types/spatial';
 import {
   OpportunityScoringService,
@@ -568,42 +569,46 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                 Simulate potential constraints
               </span>
               <div className="grid grid-cols-2 gap-2 text-xs">
-                <label className="flex items-center gap-2 cursor-pointer text-surface-700 dark:text-surface-300">
-                  <input
-                    type="checkbox"
+                <div className="flex items-center gap-2 text-surface-700 dark:text-surface-300">
+                  <Checkbox
+                    id="opp-sim-heritage"
                     checked={isHeritageProtected}
-                    onChange={(e) => setIsHeritageProtected(e.target.checked)}
-                    className="accent-primary-500 rounded"
+                    onCheckedChange={(checked) => setIsHeritageProtected(checked === true)}
                   />
-                  Heritage HPOZ
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer text-surface-700 dark:text-surface-300">
-                  <input
-                    type="checkbox"
+                  <label htmlFor="opp-sim-heritage" className="cursor-pointer">
+                    Heritage HPOZ
+                  </label>
+                </div>
+                <div className="flex items-center gap-2 text-surface-700 dark:text-surface-300">
+                  <Checkbox
+                    id="opp-sim-coastal"
                     checked={isCoastalSetbackZone}
-                    onChange={(e) => setIsCoastalSetbackZone(e.target.checked)}
-                    className="accent-primary-500 rounded"
+                    onCheckedChange={(checked) => setIsCoastalSetbackZone(checked === true)}
                   />
-                  Coastal Setback
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer text-surface-700 dark:text-surface-300">
-                  <input
-                    type="checkbox"
+                  <label htmlFor="opp-sim-coastal" className="cursor-pointer">
+                    Coastal Setback
+                  </label>
+                </div>
+                <div className="flex items-center gap-2 text-surface-700 dark:text-surface-300">
+                  <Checkbox
+                    id="opp-sim-flood"
                     checked={isFloodLineHazard}
-                    onChange={(e) => setIsFloodLineHazard(e.target.checked)}
-                    className="accent-primary-500 rounded"
+                    onCheckedChange={(checked) => setIsFloodLineHazard(checked === true)}
                   />
-                  1:50yr Floodline
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer text-surface-700 dark:text-surface-300">
-                  <input
-                    type="checkbox"
+                  <label htmlFor="opp-sim-flood" className="cursor-pointer">
+                    1:50yr Floodline
+                  </label>
+                </div>
+                <div className="flex items-center gap-2 text-surface-700 dark:text-surface-300">
+                  <Checkbox
+                    id="opp-sim-sewer"
                     checked={hasSewerMoratorium}
-                    onChange={(e) => setHasSewerMoratorium(e.target.checked)}
-                    className="accent-primary-500 rounded"
+                    onCheckedChange={(checked) => setHasSewerMoratorium(checked === true)}
                   />
-                  Sewer Moratorium
-                </label>
+                  <label htmlFor="opp-sim-sewer" className="cursor-pointer">
+                    Sewer Moratorium
+                  </label>
+                </div>
               </div>
             </div>
           </div>
