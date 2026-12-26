@@ -70,6 +70,12 @@
  *     so disjoint features are rejected before invoking Turf predicates.
  *   - 2026-09-16 perf: replaced `import * as turf from '@turf/turf'` barrel
  *     with modular @turf/* imports + `turf` shim (zero call-site changes).
+ *   - 2026-12-26 perf: cached deduplicated `collectAllVectorFeatures` snapshots
+ *     keyed by the live-layer version counter, `importedLayers` reference,
+ *     `drawings` reference, and `includeMockFixtures` flag; replaced coordinate
+ *     stringification fallback with a `WeakMap`-backed object identity key for
+ *     direct callers bypassing ingestion. Layer-scoped ingestion IDs do not
+ *     deduplicate identical untagged geometries across two different layers.
  *
  * AI AGENT NOTES:
  *   - Callers must pass coordinates as [lng, lat]; swapping silently corrupts
@@ -103,6 +109,7 @@ const turf = {
 import type { LngLatTuple } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { computeAABB } from '@/utils/spatialFilter';
+import { getExplicitFeatureId, getVectorActiveLayersVersion } from '@/utils/featureId';
 import {
   NULL_ISLAND_EPSILON_EXACT,
   isNullIsland as isNullIslandGuard,
@@ -562,40 +569,97 @@ export function createParametricBuffer(
   }
 }
 
+interface VectorFeaturesSnapshotCache {
+  liveVersion: number;
+  activeDataRef: Record<string, GeoJSON.FeatureCollection> | undefined;
+  importedLayers: Array<{ id: string; geojson?: GeoJSON.FeatureCollection; features?: GeoJSON.Feature[] }> | undefined;
+  drawings: Array<{ id: string; geometry?: GeoJSON.Geometry; title?: string }> | undefined;
+  includeMockFixtures: boolean;
+  result: GeoJSON.Feature[];
+}
+
+let vectorFeaturesSnapshotCache: VectorFeaturesSnapshotCache | null = null;
+
+// WeakMap-backed object identity key for untagged features passed directly to
+// collectAllVectorFeatures without passing through layer ingestion. Never
+// stringifies geometry.coordinates and allows GC once features are released.
+const untaggedFeatureIdentityKeys = new WeakMap<object, string>();
+let nextUntaggedFeatureSeq = 0;
+
+function getUntaggedFeatureIdentityKey(feature: GeoJSON.Feature): string {
+  let key = untaggedFeatureIdentityKeys.get(feature);
+  if (key === undefined) {
+    nextUntaggedFeatureSeq += 1;
+    key = `__untagged_obj_${nextUntaggedFeatureSeq}`;
+    untaggedFeatureIdentityKeys.set(feature, key);
+  }
+  return key;
+}
+
 /**
  * Single ingestion seam for all vector sources before selection/intersection.
  * Collects from: window.vectorActiveLayersData (ActiveVectorLayer), CADASTRE_PARCELS_STORE,
  * imported GeoJSON layers, user drawings (as Features), and optional mock fixtures.
  * All coordinates assumed EPSG:4326 [lng, lat].
+ *
+ * Caching & identity contract:
+ * - Caches the deduplicated feature array keyed by the monotonic live-layer
+ *   version counter (and `window.vectorActiveLayersData` reference),
+ *   `importedLayers` reference, `drawings` reference, and `includeMockFixtures`.
+ * - Deduplicates by explicit `feature.id`, `properties.OBJECTID`, or
+ *   `properties.ERF_NO`, falling back to a `WeakMap`-backed object identity key
+ *   for direct callers that bypass layer ingestion (never stringifying
+ *   `geometry.coordinates`).
+ * - Note: Layer-scoped ingestion IDs (`ingest:<layerId>:<index>`) assigned by
+ *   `ActiveVectorLayer` and `useImportedGeoJsonLayers` do not deduplicate
+ *   identical untagged geometries across two different layers.
  */
 export function collectAllVectorFeatures(opts?: {
   includeMockFixtures?: boolean;
   importedLayers?: Array<{ id: string; geojson?: GeoJSON.FeatureCollection; features?: GeoJSON.Feature[] }>;
   drawings?: Array<{ id: string; geometry?: GeoJSON.Geometry; title?: string }>;
 }): GeoJSON.Feature[] {
-  const features: GeoJSON.Feature[] = [];
-
-  // Live vector layers via global cache populated by ActiveVectorLayer
+  let activeData: Record<string, GeoJSON.FeatureCollection> | undefined;
   try {
     const w = window as unknown as { vectorActiveLayersData?: Record<string, GeoJSON.FeatureCollection> };
-    const activeData = w.vectorActiveLayersData;
-    if (activeData) {
-      Object.values(activeData).forEach((fc) => {
-        if (fc?.features) {
-          fc.features.forEach((f) => {
-            const feat = f as unknown as GeoJSON.Feature;
-            if (feat.geometry) features.push(feat);
-          });
-        }
-      });
-    }
+    activeData = w.vectorActiveLayersData;
   } catch {
     // ignore window access issues
   }
 
+  const liveVersion = getVectorActiveLayersVersion();
+  const importedLayers = opts?.importedLayers;
+  const drawings = opts?.drawings;
+  const includeMockFixtures = Boolean(opts?.includeMockFixtures);
+
+  if (
+    vectorFeaturesSnapshotCache !== null &&
+    vectorFeaturesSnapshotCache.liveVersion === liveVersion &&
+    vectorFeaturesSnapshotCache.activeDataRef === activeData &&
+    vectorFeaturesSnapshotCache.importedLayers === importedLayers &&
+    vectorFeaturesSnapshotCache.drawings === drawings &&
+    vectorFeaturesSnapshotCache.includeMockFixtures === includeMockFixtures
+  ) {
+    return vectorFeaturesSnapshotCache.result;
+  }
+
+  const features: GeoJSON.Feature[] = [];
+
+  // Live vector layers via global cache populated by ActiveVectorLayer
+  if (activeData) {
+    Object.values(activeData).forEach((fc) => {
+      if (fc?.features) {
+        fc.features.forEach((f) => {
+          const feat = f as unknown as GeoJSON.Feature;
+          if (feat.geometry) features.push(feat);
+        });
+      }
+    });
+  }
+
   // Imported GeoJSON layers
-  if (opts?.importedLayers) {
-    opts.importedLayers.forEach((layer) => {
+  if (importedLayers) {
+    importedLayers.forEach((layer) => {
       const fc = layer.geojson ?? (layer.features ? { type: 'FeatureCollection', features: layer.features } as GeoJSON.FeatureCollection : null);
       if (fc?.features) {
         fc.features.forEach((f) => {
@@ -606,8 +670,8 @@ export function collectAllVectorFeatures(opts?: {
   }
 
   // User drawings as features
-  if (opts?.drawings) {
-    opts.drawings.forEach((d) => {
+  if (drawings) {
+    drawings.forEach((d) => {
       if (d.geometry) {
         features.push({
           type: 'Feature',
@@ -649,7 +713,7 @@ export function collectAllVectorFeatures(opts?: {
     // optional seam
   }
 
-  if (opts?.includeMockFixtures) {
+  if (includeMockFixtures) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const fixtures = require('@/fixtures/mockParcelFixtures') as { MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection };
@@ -663,16 +727,26 @@ export function collectAllVectorFeatures(opts?: {
     }
   }
 
-  // Deduplicate by id/properties.OBJECTID keeping first occurrence
+  // Deduplicate by explicit id/properties.OBJECTID/properties.ERF_NO keeping first
+  // occurrence; fall back to WeakMap object identity for direct untagged callers.
   const seen = new Set<string>();
   const deduped: GeoJSON.Feature[] = [];
   features.forEach((f) => {
-    const id = String((f.id as string) ?? (f.properties as Record<string, unknown>)?.OBJECTID ?? (f.properties as Record<string, unknown>)?.ERF_NO ?? `${(f.geometry as GeoJSON.Geometry).type}-${(f.geometry as unknown as { coordinates: unknown }).coordinates}`);
+    const id = getExplicitFeatureId(f) ?? getUntaggedFeatureIdentityKey(f);
     if (!seen.has(id)) {
       seen.add(id);
       deduped.push(f);
     }
   });
+
+  vectorFeaturesSnapshotCache = {
+    liveVersion,
+    activeDataRef: activeData,
+    importedLayers,
+    drawings,
+    includeMockFixtures,
+    result: deduped,
+  };
 
   return deduped;
 }
