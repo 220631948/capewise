@@ -2,162 +2,487 @@
  * ============================================================
  * FILE: src/components/map/CollaborationPanel.tsx
  * PURPOSE:
- *   Panel for managing collaborative map sessions and sharing context with team
- *   members. Lists active collaborators and session controls for the current
- *   project workspace.
+ *   Panel for starting real Google Meet spatial review meetings and sharing
+ *   canonical map view links (viewport, zoom, basemap, active layers) from
+ *   the map toolbar.
  *
  * RESPONSIBILITIES:
- *   - Display active collaborators and their presence
- *   - Provide session/share actions for the workspace
- *   - Surface collaboration status and errors
+ *   - Provision real Google Meet rooms via createGoogleMeetSpace using AuthContext.googleAccessToken
+ *   - Prompt users to connect Google Workspace via signInWithGoogle when OAuth access is missing or expired
+ *   - Surface inline error feedback and retry controls on Meet API failures
+ *   - Copy standalone Meet links, combined Meet + map view invites, and canonical map share links
  *
  * ARCHITECTURE ROLE:
- *   Workspace-level collaboration UI layered over the map application shell.
+ *   Map toolbar collaboration popover rendered by MapPage when Spatial Meet is toggled.
  *
  * KEY ELEMENTS:
  *   - CollaborationPanel component
- *   - Collaborator/session state
- *   - Share/presence actions
+ *   - CollaborationPanelProps (onClose, getShareUrl, onShareMapLink)
+ *   - Google Meet provisioning + Share Current Map View controls
  *
  * DEPENDENCIES:
  *   - React
  *   - lucide-react icons
- *   - UI primitives (Card, Button)
- *   - Collaboration/session data source
+ *   - @/contexts/AuthContext (useAuth)
+ *   - @/services/googleMeetService (createGoogleMeetSpace, buildSpatialReviewInviteText, GoogleMeetSpaceError)
+ *   - @/components/ui/Button, @/components/ui/InlineAlert
  *
  * DATA FLOW:
  *   Input:
- *     Session/collaborator data, workspace context.
+ *     onClose, getShareUrl, onShareMapLink callbacks from MapPage; googleAccessToken and signInWithGoogle from AuthContext.
  *   Output:
- *     Share/session actions; presence rendering.
+ *     POST https://meet.googleapis.com/v2/spaces requests; clipboard copy actions; external Meet join links.
  *
  * CHANGE NOTES:
- *   - Depends on workspace membership from the active tenant context.
+ *   - 2026-12-26: Replaced simulated setTimeout/Math.random Meet URL generator with real
+ *     Google Meet REST API provisioning via googleMeetService; replaced unclickable
+ *     Team Workspace card with interactive Share Current Map View controls and combined
+ *     Meet + map invite copying.
  *
  * AI AGENT NOTES:
- *   - Keep realtime presence updates debounced to avoid churn.
+ *   - Never fall back to synthetic or randomly generated meet.google.com URLs.
+ *   - Keep 44px minimum touch targets and semantic design tokens throughout.
  * ============================================================
  */
-import React, { useState } from 'react';
-import { Video, Users, Link as LinkIcon, Plus, Copy, Check, ExternalLink, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Video,
+  Users,
+  Link as LinkIcon,
+  Plus,
+  Copy,
+  Check,
+  ExternalLink,
+  X,
+  RefreshCw,
+  LogIn,
+  Share2,
+} from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
+import { useAuth } from '@/contexts/AuthContext';
+import {
+  buildSpatialReviewInviteText,
+  createGoogleMeetSpace,
+  GoogleMeetSpaceError,
+} from '@/services/googleMeetService';
 
-interface CollaborationPanelProps {
+export interface CollaborationPanelProps {
   onClose?: () => void;
+  getShareUrl?: () => string;
+  onShareMapLink?: () => Promise<boolean | void> | boolean | void;
 }
 
-export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose }) => {
+type CopiedTarget = 'meet' | 'invite' | 'map' | null;
+
+export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
+  onClose,
+  getShareUrl,
+  onShareMapLink,
+}) => {
+  const { googleAccessToken, signInWithGoogle } = useAuth();
+
   const [meetingUrl, setMeetingUrl] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [isGenerating, setIsGenerating] = useState(false);
+  const [meetingCode, setMeetingCode] = useState<string | null>(null);
+  const [isCreatingMeeting, setIsCreatingMeeting] = useState(false);
+  const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
+  const [meetError, setMeetError] = useState<GoogleMeetSpaceError | null>(null);
+  const [authConnectError, setAuthConnectError] = useState<string | null>(null);
+  const [copiedTarget, setCopiedTarget] = useState<CopiedTarget>(null);
+  const [clipboardError, setClipboardError] = useState<string | null>(null);
 
-  const generateMeetLink = () => {
-    setIsGenerating(true);
-    // Simulate API call to Google Workspace/Meet SDK to create a meeting
-    setTimeout(() => {
-      const code = Math.random().toString(36).substring(2, 5) + '-' + Math.random().toString(36).substring(2, 6) + '-' + Math.random().toString(36).substring(2, 5);
-      setMeetingUrl(`https://meet.google.com/${code}`);
-      setIsGenerating(false);
-    }, 1500);
-  };
+  const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const copyLink = () => {
-    if (meetingUrl) {
-      navigator.clipboard.writeText(meetingUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+  useEffect(() => {
+    return () => {
+      if (copyResetTimerRef.current !== null) {
+        clearTimeout(copyResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (googleAccessToken) {
+      setAuthConnectError(null);
+      setMeetError((prev) => (prev?.requiresGoogleAuth ? null : prev));
     }
-  };
+  }, [googleAccessToken]);
+
+  const markCopied = useCallback((target: Exclude<CopiedTarget, null>) => {
+    setCopiedTarget(target);
+    if (copyResetTimerRef.current !== null) {
+      clearTimeout(copyResetTimerRef.current);
+    }
+    copyResetTimerRef.current = setTimeout(() => {
+      setCopiedTarget(null);
+      copyResetTimerRef.current = null;
+    }, 2000);
+  }, []);
+
+  const copyTextToClipboard = useCallback(
+    async (text: string, target: Exclude<CopiedTarget, null>) => {
+      setClipboardError(null);
+      try {
+        if (!navigator?.clipboard?.writeText) {
+          throw new Error('Clipboard access is unavailable in this browser.');
+        }
+        await navigator.clipboard.writeText(text);
+        markCopied(target);
+      } catch {
+        setClipboardError('Could not copy to your clipboard. Please copy the link manually.');
+      }
+    },
+    [markCopied]
+  );
+
+  const handleCreateMeeting = useCallback(async () => {
+    setClipboardError(null);
+    setAuthConnectError(null);
+
+    if (!googleAccessToken) {
+      setMeetError(
+        new GoogleMeetSpaceError(
+          'Google Workspace access is required to create a Google Meet room.',
+          {
+            code: 'missing_token',
+            status: null,
+            retryable: false,
+            requiresGoogleAuth: true,
+          }
+        )
+      );
+      return;
+    }
+
+    setIsCreatingMeeting(true);
+    setMeetError(null);
+
+    try {
+      const space = await createGoogleMeetSpace(googleAccessToken);
+      setMeetingUrl(space.meetingUri);
+      setMeetingCode(space.meetingCode);
+    } catch (err) {
+      if (err instanceof GoogleMeetSpaceError) {
+        setMeetError(err);
+      } else {
+        setMeetError(
+          new GoogleMeetSpaceError(
+            'Could not create a Google Meet room. Please try again.',
+            {
+              code: 'api_error',
+              status: null,
+              retryable: true,
+              requiresGoogleAuth: false,
+              cause: err,
+            }
+          )
+        );
+      }
+    } finally {
+      setIsCreatingMeeting(false);
+    }
+  }, [googleAccessToken]);
+
+  const handleConnectGoogle = useCallback(async () => {
+    setIsConnectingGoogle(true);
+    setAuthConnectError(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Could not connect Google Workspace. Please try again.';
+      setAuthConnectError(message);
+    } finally {
+      setIsConnectingGoogle(false);
+    }
+  }, [signInWithGoogle]);
+
+  const handleCopyMeetLink = useCallback(async () => {
+    if (!meetingUrl) return;
+    await copyTextToClipboard(meetingUrl, 'meet');
+  }, [meetingUrl, copyTextToClipboard]);
+
+  const handleCopyCombinedInvite = useCallback(async () => {
+    if (!meetingUrl) return;
+    const shareUrl = getShareUrl ? getShareUrl() : null;
+    const inviteText = buildSpatialReviewInviteText(meetingUrl, shareUrl);
+    await copyTextToClipboard(inviteText, 'invite');
+  }, [meetingUrl, getShareUrl, copyTextToClipboard]);
+
+  const handleCopyMapLink = useCallback(async () => {
+    setClipboardError(null);
+    if (onShareMapLink) {
+      try {
+        const result = await onShareMapLink();
+        if (result === false) {
+          setClipboardError('Could not copy the map link. Please try again.');
+          return;
+        }
+        markCopied('map');
+      } catch {
+        setClipboardError('Could not copy the map link. Please try again.');
+      }
+      return;
+    }
+
+    if (getShareUrl) {
+      const shareUrl = getShareUrl();
+      await copyTextToClipboard(shareUrl, 'map');
+    }
+  }, [onShareMapLink, getShareUrl, markCopied, copyTextToClipboard]);
+
+  const handleResetMeeting = useCallback(() => {
+    setMeetingUrl(null);
+    setMeetingCode(null);
+    setMeetError(null);
+    setClipboardError(null);
+  }, []);
+
+  const showGoogleAuthPrompt = !meetingUrl && (!googleAccessToken || Boolean(meetError?.requiresGoogleAuth));
+  const canShareMapView = Boolean(onShareMapLink || getShareUrl);
 
   return (
-    <div className="flex flex-col h-full bg-surface-50">
-      <div className="flex items-center justify-between p-4 border-b border-surface-200">
+    <div className="flex flex-col h-full bg-surface-50 rounded-2xl overflow-hidden">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-surface-200">
         <div className="flex items-center gap-2 text-surface-900">
-          <Users className="w-5 h-5" />
-          <h2 className="font-bold">Collaboration</h2>
+          <Users className="w-5 h-5 text-primary-600 shrink-0" aria-hidden="true" />
+          <h2 className="font-bold text-sm">Spatial Meet &amp; Share</h2>
         </div>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
             aria-label="Close collaboration panel"
-            className="p-1 hover:bg-surface-100 rounded-md text-surface-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-state-success focus-visible:ring-offset-2 transition-colors"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-surface-500 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 transition-colors cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         )}
       </div>
 
-      <div className="p-4 flex-1 overflow-y-auto space-y-6">
-        <div className="bg-primary-50 border border-primary-100 rounded-xl p-4 text-center">
-          <div className="w-12 h-12 bg-primary-100 rounded-full flex items-center justify-center mx-auto mb-3">
-            <Video className="w-6 h-6 text-primary-600" />
+      <div className="p-4 flex-1 overflow-y-auto space-y-5">
+        <section
+          aria-labelledby="collaboration-meet-heading"
+          className="bg-primary-50 border border-primary-100 rounded-xl p-4 space-y-3"
+        >
+          <div className="text-center">
+            <div className="w-11 h-11 bg-primary-100 rounded-full flex items-center justify-center mx-auto mb-2.5">
+              <Video className="w-5 h-5 text-primary-600" aria-hidden="true" />
+            </div>
+            <h3 id="collaboration-meet-heading" className="font-bold text-sm text-surface-900 mb-1">
+              Google Meet Session
+            </h3>
+            <p className="text-xs text-surface-600 px-1">
+              Start a live Google Meet video call and share this exact map view with colleagues.
+            </p>
           </div>
-          <h3 className="font-bold text-surface-900 mb-1">Google Meet Integration</h3>
-          <p className="text-xs text-surface-500 mb-4 px-2">
-            Start a virtual spatial review session. Invite colleagues to securely view and annotate this exact urban area.
-          </p>
 
           {!meetingUrl ? (
-            <Button 
-              onClick={generateMeetLink}
-              disabled={isGenerating}
-              className="w-full bg-primary-600 hover:bg-primary-700 text-white font-semibold"
-            >
-              {isGenerating ? (
-                <>
-                  <Video className="w-4 h-4 mr-2 animate-pulse" />
-                  Generating...
-                </>
-              ) : (
-                <>
-                  <Plus className="w-4 h-4 mr-2" />
-                  Create Video Meeting
-                </>
+            <div className="space-y-3">
+              <Button
+                type="button"
+                variant="primary"
+                onClick={handleCreateMeeting}
+                disabled={isCreatingMeeting || isConnectingGoogle}
+                loading={isCreatingMeeting}
+                className="w-full min-h-[44px] font-semibold"
+              >
+                {!isCreatingMeeting && <Plus className="w-4 h-4" aria-hidden="true" />}
+                {isCreatingMeeting ? 'Creating Meeting...' : 'Create Video Meeting'}
+              </Button>
+
+              {showGoogleAuthPrompt && (
+                <InlineAlert
+                  variant="warning"
+                  title="Google Workspace access required"
+                  className="text-left"
+                >
+                  <p>
+                    {meetError?.requiresGoogleAuth
+                      ? meetError.message
+                      : 'Connect your Google Workspace account to create a Google Meet room without leaving the map.'}
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleConnectGoogle}
+                      disabled={isConnectingGoogle || isCreatingMeeting}
+                      loading={isConnectingGoogle}
+                      className="flex-1 min-h-[44px] text-xs font-semibold"
+                    >
+                      {!isConnectingGoogle && <LogIn className="w-3.5 h-3.5" aria-hidden="true" />}
+                      Connect Google Workspace
+                    </Button>
+                    {meetError?.retryable && googleAccessToken && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={handleCreateMeeting}
+                        disabled={isCreatingMeeting}
+                        className="min-h-[44px] px-3 text-xs font-semibold"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                        Retry
+                      </Button>
+                    )}
+                  </div>
+                </InlineAlert>
               )}
-            </Button>
+
+              {meetError && !meetError.requiresGoogleAuth && (
+                <InlineAlert
+                  variant="error"
+                  title="Could not create meeting"
+                  className="text-left"
+                >
+                  <p>{meetError.message}</p>
+                  {meetError.retryable && (
+                    <div className="pt-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleCreateMeeting}
+                        disabled={isCreatingMeeting}
+                        className="w-full min-h-[44px] text-xs font-semibold"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                        Retry
+                      </Button>
+                    </div>
+                  )}
+                </InlineAlert>
+              )}
+
+              {authConnectError && (
+                <InlineAlert
+                  variant="error"
+                  title="Google sign-in failed"
+                  className="text-left"
+                >
+                  <p>{authConnectError}</p>
+                </InlineAlert>
+              )}
+            </div>
           ) : (
             <div className="space-y-3">
-              <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 flex justify-between items-center text-sm">
-                <span className="text-surface-700 font-mono turncate overflow-hidden">{meetingUrl}</span>
-                <button 
+              <div className="bg-surface-50 border border-surface-200 rounded-lg pl-3 pr-1.5 py-1.5 flex justify-between items-center gap-2 text-sm">
+                <div className="min-w-0 flex-1 text-left">
+                  <span className="block text-surface-800 font-mono text-xs truncate" title={meetingUrl}>
+                    {meetingUrl}
+                  </span>
+                  {meetingCode && (
+                    <span className="block text-[11px] text-surface-500">
+                      Room code: {meetingCode}
+                    </span>
+                  )}
+                </div>
+                <button
                   type="button"
-                  onClick={copyLink}
-                  aria-label={copied ? "Meeting link copied to clipboard" : "Copy meeting link to clipboard"}
-                  className="p-1.5 hover:bg-surface-100 rounded-md text-surface-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-state-success focus-visible:ring-offset-2 transition-colors"
-                  title="Copy link"
+                  onClick={handleCopyMeetLink}
+                  aria-label={
+                    copiedTarget === 'meet'
+                      ? 'Meeting link copied to clipboard'
+                      : 'Copy meeting link to clipboard'
+                  }
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-surface-600 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 transition-colors cursor-pointer"
+                  title="Copy Meet link"
                 >
-                  {copied ? <Check className="w-4 h-4 text-state-success" /> : <Copy className="w-4 h-4" />}
+                  {copiedTarget === 'meet' ? (
+                    <Check className="w-4 h-4 text-state-success" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-4 h-4" aria-hidden="true" />
+                  )}
                 </button>
               </div>
-              
+
               <div className="flex gap-2">
-                <a 
-                  href={meetingUrl} 
-                  target="_blank" 
+                <a
+                  href={meetingUrl}
+                  target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 flex items-center justify-center gap-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white px-4 py-2 rounded-lg font-semibold text-sm transition-colors shadow-sm"
+                  className="flex-1 inline-flex min-h-[44px] items-center justify-center gap-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white px-4 py-2 rounded-lg font-semibold text-sm transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
                 >
-                  <ExternalLink className="w-4 h-4" />
+                  <ExternalLink className="w-4 h-4" aria-hidden="true" />
                   Join Now
                 </a>
-                <Button variant="outline" onClick={() => setMeetingUrl(null)} className="px-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleResetMeeting}
+                  className="min-h-[44px] px-3"
+                >
                   Reset
                 </Button>
               </div>
+
+              {getShareUrl && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={handleCopyCombinedInvite}
+                  className="w-full min-h-[44px] text-xs font-semibold"
+                >
+                  {copiedTarget === 'invite' ? (
+                    <>
+                      <Check className="w-4 h-4 text-state-success" aria-hidden="true" />
+                      Invite Copied
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="w-4 h-4" aria-hidden="true" />
+                      Copy Invite + Map Link
+                    </>
+                  )}
+                </Button>
+              )}
             </div>
           )}
-        </div>
+        </section>
 
-        <div>
-           <h4 className="text-xs font-bold uppercase tracking-widest text-surface-500 mb-3 ml-1">Team Workspace</h4>
-           <div className="bg-surface-50 border border-surface-100 rounded-lg p-3 text-center">
-             <LinkIcon className="w-5 h-5 text-surface-400 mx-auto mb-2" />
-             <p className="text-xs text-surface-500">
-               Live map synchronization is disabled in standard view. Click to initiate a shared multiplayer canvas.
-             </p>
-           </div>
-        </div>
+        <section aria-labelledby="collaboration-share-map-heading">
+          <h4
+            id="collaboration-share-map-heading"
+            className="text-xs font-bold uppercase tracking-widest text-surface-500 mb-2.5 ml-1"
+          >
+            Share Current Map View
+          </h4>
+          <div className="bg-surface-100/70 border border-surface-200 rounded-xl p-3.5 space-y-3">
+            <div className="flex items-start gap-2.5">
+              <LinkIcon className="w-4 h-4 text-primary-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="text-xs text-surface-600 leading-relaxed">
+                Copy a direct link to this exact map viewport, zoom level, basemap, and active layers.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleCopyMapLink}
+              disabled={!canShareMapView}
+              className="w-full min-h-[44px] text-xs font-semibold"
+            >
+              {copiedTarget === 'map' ? (
+                <>
+                  <Check className="w-4 h-4 text-state-success" aria-hidden="true" />
+                  Map Link Copied
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4" aria-hidden="true" />
+                  Copy Map Link
+                </>
+              )}
+            </Button>
+          </div>
+        </section>
+
+        {clipboardError && (
+          <InlineAlert variant="error" title="Clipboard unavailable">
+            <p>{clipboardError}</p>
+          </InlineAlert>
+        )}
       </div>
     </div>
   );
