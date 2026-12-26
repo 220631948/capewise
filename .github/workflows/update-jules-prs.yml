@@ -49,6 +49,10 @@
 #     condition (keeping `do-not-merge`, `no-autoupdate`, draft, and
 #     conflict skips) and aligned sweep concurrency onto the shared
 #     `pr-branch-sync-sweep` group with `auto-rebase-and-merge.yml`.
+#   - 2026-12-26: added fail-closed token guard so `update-branches`
+#     exits cleanly with a warning and summary notice when the minted
+#     GitHub App token is empty instead of running `gh pr update-branch`
+#     with `secrets.GITHUB_TOKEN`.
 #
 # AI AGENT NOTES:
 #   - Keep `--rebase` flag removed: merge updates are safer
@@ -93,7 +97,7 @@ jobs:
           if [[ -n "$AUTOMATION_APP_ID" && -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; falling back to GITHUB_TOKEN (updated PR branches may not trigger pull_request: synchronize)."
+            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; branch updates will be skipped to avoid action_required CI deadlocks (see docs/operations/github-automation-app.md)."
             echo "configured=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -114,18 +118,32 @@ jobs:
           steps.app_token.outputs.token == ''
         shell: bash
         run: |
-          echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (updated PR branches may not trigger pull_request: synchronize)."
+          echo "::warning::Failed to mint GitHub App installation token; branch updates will be skipped to avoid action_required CI deadlocks (see docs/operations/github-automation-app.md)."
 
       - name: Fetch open PRs and update stale branches
         shell: bash
         env:
-          GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          HAS_APP_TOKEN: ${{ steps.app_token.outputs.token != '' }}
+          REPO: ${{ github.repository }}
         run: |
-          echo "## Branch Update Run — $(date -u '+%Y-%m-%d %H:%M UTC')" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "## Branch Update Run — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$HAS_APP_TOKEN" != "true" ]]; then
+            echo "::warning::Skipping all PR branch updates because GitHub App installation token is unavailable (missing AUTOMATION_APP_ID / AUTOMATION_APP_PRIVATE_KEY or token minting failed). See docs/operations/github-automation-app.md."
+            {
+              echo "⚠️ **Skipped (missing App token):** GitHub App installation token is unavailable. \`gh pr update-branch\` was not executed with \`GITHUB_TOKEN\` to prevent \`action_required\` CI deadlocks."
+              echo ""
+              echo "See \`docs/operations/github-automation-app.md\` for provisioning \`AUTOMATION_APP_ID\` and \`AUTOMATION_APP_PRIVATE_KEY\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
 
           OPEN_PRS=$(gh pr list \
-            --repo "${{ github.repository }}" \
+            --repo "$REPO" \
             --state open \
             --limit 100 \
             --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid \
@@ -181,7 +199,7 @@ jobs:
             # loop on the first non-zero update instead of reporting it per PR.
             UPDATE_EXIT=0
             UPDATE_RESULT=$(gh pr update-branch "$PR_NUM" \
-              --repo "${{ github.repository }}" \
+              --repo "$REPO" \
               2>&1) || UPDATE_EXIT=$?
 
             if [[ $UPDATE_EXIT -eq 0 ]]; then
