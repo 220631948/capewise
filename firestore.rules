@@ -158,6 +158,10 @@ service cloud.firestore {
       return isAuth() && resource.data.get('ownerUid', '') == request.auth.uid;
     }
 
+    function isLegacyUntenantedOwner() {
+      return isDocOwner() && (resource.data.get('tenantId', '') == '' || resource.data.get('tenantId', null) == null);
+    }
+
     // A tenant-less (solo) user stores documents tagged with their own uid.
     // Ownership therefore scopes correctly when the document carries no
     // tenantId at all, or carries one equal to the caller's own uid — never
@@ -432,18 +436,10 @@ service cloud.firestore {
 
     // ─── Tasks (tenant-scoped with legacy ownerUid compatibility) ────
     match /tasks/{taskId} {
-      allow read: if isDocTenantMember()
-        || (isDocOwner() && (resource.data.get('tenantId', '') == '' || resource.data.get('tenantId', null) == null));
+      allow read: if isDocTenantMember() || isLegacyUntenantedOwner();
       allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
-      allow update: if (
-        isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')))
-      ) || (
-        isDocOwner() &&
-        (resource.data.get('tenantId', '') == '' || resource.data.get('tenantId', null) == null) &&
-        isRequestTenantMatch()
-      );
-      allow delete: if (isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', ''))))
-        || (isDocOwner() && (resource.data.get('tenantId', '') == '' || resource.data.get('tenantId', null) == null));
+      allow update: if (isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')))) || (isLegacyUntenantedOwner() && isRequestTenantMatch());
+      allow delete: if (isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')))) || isLegacyUntenantedOwner();
     }
 
     // ─── Watchlists (user-scoped) ────────────────────────────────────
