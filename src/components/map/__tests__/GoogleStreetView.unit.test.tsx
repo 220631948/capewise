@@ -28,6 +28,7 @@
  *   Output: DOM and callback assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Replaced raw domain substring checks with URL hostname parsing via `new URL()` to satisfy CodeQL `js/incomplete-url-substring-sanitization`.
  *   - 2026-12-26: Created to enforce honest Street View fallbacks and badge hiding.
  *
  * AI AGENT NOTES:
@@ -42,6 +43,24 @@ import path from 'node:path';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { GoogleStreetView } from '../GoogleStreetView';
+
+const BLOCKED_FALLBACK_HOSTS = new Set(['images.unsplash.com', 'unsplash.com', 'placehold.co']);
+
+function findBlockedFallbackHosts(text: string): string[] {
+  const matches = text.match(/https?:\/\/[^\s'"`<>)]+/gi) ?? [];
+  const found: string[] = [];
+  for (const raw of matches) {
+    try {
+      const hostname = new URL(raw).hostname.toLowerCase();
+      if (BLOCKED_FALLBACK_HOSTS.has(hostname)) {
+        found.push(hostname);
+      }
+    } catch {
+      // Ignore malformed URL fragments
+    }
+  }
+  return found;
+}
 
 interface DomEnv {
   dom: JSDOM;
@@ -146,8 +165,7 @@ describe('GoogleStreetView', () => {
     const unavailable = container.querySelector('[data-testid="google-street-view-unavailable"]');
     assert.ok(unavailable, 'should render local Street View Unavailable placeholder');
     assert.ok(unavailable.textContent?.includes('Street View Unavailable'));
-    assert.ok(!container.innerHTML.includes('images.unsplash.com'));
-    assert.ok(!container.innerHTML.includes('placehold.co'));
+    assert.deepEqual(findBlockedFallbackHosts(container.innerHTML), []);
     assert.equal(availabilityEvents.at(-1), false);
   });
 
@@ -172,7 +190,6 @@ describe('GoogleStreetView', () => {
       path.resolve(process.cwd(), 'src/components/map/GoogleStreetView.tsx'),
       'utf8',
     );
-    assert.ok(!source.includes('images.unsplash.com'));
-    assert.ok(!source.includes('placehold.co'));
+    assert.deepEqual(findBlockedFallbackHosts(source), []);
   });
 });

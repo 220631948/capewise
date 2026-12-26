@@ -30,6 +30,7 @@
  *   Output: DOM, payload, and source-hygiene assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Replaced raw domain substring checks with URL hostname parsing via `new URL()` to satisfy CodeQL `js/incomplete-url-substring-sanitization`.
  *   - 2026-12-26: Created for null-safe valuation and honest Street View fallback regression coverage.
  *
  * AI AGENT NOTES:
@@ -44,6 +45,24 @@ import path from 'node:path';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { resolvePdfValuation, type PropertyPDFData } from '@/utils/pdfGenerator';
+
+const BLOCKED_FALLBACK_HOSTS = new Set(['images.unsplash.com', 'unsplash.com', 'placehold.co']);
+
+function findBlockedFallbackHosts(text: string): string[] {
+  const matches = text.match(/https?:\/\/[^\s'"`<>)]+/gi) ?? [];
+  const found: string[] = [];
+  for (const raw of matches) {
+    try {
+      const hostname = new URL(raw).hostname.toLowerCase();
+      if (BLOCKED_FALLBACK_HOSTS.has(hostname)) {
+        found.push(hostname);
+      }
+    } catch {
+      // Ignore malformed URL fragments
+    }
+  }
+  return found;
+}
 
 interface DomEnv {
   dom: JSDOM;
@@ -315,8 +334,7 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     const unavailable = container.querySelector('[data-testid="feature-popup-streetview-unavailable"]');
     assert.ok(unavailable, 'should render local Street View Unavailable placeholder');
     assert.ok(unavailable.textContent?.includes('Street View Unavailable'));
-    assert.ok(!container.innerHTML.includes('images.unsplash.com'));
-    assert.ok(!container.innerHTML.includes('placehold.co'));
+    assert.deepEqual(findBlockedFallbackHosts(container.innerHTML), []);
   });
 
   it('renders local Street View Unavailable state and hides orientation HUD badge when modal image fails to load', async () => {
@@ -355,7 +373,7 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     );
     assert.ok(modalUnavailable, 'should render local modal Street View Unavailable state');
     assert.ok(modalUnavailable.textContent?.includes('Street View Unavailable'));
-    assert.ok(!env!.dom.window.document.body.innerHTML.includes('placehold.co'));
+    assert.deepEqual(findBlockedFallbackHosts(env!.dom.window.document.body.innerHTML), []);
   });
 
   it('contains zero images.unsplash.com or placehold.co URLs in FeaturePopup.tsx', () => {
@@ -363,7 +381,6 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
       path.resolve(process.cwd(), 'src/components/map/FeaturePopup.tsx'),
       'utf8',
     );
-    assert.ok(!source.includes('images.unsplash.com'));
-    assert.ok(!source.includes('placehold.co'));
+    assert.deepEqual(findBlockedFallbackHosts(source), []);
   });
 });
