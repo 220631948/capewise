@@ -68,6 +68,7 @@ import { cn } from '@/lib/utils';
 import { IconButton } from '@/components/ui/IconButton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import { useMap } from 'react-map-gl/maplibre';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 
 export type DrawMode = 'select' | 'point' | 'line' | 'polygon' | 'square' | 'edit' | 'radius';
 
@@ -163,7 +164,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
           title="Expand Draw Tools"
           onClick={() => {
             setIsMinimized(false);
-            window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'draw-toolbar' } }));
+            useOverlayRegistry.getState().requestHudExclusiveExpand('draw-toolbar');
           }}
           className="rounded-xl"
         />

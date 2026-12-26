@@ -9,19 +9,16 @@
  *   PMTiles v3 vector cadastral archives via HTTP Range Requests (PBI-051 / ADR-0028).
  *
  * RESPONSIBILITIES:
- *   - Parse and serialize 127-byte PMTiles v3 binary headers
- *   - Translate between (z, x, y) tile coordinates and Hilbert curve tile IDs
+ *   - Parse 127-byte PMTiles v3 binary headers
  *   - Provide mock and HTTP range-reader abstractions for zero-dependency execution
  *   - Enforce Cape Town spatial bounds and reject Null Island queries
- *   - Scrub parcel attributes to guarantee zero-PII in tile metadata
  *
  * ARCHITECTURE ROLE:
  *   Core spatial service for serverless cadastral vector tile delivery.
  *
  * KEY ELEMENTS:
- *   - parsePmtilesHeader, serializePmtilesHeader
- *   - zxyToTileId, tileIdToZxy
- *   - MockBlobRangeSource, PmtilesCadastreService, sanitizeCadastreAttributes
+ *   - parsePmtilesHeader
+ *   - MockBlobRangeSource, PmtilesCadastreService
  *
  * DEPENDENCIES:
  *   - node:buffer
@@ -34,61 +31,12 @@ import {
   PmtilesHeader,
   PmtilesMetadata,
   PmtilesValidationError,
-  TileCoordinates,
-  CadastreTileFeature,
   PMTILES_COCT_BOUNDS,
   isWithinCadastreBounds,
 } from '../../types/cadastreTiles.js';
 
-export const PMTILES_MAGIC = 0x4d50; // 'PM' in little-endian (0x50, 0x4D)
 export const PMTILES_VERSION = 3;
 export const PMTILES_HEADER_SIZE_BYTES = 127;
-
-/**
- * Encodes a PMTiles v3 binary header (127 bytes).
- */
-export function serializePmtilesHeader(header: PmtilesHeader): Buffer {
-  const buf = Buffer.alloc(PMTILES_HEADER_SIZE_BYTES);
-
-  // Magic bytes 'PM'
-  buf.writeUInt8(0x50, 0); // 'P'
-  buf.writeUInt8(0x4d, 1); // 'M'
-  buf.writeUInt8(header.specVersion, 2);
-
-  // Offsets and lengths (little endian uint64 encoded into uint32 pairs)
-  buf.writeBigUInt64LE(BigInt(header.rootDirectoryOffset), 3);
-  buf.writeBigUInt64LE(BigInt(header.rootDirectoryLength), 11);
-  buf.writeBigUInt64LE(BigInt(header.jsonMetadataOffset), 19);
-  buf.writeBigUInt64LE(BigInt(header.jsonMetadataLength), 27);
-  buf.writeBigUInt64LE(BigInt(header.leafDirectoryOffset), 35);
-  buf.writeBigUInt64LE(BigInt(header.leafDirectoryLength), 43);
-  buf.writeBigUInt64LE(BigInt(header.tileDataOffset), 51);
-  buf.writeBigUInt64LE(BigInt(header.tileDataLength), 59);
-
-  buf.writeBigUInt64LE(BigInt(header.numAddressedTiles), 67);
-  buf.writeBigUInt64LE(BigInt(header.numTileEntries), 75);
-  buf.writeBigUInt64LE(BigInt(header.numTileContents), 83);
-
-  buf.writeUInt8(header.clustered ? 1 : 0, 91);
-  buf.writeUInt8(header.internalCompression === 'gzip' ? 1 : header.internalCompression === 'zstd' ? 2 : 0, 92);
-  buf.writeUInt8(header.tileCompression === 'gzip' ? 1 : header.tileCompression === 'zstd' ? 2 : 0, 93);
-  buf.writeUInt8(header.tileType === 'mvt' ? 1 : header.tileType === 'png' ? 2 : 0, 94);
-
-  buf.writeUInt8(header.minZoom, 95);
-  buf.writeUInt8(header.maxZoom, 96);
-
-  // Bounds scaled by 1e7 as 32-bit signed integers
-  buf.writeInt32LE(Math.round(header.minLon * 1e7), 97);
-  buf.writeInt32LE(Math.round(header.minLat * 1e7), 101);
-  buf.writeInt32LE(Math.round(header.maxLon * 1e7), 105);
-  buf.writeInt32LE(Math.round(header.maxLat * 1e7), 109);
-
-  buf.writeUInt8(header.centerZoom, 113);
-  buf.writeInt32LE(Math.round(header.centerLon * 1e7), 114);
-  buf.writeInt32LE(Math.round(header.centerLat * 1e7), 118);
-
-  return buf;
-}
 
 /**
  * Parses a 127-byte PMTiles v3 binary header.
@@ -185,70 +133,6 @@ export function parsePmtilesHeader(buf: Uint8Array | Buffer): PmtilesHeader {
 }
 
 /**
- * Maps tile coordinates (z, x, y) to a canonical tileId using Morton/Z-order curve.
- */
-export function zxyToTileId(z: number, x: number, y: number): bigint {
-  if (z < 0 || z > 30 || x < 0 || y < 0 || x >= Math.pow(2, z) || y >= Math.pow(2, z)) {
-    throw new PmtilesValidationError(
-      `Invalid tile coordinates: z=${z}, x=${x}, y=${y}`,
-      'INVALID_TILE_COORDINATES',
-    );
-  }
-
-  // Base offset for zoom level z: sum_{i=0}^{z-1} 4^i = (4^z - 1) / 3
-  let acc = 0n;
-  for (let i = 0; i < z; i++) {
-    acc += 1n << BigInt(2 * i);
-  }
-
-  // Interleave bits of x and y (Morton curve)
-  let d = 0n;
-  for (let i = 0; i < z; i++) {
-    const bitX = (BigInt(x) >> BigInt(i)) & 1n;
-    const bitY = (BigInt(y) >> BigInt(i)) & 1n;
-    d |= (bitX << BigInt(2 * i)) | (bitY << BigInt(2 * i + 1));
-  }
-
-  return acc + d;
-}
-
-/**
- * Inverts tileId to (z, x, y) coordinates.
- */
-export function tileIdToZxy(tileId: bigint | number): TileCoordinates {
-  const id = BigInt(tileId);
-  if (id < 0n) {
-    throw new PmtilesValidationError(`Negative tileId: ${tileId}`, 'INVALID_TILE_COORDINATES');
-  }
-
-  let z = 0;
-  let remaining = id;
-
-  while (true) {
-    const countAtZoom = 1n << BigInt(2 * z);
-    if (remaining < countAtZoom) {
-      break;
-    }
-    remaining -= countAtZoom;
-    z++;
-    if (z > 30) {
-      throw new PmtilesValidationError(`tileId exceeds zoom 30: ${tileId}`, 'INVALID_TILE_COORDINATES');
-    }
-  }
-
-  let x = 0;
-  let y = 0;
-  for (let i = 0; i < z; i++) {
-    const bitX = Number((remaining >> BigInt(2 * i)) & 1n);
-    const bitY = Number((remaining >> BigInt(2 * i + 1)) & 1n);
-    x |= bitX << i;
-    y |= bitY << i;
-  }
-
-  return { z, x, y };
-}
-
-/**
  * In-memory Mock range source simulating an Azure Blob Storage object supporting HTTP Range Requests.
  */
 export class MockBlobRangeSource {
@@ -272,58 +156,6 @@ export class MockBlobRangeSource {
     const end = Math.min(offset + length, this.buffer.length);
     return new Uint8Array(this.buffer.subarray(offset, end));
   }
-}
-
-/**
- * Zero-PII sanitization for cadastre features extracted from tile properties.
- */
-export function sanitizeCadastreAttributes(raw: Record<string, unknown>): CadastreTileFeature {
-  const sg26 = typeof raw.sg26 === 'string' ? raw.sg26 : typeof raw.SG26 === 'string' ? raw.SG26 : 'UNKNOWN_SG26';
-  const erfNumber =
-    typeof raw.erfNumber === 'string'
-      ? raw.erfNumber
-      : typeof raw.ERF_NO === 'string'
-      ? raw.ERF_NO
-      : typeof raw.erf_no === 'string'
-      ? raw.erf_no
-      : undefined;
-
-  const zoning =
-    typeof raw.zoning === 'string'
-      ? raw.zoning
-      : typeof raw.ZONING === 'string'
-      ? raw.ZONING
-      : typeof raw.dms_zoning === 'string'
-      ? raw.dms_zoning
-      : undefined;
-
-  const suburb =
-    typeof raw.suburb === 'string'
-      ? raw.suburb
-      : typeof raw.SUBURB === 'string'
-      ? raw.SUBURB
-      : typeof raw.suburb_name === 'string'
-      ? raw.suburb_name
-      : undefined;
-
-  const areaM2 =
-    typeof raw.areaM2 === 'number'
-      ? raw.areaM2
-      : typeof raw.AREA_M2 === 'number'
-      ? raw.AREA_M2
-      : typeof raw.calc_area === 'number'
-      ? raw.calc_area
-      : undefined;
-
-  // Strict assurance: zero PII fields are copied over (no ownerName, telephone, idNumber, email)
-  return {
-    sg26,
-    erfNumber,
-    zoning,
-    suburb,
-    areaM2,
-    provenance: 'cct-cadastre-pmtiles',
-  };
 }
 
 /**

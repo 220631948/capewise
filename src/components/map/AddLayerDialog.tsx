@@ -53,7 +53,7 @@ import { Input } from '../ui/Input';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { InlineAlert } from '@/components/ui/InlineAlert';
-import { useTenantData } from '../../hooks/useTenantData';
+import { useTenantData, SUPPORTED_GIS_OVERLAY_ACCEPT } from '../../hooks/useTenantData';
 import { useProfile } from '../../contexts/useProfile';
 import { FolderUp, Link as LinkIcon, X, CheckCircle2, AlertTriangle } from 'lucide-react';
 
@@ -68,11 +68,12 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
   // Upload Tab state
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadName, setUploadName] = useState('');
+  const [enrichWithCoct, setEnrichWithCoct] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [showValidation, setShowValidation] = useState(false);
   
   const { profile } = useProfile();
-  const { importGeoJSON, isImporting, validationResults } = useTenantData();
+  const { importGeoJSON, isImporting, validationResults, lastUploadResult } = useTenantData();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleDetect = () => {
@@ -115,20 +116,20 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
   const handleUploadSubmit = async () => {
     if (!uploadFile || !profile?.tenantId) return;
 
-    const renamedFile = new File([uploadFile], uploadName ? `${uploadName}.geojson` : uploadFile.name, {
-      type: uploadFile.type
-    });
-
     try {
       setUploadError(null);
-      await importGeoJSON(renamedFile, profile.tenantId);
+      await importGeoJSON(uploadFile, profile.tenantId, {
+        layerName: uploadName.trim() || undefined,
+        enrichWithCoct,
+      });
       setShowValidation(true);
-      // Wait a moment so user can see validation results before closing
+      // Wait a moment so user can see validation/enrichment results before closing
       setTimeout(() => {
         onClose();
       }, 4000);
-    } catch (err: any) {
-      setUploadError(err.message || 'Validation or upload failed.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Validation or upload failed.';
+      setUploadError(msg);
     }
   };
 
@@ -152,7 +153,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
           </Button>
         </div>
         <DialogDescription className="text-[11px] text-surface-500 mb-4 font-medium leading-relaxed">
-          Import data via URL or upload a GeoJSON file.
+          Import data via URL or upload a GeoJSON, KML, KMZ, or zipped Shapefile.
         </DialogDescription>
         
         <Tabs value={tab} onValueChange={(v) => setTab(v as 'url' | 'upload')}>
@@ -219,7 +220,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               >
                 <FolderUp className="w-8 h-8 text-surface-400 mb-3" aria-hidden="true" />
                 <p className="text-xs font-medium text-surface-700 dark:text-surface-300">Click to browse or drag file here</p>
-                <p className="text-[10px] text-surface-400 mt-1">Supports .geojson up to 10MB</p>
+                <p className="text-[10px] text-surface-400 mt-1">Supports .geojson, .kml, .kmz, or zipped Shapefile (.zip) up to 25MB</p>
               </button>
             ) : (
               <div className="bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 p-4 rounded-xl relative">
@@ -248,12 +249,27 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                      className="h-10 bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 text-xs rounded-lg font-medium text-surface-900 dark:text-surface-100"
                    />
                 </div>
+
+                <label className="mt-3 flex items-start gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={enrichWithCoct}
+                    onChange={(e) => setEnrichWithCoct(e.target.checked)}
+                    className="mt-0.5 rounded border-surface-300 text-primary-500 focus:ring-focus-ring"
+                  />
+                  <span className="text-[11px] text-surface-700 dark:text-surface-300 leading-snug">
+                    <strong className="font-semibold">Enrich with CoCT cadastre &amp; zoning</strong>
+                    <span className="block text-[10px] text-surface-500">
+                      Runs an async spatial lookup in the background to attach erf numbers, zoning, and official addresses.
+                    </span>
+                  </span>
+                </label>
               </div>
             )}
             
             <input 
               type="file" 
-              accept=".geojson,application/json" 
+              accept={SUPPORTED_GIS_OVERLAY_ACCEPT}
               className="hidden" 
               ref={fileInputRef}
               onChange={handleFileChange}
@@ -274,7 +290,19 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                   <span className="font-bold text-state-success">Upload Successful</span>
                 </div>
                 <div className="space-y-1.5 text-state-success">
-                  <p><strong>{validationResults.valid}</strong> / {validationResults.total} features fully schema compliant.</p>
+                  <p>
+                    <strong>{lastUploadResult?.validFeatureCount ?? validationResults.valid}</strong> / {validationResults.total} features normalized to WGS84.
+                  </p>
+                  {lastUploadResult?.crs?.reprojected && (
+                    <p className="text-[11px] opacity-90">
+                      Reprojected from <strong>{lastUploadResult.crs.name}</strong> to EPSG:4326.
+                    </p>
+                  )}
+                  {lastUploadResult?.jobId && (
+                    <p className="text-[11px] opacity-90">
+                      Background CoCT enrichment started (Job <code className="font-mono">{lastUploadResult.jobId}</code>).
+                    </p>
+                  )}
                   {(validationResults.missingErfNumber > 0 || validationResults.missingMunicipality > 0 || validationResults.missingZoning > 0) && (
                     <div className="mt-2 pt-2 border-t border-state-success/50">
                       <p className="font-semibold text-state-success mb-1 flex items-center gap-1">

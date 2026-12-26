@@ -81,6 +81,13 @@ import {
   CartesianGrid,
   ReferenceArea
 } from 'recharts';
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_TOOLTIP_CONTENT_STYLE,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+} from '@/lib/chartTheme';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { auth, db } from '@/lib/firebase';
@@ -826,7 +833,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 </div>
 
                 {/* CHART INJECTIONS */}
-                <div className="h-64 border border-surface-200 bg-surface-900/20 rounded-xl overflow-hidden p-4 relative font-mono text-xs">
+                <div className="h-64 border border-surface-200 bg-surface-50 rounded-xl overflow-hidden p-4 relative font-mono text-xs">
                   <AccessibleChartContainer
                     label="Predictive analytics and temporal charting line chart"
                     summary={`Compares Baseline Model index and ${analyticMode === 'precinct' ? 'Precinct Alpha Forecast' : 'Logistics Sector Index'} from ${PREDICTIVE_SURVEYS[0].year} to ${PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].year}, reaching ${analyticMode === 'precinct' ? PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].precinct : PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].commercial}% versus ${PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].baseline}% baseline.`}
@@ -846,33 +853,41 @@ export const FeatureVerificationPage: React.FC = () => {
                   >
                     <ResponsiveContainer width="100%" height={256} minWidth={100} minHeight={200}>
                       <LineChart data={PREDICTIVE_SURVEYS} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border-default)" opacity={0.6} />
-                        <XAxis dataKey="year" stroke="var(--fg-secondary)" tick={{ fill: 'var(--fg-secondary)' }} fontSize={10} fontStyle="bold" />
-                        <YAxis stroke="var(--fg-secondary)" tick={{ fill: 'var(--fg-secondary)' }} fontSize={10} fontStyle="bold" label={{ value: 'Index %', angle: -90, position: 'insideLeft', offset: 10, fill: 'var(--fg-secondary)' }} />
+                        <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.grid} opacity={0.6} />
+                        <XAxis dataKey="year" stroke={CHART_COLORS.axis} tick={CHART_AXIS_TICK} fontSize={10} fontStyle="bold" />
+                        <YAxis
+                          stroke={CHART_COLORS.axis}
+                          tick={CHART_AXIS_TICK}
+                          fontSize={10}
+                          fontStyle="bold"
+                          label={{ value: 'Index %', angle: -90, position: 'insideLeft', offset: 10, fill: CHART_COLORS.axis }}
+                        />
                         <Tooltip 
-                          contentStyle={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-default)', color: 'var(--fg-primary)', borderRadius: '8px', fontSize: '11px', fontFamily: 'monospace' }}
-                          labelStyle={{ color: 'var(--fg-secondary)' }}
+                          contentStyle={{ ...CHART_TOOLTIP_CONTENT_STYLE, fontFamily: 'monospace' }}
+                          itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                          labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                         />
                         {/* Prediction Reference Area */}
                         <ReferenceArea 
                           x1="2026" 
                           x2="2030" 
-                          fill="var(--color-primary-500)" 
-                          fillOpacity={0.06} 
-                          label={{ value: 'PREDICTED MODELING WINDOW', position: 'top', fill: 'var(--fg-secondary)', fontSize: 8, fontWeight: 'bold' }} 
+                          fill={CHART_COLORS.series1} 
+                          fillOpacity={0.08} 
+                          label={{ value: 'PREDICTED MODELING WINDOW', position: 'top', fill: CHART_COLORS.axis, fontSize: 10, fontWeight: 'bold' }} 
                         />
                         <Line 
                           type="monotone" 
                           dataKey="baseline" 
-                          stroke="var(--state-info)" 
+                          stroke={CHART_COLORS.series3} 
                           strokeWidth={2} 
+                          strokeDasharray="4 4"
                           dot={false}
                           name="Baseline Model index" 
                         />
                         <Line 
                           type="monotone" 
                           dataKey={analyticMode === 'precinct' ? 'precinct' : 'commercial'} 
-                          stroke="var(--color-primary-500)" 
+                          stroke={CHART_COLORS.series1} 
                           strokeWidth={2.5} 
                           name={analyticMode === 'precinct' ? 'Precinct Alpha Forecast' : 'Logistics Sector Index'} 
                         />
