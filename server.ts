@@ -453,6 +453,7 @@ import {
 } from './src/server/routes/tenantOverlayRoutes.ts';
 import {
   createAzureTenantOverlayBlobStore,
+  shouldStartInProcessTenantOverlayWorker,
   startTenantOverlayWorker,
 } from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
@@ -5251,10 +5252,12 @@ async function startServer() {
     }),
   );
 
-  // Start background worker for `_jobs` `tile_recompute` tasks when Firestore and Azure Blob are configured.
+  // Tenant overlay rebuilds are handled by the isolated Cloud Function
+  // (`onTileRecomputeJobCreated`) on `_jobs` creation. Only start the legacy
+  // in-process polling worker when explicitly opted in for local development.
   const overlayAzureCfg = getAzureStorageConfig();
   const overlayDb = getDb();
-  if (overlayAzureCfg && overlayDb) {
+  if (shouldStartInProcessTenantOverlayWorker() && overlayAzureCfg && overlayDb) {
     startTenantOverlayWorker({
       db: overlayDb as any,
       blobStore: createAzureTenantOverlayBlobStore({

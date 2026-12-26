@@ -37,7 +37,7 @@
  * ============================================================
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.validateInviteCode = exports.gisAgent = exports.onPropertyUpdated = exports.onPropertyCreated = void 0;
+exports.onTileRecomputeJobCreated = exports.validateInviteCode = exports.gisAgent = exports.onPropertyUpdated = exports.onPropertyCreated = void 0;
 /**
  * ============================================================
  * FILE: functions/src/index.ts
@@ -86,4 +86,6 @@ var gisAgent_1 = require("./gisAgent");
 Object.defineProperty(exports, "gisAgent", { enumerable: true, get: function () { return gisAgent_1.gisAgent; } });
 var invite_1 = require("./invite");
 Object.defineProperty(exports, "validateInviteCode", { enumerable: true, get: function () { return invite_1.validateInviteCode; } });
+var tenantOverlayWorker_1 = require("./tenantOverlayWorker");
+Object.defineProperty(exports, "onTileRecomputeJobCreated", { enumerable: true, get: function () { return tenantOverlayWorker_1.onTileRecomputeJobCreated; } });
 //# sourceMappingURL=index.js.map
