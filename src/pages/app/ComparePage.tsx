@@ -68,6 +68,7 @@ import {
   Info,
   Link2,
   Download,
+  Loader2,
 } from 'lucide-react';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { Button, EmptyState } from '@/components/ui';
@@ -205,8 +206,14 @@ export const ComparePage = () => {
   useRouteMeta({ title: 'Compare Targets — CapeWise GIS' });
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { compareItems, dossierEntries, addToCompare, removeFromCompare, clearCompare } =
-    useCompareState();
+  const {
+    compareItems,
+    dossierEntries,
+    hydrationStatus,
+    addToCompare,
+    removeFromCompare,
+    clearCompare,
+  } = useCompareState();
   const { projects } = useProjects();
   const { toast } = useToast();
   const [weights, setWeights] = useState<ScenarioWeights>(() =>
@@ -334,6 +341,12 @@ export const ComparePage = () => {
   const scoreById = useMemo(
     () => new Map(scores.map((s) => [s.id, s])),
     [scores]
+  );
+  const isHydratingParcels = compareItems.some(
+    (item) =>
+      item.type === 'parcel' &&
+      (hydrationStatus[item.id] === 'loading' ||
+        entryById.get(item.id)?.hydrationStatus === 'loading')
   );
 
   const handleExportDossier = useCallback(
@@ -510,7 +523,12 @@ export const ComparePage = () => {
                       </label>
                     ))}
                   </div>
-                  {leader && leader.total !== null ? (
+                  {isHydratingParcels && (!leader || leader.total === null) ? (
+                    <div role="status" className="mt-3 flex items-center gap-2 rounded-lg border border-surface-200 bg-surface-100 p-3 text-xs text-surface-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-300">
+                      <Loader2 className="w-4 h-4 animate-spin text-primary-500 shrink-0" aria-hidden="true" />
+                      <span>Loading live municipal parcel records for scenario ranking…</span>
+                    </div>
+                  ) : leader && leader.total !== null ? (
                     <div role="status" className="mt-3 rounded-lg border border-primary-500/20 bg-primary-500/5 p-3">
                       <p className="text-sm font-bold text-surface-900 dark:text-surface-100">
                         Leading: {leader.label} — {leader.total}/100 (rank 1 of {scores.length})
