@@ -1234,12 +1234,15 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                     </h3>
                     <div className="overflow-x-auto max-h-56 border border-surface-200 rounded bg-surface-50 text-xs">
                       <table className="w-full text-left">
+                        <caption className="sr-only">
+                          GIS feature preview with row number, geometry type, and attribute columns.
+                        </caption>
                         <thead>
                           <tr className="border-b border-surface-300 bg-surface-100">
-                            <th className="px-2.5 py-1.5 font-medium text-surface-600">#</th>
-                            <th className="px-2.5 py-1.5 font-medium text-surface-600">Geometry</th>
+                            <th scope="col" className="px-2.5 py-1.5 font-medium text-surface-600">#</th>
+                            <th scope="col" className="px-2.5 py-1.5 font-medium text-surface-600">Geometry</th>
                             {gisPreview.headers.slice(0, 6).map((h) => (
-                              <th key={h} className="px-2.5 py-1.5 font-medium text-surface-600">
+                              <th key={h} scope="col" className="px-2.5 py-1.5 font-medium text-surface-600">
                                 {h}
                               </th>
                             ))}
