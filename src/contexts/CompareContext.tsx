@@ -9,8 +9,8 @@
  *
  * RESPONSIBILITIES:
  *   - Store the list of compare items (max 4, no duplicates)
- *   - Persist and hydrate compare items via versioned localStorage
- *   - Provide add/remove/clear/isComparing operations and logout cleanup
+ *   - Persist and hydrate compare items via versioned localStorage without bulky polygon geometries
+ *   - Provide add/updateCompareItemData/remove/clear/isComparing operations and logout cleanup
  *
  * ARCHITECTURE ROLE:
  *   Lightweight global state provider for the comparison feature
@@ -41,6 +41,7 @@
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback, useMemo, ReactNode } from 'react';
+import { stripLargeGeometryFields } from '@/utils/compareParcelData';
 
 export type CompareItemType = 'parcel' | 'area' | 'saved-map' | 'bookmark';
 
@@ -59,6 +60,11 @@ export interface CompareItem {
 interface CompareContextType {
   compareItems: CompareItem[];
   addToCompare: (item: CompareItem) => void;
+  updateCompareItemData: (
+    id: string,
+    data: Record<string, unknown>,
+    metadata?: Partial<Pick<CompareItem, 'title' | 'subtitle'>>
+  ) => void;
   removeFromCompare: (id: string) => void;
   clearCompare: () => void;
   isComparing: (id: string) => boolean;
@@ -90,13 +96,18 @@ function sanitizeCompareItem(raw: unknown): CompareItem | null {
   const projectId: string | null =
     typeof candidate.projectId === 'string' ? candidate.projectId : null;
 
+  const cleanedData =
+    candidate.data !== undefined
+      ? (stripLargeGeometryFields(candidate.data) ?? candidate.data)
+      : undefined;
+
   return {
     id,
     type: candidate.type as CompareItemType,
     title,
     ...(subtitle !== undefined ? { subtitle } : {}),
     projectId,
-    ...(candidate.data !== undefined ? { data: candidate.data } : {}),
+    ...(cleanedData !== undefined ? { data: cleanedData } : {}),
   };
 }
 
@@ -212,9 +223,47 @@ export const CompareProvider: React.FC<{ children: ReactNode }> = ({ children })
     setCompareItems((prev) => {
       if (prev.find((i) => i.id === item.id)) return prev; // Avoid duplicates
       if (prev.length >= MAX_COMPARE_ITEMS) return prev; // Max items
-      return [...prev, item];
+      const sanitizedData =
+        item.data !== undefined
+          ? (stripLargeGeometryFields(item.data) ?? item.data)
+          : undefined;
+      return [
+        ...prev,
+        sanitizedData !== undefined ? { ...item, data: sanitizedData } : item,
+      ];
     });
   }, []);
+
+  const updateCompareItemData = useCallback(
+    (
+      id: string,
+      data: Record<string, unknown>,
+      metadata?: Partial<Pick<CompareItem, 'title' | 'subtitle'>>
+    ) => {
+      const sanitizedData = stripLargeGeometryFields(data) ?? data;
+      setCompareItems((prev) => {
+        const index = prev.findIndex((item) => item.id === id);
+        if (index === -1) return prev;
+        const existing = prev[index];
+        const nextTitle =
+          metadata?.title && metadata.title.trim().length > 0
+            ? metadata.title.trim()
+            : existing.title;
+        const nextSubtitle =
+          metadata?.subtitle !== undefined ? metadata.subtitle : existing.subtitle;
+        const updated: CompareItem = {
+          ...existing,
+          title: nextTitle,
+          ...(nextSubtitle !== undefined ? { subtitle: nextSubtitle } : {}),
+          data: sanitizedData,
+        };
+        const next = [...prev];
+        next[index] = updated;
+        return next;
+      });
+    },
+    []
+  );
 
   const removeFromCompare = useCallback((id: string) => {
     setCompareItems((prev) => prev.filter((item) => item.id !== id));
@@ -235,11 +284,12 @@ export const CompareProvider: React.FC<{ children: ReactNode }> = ({ children })
     () => ({
       compareItems,
       addToCompare,
+      updateCompareItemData,
       removeFromCompare,
       clearCompare,
       isComparing,
     }),
-    [compareItems, addToCompare, removeFromCompare, clearCompare, isComparing]
+    [compareItems, addToCompare, updateCompareItemData, removeFromCompare, clearCompare, isComparing]
   );
 
   return (

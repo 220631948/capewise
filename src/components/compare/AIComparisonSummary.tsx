@@ -44,6 +44,10 @@ import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import { Button } from '../ui/Button';
 import { InlineAlert } from '../ui/InlineAlert';
 import { geminiService } from '@/services/geminiService';
+import {
+  normalizeCompareParcelRecord,
+  stripCompareParcelPrefix,
+} from '@/utils/compareParcelData';
 
 export const AIComparisonSummary = ({ items }: { items: CompareItem[] }) => {
   const [insight, setInsight] = useState<string | null>(null);
@@ -55,13 +59,31 @@ export const AIComparisonSummary = ({ items }: { items: CompareItem[] }) => {
     setLoading(true);
     setError(null);
     try {
-      // First, gather property data for the items
+      // Reuse hydrated compare item data before falling back to live ODP lookup
       const dataPromises = items.map(async (item) => {
         if (item.type === 'parcel') {
           try {
-             const record = await getLiveErfRecordById(item.id);
-             return `${item.title}: Area ${record?.allotmentArea || 'unknown'} sqm, Zoning ${record?.zoning || 'unknown'}, Value R${record?.lastValuation || 'unknown'}.`;
-          } catch(e) {
+             let normalized = normalizeCompareParcelRecord(item.data);
+             const hasHydratedMetrics =
+               normalized !== null &&
+               (normalized.areaSqm !== null ||
+                 normalized.valuationZar !== null ||
+                 (normalized.zoning !== null && normalized.zoning.toLowerCase() !== 'unknown'));
+
+             if (!hasHydratedMetrics) {
+               const record = await getLiveErfRecordById(stripCompareParcelPrefix(item.id));
+               normalized = normalizeCompareParcelRecord(record);
+             }
+
+             const scrubbed = normalized
+               ? geminiService.scrubParcelData(normalized as unknown as Record<string, unknown>)
+               : null;
+             const area = normalized?.areaSqm ?? normalized?.extentM2 ?? null;
+             const zoning = (scrubbed as Record<string, unknown> | null)?.zoning ?? normalized?.zoning ?? null;
+             const valuation = normalized?.valuationZar ?? normalized?.marketValuation ?? null;
+
+             return `${item.title}: Area ${area != null ? `${area} sqm` : 'unknown'}, Zoning ${zoning || 'unknown'}, Value ${valuation != null ? `R${valuation}` : 'unknown'}.`;
+          } catch {
              return `${item.title}: Basic details unavailable.`;
           }
         }

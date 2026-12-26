@@ -50,7 +50,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { ArrowLeft, Trash2, Map, LayoutDashboard, Component, Bookmark, Building2, MapPin, Tag, MessageSquare, Plus, ShieldCheck, Info, Link2 } from 'lucide-react';
+import { ArrowLeft, Trash2, Map, LayoutDashboard, Component, Bookmark, Building2, MapPin, Tag, MessageSquare, Plus, ShieldCheck, Info, Link2, Loader2 } from 'lucide-react';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { Button, EmptyState } from '@/components/ui';
 import { downloadBlob } from '@/utils/blobDownload';
@@ -60,6 +60,15 @@ import { useProjects } from '@/hooks/useProjects';
 import { LiveCompareColumn } from '@/components/compare/LiveCompareColumn';
 import { AIComparisonSummary } from '@/components/compare/AIComparisonSummary';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
+import {
+  buildCompareCsv,
+  needsParcelHydration,
+  normalizeCompareParcelRecord,
+  stripCompareParcelPrefix,
+  toPositiveFiniteNumber,
+  type NormalizedCompareParcelData,
+} from '@/utils/compareParcelData';
 
 /**
  * Parses a comma-separated `?erfs=id1,id2` query value into deduplicated,
@@ -122,24 +131,40 @@ function getLiveData(item: { data?: unknown }): Record<string, unknown> {
   return ((d.liveData ?? d) as Record<string, unknown>) ?? {};
 }
 
-function toNum(v: unknown): number | null {
-  const n = typeof v === 'string' ? Number(v.replace(/[^0-9.-]/g, '')) : (v as number);
-  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
-}
-
 export function scoreCompareScenarios(
   items: Array<{ id: string; title?: string; data?: unknown }>,
   weights: ScenarioWeights
 ): ScenarioScore[] {
   const rows = items.map((item) => {
     const live = getLiveData(item);
-    const extent = toNum(live.areaSqm ?? live.extent ?? live.AREA);
-    const valuation = toNum(live.valuationZar ?? live.officialValue ?? live.value);
-    const zoning = live.zoning ?? live.zoningCode ?? live.ZONING;
+    const props =
+      live.properties && typeof live.properties === 'object'
+        ? (live.properties as Record<string, unknown>)
+        : {};
+    const extent = toPositiveFiniteNumber(
+      live.areaSqm ??
+        live.extentM2 ??
+        live.extent ??
+        live.AREA ??
+        props.Shape__Area ??
+        props.SHAPE_Area ??
+        props['SHAPE.STArea()']
+    );
+    const valuation = toPositiveFiniteNumber(
+      live.valuationZar ??
+        live.marketValuation ??
+        live.officialValue ??
+        live.value ??
+        live.lastValuation ??
+        props.MARKET_VALUATION ??
+        props.VALUATION ??
+        props.OFFICIAL_VALUE
+    );
+    const zoning = live.zoning ?? live.zoningCode ?? live.ZONING ?? props.ZONING;
     const missing: string[] = [];
     if (extent === null) missing.push('extent');
     if (valuation === null) missing.push('valuation');
-    if (zoning === undefined || zoning === null || zoning === '') missing.push('zoning');
+    if (zoning === undefined || zoning === null || String(zoning).trim() === '') missing.push('zoning');
     const evidence = Math.round(((3 - missing.length) / 3) * 100);
     return { id: item.id, label: item.title ?? item.id, extent, valuation, evidence, missing };
   });
@@ -179,10 +204,12 @@ export const ComparePage = () => {
   useRouteMeta({ title: 'Compare Targets — CapeWise GIS' });
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { compareItems, addToCompare, removeFromCompare, clearCompare } = useCompareState();
+  const { compareItems, addToCompare, updateCompareItemData, removeFromCompare, clearCompare } = useCompareState();
   const { projects } = useProjects();
   const { toast } = useToast();
   const [weights, setWeights] = useState<ScenarioWeights>({ extent: 4, affordability: 3, evidence: 3 });
+  const [hydrationStatus, setHydrationStatus] = useState<Record<string, 'loading' | 'loaded' | 'error'>>({});
+  const attemptedHydrationIdsRef = useRef<Set<string>>(new Set());
   const hasHydratedErfsRef = useRef(false);
   const skipNextSyncRef = useRef(false);
 
@@ -265,6 +292,78 @@ export const ComparePage = () => {
     }
   }, [compareItems, searchParams, toast]);
 
+  // Centralized live parcel hydration for stubs from `?erfs=`, saved maps, or quota-trimmed storage.
+  useEffect(() => {
+    const activeIds = new Set(compareItems.map((item) => item.id));
+    for (const attemptedId of Array.from(attemptedHydrationIdsRef.current)) {
+      if (!activeIds.has(attemptedId)) {
+        attemptedHydrationIdsRef.current.delete(attemptedId);
+      }
+    }
+
+    const toHydrate = compareItems.filter(
+      (item) =>
+        item.type === 'parcel' &&
+        needsParcelHydration(item) &&
+        !attemptedHydrationIdsRef.current.has(item.id)
+    );
+    if (toHydrate.length === 0) return;
+
+    let cancelled = false;
+    for (const item of toHydrate) {
+      attemptedHydrationIdsRef.current.add(item.id);
+    }
+
+    setHydrationStatus((prev) => {
+      const next = { ...prev };
+      for (const item of toHydrate) {
+        next[item.id] = 'loading';
+      }
+      return next;
+    });
+
+    toHydrate.forEach((item) => {
+      const lookupId = stripCompareParcelPrefix(item.id);
+      getLiveErfRecordById(lookupId)
+        .then((record) => {
+          if (cancelled) return;
+          const normalized = normalizeCompareParcelRecord(record);
+          if (normalized) {
+            updateCompareItemData(item.id, normalized as unknown as Record<string, unknown>, {
+              title: normalized.erfNumber ? `ERF ${normalized.erfNumber}` : undefined,
+              subtitle: normalized.suburb || normalized.allotmentArea || undefined,
+            });
+            setHydrationStatus((prev) => ({ ...prev, [item.id]: 'loaded' }));
+          } else {
+            setHydrationStatus((prev) => ({ ...prev, [item.id]: 'error' }));
+          }
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setHydrationStatus((prev) => ({ ...prev, [item.id]: 'error' }));
+        });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [compareItems, updateCompareItemData]);
+
+  const normalizedByItemId = useMemo(() => {
+    const map: Record<string, NormalizedCompareParcelData | null> = {};
+    for (const item of compareItems) {
+      map[item.id] = item.type === 'parcel' ? normalizeCompareParcelRecord(item.data) : null;
+    }
+    return map;
+  }, [compareItems]);
+
+  const isHydratingParcels = compareItems.some(
+    (item) =>
+      item.type === 'parcel' &&
+      (hydrationStatus[item.id] === 'loading' ||
+        (needsParcelHydration(item) && !attemptedHydrationIdsRef.current.has(item.id)))
+  );
+
   const scores = useMemo(
     () => (compareItems.length >= 2 ? scoreCompareScenarios(compareItems as Array<{ id: string; title?: string; data?: unknown }>, weights) : []),
     [compareItems, weights]
@@ -272,9 +371,8 @@ export const ComparePage = () => {
   const leader = scores.length > 0 ? scores[0] : null;
 
   const exportCsv = () => {
-    const header = 'rank,label,total,extent,affordability,evidence,missing\n';
-    const rows = scores.map((s) => [s.rank, `"${s.label.replace(/"/g, '""')}"`, s.total ?? '', s.extent ?? '', s.affordability ?? '', s.evidence ?? '', `"${s.missing.join(';')}"`].join(',')).join('\n');
-    const blob = new Blob([header + rows], { type: 'text/csv' });
+    const csvContent = buildCompareCsv(compareItems, scores);
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
     downloadBlob(blob, 'capewise-scenario-scores.csv');
   };
 
@@ -306,7 +404,7 @@ export const ComparePage = () => {
                </Button>
                <div>
                   <h1 className="text-xl font-bold text-surface-900 tracking-tight">Compare Targets</h1>
-                  <p className="text-xs text-surface-600">Comparing {compareItems.length} of 4 items</p>
+                  <p className="text-xs text-surface-600">Comparing {compareItems.length} of {MAX_COMPARE_ITEMS} items</p>
                </div>
             </div>
             {compareItems.length > 0 && (
@@ -388,7 +486,12 @@ export const ComparePage = () => {
                           </label>
                         ))}
                       </div>
-                      {leader && leader.total !== null ? (
+                      {isHydratingParcels ? (
+                        <div role="status" className="mt-3 flex items-center gap-2 rounded-lg border border-surface-200 bg-surface-100 p-3 text-xs text-surface-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-300">
+                          <Loader2 className="w-4 h-4 animate-spin text-primary-500 shrink-0" aria-hidden="true" />
+                          <span>Loading live municipal parcel records for scenario ranking…</span>
+                        </div>
+                      ) : leader && leader.total !== null ? (
                         <div role="status" className="mt-3 rounded-lg border border-primary-500/20 bg-primary-500/5 p-3">
                           <p className="text-sm font-bold text-surface-900 dark:text-surface-100">
                             Leading: {leader.label} — {leader.total}/100 (rank 1 of {scores.length})
@@ -433,6 +536,8 @@ export const ComparePage = () => {
                     <LiveCompareColumn 
                        key={item.id}
                        item={item}
+                       liveData={normalizedByItemId[item.id] ?? null}
+                       isLoading={item.type === 'parcel' && hydrationStatus[item.id] === 'loading'}
                        getIcon={getIcon}
                        getProjectName={getProjectName}
                        onRemove={removeFromCompare}
