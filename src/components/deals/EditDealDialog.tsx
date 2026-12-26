@@ -447,7 +447,7 @@ export const EditDealDialog: React.FC<EditDealDialogProps> = ({
                 size="sm"
                 disabled={isSubmitting}
                 onClick={() => performSave(true)}
-                className="bg-state-warning-solid hover:bg-state-warning-solid/90 text-surface-50 text-xs font-semibold min-h-[36px]"
+                className="bg-state-warning-bg hover:bg-state-warning/20 text-state-warning border border-state-warning-border text-xs font-semibold min-h-[36px]"
               >
                 Overwrite with My Changes
               </Button>
