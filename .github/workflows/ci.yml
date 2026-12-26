@@ -18,6 +18,7 @@
 # KEY ELEMENTS:
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
 #   - jobs.tests (4-leg parallel sharded test:discover matrix: shard 1/4..4/4)
+#   - jobs.tests-quarantine (non-blocking quarantined test suites with $GITHUB_STEP_SUMMARY reporting)
 #   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions npm ci + TypeScript build for functions/)
@@ -64,6 +65,9 @@
 #     the sole trunk branch.
 #   - 2026-12-26: added fail-closed CI gate parity check (npm run qa:ci-parity) to
 #     security-compliance to prevent drift between ci.yml, package.json gates, and live docs.
+#   - 2026-12-26: added non-blocking `tests-quarantine` job (`continue-on-error: true`,
+#     excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
+#     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY`.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -143,6 +147,24 @@ jobs:
       # emulator (JDK + firebase-tools), which are not available on the
       # GitHub runner. These are integration tests run separately with
       # full infrastructure.
+
+  tests-quarantine:
+    name: Tests (quarantined)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Run quarantined test suites
+        run: npm run test:quarantine
 
   security-compliance:
     name: Security & Compliance

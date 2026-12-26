@@ -19,6 +19,7 @@
  *   - Assert shard parsing fails closed on invalid arguments
  *   - Assert shards are disjoint, their union equals discoverTestFiles(), and
  *     ISOLATED_TIMING_TESTS runs on shard 1 only
+ *   - Assert quarantine Markdown summary formatting and step-summary file appending
  *   - Assert `$GITHUB_STEP_SUMMARY` banner writes once on unsharded/shard-1 runs
  *     and never duplicates on shards 2..N
  *
@@ -35,8 +36,9 @@
  *   - 2026-12-25: Added unit tests for `--shard=<index>/<total>` parsing and
  *     deterministic shard partitioning (`parseShardArg`, `selectShardFiles`).
  *   - 2026-12-26: Locked `ENV_EXCLUDED_TESTS`, added `QUARANTINED_TESTS` ratchet
- *     cap (`<= 13`), disjointness + disk-existence assertions, and `$GITHUB_STEP_SUMMARY`
- *     banner tests.
+ *     cap (`MAX_QUARANTINED_TESTS = 13`), disjointness + disk-existence assertions,
+ *     `$GITHUB_STEP_SUMMARY` banner tests, and unit tests for
+ *     `formatQuarantineSummaryMarkdown` and `appendStepSummary`.
  * ============================================================
  */
 
@@ -48,9 +50,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  appendStepSummary,
   discoverTestFiles,
   ENV_EXCLUDED_TESTS,
+  EXCLUDED_TESTS,
   formatQuarantineSummary,
+  formatQuarantineSummaryMarkdown,
   ISOLATED_TIMING_TESTS,
   parseShardArg,
   QUARANTINED_TESTS,
@@ -59,12 +64,24 @@ import {
 } from './run-discovered-tests.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/**
+ * Ratchet ceiling for quarantined CI-safe test suites.
+ * Never increase this constant; whenever a quarantined suite is fixed and
+ * promoted back into blocking CI, remove it from `QUARANTINED_TESTS` and
+ * decrement `MAX_QUARANTINED_TESTS` in the same PR.
+ */
 const MAX_QUARANTINED_TESTS = 13;
+
+/**
+ * Locked set of environment-blocked suites that cannot run on stateless GitHub
+ * Actions runners. Any change to this list requires explicit review.
+ */
 const EXPECTED_ENV_EXCLUDED_FILES = [
   'scripts/e2e/stripe-checkout-roundtrip.test.ts',
   'scripts/fetchWithAuthRetry.test.ts',
   'scripts/field/test_survey_pipeline.test.ts',
-];
+].sort();
 
 test('discoverTestFiles returns a deterministic, lexicographically sorted list', () => {
   const first = discoverTestFiles(REPO_ROOT);
@@ -304,6 +321,78 @@ test('selectShardFiles returns all files when shard is null and rejects invalid 
   assert.throws(() => selectShardFiles(included, { index: 0, total: 4 }), Error);
   assert.throws(() => selectShardFiles(included, { index: 5, total: 4 }), Error);
   assert.throws(() => selectShardFiles(included, { index: 1, total: 0 }), Error);
+});
+
+test('EXCLUDED_TESTS is the disjoint union of ENV_EXCLUDED_TESTS and QUARANTINED_TESTS', () => {
+  assert.equal(
+    EXCLUDED_TESTS.size,
+    ENV_EXCLUDED_TESTS.size + QUARANTINED_TESTS.size,
+    'EXCLUDED_TESTS must be the disjoint union of ENV_EXCLUDED_TESTS and QUARANTINED_TESTS',
+  );
+
+  const { excluded, envExcluded, quarantined } = discoverTestFiles(REPO_ROOT);
+  assert.equal(
+    excluded.length,
+    envExcluded.length + quarantined.length,
+    'discoverTestFiles().excluded must equal envExcluded + quarantined',
+  );
+});
+
+test('formatQuarantineSummaryMarkdown highlights promotion candidates and appendStepSummary writes to file', () => {
+  const markdown = formatQuarantineSummaryMarkdown([
+    {
+      file: 'scripts/failing.test.ts',
+      passed: false,
+      exitCode: 1,
+      durationMs: 1250,
+    },
+    {
+      file: 'scripts/repaired.test.ts',
+      passed: true,
+      exitCode: 0,
+      durationMs: 420,
+    },
+  ]);
+
+  assert.match(markdown, /\*\*Total quarantined\*\*: 2/);
+  assert.match(markdown, /\*\*Passed \(promotion candidates\)\*\*: 1/);
+  assert.match(markdown, /\*\*Failing\*\*: 1/);
+  assert.match(markdown, /`scripts\/failing\.test\.ts` \| FAIL \(exit 1\) \| 1\.3s \| Remains quarantined/);
+  assert.match(markdown, /`scripts\/repaired\.test\.ts` \| PASS \| 0\.4s \| \*\*Promotion candidate\*\*/);
+  assert.match(markdown, /### Promotion Candidates/);
+  assert.match(markdown, /- `scripts\/repaired\.test\.ts`/);
+
+  assert.equal(appendStepSummary(markdown, ''), false);
+  assert.equal(appendStepSummary(markdown, undefined), false);
+
+  const tempDir = mkdtempSync(join(tmpdir(), 'capewise-quarantine-summary-'));
+  try {
+    const summaryPath = join(tempDir, 'summary.md');
+    assert.equal(appendStepSummary(markdown, summaryPath), true);
+    const written = readFileSync(summaryPath, 'utf8');
+    assert.ok(written.includes('## Quarantined Test Suites (Non-Blocking)'));
+    assert.ok(written.includes('scripts/repaired.test.ts'));
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+
+  const escapedMarkdown = formatQuarantineSummaryMarkdown([
+    {
+      file: 'scripts/a\\|b`c\nd.test.ts',
+      passed: true,
+      exitCode: 0,
+      durationMs: 100,
+    },
+  ]);
+  const expectedEscapedCell = '`scripts/a\\\\\\|b\\`c d.test.ts`';
+  assert.ok(
+    escapedMarkdown.includes(`| ${expectedEscapedCell} | PASS |`),
+    `Expected backslashes, pipes, backticks, and newlines to be escaped in table row, got:\n${escapedMarkdown}`,
+  );
+  assert.ok(
+    escapedMarkdown.includes(`- ${expectedEscapedCell}`),
+    `Expected backslashes, pipes, backticks, and newlines to be escaped in promotion list, got:\n${escapedMarkdown}`,
+  );
 });
 
 test('writeStepSummary writes quarantine banner on unsharded runs and shard 1 only', () => {
