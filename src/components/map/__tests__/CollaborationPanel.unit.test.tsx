@@ -190,7 +190,7 @@ describe('CollaborationPanel', () => {
     const renderWithAuth = async (token: string | null) => {
       await act(async () => {
         root.render(
-          <AuthContext.Provider
+          <AuthContext
             value={makeAuthValue({
               googleAccessToken: token,
               signInWithGoogle: options.signInWithGoogle,
@@ -201,7 +201,7 @@ describe('CollaborationPanel', () => {
               getShareUrl={options.getShareUrl}
               onShareMapLink={options.onShareMapLink}
             />
-          </AuthContext.Provider>
+          </AuthContext>
         );
       });
     };
