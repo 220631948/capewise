@@ -29,10 +29,10 @@
  * ============================================================
  */
 
-import React, { useState } from 'react';
-import { useReducedMotion } from 'motion/react';
+import React from 'react';
 import { Eye, EyeOff, FastForward } from 'lucide-react';
 import { ViewportHudShell, ViewportHudSlot } from '@/components/ui/ViewportHudShell';
+import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 
 export interface A11yManagerProps {
   activeActLabel?: string;
@@ -45,14 +45,11 @@ export const A11yManager: React.FC<A11yManagerProps> = ({
   onToggleMotion,
   className = '',
 }) => {
-  const systemReducedMotion = useReducedMotion();
-  const [manualOverride, setManualOverride] = useState<boolean | null>(null);
-
-  const isMotionReduced = manualOverride !== null ? manualOverride : Boolean(systemReducedMotion);
+  const { isMotionReduced, setMotionReduced } = useMotionPreference();
 
   const toggleMotion = () => {
     const next = !isMotionReduced;
-    setManualOverride(next);
+    setMotionReduced(next);
     onToggleMotion?.(next);
   };
 
