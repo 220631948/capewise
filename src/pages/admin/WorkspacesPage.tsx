@@ -39,6 +39,7 @@ import { useToast } from '@/components/ui/useToast';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, doc } from 'firebase/firestore';
 import { updateDoc } from '@/lib/safeFirestore';
+import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface WorkspaceRecord {
@@ -115,7 +116,7 @@ export const WorkspacesPage: React.FC = () => {
               seatCount: data.seatCount || 1,
               maxSeats: data.maxSeats || 5,
               adminEmail: data.adminEmail || 'admin@workspace.co.za',
-              createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : '2025-01-01',
+              createdAt: toFirestoreDate(data.createdAt)?.toISOString() ?? '2025-01-01',
               status: data.status || 'active',
             };
           });
