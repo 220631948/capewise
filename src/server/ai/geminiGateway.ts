@@ -170,12 +170,10 @@ export function enforceOutputTokenCeiling(
     : (options.defaultMaxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS);
 
   const requested = nextConfig.maxOutputTokens;
-  let resolvedCap = fallbackCap;
-  if (typeof requested === 'number' && Number.isFinite(requested) && requested > 0) {
-    resolvedCap = Math.min(Math.floor(requested), MAX_OUTPUT_TOKENS_CEILING);
-  } else {
-    resolvedCap = Math.min(Math.max(1, Math.floor(fallbackCap)), MAX_OUTPUT_TOKENS_CEILING);
-  }
+  const resolvedCap =
+    typeof requested === 'number' && Number.isFinite(requested) && requested > 0
+      ? Math.min(Math.floor(requested), MAX_OUTPUT_TOKENS_CEILING)
+      : Math.min(Math.max(1, Math.floor(fallbackCap)), MAX_OUTPUT_TOKENS_CEILING);
 
   nextConfig.maxOutputTokens = resolvedCap;
   return nextConfig;

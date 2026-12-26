@@ -63,10 +63,17 @@ const adminAuth = {
 
 before(async () => {
   delete process.env.GEMINI_API_KEY;
+  const testLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ adminAuth }));
-  app.post('/api/spatial-analyze', createSpatialAnalyzeHandler({ adminAuth }));
+  app.post('/api/gemini', testLimiter, createGeminiHandler({ adminAuth }));
+  app.post('/api/spatial-analyze', testLimiter, createSpatialAnalyzeHandler({ adminAuth }));
   server = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -179,10 +186,18 @@ test('spatial-analyze validates userPrompt before any model call', async () => {
 
 test('VQ-001: gemini handler scrubs PII fields from payload before processing', async () => {
   let capturedBody: any = null;
+  const testLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
   const app = express();
   app.use(express.json());
   app.post(
     '/api/gemini',
+    testLimiter,
     (req, _res, next) => {
       capturedBody = req.body;
       next();
@@ -259,9 +274,16 @@ async function withAreaSummaryServer(
     return new Response(JSON.stringify({}), { status: 503, headers: { 'content-type': 'application/json' } });
   }) as typeof fetch;
 
+  const testLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ getAdminAuth: () => stubAdminAuth, getDb: opts.getDb }));
+  app.post('/api/gemini', testLimiter, createGeminiHandler({ getAdminAuth: () => stubAdminAuth, getDb: opts.getDb }));
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -1067,10 +1089,18 @@ async function withGatewayTestServer(
     );
   }) as typeof fetch;
 
+  const testLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
   const app = express();
   app.use(express.json());
   app.post(
     '/api/gemini',
+    testLimiter,
     createGeminiHandler({
       getAdminAuth: () => stubAdminAuth,
       getDb: opts.getDb,
@@ -1079,6 +1109,7 @@ async function withGatewayTestServer(
   );
   app.post(
     '/api/spatial-analyze',
+    testLimiter,
     async (req, res, next) => {
       const token = req.headers.authorization?.split('Bearer ')[1];
       if (!token || !tokenMap[token]) {
