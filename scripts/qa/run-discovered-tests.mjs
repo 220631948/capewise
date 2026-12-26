@@ -62,6 +62,9 @@
  *     `QUARANTINED_TESTS` (13), returned both separately from `discoverTestFiles()`,
  *     and added `$GITHUB_STEP_SUMMARY` quarantine banner emission on unsharded and
  *     shard 1/N runs.
+ *   - 2026-12-26: Preloaded `scripts/qa/jsdom-radix-preload.mjs` via `--import`
+ *     for DOM-oriented tests so `@radix-ui/utils` evaluates `canUseDOM === true`
+ *     before static ESM imports.
  *
  * AI AGENT NOTES:
  *   - Never add a test to `ENV_EXCLUDED_TESTS` or `QUARANTINED_TESTS` without
@@ -80,10 +83,13 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const REPO_ROOT = resolve(dirname(__filename), '..', '..');
+const JSDOM_PRELOAD_URL = pathToFileURL(
+  resolve(REPO_ROOT, 'scripts/qa/jsdom-radix-preload.mjs'),
+).href;
 
 /**
  * Legacy-named CI-safe test scripts from `package.json` `test:quality` that do
@@ -409,9 +415,10 @@ function resolveTsxBin(repoRoot = REPO_ROOT) {
 
 function runTsxTestBatch(tsxBin, files, extraArgs = []) {
   const isNpx = tsxBin.endsWith('npx') || tsxBin.endsWith('npx.cmd');
+  const preloadArgs = ['--import', JSDOM_PRELOAD_URL];
   const cmdArgs = isNpx
-    ? ['tsx', '--test', ...extraArgs, ...files]
-    : ['--test', ...extraArgs, ...files];
+    ? ['tsx', ...preloadArgs, '--test', ...extraArgs, ...files]
+    : [...preloadArgs, '--test', ...extraArgs, ...files];
 
   const result = spawnSync(tsxBin, cmdArgs, {
     cwd: REPO_ROOT,
