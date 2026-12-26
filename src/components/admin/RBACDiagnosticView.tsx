@@ -53,6 +53,7 @@ import { db, auth } from '@/lib/firebase';
 import { collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { useProfile } from '@/contexts/useProfile';
+import { Table, TableHead } from '@/components/ui/Table';
 
 export const RBACDiagnosticView: React.FC = () => {
   const [logs, setLogs] = useState<any[]>([]);
@@ -156,16 +157,18 @@ export const RBACDiagnosticView: React.FC = () => {
           ) : activeSessions.length === 0 && !isImpersonating ? (
             <p data-testid="audit-log-empty" className="text-xs text-surface-400">No active audit log records tracked.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
-                <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
-                  <tr>
-                    <th className="py-2.5 px-3">Administrator</th>
-                    <th className="py-2.5 px-3">Target UID</th>
-                    <th className="py-2.5 px-3">Time</th>
-                    <th className="py-2.5 px-3 text-right">Status</th>
-                  </tr>
-                </thead>
+            <Table
+              caption="Active impersonation and access audit sessions"
+              className="w-full text-left text-xs text-surface-700 dark:text-surface-400"
+            >
+              <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
+                <tr>
+                  <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Administrator</TableHead>
+                  <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Target UID</TableHead>
+                  <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Time</TableHead>
+                  <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit text-right">Status</TableHead>
+                </tr>
+              </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
                   {isImpersonating && (
                     <tr className="bg-state-success-bg">
@@ -210,8 +213,7 @@ export const RBACDiagnosticView: React.FC = () => {
                     </tr>
                   ))}
                 </tbody>
-              </table>
-            </div>
+              </Table>
           )}
         </div>
       </div>
