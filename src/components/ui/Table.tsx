@@ -30,6 +30,9 @@
  *   - TableHead AA surface-600; Row focus-within + has(:focus-visible) ring; Cell focus ring
  *   - 2026-09-07: Cleaned up dark: overrides so table headers, borders, footers,
  *     and hover states automatically flip with high WCAG AA contrast.
+ *   - 2026-12-26: Defaulted TableHead scope to "col" (matching SortableTableHead)
+ *     and extended Table with accessible caption and optional wrapper configuration
+ *     (wrapperClassName, disableWrapper) to satisfy WCAG 2.2 SC 1.3.1.
  *   - PERF TRACK 2026-09 (note only, no rewrite): no windowing/virtualization
  *     in these primitives. CadastreDataTableModal (owns its own memo +
  *     250ms debounce) is the windowing candidate: adopt a row-windowed
@@ -46,11 +49,64 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-const Table = ({ className, ref, ...props }: React.ComponentProps<"table">) => (
-  <div className="relative w-full overflow-auto">
-    <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
-  </div>
-);
+export interface TableProps extends React.ComponentProps<"table"> {
+  /**
+   * Accessible caption rendered inside a `<caption>` child.
+   * Visually hidden (`sr-only`) by default unless `captionVisible` is true.
+   */
+  caption?: React.ReactNode;
+  /**
+   * When true, renders the `caption` prop visibly instead of `sr-only`.
+   */
+  captionVisible?: boolean;
+  /**
+   * Additional classes applied to the `<caption>` element rendered from `caption`.
+   */
+  captionClassName?: string;
+  /**
+   * Additional classes merged into the outer responsive scroll wrapper.
+   */
+  wrapperClassName?: string;
+  /**
+   * When true, omits the outer `<div className="relative w-full overflow-auto">` wrapper
+   * so print layouts and sticky scroll modals keep their exact container structure.
+   */
+  disableWrapper?: boolean;
+}
+
+const Table = ({
+  className,
+  caption,
+  captionVisible = false,
+  captionClassName,
+  wrapperClassName,
+  disableWrapper = false,
+  children,
+  ref,
+  ...props
+}: TableProps) => {
+  const tableElement = (
+    // eslint-disable-next-line custom-rules/require-accessible-table -- Table primitive forwards caption/aria-label/aria-labelledby from callers (enforced on <Table> call sites)
+    <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props}>
+      {caption ? (
+        <TableCaption className={cn(captionVisible ? undefined : "sr-only", captionClassName)}>
+          {caption}
+        </TableCaption>
+      ) : null}
+      {children}
+    </table>
+  );
+
+  if (disableWrapper) {
+    return tableElement;
+  }
+
+  return (
+    <div className={cn("relative w-full overflow-auto", wrapperClassName)}>
+      {tableElement}
+    </div>
+  );
+};
 Table.displayName = "Table";
 
 const TableHeader = ({ className, ref, ...props }: React.ComponentProps<"thead">) => (

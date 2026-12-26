@@ -43,6 +43,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { Table, TableHead } from '@/components/ui/Table';
 import { Shield, Clock, AlertTriangle } from 'lucide-react';
 import { useProfile } from '@/contexts/useProfile';
 import { auth } from '@/lib/firebase';
@@ -114,18 +115,19 @@ export const FirebaseAuthUsersTable: React.FC = () => {
           Querying Firebase Authentication Engine...
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
-            <caption className="sr-only">Authentication users with status, role, workspace, and creation date</caption>
-            <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
-              <tr>
-                <th scope="col" className="py-3 px-4">UID / Email</th>
-                <th scope="col" className="py-3 px-4">Status & Login</th>
-                <th scope="col" className="py-3 px-4">Context Role</th>
-                <th scope="col" className="py-3 px-4">Context Tenant</th>
-                <th scope="col" className="py-3 px-4 text-right">Created</th>
-              </tr>
-            </thead>
+        <Table
+          caption="Authentication user accounts"
+          className="w-full text-left text-xs text-surface-700 dark:text-surface-400"
+        >
+          <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
+            <tr>
+              <TableHead className="h-auto py-3 px-4 font-bold text-inherit">UID / Email</TableHead>
+              <TableHead className="h-auto py-3 px-4 font-bold text-inherit">Status & Login</TableHead>
+              <TableHead className="h-auto py-3 px-4 font-bold text-inherit">Context Role</TableHead>
+              <TableHead className="h-auto py-3 px-4 font-bold text-inherit">Context Tenant</TableHead>
+              <TableHead className="h-auto py-3 px-4 font-bold text-inherit text-right">Created</TableHead>
+            </tr>
+          </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
               {authUsers.map(user => (
                 <tr key={user.uid} className="hover:bg-surface-50 dark:hover:bg-surface-900/10 transition-colors">
@@ -173,8 +175,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
                 </tr>
               )}
             </tbody>
-          </table>
-        </div>
+          </Table>
       )}
     </div>
   );

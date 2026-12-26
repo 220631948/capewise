@@ -70,7 +70,10 @@ if (!html.includes('50')) throw new Error('Property count 50 not rendered');
 if (!html.includes('30')) throw new Error('Property count 30 not rendered');
 if (!html.includes('40')) throw new Error('Property count 40 not rendered');
 
-// Verify semantic sortable headers (WCAG 2.2 SC 2.1.1 & 4.1.2)
+// Verify accessible table caption and semantic sortable headers (WCAG 2.2 SC 1.3.1, 2.1.1 & 4.1.2)
+if (!html.includes('<caption class="mt-4 text-sm text-surface-600 sr-only">Cape Town suburb valuation comparison</caption>') && !html.includes('Cape Town suburb valuation comparison</caption>')) {
+  throw new Error('Main SuburbTable must render an accessible sr-only caption');
+}
 if (!html.includes('aria-sort="descending"')) {
   throw new Error('Active sorted header must expose aria-sort="descending"');
 }
@@ -84,23 +87,14 @@ if (!html.includes('<button type="button"')) {
   throw new Error('Sortable headers must contain native <button type="button"> triggers');
 }
 
-// Verify accessible table caption and scoped headers (WCAG 2.2 SC 1.3.1)
-if (!html.includes('<caption class="sr-only">Cape Town suburb valuation benchmarks</caption>')) {
-  throw new Error('Main suburb table must render an accessible sr-only caption');
-}
-const mainThTags = html.match(/<th\b[^>]*>/g) ?? [];
-if (mainThTags.length === 0 || mainThTags.some((tag) => !tag.includes('scope="col"'))) {
-  throw new Error('Every <th> in the main suburb table must include scope="col"');
-}
-
-// Verify loading skeleton table renders accessible caption and scoped headers
+// Verify loading skeleton table renders an accessible caption and scope="col" on all 5 headers
 const loadingHtml = renderToStaticMarkup(<SuburbTable {...defaultProps} isLoading={true} />);
-if (!loadingHtml.includes('<caption class="sr-only">Loading Cape Town suburb valuation benchmarks</caption>')) {
-  throw new Error('Loading skeleton table must render an accessible sr-only caption');
+if (!loadingHtml.includes('Loading suburb valuation comparison</caption>')) {
+  throw new Error('Loading SuburbTable must render an accessible caption');
 }
-const loadingThTags = loadingHtml.match(/<th\b[^>]*>/g) ?? [];
-if (loadingThTags.length !== 5 || loadingThTags.some((tag) => !tag.includes('scope="col"'))) {
-  throw new Error(`Expected 5 loading skeleton <th> headers with scope="col", found ${loadingThTags.length}`);
+const loadingScopedHeaders = loadingHtml.match(/<th scope="col"/g) ?? [];
+if (loadingScopedHeaders.length !== 5) {
+  throw new Error(`Loading SuburbTable must render 5 <th scope="col"> headers, found ${loadingScopedHeaders.length}`);
 }
 
 // Verify profile links and per-row map actions

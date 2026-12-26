@@ -42,7 +42,7 @@ describe('TableHead accessibility defaults', () => {
 
   it('preserves an explicit caller scope override such as scope="row"', () => {
     const html = renderToStaticMarkup(
-      <Table>
+      <Table caption="Summary totals">
         <TableBody>
           <TableRow>
             <TableHead scope="row">Total</TableHead>

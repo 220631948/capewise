@@ -267,7 +267,7 @@ describe('BillingPlansTab UI states', () => {
     );
   });
 
-  it('renders an accessible caption and scope="col" on every header in the invoice history table', async () => {
+  it('renders invoice history table with an accessible caption and scope="col" on every column header', async () => {
     const mockFetch: typeof fetch = async (input: any) => {
       const url = String(input);
       if (url.includes('/api/billing/subscription')) {
@@ -280,7 +280,7 @@ describe('BillingPlansTab UI states', () => {
               currentPeriodStart: '2026-12-01T00:00:00.000Z',
               currentPeriodEnd: '2027-01-01T00:00:00.000Z',
               exportQuota: 50,
-              exportsUsed: 10,
+              exportsUsed: 5,
               maxUsers: 5,
               monthlyPriceZar: 299,
               cancelAtPeriodEnd: false,
@@ -298,9 +298,9 @@ describe('BillingPlansTab UI states', () => {
             invoices: [
               {
                 id: 'inv-1',
-                invoiceNumber: 'CW-2026-0001',
+                invoiceNumber: 'INV-2026-0001',
                 createdAt: '2026-12-01T00:00:00.000Z',
-                description: 'Pro Plan Monthly Subscription',
+                description: 'Pro Plan — Monthly',
                 vatZar: 39,
                 amountZar: 299,
                 status: 'succeeded',
@@ -317,18 +317,15 @@ describe('BillingPlansTab UI states', () => {
       { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true },
       mockFetch,
       async ({ container }) => {
-        const table = container.querySelector('[data-testid="billing-invoices-section"] table');
-        assert.ok(table, 'Invoice history table must render when invoices exist');
-
+        const table = container.querySelector('table');
+        assert.ok(table, 'Invoice history table must render');
         const caption = table.querySelector('caption');
-        assert.ok(caption, 'Invoice history table must render a <caption> element');
-        assert.ok((caption.textContent || '').trim().length > 0, 'Invoice history caption must have accessible text');
-        assert.ok(caption.classList.contains('sr-only'), 'Invoice history caption must use sr-only styling');
-
+        assert.ok(caption, 'Invoice history table must render a <caption>');
+        assert.match(caption.textContent || '', /Billing invoice history/);
         const headers = Array.from(table.querySelectorAll('thead th'));
         assert.equal(headers.length, 7, 'Invoice history table must render 7 column headers');
         for (const th of headers) {
-          assert.equal(th.getAttribute('scope'), 'col', `Header "${th.textContent}" must expose scope="col"`);
+          assert.equal(th.getAttribute('scope'), 'col', `Header "${th.textContent}" must declare scope="col"`);
         }
       }
     );

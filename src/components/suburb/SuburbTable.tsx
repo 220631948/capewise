@@ -42,7 +42,7 @@ import React from 'react';
 import { Search, ChevronUp, ChevronDown } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
-import { SortableTableHead } from '@/components/ui/Table';
+import { Table, TableHead, SortableTableHead } from '@/components/ui/Table';
 import { SuburbRow } from './SuburbRow';
 import { SuburbListItem } from '@/types/suburb';
 
@@ -98,31 +98,28 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
           <span className="animate-spin h-5 w-5 border-2 border-primary-500 border-t-transparent rounded-full" aria-hidden="true" />
           Loading suburb data...
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <caption className="sr-only">Loading Cape Town suburb valuation benchmarks</caption>
-            <thead>
-              <tr className="border-b border-surface-200 dark:border-surface-700">
-                <th scope="col" className="py-3 px-4 font-medium text-surface-500">Suburb</th>
-                <th scope="col" className="py-3 px-4 font-medium text-surface-500">Median Value (ZAR)</th>
-                <th scope="col" className="py-3 px-4 font-medium text-surface-500">ZAR/m²</th>
-                <th scope="col" className="py-3 px-4 font-medium text-surface-500">Properties on Record</th>
-                <th scope="col" className="py-3 px-4 font-medium text-surface-500">Actions</th>
+        <Table caption="Loading suburb valuation comparison" className="w-full text-left text-sm">
+          <thead>
+            <tr className="border-b border-surface-200 dark:border-surface-700">
+              <TableHead className="h-auto py-3 px-4 font-medium text-surface-500">Suburb</TableHead>
+              <TableHead className="h-auto py-3 px-4 font-medium text-surface-500">Median Value (ZAR)</TableHead>
+              <TableHead className="h-auto py-3 px-4 font-medium text-surface-500">ZAR/m²</TableHead>
+              <TableHead className="h-auto py-3 px-4 font-medium text-surface-500">Properties on Record</TableHead>
+              <TableHead className="h-auto py-3 px-4 font-medium text-surface-500">Actions</TableHead>
+            </tr>
+          </thead>
+          <tbody>
+            {Array.from({ length: 5 }).map((_, i) => (
+              <tr key={i} className="border-b border-surface-100 dark:border-surface-800 animate-pulse">
+                <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-3/4" /></td>
+                <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/2" /></td>
+                <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/3" /></td>
+                <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/4" /></td>
+                <td className="py-3 px-4"><div className="h-8 bg-surface-200 dark:bg-surface-700 rounded w-24" /></td>
               </tr>
-            </thead>
-            <tbody>
-              {Array.from({ length: 5 }).map((_, i) => (
-                <tr key={i} className="border-b border-surface-100 dark:border-surface-800 animate-pulse">
-                  <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-3/4" /></td>
-                  <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/2" /></td>
-                  <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/3" /></td>
-                  <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/4" /></td>
-                  <td className="py-3 px-4"><div className="h-8 bg-surface-200 dark:bg-surface-700 rounded w-24" /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Table>
       </div>
     );
   }
@@ -169,49 +166,40 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">Cape Town suburb valuation benchmarks</caption>
-          <thead className="bg-surface-100 dark:bg-surface-800/50">
-            <tr className="border-b border-surface-200 dark:border-surface-700">
-              <th
-                className="py-3 px-4 font-medium text-surface-700 dark:text-surface-300 sticky left-0 bg-surface-100 dark:bg-surface-800/50 z-10"
-                scope="col"
+      <Table caption="Cape Town suburb valuation comparison" className="w-full text-left text-sm">
+        <thead className="bg-surface-100 dark:bg-surface-800/50">
+          <tr className="border-b border-surface-200 dark:border-surface-700">
+            <TableHead className="h-auto py-3 px-4 font-medium text-surface-700 dark:text-surface-300 sticky left-0 bg-surface-100 dark:bg-surface-800/50 z-10">
+              Suburb
+            </TableHead>
+            {SORTABLE_COLUMNS.map((col) => (
+              <SortableTableHead
+                key={col}
+                sortDirection={sortBy === col ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                onSort={() => onSort(col)}
+                className="h-auto py-3 px-4 font-medium text-surface-700 dark:text-surface-300 whitespace-nowrap"
+                buttonClassName="hover:text-primary-600 dark:hover:text-primary-400 normal-case tracking-normal"
+                style={{ minWidth: '140px' }}
               >
-                Suburb
-              </th>
-              {SORTABLE_COLUMNS.map((col) => (
-                <SortableTableHead
-                  key={col}
-                  sortDirection={sortBy === col ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                  onSort={() => onSort(col)}
-                  className="h-auto py-3 px-4 font-medium text-surface-700 dark:text-surface-300 whitespace-nowrap"
-                  buttonClassName="hover:text-primary-600 dark:hover:text-primary-400 normal-case tracking-normal"
-                  style={{ minWidth: '140px' }}
-                >
-                  <span>{COLUMN_LABELS[col]}</span>
-                  {sortBy === col && (
-                    sortDir === 'asc'
-                      ? <ChevronUp className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-                      : <ChevronDown className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-                  )}
-                </SortableTableHead>
-              ))}
-              <th
-                className="py-3 px-4 font-medium text-surface-700 dark:text-surface-300 whitespace-nowrap"
-                scope="col"
-              >
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-surface-200/60 dark:divide-surface-700/60">
-            {filtered.map((suburb) => (
-              <SuburbRow key={suburb.suburb} suburb={suburb} />
+                <span>{COLUMN_LABELS[col]}</span>
+                {sortBy === col && (
+                  sortDir === 'asc'
+                    ? <ChevronUp className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                    : <ChevronDown className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                )}
+              </SortableTableHead>
             ))}
-          </tbody>
-        </table>
-      </div>
+            <TableHead className="h-auto py-3 px-4 font-medium text-surface-700 dark:text-surface-300 whitespace-nowrap">
+              Actions
+            </TableHead>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-surface-200/60 dark:divide-surface-700/60">
+          {filtered.map((suburb) => (
+            <SuburbRow key={suburb.suburb} suburb={suburb} />
+          ))}
+        </tbody>
+      </Table>
     </div>
   );
 };
