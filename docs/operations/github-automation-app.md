@@ -14,7 +14,7 @@ GitHub Actions prevents recursive workflow triggers when mutations are performed
 
 To prevent automated branch updates from poisoning passing PRs:
 
-- `.github/workflows/auto-rebase-and-merge.yml` and `.github/workflows/update-jules-prs.yml` enforce a **fail-closed token guard**: if `AUTOMATION_APP_ID` or `AUTOMATION_APP_PRIVATE_KEY` is unset, or if `actions/create-github-app-token` fails to mint an installation token, both workflows skip `gh pr update-branch` and record `Skipped (missing App token)` in `$GITHUB_STEP_SUMMARY`.
+- `.github/workflows/auto-rebase-and-merge.yml` enforces a **fail-closed token guard**: if `AUTOMATION_APP_ID` or `AUTOMATION_APP_PRIVATE_KEY` is unset, or if `actions/create-github-app-token` fails to mint an installation token, the workflow skips `gh pr update-branch` and records `Skipped (missing App token)` in `$GITHUB_STEP_SUMMARY`.
 - `.github/workflows/jules-pr-reconcile.yml` reports whether `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY` are configured on every 30-minute sweep and flags any open PR targeting `master` with zero `CI & Security Checks` runs and an `action_required` check suite as `CI deadlocked (action_required)`.
 
 ## Minimum GitHub App permissions
