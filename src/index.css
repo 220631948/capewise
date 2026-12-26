@@ -510,6 +510,11 @@
   --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
   --hud-mobile-reopen-bottom-with-tip: calc(env(safe-area-inset-bottom, 0px) + 21rem);
 
+  /* Static baseline scroll-padding fallbacks (WCAG 2.2 SC 2.4.11 / Technique C43)
+     for first paint before React hydration and environments without ResizeObserver. */
+  --scroll-padding-top-fallback: 5.25rem;
+  --scroll-padding-bottom-fallback: 1rem;
+
   background-color: var(--color-surface-50);
   color: var(--color-surface-900);
 }
@@ -522,6 +527,7 @@
     --hud-control-stack-clearance: calc(var(--hud-side-inset) + 5.75rem);
     --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
     --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
+    --scroll-padding-top-fallback: 6.25rem;
   }
 }
 
@@ -688,6 +694,18 @@
 
 @utility style-text-glow {
   text-shadow: 0 0 40px rgba(255,255,255,0.3);
+}
+
+html {
+  scroll-padding-top: var(--scroll-padding-top, var(--scroll-padding-top-fallback));
+  scroll-padding-bottom: var(--scroll-padding-bottom, var(--scroll-padding-bottom-fallback));
+}
+
+[data-scroll-padding-container="true"] {
+  scroll-padding-top: var(--scroll-padding-top, 0px);
+  scroll-padding-bottom: var(--scroll-padding-bottom, 0px);
+  scroll-padding-left: var(--scroll-padding-left, 0px);
+  scroll-padding-right: var(--scroll-padding-right, 0px);
 }
 
 body {

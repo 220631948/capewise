@@ -109,6 +109,8 @@ import {
 import { useToast } from '@/components/ui/useToast';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useAppScrollContainer } from '@/hooks/useAppScrollContainer';
+import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { formatWorkspaceLabel } from '@/utils/displayCopy';
 
 interface TenantSettingsPageProps {
@@ -169,6 +171,17 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       return requestedTab;
     }
     return 'general';
+  });
+
+  const appScrollContainerRef = useAppScrollContainer();
+  const bottomActionBarRef = useRef<HTMLDivElement | null>(null);
+  useScrollPaddingOffset({
+    targetRef: appScrollContainerRef,
+    bottom: {
+      refs: bottomActionBarRef,
+    },
+    enabled: activeTab !== 'billing',
+    deps: [activeTab],
   });
 
   const selectTab = (tab: string) => {
@@ -1537,7 +1550,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
       {/* Sticky Bottom Action Banner (Jakob's Law compliant) */}
       {activeTab !== 'billing' && (
-      <div className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-40 flex justify-between items-center max-w-full">
+      <div
+        ref={bottomActionBarRef}
+        className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-40 flex justify-between items-center max-w-full"
+      >
         <div className="max-w-6xl w-full mx-auto flex justify-between items-center gap-4">
           <div className="hidden sm:flex flex-col text-left">
             <span className="text-xs font-bold text-surface-900 leading-none">Unsaved Panel Configurations</span>
