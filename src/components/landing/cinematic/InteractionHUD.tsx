@@ -40,6 +40,7 @@ export interface InteractionHUDProps {
   mode: InteractionMode;
   onTakeFlight: () => void;
   onResumeFilm: () => void;
+  hudRef?: React.RefObject<HTMLDivElement | null>;
   className?: string;
 }
 
@@ -50,6 +51,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
   mode,
   onTakeFlight,
   onResumeFilm,
+  hudRef,
   className = '',
 }) => {
   const isExploring = mode === 'USER_EXPLORING';
@@ -64,6 +66,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
         {isExploring ? (
           /* ── Free Flight Active: Prominent 'Resume Film' pill ────────── */
           <motion.div
+            ref={hudRef}
             key="resume-pill"
             initial={{ opacity: 0, y: 20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -95,6 +98,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
         ) : (
           /* ── Standard Cinematic HUD Bar ────────────────────────────── */
           <motion.div
+            ref={hudRef}
             key="cinematic-hud"
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
