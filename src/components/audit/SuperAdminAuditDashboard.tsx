@@ -49,6 +49,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import { db } from '@/lib/firebase';
+import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { collection, query, orderBy, limit, getDocs } from 'firebase/firestore';
 import { useProfile } from '@/contexts/useProfile';
 import { Loader2, ServerCrash, Terminal, Globe, Calendar, Activity } from 'lucide-react';
@@ -246,7 +247,7 @@ export const SuperAdminAuditDashboard = () => {
                        </span>
                        <span className="text-[10px] text-surface-600 flex items-center gap-1 font-mono">
                           <Calendar className="w-3 h-3" />
-                          {log.timestamp?.toDate ? log.timestamp.toDate().toLocaleString() : new Date().toLocaleString()}
+                          {(toFirestoreDate(log.timestamp) ?? new Date()).toLocaleString()}
                        </span>
                      </div>
                      <span className="text-xs text-surface-700 truncate">
