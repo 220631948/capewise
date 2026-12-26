@@ -45,6 +45,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { AuthContext } from '@/contexts/AuthContext';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { loadFirebaseModule, loadFirebaseAuth } from '@/lib/firebaseLazy';
 
 interface ImpersonationContextType {
@@ -354,18 +355,27 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
     <ImpersonationContext.Provider value={value}>
       {children}
       {toast && (
-        <div 
+        <div
           id="impersonation-toast"
-          className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3.5 bg-state-error/95 border-2 border-state-error text-state-error text-sm font-semibold rounded-lg shadow-2xl transition-opacity duration-200 max-w-sm"
+          className="fixed bottom-6 right-6 z-50 max-w-sm rounded-lg bg-elevated shadow-2xl"
         >
-          <AlertTriangle className="h-5 w-5 text-state-error shrink-0" />
-          <span className="flex-1">{toast.message}</span>
-          <button 
-            onClick={() => setToast(null)}
-            className="text-state-error hover:text-state-error transition-colors cursor-pointer text-lg font-bold p-1 leading-none"
+          <InlineAlert
+            variant={toast.type === 'success' ? 'success' : 'error'}
+            icon={<AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />}
+            className="items-center px-4 py-3.5 text-sm font-semibold"
           >
-            &times;
-          </button>
+            <div className="flex items-center gap-3">
+              <span className="flex-1">{toast.message}</span>
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                aria-label="Dismiss notification"
+                className="text-current hover:opacity-80 transition-opacity cursor-pointer text-lg font-bold p-1 leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+              >
+                &times;
+              </button>
+            </div>
+          </InlineAlert>
         </div>
       )}
     </ImpersonationContext.Provider>
