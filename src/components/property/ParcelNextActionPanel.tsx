@@ -23,12 +23,11 @@
  *
  * KEY ELEMENTS:
  *   - ParcelNextActionPanel (exported React.FC)
- *   - nextActionForStage helper (stage → string)
  *
  * DEPENDENCIES:
  *   - react, react-router (Link)
  *   - @/hooks/useDeals
- *   - @/types/domain (DealStage, DEAL_STAGE_LABELS)
+ *   - @/types/domain (DealStage, DEAL_STAGE_LABELS, nextActionForStage)
  *   - @/components/ui/Button
  *   - lucide-react (Calendar, Users, ArrowRight, ExternalLink, Building2)
  *   - @/lib/utils (cn)
@@ -43,7 +42,7 @@
  * CHANGE NOTES:
  *   - Extracted from RightDetailDrawer's inline erf/overlay block
  *     into a dedicated component so MAP→DETAIL→DEAL flow is testable
- *   - Stage → next action map mirrors DealsPage for consistency
+ *   - Consumes canonical nextActionForStage from @/types/domain
  *
  * AI AGENT NOTES:
  *   - Keep stage strings canonical (domain DealStage) — no PascalCase
@@ -58,7 +57,7 @@ import { Calendar, Users, ArrowRight, ExternalLink, Building2 } from 'lucide-rea
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { useDeals } from '@/hooks/useDeals';
-import { DEAL_STAGE_LABELS } from '@/types/domain';
+import { DEAL_STAGE_LABELS, nextActionForStage } from '@/types/domain';
 import type { DealStage } from '@/types/domain';
 
 interface ParcelNextActionPanelProps {
@@ -69,22 +68,6 @@ interface ParcelNextActionPanelProps {
   };
   onCreateDeal?: () => void;
   className?: string;
-}
-
-function nextActionForStage(stage: DealStage): string {
-  const map: Record<DealStage, string> = {
-    lead: 'Qualify & assign — confirm owner & mandate',
-    qualified: 'Run site & zoning feasibility (DMS 2015)',
-    site_analysis: 'Complete due diligence checklist & OSINT',
-    due_diligence: 'Order valuation & GV2025 rates audit',
-    valuation: 'Prepare offer terms & negotiation deck',
-    negotiation: 'Issue LOI / offer and track acceptance',
-    offer: 'Move to conveyancing — conditions precedent',
-    under_contract: 'Lodge transfer & monitor registration',
-    closed: 'Archive & hand over — no action',
-    lost: 'Post-mortem & archive — no action',
-  };
-  return map[stage] ?? 'Update stage';
 }
 
 export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ parcel, onCreateDeal, className }) => {
