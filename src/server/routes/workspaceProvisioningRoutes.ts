@@ -69,6 +69,11 @@ import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 
+interface FirestoreTransactionLike {
+  get: (ref: unknown) => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+  set: (ref: unknown, data: Record<string, unknown>, options?: { merge?: boolean }) => unknown;
+}
+
 export interface WorkspaceProvisioningDependencies {
   getDb: () => any;
   getAdminAuth: () => Auth | null;
@@ -219,7 +224,7 @@ export function createRegisterTenantHandler(
 
       // Atomically verify unbound state and write tenant + user + profile documents so
       // concurrent requests for the same uid cannot mint duplicate 50-seat tenants.
-      await db.runTransaction(async (tx: any) => {
+      await db.runTransaction(async (tx: FirestoreTransactionLike) => {
         const [userSnap, profileSnap] = await Promise.all([
           tx.get(userRef),
           tx.get(profileRef),
@@ -479,8 +484,8 @@ export function createProvisionPersonalWorkspaceHandler(
         customToken,
         alreadyExisted,
       });
-    } catch (err: any) {
-      console.error('PROVISION_PERSONAL_WORKSPACE_ERROR', err?.stack || err);
+    } catch (err: unknown) {
+      console.error('PROVISION_PERSONAL_WORKSPACE_ERROR', (err as Error)?.stack || err);
       sendSafeError(res, err, { message: 'Failed to provision personal workspace.' });
     }
   };
@@ -644,8 +649,8 @@ export function createAutoProvisionWorkspaceHandler(
         customToken,
         provisioned: true,
       });
-    } catch (err: any) {
-      console.error('AUTO_PROVISION_WORKSPACE_ERROR', err?.stack || err);
+    } catch (err: unknown) {
+      console.error('AUTO_PROVISION_WORKSPACE_ERROR', (err as Error)?.stack || err);
       sendSafeError(res, err, { message: 'Failed to provision workspace.' });
     }
   };

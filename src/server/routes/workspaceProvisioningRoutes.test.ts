@@ -51,6 +51,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express, { type Response } from 'express';
+import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import {
   createProvisionPersonalWorkspaceHandler,
@@ -891,7 +892,19 @@ function createTransactionalMockFirestore(
         },
       };
     },
-    async runTransaction<T>(fn: (tx: any) => Promise<T>): Promise<T> {
+    async runTransaction<T>(
+      fn: (tx: {
+        get: (ref: ReturnType<typeof makeDocRef>) => Promise<{
+          exists: boolean;
+          data: () => Record<string, unknown> | undefined;
+        }>;
+        set: (
+          ref: ReturnType<typeof makeDocRef>,
+          payload: Record<string, unknown>,
+          opts?: { merge?: boolean },
+        ) => void;
+      }) => Promise<T>,
+    ): Promise<T> {
       const run = async (): Promise<T> => {
         const staged: Array<{
           colName: string;
@@ -966,7 +979,7 @@ test('register-tenant rejects already-bound standard_user in users/{uid} with 40
 
   const handler = createRegisterTenantHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth as unknown as Auth,
   });
 
   const req: unknown = {
@@ -999,7 +1012,7 @@ test('register-tenant rejects standard_user bound only in users/{uid} (stale tok
 
   const handler = createRegisterTenantHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth as unknown as Auth,
   });
 
   const req: unknown = {
@@ -1033,7 +1046,7 @@ test('register-tenant rejects already-bound tenant_admin with 409 and zero write
 
   const handler = createRegisterTenantHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth as unknown as Auth,
   });
 
   const req: unknown = {
@@ -1065,7 +1078,7 @@ test('register-tenant rejects partial legacy record bound only in user_profiles/
 
   const handler = createRegisterTenantHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth as unknown as Auth,
   });
 
   const req: unknown = {
@@ -1095,7 +1108,7 @@ test('register-tenant rejects super_admin (even without tenantId) with 409 and z
 
   const handler = createRegisterTenantHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth as unknown as Auth,
   });
 
   const req: unknown = {
@@ -1128,7 +1141,7 @@ test('register-tenant rejects super_admin stored only in Firestore users/{uid} w
 
   const handler = createRegisterTenantHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth as unknown as Auth,
   });
 
   const req: unknown = {
@@ -1155,7 +1168,7 @@ test('register-tenant allows an unbound newly signed-up user to register once wi
 
   const handler = createRegisterTenantHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth as unknown as Auth,
   });
 
   const req: unknown = {
@@ -1208,7 +1221,7 @@ test('register-tenant prevents concurrent duplicate registration for the same ui
 
   const handler = createRegisterTenantHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth as unknown as Auth,
   });
 
   const makeReq = (name: string): unknown => ({
@@ -1244,12 +1257,12 @@ test('register-tenant validates missing/blank tenantName and fails closed when A
 
   const handler = createRegisterTenantHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth as unknown as Auth,
   });
 
   const blankRes = createMockRes();
   await handler(
-    { body: { tenantName: '   ' }, auth: { decodedToken: { uid: 'u_blank' } } } as any,
+    { body: { tenantName: '   ' }, auth: { decodedToken: { uid: 'u_blank' } } } as unknown as AuthedRequest,
     blankRes.res,
     () => {},
   );
@@ -1262,7 +1275,7 @@ test('register-tenant validates missing/blank tenantName and fails closed when A
   });
   const uninitRes = createMockRes();
   await uninitHandler(
-    { body: { tenantName: 'Any Org' }, auth: { decodedToken: { uid: 'u_uninit' } } } as any,
+    { body: { tenantName: 'Any Org' }, auth: { decodedToken: { uid: 'u_uninit' } } } as unknown as AuthedRequest,
     uninitRes.res,
     () => {},
   );
