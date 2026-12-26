@@ -205,4 +205,20 @@ describe('verify-lazy-chunk-boundaries', () => {
       );
     }
   });
+
+  test('verifyDistAssets fails when PlanningTab statically imports non-default PermitWise sub-tabs', () => {
+    for (const subTab of ['DepartureDeltaSimulator', 'OpportunityScoreCard', 'Planning3DMassingView']) {
+      const assets = makeCleanAssets();
+      assets[`${subTab}-S1.js`] = `export function ${subTab}(){return null}`;
+      assets['PlanningTab-P2.js'] =
+        `import{${subTab} as s}from"./${subTab}-S1.js";export function PlanningTab(){return s()}`;
+
+      const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+      assert.strictEqual(result.ok, false, `Expected failure when PlanningTab statically imports ${subTab}`);
+      assert.ok(
+        result.violations.some((v) => v.includes('PlanningTab-P2.js') && v.includes(`${subTab}-S1.js`)),
+        `Expected PlanningTab ${subTab} leak violation, got: ${result.violations.join('\n')}`,
+      );
+    }
+  });
 });
