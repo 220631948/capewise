@@ -64,7 +64,7 @@ Steps that must be green across the four parallel jobs:
 | Job | Step | Command | Purpose |
 | --- | ---- | ------- | ------- |
 | `lint-typecheck-build` | ESLint | `npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend/QA script targets, warning ceiling, and Firestore rules in one lint gate |
-| `lint-typecheck-build` | TypeScript | `npm run typecheck` (via `./.github/actions/run-gates`) | Must emit zero errors across root `tsconfig.json` (`src/`, `server.ts`, `bin/`) and strict `scripts/learning/tsconfig.json` |
+| `lint-typecheck-build` | TypeScript | `npm run typecheck` (via `./.github/actions/run-gates`) | Must emit zero errors across root `tsconfig.json`, strict `scripts/learning/tsconfig.json`, and strict `bin/tsconfig.json` |
 | `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
 | `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
 | `tests` | Sharded test discovery (shards 1/4–4/4) | `npm run test:discover -- --shard=<1..4>/4` | Deterministically discovers and executes all tracked CI-safe `src/**/*.test.{ts,tsx}`, `scripts/**/*.test.{ts,mjs}`, and legacy `scripts/test-*.ts` suites across 4 parallel shards (`fail-fast: false`), running `ISOLATED_TIMING_TESTS` sequentially on shard 1 only |
