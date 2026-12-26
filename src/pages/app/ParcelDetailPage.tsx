@@ -83,6 +83,7 @@ import { GoogleNearbyPlaces } from '@/components/map/GoogleNearbyPlaces';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
 import { LinkToProjectDialog, type LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
 import { useCompareState } from '@/contexts/CompareContext';
+import { stripGeometryForStorage } from '@/services/comparisonDossierService';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { extractNearestProximity, isValidCoordinate, type ParcelProximitySummary } from '@/utils/parcelProximity';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
@@ -345,6 +346,7 @@ export const ParcelDetailPage = ({
         type: 'parcel',
         title: parcelData?.erfNumber ? `ERF ${parcelData.erfNumber}` : `Parcel ${parcelId}`,
         projectId: null,
+        ...(parcelData ? { data: stripGeometryForStorage(parcelData) } : {}),
       });
     }
   };
@@ -644,6 +646,30 @@ export const ParcelDetailPage = ({
                     >
                       <Scale className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
                       Request Valuation Audit
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
+                      onClick={() => {
+                        const erf = String(parcelData?.erfNumber || parcelId || '').trim();
+                        if (erf) navigate(`/app/heritage?erf=${encodeURIComponent(erf)}`);
+                      }}
+                      disabled={isParcelActionDisabled}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
+                      Run Heritage Screening
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
+                      onClick={() => {
+                        const erf = String(parcelData?.erfNumber || parcelId || '').trim();
+                        if (erf) navigate(`/app/planning/wizard?erf=${encodeURIComponent(erf)}`);
+                      }}
+                      disabled={isParcelActionDisabled}
+                    >
+                      <Layers className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
+                      Open Rezoning Wizard
                     </Button>
                     <Button
                       variant="outline"
