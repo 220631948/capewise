@@ -371,7 +371,8 @@ describe('ContextFeedService — parallel air quality, timeouts, no error cachin
 
     const service = new ContextFeedService({
       fetchImpl: async (url, init) => {
-        if (url.includes('air-quality-api.open-meteo.com')) {
+        const parsed = new URL(url);
+        if (parsed.hostname === 'air-quality-api.open-meteo.com') {
           startedOrder.push('open-meteo');
           await abortableWait(60, init?.signal);
           openMeteoFinished = true;
@@ -379,7 +380,7 @@ describe('ContextFeedService — parallel air quality, timeouts, no error cachin
             current: { time: '2026-12-26T10:00', us_aqi: 35, pm2_5: 7.5 },
           });
         }
-        if (url.includes('api.openaq.org/v3/locations?')) {
+        if (parsed.hostname === 'api.openaq.org' && parsed.pathname === '/v3/locations') {
           startedOrder.push('openaq-locations');
           if (!openMeteoFinished) {
             openAqStartedBeforeOpenMeteoFinished = true;
@@ -478,10 +479,11 @@ describe('ContextFeedService — parallel air quality, timeouts, no error cachin
         const svc = new ContextFeedService({
           fetchTimeoutMs: 25,
           fetchImpl: async (url, init) => {
-            if (url.includes('air-quality-api.open-meteo.com')) {
+            const parsed = new URL(url);
+            if (parsed.hostname === 'air-quality-api.open-meteo.com') {
               return makeJsonResponse({ current: { us_aqi: 20, pm2_5: 5 } });
             }
-            if (url.includes('api.openaq.org/v3/locations?')) {
+            if (parsed.hostname === 'api.openaq.org' && parsed.pathname === '/v3/locations') {
               return makeJsonResponse({
                 results: [
                   {
@@ -515,12 +517,31 @@ describe('ContextFeedService — parallel air quality, timeouts, no error cachin
         svc.dispose();
       }
 
-      assert.ok(abortedUrls.some((u) => u.includes('api.open-meteo.com/v1/forecast')), 'weather fetch aborted');
-      assert.ok(abortedUrls.some((u) => u.includes('air-quality-api.open-meteo.com')), 'open-meteo AQ fetch aborted');
-      assert.ok(abortedUrls.some((u) => u.includes('api.openaq.org/v3/locations?')), 'openaq locations fetch aborted');
-      assert.ok(abortedUrls.some((u) => u.includes('/locations/loc-timeout/latest')), 'openaq latest fetch aborted');
-      assert.ok(abortedUrls.some((u) => u.includes('firms.modaps.eosdis.nasa.gov')), 'FIRMS fetch aborted');
-      assert.ok(abortedUrls.some((u) => u.includes('earthquake.usgs.gov')), 'USGS seismic fetch aborted');
+      const abortedParsed = abortedUrls.map((u) => new URL(u));
+      assert.ok(
+        abortedParsed.some((u) => u.hostname === 'api.open-meteo.com' && u.pathname === '/v1/forecast'),
+        'weather fetch aborted'
+      );
+      assert.ok(
+        abortedParsed.some((u) => u.hostname === 'air-quality-api.open-meteo.com'),
+        'open-meteo AQ fetch aborted'
+      );
+      assert.ok(
+        abortedParsed.some((u) => u.hostname === 'api.openaq.org' && u.pathname === '/v3/locations'),
+        'openaq locations fetch aborted'
+      );
+      assert.ok(
+        abortedParsed.some((u) => u.hostname === 'api.openaq.org' && u.pathname === '/v3/locations/loc-timeout/latest'),
+        'openaq latest fetch aborted'
+      );
+      assert.ok(
+        abortedParsed.some((u) => u.hostname === 'firms.modaps.eosdis.nasa.gov'),
+        'FIRMS fetch aborted'
+      );
+      assert.ok(
+        abortedParsed.some((u) => u.hostname === 'earthquake.usgs.gov'),
+        'USGS seismic fetch aborted'
+      );
       assert.equal(abortedUrls.length, 6, 'all six outbound fetches must abort on timeout');
     } finally {
       if (prevOpenAq === undefined) delete process.env.OPENAQ_API_KEY;
@@ -667,11 +688,12 @@ describe('ContextFeedService — before-and-after benchmarks', () => {
     const service = new ContextFeedService({
       now: () => nowMs,
       fetchImpl: async (url, init) => {
-        if (url.includes('air-quality-api.open-meteo.com')) {
+        const parsed = new URL(url);
+        if (parsed.hostname === 'air-quality-api.open-meteo.com') {
           await abortableWait(OPEN_METEO_LATENCY_MS, init?.signal);
           return makeJsonResponse({ current: { time: '2026-12-26T10:00', us_aqi: 40, pm2_5: 8 } });
         }
-        if (url.includes('api.openaq.org/v3/locations?')) {
+        if (parsed.hostname === 'api.openaq.org' && parsed.pathname === '/v3/locations') {
           await abortableWait(OPENAQ_LOC_LATENCY_MS, init?.signal);
           return makeJsonResponse({
             results: [
@@ -684,7 +706,7 @@ describe('ContextFeedService — before-and-after benchmarks', () => {
             ],
           });
         }
-        if (url.includes('api.openaq.org/v3/locations/bench-1/latest')) {
+        if (parsed.hostname === 'api.openaq.org' && parsed.pathname === '/v3/locations/bench-1/latest') {
           await abortableWait(OPENAQ_LATEST_LATENCY_MS, init?.signal);
           return makeJsonResponse({
             results: [
