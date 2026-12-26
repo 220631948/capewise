@@ -7073,7 +7073,7 @@ export const MapPage = () => {
                     <button
                       type="button"
                       onClick={() => setProximityAlert(null)}
-                      className="text-state-error hover:opacity-80 text-base leading-none p-0.5 transition-opacity shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+                      className="text-state-error hover:opacity-80 text-base leading-none p-0.5 transition-opacity shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded target-min-24"
                       aria-label="Dismiss alert"
                     >
                       &times;

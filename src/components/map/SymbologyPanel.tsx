@@ -592,11 +592,19 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
           <div className="space-y-2 max-h-64 overflow-y-auto">
             {(localConfig.uniqueValueConfig?.categories || []).map((cat, i) => (
               <div key={i} className="flex items-center gap-2 p-2 bg-surface-50 dark:bg-surface-800/50 rounded-lg">
-                <input type="checkbox" checked={cat.visible} onChange={e => {
-                  const cats = [...(localConfig.uniqueValueConfig?.categories || [])];
-                  cats[i] = { ...cats[i], visible: e.target.checked };
-                  updateConfig({ uniqueValueConfig: { ...localConfig.uniqueValueConfig, categories: cats } });
-                }} className="h-4 w-4" />
+                <label className="inline-flex items-center justify-center min-h-6 min-w-6 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cat.visible}
+                    aria-label={`Toggle ${cat.label || `category ${i + 1}`} visibility`}
+                    onChange={e => {
+                      const cats = [...(localConfig.uniqueValueConfig?.categories || [])];
+                      cats[i] = { ...cats[i], visible: e.target.checked };
+                      updateConfig({ uniqueValueConfig: { ...localConfig.uniqueValueConfig, categories: cats } });
+                    }}
+                    className="h-4 w-4 cursor-pointer"
+                  />
+                </label>
                 <input type="color" value={cat.colour} onChange={e => {
                   const cats = [...(localConfig.uniqueValueConfig?.categories || [])];
                   cats[i] = { ...cats[i], colour: e.target.value };
@@ -666,7 +674,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
             </SelectField>
           </FieldRow>
           <div className="flex items-center gap-2">
-            <label className="flex items-center gap-1.5 text-xs text-surface-600 dark:text-surface-400 cursor-pointer">
+            <label className="flex items-center gap-1.5 min-h-6 text-xs text-surface-600 dark:text-surface-400 cursor-pointer">
               <input type="checkbox" checked={localConfig.graduatedColoursConfig?.reverseColours} onChange={e => handleVisualStyleChange({ reverseColours: e.target.checked })} className="h-3 w-3" />
               <span>Reverse</span>
             </label>

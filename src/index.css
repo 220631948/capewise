@@ -1189,6 +1189,32 @@ body {
   }
 }
 
+/* ============================================================
+   WCAG 2.2 SC 2.5.8 Pointer Target Size Utility (2026-12-26)
+   Expands the pointer hit area of compact interactive controls
+   to at least 24x24 CSS pixels via a centered ::after pseudo-element
+   without altering visual layout dimensions (WCAG 2.2 Technique C42).
+   Note: Void elements (<input type="checkbox">) cannot render ::after
+   pseudo-elements — wrap raw checkboxes in min-h-6 min-w-6 <label>
+   containers instead. Ensure parent containers do not clip the
+   expanded hit box with overflow-hidden.
+   ============================================================ */
+@utility target-min-24 {
+  position: relative;
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    min-width: 24px;
+    min-height: 24px;
+    width: 100%;
+    height: 100%;
+  }
+}
+
 #seo-identity[hidden] {
   display: none !important;
 }

@@ -956,7 +956,7 @@ export default function DealsPage() {
                           { key: 'assignee', label: 'Assignee / Owner' },
                           { key: 'targetDate', label: 'Target Date' },
                         ].map(({ key, label }) => (
-                          <label key={key} className="flex items-center gap-2 cursor-pointer text-surface-700 hover:text-surface-900 select-none py-0.5">
+                          <label key={key} className="flex items-center gap-2 min-h-6 cursor-pointer text-surface-700 hover:text-surface-900 select-none py-0.5">
                             <input
                               type="checkbox"
                               checked={visibleColumns[key as DealColumnKey]}
@@ -1031,18 +1031,20 @@ export default function DealsPage() {
                   <thead className="bg-surface-100 border-b border-surface-200 text-surface-500 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
                     <tr>
                       <th scope="col" className="py-3 px-3 w-12 text-center">
-                        <input
-                          type="checkbox"
-                          checked={selectedDealIds.size === filteredDeals.length && filteredDeals.length > 0}
-                          ref={el => {
-                            if (el) {
-                              el.indeterminate = selectedDealIds.size > 0 && selectedDealIds.size < filteredDeals.length;
-                            }
-                          }}
-                          onChange={handleToggleSelectAll}
-                          aria-label="Select all deals in current view"
-                          className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-4 w-4 cursor-pointer"
-                        />
+                        <label className="inline-flex items-center justify-center min-h-6 min-w-6 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={selectedDealIds.size === filteredDeals.length && filteredDeals.length > 0}
+                            ref={el => {
+                              if (el) {
+                                el.indeterminate = selectedDealIds.size > 0 && selectedDealIds.size < filteredDeals.length;
+                              }
+                            }}
+                            onChange={handleToggleSelectAll}
+                            aria-label="Select all deals in current view"
+                            className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-4 w-4 cursor-pointer"
+                          />
+                        </label>
                       </th>
                       <SortableTableHead
                         sortDirection={sortField === 'projectName' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
@@ -1158,13 +1160,15 @@ export default function DealsPage() {
                         >
                           <td className={cn(rowPadding, 'w-12 text-center font-mono text-surface-600 text-[11px]')}>
                             <div className="flex items-center justify-center gap-1">
-                              <input
-                                type="checkbox"
-                                checked={isSelected}
-                                onChange={() => handleToggleSelectDeal(deal.id)}
-                                aria-label={`Select deal ${deal.projectName}`}
-                                className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-3.5 w-3.5 cursor-pointer"
-                              />
+                              <label className="inline-flex items-center justify-center min-h-6 min-w-6 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  onChange={() => handleToggleSelectDeal(deal.id)}
+                                  aria-label={`Select deal ${deal.projectName}`}
+                                  className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-3.5 w-3.5 cursor-pointer"
+                                />
+                              </label>
                               <span className="text-[10px] text-surface-600 w-4 text-right">{idx + 1}</span>
                             </div>
                           </td>

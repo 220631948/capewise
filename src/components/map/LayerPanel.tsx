@@ -900,7 +900,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                              aria-checked={showProjectPulse}
                              onClick={() => setShowProjectPulse(!showProjectPulse)}
                              aria-label="Toggle Spatial Project Pulse"
-                             className={cn("w-8 h-4 rounded-full flex items-center px-0.5 transition-colors", showProjectPulse ? "bg-primary-500" : "bg-surface-300")}
+                             className={cn("w-8 h-4 rounded-full flex items-center px-0.5 transition-colors target-min-24", showProjectPulse ? "bg-primary-500" : "bg-surface-300")}
                            >
                              <div className={cn("w-3 h-3 rounded-full bg-surface-50 shadow-sm transition-transform", showProjectPulse ? "translate-x-4" : "translate-x-0")} />
                            </button>
@@ -929,7 +929,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                              aria-checked={showSuburbChoropleth}
                              onClick={() => setShowSuburbChoropleth(!showSuburbChoropleth)}
                              aria-label="Toggle Suburb Valuation Choropleth"
-                             className={cn("w-8 h-4 rounded-full flex items-center px-0.5 transition-colors shrink-0", showSuburbChoropleth ? "bg-primary-500" : "bg-surface-300")}
+                             className={cn("w-8 h-4 rounded-full flex items-center px-0.5 transition-colors shrink-0 target-min-24", showSuburbChoropleth ? "bg-primary-500" : "bg-surface-300")}
                            >
                              <div className={cn("w-3 h-3 rounded-full bg-surface-50 shadow-sm transition-transform", showSuburbChoropleth ? "translate-x-4" : "translate-x-0")} />
                            </button>
@@ -1083,7 +1083,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                         aria-checked={showHillshade}
                         aria-label="Terrain hillshade"
                         onClick={() => setShowHillshade(!showHillshade)}
-                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", showHillshade ? "bg-primary-500" : "bg-surface-300")}
+                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors target-min-24", showHillshade ? "bg-primary-500" : "bg-surface-300")}
                       >
                         <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", showHillshade ? "translate-x-4" : "translate-x-0")} />
                       </button>
@@ -1095,7 +1095,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                         aria-checked={is3DMap}
                         aria-label="3D map mode"
                         onClick={() => setIs3DMap(!is3DMap)}
-                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", is3DMap ? "bg-primary-500" : "bg-surface-300")}
+                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors target-min-24", is3DMap ? "bg-primary-500" : "bg-surface-300")}
                       >
                         <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", is3DMap ? "translate-x-4" : "translate-x-0")} />
                       </button>
@@ -1134,7 +1134,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                         aria-checked={historicalYear !== null}
                         aria-label="Historical imagery"
                         onClick={() => setHistoricalYear(historicalYear ? null : 2020)}
-                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", historicalYear ? "bg-primary-500" : "bg-surface-300")}
+                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors target-min-24", historicalYear ? "bg-primary-500" : "bg-surface-300")}
                       >
                         <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", historicalYear ? "translate-x-4" : "translate-x-0")} />
                       </button>
