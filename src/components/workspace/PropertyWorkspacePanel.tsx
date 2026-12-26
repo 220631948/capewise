@@ -43,6 +43,8 @@
  *   - Google Keep API requires Workspace enterprise scopes.
  *   - Phase C (Task 1): fetchDbData attaches the Firebase ID token (Bearer)
  *     to GET /api/db/* reads (requireAuth + RequesterScope server-side).
+ *   - 2026-12-26: Delegated Google Meet space provisioning to shared
+ *     src/services/googleMeetService.ts helper.
  *
  * AI AGENT NOTES:
  *   - The property ID used for relational lookups is
@@ -52,6 +54,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePropertyAttachments } from '@/hooks/usePropertyAttachments';
+import { createGoogleMeetSpace } from '@/services/googleMeetService';
 import { 
   FileSpreadsheet, 
   FileText, 
@@ -82,6 +85,7 @@ import {
 } from 'lucide-react';
 import { Button, Badge } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { IconButton } from '@/components/ui/IconButton';
 import { useToast } from '@/components/ui/useToast';
 
@@ -1114,22 +1118,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         setActionError(prev => ({ ...prev, meet: null }));
 
     try {
-      const res = await fetch('https://meet.googleapis.com/v2/spaces', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({}),
-      });
-
-      if (!res.ok) {
-        throw new Error(`Google Meet creation response: ${res.statusText}`);
-      }
-
-      const data = await res.json();
-      const url = data.meetingUri || `https://meet.google.com/${data.meetingCode || 'room'}`;
-      const code = data.meetingCode || data.name?.split('/')?.[1] || 'Room';
+      const { meetingUri: url, meetingCode: code } = await createGoogleMeetSpace(googleAccessToken);
 
       setCreatedMeet({ url, code });
       
@@ -1746,12 +1735,10 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             </div>
 
             <div className="flex items-center gap-2 mt-1">
-              <input 
-                type="checkbox" 
-                id="meet_attach" 
+              <Checkbox
+                id="meet_attach"
                 checked={attachMeet}
-                onChange={(e) => setAttachMeet(e.target.checked)}
-                className="w-3.5 h-3.5 border-surface-300 rounded text-primary-600"
+                onCheckedChange={(checked) => setAttachMeet(checked === true)}
               />
               <label htmlFor="meet_attach" className="text-xs text-surface-600 cursor-pointer">
                 Attach Google Meet Room Code
@@ -2277,7 +2264,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
                   {/* Color Selector */}
                   <div className="flex items-center justify-between gap-2 overflow-x-auto py-1">
-                    <span className="text-[10px] text-surface-500 font-medium">Card Color:</span>
+                    <span className="text-[10px] text-surface-500 font-medium shrink-0">Card Color:</span>
                     <div className="flex items-center gap-1">
                       {[
                         { name: 'white', class: 'bg-surface-50 border-surface-300' },
@@ -2292,22 +2279,25 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                           aria-label={`Select ${colorObj.name} card color`}
                           aria-pressed={newNoteColor === colorObj.name}
                           onClick={() => setNewNoteColor(colorObj.name)}
-                          className={`w-4 h-4 rounded-full border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${colorObj.class} ${
-                            newNoteColor === colorObj.name ? 'ring-2 ring-primary-500' : ''
-                          }`}
-                        />
+                          className="inline-flex h-6 w-6 min-h-6 min-w-6 shrink-0 items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`block h-4 w-4 rounded-full border ${colorObj.class} ${
+                              newNoteColor === colorObj.name ? 'ring-2 ring-primary-500' : ''
+                            }`}
+                          />
+                        </button>
                       ))}
                     </div>
                   </div>
 
                   {/* Pinned toggle */}
                   <div className="flex items-center gap-2">
-                    <input 
-                      type="checkbox" 
+                    <Checkbox
                       id="pin-note-chk"
                       checked={newNoteIsPinned}
-                      onChange={(e) => setNewNoteIsPinned(e.target.checked)}
-                      className="rounded border-surface-300 text-primary-600 focus:ring-primary-500 cursor-pointer"
+                      onCheckedChange={(checked) => setNewNoteIsPinned(checked === true)}
                     />
                     <label htmlFor="pin-note-chk" className="text-[11px] font-medium text-surface-600 cursor-pointer flex items-center gap-1">
                       <Pin className="w-3 h-3 text-surface-400" />
