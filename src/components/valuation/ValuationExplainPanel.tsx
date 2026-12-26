@@ -62,6 +62,7 @@
 import React, { useMemo } from 'react';
 import { Info, Calculator, TrendingUp, ShieldCheck, ShieldAlert, Shield, Copy, Check, AlertTriangle, Banknote } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Table, TableHead } from '@/components/ui/Table';
 import { calculatePropertyValuation } from '@/services/valuationService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import type { ComparableSale } from '@/types/valuation';
@@ -261,40 +262,42 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
         </div>
 
         {/* Comparable mini-table */}
-        <div className="mt-3 overflow-x-auto rounded-lg border border-surface-200 dark:border-surface-800">
-          <table className="w-full min-w-[520px] text-left text-xs">
-            <thead className="bg-surface-100 text-[10px] font-bold uppercase tracking-widest text-surface-500 dark:bg-surface-800 dark:text-surface-400">
-              <tr>
-                <th className="px-3 py-2">#</th>
-                <th className="px-3 py-2">ID</th>
-                <th className="px-3 py-2 text-right">Price (ZAR)</th>
-                <th className="px-3 py-2 text-right">Area (m²)</th>
-                <th className="px-3 py-2 text-right">ZAR/sqm</th>
-                <th className="px-3 py-2 text-right">Dist (m)</th>
-                <th className="px-3 py-2">Date</th>
-                <th className="px-3 py-2">Provenance</th>
+        <Table
+          caption="Comparable property sales used in valuation"
+          wrapperClassName="mt-3 rounded-lg border border-surface-200 dark:border-surface-800"
+          className="w-full min-w-[520px] text-left text-xs"
+        >
+          <thead className="bg-surface-100 text-[10px] font-bold uppercase tracking-widest text-surface-500 dark:bg-surface-800 dark:text-surface-400">
+            <tr>
+              <TableHead className="h-auto px-3 py-2 font-bold text-inherit">#</TableHead>
+              <TableHead className="h-auto px-3 py-2 font-bold text-inherit">ID</TableHead>
+              <TableHead className="h-auto px-3 py-2 font-bold text-inherit text-right">Price (ZAR)</TableHead>
+              <TableHead className="h-auto px-3 py-2 font-bold text-inherit text-right">Area (m²)</TableHead>
+              <TableHead className="h-auto px-3 py-2 font-bold text-inherit text-right">ZAR/sqm</TableHead>
+              <TableHead className="h-auto px-3 py-2 font-bold text-inherit text-right">Dist (m)</TableHead>
+              <TableHead className="h-auto px-3 py-2 font-bold text-inherit">Date</TableHead>
+              <TableHead className="h-auto px-3 py-2 font-bold text-inherit">Provenance</TableHead>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-surface-200 dark:divide-surface-800">
+            {resolvedComparableSales.slice(0, 8).map((s, idx) => (
+              <tr key={s.id} className="hover:bg-surface-50 dark:hover:bg-surface-800/50">
+                <td className="px-3 py-2 font-mono text-surface-500">{idx + 1}</td>
+                <td className="px-3 py-2 font-mono text-surface-700 dark:text-surface-200">{s.id}</td>
+                <td className="px-3 py-2 text-right font-mono font-semibold text-surface-900 dark:text-surface-100">R {s.price.toLocaleString()}</td>
+                <td className="px-3 py-2 text-right font-mono text-surface-700 dark:text-surface-300">{s.areaSqm.toLocaleString()}</td>
+                <td className="px-3 py-2 text-right font-mono text-primary-700 dark:text-primary-300">{s.areaSqm ? Math.round(s.price / s.areaSqm).toLocaleString() : '—'}</td>
+                <td className="px-3 py-2 text-right font-mono text-surface-600 dark:text-surface-400">{s.distanceMeter}</td>
+                <td className="px-3 py-2 font-mono text-surface-600 dark:text-surface-400">{s.date}</td>
+                <td className="px-3 py-2">
+                  <span className={cn('rounded-full border px-1.5 py-0.5 text-[10px] font-bold', isFixtureDemoSales ? 'border-state-warning/30 bg-state-warning/10 text-state-warning' : 'border-state-success/20 bg-state-success/10 text-state-success')}>
+                    {isFixtureDemoSales ? 'DEMO' : 'Source-backed'}
+                  </span>
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-200 dark:divide-surface-800">
-              {resolvedComparableSales.slice(0, 8).map((s, idx) => (
-                <tr key={s.id} className="hover:bg-surface-50 dark:hover:bg-surface-800/50">
-                  <td className="px-3 py-2 font-mono text-surface-500">{idx + 1}</td>
-                  <td className="px-3 py-2 font-mono text-surface-700 dark:text-surface-200">{s.id}</td>
-                  <td className="px-3 py-2 text-right font-mono font-semibold text-surface-900 dark:text-surface-100">R {s.price.toLocaleString()}</td>
-                  <td className="px-3 py-2 text-right font-mono text-surface-700 dark:text-surface-300">{s.areaSqm.toLocaleString()}</td>
-                  <td className="px-3 py-2 text-right font-mono text-primary-700 dark:text-primary-300">{s.areaSqm ? Math.round(s.price / s.areaSqm).toLocaleString() : '—'}</td>
-                  <td className="px-3 py-2 text-right font-mono text-surface-600 dark:text-surface-400">{s.distanceMeter}</td>
-                  <td className="px-3 py-2 font-mono text-surface-600 dark:text-surface-400">{s.date}</td>
-                  <td className="px-3 py-2">
-                    <span className={cn('rounded-full border px-1.5 py-0.5 text-[10px] font-bold', isFixtureDemoSales ? 'border-state-warning/30 bg-state-warning/10 text-state-warning' : 'border-state-success/20 bg-state-success/10 text-state-success')}>
-                      {isFixtureDemoSales ? 'DEMO' : 'Source-backed'}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Table>
         {isFixtureDemoSales && (
           <p className="mt-2 flex items-center gap-1.5 text-[11px] leading-relaxed text-state-warning">
             <Info className="h-3.5 w-3.5 shrink-0" aria-hidden />

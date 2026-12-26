@@ -60,6 +60,7 @@
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { Table, TableHead } from '@/components/ui/Table';
 import { ErfRecord } from '@/types/spatial';
 import { formatZar } from '@/utils/formatters';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
@@ -69,6 +70,7 @@ import {
   exportUdzPdf,
   type UdzScenarioPin,
 } from '@/services/proformaExportService';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import {
@@ -328,8 +330,8 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       {eligibility && (
         <div className={`p-4 rounded-xl border transition-all ${
           eligibility.isEligible
-            ? 'bg-state-success/70 dark:bg-state-success-bg border-state-success-border'
-            : 'bg-state-warning/70 dark:bg-state-warning-bg border-state-warning-border'
+            ? 'bg-state-success-bg border-state-success-border'
+            : 'bg-state-warning-bg border-state-warning-border'
         }`}>
           <div className="flex items-start gap-3">
             <div className={`p-2 rounded-lg mt-0.5 ${
@@ -345,13 +347,12 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className={`text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
-                  eligibility.isEligible
-                    ? 'bg-state-success-solid text-surface-50'
-                    : 'bg-state-warning-solid text-surface-50'
-                }`}>
+                <Badge
+                  variant={eligibility.isEligible ? 'success' : 'warning'}
+                  className="rounded px-2 py-0.5 font-bold uppercase tracking-wider"
+                >
                   {eligibility.isEligible ? 'Eligible for Section 13quat' : 'Outside UDZ Boundary'}
-                </span>
+                </Badge>
                 {feature?.erfNumber && (
                   <span className="text-xs font-medium text-surface-600 dark:text-surface-400">
                     Erf {feature.erfNumber} ({feature.suburb || 'Cape Town'})
@@ -756,7 +757,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 overflow-hidden shadow-xs">
         <div className="p-4 border-b border-surface-200 dark:border-surface-800 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+            <h3 id="udz-amortization-schedule-heading" className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
               <FileText className="w-4 h-4 text-primary-500" aria-hidden="true" />
               Annual Depreciation Amortization Schedule ({amortization.annualSchedule.length} Years)
             </h3>
@@ -808,18 +809,17 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             </Button>
           </div>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-surface-100 dark:bg-surface-800/60 text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-700 uppercase font-semibold">
-              <tr>
-                <th className="py-2.5 px-4">Period</th>
-                <th className="py-2.5 px-3 text-right">Allowance %</th>
-                <th className="py-2.5 px-4 text-right">Tax Write-Off</th>
-                <th className="py-2.5 px-4 text-right text-state-success">Cash Tax Savings</th>
-                <th className="py-2.5 px-4 text-right">Cumulative Savings</th>
-                <th className="py-2.5 px-4 text-right text-primary-600 dark:text-primary-400">NPV Present Value</th>
-              </tr>
-            </thead>
+        <Table aria-labelledby="udz-amortization-schedule-heading" className="w-full text-xs text-left">
+          <thead className="bg-surface-100 dark:bg-surface-800/60 text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-700 uppercase font-semibold">
+            <tr>
+              <TableHead className="h-auto py-2.5 px-4 font-semibold text-inherit">Period</TableHead>
+              <TableHead className="h-auto py-2.5 px-3 font-semibold text-inherit text-right">Allowance %</TableHead>
+              <TableHead className="h-auto py-2.5 px-4 font-semibold text-inherit text-right">Tax Write-Off</TableHead>
+              <TableHead className="h-auto py-2.5 px-4 font-semibold text-right text-state-success">Cash Tax Savings</TableHead>
+              <TableHead className="h-auto py-2.5 px-4 font-semibold text-inherit text-right">Cumulative Savings</TableHead>
+              <TableHead className="h-auto py-2.5 px-4 font-semibold text-right text-primary-600 dark:text-primary-400">NPV Present Value</TableHead>
+            </tr>
+          </thead>
             <tbody className="divide-y divide-surface-200/60 dark:divide-surface-800">
               {amortization.annualSchedule.map((row) => (
                 <tr
@@ -854,8 +854,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+          </Table>
       </div>
 
       {/* Pinned Scenarios Side-by-Side Comparison Table */}
@@ -866,7 +865,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
         >
           <div className="p-4 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+              <h3 id="udz-scenario-comparison-heading" className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
                 <GitCompareArrows className="w-4 h-4 text-primary-500" aria-hidden="true" />
                 Scenario Comparison ({pinnedScenarios.length}/{MAX_PINNED_SCENARIOS} Pinned)
               </h3>
@@ -882,54 +881,52 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               Clear All
             </button>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-surface-100 dark:bg-surface-800/60 text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-700 uppercase font-semibold">
-                <tr>
-                  <th className="py-2.5 px-4">Scenario</th>
-                  <th className="py-2.5 px-3 text-right">Qualifying Capex</th>
-                  <th className="py-2.5 px-3 text-right">Year 1 Shelter</th>
-                  <th className="py-2.5 px-3 text-right text-state-success">Total Savings</th>
-                  <th className="py-2.5 px-3 text-right text-primary-600 dark:text-primary-400">NPV Savings</th>
-                  <th className="py-2.5 px-3 text-right">Remove</th>
+          <Table aria-labelledby="udz-scenario-comparison-heading" className="w-full text-xs text-left">
+            <thead className="bg-surface-100 dark:bg-surface-800/60 text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-700 uppercase font-semibold">
+              <tr>
+                <TableHead className="h-auto py-2.5 px-4 font-semibold text-inherit">Scenario</TableHead>
+                <TableHead className="h-auto py-2.5 px-3 font-semibold text-inherit text-right">Qualifying Capex</TableHead>
+                <TableHead className="h-auto py-2.5 px-3 font-semibold text-inherit text-right">Year 1 Shelter</TableHead>
+                <TableHead className="h-auto py-2.5 px-3 font-semibold text-right text-state-success">Total Savings</TableHead>
+                <TableHead className="h-auto py-2.5 px-3 font-semibold text-right text-primary-600 dark:text-primary-400">NPV Savings</TableHead>
+                <TableHead className="h-auto py-2.5 px-3 font-semibold text-inherit text-right">Remove</TableHead>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-surface-200/60 dark:divide-surface-800">
+              {pinnedScenarios.map((pin) => (
+                <tr key={pin.id} className="hover:bg-surface-100/80 dark:hover:bg-surface-800/40 transition-colors">
+                  <td className="py-2.5 px-4">
+                    <div className="font-semibold text-surface-900 dark:text-surface-100">{pin.label}</div>
+                    <div className="text-[10px] text-surface-500">
+                      {pin.marginalTaxRatePercent}% tax • {pin.discountRatePercent}% discount
+                    </div>
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-medium tabular-nums">
+                    {formatZar(pin.totalQualifyingCapexZar)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-medium text-primary-600 dark:text-primary-400 tabular-nums">
+                    {formatZar(pin.year1TaxShelterZar)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-bold text-state-success tabular-nums">
+                    {formatZar(pin.totalTaxSavingsZar)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-semibold text-primary-600 dark:text-primary-400 tabular-nums">
+                    {formatZar(pin.npvTaxSavingsZar)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleRemovePinnedScenario(pin.id)}
+                      aria-label={`Remove ${pin.label}`}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-surface-400 hover:bg-surface-200 dark:hover:bg-surface-700 hover:text-state-error transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-200/60 dark:divide-surface-800">
-                {pinnedScenarios.map((pin) => (
-                  <tr key={pin.id} className="hover:bg-surface-100/80 dark:hover:bg-surface-800/40 transition-colors">
-                    <td className="py-2.5 px-4">
-                      <div className="font-semibold text-surface-900 dark:text-surface-100">{pin.label}</div>
-                      <div className="text-[10px] text-surface-500">
-                        {pin.marginalTaxRatePercent}% tax • {pin.discountRatePercent}% discount
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-medium tabular-nums">
-                      {formatZar(pin.totalQualifyingCapexZar)}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-medium text-primary-600 dark:text-primary-400 tabular-nums">
-                      {formatZar(pin.year1TaxShelterZar)}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-bold text-state-success tabular-nums">
-                      {formatZar(pin.totalTaxSavingsZar)}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-semibold text-primary-600 dark:text-primary-400 tabular-nums">
-                      {formatZar(pin.npvTaxSavingsZar)}
-                    </td>
-                    <td className="py-2.5 px-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleRemovePinnedScenario(pin.id)}
-                        aria-label={`Remove ${pin.label}`}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-surface-400 hover:bg-surface-200 dark:hover:bg-surface-700 hover:text-state-error transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </Table>
         </div>
       )}
 

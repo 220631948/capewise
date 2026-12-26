@@ -47,6 +47,7 @@ import {
   ResponsiveContainer 
 } from 'recharts';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import { CHART_AXIS_TICK, CHART_COLORS, CHART_GRID_PROPS } from '@/lib/chartTheme';
 import { formatCurrency } from '@/utils/formatters';
 
 interface ForecastPoint {
@@ -110,17 +111,17 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentV
         <AreaChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
           <defs>
             <linearGradient id="priceForecastGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#4f46e5" stopOpacity={0.1}/>
-              <stop offset="95%" stopColor="#4f46e5" stopOpacity={0}/>
+              <stop offset="5%" stopColor={CHART_COLORS.series3} stopOpacity={0.15}/>
+              <stop offset="95%" stopColor={CHART_COLORS.series3} stopOpacity={0}/>
             </linearGradient>
           </defs>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+          <CartesianGrid {...CHART_GRID_PROPS} />
           <XAxis 
             dataKey="year" 
             ticks={data.map(d => d.year)}
             axisLine={false} 
             tickLine={false} 
-            tick={{ fontSize: 10, fill: '#94a3b8' }}
+            tick={CHART_AXIS_TICK}
           />
           <Tooltip 
             content={({ active, payload }) => {
@@ -139,7 +140,7 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentV
           <Area 
             type="monotone" 
             dataKey="value" 
-            stroke="#4f46e5" 
+            stroke={CHART_COLORS.series3} 
             strokeWidth={2}
             fillOpacity={1} 
             fill="url(#priceForecastGradient)" 
