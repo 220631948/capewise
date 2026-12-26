@@ -32,6 +32,10 @@
  *   Output: Test assertions verifying live ARIA state exposure
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Updated LayerPanel switch contract assertions to verify shared
+ *     Radix Switch primitive usage (`checked={showProjectPulse}` /
+ *     `checked={showSuburbChoropleth}`) and added JSDOM Switch `role="switch"` /
+ *     `aria-checked` test after LayerPanel migrated from custom pill buttons.
  *   - 2026-12-26: Initial creation covering in-place ARIA state attributes.
  * ============================================================
  */
@@ -46,6 +50,7 @@ import { AmenityCategoryCard } from '@/components/neighborhood/AmenityCategory';
 import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfile';
 import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLPanel';
 import { UnifiedIntelligenceRail } from '@/components/agent/UnifiedIntelligenceRail';
+import { Switch } from '@/components/ui/Switch';
 import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import { ALLOWED_RADII, DEFAULT_RADIUS, type CategorySummary } from '@/types/neighborhood';
@@ -64,6 +69,8 @@ function setupDom(): {
     window: globalThis.window,
     document: globalThis.document,
     HTMLElement: globalThis.HTMLElement,
+    HTMLFormElement: globalThis.HTMLFormElement,
+    HTMLInputElement: globalThis.HTMLInputElement,
     Element: globalThis.Element,
     Node: globalThis.Node,
     SVGElement: globalThis.SVGElement,
@@ -76,6 +83,8 @@ function setupDom(): {
   Object.defineProperty(globalThis, 'window', { value: win, configurable: true });
   Object.defineProperty(globalThis, 'document', { value: win.document, configurable: true });
   Object.defineProperty(globalThis, 'HTMLElement', { value: win.HTMLElement, configurable: true });
+  Object.defineProperty(globalThis, 'HTMLFormElement', { value: win.HTMLFormElement, configurable: true });
+  Object.defineProperty(globalThis, 'HTMLInputElement', { value: win.HTMLInputElement, configurable: true });
   Object.defineProperty(globalThis, 'Element', { value: win.Element, configurable: true });
   Object.defineProperty(globalThis, 'Node', { value: win.Node, configurable: true });
   Object.defineProperty(globalThis, 'SVGElement', { value: win.SVGElement, configurable: true });
@@ -102,6 +111,8 @@ function setupDom(): {
       Object.defineProperty(globalThis, 'window', { value: prev.window, configurable: true });
       Object.defineProperty(globalThis, 'document', { value: prev.document, configurable: true });
       Object.defineProperty(globalThis, 'HTMLElement', { value: prev.HTMLElement, configurable: true });
+      Object.defineProperty(globalThis, 'HTMLFormElement', { value: prev.HTMLFormElement, configurable: true });
+      Object.defineProperty(globalThis, 'HTMLInputElement', { value: prev.HTMLInputElement, configurable: true });
       Object.defineProperty(globalThis, 'Element', { value: prev.Element, configurable: true });
       Object.defineProperty(globalThis, 'Node', { value: prev.Node, configurable: true });
       Object.defineProperty(globalThis, 'SVGElement', { value: prev.SVGElement, configurable: true });
@@ -404,6 +415,28 @@ describe('In-place ARIA state attributes (WCAG 2.2 SC 4.1.2)', () => {
     }
   });
 
+  it('Switch primitive exposes role="switch" and updates aria-checked on toggle', async () => {
+    const SwitchHarness = () => {
+      const [checked, setChecked] = React.useState(false);
+      return React.createElement(Switch, {
+        id: 'test-switch',
+        checked,
+        onCheckedChange: setChecked,
+        'aria-label': 'Toggle Spatial Project Pulse',
+      });
+    };
+
+    const container = await renderElement(React.createElement(SwitchHarness));
+    const sw = container.querySelector('button[role="switch"]');
+    assert(sw, 'Expected Switch to render a button with role="switch"');
+    assert.equal(sw.getAttribute('aria-checked'), 'false');
+
+    await act(async () => {
+      sw.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    assert.equal(sw.getAttribute('aria-checked'), 'true');
+  });
+
   it('verifies required ARIA state attribute contracts across all 10 target files', () => {
     const read = (relPath: string) => readFileSync(resolve(process.cwd(), relPath), 'utf8');
 
@@ -416,8 +449,9 @@ describe('In-place ARIA state attributes (WCAG 2.2 SC 4.1.2)', () => {
     assert(layerPanel.includes('aria-controls="layer-panel-section-basemaps"'));
     assert(layerPanel.includes('aria-expanded={isOpen}'));
     assert(layerPanel.includes('aria-controls="layer-panel-body"'));
-    assert(layerPanel.includes('aria-checked={showProjectPulse}'));
-    assert(layerPanel.includes('aria-checked={showSuburbChoropleth}'));
+    assert(layerPanel.includes('from "@/components/ui/Switch"'));
+    assert(layerPanel.includes('checked={showProjectPulse}'));
+    assert(layerPanel.includes('checked={showSuburbChoropleth}'));
     assert(layerPanel.includes('aria-pressed={Boolean(isActive)}'));
     assert(layerPanel.includes('aria-pressed={isActive}'));
     assert(layerPanel.includes("aria-pressed={baseMap === 'roadmap'}"));
