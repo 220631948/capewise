@@ -136,11 +136,11 @@ export class RootErrorBoundary extends Component<
       <div
         role="alert"
         aria-live="assertive"
-        className="min-h-screen w-full bg-surface-100 text-surface-900 flex flex-col items-center justify-center p-6"
+        className="min-h-screen w-full bg-canvas text-fg-primary flex flex-col items-center justify-center p-6"
       >
-        <div className="w-full max-w-lg rounded-2xl border border-surface-200 bg-surface-50 p-6 sm:p-8 shadow-xl space-y-6">
+        <div className="w-full max-w-lg rounded-2xl border border-border-default bg-elevated p-6 sm:p-8 shadow-elevation-3 space-y-6">
           <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-state-error/30 bg-state-error/10 text-state-error">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-state-error-border bg-state-error-bg text-state-error">
               {chunkError ? (
                 <WifiOff className="h-6 w-6" aria-hidden="true" />
               ) : (
@@ -151,10 +151,10 @@ export class RootErrorBoundary extends Component<
               <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-state-error">
                 {chunkError ? 'Network & Module Recovery' : 'CapeWise Recovery'}
               </p>
-              <h1 className="text-xl font-display font-bold text-surface-900">
+              <h1 className="text-xl font-display font-bold text-fg-primary">
                 {heading}
               </h1>
-              <p className="text-sm leading-relaxed text-surface-600">
+              <p className="text-sm leading-relaxed text-fg-secondary">
                 {message}
               </p>
             </div>
@@ -164,7 +164,7 @@ export class RootErrorBoundary extends Component<
             <button
               type="button"
               onClick={this.handleRetry}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400 shadow-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-fill px-4 py-2 text-sm font-semibold text-fg-on-primary hover:bg-primary-fill-hover shadow-elevation-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-elevated"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
               <span>Try Again</span>
@@ -173,7 +173,7 @@ export class RootErrorBoundary extends Component<
             <button
               type="button"
               onClick={this.handleReload}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-surface-200 bg-surface-100 px-4 py-2 text-sm font-semibold text-surface-900 hover:bg-surface-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border-default bg-muted px-4 py-2 text-sm font-semibold text-fg-primary hover:bg-surface-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-elevated"
             >
               <span>Reload Page</span>
             </button>
@@ -181,7 +181,7 @@ export class RootErrorBoundary extends Component<
             <button
               type="button"
               onClick={this.handleGoHome}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-surface-200 bg-transparent px-4 py-2 text-sm font-semibold text-surface-700 hover:bg-surface-100 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border-default bg-transparent px-4 py-2 text-sm font-semibold text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-elevated"
             >
               <Home className="h-4 w-4" aria-hidden="true" />
               <span>Return Home</span>
@@ -189,15 +189,15 @@ export class RootErrorBoundary extends Component<
           </div>
 
           {!isProd && this.state.error && (
-            <details className="rounded-xl border border-surface-200 bg-surface-100 p-3 text-xs text-surface-700">
-              <summary className="cursor-pointer font-mono font-semibold text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded">
+            <details className="rounded-xl border border-border-default bg-muted p-3 text-xs text-fg-secondary">
+              <summary className="cursor-pointer font-mono font-semibold text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded">
                 Developer Error Details (hidden in production)
               </summary>
               <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] text-state-error">
                 {this.state.error.toString()}
               </pre>
               {this.state.componentStack && (
-                <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-surface-600">
+                <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-fg-secondary">
                   {this.state.componentStack}
                 </pre>
               )}

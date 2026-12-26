@@ -125,6 +125,12 @@ jobs:
 
       - name: Build release artifacts
         shell: bash
+        env:
+          SENTRY_ENVIRONMENT: ${{ vars.SENTRY_ENVIRONMENT || 'production' }}
+          SENTRY_RELEASE: capewise@${{ inputs.version }}
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          VITE_SENTRY_ENVIRONMENT: ${{ vars.VITE_SENTRY_ENVIRONMENT || 'production' }}
+          VITE_SENTRY_RELEASE: capewise@${{ inputs.version }}
         run: npm run build
 
       - name: Package release archive and checksums
