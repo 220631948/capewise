@@ -191,7 +191,7 @@ export const InlineAlert = ({
           onClick={onDismiss}
           aria-label={dismissLabel}
           className={cn(
-            'shrink-0 rounded p-0.5 text-base leading-none transition-opacity hover:opacity-80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+            'inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded p-0.5 text-base leading-none transition-opacity hover:opacity-80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             dismissColorClass
           )}
         >
