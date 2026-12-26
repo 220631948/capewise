@@ -80,6 +80,10 @@ import {
   Sliders
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import {
+  useOverlayRegistry,
+  useHudExclusiveExpandSubscription,
+} from '@/store/overlayRegistryStore';
 
 export type TimeSeriesTargetMode = 'all' | 'transactions' | 'urban_layers';
 export type TimeSeriesFilterStrategy = 'exact' | 'cumulative' | 'range';
@@ -180,22 +184,22 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
     onYearChange(null);
   }, [onYearChange]);
 
-  // Exclusive HUD and Escape handling
+  // Exclusive HUD coordination
+  useHudExclusiveExpandSubscription((source) => {
+    if (source !== 'time-series') {
+      setIsMinimized(true);
+    }
+  });
+
+  // Escape key handling
   useEffect(() => {
-    const handleExclusive = (e: any) => {
-      if (e.detail?.source && e.detail.source !== 'time-series') {
-        setIsMinimized(true);
-      }
-    };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isMinimized) {
         setIsMinimized(true);
       }
     };
-    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isMinimized]);
@@ -246,7 +250,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
               <button
                 onClick={() => {
                   setIsMinimized(false);
-                  window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'time-series' } }));
+                  useOverlayRegistry.getState().requestHudExclusiveExpand('time-series');
                 }}
                 className="min-h-[44px] px-3 flex items-center gap-1.5 text-xs font-semibold text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-100 bg-surface-100 dark:bg-surface-800/80 hover:bg-surface-200 dark:hover:bg-surface-700/80 rounded-full transition-colors border border-surface-200/80 dark:border-surface-700/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                 aria-label="Expand HUD — Time-Series"
