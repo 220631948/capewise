@@ -788,35 +788,76 @@ function domElementToSimpleNode(el: Element): SimpleXmlNode {
 }
 
 function parseXmlFallback(xml: string): SimpleXmlNode {
-  // Strip XML declaration and comments
-  const cleaned = xml
-    .replace(/^\uFEFF/, '')
-    .replace(/<\?[\s\S]*?\?>/g, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .trim();
+  const cleaned = xml.replace(/^\uFEFF/, '').trim();
+  if (!cleaned) {
+    throw new GisImportError('PARSE_ERROR', 'Malformed KML XML: unclosed tags or empty document.');
+  }
 
   const root: SimpleXmlNode = { tag: '__root__', attrs: {}, text: '', children: [] };
   const stack: SimpleXmlNode[] = [root];
 
-  const tokenRe = /<!\[CDATA\[[\s\S]*?\]\]>|<\/?[^\s>/]+(?:\s+[^<>]*?)?\/?>|[^<]+/g;
-  let match: RegExpExecArray | null;
+  let pos = 0;
+  const len = cleaned.length;
 
-  while ((match = tokenRe.exec(cleaned)) !== null) {
-    const token = match[0];
-    if (token.startsWith('<![CDATA[')) {
-      stack[stack.length - 1].text += token.slice(9, -3);
-      continue;
-    }
-    if (token.startsWith('</')) {
-      const closeTag = stripNamespace(token.slice(2, -1).trim());
-      if (stack.length <= 1 || stack[stack.length - 1].tag !== closeTag) {
-        throw new GisImportError('PARSE_ERROR', `Malformed KML XML: unexpected closing tag </${closeTag}>.`);
+  while (pos < len) {
+    if (cleaned.charCodeAt(pos) === 60 /* '<' */) {
+      if (cleaned.startsWith('<![CDATA[', pos)) {
+        const end = cleaned.indexOf(']]>', pos + 9);
+        if (end < 0) {
+          throw new GisImportError('PARSE_ERROR', 'Malformed KML XML: unclosed CDATA section.');
+        }
+        stack[stack.length - 1].text += cleaned.slice(pos + 9, end);
+        pos = end + 3;
+        continue;
       }
-      const finished = stack.pop()!;
-      finished.text = finished.text.trim();
-      continue;
-    }
-    if (token.startsWith('<')) {
+      if (cleaned.startsWith('<!--', pos)) {
+        const end = cleaned.indexOf('-->', pos + 4);
+        if (end < 0) {
+          throw new GisImportError('PARSE_ERROR', 'Malformed KML XML: unclosed XML comment.');
+        }
+        pos = end + 3;
+        continue;
+      }
+      if (cleaned.startsWith('<?', pos)) {
+        const end = cleaned.indexOf('?>', pos + 2);
+        if (end < 0) {
+          throw new GisImportError('PARSE_ERROR', 'Malformed KML XML: unclosed processing instruction.');
+        }
+        pos = end + 2;
+        continue;
+      }
+
+      // Find closing '>' while respecting quoted attribute values
+      let end = pos + 1;
+      let quote: number | null = null;
+      while (end < len) {
+        const ch = cleaned.charCodeAt(end);
+        if (quote !== null) {
+          if (ch === quote) quote = null;
+        } else if (ch === 34 /* '"' */ || ch === 39 /* "'" */) {
+          quote = ch;
+        } else if (ch === 62 /* '>' */) {
+          break;
+        }
+        end++;
+      }
+      if (end >= len) {
+        throw new GisImportError('PARSE_ERROR', 'Malformed KML XML: unclosed tag.');
+      }
+
+      const token = cleaned.slice(pos, end + 1);
+      pos = end + 1;
+
+      if (token.startsWith('</')) {
+        const closeTag = stripNamespace(token.slice(2, -1).trim());
+        if (stack.length <= 1 || stack[stack.length - 1].tag !== closeTag) {
+          throw new GisImportError('PARSE_ERROR', `Malformed KML XML: unexpected closing tag </${closeTag}>.`);
+        }
+        const finished = stack.pop()!;
+        finished.text = finished.text.trim();
+        continue;
+      }
+
       const selfClosing = token.endsWith('/>');
       const inner = token.slice(1, selfClosing ? -2 : -1).trim();
       const spaceIdx = inner.search(/\s/);
@@ -840,7 +881,11 @@ function parseXmlFallback(xml: string): SimpleXmlNode {
       }
       continue;
     }
-    stack[stack.length - 1].text += decodeXmlEntities(token);
+
+    const nextLt = cleaned.indexOf('<', pos);
+    const end = nextLt >= 0 ? nextLt : len;
+    stack[stack.length - 1].text += decodeXmlEntities(cleaned.slice(pos, end));
+    pos = end;
   }
 
   if (stack.length !== 1 || root.children.length === 0) {

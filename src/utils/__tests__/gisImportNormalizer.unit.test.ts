@@ -336,6 +336,36 @@ test('normalizes KML and compressed KMZ archives with ExtendedData and SimpleDat
   assert.strictEqual(kmzRes.rows[0].suburb, 'Green Point');
 });
 
+test('handles KML XML comments, CDATA containing comment markers, and rejects unclosed comments', async () => {
+  const kmlWithComments = `<?xml version="1.0" encoding="UTF-8"?>
+<!-- Leading comment with <Placemark> fake tag -->
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <!-- Nested comment -->
+    <Placemark id="site-1">
+      <name><![CDATA[Site <!-- literal --> A]]></name>
+      <Point>
+        <coordinates>18.4241,-33.9249,0</coordinates>
+      </Point>
+    </Placemark>
+  </Document>
+</kml>`;
+
+  const res = await normalizeGisBufferForBulkImport(toArrayBuffer(kmlWithComments), 'commented.kml');
+  assert.strictEqual(res.featureCount, 1);
+  assert.strictEqual(res.rows[0].name, 'Site <!-- literal --> A');
+
+  const unclosedCommentKml = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <!-- unclosed comment
+  <Placemark><Point><coordinates>18.4241,-33.9249,0</coordinates></Point></Placemark>
+</kml>`;
+  await assert.rejects(
+    () => normalizeGisBufferForBulkImport(toArrayBuffer(unclosedCommentKml), 'broken.kml'),
+    (err: unknown) => err instanceof GisImportError && err.code === 'PARSE_ERROR',
+  );
+});
+
 test('normalizes zipped Shapefile (.shp + .dbf + .prj) in WGS84 and reprojects Hartebeesthoek94 Lo19, Web Mercator, and UTM 34S', async () => {
   // 1. WGS84 Polygon Shapefile
   const wgsRing: Array<[number, number]> = [
