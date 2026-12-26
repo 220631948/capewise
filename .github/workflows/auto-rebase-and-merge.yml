@@ -3,30 +3,37 @@
 # PURPOSE:
 #   Automatically keep clean open PR branches targeting `master`
 #   up to date when `master` advances (via GitHub's update-branch
-#   API) and enable native GitHub squash auto-merge on qualifying
-#   PRs.
+#   API) and disarm GitHub native auto-merge on any ineligible PR.
+#   Native squash auto-merge enablement is managed exclusively by
+#   `.github/workflows/auto-merge-jules.yml` (opt-in `auto-merge`
+#   label + sensitive-path verification + passing CI).
 #
 # RESPONSIBILITIES:
 #   - On `push` to `master`, `schedule`, or `workflow_dispatch`:
-#     iterate over open PRs targeting `master` and update clean,
-#     non-conflicting PR branches via `gh pr update-branch`
-#   - On `pull_request` targeting `master` (and during sweeps):
-#     enable native GitHub squash auto-merge (`gh pr merge --auto
-#     --squash`) on qualifying PRs when not already enabled
-#   - Skip draft PRs, conflicting/dirty PRs, cross-repository
-#     fork PRs, and PRs carrying opt-out labels (`do-not-merge`,
-#     `manual-review`, `no-automerge`)
-#   - Isolate per-PR update/merge errors so one failing PR never
+#     - Disarm native GitHub auto-merge (`gh pr merge --disable-auto`)
+#       on any open PR targeting `master` that has `autoMergeRequest`
+#       enabled while carrying a blocking label (`do-not-merge`,
+#       `manual-review`, `no-automerge`), lacking the `auto-merge`
+#       label, or failing `.github/scripts/check-sensitive-paths.sh`
+#     - Update clean, non-conflicting PR branches via
+#       `gh pr update-branch`
+#   - On `pull_request` targeting `master` (opened, reopened,
+#     synchronize, ready_for_review, labeled, unlabeled):
+#     - Verify eligibility and disarm `autoMergeRequest` if the PR
+#       is ineligible
+#   - Skip branch updates for draft PRs, conflicting/dirty PRs,
+#     cross-repository fork PRs, and PRs carrying blocking labels
+#     (`do-not-merge`, `manual-review`, `no-automerge`)
+#   - Isolate per-PR update/disarm errors so one failing PR never
 #     aborts processing the remaining PRs
 #
 # WHAT IT DOES NOT DO:
+#   - Does NOT enable GitHub native auto-merge (owned exclusively
+#     by `auto-merge-jules.yml`)
 #   - Does NOT check out or execute untrusted PR code
 #   - Does NOT force-push or rewrite PR branch history
 #   - Does NOT bypass required status checks or branch protection
 #   - Does NOT use `--admin` bypass
-#   - Does NOT conflict with `auto-merge-jules.yml` (which handles
-#     explicit `auto-merge` label promotion and sensitive-path
-#     `manual-review` tagging)
 #
 # TRIGGER:
 #   - `push` to `master`
@@ -37,17 +44,20 @@
 #
 # DEPENDENCIES:
 #   - `gh` CLI and `jq` (preinstalled on `ubuntu-latest` runners)
-#   - Repository setting `allow_auto_merge = true` and
-#     `allow_squash_merge = true`
+#   - `.github/sensitive-paths.txt` & `.github/scripts/check-sensitive-paths.sh`
+#     (checked out from the default branch)
 #
 # SAFETY:
-#   - Uses `pull_request` (never `pull_request_target`) and never
-#     checks out PR code
+#   - Uses `pull_request` (never `pull_request_target`) and checks
+#     out only the default branch (`persist-credentials: false`)
+#   - Fails closed if `.github/scripts/check-sensitive-paths.sh` is
+#     missing, unreadable, or exits non-zero
 #   - Passes all GitHub context values via step `env:` (no
 #     template interpolation in `run:` scripts)
 #   - Minimal top-level read permissions; write permissions
 #     scoped strictly to the jobs that mutate PRs
-#   - Exact JSON array membership checks for opt-out labels
+#   - Exact JSON array membership checks for blocking and opt-in
+#     labels
 #
 # CHANGE NOTES:
 #   - 2026-12-25: replaced broken checkout-less `git rebase`
@@ -60,19 +70,24 @@
 #     and tightened permissions, timeouts, and `SC2129` redirects.
 #   - 2026-12-25: minted short-lived GitHub App installation token
 #     (contents:write, pull-requests:write, current repo only) for
-#     `gh pr update-branch` and `gh pr merge --auto --squash` so
-#     automated branch updates and merges trigger downstream
-#     `pull_request: synchronize` and `push` workflows, with graceful
+#     `gh pr update-branch` so automated branch updates trigger
+#     downstream `pull_request: synchronize` workflows, with graceful
 #     fallback to `secrets.GITHUB_TOKEN`.
+#   - 2026-12-26: removed unconditional `gh pr merge --auto --squash`
+#     enablement from both jobs so `auto-merge-jules.yml` is the
+#     single opt-in auto-merge enabler; added default-branch checkout,
+#     fail-closed `.github/scripts/check-sensitive-paths.sh` evaluation,
+#     and idempotent `gh pr merge --disable-auto` enforcement.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
-#   - Never remove the opt-out label, draft, fork, or conflict
-#     checks
+#   - Never reintroduce unconditional `gh pr merge --auto` here
+#   - Never remove the blocking label, opt-in label, sensitive-path,
+#     draft, fork, or conflict checks
 #   - Never interpolate untrusted PR metadata into `run:` blocks
 # ============================================================
 
-name: Auto-Update PR Branches and Auto-Merge
+name: Auto-Update PR Branches and Auto-Merge Guardrails
 
 on:
   push:
@@ -89,7 +104,7 @@ on:
       - labeled
       - unlabeled
   schedule:
-    # Every 6 hours to catch drift and ensure qualifying PRs have auto-merge enabled
+    # Every 6 hours to catch drift and disarm any ineligible auto-merge requests
     - cron: '0 */6 * * *'
   workflow_dispatch:
     inputs:
@@ -112,7 +127,7 @@ concurrency:
 
 jobs:
   update-pr-branches:
-    name: Update clean PR branches with master
+    name: Update clean PR branches and disarm ineligible auto-merge
     if: >-
       github.event_name == 'push' ||
       github.event_name == 'schedule' ||
@@ -124,6 +139,12 @@ jobs:
       pull-requests: write
 
     steps:
+      - name: Checkout default branch for shared security rules
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
       - name: Check GitHub App token configuration
         id: check_app_token
         shell: bash
@@ -157,7 +178,7 @@ jobs:
         run: |
           echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (downstream push/pull_request workflows may not trigger)."
 
-      - name: Update clean open PR branches and ensure auto-merge
+      - name: Update clean open PR branches and disarm ineligible auto-merge
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
@@ -166,8 +187,26 @@ jobs:
         run: |
           set -euo pipefail
 
+          disable_auto_merge() {
+            local pr_num="$1"
+            local reason="$2"
+            local disable_exit=0
+            local disable_output=""
+            disable_output=$(gh pr merge "$pr_num" --repo "$REPO" --disable-auto 2>&1) || disable_exit=$?
+            if [[ $disable_exit -eq 0 ]]; then
+              echo "PR #$pr_num: disabled native auto-merge ($reason)."
+              return 0
+            elif grep -qiE "not enabled|does not have auto-merge|already disabled|auto.?merge.*not" <<< "$disable_output"; then
+              echo "PR #$pr_num: native auto-merge already disabled ($reason)."
+              return 0
+            else
+              echo "::warning::PR #$pr_num: failed to disable native auto-merge ($reason): $disable_output"
+              return 1
+            fi
+          }
+
           {
-            echo "## PR Branch Update & Auto-Merge Sweep — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo "## PR Branch Update & Auto-Merge Guardrail Sweep — $(date -u '+%Y-%m-%d %H:%M UTC')"
             echo ""
             echo "| PR | Branch | Branch Update | Auto-Merge |"
             echo "|----|--------|---------------|------------|"
@@ -193,7 +232,7 @@ jobs:
 
           UPDATED_COUNT=0
           UP_TO_DATE_COUNT=0
-          AUTOMERGE_ENABLED_COUNT=0
+          DISARMED_COUNT=0
           SKIPPED_COUNT=0
           ERROR_COUNT=0
 
@@ -210,6 +249,8 @@ jobs:
             MERGEABLE=$(printf '%s\n' "$pr" | jq -r '.mergeable // "UNKNOWN"')
             MERGE_STATE=$(printf '%s\n' "$pr" | jq -r '.mergeStateStatus // "UNKNOWN"')
             HAS_AUTOMERGE=$(printf '%s\n' "$pr" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+            HAS_BLOCKING_LABEL=$(printf '%s\n' "$pr" | jq -r 'if any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "no-automerge") then "true" else "false" end')
+            HAS_AUTOMERGE_LABEL=$(printf '%s\n' "$pr" | jq -r 'if any(.labels[]?; .name == "auto-merge") then "true" else "false" end')
 
             # Sanitize branch name before embedding in Markdown table
             SAFE_HEAD_REF=$(printf '%s' "$HEAD_REF" | tr -d '`\r\n|' | cut -c1-80)
@@ -220,30 +261,74 @@ jobs:
               continue
             fi
 
+            # Enforce fail-closed auto-merge guardrails before any branch-update skips.
+            AUTOMERGE_STATUS="Off"
+            if [[ "$HAS_AUTOMERGE" == "true" ]]; then
+              DISARM_REASON=""
+              if [[ "$HAS_BLOCKING_LABEL" == "true" ]]; then
+                DISARM_REASON="blocking label"
+              elif [[ "$HAS_AUTOMERGE_LABEL" != "true" ]]; then
+                DISARM_REASON="missing auto-merge label"
+              else
+                FILES_EXIT=0
+                CHANGED_FILES=$(gh api --paginate \
+                  "repos/$REPO/pulls/$PR_NUM/files" \
+                  --jq '.[].filename' \
+                  2>&1) || FILES_EXIT=$?
+
+                if [[ $FILES_EXIT -ne 0 ]]; then
+                  echo "::warning::PR #$PR_NUM: failed to fetch changed files (fail-closed): $CHANGED_FILES"
+                  DISARM_REASON="file list fetch failed (fail-closed)"
+                elif [[ ! -f .github/scripts/check-sensitive-paths.sh ]]; then
+                  echo "::warning::PR #$PR_NUM: .github/scripts/check-sensitive-paths.sh not found on default branch (fail-closed)."
+                  DISARM_REASON="sensitive-path checker missing (fail-closed)"
+                else
+                  RISK_EXIT=0
+                  RISK_REASON=$(printf '%s\n' "$CHANGED_FILES" | bash .github/scripts/check-sensitive-paths.sh 2>&1) || RISK_EXIT=$?
+                  if [[ $RISK_EXIT -ne 0 ]]; then
+                    echo "::warning::PR #$PR_NUM: sensitive-path check failed (exit $RISK_EXIT): $RISK_REASON"
+                    DISARM_REASON="sensitive path match"
+                  fi
+                fi
+              fi
+
+              if [[ -n "$DISARM_REASON" ]]; then
+                if disable_auto_merge "$PR_NUM" "$DISARM_REASON"; then
+                  AUTOMERGE_STATUS="Disarmed ($DISARM_REASON)"
+                  DISARMED_COUNT=$((DISARMED_COUNT + 1))
+                else
+                  AUTOMERGE_STATUS="Disarm failed (see logs)"
+                  ERROR_COUNT=$((ERROR_COUNT + 1))
+                fi
+              else
+                AUTOMERGE_STATUS="Armed (verified)"
+              fi
+            fi
+
             if [[ "$IS_DRAFT" != "false" ]]; then
-              echo "PR #$PR_NUM: skipping draft PR."
-              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (draft) | Skipped (draft) |" >> "$GITHUB_STEP_SUMMARY"
+              echo "PR #$PR_NUM: skipping branch update for draft PR."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (draft) | $AUTOMERGE_STATUS |" >> "$GITHUB_STEP_SUMMARY"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
               continue
             fi
 
-            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "no-automerge")' > /dev/null; then
-              echo "PR #$PR_NUM: skipping due to opt-out label."
-              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (opt-out label) | Skipped (opt-out label) |" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$HAS_BLOCKING_LABEL" == "true" ]]; then
+              echo "PR #$PR_NUM: skipping branch update due to blocking label."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (blocking label) | $AUTOMERGE_STATUS |" >> "$GITHUB_STEP_SUMMARY"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
               continue
             fi
 
             if [[ "$IS_CROSS_REPO" != "false" ]]; then
-              echo "PR #$PR_NUM: skipping cross-repository fork PR (GITHUB_TOKEN cannot update fork branches)."
-              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (fork PR) | Skipped (fork PR) |" >> "$GITHUB_STEP_SUMMARY"
+              echo "PR #$PR_NUM: skipping branch update for cross-repository fork PR."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (fork PR) | $AUTOMERGE_STATUS |" >> "$GITHUB_STEP_SUMMARY"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
               continue
             fi
 
             if [[ "$MERGEABLE" == "CONFLICTING" || "$MERGE_STATE" == "DIRTY" ]]; then
-              echo "::warning::PR #$PR_NUM has merge conflicts (mergeable=$MERGEABLE, mergeStateStatus=$MERGE_STATE). Skipping."
-              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (merge conflict / dirty) | Skipped (conflict) |" >> "$GITHUB_STEP_SUMMARY"
+              echo "::warning::PR #$PR_NUM has merge conflicts (mergeable=$MERGEABLE, mergeStateStatus=$MERGE_STATE). Skipping branch update."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (merge conflict / dirty) | $AUTOMERGE_STATUS |" >> "$GITHUB_STEP_SUMMARY"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
               continue
             fi
@@ -254,9 +339,6 @@ jobs:
             BEHIND_BY=$(gh api "repos/$REPO/compare/${HEAD_SHA}...master" --jq '.ahead_by' 2>/dev/null) || COMPARE_EXIT=$?
 
             UPDATE_STATUS="Already up-to-date"
-            CURRENT_HEAD_SHA="$HEAD_SHA"
-            BRANCH_UPDATED="false"
-            UPDATE_FAILED="false"
 
             if [[ $COMPARE_EXIT -eq 0 && "$BEHIND_BY" == "0" ]]; then
               echo "PR #$PR_NUM: already up-to-date with master."
@@ -267,52 +349,17 @@ jobs:
               UPDATE_OUTPUT=$(gh pr update-branch "$PR_NUM" --repo "$REPO" 2>&1) || UPDATE_EXIT=$?
 
               if [[ $UPDATE_EXIT -eq 0 ]]; then
-                if printf '%s\n' "$UPDATE_OUTPUT" | grep -qiE "already up-to-date|nothing to update"; then
+                if grep -qiE "already up-to-date|nothing to update" <<< "$UPDATE_OUTPUT"; then
                   UPDATE_STATUS="Already up-to-date"
                   UP_TO_DATE_COUNT=$((UP_TO_DATE_COUNT + 1))
                 else
                   UPDATE_STATUS="Updated with master"
                   UPDATED_COUNT=$((UPDATED_COUNT + 1))
-                  BRANCH_UPDATED="true"
-                  # Refresh head SHA after update so auto-merge matches the new head commit
-                  REFRESHED_SHA=$(gh pr view "$PR_NUM" --repo "$REPO" --json headRefOid --jq '.headRefOid' 2>/dev/null || true)
-                  if [[ -n "$REFRESHED_SHA" ]]; then
-                    CURRENT_HEAD_SHA="$REFRESHED_SHA"
-                  fi
-                  sleep 2
                 fi
               else
                 echo "::warning::PR #$PR_NUM: failed to update branch: $UPDATE_OUTPUT"
                 UPDATE_STATUS="Update failed (see logs)"
-                UPDATE_FAILED="true"
                 ERROR_COUNT=$((ERROR_COUNT + 1))
-              fi
-            fi
-
-            AUTOMERGE_STATUS="Already enabled"
-            if [[ "$UPDATE_FAILED" == "true" ]]; then
-              AUTOMERGE_STATUS="Skipped (branch update failed)"
-            elif [[ "$HAS_AUTOMERGE" != "true" ]]; then
-              MERGE_EXIT=0
-              MERGE_OUTPUT=$(gh pr merge "$PR_NUM" \
-                --repo "$REPO" \
-                --auto \
-                --squash \
-                --match-head-commit "$CURRENT_HEAD_SHA" \
-                2>&1) || MERGE_EXIT=$?
-
-              if [[ $MERGE_EXIT -eq 0 ]]; then
-                echo "PR #$PR_NUM: enabled squash auto-merge (head=$CURRENT_HEAD_SHA)."
-                AUTOMERGE_STATUS="Enabled (squash)"
-                AUTOMERGE_ENABLED_COUNT=$((AUTOMERGE_ENABLED_COUNT + 1))
-              elif printf '%s\n' "$MERGE_OUTPUT" | grep -qiE "already enabled|auto-merge is already"; then
-                AUTOMERGE_STATUS="Already enabled"
-              elif [[ "$BRANCH_UPDATED" == "true" ]]; then
-                echo "::warning::PR #$PR_NUM: auto-merge not enabled immediately after branch update: $MERGE_OUTPUT"
-                AUTOMERGE_STATUS="Deferred (see logs)"
-              else
-                echo "::warning::PR #$PR_NUM: could not enable auto-merge: $MERGE_OUTPUT"
-                AUTOMERGE_STATUS="Not enabled (see logs)"
               fi
             fi
 
@@ -324,13 +371,13 @@ jobs:
             echo "### Summary"
             echo "- Branches updated: $UPDATED_COUNT"
             echo "- Already up-to-date: $UP_TO_DATE_COUNT"
-            echo "- Auto-merge newly enabled: $AUTOMERGE_ENABLED_COUNT"
-            echo "- Skipped (draft / fork / opt-out / conflict): $SKIPPED_COUNT"
-            echo "- Per-PR update errors: $ERROR_COUNT"
+            echo "- Ineligible auto-merge disarmed: $DISARMED_COUNT"
+            echo "- Branch updates skipped (draft / fork / blocking label / conflict): $SKIPPED_COUNT"
+            echo "- Per-PR errors: $ERROR_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  enable-auto-merge:
-    name: Enable auto-merge on qualifying PR
+  enforce-auto-merge-guardrails:
+    name: Enforce auto-merge guardrails on PR
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.base.ref == 'master'
@@ -341,6 +388,12 @@ jobs:
       pull-requests: write
 
     steps:
+      - name: Checkout default branch for shared security rules
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
       - name: Check GitHub App token configuration
         if: github.event.pull_request.head.repo.full_name == github.repository
         id: check_app_token
@@ -378,7 +431,7 @@ jobs:
         run: |
           echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (downstream push/pull_request workflows may not trigger)."
 
-      - name: Evaluate PR eligibility and enable squash auto-merge
+      - name: Verify auto-merge eligibility and disarm if ineligible
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
@@ -387,6 +440,24 @@ jobs:
         run: |
           set -euo pipefail
 
+          disable_auto_merge() {
+            local pr_num="$1"
+            local reason="$2"
+            local disable_exit=0
+            local disable_output=""
+            disable_output=$(gh pr merge "$pr_num" --repo "$REPO" --disable-auto 2>&1) || disable_exit=$?
+            if [[ $disable_exit -eq 0 ]]; then
+              echo "PR #$pr_num: disabled native auto-merge ($reason)."
+              return 0
+            elif grep -qiE "not enabled|does not have auto-merge|already disabled|auto.?merge.*not" <<< "$disable_output"; then
+              echo "PR #$pr_num: native auto-merge already disabled ($reason)."
+              return 0
+            else
+              echo "::warning::PR #$pr_num: failed to disable native auto-merge ($reason): $disable_output"
+              return 1
+            fi
+          }
+
           if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
             echo "::error::Invalid PR number."
             exit 1
@@ -394,16 +465,13 @@ jobs:
 
           PR_JSON=$(gh pr view "$PR_NUMBER" \
             --repo "$REPO" \
-            --json number,state,isDraft,isCrossRepository,mergeable,mergeStateStatus,labels,baseRefName,headRefOid,autoMergeRequest)
+            --json number,state,isDraft,isCrossRepository,labels,baseRefName,autoMergeRequest)
 
           PR_STATE=$(printf '%s\n' "$PR_JSON" | jq -r '.state')
           BASE_REF=$(printf '%s\n' "$PR_JSON" | jq -r '.baseRefName')
-          IS_DRAFT=$(printf '%s\n' "$PR_JSON" | jq -r '.isDraft')
-          IS_CROSS_REPO=$(printf '%s\n' "$PR_JSON" | jq -r '.isCrossRepository')
-          MERGEABLE=$(printf '%s\n' "$PR_JSON" | jq -r '.mergeable // "UNKNOWN"')
-          MERGE_STATE=$(printf '%s\n' "$PR_JSON" | jq -r '.mergeStateStatus // "UNKNOWN"')
-          HEAD_SHA=$(printf '%s\n' "$PR_JSON" | jq -r '.headRefOid')
           HAS_AUTOMERGE=$(printf '%s\n' "$PR_JSON" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+          HAS_BLOCKING_LABEL=$(printf '%s\n' "$PR_JSON" | jq -r 'if any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "no-automerge") then "true" else "false" end')
+          HAS_AUTOMERGE_LABEL=$(printf '%s\n' "$PR_JSON" | jq -r 'if any(.labels[]?; .name == "auto-merge") then "true" else "false" end')
 
           if [[ "$PR_STATE" != "OPEN" ]]; then
             echo "PR #$PR_NUMBER is not open (state: $PR_STATE). Skipping."
@@ -415,42 +483,52 @@ jobs:
             exit 0
           fi
 
-          if [[ "$IS_DRAFT" != "false" ]]; then
-            echo "PR #$PR_NUMBER is a draft. Skipping auto-merge."
+          if [[ "$HAS_AUTOMERGE" != "true" ]]; then
+            echo "PR #$PR_NUMBER does not have native auto-merge enabled. (Enablement is managed exclusively by auto-merge-jules.yml.)"
             exit 0
           fi
 
-          if [[ "$IS_CROSS_REPO" != "false" ]]; then
-            echo "PR #$PR_NUMBER is from a fork. Skipping auto-merge."
-            exit 0
-          fi
+          DISARM_REASON=""
+          FAIL_CLOSED_ERROR="false"
 
-          if printf '%s\n' "$PR_JSON" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "no-automerge")' > /dev/null; then
-            echo "PR #$PR_NUMBER carries an opt-out label (do-not-merge / manual-review / no-automerge). Skipping auto-merge."
-            exit 0
-          fi
-
-          if [[ "$MERGEABLE" == "CONFLICTING" || "$MERGE_STATE" == "DIRTY" ]]; then
-            echo "::warning::PR #$PR_NUMBER has merge conflicts (mergeable=$MERGEABLE, mergeStateStatus=$MERGE_STATE). Skipping auto-merge."
-            exit 0
-          fi
-
-          if [[ "$HAS_AUTOMERGE" == "true" ]]; then
-            echo "Auto-merge is already enabled on PR #$PR_NUMBER."
-            exit 0
-          fi
-
-          echo "Enabling squash auto-merge for PR #$PR_NUMBER (head commit: $HEAD_SHA)..."
-          MERGE_EXIT=0
-          MERGE_OUTPUT=$(gh pr merge "$PR_NUMBER" \
-            --repo "$REPO" \
-            --auto \
-            --squash \
-            --match-head-commit "$HEAD_SHA" \
-            2>&1) || MERGE_EXIT=$?
-
-          if [[ $MERGE_EXIT -eq 0 ]]; then
-            echo "Auto-merge (squash) enabled on PR #$PR_NUMBER. GitHub will merge once required checks pass."
+          if [[ "$HAS_BLOCKING_LABEL" == "true" ]]; then
+            DISARM_REASON="blocking label (do-not-merge / manual-review / no-automerge)"
+          elif [[ "$HAS_AUTOMERGE_LABEL" != "true" ]]; then
+            DISARM_REASON="missing required opt-in auto-merge label"
           else
-            echo "::warning::Could not enable auto-merge on PR #$PR_NUMBER: $MERGE_OUTPUT"
+            FILES_EXIT=0
+            CHANGED_FILES=$(gh api --paginate \
+              "repos/$REPO/pulls/$PR_NUMBER/files" \
+              --jq '.[].filename' \
+              2>&1) || FILES_EXIT=$?
+
+            if [[ $FILES_EXIT -ne 0 ]]; then
+              echo "::error::Failed to fetch changed files for PR #$PR_NUMBER (fail-closed): $CHANGED_FILES"
+              DISARM_REASON="file list fetch failed (fail-closed)"
+              FAIL_CLOSED_ERROR="true"
+            elif [[ ! -f .github/scripts/check-sensitive-paths.sh ]]; then
+              echo "::error::.github/scripts/check-sensitive-paths.sh not found on default branch (fail-closed)."
+              DISARM_REASON="sensitive-path checker missing (fail-closed)"
+              FAIL_CLOSED_ERROR="true"
+            else
+              RISK_EXIT=0
+              RISK_REASON=$(printf '%s\n' "$CHANGED_FILES" | bash .github/scripts/check-sensitive-paths.sh 2>&1) || RISK_EXIT=$?
+              if [[ $RISK_EXIT -eq 1 ]]; then
+                echo "::warning::PR #$PR_NUMBER matches sensitive path: $RISK_REASON"
+                DISARM_REASON="sensitive path match"
+              elif [[ $RISK_EXIT -ne 0 ]]; then
+                echo "::error::Sensitive-path check failed (exit $RISK_EXIT) for PR #$PR_NUMBER: $RISK_REASON"
+                DISARM_REASON="sensitive-path check error (fail-closed)"
+                FAIL_CLOSED_ERROR="true"
+              fi
+            fi
+          fi
+
+          if [[ -n "$DISARM_REASON" ]]; then
+            disable_auto_merge "$PR_NUMBER" "$DISARM_REASON" || true
+            if [[ "$FAIL_CLOSED_ERROR" == "true" ]]; then
+              exit 1
+            fi
+          else
+            echo "PR #$PR_NUMBER auto-merge verified eligible (auto-merge label present, no blocking labels, no sensitive paths)."
           fi
