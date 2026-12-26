@@ -2,11 +2,10 @@
  * ============================================================
  * FILE: src/components/solar/__tests__/InsightsTab.unit.test.tsx
  * PURPOSE:
- *   Unit tests for InsightsTab verifying honest preview state (disabled
- *   Run Assessment button, no simulated setTimeout run, no static LIVE
- *   badges or no-op Plain Report download button), removal of internal
- *   spec/ticket IDs (FEAT-COMM-001, P0-B, D-22/D-23, D-24, OQ4), and
- *   dispatching COMMERCIAL_CHECKOUT_EVENT with { feature: 'solar_sealed_report' }.
+ *   Unit tests for InsightsTab verifying live dispatch + financing API calls,
+ *   plain PDF report decoding/download via /api/solar/reports/dossier,
+ *   removal of Trends/OQ4/D-22/D-23/D-24 and internal ticket IDs, and
+ *   dispatching COMMERCIAL_CHECKOUT_EVENT for non-entitled sealed reports.
  * ============================================================
  */
 
@@ -16,9 +15,12 @@ import React, { act } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { COMMERCIAL_CHECKOUT_EVENT } from '@/layouts/useCommercialCheckoutRouting';
+import { TwoBranchComparisonService } from '@/services/solar/twoBranchComparisonService';
+import { SolarFinancingEngine } from '@/services/solar/solarFinancingEngine';
 
 async function withInsightsDom(
-  fn: (ctx: { dom: JSDOM; container: HTMLElement }) => Promise<void>
+  fetchImpl: typeof fetch,
+  fn: (ctx: { dom: JSDOM; container: HTMLElement; downloads: Array<{ filename: string; size: number }> }) => Promise<void>
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/app/solar',
@@ -33,7 +35,13 @@ async function withInsightsDom(
   const prevGetComputedStyle = globalThis.getComputedStyle;
   const prevRAF = globalThis.requestAnimationFrame;
   const prevCAF = globalThis.cancelAnimationFrame;
+  const prevFetch = globalThis.fetch;
+  const prevCreateObjectURL = URL.createObjectURL;
+  const prevRevokeObjectURL = URL.revokeObjectURL;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+  const downloads: Array<{ filename: string; size: number }> = [];
+  const blobSizes = new Map<string, number>();
 
   (globalThis as Record<string, unknown>).window = dom.window;
   (globalThis as Record<string, unknown>).document = dom.window.document;
@@ -46,6 +54,22 @@ async function withInsightsDom(
     setTimeout(() => cb(Date.now()), 0) as unknown as number;
   (globalThis as Record<string, unknown>).cancelAnimationFrame = (id: number) => clearTimeout(id);
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.fetch = fetchImpl;
+
+  URL.createObjectURL = (blob: Blob) => {
+    const url = `blob:test-${blobSizes.size + 1}`;
+    blobSizes.set(url, blob.size);
+    return url;
+  };
+  URL.revokeObjectURL = () => {};
+
+  const origAnchorClick = dom.window.HTMLAnchorElement.prototype.click;
+  dom.window.HTMLAnchorElement.prototype.click = function clickSpy(this: HTMLAnchorElement) {
+    downloads.push({
+      filename: this.download,
+      size: blobSizes.get(this.href) ?? 0,
+    });
+  };
 
   const { createRoot } = await import('react-dom/client');
   const { InsightsTab } = await import('@/components/solar/InsightsTab');
@@ -70,11 +94,15 @@ async function withInsightsDom(
       );
     });
 
-    await fn({ dom, container });
+    await fn({ dom, container, downloads });
   } finally {
     await act(async () => {
       root.unmount();
     });
+    dom.window.HTMLAnchorElement.prototype.click = origAnchorClick;
+    URL.createObjectURL = prevCreateObjectURL;
+    URL.revokeObjectURL = prevRevokeObjectURL;
+    globalThis.fetch = prevFetch;
     (globalThis as Record<string, unknown>).window = prevWindow;
     (globalThis as Record<string, unknown>).document = prevDocument;
     (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
@@ -90,39 +118,130 @@ async function withInsightsDom(
 }
 
 describe('InsightsTab', () => {
-  it('renders honest preview state without internal tags, static LIVE badges, or no-op report buttons and dispatches COMMERCIAL_CHECKOUT_EVENT for solar_sealed_report', async () => {
-    await withInsightsDom(async ({ dom, container }) => {
-      const text = container.textContent ?? '';
-      for (const forbidden of ['FEAT-COMM-001', 'P0-B', 'D-22/D-23', 'D-24', 'OQ4']) {
-        assert.ok(!text.includes(forbidden), `InsightsTab must not expose internal tag ${forbidden}`);
-      }
-      assert.ok(!text.includes('LIVE'), 'InsightsTab must not render static LIVE badges');
-      assert.ok(text.includes('Sealed reports require a paid plan'), 'must show self-serve upgrade notice');
-      assert.ok(
-        text.includes('Live solar feasibility assessments are not yet connected'),
-        'must explain that live feasibility assessments are not yet connected'
-      );
+  it('runs live dispatch + financing APIs, downloads plain PDF, omits internal tags/Trends, and dispatches COMMERCIAL_CHECKOUT_EVENT for sealed report', async () => {
+    const calledUrls: string[] = [];
+    const sampleIntervals = TwoBranchComparisonService.generateSyntheticAnnualSeries().slice(0, 48);
 
-      // Run Assessment button must be disabled in preview mode
+    const mockFetch: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      calledUrls.push(url);
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+
+      if (url.includes('/api/solar/dispatch/compare')) {
+        const result = TwoBranchComparisonService.compareBranches({
+          siteId: body.siteId,
+          intervals: sampleIntervals,
+          pv: body.pv,
+          battery: body.battery,
+        });
+        return new Response(JSON.stringify(result), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/api/solar/financing/calculate')) {
+        const result = SolarFinancingEngine.runSensitivityAnalysis(body);
+        return new Response(JSON.stringify(result), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/api/solar/reports/dossier')) {
+        assert.equal(body.tier, 'PLAIN', 'Plain report download must request tier PLAIN');
+        const fakePdfBase64 = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n').toString('base64');
+        return new Response(
+          JSON.stringify({
+            status: 'ok',
+            tier: 'PLAIN',
+            dossierId: `dossier-${body.siteId}`,
+            pdfBase64: fakePdfBase64,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+    }) as typeof fetch;
+
+    await withInsightsDom(mockFetch, async ({ dom, container, downloads }) => {
+      const initialText = container.textContent ?? '';
+      assert.ok(!initialText.includes('FEAT-COMM-001'), 'initial notice must not expose FEAT-COMM-001');
+      assert.ok(!initialText.includes('P0-B'), 'initial notice must not expose P0-B');
+      assert.ok(initialText.includes('Sealed reports require a paid plan'), 'must show self-serve upgrade notice');
+
+      // Run assessment -> invokes live dispatch + financing endpoints
       const runButton = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Run Assessment')
       );
       assert.ok(runButton, 'Run Assessment button must render');
-      assert.strictEqual(runButton.disabled, true, 'Run Assessment button must be disabled in preview mode');
 
-      // No-op Download Plain Report button must not exist
+      await act(async () => {
+        runButton.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+
+      assert.ok(
+        calledUrls.some((u) => u.includes('/api/solar/dispatch/compare')),
+        'Must call POST /api/solar/dispatch/compare'
+      );
+      assert.equal(
+        calledUrls.filter((u) => u.includes('/api/solar/financing/calculate')).length,
+        2,
+        'Must call POST /api/solar/financing/calculate for CoCT and Eskom branches'
+      );
+
+      const resultsText = container.textContent ?? '';
+      assert.ok(!resultsText.includes('D-22/D-23'), 'must not expose D-22/D-23');
+      assert.ok(!resultsText.includes('D-24'), 'must not expose D-24');
+      assert.ok(!resultsText.includes('OQ4'), 'must not expose OQ4');
+      assert.ok(!resultsText.includes('Trends'), 'placeholder Trends tab must be removed');
+      assert.ok(!resultsText.includes('LIVE'), 'modelled results must not be badged LIVE');
+
+      // Switch to Reports tab
+      const reportsTab = Array.from(container.querySelectorAll('button[role="tab"]')).find((b) =>
+        b.textContent?.includes('Reports')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(reportsTab, 'Reports tab trigger must render after assessment completes');
+
+      await act(async () => {
+        reportsTab.click();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
       const plainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Download Plain Report')
       );
-      assert.strictEqual(plainBtn, undefined, 'No-op Download Plain Report button must be removed');
-
-      // Upgrade for Sealed Report button must remain enabled and dispatch checkout event
       const sealedBtn = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Upgrade for Sealed Report')
       );
-      assert.ok(sealedBtn, 'Upgrade for Sealed Report button must render');
+
+      assert.ok(plainBtn && !plainBtn.disabled, 'Plain Report button must remain enabled');
+      assert.ok(sealedBtn, 'Upgrade for Sealed Report button must render when non-entitled');
       assert.strictEqual(sealedBtn.disabled, false, 'Upgrade for Sealed Report button must NOT be disabled');
 
+      // Trigger Plain Report download
+      await act(async () => {
+        plainBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+
+      assert.ok(
+        calledUrls.some((u) => u.includes('/api/solar/reports/dossier')),
+        'Clicking Download Plain Report must call POST /api/solar/reports/dossier'
+      );
+      assert.equal(downloads.length, 1, 'Plain Report download must trigger a PDF download');
+      assert.ok(downloads[0].filename.endsWith('.pdf'), 'Downloaded file must have .pdf extension');
+      assert.ok(downloads[0].size > 0, 'Downloaded PDF blob must be non-empty');
+
+      // Trigger Sealed Report checkout event when non-entitled
       const dispatchedEvents: unknown[] = [];
       const listener = (event: Event) => {
         dispatchedEvents.push((event as CustomEvent<unknown>).detail);

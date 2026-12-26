@@ -470,8 +470,10 @@ import { handleConsentPrerequisiteRequest } from './src/services/permitwise/Cons
 import {
   SolarSiteService,
   handleCreateSolarSiteRequest,
+  handleListSolarSitesRequest,
   handleGetSolarSiteRequest,
 } from './src/services/solar/SolarSiteService.ts';
+import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
@@ -6413,8 +6415,16 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
-  // PBI-046: /app/solar Site Shell, Roof Capture, and Per-Site CRS
+  // Solar Screening & Tenant-Scoped Site Shell, Roof Capture, and Per-Site CRS
   // ---------------------------------------------------------------------------
+  app.get('/api/solar/screening', planningLimiter, async (req, res) => {
+    await handleGetScreeningMetricsRequest(req, res);
+  });
+
+  app.get('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleListSolarSitesRequest(req, res, solarSiteService);
+  });
+
   app.post('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleCreateSolarSiteRequest(req, res, solarSiteService);
   });

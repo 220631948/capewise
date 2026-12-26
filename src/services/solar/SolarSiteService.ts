@@ -361,6 +361,29 @@ export async function handleCreateSolarSiteRequest(
 }
 
 /**
+ * Express handler adapter for GET /api/solar/sites
+ */
+export async function handleListSolarSitesRequest(
+  req: express.Request,
+  res: express.Response,
+  service: SolarSiteService
+): Promise<void> {
+  const auth = (req as any).auth;
+  const tenantId = auth?.identity?.tenantId;
+  if (!tenantId) {
+    res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
+    return;
+  }
+
+  try {
+    const sites = await service.listSites(tenantId);
+    res.status(200).json({ sites });
+  } catch (err: any) {
+    res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SOLAR_SITE_LIST_ERROR' });
+  }
+}
+
+/**
  * Express handler adapter for GET /api/solar/sites/:siteId
  */
 export async function handleGetSolarSiteRequest(
