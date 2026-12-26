@@ -83,6 +83,8 @@ import { useProjectEvidence } from '@/hooks/useProjectEvidence';
 import { useStorage } from '@/hooks/useStorage';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { listStatutoryDossiers } from '@/services/statutoryDossierClient';
+import type { StatutoryDossierRecord } from '@/types/statutoryDossier';
 
 const verificationUnavailableMessage = 'Verification and reports are unavailable until this project has a matched parcel and persisted verification records. Uploaded files are not verified property evidence.';
 
@@ -106,8 +108,30 @@ export const ProjectDetailPage: React.FC = () => {
    useAppTitleOverride(project?.title?.trim() || null);
    const [isDeleteOpen, setIsDeleteOpen] = useState(false);
    const [isDeleting, setIsDeleting] = useState(false);
+   const [statutoryDossiers, setStatutoryDossiers] = useState<StatutoryDossierRecord[]>([]);
+   const [isLoadingDossiers, setIsLoadingDossiers] = useState(false);
+   const [dossiersError, setDossiersError] = useState<string | null>(null);
    const deleteInFlightRef = useRef(false);
    const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+   const fetchStatutoryDossiers = React.useCallback(async () => {
+      if (!projectId) return;
+      setIsLoadingDossiers(true);
+      setDossiersError(null);
+      try {
+         const records = await listStatutoryDossiers(projectId);
+         setStatutoryDossiers(records);
+      } catch (err: unknown) {
+         const msg = err instanceof Error ? err.message : 'Unable to load statutory dossiers.';
+         setDossiersError(msg);
+      } finally {
+         setIsLoadingDossiers(false);
+      }
+   }, [projectId]);
+
+   useEffect(() => {
+      void fetchStatutoryDossiers();
+   }, [fetchStatutoryDossiers]);
 
    const handleDeleteProject = async () => {
       if (!project || deleteInFlightRef.current) return;
@@ -264,6 +288,77 @@ export const ProjectDetailPage: React.FC = () => {
             <TabsContent value="overview" className="mt-0 flex flex-col md:flex-row gap-8">
                   {/* Left Column: Content */}
                   <div className="flex-1 space-y-8 min-w-0">
+                     <section>
+                        <div className="flex items-center justify-between mb-4">
+                           <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                              <FileCheck className="h-5 w-5 text-surface-400" aria-hidden="true" />
+                              Statutory Dossiers ({statutoryDossiers.length})
+                           </h2>
+                           <div className="flex items-center gap-2">
+                              <Button variant="outline" size="sm" className="text-xs" onClick={() => navigate(`/app/planning/wizard?projectId=${encodeURIComponent(project.id)}`)}>
+                                 New Rezoning
+                              </Button>
+                              <Button variant="outline" size="sm" className="text-xs" onClick={() => navigate(`/app/heritage?projectId=${encodeURIComponent(project.id)}`)}>
+                                 Heritage Check
+                              </Button>
+                           </div>
+                        </div>
+
+                        <CollectionStateView
+                           isLoading={isLoadingDossiers}
+                           error={dossiersError}
+                           isEmpty={statutoryDossiers.length === 0}
+                           onRetry={() => { void fetchStatutoryDossiers(); }}
+                           errorTitle="Failed to load statutory dossiers"
+                           loadingFallback={<Skeleton className="h-24 w-full" />}
+                           emptyFallback={
+                              <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
+                                 <p className="text-surface-500 text-xs italic">No rezoning dossiers, heritage screenings, or valuation appeals saved to this project yet.</p>
+                              </div>
+                           }
+                        >
+                           <div className="grid gap-3">
+                              {statutoryDossiers.map((dossier) => {
+                                 const targetRoute =
+                                    dossier.dossierType === 'rezoning'
+                                       ? '/app/planning/wizard'
+                                       : dossier.dossierType === 'heritage'
+                                          ? '/app/heritage'
+                                          : '/app/appeals';
+                                 const reopenUrl = `${targetRoute}?erf=${encodeURIComponent(dossier.erfNumber)}&projectId=${encodeURIComponent(dossier.projectId)}&dossierId=${encodeURIComponent(dossier.id)}`;
+                                 return (
+                                    <Card key={dossier.id} className="p-3 flex items-center justify-between gap-3">
+                                       <div className="min-w-0 space-y-0.5">
+                                          <div className="flex flex-wrap items-center gap-2">
+                                             <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100 truncate">
+                                                {dossier.title}
+                                             </h4>
+                                             <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300">
+                                                {dossier.dossierType.replace('_', ' ')} v{dossier.version}
+                                             </span>
+                                             <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-primary-500/10 text-primary-700 dark:text-primary-300">
+                                                {dossier.provenance?.parcelSource || 'live-cadastre'}
+                                             </span>
+                                          </div>
+                                          <p className="text-[11px] text-surface-500">
+                                             Erf {dossier.erfNumber} · {dossier.suburb} · Updated {dossier.updatedAt?.slice(0, 10)}
+                                          </p>
+                                       </div>
+                                       <Button
+                                          variant="ghost"
+                                          size="sm"
+                                          className="min-h-[44px] text-xs font-bold uppercase shrink-0"
+                                          onClick={() => navigate(reopenUrl)}
+                                       >
+                                          Reopen
+                                       </Button>
+                                    </Card>
+                                 );
+                              })}
+                           </div>
+                        </CollectionStateView>
+                     </section>
+
                      <section>
                         <div className="flex items-center justify-between mb-4">
                            <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">

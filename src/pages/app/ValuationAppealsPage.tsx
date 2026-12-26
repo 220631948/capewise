@@ -40,7 +40,7 @@
  *   - @/components/ui/useToast
  *   - @/services/valuationAppealService (ValuationAppealService)
  *   - @/types/valuationAppeal
- *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, resolveParcelByErf)
+ *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE, searchCCTParcels)
  *
  * DATA FLOW:
  *   Input:
@@ -49,10 +49,6 @@
  *     ValuationAnomalyAnalysis model, calculated property rates savings, downloadable MPRA packet
  *
  * CHANGE NOTES:
- *   - 2026-12-25: Switched `handleSelectErf` to `resolveParcelByErf`, added explicit
- *     `DEMO_FIXTURE_CADASTRE` vs `LIVE_COCT_CADASTRE` provenance badges, removed the
- *     fabricated R2,500,000 valuation fallback, and added an editable GV2025 roll
- *     valuation prompt when live CoCT parcels return `valuationZar: null`.
  *   - 2026-12-24: Added URL `erf` query parameter support so ParcelDetailPage's
  *     "Request Valuation Audit" action pre-loads the parcel automatically.
  *   - 2026-10-27: Created to remediate DEFECT-M2-001 (orphan /app/appeals quick-jump link).
@@ -68,7 +64,7 @@
  * ============================================================
  */
 
-import React, { useState, useId, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useId, useMemo, useEffect, useContext } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   Scale,
@@ -77,7 +73,10 @@ import {
   Calendar,
   MapPin,
   DollarSign,
-  Info
+  Info,
+  Save,
+  FolderOpen,
+  AlertTriangle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
@@ -87,8 +86,7 @@ import { ValuationAppealService } from '@/services/valuationAppealService';
 import {
   CADASTRE_PARCELS_STORE,
   CADASTRE_PARCELS_STORE_PROVENANCE,
-  resolveParcelByErf,
-  type ResolvedParcelProvenance,
+  type ResolvedStatutoryParcel,
 } from '@/source_connectors/cctOpenDataClient';
 import type {
   ValuationAnomalyAnalysis,
@@ -96,6 +94,13 @@ import type {
   MpraObjectionPayload
 } from '@/types/valuationAppeal';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useResolvedStatutoryParcel } from '@/hooks/useResolvedStatutoryParcel';
+import { useProjects } from '@/hooks/useProjects';
+import { WorkspaceContext } from '@/contexts/WorkspaceContext';
+import {
+  getStatutoryDossier,
+  saveStatutoryDossier,
+} from '@/services/statutoryDossierClient';
 
 const QUICK_PARCELS = [
   { erf: '1029', suburb: 'Cafda Village, Retreat', label: 'Erf 1029 (Retreat - Residential)' },
@@ -104,17 +109,45 @@ const QUICK_PARCELS = [
   { erf: '2045', suburb: 'Sea Point', label: 'Erf 2045 (Sea Point - High Density)' },
 ];
 
-interface ActiveAppealParcel {
-  id: string;
-  erfNumber: string;
-  suburb: string;
-  address: string;
-  zoningCode: string;
-  extentM2: number | null;
-  valuationZar: number | null;
-  center: { lng: number; lat: number } | null;
-  provenance: ResolvedParcelProvenance;
-  provenanceBadge: 'LIVE_COCT_CADASTRE' | typeof CADASTRE_PARCELS_STORE_PROVENANCE;
+interface ValuationAppealDossierPayload {
+  parcel: ResolvedStatutoryParcel;
+  rollValuationZar: number | null;
+  proposedValuationZar: number | null;
+  formType: MpraObjectionFormType;
+  selectedGrounds: string[];
+  motivationText: string;
+}
+
+function buildDefaultFixtureParcel(): ResolvedStatutoryParcel {
+  const defaultRecord = CADASTRE_PARCELS_STORE[0] || {
+    id: 'wcgp-1029',
+    erfNumber: '1029',
+    suburb: 'Cafda Village, Retreat',
+    municipality: 'City of Cape Town',
+    address: '5 Retreat Road, Cafda Village, Cape Town',
+    zoningCode: 'SR1',
+    zoningDescription: 'Single Residential 1 (SR1)',
+    extentM2: 495,
+    valuationZar: 1450000,
+    center: { lng: 18.4720, lat: -34.0580 },
+  };
+  return {
+    parcelId: defaultRecord.id,
+    erfNumber: defaultRecord.erfNumber,
+    sg26Code: null,
+    suburb: defaultRecord.suburb,
+    municipality: defaultRecord.municipality || 'City of Cape Town',
+    address: defaultRecord.address,
+    zoningCode: defaultRecord.zoningCode || 'SR1',
+    zoningDescription: defaultRecord.zoningDescription || null,
+    extentM2: defaultRecord.extentM2 ?? 495,
+    municipalValuationZar: defaultRecord.valuationZar ?? 1450000,
+    coordinates: [defaultRecord.center.lng, defaultRecord.center.lat],
+    center: defaultRecord.center,
+    provenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+    isDemoFixture: true,
+    sourceLabel: 'CapeWise Demo Fixture Cadastre (Non-Authoritative)',
+  };
 }
 
 export const ValuationAppealsPage: React.FC = () => {
@@ -122,58 +155,29 @@ export const ValuationAppealsPage: React.FC = () => {
   const { toast } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const lastLoadedErfParamRef = useRef<string | null>(null);
+  const workspace = useContext(WorkspaceContext);
+  const { projects } = useProjects();
+
   const searchInputId = useId();
-  const rollValueInputId = useId();
   const proposedValueInputId = useId();
   const motivationTextareaId = useId();
+  const manualRollValuationInputId = useId();
+  const projectSelectId = useId();
 
-  // Search state
-  const [searchQuery, setSearchQuery] = useState('1029');
-  const [isSearching, setIsSearching] = useState(false);
+  const urlProjectId = searchParams.get('projectId')?.trim() || '';
+  const urlDossierId = searchParams.get('dossierId')?.trim() || '';
 
-  // Selected parcel & analysis state
-  const [activeParcel, setActiveParcel] = useState<ActiveAppealParcel>(() => {
-    const defaultRecord = CADASTRE_PARCELS_STORE[0];
-    if (defaultRecord) {
-      return {
-        id: defaultRecord.id,
-        erfNumber: defaultRecord.erfNumber,
-        suburb: defaultRecord.suburb,
-        address: defaultRecord.address,
-        zoningCode: defaultRecord.zoningCode,
-        extentM2: defaultRecord.extentM2 ?? null,
-        valuationZar: defaultRecord.valuationZar,
-        center: defaultRecord.center,
-        provenance: 'demo-fixture',
-        provenanceBadge: CADASTRE_PARCELS_STORE_PROVENANCE,
-      };
-    }
-    return {
-      id: 'wcgp-1029',
-      erfNumber: '1029',
-      suburb: 'Cafda Village, Retreat',
-      address: '5 Retreat Road, Cafda Village, Cape Town',
-      zoningCode: 'SR1',
-      extentM2: 380,
-      valuationZar: 1450000,
-      center: { lng: 18.4720, lat: -34.0580 },
-      provenance: 'demo-fixture',
-      provenanceBadge: CADASTRE_PARCELS_STORE_PROVENANCE,
-    };
-  });
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(
+    urlProjectId || workspace?.activeProject?.id || 'proj-default-workspace'
+  );
+  const [savedDossierId, setSavedDossierId] = useState<string | null>(urlDossierId || null);
+  const [savedVersion, setSavedVersion] = useState<number>(1);
+  const [isPersisting, setIsPersisting] = useState<boolean>(false);
+  const [persistenceError, setPersistenceError] = useState<string | null>(null);
 
-  // User-entered municipal roll valuation when live CoCT FeatureServer omits valuation fields
-  const [manualRollValuationInput, setManualRollValuationInput] = useState<string>('');
-  const parsedManualRollValuation = useMemo(() => {
-    const cleaned = manualRollValuationInput.replace(/[\s,R]/gi, '').trim();
-    if (!cleaned) return null;
-    const num = Number(cleaned);
-    return Number.isFinite(num) && num > 0 ? Math.round(num) : null;
-  }, [manualRollValuationInput]);
-
-  const effectiveRollValuationZar = activeParcel.valuationZar ?? parsedManualRollValuation;
-  const requiresRollValuationInput = activeParcel.valuationZar === null;
+  // Selected parcel & roll valuation state (never fabricate R2,500,000 for live parcels)
+  const [activeParcel, setActiveParcel] = useState<ResolvedStatutoryParcel>(() => buildDefaultFixtureParcel());
+  const [manualRollValuationZar, setManualRollValuationZar] = useState<number | null>(null);
 
   // User input overrides
   const [proposedValuation, setProposedValuation] = useState<number | null>(null);
@@ -186,39 +190,115 @@ export const ValuationAppealsPage: React.FC = () => {
   const [formType, setFormType] = useState<MpraObjectionFormType>('FORM_A_RESIDENTIAL');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
+  useEffect(() => {
+    if (!urlProjectId && workspace?.activeProject?.id) {
+      setSelectedProjectId(workspace.activeProject.id);
+    }
+  }, [urlProjectId, workspace?.activeProject?.id]);
+
+  const {
+    erfInput: searchQuery,
+    setErfInput: setSearchQuery,
+    isLoading: isSearching,
+    error: parcelError,
+    resolveErf,
+  } = useResolvedStatutoryParcel({
+    defaultErf: '1029',
+    autoResolveDefault: false,
+    onResolved: (resolved) => {
+      setActiveParcel(resolved);
+      setManualRollValuationZar(null);
+      setProposedValuation(null);
+      setPersistenceError(null);
+      toast({
+        title: 'Parcel Loaded',
+        description: `Resolved Erf ${resolved.erfNumber} (${resolved.suburb}) from ${resolved.provenance}.`,
+      });
+    },
+    onNotFound: (erfNumber) => {
+      toast({
+        title: 'Parcel Not Found',
+        description: `No parcel matching Erf ${erfNumber} with valid EPSG:4326 geometry was located.`,
+        variant: 'destructive',
+      });
+    },
+  });
+
+  // Hydrate saved valuation appeal dossier when navigated with ?projectId=...&dossierId=...
+  useEffect(() => {
+    if (!urlProjectId || !urlDossierId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const record = await getStatutoryDossier<ValuationAppealDossierPayload>(urlProjectId, urlDossierId);
+        if (cancelled) return;
+        setSelectedProjectId(record.projectId);
+        setSavedDossierId(record.id);
+        setSavedVersion(record.version);
+        if (record.payload) {
+          if (record.payload.parcel) {
+            setActiveParcel(record.payload.parcel);
+            setSearchQuery(record.payload.parcel.erfNumber);
+          }
+          if (typeof record.payload.rollValuationZar === 'number' && record.payload.rollValuationZar > 0) {
+            setManualRollValuationZar(record.payload.rollValuationZar);
+          }
+          if (typeof record.payload.proposedValuationZar === 'number') {
+            setProposedValuation(record.payload.proposedValuationZar);
+          }
+          if (record.payload.formType) setFormType(record.payload.formType);
+          if (Array.isArray(record.payload.selectedGrounds)) setSelectedGrounds(record.payload.selectedGrounds);
+          if (typeof record.payload.motivationText === 'string') setMotivationText(record.payload.motivationText);
+        }
+      } catch (err: unknown) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : 'Unable to load saved valuation appeal.';
+        setPersistenceError(msg);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [urlProjectId, urlDossierId, setSearchQuery]);
+
   const objectorForm = useObjectorParticularsForm({
     parcelAddress: activeParcel.address,
   });
 
-  // Calculate anomaly analysis only when a certified or user-entered roll valuation exists
+  const effectiveRollValuationZar =
+    activeParcel.municipalValuationZar !== null
+      ? activeParcel.municipalValuationZar
+      : manualRollValuationZar !== null && manualRollValuationZar > 0
+        ? manualRollValuationZar
+        : null;
+
+  const hasVerifiedRollValuation = effectiveRollValuationZar !== null && effectiveRollValuationZar > 0;
+
+  // Calculate anomaly analysis using real ValuationAppealService when roll valuation is available
   const analysis: ValuationAnomalyAnalysis | null = useMemo(() => {
-    if (effectiveRollValuationZar === null || effectiveRollValuationZar <= 0) {
-      return null;
-    }
+    if (!hasVerifiedRollValuation || effectiveRollValuationZar === null) return null;
     return ValuationAppealService.analyzeParcelValuationAnomaly(
       {
-        id: activeParcel.id,
+        id: activeParcel.parcelId,
         erfNumber: activeParcel.erfNumber,
         suburb: activeParcel.suburb,
         address: activeParcel.address,
         extentM2: activeParcel.extentM2 ?? 500,
         zoning: activeParcel.zoningCode,
         valuation: effectiveRollValuationZar,
-        center: activeParcel.center ?? undefined,
+        center: activeParcel.center,
       },
       undefined,
       proposedValuation ?? undefined
     );
-  }, [activeParcel, effectiveRollValuationZar, proposedValuation]);
+  }, [activeParcel, effectiveRollValuationZar, hasVerifiedRollValuation, proposedValuation]);
 
   // Current proposed value fallback
-  const effectiveProposedValue = analysis
-    ? proposedValuation ?? analysis.fairMarketEstimateZar
-    : null;
+  const effectiveProposedValue = analysis ? (proposedValuation ?? analysis.fairMarketEstimateZar) : 0;
 
   // Custom rates recalculation for proposed value
   const proposedRates = useMemo(() => {
-    if (!analysis || effectiveProposedValue === null) return null;
+    if (!analysis) return null;
     return ValuationAppealService.computeValuationRollRecord(
       'GV2025',
       effectiveProposedValue,
@@ -234,71 +314,66 @@ export const ValuationAppealsPage: React.FC = () => {
   const annualSavingsZar = monthlySavingsZar * 12;
   const fiveYearCycleSavingsZar = annualSavingsZar * 5;
 
-  // Handle Erf selection via shared resolveParcelByErf
   const handleSelectErf = async (erfNumber: string) => {
-    setSearchQuery(erfNumber);
-    setIsSearching(true);
-    try {
-      const resolved = await resolveParcelByErf(erfNumber);
+    await resolveErf(erfNumber);
+  };
 
-      if (resolved) {
-        setActiveParcel({
-          id: resolved.id,
-          erfNumber: resolved.erfNumber,
-          suburb: resolved.suburb,
-          address: resolved.address,
-          zoningCode: resolved.zoningCode || 'SR1',
-          extentM2: resolved.extentM2,
-          valuationZar: resolved.valuationZar,
-          center: resolved.center,
-          provenance: resolved.provenance,
-          provenanceBadge: resolved.provenanceBadge,
-        });
-        setProposedValuation(null);
-        setManualRollValuationInput('');
-        toast({
-          title: 'Parcel Loaded',
-          description:
-            resolved.valuationZar === null
-              ? `Resolved live Erf ${resolved.erfNumber} (${resolved.suburb}). Enter your GV2025 municipal roll valuation to compute rates relief.`
-              : `Loaded Erf ${resolved.erfNumber} (${resolved.suburb}) [${resolved.provenanceBadge}].`,
-        });
-      } else {
-        toast({
-          title: 'Parcel Not Found',
-          description: `No parcel matching Erf ${erfNumber} was located in the cadastre.`,
-          variant: 'destructive',
-        });
-      }
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to search cadastre parcel.';
+  const handleSearchSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (searchQuery.trim()) {
+      void handleSelectErf(searchQuery.trim());
+    }
+  };
+
+  const persistAppealDossier = async () => {
+    const saved = await saveStatutoryDossier<ValuationAppealDossierPayload>(selectedProjectId, {
+      dossierId: savedDossierId,
+      dossierType: 'valuation_appeal',
+      erfNumber: activeParcel.erfNumber,
+      parcelId: activeParcel.parcelId,
+      suburb: activeParcel.suburb,
+      title: `MPRA Valuation Appeal — Erf ${activeParcel.erfNumber} (${activeParcel.suburb})`,
+      provenance: {
+        parcelSource: activeParcel.provenance,
+        heritageSource: null,
+        datasetId: activeParcel.isDemoFixture ? 'capewise-demo-cadastre' : 'cct-property-featureserver',
+        retrievedAt: new Date().toISOString(),
+      },
+      payload: {
+        parcel: activeParcel,
+        rollValuationZar: effectiveRollValuationZar,
+        proposedValuationZar: proposedValuation ?? (analysis?.fairMarketEstimateZar ?? null),
+        formType,
+        selectedGrounds,
+        motivationText,
+      },
+    });
+    setSavedDossierId(saved.id);
+    setSavedVersion(saved.version);
+    return saved;
+  };
+
+  const handleSaveAppeal = async () => {
+    setIsPersisting(true);
+    setPersistenceError(null);
+    try {
+      const saved = await persistAppealDossier();
       toast({
-        title: 'Search Error',
-        description: message,
+        title: 'Valuation Appeal Saved',
+        description: `Saved v${saved.version} for Erf ${saved.erfNumber} to project.`,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to save valuation appeal to project.';
+      setPersistenceError(msg);
+      toast({
+        title: 'Save Failed',
+        description: msg,
         variant: 'destructive',
       });
     } finally {
-      setIsSearching(false);
+      setIsPersisting(false);
     }
   };
-
-  const handleSearchSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (searchQuery.trim()) {
-      handleSelectErf(searchQuery.trim());
-    }
-  };
-
-  // Load parcel automatically when navigated with /app/appeals?erf=<erfNumber>
-  const handleSelectErfRef = useRef(handleSelectErf);
-  handleSelectErfRef.current = handleSelectErf;
-  const erfQueryParam = searchParams.get('erf')?.trim() || '';
-  useEffect(() => {
-    if (!erfQueryParam) return;
-    if (lastLoadedErfParamRef.current === erfQueryParam) return;
-    lastLoadedErfParamRef.current = erfQueryParam;
-    void handleSelectErfRef.current(erfQueryParam);
-  }, [erfQueryParam]);
 
   const handleToggleGround = (code: string) => {
     setSelectedGrounds((prev) =>
@@ -307,10 +382,10 @@ export const ValuationAppealsPage: React.FC = () => {
   };
 
   const handleGeneratePacket = async () => {
-    if (!analysis || !proposedRates || effectiveProposedValue === null) {
+    if (!analysis || !proposedRates) {
       toast({
-        title: 'GV2025 Roll Valuation Required',
-        description: 'Enter your certified GV2025 municipal roll valuation (ZAR) before exporting the MPRA objection packet.',
+        title: 'Certified Roll Valuation Required',
+        description: 'Enter the certified GV2025 roll valuation for this live parcel before exporting an MPRA objection packet.',
         variant: 'destructive',
       });
       return;
@@ -326,6 +401,7 @@ export const ValuationAppealsPage: React.FC = () => {
     }
 
     setIsGeneratingPdf(true);
+    setPersistenceError(null);
     try {
       const payload: MpraObjectionPayload = {
         formType,
@@ -343,6 +419,23 @@ export const ValuationAppealsPage: React.FC = () => {
         coordinates: analysis.coordinates,
       };
 
+      // Persist objection metadata to the linked project before downloading
+      try {
+        await persistAppealDossier();
+      } catch (persistErr: unknown) {
+        const msg =
+          persistErr instanceof Error
+            ? persistErr.message
+            : 'Unable to persist appeal metadata to project.';
+        setPersistenceError(msg);
+        toast({
+          title: 'Project Persistence Failed',
+          description: msg,
+          variant: 'destructive',
+        });
+        return;
+      }
+
       const result = await ValuationAppealService.generateMpraObjectionPacket(payload);
       ValuationAppealService.downloadObjectionPdf(
         result.pdfBase64,
@@ -350,13 +443,14 @@ export const ValuationAppealsPage: React.FC = () => {
       );
 
       toast({
-        title: 'Objection Dossier Ready',
-        description: `Successfully synthesized MPRA Section 49 objection packet for Erf ${activeParcel.erfNumber}.`,
+        title: 'Objection Dossier Saved & Ready',
+        description: `Persisted appeal metadata and synthesized MPRA Section 49 packet for Erf ${activeParcel.erfNumber}.`,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to synthesize objection dossier.';
       toast({
         title: 'Dossier Generation Error',
-        description: err.message || 'Failed to synthesize objection dossier.',
+        description: msg,
         variant: 'destructive',
       });
     } finally {
@@ -398,7 +492,41 @@ export const ValuationAppealsPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <FolderOpen className="h-4 w-4 text-surface-500" aria-hidden="true" />
+              <label htmlFor={projectSelectId} className="sr-only">
+                Target Project
+              </label>
+              <select
+                id={projectSelectId}
+                value={selectedProjectId}
+                onChange={(e) => {
+                  setSelectedProjectId(e.target.value);
+                  setSavedDossierId(null);
+                }}
+                className="rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-1.5 text-xs text-surface-800 min-h-[36px]"
+              >
+                {projects.length === 0 && (
+                  <option value={selectedProjectId}>Default Workspace</option>
+                )}
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleSaveAppeal}
+              disabled={isPersisting}
+              className="flex items-center gap-1.5"
+            >
+              <Save className="h-4 w-4" aria-hidden="true" />
+              <span>{isPersisting ? 'Saving...' : savedDossierId ? `Save v${savedVersion + 1}` : 'Save Appeal'}</span>
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -480,7 +608,7 @@ export const ValuationAppealsPage: React.FC = () => {
                   onClick={() => handleSelectErf(p.erf)}
                   className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[36px] ${
                     activeParcel.erfNumber === p.erf
-                      ? 'bg-primary-600 text-white'
+                      ? 'bg-primary-600 text-surface-50'
                       : 'bg-surface-200 text-surface-700 hover:bg-surface-300'
                   }`}
                 >
@@ -491,101 +619,119 @@ export const ValuationAppealsPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Live Parcel Roll Valuation Input Banner (when CoCT FeatureServer omits roll valuation) */}
-        {requiresRollValuationInput && (
-          <section
-            aria-label="Enter Municipal Roll Valuation"
-            className="mb-6 rounded-2xl border border-state-warning/40 bg-state-warning/10 p-5 shadow-sm"
+        {/* Parcel Provenance & Persistence Status */}
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
+          <span
+            className={`inline-flex items-center rounded-full px-2.5 py-1 font-semibold ${
+              activeParcel.isDemoFixture
+                ? 'bg-state-warning/15 text-state-warning'
+                : 'bg-primary-500/15 text-primary-700 dark:text-primary-300'
+            }`}
           >
-            <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-              <div className="space-y-1 max-w-2xl">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center rounded-full bg-primary-500/15 px-2.5 py-0.5 text-[11px] font-mono font-semibold text-primary-700 dark:text-primary-300">
-                    {activeParcel.provenanceBadge}
-                  </span>
-                  <h2 className="text-sm font-bold text-surface-900">
-                    GV2025 Municipal Roll Valuation Required for Erf {activeParcel.erfNumber}
-                  </h2>
-                </div>
-                <p className="text-xs leading-relaxed text-surface-700 dark:text-surface-300">
-                  The City of Cape Town public Property FeatureServer omits municipal valuation roll figures. CapeWise does not fabricate roll values — enter your certified GV2025 roll valuation from your municipal rates notice to run anomaly scoring, FY2025 rates simulation, and MPRA Section 49 packet export.
+            Parcel Source: {activeParcel.provenance}
+          </span>
+          <span className="inline-flex items-center rounded-full bg-surface-200/70 px-2.5 py-1 font-mono text-surface-700">
+            EPSG:4326 [{activeParcel.coordinates[0].toFixed(5)}, {activeParcel.coordinates[1].toFixed(5)}]
+          </span>
+          {savedDossierId && (
+            <span className="inline-flex items-center rounded-full bg-state-success/15 px-2.5 py-1 font-semibold text-state-success">
+              Saved Appeal v{savedVersion}
+            </span>
+          )}
+        </div>
+
+        {(parcelError || persistenceError) && (
+          <div
+            role="alert"
+            className="mb-6 rounded-xl border border-state-error/30 bg-state-error/10 p-4 text-xs text-state-error space-y-1"
+          >
+            <span className="font-bold block">Error</span>
+            {parcelError && <p>{parcelError}</p>}
+            {persistenceError && <p>{persistenceError}</p>}
+          </div>
+        )}
+
+        {/* Live Parcel Roll Valuation Input Gate (never fabricate R2,500,000) */}
+        {activeParcel.municipalValuationZar === null && (
+          <section
+            aria-label="Certified GV2025 Roll Valuation Entry"
+            className="mb-6 rounded-2xl border border-state-warning/40 bg-state-warning/10 p-5 space-y-3"
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-state-warning" aria-hidden="true" />
+              <div className="space-y-1">
+                <h2 className="text-sm font-bold text-surface-900">
+                  Certified GV2025 Roll Valuation Not Included in Public Cadastre Feed
+                </h2>
+                <p className="text-xs text-surface-700">
+                  Erf {activeParcel.erfNumber} ({activeParcel.suburb}) was resolved from the live City of Cape Town Property FeatureServer, which omits municipal valuation roll figures. CapeWise does not fabricate default valuations — enter your certified GV2025 roll value from your City of Cape Town valuation notice to run anomaly scoring and rates savings calculations.
                 </p>
               </div>
-              <div className="w-full md:w-72 space-y-1">
-                <label
-                  htmlFor={rollValueInputId}
-                  className="text-xs font-semibold text-surface-800 block"
-                >
+            </div>
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3 max-w-md">
+              <div className="flex-1 space-y-1">
+                <label htmlFor={manualRollValuationInputId} className="text-xs font-semibold text-surface-800">
                   Certified GV2025 Roll Valuation (ZAR)
                 </label>
                 <input
-                  id={rollValueInputId}
+                  id={manualRollValuationInputId}
                   type="number"
                   min={100000}
                   step={50000}
-                  value={manualRollValuationInput}
+                  value={manualRollValuationZar ?? ''}
                   onChange={(e) => {
-                    setManualRollValuationInput(e.target.value);
+                    const val = Number(e.target.value);
+                    setManualRollValuationZar(Number.isFinite(val) && val > 0 ? val : null);
                     setProposedValuation(null);
                   }}
-                  placeholder="e.g. 3500000"
-                  className="w-full min-h-[44px] rounded-xl border border-surface-300 bg-surface-50 px-3 py-2 text-sm text-surface-900 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  placeholder="e.g. 3200000"
+                  className="w-full rounded-xl border border-surface-300 bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
               </div>
             </div>
           </section>
         )}
 
+        {analysis && proposedRates && (
+        <>
         {/* Top Metric Cards: Anomaly Score, GV2022 vs GV2025, Savings */}
         <section aria-label="Key Valuation Metrics" className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {/* Anomaly Severity Gauge */}
           <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs text-surface-600">
               <span>Anomaly Severity</span>
-              {analysis ? (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    analysis.appealViability === 'HIGH'
-                      ? 'bg-state-error/15 text-state-error'
-                      : 'bg-state-warning/15 text-state-warning'
-                  }`}
-                >
-                  {analysis.appealViability} VIABILITY
-                </span>
-              ) : (
-                <span className="rounded-full bg-surface-200 px-2 py-0.5 text-[10px] font-semibold text-surface-600">
-                  AWAITING ROLL VALUE
-                </span>
-              )}
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  analysis.appealViability === 'HIGH'
+                    ? 'bg-state-error/15 text-state-error'
+                    : 'bg-state-warning/15 text-state-warning'
+                }`}
+              >
+                {analysis.appealViability} VIABILITY
+              </span>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-3xl font-extrabold tracking-tight text-surface-900">
-                {analysis ? analysis.anomalyScore : '—'}
+                {analysis.anomalyScore}
               </span>
               <span className="text-xs text-surface-600">/ 100 Index</span>
             </div>
             <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
-              {analysis
-                ? `+${analysis.relativeAnomalyDelta}% above suburb median trend (${analysis.suburbMedianPercentageChange}% baseline).`
-                : 'Enter your certified GV2025 municipal roll valuation above to calculate anomaly severity.'}
+              +{analysis.relativeAnomalyDelta}% above suburb median trend ({analysis.suburbMedianPercentageChange}% baseline).
             </p>
           </div>
 
           {/* GV2022 Historical Baseline */}
           <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs text-surface-600">
-              <span>GV2022 Historical Baseline</span>
+              <span>GV2022 Certified Roll</span>
               <Calendar className="h-3.5 w-3.5 text-surface-400" aria-hidden="true" />
             </div>
             <div className="mt-2 text-2xl font-bold tracking-tight text-surface-900">
-              {analysis
-                ? `R ${analysis.previousRoll.marketValueZar.toLocaleString('en-ZA')}`
-                : '—'}
+              R {analysis.previousRoll.marketValueZar.toLocaleString('en-ZA')}
             </div>
             <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
-              {analysis
-                ? `Monthly Rates: R ${analysis.previousRoll.monthlyRatesZar.toLocaleString('en-ZA')} / mo`
-                : 'Awaiting GV2025 roll value'}
+              Monthly Rates: R {analysis.previousRoll.monthlyRatesZar.toLocaleString('en-ZA')} / mo
             </p>
           </div>
 
@@ -593,19 +739,13 @@ export const ValuationAppealsPage: React.FC = () => {
           <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs text-surface-600">
               <span>GV2025 Current Roll</span>
-              {analysis && (
-                <span className="font-semibold text-state-error">+{analysis.percentageChange}% Spike</span>
-              )}
+              <span className="font-semibold text-state-error">+{analysis.percentageChange}% Spike</span>
             </div>
             <div className="mt-2 text-2xl font-bold tracking-tight text-surface-900">
-              {analysis
-                ? `R ${analysis.currentRoll.marketValueZar.toLocaleString('en-ZA')}`
-                : 'Not in public register'}
+              R {analysis.currentRoll.marketValueZar.toLocaleString('en-ZA')}
             </div>
             <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
-              {analysis
-                ? `Monthly Rates: R ${analysis.currentRoll.monthlyRatesZar.toLocaleString('en-ZA')} / mo`
-                : 'Enter your GV2025 valuation above'}
+              Monthly Rates: R {analysis.currentRoll.monthlyRatesZar.toLocaleString('en-ZA')} / mo
             </p>
           </div>
 
@@ -616,12 +756,10 @@ export const ValuationAppealsPage: React.FC = () => {
               <DollarSign className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
             </div>
             <div className="mt-2 text-2xl font-extrabold tracking-tight text-primary-700 dark:text-primary-300">
-              {analysis ? `R ${fiveYearCycleSavingsZar.toLocaleString('en-ZA')}` : '—'}
+              R {fiveYearCycleSavingsZar.toLocaleString('en-ZA')}
             </div>
             <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
-              {analysis
-                ? `R ${monthlySavingsZar.toLocaleString('en-ZA')} / mo (5-Year Cycle: ${fiveYearCycleSavingsZar.toLocaleString('en-ZA')})`
-                : 'Available once GV2025 roll value is entered'}
+              R {monthlySavingsZar.toLocaleString('en-ZA')} / mo (5-Year Cycle: {fiveYearCycleSavingsZar.toLocaleString('en-ZA')})
             </p>
           </div>
         </section>
@@ -632,25 +770,9 @@ export const ValuationAppealsPage: React.FC = () => {
           <section aria-labelledby="objection-grounds-heading" className="flex flex-col gap-6 lg:col-span-7">
             {/* Subject Property Profile */}
             <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-semibold text-surface-900">
-                  Subject Property Cadastral Facts
-                </h2>
-                <span
-                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-mono font-semibold ${
-                    activeParcel.provenance === 'demo-fixture'
-                      ? 'bg-state-warning/15 text-state-warning'
-                      : 'bg-primary-500/15 text-primary-700 dark:text-primary-300'
-                  }`}
-                >
-                  {activeParcel.provenanceBadge}
-                </span>
-              </div>
-              {activeParcel.provenance === 'demo-fixture' && (
-                <p className="mt-1 text-[11px] text-state-warning">
-                  Demo fixture parcel from CADASTRE_PARCELS_STORE (synthetic valuation for demonstration only — not an official municipal roll).
-                </p>
-              )}
+              <h2 className="text-base font-semibold text-surface-900">
+                Subject Property Cadastral Facts
+              </h2>
               <div className="mt-4 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
                 <div>
                   <span className="text-xs text-surface-600">Erf Number</span>
@@ -663,15 +785,13 @@ export const ValuationAppealsPage: React.FC = () => {
                 <div>
                   <span className="text-xs text-surface-600">Zoning Designation</span>
                   <p className="font-semibold text-surface-900">
-                    {analysis
-                      ? `${analysis.currentRoll.zoningCode} (${analysis.currentRoll.ratingCategory})`
-                      : activeParcel.zoningCode}
+                    {analysis.currentRoll.zoningCode} ({analysis.currentRoll.ratingCategory})
                   </p>
                 </div>
                 <div>
                   <span className="text-xs text-surface-600">Site Extent</span>
                   <p className="font-semibold text-surface-900">
-                    {activeParcel.extentM2 !== null ? `${activeParcel.extentM2} m²` : 'Not provided'}
+                    {analysis.currentRoll.extentM2} m²
                   </p>
                 </div>
               </div>
@@ -689,92 +809,80 @@ export const ValuationAppealsPage: React.FC = () => {
                 Pursuant to Section 49(1)(a) of the Municipal Property Rates Act, objections must be formulated on recognized legal grounds.
               </p>
 
-              {analysis ? (
-                <div className="mt-4 space-y-3">
-                  {analysis.statutoryGrounds.map((ground) => {
-                    const isChecked = selectedGrounds.includes(ground.code);
-                    return (
-                      <label
-                        key={ground.code}
-                        className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors focus-within:ring-2 focus-within:ring-focus-ring ${
-                          isChecked
-                            ? 'border-primary-500/40 bg-primary-500/5 dark:border-primary-500/30 dark:bg-primary-500/10'
-                            : 'border-surface-200 bg-surface-50 hover:bg-surface-200/50'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => handleToggleGround(ground.code)}
-                          className="mt-1 h-4 w-4 rounded border-surface-300 text-primary-600 focus:ring-focus-ring"
-                        />
-                        <div className="flex-1">
-                          <div className="flex items-center justify-between">
-                            <span className="text-sm font-semibold text-surface-900">
-                              {ground.label}
-                            </span>
-                            <span className="rounded bg-surface-200 px-1.5 py-0.5 text-[10px] font-mono text-surface-600">
-                              {ground.statutoryReference}
-                            </span>
-                          </div>
-                          <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">{ground.description}</p>
+              <div className="mt-4 space-y-3">
+                {analysis.statutoryGrounds.map((ground) => {
+                  const isChecked = selectedGrounds.includes(ground.code);
+                  return (
+                    <label
+                      key={ground.code}
+                      className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors focus-within:ring-2 focus-within:ring-focus-ring ${
+                        isChecked
+                          ? 'border-primary-500/40 bg-primary-500/5 dark:border-primary-500/30 dark:bg-primary-500/10'
+                          : 'border-surface-200 bg-surface-50 hover:bg-surface-200/50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => handleToggleGround(ground.code)}
+                        className="mt-1 h-4 w-4 rounded border-surface-300 text-primary-600 focus:ring-focus-ring"
+                      />
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-semibold text-surface-900">
+                            {ground.label}
+                          </span>
+                          <span className="rounded bg-surface-200 px-1.5 py-0.5 text-[10px] font-mono text-surface-600">
+                            {ground.statutoryReference}
+                          </span>
                         </div>
-                      </label>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="mt-4 rounded-xl border border-dashed border-surface-300 p-4 text-xs text-surface-600">
-                  Enter your certified GV2025 roll valuation above to evaluate applicable MPRA Section 49 statutory grounds.
-                </p>
-              )}
+                        <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">{ground.description}</p>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Comparable Sales Evidence Schedule */}
             <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
               <h2 className="text-base font-semibold text-surface-900">
-                Comparable Market Sales Schedule
+                Verified Comparable Market Sales Schedule
               </h2>
               <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
-                Arm&apos;s length transfers within 1.2km radius substantiating fair market value.
+                Arm&apos;s length deeds registry transfers within 1.2km radius substantiating fair market value.
               </p>
 
-              {analysis ? (
-                <div className="mt-4 overflow-x-auto">
-                  <table className="w-full text-left text-xs text-surface-700">
-                    <thead className="border-b border-surface-200 bg-surface-200/40 text-[11px] uppercase tracking-wider text-surface-600">
-                      <tr>
-                        <th scope="col" className="py-2.5 pl-3">Erf &amp; Address</th>
-                        <th scope="col" className="py-2.5">Date</th>
-                        <th scope="col" className="py-2.5">Sale Price</th>
-                        <th scope="col" className="py-2.5">Rate / m²</th>
-                        <th scope="col" className="py-2.5 pr-3">Distance</th>
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left text-xs text-surface-700">
+                  <thead className="border-b border-surface-200 bg-surface-200/40 text-[11px] uppercase tracking-wider text-surface-600">
+                    <tr>
+                      <th scope="col" className="py-2.5 pl-3">Erf & Address</th>
+                      <th scope="col" className="py-2.5">Date</th>
+                      <th scope="col" className="py-2.5">Sale Price</th>
+                      <th scope="col" className="py-2.5">Rate / m²</th>
+                      <th scope="col" className="py-2.5 pr-3">Distance</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-surface-200/60">
+                    {analysis.comparableEvidence.map((comp) => (
+                      <tr key={comp.id} className="hover:bg-surface-200/30">
+                        <td className="py-2.5 pl-3 font-medium text-surface-900">
+                          {comp.address} (Erf {comp.erfNumber})
+                        </td>
+                        <td className="py-2.5 text-surface-600">{comp.saleDate}</td>
+                        <td className="py-2.5 font-semibold text-surface-900">
+                          R {comp.salePriceZar.toLocaleString('en-ZA')}
+                        </td>
+                        <td className="py-2.5 font-mono text-surface-600 dark:text-surface-400">
+                          R {comp.ratePerM2Zar.toLocaleString('en-ZA')}/m²
+                        </td>
+                        <td className="py-2.5 pr-3 text-surface-600">{comp.distanceMeters}m</td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-surface-200/60">
-                      {analysis.comparableEvidence.map((comp) => (
-                        <tr key={comp.id} className="hover:bg-surface-200/30">
-                          <td className="py-2.5 pl-3 font-medium text-surface-900">
-                            {comp.address} (Erf {comp.erfNumber})
-                          </td>
-                          <td className="py-2.5 text-surface-600">{comp.saleDate}</td>
-                          <td className="py-2.5 font-semibold text-surface-900">
-                            R {comp.salePriceZar.toLocaleString('en-ZA')}
-                          </td>
-                          <td className="py-2.5 font-mono text-surface-600 dark:text-surface-400">
-                            R {comp.ratePerM2Zar.toLocaleString('en-ZA')}/m²
-                          </td>
-                          <td className="py-2.5 pr-3 text-surface-600">{comp.distanceMeters}m</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="mt-4 rounded-xl border border-dashed border-surface-300 p-4 text-xs text-surface-600">
-                  Enter your certified GV2025 roll valuation above to generate comparable market schedules.
-                </p>
-              )}
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </section>
 
@@ -783,74 +891,68 @@ export const ValuationAppealsPage: React.FC = () => {
             {/* Interactive Proposed Value & Savings Calculator */}
             <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
               <h2 id="rate-simulation-heading" className="text-base font-semibold text-surface-900">
-                Proposed Valuation &amp; Rate Impact Simulation
+                Proposed Valuation & Rate Impact Simulation
               </h2>
               <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
                 Adjust proposed market valuation to simulate City of Cape Town FY2025 statutory rates.
               </p>
 
-              {analysis && proposedRates && effectiveProposedValue !== null ? (
-                <div className="mt-4 space-y-4">
-                  <div>
-                    <div className="flex items-center justify-between text-xs text-surface-600 dark:text-surface-400">
-                      <label htmlFor={proposedValueInputId} className="font-medium">
-                        Proposed Market Valuation (ZAR)
-                      </label>
-                      <span className="font-mono text-primary-600 dark:text-primary-400 font-semibold">
-                        R {effectiveProposedValue.toLocaleString('en-ZA')}
+              <div className="mt-4 space-y-4">
+                <div>
+                  <div className="flex items-center justify-between text-xs text-surface-600 dark:text-surface-400">
+                    <label htmlFor={proposedValueInputId} className="font-medium">
+                      Proposed Market Valuation (ZAR)
+                    </label>
+                    <span className="font-mono text-primary-600 dark:text-primary-400 font-semibold">
+                      R {effectiveProposedValue.toLocaleString('en-ZA')}
+                    </span>
+                  </div>
+                  <input
+                    id={proposedValueInputId}
+                    type="range"
+                    min={Math.round(analysis.previousRoll.marketValueZar * 0.9)}
+                    max={analysis.currentRoll.marketValueZar}
+                    step={25000}
+                    value={effectiveProposedValue}
+                    onChange={(e) => setProposedValuation(Number(e.target.value))}
+                    className="mt-2 w-full accent-primary-500"
+                  />
+                  <div className="mt-1 flex justify-between text-[10px] text-surface-600 font-mono">
+                    <span>R {(Math.round(analysis.previousRoll.marketValueZar * 0.9)).toLocaleString('en-ZA')}</span>
+                    <span>Fair Est: R {analysis.fairMarketEstimateZar.toLocaleString('en-ZA')}</span>
+                    <span>Roll: R {analysis.currentRoll.marketValueZar.toLocaleString('en-ZA')}</span>
+                  </div>
+                </div>
+
+                {/* Savings Breakdown Breakdown Box */}
+                <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4 dark:border-primary-500/20 dark:bg-primary-500/10">
+                  <div className="text-xs font-semibold text-primary-900 dark:text-primary-200 mb-2">
+                    Simulated Rates Breakdown (FY2025 statutory math)
+                  </div>
+                  <div className="space-y-1.5 text-xs text-surface-700">
+                    <div className="flex justify-between">
+                      <span className="text-surface-600">Certified GV2025 Monthly Rates:</span>
+                      <span className="font-semibold text-state-error">
+                        R {analysis.currentRoll.monthlyRatesZar.toLocaleString('en-ZA')} / mo
                       </span>
                     </div>
-                    <input
-                      id={proposedValueInputId}
-                      type="range"
-                      min={Math.round(analysis.previousRoll.marketValueZar * 0.9)}
-                      max={analysis.currentRoll.marketValueZar}
-                      step={25000}
-                      value={effectiveProposedValue}
-                      onChange={(e) => setProposedValuation(Number(e.target.value))}
-                      className="mt-2 w-full accent-primary-500"
-                    />
-                    <div className="mt-1 flex justify-between text-[10px] text-surface-600 font-mono">
-                      <span>R {(Math.round(analysis.previousRoll.marketValueZar * 0.9)).toLocaleString('en-ZA')}</span>
-                      <span>Fair Est: R {analysis.fairMarketEstimateZar.toLocaleString('en-ZA')}</span>
-                      <span>Roll: R {analysis.currentRoll.marketValueZar.toLocaleString('en-ZA')}</span>
+                    <div className="flex justify-between">
+                      <span className="text-surface-600">Proposed Value Monthly Rates:</span>
+                      <span className="font-semibold text-state-success">
+                        R {proposedRates.monthlyRatesZar.toLocaleString('en-ZA')} / mo
+                      </span>
                     </div>
-                  </div>
-
-                  {/* Savings Breakdown Box */}
-                  <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4 dark:border-primary-500/20 dark:bg-primary-500/10">
-                    <div className="text-xs font-semibold text-primary-900 dark:text-primary-200 mb-2">
-                      Simulated Rates Breakdown (FY2025 statutory math)
+                    <div className="my-1 border-t border-surface-200/60 pt-1 flex justify-between font-bold text-primary-700 dark:text-primary-300">
+                      <span>Monthly Relief Savings:</span>
+                      <span>R {monthlySavingsZar.toLocaleString('en-ZA')} / mo</span>
                     </div>
-                    <div className="space-y-1.5 text-xs text-surface-700">
-                      <div className="flex justify-between">
-                        <span className="text-surface-600">Certified GV2025 Monthly Rates:</span>
-                        <span className="font-semibold text-state-error">
-                          R {analysis.currentRoll.monthlyRatesZar.toLocaleString('en-ZA')} / mo
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-surface-600">Proposed Value Monthly Rates:</span>
-                        <span className="font-semibold text-state-success">
-                          R {proposedRates.monthlyRatesZar.toLocaleString('en-ZA')} / mo
-                        </span>
-                      </div>
-                      <div className="my-1 border-t border-surface-200/60 pt-1 flex justify-between font-bold text-primary-700 dark:text-primary-300">
-                        <span>Monthly Relief Savings:</span>
-                        <span>R {monthlySavingsZar.toLocaleString('en-ZA')} / mo</span>
-                      </div>
-                      <div className="flex justify-between font-bold text-primary-700 dark:text-primary-300">
-                        <span>5-Year General Valuation Savings:</span>
-                        <span>R {fiveYearCycleSavingsZar.toLocaleString('en-ZA')}</span>
-                      </div>
+                    <div className="flex justify-between font-bold text-primary-700 dark:text-primary-300">
+                      <span>5-Year General Valuation Savings:</span>
+                      <span>R {fiveYearCycleSavingsZar.toLocaleString('en-ZA')}</span>
                     </div>
                   </div>
                 </div>
-              ) : (
-                <p className="mt-4 rounded-xl border border-dashed border-surface-300 p-4 text-xs text-surface-600">
-                  Enter your certified GV2025 municipal roll valuation above to unlock interactive FY2025 rates simulation.
-                </p>
-              )}
+              </div>
             </div>
 
             {/* MPRA Form Selection & Generation Drawer */}
@@ -909,11 +1011,9 @@ export const ValuationAppealsPage: React.FC = () => {
                 {/* Objector Particulars Form Section */}
                 <ObjectorParticularsFieldset form={objectorForm} density="standard" />
 
-                {(!objectorForm.isValid || !analysis) && (
+                {!objectorForm.isValid && (
                   <p className="text-[11px] text-surface-600 dark:text-surface-400">
-                    {!analysis
-                      ? 'Enter your certified GV2025 roll valuation above and complete all required objector particulars to enable MPRA PDF export.'
-                      : 'Complete all required objector particulars above to enable MPRA PDF export.'}
+                    Complete all required objector particulars above to enable MPRA PDF export.
                   </p>
                 )}
 
@@ -938,6 +1038,8 @@ export const ValuationAppealsPage: React.FC = () => {
             </div>
           </section>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

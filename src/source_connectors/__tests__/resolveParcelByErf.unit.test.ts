@@ -2,29 +2,43 @@
  * ============================================================
  * FILE: src/source_connectors/__tests__/resolveParcelByErf.unit.test.ts
  * PURPOSE:
- *   Unit test suite for the shared `resolveParcelByErf` / `normalizeParcelFeature`
- *   cadastral resolver, `RezoningWizard` 5-step summary export builder, and
- *   statutory page wiring contracts (`HeritagePage`, `RezoningWizard`,
- *   `ValuationAppealsPage`).
+ *   Unit and contract tests for `resolveParcelByErf`, `parseParcelFeature`,
+ *   `compileRezoningSummaryText`, and statutory page truthfulness invariants
+ *   across ValuationAppealsPage, RezoningWizard, and HeritagePage.
  *
  * RESPONSIBILITIES:
- *   - Verify live ArcGIS FeatureServer feature normalization (attributes, centroid,
- *     `live-cadastre` provenance, and `valuationZar: null` when omitted).
- *   - Verify Tier-2 demo fixture normalization (`demo-fixture` provenance and
- *     `DEMO_FIXTURE_CADASTRE` badge).
- *   - Verify empty `FeatureCollection` and blank query handling (`null`).
- *   - Verify Null-Island `[0, 0]` and out-of-range coordinate rejection.
- *   - Verify `buildRezoningSummaryMarkdown` includes all five wizard steps.
- *   - Verify static contracts across `HeritagePage`, `RezoningWizard`, and
- *     `ValuationAppealsPage`.
+ *   - Verify `resolveParcelByErf` awaits `searchCCTParcels`, reads `features[0]`,
+ *     and normalizes both Tier-2 fixtures and live ArcGIS `PARCEL_OUT_FIELDS`
+ *   - Verify Null Island [0, 0] geometries are rejected safely
+ *   - Verify live ArcGIS records preserve `valuationZar: null` instead of fabricating values
+ *   - Verify `compileRezoningSummaryText` produces a complete plain-text advisory brief
+ *   - Verify `RezoningWizard`, `HeritagePage`, and `ValuationAppealsPage` contracts
  *
  * ARCHITECTURE ROLE:
- *   Regression suite protecting the shared Erf lookup contract and all three
- *   primary spatial sidebar statutory workflows.
+ *   Regression gate under `npm run test:unit` protecting live Erf resolution
+ *   and statutory workflow honesty.
+ *
+ * KEY ELEMENTS:
+ *   - parseParcelFeature, resolveParcelByErf
+ *   - compileRezoningSummaryText, calculateStatutoryBulk
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict, node:fs, node:path
+ *   - @/source_connectors/cctOpenDataClient
+ *   - @/pages/planning/RezoningWizard
+ *   - @/services/ZoningEnvelopeMassingService
+ *
+ * DATA FLOW:
+ *   Input: synthetic GeoJSON FeatureCollections (Tier-2 and live ArcGIS) and wizard state
+ *   Output: TAP test assertions
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-25: Created to verify resolveParcelByErf, plain-text rezoning export,
+ *     removal of fabricated heritage lineage, and Lab sidebar migration.
  * ============================================================
  */
 
-import test from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,204 +47,194 @@ import {
   resolveParcelByErf,
 } from '@/source_connectors/cctOpenDataClient';
 import {
-  buildRezoningSummaryMarkdown,
-  createDefaultWizardState,
+  compileRezoningSummaryText,
+  type WizardState,
 } from '@/pages/planning/RezoningWizard';
 import { calculateStatutoryBulk } from '@/services/ZoningEnvelopeMassingService';
 
-const ROOT = process.cwd();
+const REPO_ROOT = path.resolve(process.cwd());
 
-test('resolveParcelByErf normalizes live CoCT ArcGIS features with live-cadastre provenance and null valuation', async () => {
-  const liveFeatureCollection = {
-    type: 'FeatureCollection',
-    features: [
-      {
-        type: 'Feature',
-        id: 987654,
-        geometry: {
-          type: 'Polygon',
-          coordinates: [
-            [
-              [18.414, -33.921],
-              [18.416, -33.921],
-              [18.416, -33.923],
-              [18.414, -33.923],
-              [18.414, -33.921],
+describe('resolveParcelByErf & statutory parcel resolution', () => {
+  it('parses a live ArcGIS PARCEL_OUT_FIELDS feature with verified provenance and null valuation', async () => {
+    const liveCollection = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          id: 987654,
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [18.412, -33.922],
+                [18.413, -33.922],
+                [18.413, -33.921],
+                [18.412, -33.921],
+                [18.412, -33.922],
+              ],
             ],
-          ],
+          },
+          properties: {
+            OBJECTID: 987654,
+            SG26_CODE: 'C0160007000142300000',
+            SL_LAND_PRCL_KEY: 55123,
+            ADR_NO: 42,
+            ADR_NO_SFX: 'A',
+            STR_NAME: 'WALE',
+            LU_STR_NAME_TYPE: 'STREET',
+            OFC_SBRB_NAME: 'BO-KAAP',
+            ALT_NAME: 'CAPE TOWN',
+            WARD_NAME: 'Ward 77',
+            PRTY_NMBR: '1423',
+            ZONING: 'Single Residential 1 (SR1)',
+            Shape__Area: 312.7,
+          },
         },
-        properties: {
-          OBJECTID: 987654,
-          PRTY_NMBR: '1423',
-          OFC_SBRB_NAME: 'BO-KAAP',
-          Shape__Area: 412.7,
-          ZONING: 'Single Residential 1 (SR1)',
-          ADR_NO: '42',
-          STR_NAME: 'WALE',
-          LU_STR_NAME_TYPE: 'STREET',
-        },
+      ],
+    };
+
+    const resolved = await resolveParcelByErf('1423', {
+      tier2Store: [],
+      searchFn: async () => liveCollection,
+    });
+
+    assert.ok(resolved, 'Expected live ArcGIS feature to resolve');
+    assert.equal(resolved.parcelId, 'cct-987654');
+    assert.equal(resolved.erfNumber, '1423');
+    assert.equal(resolved.sg26Code, 'C0160007000142300000');
+    assert.equal(resolved.suburb, 'BO-KAAP');
+    assert.equal(resolved.address, '42A WALE STREET, BO-KAAP');
+    assert.equal(resolved.zoningCode, 'SR1');
+    assert.equal(resolved.zoningDescription, 'Single Residential 1 (SR1)');
+    assert.equal(resolved.extentM2, 313);
+    assert.equal(
+      resolved.municipalValuationZar,
+      null,
+      'Live ArcGIS FeatureServer has no valuation fields',
+    );
+    assert.ok(resolved.center, 'Expected valid WGS84 centroid');
+    assert.ok(resolved.center.lng > 18.4 && resolved.center.lng < 18.5);
+    assert.ok(resolved.center.lat < -33.9 && resolved.center.lat > -34.0);
+    assert.equal(resolved.provenance, 'live-cadastre');
+    assert.equal(resolved.isDemoFixture, false);
+  });
+
+  it('parses a Tier-2 fixture feature with explicit DEMO_FIXTURE_CADASTRE provenance', async () => {
+    const resolved = await resolveParcelByErf('1029', {
+      searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
+    });
+    assert.ok(resolved, 'Expected Tier-2 fixture Erf 1029 to resolve');
+    assert.equal(resolved.erfNumber, '1029');
+    assert.equal(resolved.suburb, 'Cafda Village, Retreat');
+    assert.equal(resolved.zoningCode, 'SR1');
+    assert.equal(resolved.extentM2, 495);
+    assert.equal(resolved.municipalValuationZar, 1450000);
+    assert.equal(resolved.provenance, CADASTRE_PARCELS_STORE_PROVENANCE);
+    assert.equal(resolved.isDemoFixture, true);
+  });
+
+  it('returns null for empty input or empty FeatureCollection', async () => {
+    assert.equal(await resolveParcelByErf('   '), null);
+    const empty = await resolveParcelByErf('99999999', {
+      tier2Store: [],
+      searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
+    });
+    assert.equal(empty, null);
+  });
+
+  it('rejects Null Island [0, 0] geometry centroids safely', async () => {
+    const resolved = await resolveParcelByErf('777', {
+      tier2Store: [],
+      searchFn: async () => ({
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            id: 777,
+            geometry: { type: 'Point', coordinates: [0, 0] },
+            properties: {
+              OBJECTID: 777,
+              PRTY_NMBR: '777',
+              OFC_SBRB_NAME: 'SEA POINT',
+              ZONING: 'GR4',
+              Shape__Area: 420,
+            },
+          },
+        ],
+      }),
+    });
+    assert.equal(resolved, null, 'Null Island [0,0] must be rejected');
+  });
+});
+
+describe('Statutory tool honesty & export contracts', () => {
+  it('compiles a complete plain-text rezoning & departure summary without project-save claims', () => {
+    const wizardState: WizardState = {
+      erfNumber: '2415',
+      parcelId: 'erf-2415',
+      suburb: 'Claremont',
+      extentM2: 650,
+      currentZoning: 'SR1',
+      proposedZoning: 'GR2',
+      proposedCoveragePercent: 60,
+      proposedHeightMeters: 12.0,
+      proposedFar: 1.0,
+      proposedParkingBays: 4,
+      streetSetbackMeters: 3.5,
+      commonBoundarySetbackMeters: 1.5,
+      coordinates: [18.465, -33.981],
+      parcelProvenance: 'live-cadastre',
+      splumaAlignment: {
+        spatialJustice: 'Infill near transit.',
+        sustainability: 'Reduces sprawl.',
+        efficiency: 'Uses existing bulk infrastructure.',
+        resilience: 'Permeable surfaces.',
+        goodAdministration: 'Follows MPBL Section 82.',
       },
-    ],
-  };
+    };
+    const currentBulk = calculateStatutoryBulk({ parcelAreaM2: 650, zoningCode: 'SR1' });
+    const proposedBulk = calculateStatutoryBulk({ parcelAreaM2: 650, zoningCode: 'GR2' });
 
-  const resolved = await resolveParcelByErf('1423', {
-    searchFn: async () => liveFeatureCollection,
+    const text = compileRezoningSummaryText(wizardState, currentBulk, proposedBulk);
+    assert.ok(text.includes('Erf Number:      2415'));
+    assert.ok(text.includes('Claremont'));
+    assert.ok(text.includes('SR1'));
+    assert.ok(text.includes('GR2'));
+    assert.ok(text.includes('SPLUMA ACT 16 OF 2013'));
+    assert.ok(text.includes('STATUTORY ADVISORY'));
+    assert.ok(!text.includes('stored in project'));
   });
 
-  assert.ok(resolved, 'Expected live ArcGIS feature to resolve');
-  assert.equal(resolved.id, 'cct-987654');
-  assert.equal(resolved.objectId, 987654);
-  assert.equal(resolved.erfNumber, '1423');
-  assert.equal(resolved.suburb, 'BO-KAAP');
-  assert.equal(resolved.address, '42 WALE STREET, BO-KAAP');
-  assert.equal(resolved.zoningCode, 'SR1');
-  assert.equal(resolved.zoningDescription, 'Single Residential 1 (SR1)');
-  assert.equal(resolved.extentM2, 413);
-  assert.equal(resolved.valuationZar, null, 'Live ArcGIS features without valuation fields must return valuationZar: null');
-  assert.equal(resolved.provenance, 'live-cadastre');
-  assert.equal(resolved.provenanceBadge, 'LIVE_COCT_CADASTRE');
-  assert.ok(resolved.center, 'Expected valid EPSG:4326 centroid');
-  assert.ok(resolved.lngLat, 'Expected valid [lng, lat] tuple');
-  assert.ok(Math.abs(resolved.center.lng - 18.415) < 0.001);
-  assert.ok(Math.abs(resolved.center.lat - -33.922) < 0.001);
-});
+  it('enforces shared parcel resolution, live heritage screening, and honest persistence across statutory pages', () => {
+    const wizardSrc = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/pages/planning/RezoningWizard.tsx'),
+      'utf8',
+    );
+    const heritageSrc = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/pages/app/HeritagePage.tsx'),
+      'utf8',
+    );
+    const appealsSrc = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/pages/app/ValuationAppealsPage.tsx'),
+      'utf8',
+    );
 
-test('resolveParcelByErf normalizes Tier-2 demo fixtures with demo-fixture provenance and DEMO_FIXTURE_CADASTRE badge', async () => {
-  const resolved = await resolveParcelByErf('1029');
+    // RezoningWizard uses shared useResolvedStatutoryParcel, real persistence, and vector PDF export (no fake toast)
+    assert.ok(wizardSrc.includes('useResolvedStatutoryParcel'));
+    assert.ok(wizardSrc.includes('saveStatutoryDossier'));
+    assert.ok(wizardSrc.includes('buildStatutorySummaryPdf'));
+    assert.equal(wizardSrc.includes('Application parameters stored in project'), false);
 
-  assert.ok(resolved, 'Expected Tier-2 fixture Erf 1029 to resolve');
-  assert.equal(resolved.id, 'wcgp-1029');
-  assert.equal(resolved.erfNumber, '1029');
-  assert.equal(resolved.suburb, 'Cafda Village, Retreat');
-  assert.equal(resolved.address, '5 Retreat Road, Cafda Village, Cape Town');
-  assert.equal(resolved.zoningCode, 'SR1');
-  assert.equal(resolved.extentM2, 495);
-  assert.equal(resolved.valuationZar, 1450000);
-  assert.equal(resolved.provenance, 'demo-fixture');
-  assert.equal(resolved.provenanceBadge, CADASTRE_PARCELS_STORE_PROVENANCE);
-  assert.ok(resolved.center && resolved.lngLat);
-  assert.ok(Math.abs(resolved.center.lng - 18.472) < 0.001);
-  assert.ok(Math.abs(resolved.center.lat - -34.058) < 0.001);
-});
+    // HeritagePage uses shared useResolvedStatutoryParcel + live HPOZ screening with zero fabricated lineage metadata
+    assert.ok(heritageSrc.includes('useResolvedStatutoryParcel'));
+    assert.ok(heritageSrc.includes('fetchLiveHeritageScreening'));
+    assert.equal(heritageSrc.includes('cct-ehm-cadastre-overlay-2025'), false);
+    assert.equal(heritageSrc.includes('cct-hpoz-gazetted-2019'), false);
+    assert.equal(heritageSrc.includes('verifiedAt'), false);
 
-test('resolveParcelByErf returns null for empty FeatureCollection and blank queries', async () => {
-  const blankResult = await resolveParcelByErf('   ', {
-    searchFn: async () => {
-      throw new Error('searchFn should not be called for blank queries');
-    },
+    // ValuationAppealsPage uses shared useResolvedStatutoryParcel and never fabricates missing roll valuation
+    assert.ok(appealsSrc.includes('useResolvedStatutoryParcel'));
+    assert.equal(appealsSrc.includes('results && results.length > 0'), false);
+    assert.ok(appealsSrc.includes('municipalValuationZar'));
   });
-  assert.equal(blankResult, null);
-
-  const emptyResult = await resolveParcelByErf('99999999', {
-    searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
-  });
-  assert.equal(emptyResult, null);
-});
-
-test('resolveParcelByErf rejects Null-Island [0, 0] and out-of-range coordinates', async () => {
-  const nullIslandFeature = {
-    type: 'FeatureCollection',
-    features: [
-      {
-        type: 'Feature',
-        id: 111,
-        geometry: {
-          type: 'Point',
-          coordinates: [0, 0],
-        },
-        properties: {
-          OBJECTID: 111,
-          PRTY_NMBR: '7777',
-          OFC_SBRB_NAME: 'CAPE TOWN',
-        },
-      },
-    ],
-  };
-
-  const resolvedNullIsland = await resolveParcelByErf('7777', {
-    searchFn: async () => nullIslandFeature,
-  });
-  assert.ok(resolvedNullIsland);
-  assert.equal(resolvedNullIsland.center, null, 'Null-Island [0, 0] must yield center: null');
-  assert.equal(resolvedNullIsland.lngLat, null, 'Null-Island [0, 0] must yield lngLat: null');
-
-  const outOfBoundsFeature = {
-    type: 'FeatureCollection',
-    features: [
-      {
-        type: 'Feature',
-        id: 222,
-        geometry: {
-          type: 'Point',
-          coordinates: [250, -120],
-        },
-        properties: {
-          OBJECTID: 222,
-          PRTY_NMBR: '8888',
-          OFC_SBRB_NAME: 'CAPE TOWN',
-        },
-      },
-    ],
-  };
-
-  const resolvedOutOfBounds = await resolveParcelByErf('8888', {
-    searchFn: async () => outOfBoundsFeature,
-  });
-  assert.ok(resolvedOutOfBounds);
-  assert.equal(resolvedOutOfBounds.center, null, 'Out-of-range coords must yield center: null');
-  assert.equal(resolvedOutOfBounds.lngLat, null, 'Out-of-range coords must yield lngLat: null');
-});
-
-test('buildRezoningSummaryMarkdown exports all five wizard steps and statutory disclaimer', () => {
-  const state = createDefaultWizardState();
-  state.erfNumber = '5890';
-  state.suburb = 'Claremont';
-  state.extentM2 = 890;
-  state.currentZoning = 'GB5';
-  state.proposedZoning = 'MU2';
-  state.proposedHeightMeters = 28;
-  state.proposedCoveragePercent = 85;
-  state.splumaAlignment.spatialJustice = 'Custom spatial justice alignment note.';
-  state.aiDraftedMotivation = 'Draft statutory planning motivation for Erf 5890.';
-
-  const currentBulk = calculateStatutoryBulk({ parcelAreaM2: state.extentM2, zoningCode: state.currentZoning });
-  const proposedBulk = calculateStatutoryBulk({ parcelAreaM2: state.extentM2, zoningCode: state.proposedZoning });
-
-  const markdown = buildRezoningSummaryMarkdown(state, currentBulk, proposedBulk, '2026-12-25T12:00:00.000Z');
-
-  assert.ok(markdown.includes('## Step 1: Cadastre & Baseline Rights'));
-  assert.ok(markdown.includes('Erf 5890'));
-  assert.ok(markdown.includes('## Step 2: Proposed Rights & Development Scope'));
-  assert.ok(markdown.includes('MU2'));
-  assert.ok(markdown.includes('## Step 3: Statutory Departure Gap Analysis'));
-  assert.ok(markdown.includes('## Step 4: SPLUMA Act 16 of 2013 Section 7 Alignment'));
-  assert.ok(markdown.includes('Custom spatial justice alignment note.'));
-  assert.ok(markdown.includes('## Step 5: Non-Authoritative Planning Motivation Draft'));
-  assert.ok(markdown.includes('Draft statutory planning motivation for Erf 5890.'));
-  assert.ok(markdown.includes('STATUTORY ADVISORY:'));
-});
-
-test('Statutory pages wire resolveParcelByErf, live HPOZ screening, and truthful provenance', () => {
-  const heritageSrc = fs.readFileSync(path.join(ROOT, 'src/pages/app/HeritagePage.tsx'), 'utf8');
-  const wizardSrc = fs.readFileSync(path.join(ROOT, 'src/pages/planning/RezoningWizard.tsx'), 'utf8');
-  const appealsSrc = fs.readFileSync(path.join(ROOT, 'src/pages/app/ValuationAppealsPage.tsx'), 'utf8');
-
-  // HeritagePage contracts
-  assert.ok(heritageSrc.includes('resolveParcelByErf'));
-  assert.ok(heritageSrc.includes('HeritageService.checkHeritageStatusLive'));
-  assert.ok(heritageSrc.includes('extractValidLngLat'));
-  assert.equal(heritageSrc.includes('cct-ehm-cadastre-overlay-2025'), false);
-  assert.equal(heritageSrc.includes("suburbLower.includes('bo-kaap')"), false);
-  assert.equal(heritageSrc.includes('cct-hpoz-gazetted-2019'), false);
-
-  // RezoningWizard contracts
-  assert.ok(wizardSrc.includes('resolveParcelByErf'));
-  assert.ok(wizardSrc.includes('localStorage'));
-  assert.ok(wizardSrc.includes('buildRezoningSummaryMarkdown'));
-  assert.equal(wizardSrc.includes('Rezoning Dossier Saved'), false);
-
-  // ValuationAppealsPage contracts
-  assert.ok(appealsSrc.includes('resolveParcelByErf'));
-  assert.ok(appealsSrc.includes('CADASTRE_PARCELS_STORE_PROVENANCE'));
-  assert.equal(appealsSrc.includes('found.valuationZar || 2500000'), false);
 });

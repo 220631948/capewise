@@ -4,35 +4,30 @@
  * PURPOSE:
  *   Statutory Heritage Protection Overlay Zone (HPOZ) screener and
  *   National Heritage Resources Act (NHRA Act 25 of 1999) compliance console.
- *   Resolves Cape Town parcels via the shared `resolveParcelByErf` connector
- *   and screens validated EPSG:4326 centroids against live City of Cape Town
- *   ODP_SPLIT_3 HPOZ boundaries (`DATA-022`) with fail-soft static promulgated
- *   fallback (`cct-heritage-overlay-v1`).
+ *   Resolves live and Tier-2 parcels via `useResolvedStatutoryParcel`, evaluates
+ *   live HPOZ overlays via GET /api/planning/heritage/:parcelId and
+ *   `HeritageService.checkHeritageStatusLive`, persists screenings to the active
+ *   project, and exports branded vector PDF summaries.
  *
  * RESPONSIBILITIES:
- *   - Resolve Cape Town parcels by Erf number via `resolveParcelByErf`.
- *   - Validate EPSG:4326 parcel centroids and reject Null-Island `[0, 0]` or
- *     out-of-range coordinates before invoking `HeritageService.checkHeritageStatusLive`.
- *   - Evaluate NHRA Section 34 (60-year structure rule) using optional user-entered
- *     construction year (`source: 'user-entered'`) without fabricating structure age.
- *   - Evaluate NHRA Section 38 (NID trigger for site extent > 5,000 m²).
- *   - Render the canonical tri-state verdict (`INSIDE_MAPPED_HPOZ`, `WITHIN_50M_BUFFER`,
- *     `OUTSIDE_MAPPED_EXTENT`, `UNKNOWN_COVERAGE`, `REVIEW_REQUIRED`) and never label
- *     any parcel as heritage-clear.
- *   - Surface exact provenance (`dataSource`, `datasetId`, `datasetVersionDate`,
- *     `retrievedAt`, `proclamationGazette`, and fallback disclosure when applicable).
+ *   - Resolve Cape Town parcels via shared `useResolvedStatutoryParcel` (`?erf=`).
+ *   - Screen parcels against live CoCT ODP_SPLIT_3 HPOZ polygons via Express API
+ *     with honest fallback to static promulgated boundaries.
+ *   - Evaluate NHRA Section 34 (60-year structure rule via optional user-entered
+ *     construction year) and Section 38 (NID threshold > 5000m²).
+ *   - Surface verified provenance (`live-cadastre`, `DEMO_FIXTURE_CADASTRE`,
+ *     `cct-odp-split3-live`, `cct-hpoz-static-seed`) without fabricating lineage.
+ *   - Never label any parcel as heritage-clear.
+ *   - Persist screenings to `/api/projects/:projectId/statutory-dossiers` and
+ *     reopen saved dossiers via `?dossierId=&projectId=`.
  *
  * ARCHITECTURE ROLE:
  *   Specialized heritage intelligence page mounted at /app/heritage.
- *
- * CHANGE NOTES:
- *   - 2026-12-25: Replaced broken `searchCCTParcels` array access, hardcoded 6-suburb
- *     check, and fabricated lineage metadata with `resolveParcelByErf`
- *     and `HeritageService.checkHeritageStatusLive`.
  * ============================================================
  */
 
-import React, { useId, useState } from 'react';
+import React, { useState, useEffect, useCallback, useContext, useId } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   Landmark,
   ShieldAlert,
@@ -40,221 +35,342 @@ import {
   Search,
   FileText,
   Info,
-  HelpCircle,
+  Save,
+  Download,
+  FolderOpen,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
-import {
-  resolveParcelByErf,
-  type ResolvedErfParcel,
-} from '@/source_connectors/cctOpenDataClient';
-import {
-  HeritageService,
-  type HeritageCheckOptions,
-  type HeritageStatusResult,
-  type HeritageVerdict,
-} from '@/services/planning/HeritageService';
-import {
-  extractValidLngLat,
-  NULL_ISLAND_EPSILON_1E4,
-} from '@/utils/coordinateGuards';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useResolvedStatutoryParcel } from '@/hooks/useResolvedStatutoryParcel';
+import { useProjects } from '@/hooks/useProjects';
+import { WorkspaceContext } from '@/contexts/WorkspaceContext';
+import type { HeritageStatusResult } from '@/services/planning/HeritageService';
+import type { ResolvedStatutoryParcel } from '@/source_connectors/cctOpenDataClient';
+import {
+  fetchLiveHeritageScreening,
+  getStatutoryDossier,
+  saveStatutoryDossier,
+} from '@/services/statutoryDossierClient';
+import { buildStatutorySummaryPdf } from '@/services/dossierPdfService';
 
 export interface HeritageScreeningResult {
-  parcel: ResolvedErfParcel;
+  parcelId: string;
+  erfNumber: string;
+  suburb: string;
+  extentM2: number | null;
   coordinates: [number, number];
-  status: HeritageStatusResult;
-  section38Trigger: boolean | null;
+  parcelProvenance: 'live-cadastre' | 'DEMO_FIXTURE_CADASTRE';
+  assessment: HeritageStatusResult;
+  section38Trigger: boolean;
   requiredApprovals: string[];
 }
 
 export const HERITAGE_STATUTORY_DISCLAIMER =
-  'STATUTORY ADVISORY: Heritage screenings are non-authoritative indicators compiled from published City of Cape Town GIS layers. Outside mapped HPOZ boundaries does not mean a parcel is heritage-clear — alteration, demolition, or development affecting any structure older than 60 years requires formal permit application to Heritage Western Cape (HWC) under Section 34 of the NHRA (Act 25 of 1999). Work within an HPOZ requires City of Cape Town Environmental & Heritage Management (E&HM) approval.';
+  'STATUTORY ADVISORY: Heritage screenings are non-authoritative indicators compiled from published City of Cape Town HPOZ GIS layers. Outside a mapped HPOZ does NOT mean a parcel is heritage-clear — alteration, demolition, or development affecting any structure older than 60 years requires formal permit application to Heritage Western Cape (HWC) under Section 34 of the NHRA (Act 25 of 1999). Work within an HPOZ requires City of Cape Town Environmental & Heritage Management (E&HM) approval.';
 
 function deriveRequiredApprovals(
-  status: HeritageStatusResult,
-  section38Trigger: boolean | null
+  assessment: HeritageStatusResult,
+  section38Trigger: boolean
 ): string[] {
   const approvals: string[] = [];
-
-  if (status.verdict === 'INSIDE_MAPPED_HPOZ') {
-    approvals.push(
-      'City of Cape Town Environmental & Heritage Management (E&HM) HPOZ consent / departure review'
-    );
-  } else if (status.verdict === 'WITHIN_50M_BUFFER') {
-    approvals.push(
-      'Heritage visual impact advisory review (within 50m statutory buffer of a promulgated HPOZ)'
-    );
-  } else if (status.verdict === 'UNKNOWN_COVERAGE' || status.verdict === 'REVIEW_REQUIRED') {
-    approvals.push(
-      'Manual heritage verification with City of Cape Town E&HM and Heritage Western Cape (HWC)'
-    );
+  if (assessment.verdict === 'INSIDE_MAPPED_HPOZ') {
+    approvals.push('City of Cape Town Environmental & Heritage Management (E&HM) HPOZ consent under MPBL');
+    approvals.push('Heritage Western Cape (HWC) consultation / permit review for heritage precinct works');
+  } else if (assessment.verdict === 'WITHIN_50M_BUFFER') {
+    approvals.push('Visual impact advisory review for works within 50m of a promulgated HPOZ boundary');
   }
-
-  if (status.section34.section34Triggered) {
-    approvals.push(
-      'Heritage Western Cape (HWC) Section 34 Permit prior to alteration or demolition (structure >= 60 years)'
-    );
-  } else if (status.section34.source === 'unverified') {
-    approvals.push(
-      'Verify structure construction date to confirm whether NHRA Section 34 (60-year rule) applies'
-    );
+  if (assessment.section34.section34Triggered) {
+    approvals.push('Heritage Western Cape (HWC) Section 34 Alteration / Demolition Permit (structure >= 60 years)');
+  } else if (assessment.section34.source === 'unverified') {
+    approvals.push('Verify structure construction date prior to alteration or demolition (NHRA Section 34 applies province-wide)');
   }
-
-  if (section38Trigger === true) {
-    approvals.push(
-      'Notice of Intent to Develop (NID) to Heritage Western Cape under NHRA Section 38 (site > 5,000 m²)'
-    );
+  if (section38Trigger) {
+    approvals.push('Notice of Intent to Develop (NID) to Heritage Western Cape under NHRA Section 38 (>5,000 m² site extent)');
   }
-
   if (approvals.length === 0) {
-    approvals.push(
-      'Standard National Building Regulations (NBR) & DMS 2015 submission (subject to independent HWC / E&HM verification)'
-    );
+    approvals.push('Standard National Building Regulations (NBR) submission — confirm structure age under NHRA Section 34');
   }
-
   return approvals;
 }
 
-function getVerdictPresentation(verdict: HeritageVerdict, zoneName: string | null, distanceMeters: number) {
-  switch (verdict) {
-    case 'INSIDE_MAPPED_HPOZ':
-      return {
-        badge: 'INSIDE_MAPPED_HPOZ',
-        heading: `Inside Promulgated Heritage Overlay${zoneName ? ` (${zoneName})` : ''}`,
-        containerClass: 'bg-state-warning/10 border-state-warning/30 text-state-warning',
-        icon: 'alert' as const,
-      };
-    case 'WITHIN_50M_BUFFER':
-      return {
-        badge: 'WITHIN_50M_BUFFER',
-        heading: `Within 50m Statutory Buffer${zoneName ? ` of ${zoneName}` : ''}${distanceMeters > 0 ? ` (${distanceMeters}m)` : ''}`,
-        containerClass: 'bg-state-warning/10 border-state-warning/30 text-state-warning',
-        icon: 'warning' as const,
-      };
-    case 'OUTSIDE_MAPPED_EXTENT':
-      return {
-        badge: 'OUTSIDE_MAPPED_EXTENT',
-        heading: 'Outside Mapped HPOZ Extent (Not Heritage-Clear)',
-        containerClass: 'bg-state-info/10 border-state-info/30 text-state-info',
-        icon: 'info' as const,
-      };
-    case 'UNKNOWN_COVERAGE':
-    case 'REVIEW_REQUIRED':
-    default:
-      return {
-        badge: verdict,
-        heading: 'Coverage Unknown — Manual Heritage Verification Required',
-        containerClass: 'bg-surface-100 border-surface-300 text-surface-800 dark:bg-surface-800 dark:border-surface-700 dark:text-surface-200',
-        icon: 'unknown' as const,
-      };
-  }
+function triggerPdfDownload(bytes: Uint8Array, filename: string): void {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy.buffer], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 export const HeritagePage: React.FC = () => {
   useRouteMeta({ title: 'Heritage Overlay Screener — CapeWise GIS' });
   const { toast } = useToast();
+  const [searchParams] = useSearchParams();
+  const workspace = useContext(WorkspaceContext);
+  const { projects } = useProjects();
+
   const erfInputId = useId();
   const yearBuiltInputId = useId();
+  const projectSelectId = useId();
 
-  const [searchErf, setSearchErf] = useState('');
-  const [yearBuiltInput, setYearBuiltInput] = useState('');
-  const [loading, setLoading] = useState(false);
+  const urlProjectId = searchParams.get('projectId')?.trim() || '';
+  const urlDossierId = searchParams.get('dossierId')?.trim() || '';
+
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(
+    urlProjectId || workspace?.activeProject?.id || 'proj-default-workspace'
+  );
+  const [savedDossierId, setSavedDossierId] = useState<string | null>(urlDossierId || null);
+  const [savedVersion, setSavedVersion] = useState<number>(1);
+  const [yearBuiltInput, setYearBuiltInput] = useState<string>('');
+  const [screeningLoading, setScreeningLoading] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [exportingPdf, setExportingPdf] = useState<boolean>(false);
+  const [persistenceError, setPersistenceError] = useState<string | null>(null);
   const [result, setResult] = useState<HeritageScreeningResult | null>(null);
 
-  const handleScreenErf = async (e: React.SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const query = searchErf.trim();
-    if (!query) return;
+  useEffect(() => {
+    if (!urlProjectId && workspace?.activeProject?.id) {
+      setSelectedProjectId(workspace.activeProject.id);
+    }
+  }, [urlProjectId, workspace?.activeProject?.id]);
 
-    setLoading(true);
-    try {
-      const parcel = await resolveParcelByErf(query);
+  const runHeritageScreening = useCallback(
+    async (resolvedParcel: ResolvedStatutoryParcel, yearBuiltStr: string) => {
+      setScreeningLoading(true);
+      setPersistenceError(null);
+      try {
+        const parsedYear = yearBuiltStr.trim() ? Number(yearBuiltStr.trim()) : undefined;
+        const yearBuilt =
+          parsedYear !== undefined && Number.isFinite(parsedYear) && parsedYear > 1600
+            ? Math.floor(parsedYear)
+            : undefined;
 
-      if (!parcel) {
+        const assessment = await fetchLiveHeritageScreening(
+          resolvedParcel.parcelId,
+          resolvedParcel.coordinates,
+          yearBuilt !== undefined ? { yearBuilt, source: 'user-entered' } : undefined
+        );
+
+        const section38Trigger =
+          resolvedParcel.extentM2 !== null && resolvedParcel.extentM2 > 5000;
+
+        setResult({
+          parcelId: resolvedParcel.parcelId,
+          erfNumber: resolvedParcel.erfNumber,
+          suburb: resolvedParcel.suburb,
+          extentM2: resolvedParcel.extentM2,
+          coordinates: resolvedParcel.coordinates,
+          parcelProvenance: resolvedParcel.provenance,
+          assessment,
+          section38Trigger,
+          requiredApprovals: deriveRequiredApprovals(assessment, section38Trigger),
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Unable to evaluate heritage status.';
         toast({
-          title: 'Parcel Not Found',
-          description: `No parcel matching Erf '${query}' was located in the cadastral registry.`,
+          title: 'Heritage Screening Failed',
+          description: msg,
           variant: 'destructive',
         });
-        return;
+      } finally {
+        setScreeningLoading(false);
       }
+    },
+    [toast]
+  );
 
-      // Reject Null-Island [0, 0] and out-of-range coordinates before calling checkHeritageStatusLive
-      const validCoords = extractValidLngLat(
-        parcel.lngLat ?? parcel.center,
-        NULL_ISLAND_EPSILON_1E4
-      );
-      if (!validCoords) {
-        toast({
-          title: 'Invalid Parcel Coordinates',
-          description: `Resolved Erf ${parcel.erfNumber}, but its geometry did not yield valid EPSG:4326 coordinates outside Null Island [0, 0].`,
-          variant: 'destructive',
-        });
-        return;
-      }
-
-      const trimmedYear = yearBuiltInput.trim();
-      const parsedYear = trimmedYear ? Number(trimmedYear) : NaN;
-      const currentYear = new Date().getFullYear();
-      let heritageOptions: HeritageCheckOptions | undefined;
-
-      if (trimmedYear) {
-        if (!Number.isInteger(parsedYear) || parsedYear < 1652 || parsedYear > currentYear) {
-          toast({
-            title: 'Invalid Construction Year',
-            description: `Enter a valid 4-digit year between 1652 and ${currentYear}, or leave blank.`,
-            variant: 'destructive',
-          });
-          return;
-        }
-        heritageOptions = {
-          yearBuilt: parsedYear,
-          source: 'user-entered',
-        };
-      }
-
-      const status = await HeritageService.checkHeritageStatusLive(
-        validCoords,
-        heritageOptions
-      );
-
-      const section38Trigger =
-        parcel.extentM2 !== null ? parcel.extentM2 > 5000 : null;
-
-      const screened: HeritageScreeningResult = {
-        parcel,
-        coordinates: validCoords,
-        status,
-        section38Trigger,
-        requiredApprovals: deriveRequiredApprovals(status, section38Trigger),
-      };
-
-      setResult(screened);
+  const {
+    parcel,
+    erfInput,
+    setErfInput,
+    isLoading: resolvingParcel,
+    error: parcelError,
+    resolveErf,
+  } = useResolvedStatutoryParcel({
+    defaultErf: '1423',
+    autoResolveDefault: !urlDossierId,
+    onResolved: (resolved) => {
+      void runHeritageScreening(resolved, yearBuiltInput);
+    },
+    onNotFound: (query) => {
       toast({
-        title: 'Heritage Screening Complete',
-        description: `Screened Erf ${parcel.erfNumber} (${parcel.suburb}) — verdict: ${status.verdict}.`,
-      });
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : 'Unable to complete heritage screening.';
-      toast({
-        title: 'Heritage Screening Error',
-        description: message,
+        title: 'Parcel Not Found',
+        description: `No parcel matching Erf '${query}' with valid EPSG:4326 geometry was located.`,
         variant: 'destructive',
       });
-    } finally {
-      setLoading(false);
+    },
+  });
+
+  // Hydrate saved heritage dossier if navigated with ?projectId=...&dossierId=...
+  useEffect(() => {
+    if (!urlProjectId || !urlDossierId) return;
+    let cancelled = false;
+    (async () => {
+      setScreeningLoading(true);
+      try {
+        const record = await getStatutoryDossier<HeritageScreeningResult>(urlProjectId, urlDossierId);
+        if (cancelled) return;
+        setSelectedProjectId(record.projectId);
+        setSavedDossierId(record.id);
+        setSavedVersion(record.version);
+        if (record.payload?.erfNumber) {
+          setErfInput(record.payload.erfNumber);
+          setResult(record.payload);
+          const yr = record.payload.assessment?.section34?.yearBuilt;
+          if (yr) setYearBuiltInput(String(yr));
+        }
+      } catch (err: unknown) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : 'Failed to load saved heritage screening.';
+        setPersistenceError(msg);
+      } finally {
+        if (!cancelled) setScreeningLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [urlProjectId, urlDossierId, setErfInput]);
+
+  const handleScreenErf = async (e: React.SyntheticEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!erfInput.trim()) return;
+    const resolved = await resolveErf(erfInput.trim());
+    if (resolved) {
+      await runHeritageScreening(resolved, yearBuiltInput);
+      toast({
+        title: 'Heritage Screening Complete',
+        description: `Evaluated Erf ${resolved.erfNumber} (${resolved.suburb}) via live HPOZ engine.`,
+      });
     }
   };
 
-  const verdictUi = result
-    ? getVerdictPresentation(
-        result.status.verdict,
-        result.status.zoneName,
-        result.status.distanceMeters
-      )
-    : null;
+  const handleSaveToProject = async () => {
+    if (!result) return;
+    setSaving(true);
+    setPersistenceError(null);
+    try {
+      const saved = await saveStatutoryDossier<HeritageScreeningResult>(selectedProjectId, {
+        dossierId: savedDossierId,
+        dossierType: 'heritage',
+        erfNumber: result.erfNumber,
+        parcelId: result.parcelId,
+        suburb: result.suburb,
+        title: `Heritage Screening — Erf ${result.erfNumber} (${result.suburb})`,
+        provenance: {
+          parcelSource: result.parcelProvenance,
+          heritageSource: result.assessment.dataSource ?? 'cct-hpoz-static-seed',
+          datasetId: result.assessment.datasetId,
+          retrievedAt: result.assessment.retrievedAt,
+        },
+        payload: result,
+      });
+      setSavedDossierId(saved.id);
+      setSavedVersion(saved.version);
+      toast({
+        title: 'Heritage Screening Saved',
+        description: `Saved v${saved.version} to project ${selectedProjectId}.`,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to persist heritage screening to project.';
+      setPersistenceError(msg);
+      toast({
+        title: 'Save Failed',
+        description: msg,
+        variant: 'destructive',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    if (!result) return;
+    setExportingPdf(true);
+    try {
+      const bytes = await buildStatutorySummaryPdf({
+        dossierType: 'heritage',
+        title: 'Heritage Overlay & NHRA Compliance Screening',
+        erfNumber: result.erfNumber,
+        parcelId: result.parcelId,
+        suburb: result.suburb,
+        projectId: selectedProjectId,
+        dossierId: savedDossierId,
+        version: savedVersion,
+        coordinates: result.coordinates,
+        provenance: {
+          parcelSource: result.parcelProvenance,
+          heritageSource: result.assessment.dataSource ?? 'cct-hpoz-static-seed',
+          datasetId: result.assessment.datasetId,
+          retrievedAt: result.assessment.retrievedAt,
+        },
+        sections: [
+          {
+            heading: 'HPOZ Spatial Verdict',
+            rows: [
+              { label: 'Canonical Verdict', value: result.assessment.verdict },
+              { label: 'HPOZ Precinct', value: result.assessment.zoneName || 'Outside mapped HPOZ extent (not heritage-clear)' },
+              { label: 'Heritage Grading', value: result.assessment.grade || 'Not graded in mapped HPOZ layer' },
+              { label: 'Protection Tier', value: result.assessment.protectionTier || 'General NHRA Section 34' },
+              { label: 'Distance to HPOZ', value: result.assessment.distanceMeters >= 0 ? `${result.assessment.distanceMeters} m` : 'Unavailable' },
+              { label: 'Gazette Reference', value: result.assessment.proclamationGazette || 'N/A' },
+            ],
+          },
+          {
+            heading: 'NHRA Statutory Triggers',
+            rows: [
+              {
+                label: 'Section 34 (60-Year Rule)',
+                value: result.assessment.section34.advisoryNotice,
+              },
+              {
+                label: 'Section 38 (NID >5,000 m²)',
+                value:
+                  result.extentM2 === null
+                    ? 'Site extent not available from cadastre'
+                    : result.section38Trigger
+                      ? `Triggered (${result.extentM2.toLocaleString()} m²)`
+                      : `Below 5,000 m² threshold (${result.extentM2.toLocaleString()} m²)`,
+              },
+              {
+                label: 'Required Approvals',
+                value: result.requiredApprovals.join('; '),
+              },
+            ],
+          },
+        ],
+        narrative: result.assessment.provenanceNote,
+        disclaimer: HERITAGE_STATUTORY_DISCLAIMER,
+      });
+
+      triggerPdfDownload(
+        bytes,
+        `capewise-heritage-screening-erf-${result.erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`
+      );
+      toast({
+        title: 'Heritage PDF Exported',
+        description: `Downloaded branded screening summary for Erf ${result.erfNumber}.`,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to generate heritage PDF.';
+      toast({
+        title: 'PDF Export Failed',
+        description: msg,
+        variant: 'destructive',
+      });
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const isLoading = resolvingParcel || screeningLoading;
+  const verdict = result?.assessment.verdict ?? null;
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
@@ -268,45 +384,79 @@ export const HeritagePage: React.FC = () => {
             </h1>
           </div>
           <p className="text-sm text-surface-600 dark:text-surface-400">
-            Screen Cape Town parcels against live City of Cape Town HPOZ boundaries (ODP_SPLIT_3 / DATA-022) and NHRA Section 34/38 triggers.
+            Live CoCT HPOZ spatial screening (ODP_SPLIT_3), NHRA Section 34/38 triggers, and project-linked due-diligence persistence.
           </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <FolderOpen className="w-4 h-4 text-surface-500" aria-hidden="true" />
+            <label htmlFor={projectSelectId} className="sr-only">
+              Target Project
+            </label>
+            <select
+              id={projectSelectId}
+              value={selectedProjectId}
+              onChange={(e) => {
+                setSelectedProjectId(e.target.value);
+                setSavedDossierId(null);
+              }}
+              className="rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 px-2.5 py-2 text-xs text-surface-800 dark:text-surface-200 min-h-[44px]"
+            >
+              {projects.length === 0 && (
+                <option value={selectedProjectId}>Default Workspace</option>
+              )}
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title}
+                </option>
+              ))}
+            </select>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!result || saving}
+            onClick={handleSaveToProject}
+            className="min-h-[44px] text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+          >
+            <Save className="w-4 h-4" aria-hidden="true" />
+            <span>{saving ? 'Saving...' : savedDossierId ? `Update v${savedVersion + 1}` : 'Save to Project'}</span>
+          </Button>
+          <Button
+            type="button"
+            disabled={!result || exportingPdf}
+            onClick={handleExportPdf}
+            className="min-h-[44px] text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+          >
+            <Download className="w-4 h-4" aria-hidden="true" />
+            <span>{exportingPdf ? 'Exporting...' : 'Export PDF'}</span>
+          </Button>
         </div>
       </div>
 
-      {/* Erf Search & Construction Year Form */}
-      <form
-        onSubmit={handleScreenErf}
-        className="grid grid-cols-1 md:grid-cols-12 gap-3 max-w-3xl items-end"
-      >
-        <div className="md:col-span-6 space-y-1.5">
-          <label
-            htmlFor={erfInputId}
-            className="text-xs font-semibold text-surface-700 dark:text-surface-300 block"
-          >
-            Cape Town Erf Number
+      {/* Erf Search Form */}
+      <form onSubmit={handleScreenErf} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+        <div className="md:col-span-6 space-y-1">
+          <label htmlFor={erfInputId} className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+            Erf Number (Live Cadastre or Demo Fixture)
           </label>
           <div className="relative">
-            <Search
-              className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400"
-              aria-hidden="true"
-            />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" aria-hidden="true" />
             <input
               id={erfInputId}
               type="text"
-              value={searchErf}
-              onChange={(e) => setSearchErf(e.target.value)}
-              placeholder="Enter Erf number (e.g. 1029, 2045, 6721)..."
-              className="w-full min-h-[44px] pl-9 pr-4 py-2.5 text-sm rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-primary-500 shadow-2xs"
+              value={erfInput}
+              onChange={(e) => setErfInput(e.target.value)}
+              placeholder="Enter Erf number (e.g. 1423, 2045)..."
+              className="w-full pl-9 pr-4 py-2.5 text-sm rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-focus-ring shadow-2xs"
             />
           </div>
         </div>
 
-        <div className="md:col-span-4 space-y-1.5">
-          <label
-            htmlFor={yearBuiltInputId}
-            className="text-xs font-semibold text-surface-700 dark:text-surface-300 block"
-          >
-            Building Construction Year (Optional)
+        <div className="md:col-span-4 space-y-1">
+          <label htmlFor={yearBuiltInputId} className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+            Structure Construction Year (Optional, NHRA §34)
           </label>
           <input
             id={yearBuiltInputId}
@@ -315,94 +465,99 @@ export const HeritagePage: React.FC = () => {
             max={new Date().getFullYear()}
             value={yearBuiltInput}
             onChange={(e) => setYearBuiltInput(e.target.value)}
-            placeholder="e.g. 1955 for Section 34"
-            className="w-full min-h-[44px] px-3 py-2.5 text-sm rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-primary-500 shadow-2xs"
+            placeholder="e.g. 1954 (leave blank if unknown)"
+            className="w-full px-3 py-2.5 text-sm rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-focus-ring shadow-2xs"
           />
         </div>
 
         <div className="md:col-span-2">
           <Button
             type="submit"
-            disabled={loading || !searchErf.trim()}
+            disabled={isLoading}
             className="w-full min-h-[44px] px-5 text-xs font-semibold cursor-pointer"
           >
-            {loading ? 'Screening...' : 'Screen Erf'}
+            {isLoading ? 'Screening...' : 'Screen Erf'}
           </Button>
         </div>
       </form>
 
-      {/* Empty Prompt State */}
-      {!result && (
-        <div className="p-6 rounded-2xl border border-dashed border-surface-300 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-sm text-surface-600 dark:text-surface-400 space-y-2">
-          <p className="font-semibold text-surface-800 dark:text-surface-200">
-            Enter a Cape Town Erf number to run live HPOZ spatial screening
-          </p>
-          <p className="text-xs leading-relaxed">
-            CapeWise resolves the parcel geometry from the City of Cape Town cadastre, validates its EPSG:4326 centroid, and evaluates promulgated Heritage Protection Overlay Zones via ODP_SPLIT_3 (DATA-022) with automatic static-seed fallback if the municipal GIS service is unreachable.
-          </p>
+      {/* Errors */}
+      {(parcelError || persistenceError) && (
+        <div
+          role="alert"
+          className="p-4 rounded-xl border border-state-error/30 bg-state-error/10 text-xs text-state-error space-y-1"
+        >
+          <span className="font-bold block">Action Required</span>
+          {parcelError && <p>{parcelError}</p>}
+          {persistenceError && <p>{persistenceError}</p>}
+        </div>
+      )}
+
+      {/* Provenance Strip */}
+      {result && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span
+            className={`inline-flex items-center rounded-full px-2.5 py-1 font-semibold ${
+              result.parcelProvenance === 'DEMO_FIXTURE_CADASTRE'
+                ? 'bg-state-warning/15 text-state-warning'
+                : 'bg-primary-500/15 text-primary-700 dark:text-primary-300'
+            }`}
+          >
+            Parcel Source: {result.parcelProvenance}
+          </span>
+          <span className="inline-flex items-center rounded-full px-2.5 py-1 font-semibold bg-surface-200 dark:bg-surface-800 text-surface-700 dark:text-surface-300">
+            HPOZ Source: {result.assessment.dataSource || 'cct-hpoz-static-seed'}
+          </span>
+          <span className="inline-flex items-center rounded-full px-2.5 py-1 font-mono bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-400">
+            EPSG:4326 [{result.coordinates[0].toFixed(5)}, {result.coordinates[1].toFixed(5)}]
+          </span>
+          {savedDossierId && (
+            <span className="inline-flex items-center rounded-full px-2.5 py-1 font-semibold bg-state-success/15 text-state-success">
+              Saved Dossier v{savedVersion}
+            </span>
+          )}
+          {parcel?.isDemoFixture && (
+            <span className="text-[11px] text-surface-500">
+              Demo fixture parcel — search any live Cape Town Erf for live cadastre geometry.
+            </span>
+          )}
         </div>
       )}
 
       {/* Results View */}
-      {result && verdictUi && (
+      {result && (
         <div className="space-y-6">
-          {/* Resolved Parcel Summary & Provenance Badges */}
-          <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
-            <div className="space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-bold text-surface-900 dark:text-surface-100">
-                  Erf {result.parcel.erfNumber} — {result.parcel.suburb}
-                </span>
-                <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold ${
-                    result.parcel.provenance === 'demo-fixture'
-                      ? 'bg-state-warning/15 text-state-warning'
-                      : 'bg-primary-500/15 text-primary-700 dark:text-primary-300'
-                  }`}
-                >
-                  {result.parcel.provenanceBadge}
-                </span>
-                <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold ${
-                    result.status.dataSource === 'cct-odp-split3-live'
-                      ? 'bg-state-success/15 text-state-success'
-                      : 'bg-state-warning/15 text-state-warning'
-                  }`}
-                >
-                  {result.status.dataSource ?? 'cct-hpoz-static-seed'}
-                </span>
-              </div>
-              <p className="text-xs text-surface-600 dark:text-surface-400">
-                {result.parcel.address} · Centroid [{result.coordinates[0].toFixed(5)}, {result.coordinates[1].toFixed(5)}] (EPSG:4326)
-                {result.parcel.extentM2 !== null ? ` · Extent ${result.parcel.extentM2.toLocaleString('en-ZA')} m²` : ''}
-              </p>
-            </div>
-          </div>
-
-          {/* Tri-State Verdict Banner */}
+          {/* Canonical Verdict Banner (Never labels any parcel "heritage-clear") */}
           <div
-            className={`p-5 rounded-2xl border flex items-start gap-4 ${verdictUi.containerClass}`}
+            className={`p-5 rounded-2xl border flex items-start gap-4 ${
+              verdict === 'INSIDE_MAPPED_HPOZ'
+                ? 'bg-state-warning/10 border-state-warning/30 text-state-warning'
+                : verdict === 'WITHIN_50M_BUFFER'
+                  ? 'bg-state-warning/10 border-state-warning/30 text-state-warning'
+                  : 'bg-primary-500/10 border-primary-500/30 text-primary-700 dark:text-primary-300'
+            }`}
           >
-            {verdictUi.icon === 'alert' && (
-              <ShieldAlert className="w-6 h-6 shrink-0 mt-0.5" aria-hidden="true" />
-            )}
-            {verdictUi.icon === 'warning' && (
-              <AlertTriangle className="w-6 h-6 shrink-0 mt-0.5" aria-hidden="true" />
-            )}
-            {verdictUi.icon === 'info' && (
-              <Info className="w-6 h-6 shrink-0 mt-0.5" aria-hidden="true" />
-            )}
-            {verdictUi.icon === 'unknown' && (
-              <HelpCircle className="w-6 h-6 shrink-0 mt-0.5" aria-hidden="true" />
+            {verdict === 'INSIDE_MAPPED_HPOZ' || verdict === 'WITHIN_50M_BUFFER' ? (
+              <ShieldAlert className="w-6 h-6 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+            ) : (
+              <Info className="w-6 h-6 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
             )}
             <div className="space-y-1 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base font-bold">{verdictUi.heading}</h2>
-                <span className="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-surface-50/70 dark:bg-surface-900/60 border border-current/20">
-                  {verdictUi.badge}
+                <h2 className="text-base font-bold">
+                  {verdict === 'INSIDE_MAPPED_HPOZ'
+                    ? `Inside Mapped Heritage Protection Overlay (${result.assessment.zoneName})`
+                    : verdict === 'WITHIN_50M_BUFFER'
+                      ? `Within 50m Advisory Buffer of ${result.assessment.zoneName} (${result.assessment.distanceMeters}m)`
+                      : verdict === 'UNKNOWN_COVERAGE'
+                        ? 'Heritage Coverage Unknown — Coordinate Verification Required'
+                        : 'Outside Mapped HPOZ Extent (Not Heritage-Clear)'}
+                </h2>
+                <span className="rounded bg-surface-100/80 dark:bg-surface-900/60 px-2 py-0.5 font-mono text-[11px]">
+                  {result.assessment.verdict}
                 </span>
               </div>
-              <p className="text-xs opacity-90">{result.status.provenanceNote}</p>
+              <p className="text-xs opacity-90">{result.assessment.provenanceNote}</p>
             </div>
           </div>
 
@@ -413,36 +568,36 @@ export const HeritagePage: React.FC = () => {
                 HPOZ Grading &amp; Tier
               </span>
               <span className="text-xl font-bold text-surface-900 dark:text-surface-100 block">
-                {result.status.grade ?? 'Not Listed in Mapped HPOZ'}
+                {result.assessment.grade || 'Unlisted in Mapped HPOZ'}
               </span>
               <p className="text-xs text-surface-500">
-                {result.status.protectionTier
-                  ? `Protection Tier: ${result.status.protectionTier}${result.status.managementLevel ? ` · Management Level: ${result.status.managementLevel}` : ''}`
-                  : 'No promulgated HPOZ grade matched at this centroid. Individual SAHRIS or local inventory grading may still apply.'}
+                {result.assessment.protectionTier
+                  ? `Protection Tier: ${result.assessment.protectionTier}`
+                  : 'No HPOZ precinct grading matched at centroid.'}
               </p>
             </div>
 
             <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-2">
               <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">
-                NHRA Section 34 Trigger
+                NHRA Section 34 (60-Year Rule)
               </span>
               <div className="flex items-center gap-1.5">
-                {result.status.section34.section34Triggered ? (
+                {result.assessment.section34.section34Triggered ? (
                   <span className="inline-flex items-center gap-1 text-state-warning font-bold text-sm">
-                    <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Triggered (&gt;= 60 Years)
+                    <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Review Triggered (&gt;=60 Years)
                   </span>
-                ) : result.status.section34.isStructureAge60Plus === false ? (
-                  <span className="inline-flex items-center gap-1 text-state-info font-bold text-sm">
-                    <Info className="w-4 h-4" aria-hidden="true" /> Below 60-Year Threshold
+                ) : result.assessment.section34.source === 'unverified' ? (
+                  <span className="inline-flex items-center gap-1 text-primary-700 dark:text-primary-300 font-bold text-sm">
+                    <Info className="w-4 h-4" aria-hidden="true" /> Structure Age Unverified
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-state-warning font-bold text-sm">
-                    <HelpCircle className="w-4 h-4" aria-hidden="true" /> Unverified Structure Age
+                  <span className="inline-flex items-center gap-1 text-surface-800 dark:text-surface-200 font-bold text-sm">
+                    <Info className="w-4 h-4" aria-hidden="true" /> Below 60-Year Threshold ({result.assessment.section34.ageYears} yrs)
                   </span>
                 )}
               </div>
               <p className="text-xs text-surface-500">
-                {result.status.section34.advisoryNotice}
+                {result.assessment.section34.advisoryNotice}
               </p>
             </div>
 
@@ -451,35 +606,32 @@ export const HeritagePage: React.FC = () => {
                 NHRA Section 38 (NID)
               </span>
               <div className="flex items-center gap-1.5">
-                {result.section38Trigger === true ? (
+                {result.section38Trigger ? (
                   <span className="inline-flex items-center gap-1 text-state-warning font-bold text-sm">
-                    <AlertTriangle className="w-4 h-4" aria-hidden="true" /> NID Required (&gt;5,000 m²)
-                  </span>
-                ) : result.section38Trigger === false ? (
-                  <span className="inline-flex items-center gap-1 text-state-info font-bold text-sm">
-                    <Info className="w-4 h-4" aria-hidden="true" /> Below 5,000 m² Extent Threshold
+                    <AlertTriangle className="w-4 h-4" aria-hidden="true" /> NID Threshold Exceeded (&gt;5,000 m²)
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-surface-600 dark:text-surface-400 font-bold text-sm">
-                    <HelpCircle className="w-4 h-4" aria-hidden="true" /> Extent Unavailable
+                  <span className="inline-flex items-center gap-1 text-surface-800 dark:text-surface-200 font-bold text-sm">
+                    <Info className="w-4 h-4" aria-hidden="true" />
+                    {result.extentM2 !== null
+                      ? `Extent ${result.extentM2.toLocaleString()} m² (<=5,000 m²)`
+                      : 'Site Extent Not Available'}
                   </span>
                 )}
               </div>
               <p className="text-xs text-surface-500">
-                {result.parcel.extentM2 !== null
-                  ? `Parcel extent ${result.parcel.extentM2.toLocaleString('en-ZA')} m². Other Section 38 triggers (linear >300m, consolidation of 3+ erven, rezoning) still require review.`
-                  : 'Parcel extent was not provided by the cadastre response; verify site area for Section 38 NID thresholds.'}
+                Notice of Intent to Develop threshold assessment under NHRA Section 38(1).
               </p>
             </div>
           </div>
 
-          {/* Required Approvals & Evidence Lineage */}
+          {/* Required Approvals & Verified Provenance */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="p-5 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-3">
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-primary-600" aria-hidden="true" />
                 <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100">
-                  Required Statutory Approvals &amp; Checks
+                  Required Statutory Actions &amp; Approvals
                 </h3>
               </div>
               <ul className="space-y-2 text-xs text-surface-700 dark:text-surface-300">
@@ -496,33 +648,22 @@ export const HeritagePage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Info className="w-4 h-4 text-primary-600" aria-hidden="true" />
                 <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100">
-                  Evidence &amp; Lineage Verification
+                  Verified Source Provenance
                 </h3>
               </div>
               <div className="space-y-1.5 text-xs text-surface-600 dark:text-surface-400">
-                <p>
-                  <strong>HPOZ Data Source:</strong>{' '}
-                  <span className="font-mono">{result.status.dataSource ?? 'cct-hpoz-static-seed'}</span>
-                </p>
-                <p>
-                  <strong>Dataset ID:</strong>{' '}
-                  <span className="font-mono">{result.status.datasetId}</span>
-                </p>
-                <p>
-                  <strong>Dataset Version Date:</strong>{' '}
-                  <span className="font-mono">{result.status.datasetVersionDate}</span>
-                </p>
-                <p>
-                  <strong>Retrieved At:</strong>{' '}
-                  <span className="font-mono">{result.status.retrievedAt}</span>
-                </p>
-                <p>
-                  <strong>Proclamation Gazette:</strong>{' '}
-                  {result.status.proclamationGazette ?? 'None matched at centroid'}
-                </p>
-                {result.status.liveFallbackReason && (
-                  <p className="pt-1 text-state-warning">
-                    <strong>Fallback Disclosure:</strong> Live ODP_SPLIT_3 endpoint unavailable ({result.status.liveFallbackReason}); evaluated against promulgated static seed ({result.status.datasetId}).
+                <p><strong>Erf / Suburb:</strong> Erf {result.erfNumber}, {result.suburb}</p>
+                <p><strong>Parcel Source:</strong> <span className="font-mono">{result.parcelProvenance}</span></p>
+                <p><strong>HPOZ Data Source:</strong> <span className="font-mono">{result.assessment.dataSource || 'cct-hpoz-static-seed'}</span></p>
+                <p><strong>Dataset ID:</strong> <span className="font-mono">{result.assessment.datasetId}</span></p>
+                <p><strong>Dataset Version Date:</strong> {result.assessment.datasetVersionDate}</p>
+                <p><strong>Retrieved At:</strong> {result.assessment.retrievedAt}</p>
+                {result.assessment.proclamationGazette && (
+                  <p><strong>Gazette Ref:</strong> {result.assessment.proclamationGazette}</p>
+                )}
+                {result.assessment.liveFallbackReason && (
+                  <p className="text-state-warning">
+                    <strong>Fallback Note:</strong> Live ODP_SPLIT_3 unavailable ({result.assessment.liveFallbackReason}); evaluated against promulgated static HPOZ boundaries.
                   </p>
                 )}
               </div>
