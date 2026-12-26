@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-26 (register-tenant binding guards): delegated POST /api/register-tenant to
+ *     createRegisterTenantHandler in src/server/routes/workspaceProvisioningRoutes.ts, enforcing
+ *     HTTP 409 TENANT_REBIND_FORBIDDEN across Auth claims, users/{uid}, and user_profiles/{uid}
+ *     plus super_admin protection, cryptographic tenant IDs, and atomic Firestore transactions.
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -620,7 +624,10 @@ import {
   createRevokeApiKeyHandler,
   type ApiKeysRouteDependencies,
 } from './src/server/routes/apiKeysRoutes.ts';
-import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
+import {
+  createProvisionPersonalWorkspaceHandler,
+  createRegisterTenantHandler,
+} from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 import { warmChoroplethCache } from './src/server/routes/suburbRoutes.ts';
@@ -5303,75 +5310,15 @@ async function startServer() {
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
 
-  app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    const { tenantName } = req.body;
-
-    if (!tenantName) {
-       return res.status(400).json({error: "Missing tenantName"});
-    }
-
-    try {
-      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
-      const { decodedToken } = (req as AuthedRequest).auth;
-      const uid = decodedToken.uid;
-      const email = decodedToken.email || '';
-
-      const tenantId = 'tenant_' + Math.random().toString(36).slice(2, 11);
-      
-      // Create Tenant
-      await db.collection('tenants').doc(tenantId).set({
-        id: tenantId,
-        tenantId,
-        name: tenantName,
-        ownerId: uid,
-        workspaceType: 'organization',
-        maxUsers: 50,
-        currentUsers: 1,
-        status: "active",
-        createdAt: new Date().toISOString(),
-      });
-
-      // Set custom claims
-      const claims = { role: 'tenant_admin', tenantId };
-      await getAdminAuth()!.setCustomUserClaims(uid, claims);
-
-      // Save to Firestore (users + user_profiles)
-      const firestoreUser = {
-        uid: uid,
-        email: email,
-        role: 'tenant_admin',
-        tenantId: tenantId,
-        workspaceType: 'organization',
-        isSuperAdmin: false
-      };
-
-      await Promise.all([
-        db.collection('users').doc(uid).set(firestoreUser, { merge: true }),
-        db.collection('user_profiles').doc(uid).set(
-          {
-            uid,
-            role: 'tenant_admin',
-            tenantId,
-            tenantName,
-            workspaceType: 'organization',
-            updatedAt: new Date().toISOString(),
-          },
-          { merge: true },
-        ),
-      ]);
-      
-      // We must generate a new custom token for the user to sign in with,
-      // so they can immediately get the new claims in the client without needing to re-login manually
-      const customToken = await getAdminAuth()!.createCustomToken(uid, claims);
-
-      res.json({ message: "Tenant registered successfully", tenantId, customToken });
-    } catch(err: unknown) {
-      console.error("REGISTER_TENANT_ERROR", (err as Error).stack);
-      sendSafeError(res, err);
-    }
-  });
+  app.post(
+    '/api/register-tenant',
+    registerTenantLimiter,
+    requireAuth(),
+    createRegisterTenantHandler({
+      getDb,
+      getAdminAuth,
+    }),
+  );
 
   app.post(
     '/api/provision-personal-workspace',
