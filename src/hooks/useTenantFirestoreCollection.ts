@@ -52,7 +52,7 @@
 import { useState, useCallback, useEffect, useMemo, type Dispatch, type SetStateAction } from 'react';
 import { collection, query, where, getDocs, type Firestore, type Query, type DocumentData } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useSafeFirestoreListener } from '@/hooks/useSafeFirestoreListener';
 import { withFirestoreRetry } from '@/lib/firestoreRetry';
 import { mapAndSortSnapshotDocs } from '@/lib/firestoreCollectionHelpers';
@@ -142,7 +142,7 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
   options: UseTenantFirestoreCollectionOptions,
 ): UseTenantFirestoreCollectionResult<T> {
   const { collectionName, listenerPrefix, errorFallback, filters } = options;
-  const { user } = useAuth();
+  const { user = null } = useOptionalAuth() ?? {};
   const [items, setItems] = useState<T[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
