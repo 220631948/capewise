@@ -32,6 +32,13 @@ rules_version = '2';
  *     allow/deny per match path
  *
  * CHANGE NOTES:
+ *   - 2026-12-26 SECURITY: Pinned superadmin in isSelfEscalatingCreate() and
+ *     pinned superadmin + roles on /users/{uid} and /user_profiles/{uid} updates;
+ *     enforced isRequestTenantMatch() + isTenantUnchanged() on /import_jobs/{jobId}
+ *     and split /import_jobs/{jobId}/rows/{chunkId} update/delete; added
+ *     isOwnerUnchanged() and split update/delete rules to enforce
+ *     isRequestOwnerMatch() + isOwnerUnchanged() on /tasks, /watchlists,
+ *     /match_logs, /project_evidence, and /property_attachments.
  *   - 2026-12-24 SECURITY: Added isTenantUnchanged() helper and enforced
  *     isRequestTenantMatch() + isTenantUnchanged() on allow update across ten
  *     tenant-scoped collections (saved_projects, drawings, annotations,
@@ -210,6 +217,14 @@ service cloud.firestore {
       );
     }
 
+    // Prevents non-super-admin callers from rebinding or stripping ownerUid
+    // on update.
+    function isOwnerUnchanged() {
+      return isSuperAdmin() || (
+        request.resource.data.get('ownerUid', '') == resource.data.get('ownerUid', '')
+      );
+    }
+
     function isRequestOwnerMatch() {
       return isAuth() && request.resource.data.get('ownerUid', '') == request.auth.uid;
     }
@@ -236,6 +251,7 @@ service cloud.firestore {
       let tenant = request.resource.data.get('tenantId', null);
       return isAuth() && (
         request.resource.data.get('isSuperAdmin', false) == true ||
+        request.resource.data.get('superadmin', false) == true ||
         isPrivilegedRoleValue(request.resource.data.get('role', 'standard_user')) ||
         request.resource.data.get('roles', []).hasAny(['super_admin', 'superadmin', 'tenant_admin', 'owner']) ||
         (tenant != null && tenant != '')
@@ -290,6 +306,8 @@ service cloud.firestore {
         isOwner(uid) &&
         request.resource.data.get('role', resource.data.get('role', 'standard_user')) == resource.data.get('role', 'standard_user') &&
         request.resource.data.get('isSuperAdmin', false) == resource.data.get('isSuperAdmin', false) &&
+        request.resource.data.get('superadmin', false) == resource.data.get('superadmin', false) &&
+        request.resource.data.get('roles', []) == resource.data.get('roles', []) &&
         request.resource.data.get('tenantId', '') == resource.data.get('tenantId', '')
       );
       allow delete: if isSuperAdmin();
@@ -303,6 +321,8 @@ service cloud.firestore {
         isOwner(uid) &&
         request.resource.data.get('role', resource.data.get('role', 'standard_user')) == resource.data.get('role', 'standard_user') &&
         request.resource.data.get('isSuperAdmin', false) == resource.data.get('isSuperAdmin', false) &&
+        request.resource.data.get('superadmin', false) == resource.data.get('superadmin', false) &&
+        request.resource.data.get('roles', []) == resource.data.get('roles', []) &&
         request.resource.data.get('tenantId', '') == resource.data.get('tenantId', '')
       );
       allow delete: if isSuperAdmin();
@@ -438,21 +458,34 @@ service cloud.firestore {
     match /tasks/{taskId} {
       allow read: if isDocTenantMember() || isLegacyUntenantedOwner();
       allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
-      allow update: if (isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')))) || (isLegacyUntenantedOwner() && isRequestTenantMatch());
+      allow update: if (
+        isDocTenantMember() &&
+        isRequestTenantMatch() &&
+        isTenantUnchanged() &&
+        isOwnerUnchanged() &&
+        ((isDocOwner() && isRequestOwnerMatch()) || isTenantAdmin(resource.data.get('tenantId', '')))
+      ) || (
+        isLegacyUntenantedOwner() &&
+        isRequestOwnerMatch() &&
+        isOwnerUnchanged() &&
+        isRequestTenantMatch()
+      );
       allow delete: if (isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')))) || isLegacyUntenantedOwner();
     }
 
     // ─── Watchlists (user-scoped) ────────────────────────────────────
     match /watchlists/{watchlistId} {
-      allow read, write: if isDocOwner();
+      allow read: if isDocOwner();
       allow create: if isRequestOwnerMatch();
+      allow update: if isDocOwner() && isRequestOwnerMatch() && isOwnerUnchanged();
+      allow delete: if isDocOwner();
     }
 
     // ─── Match Logs (user-scoped) ────────────────────────────────────
     match /match_logs/{logId} {
       allow read: if isDocOwner();
       allow create: if isRequestOwnerMatch();
-      allow update: if isDocOwner();
+      allow update: if isDocOwner() && isRequestOwnerMatch() && isOwnerUnchanged();
       allow delete: if false;
     }
 
@@ -507,13 +540,14 @@ service cloud.firestore {
     match /import_jobs/{jobId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestTenantMatch();
-      allow update: if isDocTenantMember() && (resource.data.ownerId == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (resource.data.ownerId == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')));
       allow delete: if isDocTenantMember() && (resource.data.ownerId == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')));
 
       match /rows/{chunkId} {
         allow read: if isDocTenantMember();
         allow create: if isRequestTenantMatch();
-        allow update, delete: if isDocTenantMember() && isTenantAdmin(resource.data.get('tenantId', ''));
+        allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && isTenantAdmin(resource.data.get('tenantId', ''));
+        allow delete: if isDocTenantMember() && isTenantAdmin(resource.data.get('tenantId', ''));
       }
     }
 
@@ -521,14 +555,16 @@ service cloud.firestore {
     match /project_evidence/{evidenceId} {
       allow read: if isAuth() && (isDocOwner() || isSuperAdmin());
       allow create: if isRequestOwnerMatch();
-      allow update, delete: if isDocOwner() || isSuperAdmin();
+      allow update: if (isDocOwner() && isRequestOwnerMatch() && isOwnerUnchanged()) || isSuperAdmin();
+      allow delete: if isDocOwner() || isSuperAdmin();
     }
 
     // ─── Property Attachments ────────────────────────────────────────
     match /property_attachments/{attachmentId} {
       allow read: if isAuth() && (isDocOwner() || isSuperAdmin());
       allow create: if isRequestOwnerMatch();
-      allow update, delete: if isDocOwner() || isSuperAdmin();
+      allow update: if (isDocOwner() && isRequestOwnerMatch() && isOwnerUnchanged()) || isSuperAdmin();
+      allow delete: if isDocOwner() || isSuperAdmin();
     }
 
     // ─── AI Configurations (platform super-admin curated; read-only to all other clients) ──
