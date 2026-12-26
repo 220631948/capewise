@@ -39,6 +39,8 @@
  *     `absolute inset-0`. Its own root is `fixed inset-0 … z-[-1]`; tailwind-merge let the
  *     caller win, re-anchoring a 5,837px decorative layer to the scrolling shell, which moved
  *     0→142px once the header laid out and scored 0.845 of this page's CLS (desktop 0.910→0.0015).
+ *   - 2026-12-26 WCAG 1.4.10: Main container padding updated to `px-4 sm:px-8` and
+ *     spotlight action buttons wrapped with `flex-wrap` for 320px reflow and SC 1.4.12 text spacing.
  *   - No leading directive; header inserted at top of file
  *
  * AI AGENT NOTES:
@@ -195,7 +197,7 @@ export const SourcesPage = () => {
       </div>
 
       {/* Main Content Area */}
-      <div className="max-w-7xl mx-auto px-8 py-16 space-y-20">
+      <div className="max-w-7xl mx-auto px-4 sm:px-8 py-16 space-y-20">
 
         {/* City of Cape Town & Western Cape Open Data Hub Spotlight */}
         <section aria-labelledby="opendata-spotlight-title" className="bg-linear-to-r from-primary-950/60 via-surface-900/80 to-surface-900/60 border border-primary-500/30 p-6 sm:p-8 rounded-2xl backdrop-blur-xl relative overflow-hidden shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
@@ -212,7 +214,7 @@ export const SourcesPage = () => {
               Inspect cadastral parcels, DMS zoning, urban tree canopies, GV2022/GV2025 municipal valuations, and MyCiTi transit networks.
             </p>
           </div>
-          <div className="flex items-center gap-3 shrink-0 relative z-10">
+          <div className="flex flex-wrap items-center gap-3 shrink-0 max-w-full relative z-10">
             <button
               type="button"
               onClick={() => setIsOpenDataModalOpen(true)}
