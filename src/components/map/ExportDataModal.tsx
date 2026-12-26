@@ -39,11 +39,13 @@
  * DATA FLOW:
  *   Input:
  *     Drawings, annotations, selectedErf, spatialSelection.selectedFeatures,
- *     activeLayers, and read-only extractRenderedLayers callback.
+ *     activeLayers, and optional extractRenderedLayers or getMapContext callback.
  *   Output:
  *     Downloaded GeoJSON/KML/CSV/DXF file; toast feedback.
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added optional getMapContext callback so MapPage can supply the
+ *     live map handle and zoom without statically importing liveLayerExport/geoExport.
  *   - Coordinates are serialized in EPSG:4326 (WGS84) for GeoJSON/KML/CSV and
  *     projected to Lo19, Local [0,0], or WGS84 for AutoCAD DXF.
  *   - Null-Island [0,0] and non-finite coordinates are filtered before
@@ -94,7 +96,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { useToast } from '@/components/ui/useToast';
 
 export interface ExportMapContext {
-  map: QueryableMapLike | null | undefined;
+  map?: QueryableMapLike | null;
   currentZoom?: number;
 }
 
@@ -135,14 +137,11 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
     if (typeof extractRenderedLayers === 'function') {
       return extractRenderedLayers(activeLayers);
     }
-    if (typeof getMapContext === 'function') {
-      const { map, currentZoom } = getMapContext();
-      return extractRenderedLayerSnapshots(map ?? null, {
-        activeLayerIds: activeLayers,
-        currentZoom,
-      });
-    }
-    return extractRenderedLayerSnapshots(null, { activeLayerIds: activeLayers });
+    const ctx = typeof getMapContext === 'function' ? getMapContext() : undefined;
+    return extractRenderedLayerSnapshots(ctx?.map ?? null, {
+      activeLayerIds: activeLayers,
+      currentZoom: ctx?.currentZoom,
+    });
   }, [isOpen, extractRenderedLayers, getMapContext, activeLayers]);
 
   const parcelPreview = useMemo(

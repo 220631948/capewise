@@ -384,7 +384,7 @@ import { ParcelHoverHighlightLayer } from "@/components/map/ParcelHoverHighlight
 import { exceedsCameraDriftThreshold, reconcileCameraViewState } from "./map/cameraDriftGuard";
 import { useScenarioEngine } from "@/hooks/useScenarioEngine";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
-import { useCompareState } from "@/contexts/CompareContext";
+import { MAX_COMPARE_ITEMS, useCompareState } from "@/contexts/CompareContext";
 import { useDestructiveAction } from "@/contexts/DestructiveActionContext";
 import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
 import { mergeParcelGeometries } from "@/services/siteAssemblyService";
@@ -484,6 +484,7 @@ import {
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
+import type { ExportMapContext } from "@/components/map/ExportDataModal";
 import { useSpatialSelection } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
 import {
@@ -3113,7 +3114,7 @@ export const MapPage = () => {
         })();
       }
       if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
-        sm.compareTrayIds.slice(0, 4).forEach(cid => {
+        sm.compareTrayIds.slice(0, MAX_COMPARE_ITEMS).forEach(cid => {
           if (!compareItemsRef.current.find(ci => ci.id === cid)) {
             addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
           }
@@ -3514,7 +3515,7 @@ export const MapPage = () => {
             })();
           }
           if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
-            sm.compareTrayIds.slice(0, 4).forEach(cid => {
+            sm.compareTrayIds.slice(0, MAX_COMPARE_ITEMS).forEach(cid => {
               if (!compareItemsRef.current.find(ci => ci.id === cid)) {
                 addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
               }
@@ -4825,10 +4826,11 @@ export const MapPage = () => {
       .filter((p: Record<string, unknown>) => Object.keys(p).length > 2);
   }, []);
 
-  const handleGetExportMapContext = useCallback(() => ({
-    map: mapRef.current?.getMap() as any,
-    currentZoom: mapRef.current?.getZoom(),
-  }), []);
+  const handleGetExportMapContext = useCallback((): ExportMapContext => {
+    const map = mapRef.current?.getMap() as unknown as ExportMapContext['map'];
+    const currentZoom = mapRef.current?.getZoom();
+    return { map, currentZoom };
+  }, []);
 
   const {
     clear: clearSpatialSelection,

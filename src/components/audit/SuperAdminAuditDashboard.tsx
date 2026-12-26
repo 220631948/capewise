@@ -69,7 +69,7 @@ import {
 
 export const renderAuditEventBarShape = (props: BarShapeProps) => {
   const eventName = typeof props.payload?.name === 'string' ? props.payload.name : '';
-  const fill = eventName.includes('delete') || eventName.includes('quota') ? '#ef4444' : '#6366f1';
+  const fill = eventName.includes('delete') || eventName.includes('quota') ? 'var(--state-error)' : 'var(--color-zoning-industrial)';
   return <Rectangle {...props} fill={fill} />;
 };
 
@@ -120,15 +120,15 @@ export const SuperAdminAuditDashboard = () => {
     <div className="space-y-6">
       {/* Analytics Chart Row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="bg-surface-900 border-surface-800 lg:col-span-2 shadow-xl">
-           <CardHeader className="border-b border-surface-800 bg-surface-900 px-6 py-4">
+        <Card className="bg-surface-50 border-surface-200 lg:col-span-2 shadow-xl">
+           <CardHeader className="border-b border-surface-200 bg-surface-50 px-6 py-4">
               <div className="flex items-center gap-3">
                  <div className="w-10 h-10 rounded-xl bg-primary-500/10 border border-primary-500/20 flex items-center justify-center">
-                    <Activity className="w-5 h-5 text-primary-400" />
+                    <Activity className="w-5 h-5 text-primary-500" />
                  </div>
                  <div>
-                   <CardTitle className="text-white text-base">Global Event Analytics</CardTitle>
-                   <p className="text-xs text-surface-400 font-mono">Cross-tenant frequency distribution</p>
+                   <CardTitle className="text-surface-900 text-base">Global Event Analytics</CardTitle>
+                   <p className="text-xs text-surface-600 font-mono">Cross-tenant frequency distribution</p>
                  </div>
               </div>
            </CardHeader>
@@ -149,9 +149,9 @@ export const SuperAdminAuditDashboard = () => {
                >
                  <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
                    <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                     <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#64748B' }} tickLine={false} axisLine={false} />
-                     <YAxis tick={{ fontSize: 10, fill: '#64748B' }} tickLine={false} axisLine={false} />
-                     <RechartsTooltip cursor={{ fill: '#1E293B' }} contentStyle={{ backgroundColor: '#0F172A', border: '1px solid #1E293B', borderRadius: '8px', fontSize: '12px', color: '#fff' }} />
+                     <XAxis dataKey="name" tick={{ fontSize: 9, fill: 'var(--fg-secondary)' }} tickLine={false} axisLine={false} />
+                     <YAxis tick={{ fontSize: 10, fill: 'var(--fg-secondary)' }} tickLine={false} axisLine={false} />
+                     <RechartsTooltip cursor={{ fill: 'var(--bg-muted)' }} contentStyle={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-default)', borderRadius: '8px', fontSize: '12px', color: 'var(--fg-primary)' }} labelStyle={{ color: 'var(--fg-secondary)' }} />
                      <Bar dataKey="count" radius={[4, 4, 0, 0]} shape={renderAuditEventBarShape} />
                    </BarChart>
                  </ResponsiveContainer>

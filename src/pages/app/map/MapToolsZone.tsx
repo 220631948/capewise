@@ -37,6 +37,7 @@
  *   Output: Dispatches geometric actions, measurements, and buffer results
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Converted SiteMeasurementHUD and ArcGisSpatialGeoprocessingHUD to React.lazy() inside existing local Suspense wrappers.
  *    - 2026-11-29 (unslop pass 8/9): the intersecting-parcel count is now quiet mono
  *     text with a centre-dot separator instead of a filled rounded-full pill (L4).
  *     Sparkles animate-pulse on the Similar-Parcels HUD tile replaced with a static

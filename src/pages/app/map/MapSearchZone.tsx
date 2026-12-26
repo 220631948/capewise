@@ -33,6 +33,7 @@
  *   Output: Search query execution, tool deactivation, mode transitions
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Converted SpatialCommandBar to React.lazy() wrapped in a local Suspense boundary so geminiService is deferred off MapPage initial load.
  *    - 2026-11-29 (unslop pass 8/9): search icon no longer scales on group hover -
  *     it now steps to primary-600 via transition-colors (M7). Morphing strip and
  *     AI Query button transition named properties, not transition-all (L17).
