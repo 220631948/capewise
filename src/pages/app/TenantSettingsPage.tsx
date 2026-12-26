@@ -94,6 +94,7 @@ import {
   Users
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { Switch } from '@/components/ui/Switch';
@@ -110,6 +111,8 @@ import {
 import { useToast } from '@/components/ui/useToast';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useAppScrollContainer } from '@/hooks/useAppScrollContainer';
+import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { formatWorkspaceLabel } from '@/utils/displayCopy';
 
 interface TenantSettingsPageProps {
@@ -170,6 +173,17 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       return requestedTab;
     }
     return 'general';
+  });
+
+  const appScrollContainerRef = useAppScrollContainer();
+  const bottomActionBarRef = useRef<HTMLDivElement | null>(null);
+  useScrollPaddingOffset({
+    targetRef: appScrollContainerRef,
+    bottom: {
+      refs: bottomActionBarRef,
+    },
+    enabled: activeTab !== 'billing',
+    deps: [activeTab],
   });
 
   const selectTab = (tab: string) => {
@@ -1347,25 +1361,28 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                                   aria-label={`API Token value for ${key.name}`}
                                   className="bg-transparent text-xs font-mono text-surface-700 w-full border-none leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1 select-all"
                                 />
-                                <button
+                                <IconButton
                                   type="button"
+                                  size="compact"
+                                  variant="ghost"
+                                  icon={copiedKeyId === key.id ? Check : Copy}
+                                  iconClassName={copiedKeyId === key.id ? "text-state-success" : undefined}
                                   onClick={() => { void handleCopyApiKey(key); }}
-                                  aria-label={`Copy API Key ${key.name}`}
-                                  className="text-surface-500 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer text-[10px] font-semibold flex items-center gap-1 target-min-24"
+                                  label={`Copy API Key ${key.name}`}
                                   title="Copy API Key"
-                                >
-                                  {copiedKeyId === key.id ? <Check className="w-3.5 h-3.5 text-state-success" /> : <Copy className="w-3.5 h-3.5" />}
-                                </button>
-                                <button
+                                  className="text-surface-500 hover:text-primary-600"
+                                />
+                                <IconButton
                                   type="button"
+                                  size="compact"
+                                  variant="ghost"
+                                  icon={key.isVisible ? EyeOff : Eye}
                                   onClick={() => toggleKeyVisibility(key.id)}
-                                  aria-label={key.isVisible ? `Hide API Key ${key.name}` : `Reveal API Key ${key.name}`}
+                                  label={key.isVisible ? `Hide API Key ${key.name}` : `Reveal API Key ${key.name}`}
                                   aria-pressed={Boolean(key.isVisible)}
-                                  className="text-surface-400 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer target-min-24"
                                   title={key.isVisible ? "Hide API Key" : "Reveal API Key"}
-                                >
-                                  {key.isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                                </button>
+                                  className="text-surface-400 hover:text-primary-600"
+                                />
                               </div>
                             </>
                           ) : (
@@ -1540,6 +1557,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       {/* Sticky Bottom Action Banner (Jakob's Law compliant) */}
       {activeTab !== 'billing' && (
       <div
+        ref={bottomActionBarRef}
         data-fixed-bottom-bar="true"
         className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-40 flex justify-between items-center max-w-full"
       >
