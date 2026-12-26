@@ -73,10 +73,14 @@
 #     `no-autoupdate` skip both; retired `.github/workflows/update-jules-prs.yml`
 #     so this workflow is the sole owner of automated PR branch syncing
 #     under the `pr-branch-sync-sweep` concurrency group.
+#   - 2026-12-26: added fail-closed token guard in `update-pr-branches`
+#     so `gh pr update-branch` is skipped whenever the minted GitHub App
+#     token is empty, preventing `github-actions[bot]` merge commits from
+#     deadlocking downstream `pull_request` workflows in `action_required`.
 #   - 2026-12-26: expanded prerequisite GitHub App token check and
-#     step-summary remediation notice to clarify that fallback
-#     `workflow_dispatch` recovery via `jules-pr-reconcile.yml` only
-#     runs `ci.yml` and not the other 6 `pull_request` workflows until
+#     step-summary remediation notice to identify missing secret(s) and
+#     clarify that `workflow_dispatch` recovery via `jules-pr-reconcile.yml`
+#     only runs `ci.yml` and not the other 6 `pull_request` workflows until
 #     `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY` are configured.
 #
 # AI AGENT NOTES:
@@ -155,14 +159,14 @@ jobs:
             else
               MISSING_LIST="AUTOMATION_APP_PRIVATE_KEY"
             fi
-            echo "::warning::Missing repository secret(s): ${MISSING_LIST}. Falling back to GITHUB_TOKEN — downstream pull_request workflows will end in action_required. Automated workflow_dispatch recovery via jules-pr-reconcile.yml only runs ci.yml (CI & Security Checks) and NOT the other 6 pull_request workflows (codeql.yml, lighthouse-ci.yml, pr-labeler.yml, pr-title-lint.yml, etc.) until AUTOMATION_APP_ID and AUTOMATION_APP_PRIVATE_KEY are configured."
+            echo "::warning::Missing repository secret(s): ${MISSING_LIST}. Branch updates will be skipped to avoid action_required CI deadlocks (see docs/operations/github-automation-app.md). For already-stranded PRs, automated workflow_dispatch recovery via jules-pr-reconcile.yml only runs ci.yml (CI & Security Checks) and NOT the other 6 pull_request workflows (codeql.yml, lighthouse-ci.yml, pr-labeler.yml, pr-title-lint.yml, etc.) until AUTOMATION_APP_ID and AUTOMATION_APP_PRIVATE_KEY are configured."
             {
               echo "### ⚠️ Prerequisite Notice: GitHub App Secrets Missing"
               echo ""
               echo "- **Missing secret(s):** \`${MISSING_LIST}\`"
-              echo "- **Impact:** Branch updates using \`GITHUB_TOKEN\` cause downstream \`pull_request\` workflows to conclude as \`action_required\` with 0 jobs."
-              echo "- **Temporary recovery limitation:** \`jules-pr-reconcile.yml\` will recover \`CI & Security Checks\` via \`workflow_dispatch\` on \`ci.yml\` within 30 minutes, but this **only runs \`ci.yml\`** and does **not** trigger the other 6 \`pull_request\` workflows (\`codeql.yml\`, \`lighthouse-ci.yml\`, \`pr-labeler.yml\`, \`pr-title-lint.yml\`, etc.)."
-              echo "- **Remediation:** Configure \`AUTOMATION_APP_ID\` and \`AUTOMATION_APP_PRIVATE_KEY\` in repository Actions secrets (GitHub App with \`contents: write\` and \`pull-requests: write\`)."
+              echo "- **Impact:** \`gh pr update-branch\` is skipped because branch updates using \`GITHUB_TOKEN\` cause downstream \`pull_request\` workflows to conclude as \`action_required\` with 0 jobs."
+              echo "- **Temporary recovery limitation:** For already-stranded PRs, \`jules-pr-reconcile.yml\` will recover \`CI & Security Checks\` via \`workflow_dispatch\` on \`ci.yml\` within 30 minutes, but this **only runs \`ci.yml\`** and does **not** trigger the other 6 \`pull_request\` workflows (\`codeql.yml\`, \`lighthouse-ci.yml\`, \`pr-labeler.yml\`, \`pr-title-lint.yml\`, etc.)."
+              echo "- **Remediation:** Configure \`AUTOMATION_APP_ID\` and \`AUTOMATION_APP_PRIVATE_KEY\` in repository Actions secrets (GitHub App with \`contents: write\` and \`pull-requests: write\`; see \`docs/operations/github-automation-app.md\`)."
               echo ""
             } >> "$GITHUB_STEP_SUMMARY"
             echo "configured=false" >> "$GITHUB_OUTPUT"
@@ -185,13 +189,13 @@ jobs:
           steps.app_token.outputs.token == ''
         shell: bash
         run: |
-          echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN. Automated workflow_dispatch recovery via jules-pr-reconcile.yml only runs ci.yml (CI & Security Checks) and NOT the other 6 pull_request workflows until AUTOMATION_APP_ID and AUTOMATION_APP_PRIVATE_KEY are validly configured."
+          echo "::warning::Failed to mint GitHub App installation token; branch updates will be skipped to avoid action_required CI deadlocks (see docs/operations/github-automation-app.md). For already-stranded PRs, automated workflow_dispatch recovery via jules-pr-reconcile.yml only runs ci.yml (CI & Security Checks) and NOT the other 6 pull_request workflows until AUTOMATION_APP_ID and AUTOMATION_APP_PRIVATE_KEY are validly configured."
           {
             echo "### ⚠️ Prerequisite Notice: GitHub App Token Minting Failed"
             echo ""
-            echo "- **Impact:** Falling back to \`GITHUB_TOKEN\`; branch updates will cause downstream \`pull_request\` workflows to conclude as \`action_required\`."
-            echo "- **Temporary recovery limitation:** \`jules-pr-reconcile.yml\` recovery via \`workflow_dispatch\` **only runs \`ci.yml\`** and does **not** trigger the other 6 \`pull_request\` workflows."
-            echo "- **Remediation:** Verify \`AUTOMATION_APP_ID\`, \`AUTOMATION_APP_PRIVATE_KEY\`, and the GitHub App installation permissions (\`contents: write\`, \`pull-requests: write\`)."
+            echo "- **Impact:** \`gh pr update-branch\` is skipped to prevent \`GITHUB_TOKEN\` branch updates from causing downstream \`pull_request\` workflows to conclude as \`action_required\`."
+            echo "- **Temporary recovery limitation:** For already-stranded PRs, \`jules-pr-reconcile.yml\` recovery via \`workflow_dispatch\` **only runs \`ci.yml\`** and does **not** trigger the other 6 \`pull_request\` workflows."
+            echo "- **Remediation:** Verify \`AUTOMATION_APP_ID\`, \`AUTOMATION_APP_PRIVATE_KEY\`, and the GitHub App installation permissions (\`contents: write\`, \`pull-requests: write\`; see \`docs/operations/github-automation-app.md\`)."
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -199,6 +203,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
+          HAS_APP_TOKEN: ${{ steps.app_token.outputs.token != '' }}
           REPO: ${{ github.repository }}
           TARGET_PR_NUMBER: ${{ github.event.inputs.pr_number }}
         run: |
@@ -207,6 +212,10 @@ jobs:
           {
             echo "## PR Branch Update & Auto-Merge Sweep — $(date -u '+%Y-%m-%d %H:%M UTC')"
             echo ""
+            if [[ "$HAS_APP_TOKEN" != "true" ]]; then
+              echo "> ⚠️ **Branch updates skipped (missing App token):** GitHub App installation token is unavailable. \`gh pr update-branch\` will not run with \`GITHUB_TOKEN\` to prevent \`action_required\` CI deadlocks. Read-only inspection and \`gh pr merge --auto --squash\` on up-to-date PRs remain enabled. See \`docs/operations/github-automation-app.md\`."
+              echo ""
+            fi
             echo "| PR | Branch | Branch Update | Auto-Merge |"
             echo "|----|--------|---------------|------------|"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -233,6 +242,7 @@ jobs:
           UP_TO_DATE_COUNT=0
           AUTOMERGE_ENABLED_COUNT=0
           AUTOMERGE_SKIPPED_COUNT=0
+          MISSING_TOKEN_SKIP_COUNT=0
           SKIPPED_COUNT=0
           ERROR_COUNT=0
 
@@ -300,6 +310,11 @@ jobs:
             if [[ $COMPARE_EXIT -eq 0 && "$BEHIND_BY" == "0" ]]; then
               echo "PR #$PR_NUM: already up-to-date with master."
               UP_TO_DATE_COUNT=$((UP_TO_DATE_COUNT + 1))
+            elif [[ "$HAS_APP_TOKEN" != "true" ]]; then
+              echo "::warning::PR #$PR_NUM: skipping gh pr update-branch because GitHub App installation token is unavailable (behind_by=${BEHIND_BY:-unknown})."
+              UPDATE_STATUS="Skipped (missing App token)"
+              MISSING_TOKEN_SKIP_COUNT=$((MISSING_TOKEN_SKIP_COUNT + 1))
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
             else
               echo "PR #$PR_NUM: updating branch with master (behind_by=${BEHIND_BY:-unknown})..."
               UPDATE_EXIT=0
@@ -369,7 +384,8 @@ jobs:
             echo "- Already up-to-date: $UP_TO_DATE_COUNT"
             echo "- Auto-merge newly enabled: $AUTOMERGE_ENABLED_COUNT"
             echo "- Auto-merge skipped (manual-review / opt-out): $AUTOMERGE_SKIPPED_COUNT"
-            echo "- Branch update skipped (draft / fork / do-not-merge / no-autoupdate / conflict): $SKIPPED_COUNT"
+            echo "- Branch update skipped (missing App token): $MISSING_TOKEN_SKIP_COUNT"
+            echo "- Branch update skipped (total: draft / fork / do-not-merge / no-autoupdate / conflict / missing App token): $SKIPPED_COUNT"
             echo "- Per-PR update errors: $ERROR_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 

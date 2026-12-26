@@ -88,6 +88,16 @@ const REQUIRED_CORE_RULES = [
   'link-name',
 ];
 
+export const REQUIRED_HEADING_RULES = [
+  'page-has-heading-one',
+  'heading-order',
+];
+
+const ALL_REQUIRED_RULES = [
+  ...REQUIRED_CORE_RULES,
+  ...REQUIRED_HEADING_RULES,
+];
+
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
   return i > -1 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
@@ -141,6 +151,7 @@ async function main() {
         at: new Date().toISOString(),
         settleMs,
         tags,
+        extraRules: REQUIRED_HEADING_RULES,
         viewports: {},
       };
 
@@ -150,6 +161,7 @@ async function main() {
           settleMs,
           theme: '',
           tags,
+          extraRules: REQUIRED_HEADING_RULES,
         });
 
         const violationNodes = r.violations.reduce((sum, v) => sum + v.nodeCount, 0);
@@ -181,8 +193,8 @@ async function main() {
           toolingError = true;
           continue;
         }
-        const missing = unknownRules(REQUIRED_CORE_RULES, r.ruleRegistry.all);
-        const ineligible = unknownRules(REQUIRED_CORE_RULES, r.ruleRegistry.eligible);
+        const missing = unknownRules(ALL_REQUIRED_RULES, r.ruleRegistry.all);
+        const ineligible = unknownRules(ALL_REQUIRED_RULES, r.ruleRegistry.eligible);
         if (missing.length || ineligible.length) {
           console.error(
             `ERROR: ${route} [${vpName}] — core axe rule check failed ` +
@@ -236,6 +248,7 @@ async function main() {
     routeCount: PUBLIC_AND_GUEST_ROUTES.length,
     viewports,
     tags,
+    extraRules: REQUIRED_HEADING_RULES,
     totalViolationRules,
     totalViolationNodes,
     toolingError,
@@ -253,7 +266,10 @@ async function main() {
     console.error(`FAIL: ${totalViolationNodes} WCAG violation node(s) across ${totalViolationRules} rule hit(s).`);
     process.exit(1);
   }
-  console.log(`PASS: all ${PUBLIC_AND_GUEST_ROUTES.length} routes x ${viewports.length} viewports clean under ${tags.join(',')}.`);
+  console.log(
+    `PASS: all ${PUBLIC_AND_GUEST_ROUTES.length} routes x ${viewports.length} viewports clean under ` +
+    `${tags.join(',')} + ${REQUIRED_HEADING_RULES.join(',')}.`
+  );
   process.exit(0);
 }
 
