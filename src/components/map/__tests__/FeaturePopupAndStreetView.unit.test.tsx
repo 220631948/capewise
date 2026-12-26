@@ -38,6 +38,8 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Created to verify live valuation enrichment, abort/timeout handling,
  *     honest PDF export, and Street View -> Cadastral Aerial Context -> Imagery Unavailable chain.
+ *   - 2026-12-26: Replaced raw domain substring checks in source-hygiene test with parsed URL
+ *     hostname validation and word-boundary checks to satisfy CodeQL js/incomplete-url-substring-sanitization.
  *
  * AI AGENT NOTES:
  *   - Keep all tests network-free and deterministic via injected fetchLiveRecord / fetchFn.
@@ -607,8 +609,30 @@ describe('Source hygiene: zero valuation fabrication or stock photo fallbacks', 
     ] as const) {
       const codeWithoutBlockComments = src.replace(/\/\*[\s\S]*?\*\//g, '');
       assert.equal(codeWithoutBlockComments.includes('Math.random'), false, `${name} must not contain Math.random`);
-      assert.equal(src.includes('unsplash.com'), false, `${name} must not contain unsplash.com`);
-      assert.equal(src.includes('placehold.co'), false, `${name} must not contain placehold.co`);
+
+      const forbiddenHosts = ['unsplash.com', 'placehold.co'];
+      const embeddedUrls = src.match(/https?:\/\/[^\s'"`<>)]+/g) ?? [];
+      for (const rawUrl of embeddedUrls) {
+        const hostname = new URL(rawUrl).hostname.toLowerCase();
+        const matchesForbiddenHost = forbiddenHosts.some(
+          (host) => hostname === host || hostname.endsWith(`.${host}`),
+        );
+        assert.equal(
+          matchesForbiddenHost,
+          false,
+          `${name} must not reference forbidden stock/placeholder host (${hostname})`,
+        );
+      }
+      assert.equal(
+        /\bunsplash\b/i.test(codeWithoutBlockComments),
+        false,
+        `${name} must not reference Unsplash stock imagery`,
+      );
+      assert.equal(
+        /\bplacehold\b/i.test(codeWithoutBlockComments),
+        false,
+        `${name} must not reference placehold fallback imagery`,
+      );
     }
   });
 });
