@@ -29,7 +29,7 @@
  *   - @/components/ui (Button, Card, Skeleton)
  *   - @/hooks/useProjects (SavedProject)
  *   - @/types/tenantTelemetry (TenantTelemetrySummary, OnboardingState)
- *   - @/constants/starterProjectTemplates (STARTER_PROJECT_TEMPLATES)
+ *   - @/data/starterProjectTemplates (STARTER_PROJECT_TEMPLATES)
  *   - lucide-react icons; react-router
  *
  * DATA FLOW:

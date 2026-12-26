@@ -25,7 +25,7 @@
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, jsdom, react, react-dom/client, react-router
  *   - @/pages/app/DashboardPage, @/pages/app/TenantDashboard
- *   - @/constants/starterProjectTemplates, @/types/tenantTelemetry
+ *   - @/data/starterProjectTemplates, @/types/tenantTelemetry
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created to verify backend telemetry and onboarding UI criteria.
@@ -42,7 +42,7 @@ import { AuthContext } from '@/contexts/AuthContext';
 import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
 import { DashboardPage } from '@/pages/app/DashboardPage';
 import { TenantDashboard } from '@/pages/app/TenantDashboard';
-import { STARTER_PROJECT_TEMPLATES } from '@/constants/starterProjectTemplates';
+import { STARTER_PROJECT_TEMPLATES } from '@/data/starterProjectTemplates';
 import {
   createEmptyOnboardingState,
   type OnboardingState,
