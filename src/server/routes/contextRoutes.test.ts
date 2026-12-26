@@ -36,6 +36,10 @@
  *
  * CHANGE NOTES:
  *   - 2026-11-06: Created with the contextRoutes.ts extraction.
+ *   - 2026-12-26: Added regression tests for ProxyLruCache, SingleFlightProxyCoordinator
+ *     coalescing, concurrent Open-Meteo + OpenAQ execution, bounded AbortSignal
+ *     timeouts, non-caching of errors/keyless/unavailable payloads, and cold vs
+ *     warm benchmarks.
  *   - client() below deliberately uses realFetch, captured before any stubbing.
  *     Using the live global there would let the stub answer the test's own
  *     requests and every assertion would pass without reaching the server.
@@ -56,6 +60,8 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import http from 'node:http';
+import { performance } from 'node:perf_hooks';
+import { ProxyLruCache } from '../http/proxyCoordinator.ts';
 import {
   createWeatherHandler,
   createAirQualityHandler,
@@ -63,6 +69,9 @@ import {
   createSeismicHandler,
   createEarthObservationGetHandler,
   createEarthObservationPostHandler,
+  WEATHER_CACHE_TTL_MS,
+  FIRES_CACHE_TTL_MS,
+  SEISMIC_CACHE_TTL_MS,
   type StacObservationProvider,
 } from './contextRoutes.ts';
 
@@ -651,4 +660,659 @@ test('earth-observation maps Spatial failures to 400 and any other provider erro
   const err = await client('/api/context/earth-observation?lat=-33.92&lon=18.42');
   assert.equal(err.status, 500);
   assert.deepEqual(await err.json(), { error: 'STAC catalog timed out' });
+});
+
+// ---------------------------------------------------------------------------
+// Parallelism, LRU caching, single-flight coalescing, timeouts & benchmarks
+// ---------------------------------------------------------------------------
+
+async function startCustomApp(app: express.Express) {
+  server?.close();
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  server = srv;
+  baseUrl = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+}
+
+function hangUntilAborted(init?: RequestInit): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    const signal = init?.signal;
+    if (!signal) {
+      reject(new Error('Expected AbortSignal to be passed to fetch'));
+      return;
+    }
+    if (signal.aborted) {
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    signal.addEventListener(
+      'abort',
+      () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError')),
+      { once: true }
+    );
+  });
+}
+
+test('air-quality starts Open-Meteo and OpenAQ requests in parallel (fails if serialized)', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+
+    let openMeteoStarted = false;
+    let openAqLocationsStarted = false;
+    let resolveOpenMeteo!: () => void;
+    const openMeteoGate = new Promise<void>((resolve) => {
+      resolveOpenMeteo = resolve;
+    });
+
+    const callOrder: string[] = [];
+    globalThis.fetch = (async (url: any) => {
+      const target = String(url);
+      callOrder.push(target);
+
+      if (target.startsWith('https://air-quality-api.open-meteo.com/')) {
+        openMeteoStarted = true;
+        // Wait until OpenAQ has started before resolving Open-Meteo.
+        // If execution were serial, OpenAQ would never start and this would time out.
+        await Promise.race([
+          openMeteoGate,
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('OpenAQ did not start concurrently with Open-Meteo')), 300)
+          ),
+        ]);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            current: {
+              time: '2026-12-26T06:00',
+              us_aqi: 38,
+              pm2_5: 7.5,
+              pm10: 11.2,
+              nitrogen_dioxide: 4.1,
+              ozone: 52.0,
+              sulphur_dioxide: 1.0,
+              carbon_monoxide: 190,
+            },
+          }),
+        };
+      }
+
+      if (target.includes('/v3/locations?')) {
+        assert.equal(openMeteoStarted, true, 'Open-Meteo fetch must be initiated first in the same tick');
+        openAqLocationsStarted = true;
+        resolveOpenMeteo();
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [{
+              id: 'loc-parallel',
+              name: 'Parallel Station',
+              coordinates: { latitude: -33.92, longitude: 18.42 },
+              datetimeLast: { utc: STATION_ISO(30 * 60 * 1000) },
+            }],
+          }),
+        };
+      }
+
+      if (target.includes('/v3/locations/loc-parallel/latest')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [{
+              datetime: { utc: STATION_ISO(30 * 60 * 1000) },
+              measurements: [{ parameter: 'pm25', value: 9.8 }],
+            }],
+          }),
+        };
+      }
+
+      throw new Error(`Unexpected URL: ${target}`);
+    }) as unknown as typeof fetch;
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 200);
+    const body: any = await res.json();
+    assert.equal(openAqLocationsStarted, true);
+    assert.equal(body.status, 'available');
+    assert.equal(body.current.usAqi, 38);
+    assert.equal(body.measured.stationId, 'loc-parallel');
+    assert.equal(callOrder.length, 3);
+    assert.match(callOrder[0], /^https:\/\/air-quality-api\.open-meteo\.com\//);
+    assert.match(callOrder[1], /^https:\/\/api\.openaq\.org\/v3\/locations\?/);
+    assert.match(callOrder[2], /^https:\/\/api\.openaq\.org\/v3\/locations\/loc-parallel\/latest/);
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('weather coalesces concurrent misses, serves warm quantized hits, and expires after 300s TTL', async () => {
+  let nowMs = 1_000_000;
+  const cache = new ProxyLruCache({ ttlMs: WEATHER_CACHE_TTL_MS, now: () => nowMs });
+  const app = express();
+  app.get('/api/context/weather', createWeatherHandler({ cache }));
+  await startCustomApp(app);
+
+  let upstreamCalls = 0;
+  globalThis.fetch = (async () => {
+    upstreamCalls += 1;
+    await new Promise((r) => setTimeout(r, 25));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ current: { temperature_2m: 20 + upstreamCalls } }),
+    };
+  }) as unknown as typeof fetch;
+
+  // Concurrent requests within the same 4-decimal quantized cell coalesce to 1 fetch.
+  const [r1, r2, r3] = await Promise.all([
+    client('/api/context/weather?lat=-33.92001&lon=18.42001'),
+    client('/api/context/weather?lat=-33.92002&lon=18.42002'),
+    client('/api/context/weather?lat=-33.92004&lon=18.42004'),
+  ]);
+  assert.equal(upstreamCalls, 1, 'concurrent misses on same quantized cell must coalesce to 1 upstream fetch');
+  for (const r of [r1, r2, r3]) {
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'public, max-age=300');
+    assert.deepEqual(await r.json(), { current: { temperature_2m: 21 } });
+  }
+
+  // Subsequent request within 300s TTL makes 0 upstream calls.
+  nowMs += 299_000;
+  const warm = await client('/api/context/weather?lat=-33.92003&lon=18.42003');
+  assert.equal(warm.status, 200);
+  assert.equal(upstreamCalls, 1, 'warm hit within 300s TTL must make 0 upstream calls');
+  assert.deepEqual(await warm.json(), { current: { temperature_2m: 21 } });
+
+  // After 300s TTL expires, next request refreshes from upstream.
+  nowMs += 2_000;
+  const refreshed = await client('/api/context/weather?lat=-33.92001&lon=18.42001');
+  assert.equal(refreshed.status, 200);
+  assert.equal(upstreamCalls, 2, 'expired entry must trigger a fresh upstream fetch');
+  assert.deepEqual(await refreshed.json(), { current: { temperature_2m: 22 } });
+});
+
+test('air-quality coalesces concurrent misses, caches warm quantized hits, and preserves caller center [lon, lat]', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+
+    let openMeteoCalls = 0;
+    let openAqLocCalls = 0;
+    let openAqLatestCalls = 0;
+
+    globalThis.fetch = (async (url: any) => {
+      const target = String(url);
+      await new Promise((r) => setTimeout(r, 20));
+      if (target.startsWith('https://air-quality-api.open-meteo.com/')) {
+        openMeteoCalls += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            current: { time: '2026-12-26T06:00', us_aqi: 44, pm2_5: 9.1 },
+          }),
+        };
+      }
+      if (target.includes('/v3/locations?')) {
+        openAqLocCalls += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [{
+              id: 'loc-aq-1',
+              name: 'Table View',
+              coordinates: { latitude: -33.92, longitude: 18.42 },
+              datetimeLast: { utc: STATION_ISO(20 * 60 * 1000) },
+            }],
+          }),
+        };
+      }
+      if (target.includes('/v3/locations/loc-aq-1/latest')) {
+        openAqLatestCalls += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [{
+              datetime: { utc: STATION_ISO(20 * 60 * 1000) },
+              measurements: [{ parameter: 'pm25', value: 10.5 }],
+            }],
+          }),
+        };
+      }
+      throw new Error(`Unexpected URL: ${target}`);
+    }) as unknown as typeof fetch;
+
+    const [r1, r2] = await Promise.all([
+      client('/api/context/air-quality?lat=-33.92001&lon=18.42001'),
+      client('/api/context/air-quality?lat=-33.92004&lon=18.42004'),
+    ]);
+    assert.equal(openMeteoCalls, 1);
+    assert.equal(openAqLocCalls, 1);
+    assert.equal(openAqLatestCalls, 1);
+
+    const b1: any = await r1.json();
+    const b2: any = await r2.json();
+    assert.deepEqual(b1.center, [18.42001, -33.92001], 'leader must preserve its exact caller center');
+    assert.deepEqual(b2.center, [18.42004, -33.92004], 'coalesced waiter must preserve its exact caller center');
+
+    // Subsequent warm hit on a third coordinate in the same quantized cell makes 0 upstream calls
+    // while returning that caller's exact [lon, lat].
+    const r3 = await client('/api/context/air-quality?lat=-33.92003&lon=18.42002');
+    assert.equal(r3.status, 200);
+    assert.equal(openMeteoCalls, 1);
+    assert.equal(openAqLocCalls, 1);
+    assert.equal(openAqLatestCalls, 1);
+    const b3: any = await r3.json();
+    assert.deepEqual(b3.center, [18.42002, -33.92003], 'warm cache hit must preserve caller exact center');
+    assert.equal(b3.measured.stationId, 'loc-aq-1');
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('fires coalesces concurrent misses, serves warm hits for 1800s, and never caches keyless baseline', async () => {
+  let nowMs = 5_000_000;
+  const cache = new ProxyLruCache({ ttlMs: FIRES_CACHE_TTL_MS, now: () => nowMs });
+  const app = express();
+  app.get('/api/context/fires', createFiresHandler({ cache }));
+  await startCustomApp(app);
+
+  // First call without FIRMS_MAP_KEY returns keyless baseline and must not populate cache.
+  delete process.env.FIRMS_MAP_KEY;
+  const keylessRes = await client('/api/context/fires');
+  assert.equal(keylessRes.status, 200);
+  const keylessBody: any = await keylessRes.json();
+  assert.equal(keylessBody.provenance.status, 'keyless_baseline_monitoring');
+  assert.equal(cache.size, 0, 'keyless FIRMS baseline must never be cached');
+
+  // Now set FIRMS_MAP_KEY on the same handler instance: concurrent requests must hit upstream once.
+  process.env.FIRMS_MAP_KEY = 'TESTKEY';
+  try {
+    let upstreamCalls = 0;
+    const csv = 'latitude,longitude,bright_ti4,confidence\n-33.90,18.40,312.5,high';
+    globalThis.fetch = (async () => {
+      upstreamCalls += 1;
+      await new Promise((r) => setTimeout(r, 25));
+      return { ok: true, status: 200, text: async () => csv };
+    }) as unknown as typeof fetch;
+
+    const [r1, r2, r3] = await Promise.all([
+      client('/api/context/fires'),
+      client('/api/context/fires'),
+      client('/api/context/fires'),
+    ]);
+    assert.equal(upstreamCalls, 1, 'concurrent FIRMS misses must coalesce to 1 upstream fetch');
+    for (const r of [r1, r2, r3]) {
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get('cache-control'), 'public, max-age=1800');
+      const body: any = await r.json();
+      assert.equal(body.features.length, 1);
+    }
+
+    // Warm hit within 1800s makes 0 upstream calls.
+    nowMs += 1_799_000;
+    const warm = await client('/api/context/fires');
+    assert.equal(warm.status, 200);
+    assert.equal(upstreamCalls, 1, 'warm FIRMS hit within 1800s must make 0 upstream calls');
+
+    // After 1800s TTL expires, next request refreshes.
+    nowMs += 2_000;
+    const refreshed = await client('/api/context/fires');
+    assert.equal(refreshed.status, 200);
+    assert.equal(upstreamCalls, 2);
+  } finally {
+    delete process.env.FIRMS_MAP_KEY;
+  }
+});
+
+test('seismic coalesces concurrent misses, caches only filtered Southern Africa GeoJSON, and expires after 900s', async () => {
+  let nowMs = 9_000_000;
+  const cache = new ProxyLruCache({ ttlMs: SEISMIC_CACHE_TTL_MS, now: () => nowMs });
+  const app = express();
+  app.get('/api/context/seismic', createSeismicHandler({ cache }));
+  await startCustomApp(app);
+
+  // Simulate a large global feed where only 1 quake is inside Southern Africa.
+  const globalFeatures = [
+    { geometry: { coordinates: [18.42, -33.92, 5] }, properties: { place: 'Cape Town' } },
+    ...Array.from({ length: 500 }, (_, idx) => ({
+      geometry: { coordinates: [-122.0 + idx * 0.001, 37.0, 8] },
+      properties: { place: `Outside region event ${idx} ${'x'.repeat(80)}` },
+    })),
+  ];
+  const rawGlobalByteLength = Buffer.byteLength(JSON.stringify({ features: globalFeatures }), 'utf8');
+
+  let upstreamCalls = 0;
+  globalThis.fetch = (async () => {
+    upstreamCalls += 1;
+    await new Promise((r) => setTimeout(r, 25));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ features: globalFeatures }),
+    };
+  }) as unknown as typeof fetch;
+
+  const [r1, r2, r3] = await Promise.all([
+    client('/api/context/seismic'),
+    client('/api/context/seismic'),
+    client('/api/context/seismic'),
+  ]);
+  assert.equal(upstreamCalls, 1, 'concurrent seismic misses must coalesce to 1 upstream fetch');
+  for (const r of [r1, r2, r3]) {
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'public, max-age=900');
+    const body: any = await r.json();
+    assert.equal(body.features.length, 1);
+    assert.equal(body.metadata.count, 1);
+  }
+
+  assert.ok(
+    cache.bytes > 0 && cache.bytes < rawGlobalByteLength / 10,
+    `seismic cache must store filtered GeoJSON (${cache.bytes} B), not raw global feed (${rawGlobalByteLength} B)`
+  );
+
+  // Warm hit within 900s makes 0 upstream calls.
+  nowMs += 899_000;
+  const warm = await client('/api/context/seismic');
+  assert.equal(warm.status, 200);
+  assert.equal(upstreamCalls, 1);
+
+  // After 900s TTL expires, next request refreshes.
+  nowMs += 2_000;
+  const refreshed = await client('/api/context/seismic');
+  assert.equal(refreshed.status, 200);
+  assert.equal(upstreamCalls, 2);
+});
+
+test('hung upstream fetches abort at configured timeout and preserve existing error/fail-soft shapes', async () => {
+  const timeoutMs = 40;
+  const app = express();
+  app.get('/api/context/weather', createWeatherHandler({ timeoutMs }));
+  app.get('/api/context/air-quality', createAirQualityHandler({ timeoutMs }));
+  app.get('/api/context/fires', createFiresHandler({ timeoutMs }));
+  app.get('/api/context/seismic', createSeismicHandler({ timeoutMs }));
+  await startCustomApp(app);
+
+  // 1. Weather timeout -> 500 error shape
+  globalThis.fetch = (async (_url: any, init?: RequestInit) => hangUntilAborted(init)) as unknown as typeof fetch;
+  const wRes = await client('/api/context/weather?lat=-33.92&lon=18.42');
+  assert.equal(wRes.status, 500);
+  const wBody: any = await wRes.json();
+  assert.equal(typeof wBody.error, 'string');
+
+  // 2. Air-quality Open-Meteo timeout (no OpenAQ key) -> 200 unavailable fail-soft shape
+  delete process.env.OPENAQ_API_KEY;
+  const aqUnavailRes = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+  assert.equal(aqUnavailRes.status, 200);
+  const aqUnavailBody: any = await aqUnavailRes.json();
+  assert.equal(aqUnavailBody.status, 'unavailable');
+  assert.equal(aqUnavailBody.current, null);
+  assert.equal(aqUnavailBody.warnings.length, 1);
+  assert.match(aqUnavailBody.warnings[0], /^Open-Meteo:/);
+
+  // 3. Air-quality OpenAQ location timeout while Open-Meteo succeeds -> 200 modelled-only fail-soft
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    globalThis.fetch = (async (url: any, init?: RequestInit) => {
+      if (String(url).startsWith('https://air-quality-api.open-meteo.com/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ current: { time: '2026-12-26T06:00', us_aqi: 35, pm2_5: 6.0 } }),
+        };
+      }
+      return hangUntilAborted(init);
+    }) as unknown as typeof fetch;
+
+    const aqPartialRes = await client('/api/context/air-quality?lat=-33.93&lon=18.43');
+    assert.equal(aqPartialRes.status, 200);
+    const aqPartialBody: any = await aqPartialRes.json();
+    assert.equal(aqPartialBody.status, 'available');
+    assert.equal(aqPartialBody.current.usAqi, 35);
+    assert.equal(aqPartialBody.measured, null);
+    assert.deepEqual(aqPartialBody.warnings, []);
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+
+  // 4. Fires timeout -> 500 with features: []
+  process.env.FIRMS_MAP_KEY = 'TESTKEY';
+  try {
+    globalThis.fetch = (async (_url: any, init?: RequestInit) => hangUntilAborted(init)) as unknown as typeof fetch;
+    const fRes = await client('/api/context/fires');
+    assert.equal(fRes.status, 500);
+    const fBody: any = await fRes.json();
+    assert.equal(typeof fBody.error, 'string');
+    assert.deepEqual(fBody.features, []);
+  } finally {
+    delete process.env.FIRMS_MAP_KEY;
+  }
+
+  // 5. Seismic timeout -> 500 with features: []
+  globalThis.fetch = (async (_url: any, init?: RequestInit) => hangUntilAborted(init)) as unknown as typeof fetch;
+  const sRes = await client('/api/context/seismic');
+  assert.equal(sRes.status, 500);
+  const sBody: any = await sRes.json();
+  assert.equal(typeof sBody.error, 'string');
+  assert.deepEqual(sBody.features, []);
+});
+
+test('upstream 5xx responses and unavailable air-quality responses are never cached', async () => {
+  await start(unusedProvider);
+  delete process.env.OPENAQ_API_KEY;
+
+  // Weather 503 then 200
+  let weatherAttempts = 0;
+  globalThis.fetch = (async () => {
+    weatherAttempts += 1;
+    if (weatherAttempts === 1) {
+      return { ok: false, status: 503, json: async () => ({ error: 'down' }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ current: { temperature_2m: 23 } }) };
+  }) as unknown as typeof fetch;
+
+  const w1 = await client('/api/context/weather?lat=-33.92&lon=18.42');
+  assert.equal(w1.status, 503);
+  const w2 = await client('/api/context/weather?lat=-33.92&lon=18.42');
+  assert.equal(w2.status, 200);
+  assert.equal(weatherAttempts, 2, 'weather 503 must not be cached');
+
+  // Air-quality 500 -> unavailable, then 200 -> available
+  let aqAttempts = 0;
+  globalThis.fetch = (async () => {
+    aqAttempts += 1;
+    if (aqAttempts === 1) {
+      return { ok: false, status: 500, json: async () => ({ error: 'boom' }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ current: { us_aqi: 29, pm2_5: 5.2 } }) };
+  }) as unknown as typeof fetch;
+
+  const a1 = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+  assert.equal(((await a1.json()) as any).status, 'unavailable');
+  const a2 = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+  assert.equal(((await a2.json()) as any).status, 'available');
+  assert.equal(aqAttempts, 2, 'unavailable air-quality response must not be cached');
+
+  // Fires 503 -> empty FeatureCollection, then 200 -> live hotspot
+  process.env.FIRMS_MAP_KEY = 'TESTKEY';
+  try {
+    let firesAttempts = 0;
+    globalThis.fetch = (async () => {
+      firesAttempts += 1;
+      if (firesAttempts === 1) {
+        return { ok: false, status: 503, text: async () => 'service unavailable' };
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () => 'latitude,longitude,bright_ti4,confidence\n-33.90,18.40,310,high',
+      };
+    }) as unknown as typeof fetch;
+
+    const f1 = await client('/api/context/fires');
+    assert.deepEqual(await f1.json(), { type: 'FeatureCollection', features: [] });
+    const f2 = await client('/api/context/fires');
+    assert.equal(((await f2.json()) as any).features.length, 1);
+    assert.equal(firesAttempts, 2, 'fires 503 degradation must not be cached');
+  } finally {
+    delete process.env.FIRMS_MAP_KEY;
+  }
+
+  // Seismic 502 then 200
+  let seismicAttempts = 0;
+  globalThis.fetch = (async () => {
+    seismicAttempts += 1;
+    if (seismicAttempts === 1) {
+      return { ok: false, status: 502, json: async () => ({}) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        features: [{ geometry: { coordinates: [18.42, -33.92, 5] } }],
+      }),
+    };
+  }) as unknown as typeof fetch;
+
+  const s1 = await client('/api/context/seismic');
+  assert.equal(s1.status, 502);
+  const s2 = await client('/api/context/seismic');
+  assert.equal(s2.status, 200);
+  assert.equal(seismicAttempts, 2, 'seismic 502 must not be cached');
+});
+
+test('benchmark: records upstream call counts and cold vs warm latency across all four context endpoints', async (t) => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  process.env.FIRMS_MAP_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+
+    const SIMULATED_UPSTREAM_MS = 40;
+    const counts = {
+      weather: 0,
+      airQualityOpenMeteo: 0,
+      airQualityOpenAq: 0,
+      fires: 0,
+      seismic: 0,
+    };
+
+    globalThis.fetch = (async (url: any) => {
+      const target = String(url);
+      await new Promise((r) => setTimeout(r, SIMULATED_UPSTREAM_MS));
+
+      if (target.startsWith('https://api.open-meteo.com/')) {
+        counts.weather += 1;
+        return { ok: true, status: 200, json: async () => ({ current: { temperature_2m: 22.1 } }) };
+      }
+      if (target.startsWith('https://air-quality-api.open-meteo.com/')) {
+        counts.airQualityOpenMeteo += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ current: { time: '2026-12-26T06:00', us_aqi: 40, pm2_5: 8.0 } }),
+        };
+      }
+      if (target.includes('/v3/locations?')) {
+        counts.airQualityOpenAq += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [{
+              id: 'loc-bench',
+              name: 'Bench Station',
+              coordinates: { latitude: -33.92, longitude: 18.42 },
+              datetimeLast: { utc: STATION_ISO(15 * 60 * 1000) },
+            }],
+          }),
+        };
+      }
+      if (target.includes('/v3/locations/loc-bench/latest')) {
+        counts.airQualityOpenAq += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [{
+              datetime: { utc: STATION_ISO(15 * 60 * 1000) },
+              measurements: [{ parameter: 'pm25', value: 9.0 }],
+            }],
+          }),
+        };
+      }
+      if (target.startsWith('https://firms.modaps.eosdis.nasa.gov/')) {
+        counts.fires += 1;
+        return {
+          ok: true,
+          status: 200,
+          text: async () => 'latitude,longitude,bright_ti4,confidence\n-33.90,18.40,305,high',
+        };
+      }
+      if (target.startsWith('https://earthquake.usgs.gov/')) {
+        counts.seismic += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            features: [{ geometry: { coordinates: [18.42, -33.92, 5] } }],
+          }),
+        };
+      }
+      throw new Error(`Unexpected URL: ${target}`);
+    }) as unknown as typeof fetch;
+
+    const endpoints: Array<{ name: string; path: string }> = [
+      { name: 'weather', path: '/api/context/weather?lat=-33.92&lon=18.42' },
+      { name: 'air-quality', path: '/api/context/air-quality?lat=-33.92&lon=18.42' },
+      { name: 'fires', path: '/api/context/fires' },
+      { name: 'seismic', path: '/api/context/seismic' },
+    ];
+
+    for (const ep of endpoints) {
+      // Cold burst: 5 concurrent requests coalesce into 1 upstream fetch set
+      const coldStart = performance.now();
+      const coldResponses = await Promise.all(Array.from({ length: 5 }, () => client(ep.path)));
+      const coldMs = performance.now() - coldStart;
+      for (const r of coldResponses) {
+        assert.equal(r.status, 200);
+        await r.json();
+      }
+
+      // Warm wave: 5 sequential requests hit cache with 0 upstream fetches
+      const warmStart = performance.now();
+      for (let i = 0; i < 5; i += 1) {
+        const r = await client(ep.path);
+        assert.equal(r.status, 200);
+        await r.json();
+      }
+      const warmAvgMs = (performance.now() - warmStart) / 5;
+
+      t.diagnostic(
+        `[benchmark] ${ep.name}: cold_burst_5=${coldMs.toFixed(1)}ms, warm_avg=${warmAvgMs.toFixed(2)}ms`
+      );
+      assert.ok(
+        warmAvgMs < coldMs,
+        `${ep.name} warm average (${warmAvgMs.toFixed(2)}ms) must be faster than cold (${coldMs.toFixed(1)}ms)`
+      );
+    }
+
+    assert.equal(counts.weather, 1, '10 weather requests must trigger only 1 upstream fetch');
+    assert.equal(counts.airQualityOpenMeteo, 1, '10 air-quality requests must trigger only 1 Open-Meteo fetch');
+    assert.equal(counts.airQualityOpenAq, 2, '10 air-quality requests must trigger only 1 OpenAQ location+latest pair');
+    assert.equal(counts.fires, 1, '10 fires requests must trigger only 1 FIRMS fetch');
+    assert.equal(counts.seismic, 1, '10 seismic requests must trigger only 1 USGS fetch');
+    t.diagnostic(
+      `[benchmark] upstream_calls_for_40_requests: weather=${counts.weather}, aq_openmeteo=${counts.airQualityOpenMeteo}, aq_openaq=${counts.airQualityOpenAq}, fires=${counts.fires}, seismic=${counts.seismic} (vs 60 uncached)`
+    );
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+    delete process.env.FIRMS_MAP_KEY;
+  }
 });
