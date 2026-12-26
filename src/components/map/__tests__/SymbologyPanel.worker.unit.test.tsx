@@ -194,7 +194,7 @@ describe('SymbologyPanel Web Worker integration', () => {
       assert.equal(rangeInputs.length, 3, 'expected 3 range sliders in Graduated Colours tab');
       const [classCountSlider, fillOpacitySlider, outlineWidthSlider] = rangeInputs;
 
-      const reverseCheckbox = dom.window.document.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      const reverseCheckbox = dom.window.document.querySelector<HTMLElement>('[role="checkbox"]');
       const outlineColorInput = dom.window.document.querySelector<HTMLInputElement>('input[type="color"]');
       assert.ok(reverseCheckbox, 'expected reverseColours checkbox');
       assert.ok(outlineColorInput, 'expected outlineColour input');

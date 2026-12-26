@@ -80,6 +80,7 @@ import {
   type EnrichedRowResult,
   type ImportColumnMapping,
 } from '../services/csvEnrichmentService.ts';
+import { toFirestoreTimestampMillis } from '../../lib/firestoreUtils.ts';
 import {
   GisUploadValidationError,
   MAX_COMPRESSED_UPLOAD_BYTES,
@@ -282,28 +283,14 @@ function serializeJobSummary(job: Pick<
   };
 }
 
-function normalizeTimestampMs(value: unknown, fallback = 0): number {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string') {
-    const parsed = Date.parse(value);
-    return Number.isFinite(parsed) ? parsed : fallback;
-  }
-  if (value && typeof value === 'object') {
-    const ts = value as { toMillis?: () => number; seconds?: number };
-    if (typeof ts.toMillis === 'function') return ts.toMillis();
-    if (typeof ts.seconds === 'number') return ts.seconds * 1000;
-  }
-  return fallback;
-}
-
 function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enrichedRows: EnrichedRowResult[]): ImportJob {
   const statusRaw = typeof data.status === 'string' ? data.status : 'completed';
   const status: ImportJob['status'] =
     statusRaw === 'queued' || statusRaw === 'running' || statusRaw === 'completed' || statusRaw === 'failed'
       ? statusRaw
       : 'completed';
-  const createdAt = normalizeTimestampMs(data.createdAt, 0);
-  const updatedAt = normalizeTimestampMs(data.updatedAt, createdAt);
+  const createdAt = toFirestoreTimestampMillis(data.createdAt, { allowString: true }) ?? 0;
+  const updatedAt = toFirestoreTimestampMillis(data.updatedAt, { allowString: true }) ?? createdAt;
   const errorRows = Array.isArray(data.errorRows) ? (data.errorRows as ImportErrorRow[]) : [];
 
   return {

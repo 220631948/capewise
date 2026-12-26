@@ -14,6 +14,9 @@
  *   - Guard that no shipped source file under src/ statically imports
  *     dossierPdfService and that FeasibilityDossierExportModal loads it
  *     dynamically
+ *   - Guard that ParcelPlanningTab.tsx does not statically import non-default
+ *     PermitWise sub-tabs (DepartureDeltaSimulator, OpportunityScoreCard,
+ *     Planning3DMassingView)
  *
  * ARCHITECTURE ROLE:
  *   Quality-regression suite member, executed by `npm run test:quality`
@@ -79,7 +82,7 @@ function relPath(fullPath: string): string {
 }
 
 describe('Drawer, Activity Panel & PDF Lazy-Import Discipline', () => {
-  test('2. RightDetailDrawer.tsx and DrawerShell.tsx bypass the drawer barrel and lazy tab modules', () => {
+  test('2. RightDetailDrawer.tsx and DrawerShell.tsx bypass the drawer barrel, lazy tab modules, and conditional modals/modes', () => {
     const shellFiles = [
       'src/components/map/RightDetailDrawer.tsx',
       'src/components/map/drawer/DrawerShell.tsx',
@@ -88,7 +91,7 @@ describe('Drawer, Activity Panel & PDF Lazy-Import Discipline', () => {
       /^@\/components\/map\/drawer$/,
       /^@\/components\/map\/drawer\/index$/,
       /^\.\/index$/,
-      /(?:^|\/)(PropertyTab|ValuationTab|PlanningTab|EnvironmentTab|DealsTab)$/,
+      /(?:^|\/)(PropertyTab|ValuationTab|PlanningTab|EnvironmentTab|DealsTab|SectionalUnitsTab|MultiParcelPortfolioSummary|AddDealDialog|CommercialSnapshotCheckoutModal|AnnotationEditor|AnnotationCard)$/,
     ];
 
     const offenders: string[] = [];
@@ -110,7 +113,41 @@ describe('Drawer, Activity Panel & PDF Lazy-Import Discipline', () => {
     assert.deepStrictEqual(
       offenders,
       [],
-      `Drawer shell files must import target modules directly without pulling lazy tabs: ${offenders.join(', ')}`,
+      `Drawer shell files must import target modules directly without pulling lazy tabs, modals, or secondary modes: ${offenders.join(', ')}`,
+    );
+  });
+
+  test('2b. MapToolsZone.tsx, MapSearchZone.tsx, and MapPage.tsx keep conditional panels, HUDs, and export helpers lazy', () => {
+    const guardedFiles: Array<{ file: string; forbidden: RegExp[] }> = [
+      {
+        file: 'src/pages/app/map/MapToolsZone.tsx',
+        forbidden: [/(?:^|\/)(SiteMeasurementHUD|ArcGisSpatialGeoprocessingHUD)$/],
+      },
+      {
+        file: 'src/pages/app/map/MapSearchZone.tsx',
+        forbidden: [/(?:^|\/)SpatialCommandBar$/],
+      },
+      {
+        file: 'src/pages/app/MapPage.tsx',
+        forbidden: [/(?:^|\/)(RailBookmarksPanel|RailProjectsPanel|liveLayerExport|geoExport|geminiService)$/],
+      },
+    ];
+
+    const offenders: string[] = [];
+    for (const { file, forbidden } of guardedFiles) {
+      const text = fs.readFileSync(path.resolve(REPO_ROOT, file), 'utf8');
+      const specifiers = extractStaticFromSpecifiers(text);
+      for (const spec of specifiers) {
+        if (forbidden.some((re) => re.test(spec))) {
+          offenders.push(`${file} -> ${spec}`);
+        }
+      }
+    }
+
+    assert.deepStrictEqual(
+      offenders,
+      [],
+      `Map workspace files must not statically import deferred panels, HUDs, or export helpers: ${offenders.join(', ')}`,
     );
   });
 
@@ -159,5 +196,36 @@ describe('Drawer, Activity Panel & PDF Lazy-Import Discipline', () => {
       /await\s+import\(\s*['"]@\/services\/dossierPdfService['"]\s*\)/,
       'FeasibilityDossierExportModal.tsx must dynamically import @/services/dossierPdfService during PDF download',
     );
+  });
+
+  test('5. ParcelPlanningTab.tsx does not statically import non-default PermitWise sub-tabs', () => {
+    const planningTabFile = path.join(SRC_ROOT, 'components/planning/ParcelPlanningTab.tsx');
+    const source = fs.readFileSync(planningTabFile, 'utf8');
+    const specifiers = extractStaticFromSpecifiers(source);
+    const forbiddenSubTabs = [
+      'DepartureDeltaSimulator',
+      'OpportunityScoreCard',
+      'Planning3DMassingView',
+    ];
+    const forbiddenPattern = new RegExp(`(?:^|/)(${forbiddenSubTabs.join('|')})$`);
+
+    const offenders = specifiers
+      .filter((spec) => forbiddenPattern.test(spec))
+      .map((spec) => `src/components/planning/ParcelPlanningTab.tsx -> ${spec}`);
+
+    assert.deepStrictEqual(
+      offenders,
+      [],
+      `ParcelPlanningTab.tsx must lazy-load non-default PermitWise sub-tabs instead of statically importing them: ${offenders.join(', ')}`,
+    );
+
+    const code = stripComments(source);
+    for (const subTab of forbiddenSubTabs) {
+      assert.match(
+        code,
+        new RegExp(`import\\(\\s*['"]\\.\\/permitwise\\/${subTab}['"]\\s*\\)`),
+        `ParcelPlanningTab.tsx must dynamically import ./permitwise/${subTab}`,
+      );
+    }
   });
 });
