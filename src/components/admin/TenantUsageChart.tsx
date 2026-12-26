@@ -49,6 +49,15 @@ import {
 import { motion } from 'motion/react';
 import { Activity } from 'lucide-react';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_GRID_PROPS,
+  CHART_TOOLTIP_CONTENT_STYLE,
+  CHART_TOOLTIP_CURSOR,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+} from '@/lib/chartTheme';
 
 interface TenantUsageData {
   tenantId: string;
@@ -92,27 +101,27 @@ export const TenantUsageChart: React.FC = () => {
       >
         <ResponsiveContainer width="100%" height={256} minWidth={100} minHeight={200}>
           <BarChart data={data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-default)" opacity={0.3} />
+            <CartesianGrid {...CHART_GRID_PROPS} />
             <XAxis 
               dataKey="tenantId" 
-              tick={{ fontSize: 10, fill: 'var(--fg-secondary)' }} 
+              tick={CHART_AXIS_TICK} 
               axisLine={false} 
               tickLine={false} 
             />
             <YAxis 
-              tick={{ fontSize: 10, fill: 'var(--fg-secondary)' }} 
+              tick={CHART_AXIS_TICK} 
               axisLine={false} 
               tickLine={false} 
             />
             <Tooltip 
-              cursor={{ fill: 'var(--bg-muted)', fillOpacity: 0.4 }} 
-              contentStyle={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-default)', borderRadius: '8px', fontSize: '11px', color: 'var(--fg-primary)' }}
-              itemStyle={{ color: 'var(--fg-primary)' }}
-              labelStyle={{ color: 'var(--fg-secondary)' }}
+              cursor={CHART_TOOLTIP_CURSOR} 
+              contentStyle={CHART_TOOLTIP_CONTENT_STYLE}
+              itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+              labelStyle={CHART_TOOLTIP_LABEL_STYLE}
             />
             <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
-            <Bar dataKey="apiCalls" name="API Interactions" fill="var(--color-primary-500)" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="activeUsers" name="Active Users" fill="var(--state-success)" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="apiCalls" name="API Interactions" fill={CHART_COLORS.series3} radius={[4, 4, 0, 0]} />
+            <Bar dataKey="activeUsers" name="Active Users" fill={CHART_COLORS.series2} radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </AccessibleChartContainer>
