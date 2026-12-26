@@ -103,7 +103,7 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 
 ## Git workflow
 
-- Never commit/work on trunk. Resolve trunk dynamically: `git rev-parse --abbrev-ref origin/HEAD` (→ `origin/master`; a `main` branch also exists — do not assume rename completed).
+- Never commit/work on trunk. Resolve trunk dynamically: `git rev-parse --abbrev-ref origin/HEAD` (→ `origin/master`; CI enforces `master` as the sole trunk branch).
 - Fetch upstream first (`git fetch --all --prune`), work on short-lived `feat/*`/`fix/*`/`chore/*` branches, rebase onto trunk, one branch per task, never mix unrelated work.
 - `git push --force` forbidden without authorization (use `--force-with-lease` on isolated branches only). Never force-push to trunk.
 - Diff hygiene before completing: `git status`, `git diff --stat`, `git diff`. Stage explicit paths, never `git add -A`. Conventional commits `type(scope): subject`.
@@ -116,8 +116,13 @@ Run before push/merge; paste output tails.
 ```bash
 npm run typecheck
 npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
+npm run ui:tokens
+npm run build
+npm run qa:lazy-chunks
 npm run test:discover
+npm run qa:conflict-markers
 npm run qa:test-scripts
+npm run qa:reachability
 npm run security:scan
 npm run security:gate
 npm run security:env-names
@@ -128,6 +133,7 @@ npm run docs:specs
 npm run docs:mermaid
 npm run governance:gate -- --dir .
 npm run jargon:gate -- --dir .
+npm --prefix functions run build
 ```
 
 Shell scripts additionally: `bash -n` + `shellcheck`.
