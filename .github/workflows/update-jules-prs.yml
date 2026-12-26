@@ -13,7 +13,8 @@
 #     branches would qualify for history rewrite, and even
 #     then we prefer merge updates to avoid force-push risks
 #   - Does NOT update drafts, conflicting PRs, or PRs carrying
-#     `do-not-merge` or `manual-review` labels
+#     `do-not-merge` or `no-autoupdate` labels (`manual-review`
+#     PRs are kept up to date while auto-merge remains disabled)
 #   - Rate-limits updates to avoid triggering CI unnecessarily
 #
 # WHAT IT DOES NOT DO:
@@ -28,7 +29,7 @@
 #
 # DEPENDENCIES:
 #   - gh CLI
-#   - Labels: do-not-merge, manual-review (opt-out blockers)
+#   - Labels: do-not-merge, no-autoupdate (branch-update opt-out blockers)
 #
 # CHANGE NOTES:
 #   - 2026-10-26: `UPDATE_EXIT=$?` after a bare assignment never ran on failure —
@@ -44,6 +45,10 @@
 #     `auto-merge` label gate, added explicit `isDraft` skip, and
 #     allowed both `master` and `main` base branches while continuing
 #     to skip `do-not-merge`, `manual-review`, and `CONFLICTING` PRs.
+#   - 2026-12-26: removed `manual-review` from the branch-update skip
+#     condition (keeping `do-not-merge`, `no-autoupdate`, draft, and
+#     conflict skips) and aligned sweep concurrency onto the shared
+#     `pr-branch-sync-sweep` group with `auto-rebase-and-merge.yml`.
 #   - 2026-12-26: expanded prerequisite GitHub App token check and
 #     step-summary remediation notice to clarify that fallback
 #     `workflow_dispatch` recovery via `jules-pr-reconcile.yml` only
@@ -70,7 +75,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}
+  group: pr-branch-sync-sweep
   cancel-in-progress: true
 
 jobs:
@@ -185,8 +190,8 @@ jobs:
               continue
             fi
 
-            # Skip if blocking labels are present
-            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review")' > /dev/null; then
+            # Skip if branch-update blocking labels are present
+            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "no-autoupdate")' > /dev/null; then
               echo "| #$PR_NUM | \`$HEAD_REF\` | ⏭ Skipped (blocked label) |" >> "$GITHUB_STEP_SUMMARY"
               SKIP_COUNT=$((SKIP_COUNT + 1))
               continue
