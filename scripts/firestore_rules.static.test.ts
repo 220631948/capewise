@@ -336,3 +336,33 @@ test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant
   assert.match(rowsBody, /allow update, delete:\s*if\s+isDocTenantMember\(\)/);
 });
 
+test('Firestore Rules: /deals/{dealId} allows verified tenant owners, assignees, and admins to update with immutable tenantId/ownerUid, and owners/admins/superadmins to delete', () => {
+  const dealMatch = rulesContent.match(/match\s+\/deals\/\{dealId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(dealMatch, 'match /deals/{dealId} rule block must exist in firestore.rules');
+  const body = dealMatch[1];
+
+  assert.match(body, /allow read:\s*if\s+isDocTenantMember\(\)\s*\|\|\s*isSuperAdmin\(\);/);
+  assert.match(body, /allow create:\s*if\s+\(isRequestOwnerMatch\(\)\s*&&\s*isRequestTenantMatch\(\)\)\s*\|\|\s*isSuperAdmin\(\);/);
+
+  const updateMatch = body.match(/allow update:\s*if\s*([\s\S]*?);/);
+  assert.ok(updateMatch, '/deals/{dealId} must define an allow update rule');
+  const updateRule = updateMatch[1];
+  assert.ok(updateRule.includes('isDocTenantMember()'), 'deal update must enforce isDocTenantMember()');
+  assert.ok(updateRule.includes('isRequestTenantMatch()'), 'deal update must enforce isRequestTenantMatch()');
+  assert.ok(updateRule.includes('isTenantUnchanged()'), 'deal update must enforce isTenantUnchanged()');
+  assert.ok(updateRule.includes('isOwnerUnchanged()'), 'deal update must keep ownerUid immutable');
+  assert.ok(updateRule.includes('isDocOwner()'), 'deal update must allow deal owners within tenant or solo scope');
+  assert.ok(updateRule.includes('isDocAssignee()'), 'deal update must allow assigned tenant members');
+  assert.ok(updateRule.includes("isTenantAdmin(resource.data.get('tenantId', ''))"), 'deal update must allow tenant admins');
+
+  const deleteMatch = body.match(/allow delete:\s*if\s*([\s\S]*?);/);
+  assert.ok(deleteMatch, '/deals/{dealId} must define an allow delete rule');
+  const deleteRule = deleteMatch[1];
+  assert.ok(deleteRule.includes('isSuperAdmin()'), 'deal delete must allow superadmins');
+  assert.ok(deleteRule.includes('isDocTenantMember()'), 'deal delete must enforce isDocTenantMember()');
+  assert.ok(deleteRule.includes('isDocOwner()'), 'deal delete must allow deal owners (tenant and solo)');
+  assert.ok(deleteRule.includes("isTenantAdmin(resource.data.get('tenantId', ''))"), 'deal delete must allow tenant admins');
+  assert.ok(!deleteRule.includes('isDocAssignee()'), 'deal delete must not allow non-owner assignees to delete');
+});
+
+

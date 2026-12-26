@@ -185,7 +185,10 @@ async function runInner() {
       'users/u-super': { uid: 'u-super', role: 'super_admin' },
       'user_profiles/u-su-a': { uid: 'u-su-a', role: 'standard_user', tenantId: 'tenant-A' },
       'user_profiles/u-su-b': { uid: 'u-su-b', role: 'standard_user', tenantId: 'tenant-B' },
-      'deals/deal-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'A' },
+      'deals/deal-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', assignedTo: ['u-su-c'], label: 'A' },
+      'deals/deal-A-del-owner': { ownerUid: 'u-su-a', tenantId: 'tenant-A', assignedTo: ['u-su-c'], label: 'A-del-owner' },
+      'deals/deal-A-del-admin': { ownerUid: 'u-su-a', tenantId: 'tenant-A', assignedTo: ['u-su-c'], label: 'A-del-admin' },
+      'deals/deal-solo': { ownerUid: 'u-solo', tenantId: '', label: 'Solo' },
       'deals/deal-B': { ownerUid: 'u-su-b', tenantId: 'tenant-B', label: 'B' },
       'drawings/draw-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A' },
       'drawings/draw-B': { ownerUid: 'u-su-b', tenantId: 'tenant-B' },
@@ -356,12 +359,32 @@ async function runInner() {
   await assert('ALLOW', 'deals/deal-A get by same-tenant standard_user', 'firestore.rules:354', READ('deals/deal-A', P.SU_A));
   await assert('DENY', 'deals/deal-B get by cross-tenant standard_user', 'firestore.rules:354', READ('deals/deal-B', P.SU_A));
   await assert('ALLOW', 'deals/deal-A get by super_admin', 'firestore.rules:354', READ('deals/deal-A', P.SUPER));
-  await assert('DENY', 'deals/deal-A update by cross-tenant standard_user', 'firestore.rules:356',
+  await assert('ALLOW', 'deals/deal-A update by tenant owner (u-su-a)', 'firestore.rules:420',
+    WRITE('deals/deal-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'owner-edit' }, 'update'));
+  await assert('ALLOW', 'deals/deal-A update by assigned same-tenant member (u-su-c)', 'firestore.rules:420',
+    WRITE('deals/deal-A', P.SU_C, { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'assignee-edit' }, 'update'));
+  await assert('DENY', 'deals/deal-A update by unassigned same-tenant member (u-su-d)', 'firestore.rules:420',
+    WRITE('deals/deal-A', P.SU_D, { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'unassigned-edit' }, 'update'));
+  await assert('DENY', 'deals/deal-A update attempting tenantId rebind', 'firestore.rules:420',
+    WRITE('deals/deal-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-B', label: 'rebind' }, 'update'));
+  await assert('DENY', 'deals/deal-A update attempting ownerUid mutation', 'firestore.rules:420',
+    WRITE('deals/deal-A', P.TA_A, { ownerUid: 'u-ta-a', tenantId: 'tenant-A', label: 'owner-hijack' }, 'update'));
+  await assert('DENY', 'deals/deal-A update by cross-tenant standard_user', 'firestore.rules:420',
     WRITE('deals/deal-A', P.SU_B, { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'hijack' }, 'update'));
-  await assert('ALLOW', 'deals/deal-A update by tenant_admin of that tenant', 'firestore.rules:356',
+  await assert('ALLOW', 'deals/deal-A update by tenant_admin of that tenant', 'firestore.rules:420',
     WRITE('deals/deal-A', P.TA_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'edited' }, 'update'));
-  await assert('DENY', 'deals/deal-A update by OTHER tenant_admin', 'firestore.rules:356',
+  await assert('DENY', 'deals/deal-A update by OTHER tenant_admin', 'firestore.rules:420',
     WRITE('deals/deal-A', P.TA_B, { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'edited' }, 'update'));
+  await assert('DENY', 'deals/deal-A delete by non-owner assignee (u-su-c)', 'firestore.rules:432',
+    DEL('deals/deal-A', P.SU_C));
+  await assert('DENY', 'deals/deal-A delete by cross-tenant standard_user', 'firestore.rules:432',
+    DEL('deals/deal-A', P.SU_B));
+  await assert('ALLOW', 'deals/deal-A-del-owner delete by tenant owner (u-su-a)', 'firestore.rules:432',
+    DEL('deals/deal-A-del-owner', P.SU_A));
+  await assert('ALLOW', 'deals/deal-A-del-admin delete by tenant_admin of that tenant', 'firestore.rules:432',
+    DEL('deals/deal-A-del-admin', P.TA_A));
+  await assert('ALLOW', 'deals/deal-solo delete by solo owner (u-solo)', 'firestore.rules:432',
+    DEL('deals/deal-solo', P.SOLO));
   await assert('ALLOW', 'deals/deal-new create in own tenant as standard_user', 'firestore.rules:355',
     WRITE('deals/deal-new', P.SU_B, { ownerUid: 'u-su-b', tenantId: 'tenant-B' }, 'create'));
   await assert('DENY', 'deals/deal-x create writing into ANOTHER tenant', 'firestore.rules:355',

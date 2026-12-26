@@ -206,6 +206,19 @@ service cloud.firestore {
       );
     }
 
+    // Keeps DealRecord.ownerUid immutable on client updates so deal provenance remains intact.
+    function isOwnerUnchanged() {
+      return isSuperAdmin() || (
+        request.resource.data.get('ownerUid', '') == resource.data.get('ownerUid', '')
+      );
+    }
+
+    function isDocAssignee() {
+      return isAuth() &&
+        resource.data.get('assignedTo', []) is list &&
+        request.auth.uid in resource.data.get('assignedTo', []);
+    }
+
     function isRequestOwnerMatch() {
       return isAuth() && request.resource.data.get('ownerUid', '') == request.auth.uid;
     }
@@ -409,14 +422,31 @@ service cloud.firestore {
     }
 
     // ─── Deals ───────────────────────────────────────────────────────
-    // 2026-09-04 BACKEND/SECURITY: tightened per P1 TRUST review — create
-    // requires owner + tenant match; update requires owner/tenant-admin plus
-    // request tenant match so cross-tenant members cannot overwrite deals.
+    // 2026-12-26 SHARED PIPELINE: verified tenant members who own or are
+    // assigned to a deal, plus tenant admins, can update deals while keeping
+    // tenantId and ownerUid immutable; tenant deal owners, solo owners,
+    // tenant admins, and superadmins can delete deals.
     match /deals/{dealId} {
       allow read: if isDocTenantMember() || isSuperAdmin();
       allow create: if (isRequestOwnerMatch() && isRequestTenantMatch()) || isSuperAdmin();
-      allow update: if (isDocOwnerInScope() || isTenantAdmin(resource.data.get('tenantId', ''))) && isRequestTenantMatch();
-      allow delete: if isDocOwnerInScope() || isSuperAdmin();
+      allow update: if isSuperAdmin() || (
+        isDocTenantMember() &&
+        isRequestTenantMatch() &&
+        isTenantUnchanged() &&
+        isOwnerUnchanged() &&
+        (
+          isDocOwner() ||
+          isDocAssignee() ||
+          isTenantAdmin(resource.data.get('tenantId', ''))
+        )
+      );
+      allow delete: if isSuperAdmin() || (
+        isDocTenantMember() &&
+        (
+          isDocOwner() ||
+          isTenantAdmin(resource.data.get('tenantId', ''))
+        )
+      );
     }
 
     // ─── Tasks (user-scoped) ─────────────────────────────────────────

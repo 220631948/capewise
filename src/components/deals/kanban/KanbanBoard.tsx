@@ -75,11 +75,11 @@ import type { DealPriority, DealRecord, DealStage } from '@/types/domain';
 import { formatZar } from '@/utils/formatters';
 
 type EnrichedDeal = DealRecord & {
-  zoning: string;
-  floorFactor: number;
-  capRate: number;
+  zoning?: string;
+  floorFactor?: number | null;
+  capRate?: number;
   monthlyRatesZar: number;
-  netAnnualYield: number;
+  netAnnualYield?: number | null;
   priority: DealPriority;
 };
 
@@ -87,11 +87,13 @@ interface KanbanBoardProps {
   stages: PipelineStageConfig[];
   deals: EnrichedDeal[];
   filteredDeals?: EnrichedDeal[];
+  resolveAssigneeLabel?: (deal: DealRecord) => string;
   onStageChange: (dealId: string, newStage: DealStage) => Promise<boolean | void> | boolean | void;
   onLocate: (deal: DealRecord) => void;
   onAdvance: (dealId: string, stage: DealStage) => void;
   onPrev: (dealId: string, stage: DealStage) => void;
   onSelect?: (deal: DealRecord) => void;
+  onDelete?: (deal: DealRecord) => void;
   onBulkMove?: (fromStage: DealStage, toStage: DealStage, dealIds: string[]) => void;
   pendingDealIds?: Set<string>;
   isSyncingPending?: boolean;
@@ -99,7 +101,7 @@ interface KanbanBoardProps {
   className?: string;
 }
 
-export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filteredDeals, onStageChange, onLocate, onAdvance, onPrev, onSelect, onBulkMove, pendingDealIds, isSyncingPending = false, onRetrySync }) => {
+export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filteredDeals, resolveAssigneeLabel, onStageChange, onLocate, onAdvance, onPrev, onSelect, onDelete, onBulkMove, pendingDealIds, isSyncingPending = false, onRetrySync }) => {
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
 
   const sensors = useSensors(
@@ -158,6 +160,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filtere
                     key={deal.id}
                     deal={deal}
                     stageConfig={stg}
+                    assigneeLabel={resolveAssigneeLabel ? resolveAssigneeLabel(deal) : undefined}
                     isUnsynced={pendingDealIds?.has(deal.id) ?? false}
                     isSyncing={isSyncingPending}
                     onRetrySync={onRetrySync ? () => onRetrySync(deal.id) : undefined}
@@ -165,6 +168,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filtere
                     onAdvance={() => onAdvance(deal.id, deal.stage as DealStage)}
                     onPrev={() => onPrev(deal.id, deal.stage as DealStage)}
                     onSelect={onSelect ? () => onSelect(deal) : undefined}
+                    onDelete={onDelete ? () => onDelete(deal) : undefined}
                   />
                 ))
               )}

@@ -60,7 +60,7 @@
 
 import React from 'react';
 import { Link } from 'react-router';
-import { GripVertical, MapPin, Calendar, Clock3, User, Building2, Map as MapIcon, FileText, ChevronLeft, ChevronRight, FileCheck, RefreshCw, CloudOff } from 'lucide-react';
+import { GripVertical, MapPin, Calendar, Clock3, User, Building2, Map as MapIcon, FileText, ChevronLeft, ChevronRight, FileCheck, RefreshCw, CloudOff, Trash2 } from 'lucide-react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
@@ -85,8 +85,16 @@ function nextActionForStage(stage: string): string {
 }
 
 interface KanbanCardProps {
-  deal: DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority };
+  deal: DealRecord & {
+    zoning?: string;
+    floorFactor?: number | null;
+    capRate?: number;
+    monthlyRatesZar: number;
+    netAnnualYield?: number | null;
+    priority: DealPriority;
+  };
   stageConfig: PipelineStageConfig;
+  assigneeLabel?: string;
   isUnsynced?: boolean;
   isSyncing?: boolean;
   onRetrySync?: () => void;
@@ -94,16 +102,35 @@ interface KanbanCardProps {
   onAdvance: () => void;
   onPrev: () => void;
   onSelect?: () => void;
+  onDelete?: () => void;
 }
 
-export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUnsynced = false, isSyncing = false, onRetrySync, onLocate, onAdvance, onPrev, onSelect }) => {
+export const KanbanCard: React.FC<KanbanCardProps> = ({
+  deal,
+  stageConfig,
+  assigneeLabel,
+  isUnsynced = false,
+  isSyncing = false,
+  onRetrySync,
+  onLocate,
+  onAdvance,
+  onPrev,
+  onSelect,
+  onDelete,
+}) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: deal.id, data: { stage: deal.stage } });
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.6 : 1,
   };
-  const assigned = (deal.assignedTo ?? []).join(', ') || (deal.ownerUid ?? '—');
+  const assigned = assigneeLabel || 'Team member';
+  const hasVerifiedYield = typeof deal.netAnnualYield === 'number' && Number.isFinite(deal.netAnnualYield);
+  const zoningDisplay = deal.zoning && deal.zoning !== 'Unverified'
+    ? (typeof deal.floorFactor === 'number' && Number.isFinite(deal.floorFactor)
+        ? `${deal.floorFactor} FAR (${deal.zoning})`
+        : deal.zoning)
+    : 'Unverified';
   const updatedAt = typeof deal.updatedAt === 'string' ? deal.updatedAt.slice(0, 10) : '—';
   const createdAt = typeof deal.createdAt === 'string' ? deal.createdAt.slice(0, 10) : '—';
   return (
@@ -187,7 +214,9 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
         </div>
         <div className="flex items-baseline justify-between mb-2 gap-2">
           <div className="font-mono text-sm font-bold text-state-success">{formatZar(deal.value)}</div>
-          <div className="text-[10px] font-mono text-state-warning font-bold bg-state-warning/10 px-1.5 py-0.5 rounded shrink-0">{deal.netAnnualYield}% Yield</div>
+          <div className="text-[10px] font-mono text-state-warning font-bold bg-state-warning/10 px-1.5 py-0.5 rounded shrink-0">
+            {hasVerifiedYield ? `${deal.netAnnualYield}% Yield` : 'Yield Unverified'}
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-1 text-[10px] font-mono text-surface-400 bg-surface-900/80 p-2 rounded-lg border border-surface-800 mb-2">
           <div>
@@ -198,7 +227,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
           <div>
             <span className="text-surface-500 block">FAR / Zoning:</span>
             <span className="text-primary-300 font-semibold">
-              {deal.floorFactor} FAR ({deal.zoning})
+              {zoningDisplay}
             </span>
           </div>
         </div>
@@ -272,6 +301,17 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
           </Link>
         </div>
         <div className="flex items-center gap-1">
+          {onDelete && (
+            <button
+              type="button"
+              onClick={onDelete}
+              aria-label={`Delete ${deal.projectName || deal.parcelId}`}
+              className="p-1 rounded bg-surface-700 hover:bg-state-error/20 text-surface-300 hover:text-state-error transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
+              title="Delete Deal"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
           {deal.stage !== 'lead' && (
             <button
               type="button"
