@@ -851,24 +851,25 @@ export const FeatureVerificationPage: React.FC = () => {
                       >
                         <ResponsiveContainer width="100%" height={256} minWidth={100} minHeight={200}>
                           <LineChart data={PREDICTIVE_SURVEYS} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" opacity={0.6} />
-                            <XAxis dataKey="year" stroke="#64748b" fontSize={10} fontStyle="bold" />
-                            <YAxis stroke="#64748b" fontSize={10} fontStyle="bold" label={{ value: 'Index %', angle: -90, position: 'insideLeft', offset: 10, fill: '#64748b' }} />
+                            <CartesianGrid strokeDasharray="3 3" stroke="var(--border-default)" opacity={0.6} />
+                            <XAxis dataKey="year" stroke="var(--fg-secondary)" tick={{ fill: 'var(--fg-secondary)' }} fontSize={10} fontStyle="bold" />
+                            <YAxis stroke="var(--fg-secondary)" tick={{ fill: 'var(--fg-secondary)' }} fontSize={10} fontStyle="bold" label={{ value: 'Index %', angle: -90, position: 'insideLeft', offset: 10, fill: 'var(--fg-secondary)' }} />
                             <Tooltip 
-                              contentStyle={{ backgroundColor: '#0f172a', borderColor: '#312e81', color: '#fff', borderRadius: '8px', fontSize: '11px', fontFamily: 'monospace' }}
+                              contentStyle={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-default)', color: 'var(--fg-primary)', borderRadius: '8px', fontSize: '11px', fontFamily: 'monospace' }}
+                              labelStyle={{ color: 'var(--fg-secondary)' }}
                             />
                             {/* Prediction Reference Area */}
                             <ReferenceArea 
                               x1="2026" 
                               x2="2030" 
-                              fill="#0e98d9" 
+                              fill="var(--color-primary-500)" 
                               fillOpacity={0.06} 
-                              label={{ value: 'PREDICTED MODELING WINDOW', position: 'top', fill: '#0e98d9', fontSize: 8, fontWeight: 'bold' }} 
+                              label={{ value: 'PREDICTED MODELING WINDOW', position: 'top', fill: 'var(--fg-secondary)', fontSize: 8, fontWeight: 'bold' }} 
                             />
                             <Line 
                               type="monotone" 
                               dataKey="baseline" 
-                              stroke="#0ea5e9" 
+                              stroke="var(--state-info)" 
                               strokeWidth={2} 
                               dot={false}
                               name="Baseline Model index" 
@@ -876,7 +877,7 @@ export const FeatureVerificationPage: React.FC = () => {
                             <Line 
                               type="monotone" 
                               dataKey={activeSeriesKey} 
-                              stroke="#0e98d9" 
+                              stroke="var(--color-primary-500)" 
                               strokeWidth={2.5} 
                               name={activeSeriesName} 
                             />
