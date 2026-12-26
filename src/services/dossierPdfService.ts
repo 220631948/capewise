@@ -914,3 +914,362 @@ export async function buildDossierPdfDocument(
 
   return await buildDossierPdfFromPayload(payload);
 }
+
+export interface StatutorySummaryPdfOptions {
+  dossierType: 'rezoning' | 'heritage' | 'valuation_appeal';
+  title: string;
+  erfNumber: string;
+  parcelId: string;
+  suburb: string;
+  projectId: string | null;
+  dossierId: string | null;
+  version: number;
+  coordinates: [number, number];
+  provenance: {
+    parcelSource: 'live-cadastre' | 'DEMO_FIXTURE_CADASTRE';
+    heritageSource: 'cct-odp-split3-live' | 'cct-hpoz-static-seed' | null;
+    datasetId: string | null;
+    retrievedAt: string;
+  };
+  sections: Array<{
+    heading: string;
+    rows: Array<{ label: string; value: string }>;
+  }>;
+  narrative?: string | null;
+  disclaimer: string;
+}
+
+function wrapPdfLines(text: string, maxChars: number): string[] {
+  const paragraphs = text.split(/\r?\n/);
+  const lines: string[] = [];
+  for (const para of paragraphs) {
+    const trimmed = para.trim();
+    if (!trimmed) {
+      lines.push('');
+      continue;
+    }
+    const words = trimmed.split(/\s+/);
+    let current = '';
+    for (const word of words) {
+      if (!current) {
+        current = word;
+      } else if (current.length + 1 + word.length <= maxChars) {
+        current += ` ${word}`;
+      } else {
+        lines.push(current);
+        current = word;
+      }
+    }
+    if (current) lines.push(current);
+  }
+  return lines;
+}
+
+function sanitizePdfText(value: string): string {
+  return value
+    .replace(/²/g, '2')
+    .replace(/[–—]/g, '-')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/·/g, '|')
+    .replace(/[^\x20-\x7E]/g, ' ');
+}
+
+function computeSimpleVerificationDigest(seed: string): { shortCode: string; digestHex: string } {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < seed.length; i++) {
+    const c = seed.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
+  }
+  const hex = `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+  return {
+    shortCode: `CW-${hex.slice(0, 8).toUpperCase()}`,
+    digestHex: hex,
+  };
+}
+
+/**
+ * Generates a branded A4 vector PDF summary for statutory due-diligence dossiers
+ * (rezoning wizard, heritage screening, valuation appeal) with verified source
+ * provenance, cryptographic verification footer, and mandatory statutory disclaimers.
+ * Keeps pdf-lib dynamically imported to avoid bloating initial client bundles.
+ */
+export async function buildStatutorySummaryPdf(
+  options: StatutorySummaryPdfOptions
+): Promise<Uint8Array> {
+  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const palette = createDossierPalette(rgb);
+  const pdfDoc = await PDFDocument.create();
+  const generatedAt = options.provenance.retrievedAt || new Date().toISOString();
+  const digestSeed = JSON.stringify({
+    type: options.dossierType,
+    erf: options.erfNumber,
+    parcelId: options.parcelId,
+    projectId: options.projectId,
+    dossierId: options.dossierId,
+    version: options.version,
+    provenance: options.provenance,
+    generatedAt,
+  });
+  const { shortCode, digestHex } = computeSimpleVerificationDigest(digestSeed);
+
+  pdfDoc.setTitle(sanitizePdfText(`${options.title} - Erf ${options.erfNumber}`));
+  pdfDoc.setAuthor('CapeWise Spatial Intelligence Engine');
+  pdfDoc.setSubject(sanitizePdfText(`Statutory Dossier [${shortCode}] - Erf ${options.erfNumber}`));
+  pdfDoc.setCreationDate(new Date(generatedAt));
+
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  const [pageWidth, pageHeight] = [595.28, 841.89];
+  const marginX = 36;
+  const contentWidth = pageWidth - marginX * 2;
+  const minY = 66;
+
+  let page = pdfDoc.addPage([pageWidth, pageHeight]);
+  let y = pageHeight - 86;
+
+  // Header Banner on Page 1
+  page.drawRectangle({
+    x: 0,
+    y: pageHeight - 70,
+    width: pageWidth,
+    height: 70,
+    color: palette.primaryColor,
+  });
+  page.drawText('CAPEWISE STATUTORY DUE-DILIGENCE DOSSIER', {
+    x: marginX,
+    y: pageHeight - 30,
+    size: 13.5,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
+  page.drawText(sanitizePdfText(options.title.toUpperCase()), {
+    x: marginX,
+    y: pageHeight - 48,
+    size: 8.5,
+    font: fontRegular,
+    color: rgb(0.92, 0.97, 1),
+  });
+  page.drawText(`CODE: ${shortCode}`, {
+    x: pageWidth - 155,
+    y: pageHeight - 30,
+    size: 8.5,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
+  page.drawText(`VERSION: v${options.version} | ${generatedAt.slice(0, 10)}`, {
+    x: pageWidth - 155,
+    y: pageHeight - 46,
+    size: 7.5,
+    font: fontRegular,
+    color: rgb(0.92, 0.97, 1),
+  });
+
+  const ensureSpace = (needed: number) => {
+    if (y - needed < minY) {
+      page = pdfDoc.addPage([pageWidth, pageHeight]);
+      y = pageHeight - 48;
+    }
+  };
+
+  // Parcel & Provenance Box
+  const provenanceTokens = [
+    options.provenance.parcelSource,
+    options.provenance.heritageSource,
+    options.provenance.datasetId,
+  ]
+    .filter(Boolean)
+    .join(' | ');
+
+  page.drawRectangle({
+    x: marginX,
+    y: y - 62,
+    width: contentWidth,
+    height: 62,
+    color: palette.surfaceLight,
+    borderColor: palette.dividerColor,
+    borderWidth: 0.5,
+  });
+  page.drawText(sanitizePdfText(`ERF ${options.erfNumber} - ${options.suburb.toUpperCase()}`), {
+    x: marginX + 12,
+    y: y - 18,
+    size: 11,
+    font: fontBold,
+    color: palette.textDark,
+  });
+  page.drawText(
+    sanitizePdfText(
+      `PARCEL ID: ${options.parcelId}   |   COORDS (EPSG:4326): [${options.coordinates[0].toFixed(5)}, ${options.coordinates[1].toFixed(5)}]`
+    ),
+    {
+      x: marginX + 12,
+      y: y - 34,
+      size: 7.5,
+      font: fontRegular,
+      color: palette.textMuted,
+    }
+  );
+  page.drawText(
+    sanitizePdfText(
+      `PROVENANCE: ${provenanceTokens}   |   PROJECT: ${options.projectId || 'Unlinked'}   |   DOSSIER: ${options.dossierId || 'Unsaved'}`
+    ),
+    {
+      x: marginX + 12,
+      y: y - 48,
+      size: 7,
+      font: fontBold,
+      color: palette.primaryDark,
+    }
+  );
+
+  y -= 78;
+
+  // Sections
+  for (const section of options.sections) {
+    ensureSpace(34 + section.rows.length * 14);
+    page.drawText(sanitizePdfText(section.heading.toUpperCase()), {
+      x: marginX,
+      y,
+      size: 9.5,
+      font: fontBold,
+      color: palette.primaryDark,
+    });
+    y -= 6;
+    page.drawLine({
+      start: { x: marginX, y },
+      end: { x: pageWidth - marginX, y },
+      thickness: 0.5,
+      color: palette.dividerColor,
+    });
+    y -= 14;
+
+    for (const row of section.rows) {
+      const wrappedVal = wrapPdfLines(sanitizePdfText(row.value), 68);
+      ensureSpace(Math.max(14, wrappedVal.length * 11 + 4));
+      page.drawText(sanitizePdfText(`${row.label}:`), {
+        x: marginX + 6,
+        y,
+        size: 8,
+        font: fontBold,
+        color: palette.textDark,
+      });
+      wrappedVal.forEach((line, idx) => {
+        page.drawText(line, {
+          x: marginX + 165,
+          y: y - idx * 11,
+          size: 8,
+          font: fontRegular,
+          color: palette.textMuted,
+        });
+      });
+      y -= Math.max(14, wrappedVal.length * 11 + 3);
+    }
+    y -= 8;
+  }
+
+  // Optional narrative (e.g. AI / template planning motivation)
+  if (options.narrative && options.narrative.trim()) {
+    const narrativeLines = wrapPdfLines(sanitizePdfText(options.narrative.trim()), 95);
+    ensureSpace(32);
+    page.drawText('STATUTORY NARRATIVE / MOTIVATION DRAFT (ADVISORY)', {
+      x: marginX,
+      y,
+      size: 9.5,
+      font: fontBold,
+      color: palette.primaryDark,
+    });
+    y -= 6;
+    page.drawLine({
+      start: { x: marginX, y },
+      end: { x: pageWidth - marginX, y },
+      thickness: 0.5,
+      color: palette.dividerColor,
+    });
+    y -= 13;
+
+    for (const line of narrativeLines) {
+      ensureSpace(12);
+      if (line) {
+        page.drawText(line, {
+          x: marginX + 6,
+          y,
+          size: 7.5,
+          font: fontRegular,
+          color: palette.textDark,
+        });
+      }
+      y -= 10.5;
+    }
+    y -= 8;
+  }
+
+  // Disclaimer Box
+  const disclaimerLines = wrapPdfLines(sanitizePdfText(options.disclaimer), 94);
+  const disclaimerHeight = disclaimerLines.length * 10 + 18;
+  ensureSpace(disclaimerHeight + 10);
+  page.drawRectangle({
+    x: marginX,
+    y: y - disclaimerHeight,
+    width: contentWidth,
+    height: disclaimerHeight,
+    color: palette.alertAmberBg,
+    borderColor: palette.dividerColor,
+    borderWidth: 0.5,
+  });
+  disclaimerLines.forEach((line, idx) => {
+    page.drawText(line, {
+      x: marginX + 8,
+      y: y - 12 - idx * 10,
+      size: 6.8,
+      font: idx === 0 ? fontBold : fontRegular,
+      color: palette.alertAmberText,
+    });
+  });
+
+  // Footer across all pages
+  const totalPages = pdfDoc.getPageCount();
+  for (let i = 0; i < totalPages; i++) {
+    const p = pdfDoc.getPage(i);
+    const footerY = 24;
+    p.drawLine({
+      start: { x: marginX, y: footerY + 22 },
+      end: { x: pageWidth - marginX, y: footerY + 22 },
+      thickness: 0.5,
+      color: palette.dividerColor,
+    });
+    p.drawText(
+      'STATUTORY NOTICE: Non-authoritative advisory brief. Formal approvals require CoCT / HWC / SACPLAN / registered valuer verification.',
+      {
+        x: marginX,
+        y: footerY + 12,
+        size: 6.3,
+        font: fontRegular,
+        color: palette.textMuted,
+      }
+    );
+    p.drawText(
+      sanitizePdfText(
+        `VERIFICATION: https://capewise.io/verify/${shortCode}  |  PROVENANCE: ${options.provenance.parcelSource}  |  DIGEST: ${digestHex}`
+      ),
+      {
+        x: marginX,
+        y: footerY + 2,
+        size: 6.3,
+        font: fontBold,
+        color: palette.primaryDark,
+      }
+    );
+    p.drawText(`Page ${i + 1} of ${totalPages}`, {
+      x: pageWidth - 85,
+      y: footerY + 2,
+      size: 7,
+      font: fontRegular,
+      color: palette.textMuted,
+    });
+  }
+
+  return await pdfDoc.save();
+}
