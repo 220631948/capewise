@@ -65,6 +65,7 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  Share2,
   Shield,
   Trash2,
   UserPlus,
@@ -75,6 +76,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { buildMapShareUrl } from '@/pages/app/map/useMapSessionBinding';
+import { buildSpatialReviewInviteText } from '@/services/googleMeetService';
 import {
   createGoogleMeetSpace,
   createSharedMapWorkspace,
@@ -98,6 +100,8 @@ export type CollaborationTab = 'workspace' | 'comments' | 'meet';
 
 export interface CollaborationPanelProps {
   onClose?: () => void;
+  getShareUrl?: () => string;
+  onShareMapLink?: () => Promise<boolean | void> | boolean | void;
   currentViewport?: WorkspaceViewportSnapshot;
   activeWorkspace?: ClientSharedMapWorkspace | null;
   activeShareToken?: string | null;
@@ -147,6 +151,8 @@ function formatShortTime(iso: string): string {
 
 export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
   onClose,
+  getShareUrl,
+  onShareMapLink,
   currentViewport = DEFAULT_VIEWPORT,
   activeWorkspace = null,
   activeShareToken = null,
@@ -198,6 +204,8 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
   const [meetError, setMeetError] = useState<string | null>(null);
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
   const [copiedMeetLink, setCopiedMeetLink] = useState(false);
+  const [copiedCombinedInvite, setCopiedCombinedInvite] = useState(false);
+  const [copiedQuickMapLink, setCopiedQuickMapLink] = useState(false);
 
   // Automatically switch to Comments tab when user drops a pin or clicks a map pin
   useEffect(() => {
@@ -551,6 +559,47 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
     }
   };
 
+  const handleCopyCombinedInvite = async () => {
+    if (!meetSpace?.meetingUri) return;
+    try {
+      const mapUrl = shareUrl || (getShareUrl ? getShareUrl() : null);
+      const inviteText = buildSpatialReviewInviteText(meetSpace.meetingUri, mapUrl);
+      await navigator.clipboard.writeText(inviteText);
+      setCopiedCombinedInvite(true);
+      setTimeout(() => setCopiedCombinedInvite(false), 2000);
+    } catch {
+      setMeetError('Unable to copy invite to clipboard.');
+    }
+  };
+
+  const handleCopyQuickMapLink = async () => {
+    setErrorMessage(null);
+    if (onShareMapLink) {
+      try {
+        const result = await onShareMapLink();
+        if (result === false) {
+          setErrorMessage('Could not copy the map link. Please try again.');
+          return;
+        }
+        setCopiedQuickMapLink(true);
+        setTimeout(() => setCopiedQuickMapLink(false), 2000);
+      } catch {
+        setErrorMessage('Could not copy the map link. Please try again.');
+      }
+      return;
+    }
+
+    if (getShareUrl) {
+      try {
+        await navigator.clipboard.writeText(getShareUrl());
+        setCopiedQuickMapLink(true);
+        setTimeout(() => setCopiedQuickMapLink(false), 2000);
+      } catch {
+        setErrorMessage('Could not copy the map link. Please try again.');
+      }
+    }
+  };
+
   return (
     <div className="flex flex-col max-h-[82vh] bg-surface-50 text-surface-900 rounded-2xl overflow-hidden">
       {/* Header */}
@@ -729,6 +778,32 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                     </Button>
                   </form>
                 </>
+              )}
+
+              {!activeWorkspace && (onShareMapLink || getShareUrl) && (
+                <div className="rounded-xl border border-surface-200 bg-surface-100/70 p-3 space-y-2">
+                  <p className="text-xs text-surface-600">
+                    Or copy a direct link to this exact map viewport, zoom level, and active layers.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void handleCopyQuickMapLink()}
+                    className="w-full min-h-[44px] text-xs font-semibold"
+                  >
+                    {copiedQuickMapLink ? (
+                      <>
+                        <Check className="w-4 h-4 mr-1.5 text-state-success" aria-hidden="true" />
+                        Map Link Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                        Copy Map Link
+                      </>
+                    )}
+                  </Button>
+                </div>
               )}
             </section>
 
@@ -1299,6 +1374,27 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                       New Room
                     </Button>
                   </div>
+
+                  {(shareUrl || getShareUrl) && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => void handleCopyCombinedInvite()}
+                      className="w-full min-h-[44px] text-xs font-semibold"
+                    >
+                      {copiedCombinedInvite ? (
+                        <>
+                          <Check className="w-4 h-4 mr-1.5 text-state-success" aria-hidden="true" />
+                          Invite Copied
+                        </>
+                      ) : (
+                        <>
+                          <Share2 className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                          Copy Invite + Map Link
+                        </>
+                      )}
+                    </Button>
+                  )}
                 </div>
               )}
             </div>

@@ -43,6 +43,8 @@
  *   - Google Keep API requires Workspace enterprise scopes.
  *   - Phase C (Task 1): fetchDbData attaches the Firebase ID token (Bearer)
  *     to GET /api/db/* reads (requireAuth + RequesterScope server-side).
+ *   - 2026-12-26: Delegated Google Meet space provisioning to shared
+ *     src/services/googleMeetService.ts helper.
  *
  * AI AGENT NOTES:
  *   - The property ID used for relational lookups is
@@ -52,6 +54,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePropertyAttachments } from '@/hooks/usePropertyAttachments';
+import { createGoogleMeetSpace } from '@/services/googleMeetService';
 import { 
   FileSpreadsheet, 
   FileText, 
@@ -1114,22 +1117,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         setActionError(prev => ({ ...prev, meet: null }));
 
     try {
-      const res = await fetch('https://meet.googleapis.com/v2/spaces', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({}),
-      });
-
-      if (!res.ok) {
-        throw new Error(`Google Meet creation response: ${res.statusText}`);
-      }
-
-      const data = await res.json();
-      const url = data.meetingUri || `https://meet.google.com/${data.meetingCode || 'room'}`;
-      const code = data.meetingCode || data.name?.split('/')?.[1] || 'Room';
+      const { meetingUri: url, meetingCode: code } = await createGoogleMeetSpace(googleAccessToken);
 
       setCreatedMeet({ url, code });
       

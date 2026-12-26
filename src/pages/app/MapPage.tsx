@@ -410,7 +410,10 @@ import {
 const MAP_VIEWPORT_STYLE: React.CSSProperties = { width: "100%", height: "100%" };
 
 import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
-import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import {
+  useOverlayRegistry,
+  forwardHudExclusiveExpandWindowEvent,
+} from "@/store/overlayRegistryStore";
 import { GuestMapTip } from "@/components/map/GuestMapTip";
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
@@ -1037,6 +1040,15 @@ export const MapPage = () => {
     setMapViewportRetryCount((count) => count + 1);
   }, [setMapViewportLoadError, setMapViewportRetryCount]);
 
+  // Single typed window bridge forwarding external capewise:hud:exclusive-expand
+  // CustomEvents (e.g. QA exclusivity probes) into useOverlayRegistry.
+  useEffect(() => {
+    window.addEventListener('capewise:hud:exclusive-expand', forwardHudExclusiveExpandWindowEvent);
+    return () => {
+      window.removeEventListener('capewise:hud:exclusive-expand', forwardHudExclusiveExpandWindowEvent);
+    };
+  }, []);
+
   useEffect(() => {
     const handler = (e: any) => {
       if (e.detail?.selectedParcel) {
@@ -1048,8 +1060,8 @@ export const MapPage = () => {
       setIsSuitabilityStudioOpen(true);
       useOverlayRegistry.getState().setActiveMajorOverlay('suitability-studio');
       // Yield: opening the studio collapses transient HUDs (FAB submenu,
-      // controller, legend, minimap) via the exclusive-expand bus.
-      window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'suitability-studio' } }));
+      // controller, legend, minimap) via the overlay registry exclusivity state.
+      useOverlayRegistry.getState().requestHudExclusiveExpand('suitability-studio');
     };
     window.addEventListener('capewise:open-suitability-studio', handler as EventListener);
     return () => window.removeEventListener('capewise:open-suitability-studio', handler as EventListener);
@@ -1721,17 +1733,21 @@ export const MapPage = () => {
     );
   }, [debouncedUrlSyncSnapshot, setSearchParams]);
 
-  const handleShareMapLink = useCallback(async () => {
+  const getMapShareUrl = useCallback(() => {
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const pathname = typeof window !== 'undefined' ? window.location.pathname : '/app/map';
     const currentView = viewStateRef.current;
-    const shareUrl = buildMapShareUrl(origin, pathname, searchParams, {
+    return buildMapShareUrl(origin, pathname, searchParams, {
       lat: currentView.latitude,
       lng: currentView.longitude,
       zoom: currentView.zoom,
       activeLayers,
       baseMap: baseMap as string,
     });
+  }, [searchParams, activeLayers, baseMap]);
+
+  const handleShareMapLink = useCallback(async (): Promise<boolean> => {
+    const shareUrl = getMapShareUrl();
     try {
       if (!navigator?.clipboard?.writeText) {
         throw new Error('Clipboard API unavailable');
@@ -1742,14 +1758,16 @@ export const MapPage = () => {
         description: 'Share this URL to open the current viewport and active layers.',
         variant: 'success',
       });
+      return true;
     } catch {
       toast({
         title: 'Could not copy map link',
         description: shareUrl,
         variant: 'destructive',
       });
+      return false;
     }
-  }, [searchParams, activeLayers, baseMap, toast]);
+  }, [getMapShareUrl, toast]);
 
   // Responsive Layout Mutual Exclusivity: On <1280px viewports, auto-collapse panels
   useEffect(() => {
@@ -3385,13 +3403,13 @@ export const MapPage = () => {
     // Mount guard: ignore async setState results if the component unmounts while a query is in flight.
     let cancelled = false;
     const resolved = stateA;
-
+    if (!resolved) return;
 
     if (resolved.showBuffer) {
       setShowBuffer(true);
     }
 
-    if (resolved.activateLayers.length > 0) {
+    if (Array.isArray(resolved.activateLayers) && resolved.activateLayers.length > 0) {
       setActiveLayers((prev) => Array.from(new Set([...prev, ...resolved.activateLayers])));
     }
 
@@ -4741,7 +4759,7 @@ export const MapPage = () => {
       setShowMarketChat(false);
       setRightRailTab("agent");
       setActiveMajorOverlay('gis-agent');
-      window.dispatchEvent(new CustomEvent("capewise:hud:exclusive-expand", { detail: { source: "gis-agent" } }));
+      useOverlayRegistry.getState().requestHudExclusiveExpand('gis-agent');
     } else if (useOverlayRegistry.getState().activeMajorOverlay === 'gis-agent') {
       setActiveMajorOverlay('none');
     }
@@ -7365,6 +7383,8 @@ export const MapPage = () => {
           <Suspense fallback={null}>
             <CollaborationPanel
               onClose={() => setShowCollaborationPanel(false)}
+              getShareUrl={getMapShareUrl}
+              onShareMapLink={handleShareMapLink}
               currentViewport={{
                 lat: viewState.latitude,
                 lng: viewState.longitude,
