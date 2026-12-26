@@ -82,6 +82,8 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
 import { useCompareState } from '@/contexts/CompareContext';
 import { normalizeCompareParcelRecord } from '@/utils/compareParcelData';
@@ -396,7 +398,10 @@ export const ParcelDetailPage = ({
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
 
-      const { buildDossierPdfDocument } = await import('@/services/dossierPdfService');
+      const [resolvedBranding, { buildDossierPdfDocument }] = await Promise.all([
+        fetchActiveTenantBranding(),
+        import('@/services/dossierPdfService'),
+      ]);
       const pdfBytes = await buildDossierPdfDocument({
         erfNumber,
         suburb,
@@ -405,10 +410,20 @@ export const ParcelDetailPage = ({
         extentM2: parcelData?.properties?.SHAPE_Area ?? null,
         municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
         marketEstimateZar: valuation?.estimatedValue ?? null,
+        branding: resolvedBranding,
       });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-      downloadBlob(blob, `capewise-feasibility-dossier-erf-${erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
+      const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const filename = buildBrandedFilename(
+        resolvedBranding,
+        `feasibility-dossier-erf-${safeErf}.pdf`,
+        {
+          defaultFilename: `capewise-feasibility-dossier-erf-${safeErf}.pdf`,
+          lowercase: true,
+        }
+      );
+      downloadBlob(blob, filename);
 
       toast({
         title: 'Feasibility Dossier Downloaded',
