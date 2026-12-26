@@ -63,7 +63,6 @@ import {
 /* eslint-enable no-restricted-imports */
 import { sanitizeForFirestore } from './firestoreUtils';
 import { auth } from './firebase';
-import { isAdminEmail } from './adminEmails';
 import { authReadyPromise, ensureAuthInitialized } from '../contexts/AuthContext';
 import { useAppStore } from '@/store/appStore';
 
@@ -180,11 +179,6 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(verboseErrorMessage);
 }
 
-// Emulator/local-dev gate mirroring src/lib/firebase.ts's emulator-connect condition.
-const IS_DEV_EMULATOR_MODE =
-  Boolean(import.meta.env) &&
-  import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true';
-
 // S2-005 (2026-10-18 QA): the claims cache is identity-bound. Claims written for one uid
 // must never authorize reads attributed to another account (a stale tenant_admin cache
 // leaked across sign-out previously). Empty object = no usable cache for this identity.
@@ -208,27 +202,6 @@ function getEffectiveTenantId(user: any): string | null {
     effectiveUser.uid
   );
   return claims.tenantId || claims.tenant_id || null;
-}
-
-function checkIsSuperAdmin(user: any): boolean {
-  const effectiveUser = user || getEffectiveUser();
-  if (!effectiveUser) return false;
-  const claims = readCachedClaimsForUid(
-    typeof window !== 'undefined' ? localStorage.getItem('capewise_cached_claims') : null,
-    effectiveUser.uid
-  );
-
-  const isSuperClaim = effectiveUser.superadmin === true || 
-                       effectiveUser.role === 'super_admin' || 
-                       effectiveUser.role === 'superadmin' ||
-                       claims.role === 'super_admin' ||
-                       claims.role === 'superadmin' ||
-                       claims.superadmin === true ||
-                       claims.isSuperAdmin === true;
-  // S2-001: email-derived super-admin is an emulator/local-dev convenience only;
-  // against live backends, custom claims are the only authority (AGENTS.md §6).
-  const emailIsAdmin = IS_DEV_EMULATOR_MODE && (isAdminEmail(effectiveUser.email) || isAdminEmail(claims.email));
-  return isSuperClaim || emailIsAdmin;
 }
 
 export const setDoc = async <T extends import('firebase/firestore').DocumentData>(
