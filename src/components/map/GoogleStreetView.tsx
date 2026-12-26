@@ -42,7 +42,7 @@
  */
 import React from 'react';
 import { Camera } from 'lucide-react';
-import { useAuthenticatedImageUrl } from '@/hooks/useAuthenticatedImageUrl';
+import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
 
 const STREET_VIEW_FALLBACK_URL =
   'https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=500&h=300&fit=crop';
@@ -53,6 +53,7 @@ interface GoogleStreetViewProps {
 }
 
 export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({ location, className }) => {
+  const { token: mediaToken, loading: mediaTokenLoading } = useMapsMediaToken('streetview:static');
   const isInvalid =
     !location ||
     !Number.isFinite(location.lat) ||
@@ -60,14 +61,6 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({ location, cl
     Math.abs(location.lat) > 90 ||
     Math.abs(location.lng) > 180 ||
     (Math.abs(location.lat) < 0.0001 && Math.abs(location.lng) < 0.0001);
-
-  const staticUrl = isInvalid
-    ? null
-    : `/api/streetview/static?lat=${location.lat}&lng=${location.lng}&size=600x400`;
-
-  const { objectUrl } = useAuthenticatedImageUrl(staticUrl, {
-    fallbackUrl: STREET_VIEW_FALLBACK_URL,
-  });
 
   if (isInvalid) {
     return (
@@ -83,11 +76,15 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({ location, cl
     );
   }
 
+  const imageSrc = mediaToken
+    ? appendMediaToken(`/api/streetview/static?lat=${location.lat}&lng=${location.lng}&size=600x400`, mediaToken)
+    : null;
+
   return (
     <div className={`relative bg-surface-100 dark:bg-surface-800 rounded-xl overflow-hidden border border-surface-200/70 dark:border-surface-700/60 shadow-md ${className || ''}`}>
-       {objectUrl && (
+       {imageSrc ? (
          <img 
-            src={objectUrl}
+            src={imageSrc}
             onError={(e) => {
               e.currentTarget.src = STREET_VIEW_FALLBACK_URL;
             }}
@@ -95,6 +92,13 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({ location, cl
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-cover"
          />
+       ) : (
+         <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
+           <Camera className="w-5 h-5 text-surface-400 mb-1" />
+           <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+             {mediaTokenLoading ? 'Loading Street View' : 'Street View Unavailable'}
+           </span>
+         </div>
        )}
        <div className="absolute bottom-2 right-2 bg-surface-900/85 dark:bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[9px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
           Street View
