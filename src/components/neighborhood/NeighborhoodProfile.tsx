@@ -279,6 +279,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
               <button
                 key={rad}
                 type="button"
+                aria-pressed={selectedRadius === rad}
                 onClick={() => setSelectedRadius(rad)}
                 className={`py-1.5 text-xs font-semibold rounded-lg border transition-all ${
                   selectedRadius === rad
@@ -375,6 +376,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
             <div className="flex flex-wrap gap-1.5 pt-1">
               <button
                 type="button"
+                aria-pressed={selectedCategoryFilter === 'all'}
                 onClick={() => setSelectedCategoryFilter('all')}
                 className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                   selectedCategoryFilter === 'all'
@@ -388,6 +390,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 <button
                   key={cat.category}
                   type="button"
+                  aria-pressed={selectedCategoryFilter === cat.category}
                   onClick={() => setSelectedCategoryFilter(cat.category)}
                   className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                     selectedCategoryFilter === cat.category

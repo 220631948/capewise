@@ -773,7 +773,7 @@ export default function DealsPage() {
               disabled={isSyncingPending}
               aria-busy={isSyncingPending}
               onClick={() => handleRetrySync()}
-              className="shrink-0 min-h-[44px] border-state-warning/40 bg-state-warning/15 hover:bg-state-warning/25 text-state-warning font-bold text-xs px-3.5 rounded-xl cursor-pointer inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="shrink-0 min-h-[44px] border-state-warning-border bg-state-warning-bg hover:bg-state-warning/20 text-state-warning font-bold text-xs px-3.5 rounded-xl cursor-pointer inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <RefreshCw className={cn('h-3.5 w-3.5', isSyncingPending && 'animate-spin')} aria-hidden="true" />
               {isSyncingPending ? 'Syncing…' : 'Retry Sync'}
@@ -835,9 +835,9 @@ export default function DealsPage() {
             <button type="button" onClick={handleExportDealsJson} aria-label="Export as JSON" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><FileText className="h-3.5 w-3.5" aria-hidden />JSON</button>
           </div>
           <div className="flex items-center gap-1.5 overflow-x-auto w-full pb-1 scrollbar-hide -mx-3 px-3" role="group" aria-label="Filter by stage">
-            <button type="button" onClick={() => setSelectedStageFilter('ALL')} className={cn('min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0', selectedStageFilter === 'ALL' ? 'bg-primary-600 text-white' : 'text-surface-500 hover:text-surface-900 bg-surface-100')}>All ({enrichedDeals.length})</button>
+            <button type="button" onClick={() => setSelectedStageFilter('ALL')} aria-pressed={selectedStageFilter === 'ALL'} className={cn('min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0', selectedStageFilter === 'ALL' ? 'bg-primary-600 text-white' : 'text-surface-500 hover:text-surface-900 bg-surface-100')}>All ({enrichedDeals.length})</button>
             {PIPELINE_STAGES.map(stg => (
-              <button key={stg.id} type="button" onClick={() => setSelectedStageFilter(stg.id)} className={cn('min-h-[44px] px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', selectedStageFilter === stg.id ? 'bg-primary-600 text-white' : 'text-surface-500 hover:text-surface-900 bg-surface-100')}>{stg.badge} ({enrichedDeals.filter(d => d.stage === stg.id).length})</button>
+              <button key={stg.id} type="button" onClick={() => setSelectedStageFilter(stg.id)} aria-pressed={selectedStageFilter === stg.id} className={cn('min-h-[44px] px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', selectedStageFilter === stg.id ? 'bg-primary-600 text-white' : 'text-surface-500 hover:text-surface-900 bg-surface-100')}>{stg.badge} ({enrichedDeals.filter(d => d.stage === stg.id).length})</button>
             ))}
           </div>
         </div>
@@ -1000,7 +1000,7 @@ export default function DealsPage() {
                     onClick={() => handleBatchAdvance()}
                     disabled={isBatchAdvancing}
                     aria-busy={isBatchAdvancing}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-state-success-solid hover:bg-state-success-solid/90 text-white font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isBatchAdvancing ? 'Advancing…' : `Advance (${selectedDealIds.size}) →`}
                   </button>
@@ -1030,7 +1030,7 @@ export default function DealsPage() {
             )}
 
             <div className="bg-surface-100 border border-surface-200 rounded-2xl overflow-hidden backdrop-blur-xl shadow-xl">
-              <div className="overflow-auto max-h-[70vh]">
+              <div className="overflow-auto max-h-[70vh] scroll-pad-sticky-header">
                 <table className="w-full text-left text-xs tabular-nums">
                   <caption className="sr-only">Property acquisition deals with stage, priority, valuation, monthly rates, yield, owner and target date. Activate column headers to sort.</caption>
                   <thead className="bg-surface-100 border-b border-surface-200 text-surface-500 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
