@@ -493,6 +493,12 @@ import {
   type ReportVerificationDeps,
 } from './src/services/reports/ReportVerificationService.ts';
 import { createAutoProvisionWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
+import {
+  isExistingTenantMember,
+  reserveTenantSeat,
+  releaseTenantSeatSafe,
+  sendSeatReservationError,
+} from './src/server/routes/addMemberSeatQuota.ts';
 import { handleOpportunityEvaluationRequest } from './src/services/permitwise/OpportunityScoringService.ts';
 import { PermitwiseJobService } from './src/services/permitwise/PermitwiseJobService.ts';
 import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/permitwise/dossierSealMapping.ts';
@@ -8106,7 +8112,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/add-member', requireAuth(), async (req, res) => {
+  app.post('/api/add-member', adminWriteLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     // Bearer verify + identity resolution handled by requireAuth (Phase 2); syncs users and user_profiles.
@@ -8126,9 +8132,7 @@ async function startServer() {
          return res.status(403).json({error: "Insufficient permissions to add member to this tenant"});
       }
 
-      // The requested role is written straight into custom claims below, so it
-      // must be allowlisted and a tenant admin must never be able to mint a
-      // platform-level account inside their own tenant.
+      // Role allowlist & anti-escalation guard.
       const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
       if (!ASSIGNABLE_ROLES.includes(role)) {
          return res.status(400).json({ error: `Invalid role. Allowed: ${ASSIGNABLE_ROLES.join(', ')}` });
@@ -8137,57 +8141,84 @@ async function startServer() {
          return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
       }
 
-      // Find or create user
-      let targetUser;
-      let created = false;
+      // Accounts created here are passwordless; no crypto.randomBytes password argument is passed to createUser.
+      // Look up existing user before reserving a seat or creating an Auth account
+      let existingUser = null;
       try {
-         targetUser = await getAdminAuth()!.getUserByEmail(email);
-      } catch (e) {
-         if (e.code === 'auth/user-not-found') {
-             // Accounts created here are passwordless; no crypto.randomBytes password argument is passed to createUser.
-             targetUser = await getAdminAuth()!.createUser({ email, emailVerified: false });
-             created = true;
-         } else {
+         existingUser = await getAdminAuth()!.getUserByEmail(email);
+      } catch (e: any) {
+         if (e?.code !== 'auth/user-not-found') {
              throw e;
          }
       }
 
-      // Invariant: Guard against privilege escalation and silent cross-tenant user hijacking
-      if (!created && targetUser && !isSuper) {
-        const existingTargetSnap = await db.collection('users').doc(targetUser.uid).get();
+      let isAlreadyMember = false;
+      if (existingUser) {
+        const existingTargetSnap = await db.collection('users').doc(existingUser.uid).get();
         const existingProfile = existingTargetSnap.exists ? (existingTargetSnap.data() ?? null) : null;
-        const effectiveTargetClaims = resolveEffectiveTargetClaims(
-          targetUser.customClaims,
-          existingProfile
-        );
-        const access = evaluateAdminTargetAccess(identity, effectiveTargetClaims, 'add or modify');
-        if (!access.allowed) {
-          if (access.reason === 'tenant_mismatch') {
-            return res.status(403).json({
-              error: `${access.error ?? 'Forbidden'}. Silent cross-tenant account rebinding is forbidden.`,
-              code: 'CROSS_TENANT_REBIND_FORBIDDEN',
+        // Invariant: Guard against privilege escalation and silent cross-tenant user hijacking
+        if (!isSuper) {
+          const effectiveTargetClaims = resolveEffectiveTargetClaims(
+            existingUser.customClaims,
+            existingProfile
+          );
+          const access = evaluateAdminTargetAccess(identity, effectiveTargetClaims, 'add or modify');
+          if (!access.allowed) {
+            if (access.reason === 'tenant_mismatch') {
+              return res.status(403).json({
+                error: `${access.error ?? 'Forbidden'}. Silent cross-tenant account rebinding is forbidden.`,
+                code: 'CROSS_TENANT_REBIND_FORBIDDEN',
+              });
+            }
+            return res.status(access.status ?? 403).json({
+              error: access.error ?? 'Forbidden',
             });
           }
-          return res.status(access.status ?? 403).json({
-            error: access.error ?? 'Forbidden',
-          });
         }
+        isAlreadyMember = isExistingTenantMember(existingUser.customClaims, existingProfile, targetTenantId);
       }
 
-      const claims = { role, tenantId: targetTenantId, isSuperAdmin: role === 'super_admin' };
-      await getAdminAuth()!.setCustomUserClaims(targetUser.uid, claims);
+      // Reserve a tenant seat transactionally before creating a new user or adding a non-member
+      let seatReserved = false;
+      if (!isAlreadyMember) {
+        const seatResult = await reserveTenantSeat({
+          db,
+          targetTenantId,
+          serverTimestamp: () => FieldValue.serverTimestamp(),
+        });
+        if (!seatResult.ok) return sendSeatReservationError(res, seatResult);
+        seatReserved = true;
+      }
 
-      const firestoreUser = {
-        uid: targetUser.uid,
-        email: email,
-        role: role,
-        tenantId: targetTenantId,
-        isSuperAdmin: role === 'super_admin',
-        updatedAt: FieldValue.serverTimestamp()
-      };
+      let targetUser = existingUser;
+      let created = false;
+      try {
+        if (!targetUser) {
+          // Accounts created here are passwordless; no crypto.randomBytes password argument is passed to createUser.
+          targetUser = await getAdminAuth()!.createUser({ email, emailVerified: false });
+          created = true;
+        }
 
-      await db.collection('users').doc(targetUser.uid).set(firestoreUser, { merge: true });
-      await db.collection('user_profiles').doc(targetUser.uid).set(firestoreUser, { merge: true });
+        const claims = { role, tenantId: targetTenantId, isSuperAdmin: role === 'super_admin' };
+        await getAdminAuth()!.setCustomUserClaims(targetUser.uid, claims);
+
+        const firestoreUser = {
+          uid: targetUser.uid,
+          email,
+          role,
+          tenantId: targetTenantId,
+          isSuperAdmin: role === 'super_admin',
+          updatedAt: FieldValue.serverTimestamp(),
+        };
+
+        await db.collection('users').doc(targetUser.uid).set(firestoreUser, { merge: true });
+        await db.collection('user_profiles').doc(targetUser.uid).set(firestoreUser, { merge: true });
+      } catch (provisionErr) {
+        if (seatReserved) {
+          await releaseTenantSeatSafe({ db, targetTenantId, serverTimestamp: () => FieldValue.serverTimestamp() });
+        }
+        throw provisionErr;
+      }
 
       try {
         await getAuditLogService().logEvent({
