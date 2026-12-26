@@ -3,19 +3,20 @@
  * FILE: src/services/commercial/CommercialRecoveryEmailService.ts
  * PURPOSE:
  *   Out-of-band email delivery and per-email rate limiting for commercial
- *   dossier recovery links. Ensures fresh short-lived entitlement links are
- *   sent only to the verified buyer email address (via Resend or configured
+ *   dossier fulfillment receipts and recovery links. Ensures entitlement links
+ *   are sent only to the verified buyer email address (via Resend or configured
  *   email webhook) and fall back to a Firestore support recovery queue when
  *   outbound email is unconfigured or delivery fails.
  *
  * RESPONSIBILITIES:
- *   - Build clean, HTML-escaped recovery email subject, text, and HTML payloads
+ *   - Build clean, HTML-escaped recovery and fulfillment receipt email payloads
  *   - Dispatch via RESEND_API_KEY or RECOVERY_EMAIL_WEBHOOK_URL / INVITE_EMAIL_WEBHOOK_URL
  *   - Fall back to Firestore commercial_recovery_requests queue on failure or unconfigured mail
  *   - Enforce bounded per-email sliding-window rate limiting to prevent email flooding
  *
  * ARCHITECTURE ROLE:
- *   Server-side delivery service invoked by POST /api/commercial/recovery/request in server.ts.
+ *   Server-side delivery service invoked by POST /api/commercial/webhook/payment
+ *   and POST /api/commercial/recovery/request in server.ts.
  *
  * KEY ELEMENTS:
  *   - UNIFORM_RECOVERY_RESPONSE_MESSAGE
@@ -31,6 +32,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Created to deliver commercial recovery links strictly out of band.
+ *   - 2026-12-26: Added fulfillment receipt email delivery sharing Resend/webhook/queue transport.
  * ============================================================
  */
 
@@ -46,6 +48,19 @@ export interface RecoveryEmailPayload {
   downloadUrl: string;
   expiresInMinutes: number;
 }
+
+export interface FulfillmentReceiptEmailPayload {
+  toEmail: string;
+  sealId: string;
+  shortCode: string;
+  downloadUrl: string;
+  expiresInHours?: number;
+  erfNumber?: string;
+  suburb?: string;
+  recoveryUrl?: string;
+}
+
+export type CommercialEmailKind = 'recovery_link' | 'fulfillment_receipt';
 
 export interface RecoveryEmailDispatchResult {
   dispatched: boolean;
@@ -118,8 +133,64 @@ export class CommercialRecoveryEmailService {
     return { subject, text, html };
   }
 
+  public buildFulfillmentEmailMessage(payload: FulfillmentReceiptEmailPayload): {
+    subject: string;
+    text: string;
+    html: string;
+  } {
+    const safeCode = payload.shortCode || payload.sealId;
+    const expiresInHours = payload.expiresInHours ?? 24;
+    const recoveryUrl = payload.recoveryUrl || 'https://capewise.co.za/support/report-recovery';
+    const parcelSummary = payload.erfNumber
+      ? payload.suburb
+        ? `Erf ${payload.erfNumber}, ${payload.suburb}`
+        : `Erf ${payload.erfNumber}`
+      : '';
+    const subject = `Your CapeWise dossier receipt & download link (${safeCode})`;
+
+    const introLine = parcelSummary
+      ? `Thank you for your CapeWise purchase. Your sealed dossier for ${parcelSummary} is ready.`
+      : 'Thank you for your CapeWise purchase. Your sealed dossier is ready.';
+
+    const text = [
+      'Hello,',
+      '',
+      introLine,
+      '',
+      `Seal code: ${safeCode}`,
+      `Seal ID: ${payload.sealId}`,
+      '',
+      `Download your sealed PDF (valid for ${expiresInHours} hours):`,
+      payload.downloadUrl,
+      '',
+      `Keep your seal code (${safeCode}) for your records. If your ${expiresInHours}-hour download window expires, you can request a fresh download link at any time:`,
+      recoveryUrl,
+    ].join('\n');
+
+    const escapedIntro = escapeHtml(introLine);
+    const escapedCode = escapeHtml(safeCode);
+    const escapedSealId = escapeHtml(payload.sealId);
+    const escapedUrl = escapeHtml(payload.downloadUrl);
+    const escapedRecoveryUrl = escapeHtml(recoveryUrl);
+    const html = [
+      '<p>Hello,</p>',
+      `<p>${escapedIntro}</p>`,
+      `<p><strong>Seal code:</strong> ${escapedCode}<br /><strong>Seal ID:</strong> <code>${escapedSealId}</code></p>`,
+      `<p><a href="${escapedUrl}">Download your sealed PDF</a> (valid for ${expiresInHours} hours)</p>`,
+      `<p>Keep your seal code (<strong>${escapedCode}</strong>) for your records. If your ${expiresInHours}-hour download window expires, you can <a href="${escapedRecoveryUrl}">request a fresh download link</a> at any time.</p>`,
+    ].join('');
+
+    return { subject, text, html };
+  }
+
   private async enqueueSupportRecovery(
-    payload: RecoveryEmailPayload,
+    params: {
+      toEmail: string;
+      sealId: string;
+      shortCode: string;
+      kind: CommercialEmailKind;
+      logPrefix: string;
+    },
     reason: 'outbound_mail_unconfigured' | 'email_delivery_failed'
   ): Promise<boolean> {
     if (!this.db) {
@@ -131,9 +202,10 @@ export class CommercialRecoveryEmailService {
       await this.db.collection('commercial_recovery_requests').doc(requestId).set(
         {
           requestId,
-          sealId: payload.sealId,
-          shortCode: payload.shortCode,
-          buyerEmail: payload.toEmail,
+          sealId: params.sealId,
+          shortCode: params.shortCode,
+          buyerEmail: params.toEmail,
+          kind: params.kind,
           status: 'queued_for_support',
           reason,
           createdAt: new Date().toISOString(),
@@ -144,16 +216,26 @@ export class CommercialRecoveryEmailService {
     } catch (queueErr: unknown) {
       const msg = queueErr instanceof Error ? queueErr.message : String(queueErr);
       this.logger.error(
-        `[Commercial Recovery] Failed to enqueue support recovery record for seal=${payload.sealId}: ${msg}`
+        `${params.logPrefix} Failed to enqueue support recovery record for seal=${params.sealId}: ${msg}`
       );
       return false;
     }
   }
 
-  public async deliverRecoveryLink(
-    payload: RecoveryEmailPayload
-  ): Promise<RecoveryEmailDispatchResult> {
-    const message = this.buildEmailMessage(payload);
+  private async dispatchEmail(params: {
+    kind: CommercialEmailKind;
+    logPrefix: string;
+    toEmail: string;
+    sealId: string;
+    shortCode: string;
+    downloadUrl: string;
+    expiresInMinutes: number;
+    message: {
+      subject: string;
+      text: string;
+      html: string;
+    };
+  }): Promise<RecoveryEmailDispatchResult> {
     const fromEmail =
       this.env.RECOVERY_EMAIL_FROM ||
       this.env.INVITE_EMAIL_FROM ||
@@ -172,26 +254,26 @@ export class CommercialRecoveryEmailService {
           },
           body: JSON.stringify({
             from: fromEmail,
-            to: [payload.toEmail],
-            subject: message.subject,
-            text: message.text,
-            html: message.html,
+            to: [params.toEmail],
+            subject: params.message.subject,
+            text: params.message.text,
+            html: params.message.html,
           }),
         });
         if (response.ok) {
           return { dispatched: true, channel: 'resend', fallbackQueued: false };
         }
         this.logger.error(
-          `[Commercial Recovery] Resend delivery failed for seal=${payload.sealId} status=${response.status}`
+          `${params.logPrefix} Resend delivery failed for seal=${params.sealId} status=${response.status}`
         );
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         this.logger.error(
-          `[Commercial Recovery] Resend delivery threw for seal=${payload.sealId}: ${msg}`
+          `${params.logPrefix} Resend delivery threw for seal=${params.sealId}: ${msg}`
         );
       }
 
-      const fallbackQueued = await this.enqueueSupportRecovery(payload, 'email_delivery_failed');
+      const fallbackQueued = await this.enqueueSupportRecovery(params, 'email_delivery_failed');
       return { dispatched: false, channel: 'support_queue', fallbackQueued };
     }
 
@@ -202,38 +284,72 @@ export class CommercialRecoveryEmailService {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             from: fromEmail,
-            to: payload.toEmail,
-            subject: message.subject,
-            text: message.text,
-            html: message.html,
-            sealId: payload.sealId,
-            shortCode: payload.shortCode,
-            downloadUrl: payload.downloadUrl,
-            expiresInMinutes: payload.expiresInMinutes,
+            to: params.toEmail,
+            subject: params.message.subject,
+            text: params.message.text,
+            html: params.message.html,
+            sealId: params.sealId,
+            shortCode: params.shortCode,
+            downloadUrl: params.downloadUrl,
+            expiresInMinutes: params.expiresInMinutes,
+            kind: params.kind,
           }),
         });
         if (response.ok) {
           return { dispatched: true, channel: 'webhook', fallbackQueued: false };
         }
         this.logger.error(
-          `[Commercial Recovery] Webhook delivery failed for seal=${payload.sealId} status=${response.status}`
+          `${params.logPrefix} Webhook delivery failed for seal=${params.sealId} status=${response.status}`
         );
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         this.logger.error(
-          `[Commercial Recovery] Webhook delivery threw for seal=${payload.sealId}: ${msg}`
+          `${params.logPrefix} Webhook delivery threw for seal=${params.sealId}: ${msg}`
         );
       }
 
-      const fallbackQueued = await this.enqueueSupportRecovery(payload, 'email_delivery_failed');
+      const fallbackQueued = await this.enqueueSupportRecovery(params, 'email_delivery_failed');
       return { dispatched: false, channel: 'support_queue', fallbackQueued };
     }
 
     this.logger.warn(
-      `[Commercial Recovery] Outbound email not configured; queueing support recovery for seal=${payload.sealId}`
+      `${params.logPrefix} Outbound email not configured; queueing support recovery for seal=${params.sealId}`
     );
-    const fallbackQueued = await this.enqueueSupportRecovery(payload, 'outbound_mail_unconfigured');
+    const fallbackQueued = await this.enqueueSupportRecovery(params, 'outbound_mail_unconfigured');
     return { dispatched: false, channel: 'support_queue', fallbackQueued };
+  }
+
+  public async deliverRecoveryLink(
+    payload: RecoveryEmailPayload
+  ): Promise<RecoveryEmailDispatchResult> {
+    const message = this.buildEmailMessage(payload);
+    return this.dispatchEmail({
+      kind: 'recovery_link',
+      logPrefix: '[Commercial Recovery]',
+      toEmail: payload.toEmail,
+      sealId: payload.sealId,
+      shortCode: payload.shortCode,
+      downloadUrl: payload.downloadUrl,
+      expiresInMinutes: payload.expiresInMinutes,
+      message,
+    });
+  }
+
+  public async deliverFulfillmentReceipt(
+    payload: FulfillmentReceiptEmailPayload
+  ): Promise<RecoveryEmailDispatchResult> {
+    const expiresInHours = payload.expiresInHours ?? 24;
+    const message = this.buildFulfillmentEmailMessage({ ...payload, expiresInHours });
+    return this.dispatchEmail({
+      kind: 'fulfillment_receipt',
+      logPrefix: '[Commercial Fulfillment]',
+      toEmail: payload.toEmail,
+      sealId: payload.sealId,
+      shortCode: payload.shortCode,
+      downloadUrl: payload.downloadUrl,
+      expiresInMinutes: expiresInHours * 60,
+      message,
+    });
   }
 }
 
