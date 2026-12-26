@@ -24,15 +24,13 @@
  *     to prevent bounding-box collision detection.
  *   - 2026-12-21: Offset motion toggle below sticky header and mobile navigation row on <md viewports
  *     so it never overlaps the mobile CATALOG link.
- *   - 2026-12-26: Synced document.documentElement.dataset.reduceMotion with the reduced-motion state
- *     so toggling camera motion also suppresses CSS transitions and animations via src/index.css.
  * ============================================================
  */
 
-import React, { useEffect, useState } from 'react';
-import { useReducedMotion } from 'motion/react';
+import React from 'react';
 import { Eye, EyeOff, FastForward } from 'lucide-react';
 import { ViewportHudShell, ViewportHudSlot } from '@/components/ui/ViewportHudShell';
+import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 
 export interface A11yManagerProps {
   activeActLabel?: string;
@@ -45,26 +43,11 @@ export const A11yManager: React.FC<A11yManagerProps> = ({
   onToggleMotion,
   className = '',
 }) => {
-  const systemReducedMotion = useReducedMotion();
-  const [manualOverride, setManualOverride] = useState<boolean | null>(null);
-
-  const isMotionReduced = manualOverride !== null ? manualOverride : Boolean(systemReducedMotion);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    if (isMotionReduced) {
-      document.documentElement.dataset.reduceMotion = 'true';
-    } else {
-      delete document.documentElement.dataset.reduceMotion;
-    }
-    return () => {
-      delete document.documentElement.dataset.reduceMotion;
-    };
-  }, [isMotionReduced]);
+  const { isMotionReduced, setMotionReduced } = useMotionPreference();
 
   const toggleMotion = () => {
     const next = !isMotionReduced;
-    setManualOverride(next);
+    setMotionReduced(next);
     onToggleMotion?.(next);
   };
 

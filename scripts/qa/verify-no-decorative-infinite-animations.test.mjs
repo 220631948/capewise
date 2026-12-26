@@ -11,9 +11,10 @@
  *     infinite animations outside an explicit loading/spinner allowlist.
  *   - Verify negative cases fail when decorative infinite animation
  *     utilities are reintroduced on non-loading components.
- *   - Verify A11yManager syncs document.documentElement.dataset.reduceMotion
- *     and src/index.css honors :root[data-reduce-motion="true"] while
- *     keeping the .animate-spin loading exemption intact.
+ *   - Verify A11yManager delegates to MotionPreferenceContext, which syncs
+ *     document.documentElement.dataset.reduceMotion, and src/index.css honors
+ *     :root[data-reduce-motion="true"] while keeping the .animate-spin
+ *     loading exemption intact.
  *
  * ARCHITECTURE ROLE:
  *   Auto-discovered by `npm run test:discover` (`scripts/qa/run-discovered-tests.mjs`)
@@ -91,7 +92,7 @@ const ALLOWED_LOADING_ANIMATIONS = new Map([
   ['src/components/ui/Skeleton.tsx', { tokens: ['animate-pulse'], max: 1, reason: 'Core Skeleton primitive' }],
   ['src/components/ui/SkeletonBlock.tsx', { tokens: ['animate-pulse'], max: 1, reason: 'Core SkeletonBlock primitive' }],
   ['src/components/workspace/PropertyWorkspacePanel.tsx', { tokens: ['animate-pulse'], max: 3, reason: 'Active sync/media workspace indicators' }],
-  ['src/index.css', { tokens: ['css-infinite'], max: 5, reason: '.animate-spin reduced-motion exemption and unused legacy helper classes' }],
+  ['src/index.css', { tokens: ['css-infinite', 'animate-ping', 'animate-pulse', 'animate-bounce'], max: 11, reason: '.animate-spin reduced-motion exemption, reduced-motion suppression selectors, and unused legacy helper classes' }],
   ['src/pages/app/AnalyticsPage.tsx', { tokens: ['animate-pulse'], max: 9, reason: 'Analytics loading skeletons and active query/sandbox indicators' }],
   ['src/pages/app/MapPage.tsx', { tokens: ['animate-pulse'], max: 7, reason: 'Suspense fallbacks and active map loading indicators' }],
   ['src/pages/app/TasksPage.tsx', { tokens: ['animate-arbitrary-infinite'], max: 1, reason: 'Active indeterminate task progress bar' }],
@@ -219,13 +220,20 @@ test('scanner fails when decorative animate-ping, animate-pulse, animate-bounce,
   }
 });
 
-test('A11yManager syncs data-reduce-motion on documentElement and src/index.css honors :root[data-reduce-motion="true"]', () => {
+test('A11yManager delegates to MotionPreferenceContext for data-reduce-motion and src/index.css honors :root[data-reduce-motion="true"]', () => {
   const a11yManagerSource = fs.readFileSync(
     path.join(REPO_ROOT, 'src/components/landing/cinematic/A11yManager.tsx'),
     'utf8'
   );
-  assert.match(a11yManagerSource, /document\.documentElement\.dataset\.reduceMotion\s*=\s*['"]true['"]/);
-  assert.match(a11yManagerSource, /delete\s+document\.documentElement\.dataset\.reduceMotion/);
+  assert.match(a11yManagerSource, /useMotionPreference/);
+
+  const motionContextSource = fs.readFileSync(
+    path.join(REPO_ROOT, 'src/contexts/MotionPreferenceContext.tsx'),
+    'utf8'
+  );
+  assert.match(motionContextSource, /document\.documentElement/);
+  assert.match(motionContextSource, /\.dataset\.reduceMotion\s*=\s*['"]true['"]/);
+  assert.match(motionContextSource, /delete\s+\w+\.dataset\.reduceMotion/);
 
   const indexCssSource = fs.readFileSync(path.join(REPO_ROOT, 'src/index.css'), 'utf8');
   assert.match(indexCssSource, /:root\[data-reduce-motion="true"\]/);
