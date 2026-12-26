@@ -423,3 +423,44 @@ test('Spatial comments reject Null Island [0,0] and out-of-range Mercator latitu
     assert.equal(outOfRange.status, 400);
   });
 });
+
+test('Invite and member endpoints reject prototype-polluting UIDs and malformed email strings', async () => {
+  const { db } = makeInMemoryDb();
+
+  await withServer({ getDb: () => db }, CALLERS, async (baseUrl) => {
+    const createRes = await realFetch(`${baseUrl}/api/workspaces/maps`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-caller': 'owner' },
+      body: JSON.stringify({ name: 'Security Guard Test' }),
+    });
+    const wsId = (await createRes.json()).workspace.id;
+
+    for (const badUid of ['__proto__', 'constructor', 'prototype']) {
+      const badInvite = await realFetch(`${baseUrl}/api/workspaces/maps/${wsId}/invites`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-test-caller': 'owner' },
+        body: JSON.stringify({ email: 'safe@capewise.test', role: 'view', uid: badUid }),
+      });
+      assert.equal(badInvite.status, 400);
+      assert.equal((await badInvite.json()).code, 'INVALID_UID');
+
+      const badPatch = await realFetch(`${baseUrl}/api/workspaces/maps/${wsId}/members/${badUid}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'x-test-caller': 'owner' },
+        body: JSON.stringify({ role: 'edit' }),
+      });
+      assert.equal(badPatch.status, 400);
+      assert.equal((await badPatch.json()).code, 'INVALID_UID');
+    }
+
+    const redosEmail = `!@!${'.!'.repeat(200)}`;
+    const badEmailRes = await realFetch(`${baseUrl}/api/workspaces/maps/${wsId}/invites`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-caller': 'owner' },
+      body: JSON.stringify({ email: redosEmail, role: 'view' }),
+    });
+    assert.equal(badEmailRes.status, 400);
+    assert.equal((await badEmailRes.json()).code, 'INVALID_EMAIL');
+  });
+});
+

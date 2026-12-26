@@ -210,8 +210,24 @@ function normalizeEmail(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
 }
 
+const FORBIDDEN_MEMBER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const SAFE_MEMBER_UID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+function isSafeMemberUid(uid: string): boolean {
+  return SAFE_MEMBER_UID_RE.test(uid) && !FORBIDDEN_MEMBER_KEYS.has(uid);
+}
+
 function isValidEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
+  if (email.length < 5 || email.length > 254) return false;
+  if (/\s/.test(email)) return false;
+  const atIndex = email.indexOf('@');
+  if (atIndex <= 0 || atIndex !== email.lastIndexOf('@')) return false;
+  const local = email.slice(0, atIndex);
+  const domain = email.slice(atIndex + 1);
+  if (local.length > 64 || domain.length < 3) return false;
+  const dotIndex = domain.indexOf('.');
+  if (dotIndex <= 0 || dotIndex === domain.length - 1) return false;
+  return !domain.includes('..');
 }
 
 function safeTimingEqual(a: string, b: string): boolean {
@@ -606,6 +622,11 @@ export function createMapWorkspacesHandlers(
       return;
     }
 
+    if (targetUid && !isSafeMemberUid(targetUid)) {
+      res.status(400).json({ success: false, error: 'A valid collaborator user identifier is required.', code: 'INVALID_UID' });
+      return;
+    }
+
     try {
       const workspace = await loadWorkspace(db, workspaceId);
       if (!workspace) {
@@ -620,7 +641,9 @@ export function createMapWorkspacesHandlers(
       }
 
       const now = new Date().toISOString();
-      const updatedMembers = { ...workspace.members };
+      const updatedMemberMap = new Map<string, WorkspaceMember>(
+        Object.entries(workspace.members || {}).filter(([key]) => isSafeMemberUid(key)),
+      );
       const updatedMemberUids = new Set<string>(workspace.memberUids);
 
       // If a targetUid was provided (or resolved within the same tenant), add directly to members roster
@@ -656,13 +679,13 @@ export function createMapWorkspacesHandlers(
         createdAt: now,
       };
 
-      if (resolvedUid) {
-        updatedMembers[resolvedUid] = {
+      if (resolvedUid && isSafeMemberUid(resolvedUid)) {
+        updatedMemberMap.set(resolvedUid, {
           uid: resolvedUid,
           email: targetEmail,
           role: targetRole,
           addedAt: now,
-        };
+        });
         updatedMemberUids.add(resolvedUid);
       }
 
@@ -674,7 +697,7 @@ export function createMapWorkspacesHandlers(
 
       const updated: SharedMapWorkspace = {
         ...workspace,
-        members: updatedMembers,
+        members: Object.fromEntries(updatedMemberMap),
         memberUids: Array.from(updatedMemberUids),
         invites: nextInvites,
         activity: [
@@ -773,19 +796,26 @@ export function createMapWorkspacesHandlers(
         return;
       }
 
+      if (!isSafeMemberUid(memberUid)) {
+        res.status(400).json({ success: false, error: 'A valid collaborator user identifier is required.', code: 'INVALID_UID' });
+        return;
+      }
+
       if (memberUid === workspace.ownerUid) {
         res.status(400).json({ success: false, error: 'The workspace owner role cannot be modified or removed.', code: 'OWNER_IMMUTABLE' });
         return;
       }
 
       const now = new Date().toISOString();
-      const updatedMembers = { ...workspace.members };
+      const updatedMemberMap = new Map<string, WorkspaceMember>(
+        Object.entries(workspace.members || {}).filter(([key]) => isSafeMemberUid(key)),
+      );
       const updatedMemberUids = new Set<string>(workspace.memberUids);
 
       let message = '';
       if (body.remove === true) {
-        const existing = updatedMembers[memberUid];
-        delete updatedMembers[memberUid];
+        const existing = updatedMemberMap.get(memberUid);
+        updatedMemberMap.delete(memberUid);
         updatedMemberUids.delete(memberUid);
         message = `Removed ${existing?.email || memberUid} from workspace.`;
       } else {
@@ -793,22 +823,22 @@ export function createMapWorkspacesHandlers(
           res.status(400).json({ success: false, error: 'Role must be view, comment, or edit.', code: 'INVALID_ROLE' });
           return;
         }
-        const existing = updatedMembers[memberUid];
+        const existing = updatedMemberMap.get(memberUid);
         if (!existing) {
           res.status(404).json({ success: false, error: 'Collaborator not found in workspace.', code: 'MEMBER_NOT_FOUND' });
           return;
         }
-        updatedMembers[memberUid] = {
+        updatedMemberMap.set(memberUid, {
           ...existing,
           role: body.role,
-        };
+        });
         updatedMemberUids.add(memberUid);
         message = `Updated ${existing.email || memberUid} to ${body.role} access.`;
       }
 
       const updated: SharedMapWorkspace = {
         ...workspace,
-        members: updatedMembers,
+        members: Object.fromEntries(updatedMemberMap),
         memberUids: Array.from(updatedMemberUids),
         activity: [
           {

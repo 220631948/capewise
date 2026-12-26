@@ -205,7 +205,11 @@ test('CollaborationPanel renders Meet tab with Connect Google Workspace prompt w
 
   assert.ok(html.includes('Connect Google Workspace'));
   assert.ok(html.includes('Workspace Activity'));
-  assert.ok(html.includes('https://meet.google.com/abc-defg-hij'));
+  const hrefMatch = html.match(/href="([^"]+)"/);
+  assert.ok(hrefMatch, 'Expected Meet activity link in rendered markup');
+  const parsedMeetUrl = new URL(hrefMatch[1]);
+  assert.equal(parsedMeetUrl.origin, 'https://meet.google.com');
+  assert.equal(parsedMeetUrl.pathname, '/abc-defg-hij');
 });
 
 test('createGoogleMeetSpace calls POST https://meet.googleapis.com/v2/spaces and never fabricates URLs on error', async () => {
