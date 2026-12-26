@@ -75,6 +75,7 @@ import {
   isNullIsland as isNullIslandGuard,
 } from '@/utils/coordinateGuards';
 import { formatZar, formatNumberZa } from '@/utils/formatters';
+import { CSV_DIALECTS, quotedCell, serializeCsv } from '@/utils/csv';
 
 export type { DxfCoordinateMode } from '@/utils/geoExport';
 
@@ -205,19 +206,6 @@ function resolveLngLat(center: CadastreExportRecord['center']): { lng: number; l
   return { lng: 18.4241, lat: -33.9249 };
 }
 
-function escapeCsvCell(value: unknown): string {
-  if (value == null) return '';
-  const raw = String(value);
-  const needsQuote = /[",\n\r]/.test(raw) || raw.includes(',');
-  if (needsQuote) return `"${raw.replace(/"/g, '""')}"`;
-  return raw;
-}
-
-function escapeCsvCellAlwaysQuotedString(value: unknown): string {
-  if (value == null) return '""';
-  return `"${String(value).replace(/"/g, '""')}"`;
-}
-
 export function getExportFilename(
   format: ExportFormat,
   mode: ExportMode,
@@ -243,21 +231,19 @@ export function getDealExportFilename(
 // ---------------------------------------------------------------------------
 
 export function buildCadastreCsvContent(records: CadastreExportRecord[]): string {
-  const BOM = '\uFEFF';
-  const headerRow = CADASTRE_CSV_HEADERS.map(escapeCsvCell).join(',');
   const rows = records.map((p) => {
     const { lng, lat } = resolveLngLat(p.center);
     // Null-island guard: surface warning but still export row with original coords
     const safeLng = isNullIslandGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT) ? '' : String(lng);
     const safeLat = isNullIslandGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT) ? '' : String(lat);
-    const columns: (string | number)[] = [
-      escapeCsvCellAlwaysQuotedString(p.erfNumber),
-      escapeCsvCellAlwaysQuotedString(p.address),
-      escapeCsvCellAlwaysQuotedString(p.suburb),
-      escapeCsvCellAlwaysQuotedString(p.municipality),
-      escapeCsvCellAlwaysQuotedString(p.allotmentArea),
-      escapeCsvCellAlwaysQuotedString(p.zoningCode),
-      escapeCsvCellAlwaysQuotedString(p.zoningDescription),
+    return [
+      quotedCell(p.erfNumber),
+      quotedCell(p.address),
+      quotedCell(p.suburb),
+      quotedCell(p.municipality),
+      quotedCell(p.allotmentArea),
+      quotedCell(p.zoningCode),
+      quotedCell(p.zoningDescription),
       String(p.extentM2 ?? ''),
       (p.extentM2 != null ? (p.extentM2 / 10000).toFixed(4) : ''),
       String(p.valuationZar ?? ''),
@@ -265,11 +251,10 @@ export function buildCadastreCsvContent(records: CadastreExportRecord[]): string
       String(p.utilityEstimateZar ?? 0),
       safeLng,
       safeLat,
-      escapeCsvCellAlwaysQuotedString('City of Cape Town / WCG Surveyor-General'),
+      quotedCell('City of Cape Town / WCG Surveyor-General'),
     ];
-    return columns.join(',');
   });
-  return BOM + [headerRow, ...rows].join('\r\n');
+  return serializeCsv(CADASTRE_CSV_HEADERS, rows, CSV_DIALECTS.EXCEL_BOM_CRLF);
 }
 
 export function exportCadastreCsv(
@@ -333,13 +318,11 @@ export function buildEnrichedImportCsvContent(
   originalHeaders: string[],
   opts?: { errorsOnly?: boolean },
 ): string {
-  const BOM = '\uFEFF';
   const filtered = opts?.errorsOnly ? rows.filter((r) => r.status !== 'matched') : rows;
   const allHeaders = [...originalHeaders, ...ENRICHED_IMPORT_CSV_HEADERS];
-  const headerRow = allHeaders.map(escapeCsvCell).join(',');
 
-  const lines = filtered.map((item) => {
-    const origCells = originalHeaders.map((h) => escapeCsvCell(item.originalRow?.[h] ?? ''));
+  const dataRows = filtered.map((item) => {
+    const origCells = originalHeaders.map((h) => item.originalRow?.[h] ?? '');
     const hasValidCoord =
       typeof item.lng === 'number' &&
       typeof item.lat === 'number' &&
@@ -358,27 +341,27 @@ export function buildEnrichedImportCsvContent(
         : '';
 
     const enrichedCells = [
-      escapeCsvCell(item.status),
-      escapeCsvCell(item.reason ?? ''),
-      escapeCsvCell(item.erfNumber ?? ''),
-      escapeCsvCell(item.address ?? ''),
-      escapeCsvCell(item.suburb ?? ''),
-      escapeCsvCell(item.zoningCode ?? ''),
-      escapeCsvCell(item.zoningDescription ?? ''),
+      item.status,
+      item.reason ?? '',
+      item.erfNumber ?? '',
+      item.address ?? '',
+      item.suburb ?? '',
+      item.zoningCode ?? '',
+      item.zoningDescription ?? '',
       item.extentM2 != null && Number.isFinite(item.extentM2) ? String(item.extentM2) : '',
       valuationCell,
       hasValidCoord ? String(item.lng) : '',
       hasValidCoord ? String(item.lat) : '',
-      escapeCsvCell(item.geometry?.type ?? ''),
-      escapeCsvCell(item.provenance ?? ''),
-      escapeCsvCell(item.verificationStatus ?? ''),
-      escapeCsvCell(item.retrievedAt ?? ''),
+      item.geometry?.type ?? '',
+      item.provenance ?? '',
+      item.verificationStatus ?? '',
+      item.retrievedAt ?? '',
     ];
 
-    return [...origCells, ...enrichedCells].join(',');
+    return [...origCells, ...enrichedCells];
   });
 
-  return BOM + [headerRow, ...lines].join('\r\n');
+  return serializeCsv(allHeaders, dataRows, CSV_DIALECTS.EXCEL_BOM_CRLF);
 }
 
 export function exportEnrichedImportCsv(
@@ -588,38 +571,26 @@ export function exportCadastreJson(
 // Deals — CSV / GeoJSON (reuse downloadBlob, ZAR, filename)
 // ---------------------------------------------------------------------------
 
-function toCsvCellDeals(v: unknown, quoted = false): string {
-  if (v == null) return quoted ? '""' : '';
-  const s = String(v);
-  if (quoted || /[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-  return s;
-}
-
 export function buildDealsCsvContent(records: DealExportRecord[]): string {
-  const BOM = '\uFEFF';
-  const headerRow = (DEAL_CSV_HEADERS as readonly string[]).map(escapeCsvCell).join(',');
-  const rows = records.map((d) => {
-    const cells = [
-      toCsvCellDeals(d.projectName, true),
-      toCsvCellDeals(d.parcelId, false),
-      toCsvCellDeals(d.address ?? '', true),
-      toCsvCellDeals(d.stage, false),
-      toCsvCellDeals(d.priority ?? 'Medium', false),
-      String(d.value ?? ''),
-      String(d.monthlyRatesZar ?? ''),
-      String(d.netAnnualYield ?? ''),
-      toCsvCellDeals(d.ownerUid ?? '', false),
-      toCsvCellDeals((d.assignedTo ?? []).join(';'), true),
-      toCsvCellDeals(d.createdAt != null ? String(d.createdAt) : '', false),
-      toCsvCellDeals(d.updatedAt != null ? String(d.updatedAt) : '', false),
-      toCsvCellDeals(d.expectedCloseDate ?? '', false),
-      toCsvCellDeals(d.notes ?? '', true),
-      toCsvCellDeals(d.zoning ?? '', false),
-      String(d.floorFactor ?? ''),
-    ];
-    return cells.join(',');
-  });
-  return BOM + [headerRow, ...rows].join('\r\n');
+  const rows = records.map((d) => [
+    quotedCell(d.projectName),
+    d.parcelId,
+    quotedCell(d.address ?? ''),
+    d.stage,
+    d.priority ?? 'Medium',
+    String(d.value ?? ''),
+    String(d.monthlyRatesZar ?? ''),
+    String(d.netAnnualYield ?? ''),
+    d.ownerUid ?? '',
+    quotedCell((d.assignedTo ?? []).join(';')),
+    d.createdAt != null ? String(d.createdAt) : '',
+    d.updatedAt != null ? String(d.updatedAt) : '',
+    d.expectedCloseDate ?? '',
+    quotedCell(d.notes ?? ''),
+    d.zoning ?? '',
+    String(d.floorFactor ?? ''),
+  ]);
+  return serializeCsv(DEAL_CSV_HEADERS, rows, CSV_DIALECTS.EXCEL_BOM_CRLF);
 }
 
 export function exportDealsCsv(records: DealExportRecord[], mode: ExportMode | 'filtered', opts?: { dateStr?: string }): string {

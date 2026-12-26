@@ -47,6 +47,7 @@
 import React, { useState, useEffect } from 'react';
 import { useProfile } from '@/contexts/useProfile';
 import { downloadBlob } from '@/utils/blobDownload';
+import { CSV_DIALECTS, serializeCsv } from '@/utils/csv';
 import {
   BarChart,
   Bar,
@@ -1037,7 +1038,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
       });
 
       const csvContent = "data:text/csv;charset=utf-8," 
-        + [headers.join(","), ...rows.map(e => e.map(val => `"${val.replace(/"/g, '""')}"`).join(","))].join("\n");
+        + serializeCsv(headers, rows, CSV_DIALECTS.QUOTED_DATA_LF);
       
       const encodedUri = encodeURI(csvContent);
       const link = document.createElement("a");

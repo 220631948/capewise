@@ -26,6 +26,7 @@
  */
 
 import type { FieldType } from '@/services/attributeQueryService';
+import { CSV_DIALECTS, serializeCsv } from '@/utils/csv';
 
 export interface AttributeColumn {
   name: string;
@@ -220,20 +221,11 @@ export function sortFeatures(
   return entries.map((entry) => entry.feature);
 }
 
-function csvCell(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  const text = String(value);
-  if (/[",\r\n]/.test(text)) {
-    return `"${text.replace(/"/g, '""')}"`;
-  }
-  return text;
-}
-
 export function featuresToCsv(features: GeoJSON.Feature[], columns: AttributeColumn[]): string {
-  const header = columns.map((column) => csvCell(column.name)).join(',');
+  const headers = columns.map((column) => column.name);
   const rows = features.map((feature) => {
     const props = (feature.properties ?? {}) as Record<string, unknown>;
-    return columns.map((column) => csvCell(props[column.name])).join(',');
+    return columns.map((column) => props[column.name]);
   });
-  return [header, ...rows].join('\n');
+  return serializeCsv(headers, rows, CSV_DIALECTS.RFC4180_LF);
 }

@@ -292,6 +292,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { CSV_DIALECTS, sanitizeCsvCell } from './src/utils/csv.ts';
 import { resolveTenantAccess } from './src/server/tenantAuthorization.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
@@ -1965,12 +1966,8 @@ async function startServer() {
       });
 
       if (req.query.format === 'csv') {
-        const sanitizeCsvCell = (val: unknown): string => {
-          const raw = String(val ?? '');
-          const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-          return `"${neutralized.replace(/"/g, '""')}"`;
-        };
-        const header = 'id,timestamp,tenantId,scope,action,outcome,actorUid,actorEmail,resourceType,resourceId\n';
+        const header = 'id,timestamp,tenantId,scope,action,outcome,actorUid,actorEmail,resourceType,resourceId';
+        const { lineEnding } = CSV_DIALECTS.FORMULA_SAFE_AUDIT_LF;
         const rows = logs.map(l =>
           [
             l.id,
@@ -1984,10 +1981,11 @@ async function startServer() {
             l.resourceType || '',
             l.resourceId || '',
           ].map(sanitizeCsvCell).join(',')
-        ).join('\n');
+        );
+        const csvContent = rows.length > 0 ? [header, ...rows].join(lineEnding) : `${header}${lineEnding}`;
         res.setHeader('Content-Type', 'text/csv');
         res.setHeader('Content-Disposition', 'attachment; filename="audit-logs.csv"');
-        return res.send(header + rows);
+        return res.send(csvContent);
       }
 
       return res.json({ logs });

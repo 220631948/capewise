@@ -54,6 +54,7 @@ import { ArrowLeft, Trash2, Map, LayoutDashboard, Component, Bookmark, Building2
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { Button, EmptyState } from '@/components/ui';
 import { downloadBlob } from '@/utils/blobDownload';
+import { CSV_DIALECTS, quotedCell, serializeCsv } from '@/utils/csv';
 import { useToast } from '@/components/ui/useToast';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useProjects } from '@/hooks/useProjects';
@@ -272,9 +273,21 @@ export const ComparePage = () => {
   const leader = scores.length > 0 ? scores[0] : null;
 
   const exportCsv = () => {
-    const header = 'rank,label,total,extent,affordability,evidence,missing\n';
-    const rows = scores.map((s) => [s.rank, `"${s.label.replace(/"/g, '""')}"`, s.total ?? '', s.extent ?? '', s.affordability ?? '', s.evidence ?? '', `"${s.missing.join(';')}"`].join(',')).join('\n');
-    const blob = new Blob([header + rows], { type: 'text/csv' });
+    const csvContent = serializeCsv(
+      ['rank', 'label', 'total', 'extent', 'affordability', 'evidence', 'missing'],
+      scores.map((s) => [
+        s.rank,
+        quotedCell(s.label),
+        s.total ?? '',
+        s.extent ?? '',
+        s.affordability ?? '',
+        s.evidence ?? '',
+        quotedCell(s.missing.join(';')),
+      ]),
+      CSV_DIALECTS.RFC4180_LF,
+      { trailingNewlineOnEmpty: true },
+    );
+    const blob = new Blob([csvContent], { type: 'text/csv' });
     downloadBlob(blob, 'capewise-scenario-scores.csv');
   };
 
