@@ -71,6 +71,7 @@ interface AnnotationCardProps {
   onDelete: (id: string) => void;
   onView: (annotation: Annotation) => void;
   projectName?: string;
+  headingAs?: 'h2' | 'h3' | 'h4';
 }
 
 export const AnnotationCard: React.FC<AnnotationCardProps> = ({ 
@@ -78,8 +79,10 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
   onEdit, 
   onDelete,
   onView,
-  projectName 
+  projectName,
+  headingAs = 'h3',
 }) => {
+  const HeadingTag = headingAs;
   const getTargetIcon = () => {
     switch (annotation.targetType) {
       case 'drawing': return MousePointer2;
@@ -107,9 +110,9 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
                    {updatedAtMs !== null ? format(updatedAtMs, 'MMM d, yyyy') : 'Recently'}
                 </span>
              </div>
-             <h3 className="font-semibold text-surface-900 leading-tight truncate">
+             <HeadingTag className="font-semibold text-surface-900 leading-tight truncate">
                {annotation.title}
-             </h3>
+             </HeadingTag>
           </div>
         </div>
 
