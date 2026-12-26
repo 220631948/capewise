@@ -16,9 +16,15 @@
  *     /api/analytics/bigquery, /api/db/property-notes/:noteId) are strictly guarded.
  *   - Public routes (/api/health, /api/search, /api/reports/verify/:sealId,
  *     /api/planning/dossier/verify/:sha256, /api/tiles/traffic/*, /api/layers/udz,
- *     /api/maps/*, /api/places/*, /api/streetview/*, /api/context/weather,
+ *     /api/places/*, /api/context/weather,
  *     /api/context/air-quality, /api/context/fires, /api/context/seismic,
  *     /api/context/earth-observation) remain public with appropriate rate limiting.
+ *   - Paid Google Maps Platform & Street View proxy routes (/api/maps/session,
+ *     /api/maps/tiles/:session/:z/:x/:y, /api/maps/solar, /api/maps/elevation,
+ *     /api/maps/placesNearby, /api/maps/autocomplete, /api/maps/addressvalidation,
+ *     /api/maps/places, /api/maps/places/:placeId, /api/maps/places/photo/:photoName,
+ *     /api/maps/routes, /api/streetview/static, /api/streetview/metadata,
+ *     /api/property/streetview-availability) require requireAuth() alongside mapsLimiter.
  *   - Tenant-owned vector tile routes (/api/tiles/properties/*,
  *     /api/tiles/:layerId/*) require requireAuth() and enforce tenant-scoped
  *     access (R1/R2 security fixes, 2026-11-06).
@@ -117,6 +123,19 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     { method: 'post', path: '/api/analytics/area-summary' },
     { method: 'post', path: '/api/analytics/bigquery' },
     { method: 'post', path: '/api/maps/session' },
+    { method: 'get', path: '/api/streetview/static' },
+    { method: 'get', path: '/api/property/streetview-availability' },
+    { method: 'get', path: '/api/maps/tiles/:session/:z/:x/:y' },
+    { method: 'get', path: '/api/streetview/metadata' },
+    { method: 'post', path: '/api/maps/solar' },
+    { method: 'all', path: '/api/maps/elevation' },
+    { method: 'post', path: '/api/maps/placesNearby' },
+    { method: 'post', path: '/api/maps/autocomplete' },
+    { method: 'post', path: '/api/maps/addressvalidation' },
+    { method: 'post', path: '/api/maps/places' },
+    { method: 'get', path: '/api/maps/places/:placeId' },
+    { method: 'get', path: '/api/maps/places/photo/:photoName' },
+    { method: 'post', path: '/api/maps/routes' },
     { method: 'get', path: '/api/admin/audit-logs' },
     { method: 'post', path: '/api/admin/audit-log' },
     { method: 'post', path: '/api/admin/invites' },
