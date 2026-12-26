@@ -24,6 +24,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-21: Initial creation for map workspace panel memoization and drift guards.
+ *   - 2026-12-25: Removed assertions targeting deleted orphaned mapInteractionGuards module.
  * ============================================================
  */
 
