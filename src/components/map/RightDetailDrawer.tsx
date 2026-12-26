@@ -27,9 +27,10 @@
  *   into WorkspacePanelLayout.
  *
  * CHANGE NOTES:
- *   - 2026-12-25: Added synchronous tab validation fallback (with onTabChange('overview')
- *     alignment), per-parcel modal/note reset effect keyed on feature.id, and
- *     AbortController + pre-fetch/error resets on elevation lookups.
+ *   - 2026-12-25: Keyed RightDetailDrawerContent by singleParcelKey to reset local
+ *     drawer/modal/tab state atomically on parcel switch; validated activeTab
+ *     synchronously against rendered tabs with overview fallback + MapPage sync;
+ *     migrated elevation fetch to shared useParcelAsyncFetch hook.
  *   - 2026-11-29 (unslop pass 8): C3 — the commercial checkout success toast title
  *     is now "Dossier ready" ("Unlocked" was hype); M15 replaced the decorative
  *     Sparkles glyph on the Consult CapeWise AI dropdown item with Bot.
@@ -99,6 +100,8 @@ import { usePropertyRisk } from '@/hooks/usePropertyRisk';
 import { useTransactionAnomalies } from '@/hooks/useTransactionAnomalies';
 import { useMarketSegments } from '@/hooks/useMarketSegments';
 import { usePriceForecast } from '@/hooks/usePriceForecast';
+import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
@@ -124,6 +127,7 @@ import { DrawerShell } from './drawer/DrawerShell';
 import { CANONICAL_DRAWER_TABS } from './drawer/DrawerTabBar';
 import {
   normalizeDrawerTab,
+  resolveValidDrawerTab,
   type RightDetailDrawerTab,
   type CanonicalDrawerTab,
   type DrawerTabComponentProps,
@@ -213,11 +217,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     (feature as any)?.sectionalScheme || (feature as any)?.properties?.sectionalScheme,
   );
 
-  const availableTabs = useMemo<DrawerTab[]>(() => {
+  const drawerTabs = useMemo<DrawerTab[]>(() => {
     if (isDrawing) {
       return [
-        { id: 'overview', label: 'Drawing Details' },
-        { id: 'deals', label: 'Annotations' },
+        { id: 'overview' as const, label: 'Drawing Details' },
+        { id: 'deals' as const, label: 'Annotations' },
       ];
     }
     if (selectedParcels && selectedParcels.length > 1) {
@@ -225,23 +229,29 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         (t) => t.id === 'overview' || t.id === 'valuation' || t.id === 'deals'
       );
     }
-    const drawerTabs: DrawerTab[] = [...CANONICAL_DRAWER_TABS];
+    const tabs: DrawerTab[] = [...CANONICAL_DRAWER_TABS];
     if (hasSectionalScheme) {
-      drawerTabs.push({
+      tabs.push({
         id: 'scheme-units' as CanonicalDrawerTab,
         label: 'Scheme Units',
         short: 'Units',
       });
     }
-    return drawerTabs;
+    return tabs;
   }, [isDrawing, selectedParcels, hasSectionalScheme]);
 
-  const requestedTab: CanonicalDrawerTab =
+  const candidateActiveTab: CanonicalDrawerTab =
     String(activeTab) === 'scheme-units'
       ? ('scheme-units' as CanonicalDrawerTab)
       : normalizedActiveTab;
-  const isActiveTabAvailable = availableTabs.some((t) => t.id === requestedTab);
-  const resolvedActiveTab: CanonicalDrawerTab = isActiveTabAvailable ? requestedTab : 'overview';
+  const resolvedActiveTab = resolveValidDrawerTab(candidateActiveTab, drawerTabs);
+
+  React.useEffect(() => {
+    if (resolvedActiveTab !== candidateActiveTab) {
+      setInternalTab(resolvedActiveTab);
+      onTabChange?.(resolvedActiveTab);
+    }
+  }, [resolvedActiveTab, candidateActiveTab, onTabChange]);
 
   const setActiveTab = useCallback(
     (tab: RightDetailDrawerTab) => {
@@ -251,15 +261,6 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     [onTabChange]
   );
 
-  React.useEffect(() => {
-    if (!isActiveTabAvailable) {
-      setInternalTab('overview');
-      onTabChange?.('overview');
-    }
-  }, [isActiveTabAvailable, onTabChange]);
-
-  const [elevation, setElevation] = useState<number | null>(null);
-  const [isElevationLoading, setIsElevationLoading] = useState(false);
   const { annotations, createAnnotation, updateAnnotation, deleteAnnotation } = useAnnotations();
   const { deferDelete, isPendingDelete } = useDestructiveAction();
   const { projects } = useProjects();
@@ -271,16 +272,6 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [isCommercialModalOpen, setIsCommercialModalOpen] = useState(false);
   const [commercialInitialProfile, setCommercialInitialProfile] =
     useState<DossierProfile>('TIER_1_FACTUAL');
-
-  // Per-parcel reset convention: RightDetailDrawerContent stays mounted across
-  // parcel switches (no feature.id key) to avoid shell flicker, so parcel-scoped
-  // modal and editor state must reset explicitly whenever feature.id changes.
-  React.useEffect(() => {
-    setIsEditingNote(false);
-    setEditingNote(null);
-    setIsAddDealOpen(false);
-    setIsCommercialModalOpen(false);
-  }, [feature.id]);
   const { deals } = useDeals();
   const { toast } = useToast();
   const [compRadiusKm, setCompRadiusKm] = useState<number>(1.0);
@@ -331,54 +322,27 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     disabled: !feature || !isActive,
   });
 
-  React.useEffect(() => {
-    if (typeof centerLat !== 'number' || typeof centerLng !== 'number' || isNaN(centerLat) || isNaN(centerLng)) {
-      setElevation(null);
-      setIsElevationLoading(false);
-      return;
-    }
+  const hasValidCenter =
+    typeof centerLat === 'number' &&
+    typeof centerLng === 'number' &&
+    Number.isFinite(centerLat) &&
+    Number.isFinite(centerLng) &&
+    !(centerLat === 0 && centerLng === 0);
 
-    const controller = new AbortController();
-    let isCancelled = false;
-    setElevation(null);
+  const parcelKey = String(feature?.id ?? feature?.erfNumber ?? '');
 
-    const fetchElevation = async () => {
-      setIsElevationLoading(true);
-      try {
-        const res = await fetch(`/api/maps/elevation?lat=${centerLat}&lng=${centerLng}`, {
-          signal: controller.signal,
-        });
-        if (isCancelled || controller.signal.aborted) return;
-        if (res.ok) {
-          const data = await res.json();
-          if (isCancelled || controller.signal.aborted) return;
-          if (data?.results && data.results.length > 0 && typeof data.results[0]?.elevation === 'number') {
-            setElevation(data.results[0].elevation);
-          } else {
-            setElevation(null);
-          }
-        } else {
-          setElevation(null);
-        }
-      } catch (err) {
-        if ((err as { name?: string })?.name === 'AbortError' || isCancelled || controller.signal.aborted) {
-          return;
-        }
-        console.error("Failed to fetch elevation", err);
-        setElevation(null);
-      } finally {
-        if (!isCancelled && !controller.signal.aborted) {
-          setIsElevationLoading(false);
-        }
-      }
-    };
-
-    fetchElevation();
-    return () => {
-      isCancelled = true;
-      controller.abort();
-    };
-  }, [centerLat, centerLng]);
+  const { data: elevation, isLoading: isElevationLoading } = useParcelAsyncFetch<number>({
+    parcelKey,
+    enabled: hasValidCenter,
+    deps: [centerLat, centerLng],
+    fetcher: async (signal) => {
+      const res = await fetchWithAuthRetry(`/api/maps/elevation?lat=${centerLat}&lng=${centerLng}`, { signal });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const value = data?.results?.[0]?.elevation;
+      return typeof value === 'number' && Number.isFinite(value) ? value : null;
+    },
+  });
 
   // Property Risk Evaluation
   const propertyRisk = usePropertyRisk({
@@ -770,7 +734,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           </span>
         </>
       }
-      tabs={availableTabs}
+      tabs={drawerTabs}
       activeTab={resolvedActiveTab}
       onTabChange={setActiveTab}
       annotationCount={featureAnnotations.length}
@@ -787,7 +751,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   setCommercialInitialProfile('TIER_1_FACTUAL');
                   setIsCommercialModalOpen(true);
                 }}
-                className="min-h-[44px] min-w-0 max-w-full text-xs bg-state-success hover:bg-state-success/90 text-surface-50 font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="min-h-[44px] min-w-0 max-w-full text-xs font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 title="Get statutory property feasibility dossier and cryptographic verification seal"
               >
                 <FileStack className="h-3.5 w-3.5 shrink-0" />
@@ -1230,7 +1194,7 @@ export const RightDetailDrawer = React.memo<RightDetailDrawerProps>((props) => {
 
   return (
     <DrawerErrorBoundary resetKey={`parcel:${singleParcelKey}`}>
-      <RightDetailDrawerContent {...props} feature={props.feature} />
+      <RightDetailDrawerContent key={singleParcelKey} {...props} feature={props.feature} />
     </DrawerErrorBoundary>
   );
 });

@@ -10,7 +10,7 @@
 # RESPONSIBILITIES:
 #   - Provision clean ubuntu-latest runner (isolated from noisy host)
 #   - Build production bundle (client + server)
-#   - Start Express server on localhost:3001 with CORS_ORIGINS
+#   - Start Express server on 127.0.0.1:3001 with CORS_ORIGINS
 #   - Run Lighthouse 3× per URL/device via npx lighthouse
 #   - Compute median scores and publish artifacts
 #
@@ -29,7 +29,7 @@
 #   - server.ts must respect CORS_ORIGINS env var
 #
 # DATA FLOW:
-#   Input:  built dist/, server.ts, CORS_ORIGINS=http://localhost:3001
+#   Input:  built dist/, server.ts, CORS_ORIGINS=http://127.0.0.1:3001
 #   Output: JSON per run, budget-report.md, summary comment
 #
 # CHANGE NOTES:
@@ -82,6 +82,11 @@
 #     workflow defaults.
 #   - 2026-12-24: pinned all external actions to 40-char commit SHAs and set
 #     persist-credentials: false on checkout.
+#   - 2026-12-26: aligned CORS_ORIGINS with 127.0.0.1:3001, added if: always()
+#     and diagnostic logs (lighthouse.log, server.log) to artifact upload,
+#     enabled jobs.aggregate on lighthouse failure (skipping cancellation), and
+#     hardened compute-report.mjs for recursive scans, empty/corrupt JSON, and
+#     null scores.
 #
 # AI AGENT NOTES:
 #   - Keep Node version in sync with ci.yml (24 LTS via .nvmrc).
@@ -122,7 +127,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -141,7 +146,7 @@ jobs:
           # readiness probe below polls port 3001 and every matrix cell fails with
           # "Server failed to start".
           PORT: 3001
-          CORS_ORIGINS: http://localhost:3001
+          CORS_ORIGINS: http://127.0.0.1:3001
         run: |
           # Start server in background
           nohup node dist/server.cjs > server.log 2>&1 &
@@ -243,14 +248,19 @@ jobs:
           exit "$rc"
 
       - name: Upload all Lighthouse JSON
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # Matches the aggregate job's `pattern: lighthouse-*` with
-          # merge-multiple, which flattens every file into lighthouse-raw/
-          # exactly as the twelve single-file artifacts did. Filenames are
-          # unchanged, so the report parser needs no edit.
+          # merge-multiple. Including root log files alongside lighthouse-out/
+          # preserves the lighthouse-out/ subdirectory in the artifact, which
+          # compute-report.mjs scans recursively.
           name: lighthouse-all-runs
-          path: lighthouse-out/
+          path: |
+            lighthouse-out/
+            lighthouse.log
+            server.log
+          if-no-files-found: warn
           retention-days: 14
 
       - name: Stop server
@@ -263,11 +273,12 @@ jobs:
   aggregate:
     name: Aggregate & Report
     needs: lighthouse
+    if: always() && (needs.lighthouse.result == 'success' || needs.lighthouse.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Download all Lighthouse artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: lighthouse-*
           path: lighthouse-raw
@@ -281,15 +292,69 @@ jobs:
           import fs from 'fs';
           import path from 'path';
 
-          const files = fs.readdirSync('lighthouse-raw').filter(f => f.endsWith('.json'));
-          const data = {};
+          function collectJsonFiles(dir) {
+            if (!fs.existsSync(dir)) return [];
+            const results = [];
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const fullPath = path.join(dir, entry.name);
+              if (entry.isDirectory()) {
+                results.push(...collectJsonFiles(fullPath));
+              } else if (entry.isFile() && entry.name.endsWith('.json')) {
+                results.push(fullPath);
+              }
+            }
+            return results.sort();
+          }
 
-          for (const f of files) {
-            const json = JSON.parse(fs.readFileSync(path.join('lighthouse-raw', f), 'utf8'));
+          function median(arr) {
+            const sorted = arr
+              .filter(v => typeof v === 'number' && Number.isFinite(v))
+              .sort((a, b) => a - b);
+            if (!sorted.length) return null;
+            const mid = Math.floor(sorted.length / 2);
+            return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+          }
+
+          function formatScore(val) {
+            return val === null ? 'n/a' : (val * 100).toFixed(0);
+          }
+
+          function formatScoreRange(arr) {
+            const valid = arr.filter(v => typeof v === 'number' && Number.isFinite(v));
+            if (!valid.length) return 'n/a';
+            return `${(Math.min(...valid) * 100).toFixed(0)}-${(Math.max(...valid) * 100).toFixed(0)}`;
+          }
+
+          function formatMetric(val, digits = 0) {
+            return val === null ? 'n/a' : val.toFixed(digits);
+          }
+
+          const files = collectJsonFiles('lighthouse-raw');
+          const data = {};
+          const parseErrors = [];
+
+          for (const filePath of files) {
+            const baseName = path.basename(filePath);
             // Parse filename: lighthouse-<url>-<device>-run<n>.json
-            const match = f.match(/^lighthouse-(.+)-run(\d+)\.json$/);
+            const match = baseName.match(/^lighthouse-(.+)-run(\d+)\.json$/);
             if (!match) continue;
-            const key = match[1]; // e.g., "desktop" or "app-map-mobile"
+
+            let json;
+            try {
+              json = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              console.warn(`Skipping unreadable JSON ${filePath}: ${msg}`);
+              parseErrors.push(`${baseName} (${msg})`);
+              continue;
+            }
+            if (!json || typeof json !== 'object') {
+              console.warn(`Skipping non-object JSON ${filePath}`);
+              parseErrors.push(`${baseName} (non-object JSON)`);
+              continue;
+            }
+
+            const key = match[1]; // e.g., "root-desktop" or "app-map-mobile"
             const run = parseInt(match[2], 10);
             if (!data[key]) data[key] = [];
             data[key].push({
@@ -304,40 +369,44 @@ jobs:
             });
           }
 
-          function median(arr) {
-            const sorted = [...arr].filter(v => v !== null).sort((a,b)=>a-b);
-            if (!sorted.length) return null;
-            const mid = Math.floor(sorted.length / 2);
-            return sorted.length % 2 ? sorted[mid] : (sorted[mid-1] + sorted[mid]) / 2;
-          }
-
           let md = '# Lighthouse Performance & Accessibility Budget Report\n\n';
           md += `Generated: ${new Date().toISOString()}\n\n`;
-          md += '| Page | Device | Runs | Perf (med) | A11y (med) | FCP ms (med) | LCP ms (med) | TBT ms (med) | CLS (med) | SI ms (med) | Perf min/max | A11y min/max |\n';
-          md += '|------|--------|------|------------|------------|--------------|--------------|--------------|-----------|-------------|--------------|--------------|\n';
 
-          for (const [key, runs] of Object.entries(data)) {
-            const [pagePart, device] = key.split('-').slice(-2);
-            // Reconstruct page: could be "root" or "app-map"
-            const page = key.replace(`-${device}`, '');
-            const perfScores = runs.map(r => r.perf);
-            const a11yScores = runs.map(r => r.a11y);
-            const fcpVals = runs.map(r => r.fcp);
-            const lcpVals = runs.map(r => r.lcp);
-            const tbtVals = runs.map(r => r.tbt);
-            const clsVals = runs.map(r => r.cls);
-            const siVals = runs.map(r => r.si);
+          const entries = Object.entries(data);
+          if (entries.length === 0) {
+            md += 'No valid Lighthouse JSON artifacts were found in `lighthouse-raw`. ' +
+              'Inspect the `lighthouse` job logs and any uploaded `lighthouse.log` / `server.log` artifacts for failure details.\n';
+          } else {
+            md += '| Page | Device | Runs | Perf (med) | A11y (med) | FCP ms (med) | LCP ms (med) | TBT ms (med) | CLS (med) | SI ms (med) | Perf min/max | A11y min/max |\n';
+            md += '|------|--------|------|------------|------------|--------------|--------------|--------------|-----------|-------------|--------------|--------------|\n';
 
-            md += `| ${page} | ${device} | ${runs.length} | ` +
-              `${(median(perfScores)*100).toFixed(0)} | ` +
-              `${(median(a11yScores)*100).toFixed(0)} | ` +
-              `${median(fcpVals)?.toFixed(0) ?? 'n/a'} | ` +
-              `${median(lcpVals)?.toFixed(0) ?? 'n/a'} | ` +
-              `${median(tbtVals)?.toFixed(0) ?? 'n/a'} | ` +
-              `${median(clsVals)?.toFixed(3) ?? 'n/a'} | ` +
-              `${median(siVals)?.toFixed(0) ?? 'n/a'} | ` +
-              `${(Math.min(...perfScores.filter(v=>v!==null))*100).toFixed(0)}-${(Math.max(...perfScores.filter(v=>v!==null))*100).toFixed(0)} | ` +
-              `${(Math.min(...a11yScores.filter(v=>v!==null))*100).toFixed(0)}-${(Math.max(...a11yScores.filter(v=>v!==null))*100).toFixed(0)} |\n`;
+            for (const [key, runs] of entries) {
+              const lastDash = key.lastIndexOf('-');
+              const page = lastDash > 0 ? key.slice(0, lastDash) : key;
+              const device = lastDash > 0 ? key.slice(lastDash + 1) : 'unknown';
+              const perfScores = runs.map(r => r.perf);
+              const a11yScores = runs.map(r => r.a11y);
+              const fcpVals = runs.map(r => r.fcp);
+              const lcpVals = runs.map(r => r.lcp);
+              const tbtVals = runs.map(r => r.tbt);
+              const clsVals = runs.map(r => r.cls);
+              const siVals = runs.map(r => r.si);
+
+              md += `| ${page} | ${device} | ${runs.length} | ` +
+                `${formatScore(median(perfScores))} | ` +
+                `${formatScore(median(a11yScores))} | ` +
+                `${formatMetric(median(fcpVals), 0)} | ` +
+                `${formatMetric(median(lcpVals), 0)} | ` +
+                `${formatMetric(median(tbtVals), 0)} | ` +
+                `${formatMetric(median(clsVals), 3)} | ` +
+                `${formatMetric(median(siVals), 0)} | ` +
+                `${formatScoreRange(perfScores)} | ` +
+                `${formatScoreRange(a11yScores)} |\n`;
+            }
+          }
+
+          if (parseErrors.length > 0) {
+            md += `\n> **Skipped unreadable JSON files (${parseErrors.length}):** ${parseErrors.join(', ')}\n`;
           }
 
           fs.writeFileSync('budget-report.md', md);
@@ -346,7 +415,7 @@ jobs:
           node compute-report.mjs
 
       - name: Upload budget report
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: budget-report
           path: budget-report.md
