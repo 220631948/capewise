@@ -63,6 +63,7 @@ import { auth } from '@/lib/firebase';
 import { Button } from '@/components/ui/Button';
 import { downloadBlob } from '@/utils/blobDownload';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
+import { Table, TableHead } from '@/components/ui/Table';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
@@ -804,19 +805,22 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
             </div>
           }
         >
-          <div className="overflow-x-auto rounded-2xl border border-surface-200">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-surface-100 text-surface-600 uppercase text-[10px] tracking-wider">
-                <tr>
-                  <th className="px-4 py-3 font-bold">Invoice</th>
-                  <th className="px-4 py-3 font-bold">Date</th>
-                  <th className="px-4 py-3 font-bold">Description</th>
-                  <th className="px-4 py-3 font-bold text-right">VAT (15%)</th>
-                  <th className="px-4 py-3 font-bold text-right">Total</th>
-                  <th className="px-4 py-3 font-bold">Status</th>
-                  <th className="px-4 py-3 font-bold text-right">Receipt</th>
-                </tr>
-              </thead>
+          <Table
+            caption="Billing invoice history"
+            wrapperClassName="rounded-2xl border border-surface-200"
+            className="w-full text-left text-xs"
+          >
+            <thead className="bg-surface-100 text-surface-600 uppercase text-[10px] tracking-wider">
+              <tr>
+                <TableHead className="h-auto px-4 py-3 font-bold text-inherit">Invoice</TableHead>
+                <TableHead className="h-auto px-4 py-3 font-bold text-inherit">Date</TableHead>
+                <TableHead className="h-auto px-4 py-3 font-bold text-inherit">Description</TableHead>
+                <TableHead className="h-auto px-4 py-3 font-bold text-inherit text-right">VAT (15%)</TableHead>
+                <TableHead className="h-auto px-4 py-3 font-bold text-inherit text-right">Total</TableHead>
+                <TableHead className="h-auto px-4 py-3 font-bold text-inherit">Status</TableHead>
+                <TableHead className="h-auto px-4 py-3 font-bold text-inherit text-right">Receipt</TableHead>
+              </tr>
+            </thead>
               <tbody className="divide-y divide-surface-200 bg-surface-50">
                 {invoices.map((inv) => (
                   <tr key={inv.id} className="hover:bg-surface-100/60 transition-colors">
@@ -855,8 +859,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+            </Table>
         </CollectionStateView>
       </div>
       )}

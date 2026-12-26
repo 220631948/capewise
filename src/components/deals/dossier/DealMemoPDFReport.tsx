@@ -61,6 +61,7 @@ import React from 'react';
 import type { DealEvidenceDossier, DealRecord } from '@/types/domain';
 import { DEAL_STAGE_LABELS } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
+import { Table, TableHead } from '@/components/ui/Table';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { formatZar } from '@/utils/formatters';
 import { Building2, ShieldCheck, MapPin, CheckCircle2, AlertTriangle } from 'lucide-react';
@@ -303,18 +304,18 @@ export const DealMemoPDFReport = ({ deal, dossierOverride, assigneeLabel, ref }:
 
       {/* Section 2: Statutory Municipal Rates & Utilities Underwriting */}
       <div className="mb-6">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+        <h2 id="deal-memo-rates-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
           <ShieldCheck className="w-3.5 h-3.5 text-sky-700" />
           2. Statutory Rates & Municipal Utility Overhead
         </h2>
         <div className="border border-slate-200 rounded-lg overflow-hidden">
-          <table className="w-full text-[11px] text-left">
+          <Table disableWrapper aria-labelledby="deal-memo-rates-heading" className="w-full text-[11px] text-left">
             <thead className="bg-slate-100 text-slate-700 font-mono text-[10px] uppercase border-b border-slate-200">
               <tr>
-                <th className="p-2">Cost Category</th>
-                <th className="p-2">Basis & Statutory Formula</th>
-                <th className="p-2 text-right">Rate / Factor</th>
-                <th className="p-2 text-right">Monthly Cost (ZAR)</th>
+                <TableHead className="h-auto p-2 font-bold text-slate-700">Cost Category</TableHead>
+                <TableHead className="h-auto p-2 font-bold text-slate-700">Basis & Statutory Formula</TableHead>
+                <TableHead className="h-auto p-2 font-bold text-slate-700 text-right">Rate / Factor</TableHead>
+                <TableHead className="h-auto p-2 font-bold text-slate-700 text-right">Monthly Cost (ZAR)</TableHead>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-mono">
@@ -356,7 +357,7 @@ export const DealMemoPDFReport = ({ deal, dossierOverride, assigneeLabel, ref }:
                 </td>
               </tr>
             </tbody>
-          </table>
+          </Table>
         </div>
       </div>
 
@@ -407,7 +408,7 @@ export const DealMemoPDFReport = ({ deal, dossierOverride, assigneeLabel, ref }:
 
       {/* Section 4: Spatial Findings & Environmental Constraints */}
       <div className="mb-6">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+        <h2 id="deal-memo-spatial-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
           <ShieldCheck className="w-3.5 h-3.5 text-sky-700" />
           4. Spatial Evidence & Environmental Constraints ({spatialFindings.length})
         </h2>
@@ -417,13 +418,13 @@ export const DealMemoPDFReport = ({ deal, dossierOverride, assigneeLabel, ref }:
           </div>
         ) : (
           <div className="border border-slate-200 rounded-lg overflow-hidden">
-            <table className="w-full text-[10px] text-left">
+            <Table disableWrapper aria-labelledby="deal-memo-spatial-heading" className="w-full text-[10px] text-left">
               <thead className="bg-slate-100 text-slate-700 font-mono uppercase border-b border-slate-200">
                 <tr>
-                  <th className="p-2">Finding / Overlay Constraint</th>
-                  <th className="p-2">Data Source</th>
-                  <th className="p-2 text-center">Confidence</th>
-                  <th className="p-2">Details & Statutory Impact</th>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Finding / Overlay Constraint</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Data Source</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700 text-center">Confidence</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Details & Statutory Impact</TableHead>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -438,14 +439,14 @@ export const DealMemoPDFReport = ({ deal, dossierOverride, assigneeLabel, ref }:
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </Table>
           </div>
         )}
       </div>
 
       {/* Section 5: Due Diligence Audit & Verification Trail */}
       <div className="mb-8">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+        <h2 id="deal-memo-diligence-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
           <CheckCircle2 className="w-3.5 h-3.5 text-sky-700" />
           5. Due Diligence Verification Audit Trail ({verifiedCount}/{dueDiligenceList.length} Verified)
         </h2>
@@ -455,13 +456,13 @@ export const DealMemoPDFReport = ({ deal, dossierOverride, assigneeLabel, ref }:
           </div>
         ) : (
           <div className="border border-slate-200 rounded-lg overflow-hidden">
-            <table className="w-full text-[10px] text-left">
+            <Table disableWrapper aria-labelledby="deal-memo-diligence-heading" className="w-full text-[10px] text-left">
               <thead className="bg-slate-100 text-slate-700 font-mono uppercase border-b border-slate-200">
                 <tr>
-                  <th className="p-2">Item Category</th>
-                  <th className="p-2">Verification Requirement</th>
-                  <th className="p-2 text-center">Status</th>
-                  <th className="p-2">Audit Notes / Reason Flagged</th>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Item Category</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Verification Requirement</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700 text-center">Status</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Audit Notes / Reason Flagged</TableHead>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -484,7 +485,7 @@ export const DealMemoPDFReport = ({ deal, dossierOverride, assigneeLabel, ref }:
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </Table>
           </div>
         )}
       </div>
