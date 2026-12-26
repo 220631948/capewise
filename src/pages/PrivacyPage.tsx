@@ -54,6 +54,7 @@ import React from 'react';
 import { Link } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { Badge } from '@/components/ui/Badge';
+import { Table, TableHead } from '@/components/ui/Table';
 import { ShieldCheck, Mail, Clock, Trash2, ExternalLink, Link as LinkIcon } from 'lucide-react';
 
 export const PrivacyPage: React.FC = () => {
@@ -191,14 +192,14 @@ export const PrivacyPage: React.FC = () => {
 
         {/* Third parties */}
         <section className="space-y-6">
-          <h2 className="text-xl font-bold text-surface-50">Who receives your data</h2>
+          <h2 id="privacy-data-recipients-heading" className="text-xl font-bold text-surface-50">Who receives your data</h2>
           <div className="bg-surface-900 border border-surface-800 rounded-xl p-5">
-            <table className="w-full text-left text-sm">
+            <Table disableWrapper aria-labelledby="privacy-data-recipients-heading" className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-surface-800">
-                  <th className="pb-2 text-surface-200 font-mono">Recipient</th>
-                  <th className="pb-2 text-surface-200 font-mono">What is shared</th>
-                  <th className="pb-2 text-surface-200 font-mono">Purpose</th>
+                  <TableHead className="h-auto px-0 pb-2 text-surface-200 font-mono font-bold">Recipient</TableHead>
+                  <TableHead className="h-auto px-0 pb-2 text-surface-200 font-mono font-bold">What is shared</TableHead>
+                  <TableHead className="h-auto px-0 pb-2 text-surface-200 font-mono font-bold">Purpose</TableHead>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-800">
@@ -223,7 +224,7 @@ export const PrivacyPage: React.FC = () => {
                   <td className="py-3 text-surface-300">We do not sell, rent, or share your personal data with advertisers or data brokers.</td>
                 </tr>
               </tbody>
-            </table>
+            </Table>
           </div>
         </section>
 
@@ -236,16 +237,16 @@ export const PrivacyPage: React.FC = () => {
 
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WCAG 2.2 SC 2.1.1 scrollable-region-focusable requires keyboard focus on overflow-x-auto table containers */}
           <div tabIndex={0} role="region" aria-label="POPIA Section 72 Cross-Border Processing Register" className="bg-surface-900 border border-surface-800 rounded-xl p-5 overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-            <h3 className="text-sm font-semibold text-surface-100 mb-3">
+            <h3 id="popia-cross-border-register-heading" className="text-sm font-semibold text-surface-100 mb-3">
               POPIA Section 72 Cross-Border Processing Register
             </h3>
-            <table className="w-full text-left text-xs">
+            <Table disableWrapper aria-labelledby="popia-cross-border-register-heading" className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-surface-800">
-                  <th className="pb-2 pr-3 text-surface-200 font-mono">Processor / Service</th>
-                  <th className="pb-2 pr-3 text-surface-200 font-mono">Hosting Region</th>
-                  <th className="pb-2 pr-3 text-surface-200 font-mono">Data Scope</th>
-                  <th className="pb-2 text-surface-200 font-mono">Section 72 Safeguard</th>
+                  <TableHead className="h-auto px-0 pb-2 pr-3 text-surface-200 font-mono font-bold">Processor / Service</TableHead>
+                  <TableHead className="h-auto px-0 pb-2 pr-3 text-surface-200 font-mono font-bold">Hosting Region</TableHead>
+                  <TableHead className="h-auto px-0 pb-2 pr-3 text-surface-200 font-mono font-bold">Data Scope</TableHead>
+                  <TableHead className="h-auto px-0 pb-2 text-surface-200 font-mono font-bold">Section 72 Safeguard</TableHead>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-800">
@@ -286,7 +287,7 @@ export const PrivacyPage: React.FC = () => {
                   <td className="py-2.5 text-surface-300">Denied by default under POPIA consent controls</td>
                 </tr>
               </tbody>
-            </table>
+            </Table>
           </div>
         </section>
 
