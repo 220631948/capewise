@@ -113,12 +113,20 @@ import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain'
 import { Button } from '@/components/ui/Button';
 import { SortableTableHead } from '@/components/ui/Table';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
 import { runDirectStageUpdate } from '@/components/deals/dealStageMutation';
+import {
+  buildMemberMap,
+  formatDealAssignees,
+  normalizeTenantMembers,
+  type TenantMemberOption,
+} from '@/components/deals/dealTeamUtils';
 import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer';
+import { getTenantUsers } from '@/lib/tenancy';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
@@ -156,6 +164,8 @@ import {
   Columns3,
   X,
   CloudOff,
+  Trash2,
+  Users,
 } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
@@ -258,6 +268,7 @@ export default function DealsPage() {
     deals,
     isLoading,
     error,
+    organizationTenantId,
     pendingSyncItems,
     pendingDealIds,
     isSyncingPending,
@@ -265,11 +276,20 @@ export default function DealsPage() {
     updateDealStage,
     retryPendingSync,
     updateDeal,
+    deleteDeal,
   } = useDeals();
   const { toast } = useToast();
   const navigate = useNavigate();
   const { user, claims } = useAuth();
-  const tenantId = (claims?.tenantId as string | undefined) ?? ((user as unknown as { tenantId?: string })?.tenantId ?? null);
+  const tenantId = organizationTenantId ?? (claims?.tenantId as string | undefined) ?? ((user as unknown as { tenantId?: string })?.tenantId ?? null);
+  const [tenantMembers, setTenantMembers] = useState<TenantMemberOption[]>([]);
+  const [ownershipFilter, setOwnershipFilter] = useState<'all' | 'owned' | 'assigned'>('all');
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { mode: 'single'; deal: DealRecord }
+    | { mode: 'batch'; deals: DealRecord[] }
+    | null
+  >(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [busyStageDealIds, setBusyStageDealIds] = useState<Set<string>>(new Set());
   const busyStageDealIdsRef = useRef<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
@@ -282,13 +302,55 @@ export default function DealsPage() {
   const [sortField, setSortField] = useState<'projectName' | 'stage' | 'value' | 'yield' | 'rates' | 'priority'>('value');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [activeDossierDeal, setActiveDossierDeal] = useState<(DealRecord & {
-    zoning: string;
-    floorFactor: number;
-    capRate: number;
+    zoning?: string;
+    floorFactor?: number;
+    capRate?: number;
     monthlyRatesZar: number;
-    netAnnualYield: number;
+    netAnnualYield?: number | null;
     priority: DealPriority;
   }) | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!user || !organizationTenantId) {
+      setTenantMembers([]);
+      return;
+    }
+    getTenantUsers(organizationTenantId)
+      .then((rawUsers) => {
+        if (!cancelled) {
+          setTenantMembers(normalizeTenantMembers(rawUsers as Array<Record<string, unknown>>));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTenantMembers([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, organizationTenantId]);
+
+  const currentUserIdentity = useMemo(
+    () =>
+      user
+        ? {
+            uid: user.uid,
+            displayName: user.displayName,
+            email: user.email,
+          }
+        : null,
+    [user],
+  );
+
+  const memberMap = useMemo(
+    () => buildMemberMap(tenantMembers, currentUserIdentity),
+    [tenantMembers, currentUserIdentity],
+  );
+
+  const resolveAssigneeLabel = (deal: DealRecord) =>
+    formatDealAssignees(deal, memberMap, currentUserIdentity);
 
   // Professional Grid state
   type DealColumnKey = 'address' | 'stage' | 'priority' | 'valuation' | 'rates' | 'yield' | 'assignee' | 'targetDate';
@@ -337,51 +399,97 @@ export default function DealsPage() {
 
   const enrichedDeals = useMemo(() => {
     return baseDeals.map(deal => {
+      const env = deal.evidenceDossier?.zoningEnvelope;
+      const statutory = deal.evidenceDossier?.statutoryUnderwriting;
       const notesLower = (deal.notes || '').toLowerCase();
-      let zoning = 'SR1';
-      let floorFactor = 1.0;
+      let heuristicZoning: string | undefined;
+      let heuristicFloorFactor: number | undefined;
       let capRate = 8.2;
-      if (notesLower.includes('mu2') || notesLower.includes('mixed-use') || notesLower.includes('mu')) { zoning = 'MU2'; floorFactor = 2.5; capRate = 10.4; }
-      else if (notesLower.includes('gb5') || notesLower.includes('commercial') || notesLower.includes('gb1')) { zoning = 'GB5'; floorFactor = 4.0; capRate = 9.8; }
-      else if (notesLower.includes('gr4') || notesLower.includes('general residential')) { zoning = 'GR4'; floorFactor = 1.5; capRate = 8.8; }
-      else if (notesLower.includes('ag') || notesLower.includes('agriculture')) { zoning = 'AG'; floorFactor = 0.2; capRate = 6.5; }
+      if (notesLower.includes('mu2') || notesLower.includes('mixed-use') || notesLower.includes('mu')) { heuristicZoning = 'MU2'; heuristicFloorFactor = 2.5; capRate = 10.4; }
+      else if (notesLower.includes('gb5') || notesLower.includes('commercial') || notesLower.includes('gb1')) { heuristicZoning = 'GB5'; heuristicFloorFactor = 4.0; capRate = 9.8; }
+      else if (notesLower.includes('gr4') || notesLower.includes('general residential')) { heuristicZoning = 'GR4'; heuristicFloorFactor = 1.5; capRate = 8.8; }
+      else if (notesLower.includes('ag') || notesLower.includes('agriculture')) { heuristicZoning = 'AG'; heuristicFloorFactor = 0.2; capRate = 6.5; }
+      else if (isUsingFixtures) { heuristicZoning = 'SR1'; heuristicFloorFactor = 1.0; }
+
+      const zoning = env?.zoningCode?.trim() || (typeof deal.zoning === 'string' && deal.zoning.trim() ? deal.zoning.trim() : undefined) || heuristicZoning || 'Unverified';
+      const floorFactor =
+        typeof env?.floorFactor === 'number' && Number.isFinite(env.floorFactor)
+          ? env.floorFactor
+          : typeof deal.floorFactor === 'number' && Number.isFinite(deal.floorFactor)
+            ? deal.floorFactor
+            : heuristicFloorFactor;
+
       // P0 TRUST: single CoCT source — SpatialComputationService.computeValuationMatrix FY2025.
       // No hardcoded 0.0063/0.0126 here; formula (taxable*rateFactor)/12 lives in service.
-      const coct = SpatialComputationService.computeValuationMatrix(deal.value || 0, zoning, '2025');
-      const monthlyRatesZar = coct.monthlyPropertyRatesZar;
-      const estimatedGrossAnnualRent = Math.round((deal.value || 0) * (capRate / 100));
-      const netAnnualYield = (deal.value || 0) > 0 ? (((estimatedGrossAnnualRent - (monthlyRatesZar * 12)) / deal.value) * 100) : 0;
-      return { ...deal, zoning, floorFactor, capRate, monthlyRatesZar, priority: (deal as unknown as { priority?: DealPriority }).priority || 'Medium' as DealPriority, netAnnualYield: parseFloat(Number(netAnnualYield).toFixed(1)) };
+      const coct = SpatialComputationService.computeValuationMatrix(
+        deal.value || 0,
+        zoning !== 'Unverified' ? zoning : 'SR1',
+        '2025',
+      );
+      const monthlyRatesZar =
+        typeof statutory?.monthlyRatesZar === 'number' && Number.isFinite(statutory.monthlyRatesZar)
+          ? statutory.monthlyRatesZar
+          : coct.monthlyPropertyRatesZar;
+
+      const rawSavedYield = (deal as { netAnnualYield?: unknown }).netAnnualYield;
+      let netAnnualYield: number | null = null;
+      if (typeof rawSavedYield === 'number' && Number.isFinite(rawSavedYield)) {
+        netAnnualYield = rawSavedYield;
+      } else if (isUsingFixtures && (deal.value || 0) > 0) {
+        const estimatedGrossAnnualRent = Math.round((deal.value || 0) * (capRate / 100));
+        netAnnualYield = parseFloat(
+          Number((((estimatedGrossAnnualRent - (monthlyRatesZar * 12)) / deal.value) * 100)).toFixed(1),
+        );
+      }
+
+      return {
+        ...deal,
+        zoning,
+        floorFactor,
+        capRate,
+        monthlyRatesZar,
+        priority: (deal as unknown as { priority?: DealPriority }).priority || 'Medium' as DealPriority,
+        netAnnualYield,
+      };
     });
-  }, [baseDeals]);
+  }, [baseDeals, isUsingFixtures]);
 
   // Keep active dossier deal in sync with updates to enrichedDeals
   useEffect(() => {
     setActiveDossierDeal(prev => {
       if (!prev) return prev;
       const updated = enrichedDeals.find(d => d.id === prev.id);
-      return updated ? (updated as any) : prev;
+      return updated ? (updated as any) : null;
     });
   }, [enrichedDeals]);
 
   const filteredDeals = useMemo(() => {
+    const activeUid = user?.uid || 'guest-analyst';
     return enrichedDeals.filter(d => {
+      if (ownershipFilter === 'owned' && d.ownerUid !== activeUid) return false;
+      if (ownershipFilter === 'assigned' && !(d.assignedTo ?? []).includes(activeUid)) return false;
       if (selectedStageFilter !== 'ALL' && d.stage !== selectedStageFilter) return false;
       if (selectedPriorityFilter !== 'ALL' && d.priority !== selectedPriorityFilter) return false;
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase();
-        const matches = d.projectName.toLowerCase().includes(q) || (d.address || '').toLowerCase().includes(q) || d.parcelId.toLowerCase().includes(q) || (d.notes || '').toLowerCase().includes(q);
+        const assigneeText = formatDealAssignees(d, memberMap, currentUserIdentity).toLowerCase();
+        const matches =
+          (d.projectName || '').toLowerCase().includes(q) ||
+          (d.address || '').toLowerCase().includes(q) ||
+          d.parcelId.toLowerCase().includes(q) ||
+          (d.notes || '').toLowerCase().includes(q) ||
+          assigneeText.includes(q);
         if (!matches) return false;
       }
       return true;
     });
-  }, [enrichedDeals, selectedStageFilter, selectedPriorityFilter, searchTerm]);
+  }, [enrichedDeals, ownershipFilter, user?.uid, selectedStageFilter, selectedPriorityFilter, searchTerm, memberMap, currentUserIdentity]);
 
   const sortedDeals = useMemo(() => {
     return [...filteredDeals].sort((a, b) => {
       let aVal: unknown = (a as unknown as Record<string, unknown>)[sortField] ?? 0;
       let bVal: unknown = (b as unknown as Record<string, unknown>)[sortField] ?? 0;
-      if (sortField === 'yield') { aVal = a.netAnnualYield; bVal = b.netAnnualYield; }
+      if (sortField === 'yield') { aVal = a.netAnnualYield ?? -1; bVal = b.netAnnualYield ?? -1; }
       else if (sortField === 'rates') { aVal = a.monthlyRatesZar; bVal = b.monthlyRatesZar; }
       if (typeof aVal === 'string') { aVal = (aVal as string).toLowerCase(); bVal = String(bVal).toLowerCase(); }
       if ((aVal as number) < (bVal as number)) return sortOrder === 'asc' ? -1 : 1;
@@ -405,9 +513,13 @@ export default function DealsPage() {
   }, [enrichedDeals, totalPipelineValue, isUsingFixtures]);
   const avgYield = useMemo(() => {
     if (isUsingFixtures) return '0.0';
-    if (enrichedDeals.length === 0) return '0.0';
-    const totalYield = enrichedDeals.reduce((sum, d) => sum + (d.netAnnualYield || 0), 0);
-    return (totalYield / enrichedDeals.length).toFixed(1);
+    const verifiedYieldDeals = enrichedDeals.filter(
+      (d): d is typeof d & { netAnnualYield: number } =>
+        typeof d.netAnnualYield === 'number' && Number.isFinite(d.netAnnualYield),
+    );
+    if (verifiedYieldDeals.length === 0) return '0.0';
+    const totalYield = verifiedYieldDeals.reduce((sum, d) => sum + d.netAnnualYield, 0);
+    return (totalYield / verifiedYieldDeals.length).toFixed(1);
   }, [enrichedDeals, isUsingFixtures]);
   // DEMO-only rollup for banner (never mixed into production totals above).
   const demoPipelineValue = useMemo(() => {
@@ -657,6 +769,98 @@ export default function DealsPage() {
     },
   );
 
+  const handleRequestDeleteSingle = (deal: DealRecord) => {
+    if (isUsingFixtures) {
+      toast({
+        title: 'Demo Fixture',
+        description: 'Demo fixtures cannot be deleted. Create a real deal to manage pipeline records.',
+      });
+      return;
+    }
+    setDeleteTarget({ mode: 'single', deal });
+  };
+
+  const handleRequestDeleteBatch = () => {
+    if (isUsingFixtures || selectedDealIds.size === 0) return;
+    const targets = enrichedDeals.filter((d) => selectedDealIds.has(d.id));
+    if (targets.length === 0) return;
+    setDeleteTarget({ mode: 'batch', deals: targets });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || isDeleting) return;
+    setIsDeleting(true);
+    try {
+      if (deleteTarget.mode === 'single') {
+        const target = deleteTarget.deal;
+        await deleteDeal(target.id);
+        setSelectedDealIds((prev) => {
+          const next = new Set(prev);
+          next.delete(target.id);
+          return next;
+        });
+        if (activeDossierDeal?.id === target.id) {
+          setActiveDossierDeal(null);
+        }
+        toast({
+          title: 'Deal Deleted',
+          description: `"${target.projectName || target.parcelId}" has been permanently removed from your pipeline.`,
+          variant: 'success',
+        });
+      } else {
+        let deleted = 0;
+        let failed = 0;
+        const deletedIds = new Set<string>();
+        for (const deal of deleteTarget.deals) {
+          try {
+            await deleteDeal(deal.id);
+            deleted += 1;
+            deletedIds.add(deal.id);
+          } catch {
+            failed += 1;
+          }
+        }
+        setSelectedDealIds((prev) => {
+          const next = new Set(prev);
+          deletedIds.forEach((id) => next.delete(id));
+          return next;
+        });
+        if (activeDossierDeal && deletedIds.has(activeDossierDeal.id)) {
+          setActiveDossierDeal(null);
+        }
+        if (deleted > 0 && failed === 0) {
+          toast({
+            title: 'Deals Deleted',
+            description: `Permanently removed ${deleted} deal${deleted === 1 ? '' : 's'} from your pipeline.`,
+            variant: 'success',
+          });
+        } else if (deleted > 0 && failed > 0) {
+          toast({
+            title: 'Batch Delete Partially Complete',
+            description: `Deleted ${deleted} deal${deleted === 1 ? '' : 's'}; ${failed} could not be deleted due to permissions or network errors.`,
+            variant: 'destructive',
+          });
+        } else {
+          toast({
+            title: 'Delete Failed',
+            description: 'Unable to delete the selected deals. Check your permissions and try again.',
+            variant: 'destructive',
+          });
+        }
+      }
+      setDeleteTarget(null);
+    } catch (err: unknown) {
+      const msg = formatDealErrorMessage(err, 'Unable to delete deal. Check your permissions and try again.');
+      toast({
+        title: 'Delete Failed',
+        description: msg,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const handleBatchLocate = () => {
     const firstSelected = enrichedDeals.find(d => selectedDealIds.has(d.id));
     if (!firstSelected) return;
@@ -804,6 +1008,42 @@ export default function DealsPage() {
               <Search className="h-4 w-4 text-surface-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
               <input type="text" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} aria-label="Search deals by Erf, address, project name, or notes" placeholder="Search deals by Erf, address, project name, or notes..." className="w-full min-h-[44px] bg-surface-100 border border-surface-300 text-surface-700 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-surface-600 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono" />
             </div>
+            <div className="flex items-center bg-surface-100 border border-surface-300 rounded-xl p-1 shrink-0" role="group" aria-label="Filter by ownership">
+              <button
+                type="button"
+                onClick={() => setOwnershipFilter('all')}
+                aria-pressed={ownershipFilter === 'all'}
+                className={cn(
+                  'min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  ownershipFilter === 'all' ? 'bg-primary-600 text-surface-50 shadow-xs' : 'text-surface-600 hover:text-surface-900',
+                )}
+              >
+                <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                All Team
+              </button>
+              <button
+                type="button"
+                onClick={() => setOwnershipFilter('owned')}
+                aria-pressed={ownershipFilter === 'owned'}
+                className={cn(
+                  'min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  ownershipFilter === 'owned' ? 'bg-primary-600 text-surface-50 shadow-xs' : 'text-surface-600 hover:text-surface-900',
+                )}
+              >
+                My Deals
+              </button>
+              <button
+                type="button"
+                onClick={() => setOwnershipFilter('assigned')}
+                aria-pressed={ownershipFilter === 'assigned'}
+                className={cn(
+                  'min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  ownershipFilter === 'assigned' ? 'bg-primary-600 text-surface-50 shadow-xs' : 'text-surface-600 hover:text-surface-900',
+                )}
+              >
+                Assigned to Me
+              </button>
+            </div>
             <select
               value={selectedPriorityFilter}
               onChange={e => setSelectedPriorityFilter(e.target.value)}
@@ -858,8 +1098,9 @@ export default function DealsPage() {
         {viewMode === 'kanban' && (
           <KanbanBoard
             stages={PIPELINE_STAGES}
-            deals={enrichedDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
-            filteredDeals={filteredDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
+            deals={enrichedDeals as unknown as Array<DealRecord & { zoning?: string; floorFactor?: number | null; capRate?: number; monthlyRatesZar: number; netAnnualYield?: number | null; priority: DealPriority }>}
+            filteredDeals={filteredDeals as unknown as Array<DealRecord & { zoning?: string; floorFactor?: number | null; capRate?: number; monthlyRatesZar: number; netAnnualYield?: number | null; priority: DealPriority }>}
+            resolveAssigneeLabel={resolveAssigneeLabel}
             pendingDealIds={pendingDealIds}
             isSyncingPending={isSyncingPending}
             onRetrySync={(dealId) => handleRetrySync(dealId)}
@@ -868,6 +1109,7 @@ export default function DealsPage() {
             onAdvance={(id, stage) => handleUpdateStage(id, stage, 'next')}
             onPrev={(id, stage) => handleUpdateStage(id, stage, 'prev')}
             onSelect={(deal) => setActiveDossierDeal(deal as any)}
+            onDelete={isUsingFixtures ? undefined : handleRequestDeleteSingle}
             onBulkMove={(_from, to, ids) => ids.forEach(id => handleSetDirectStage(id, to))}
           />
         )}
@@ -1009,14 +1251,24 @@ export default function DealsPage() {
                   <button
                     type="button"
                     onClick={() => setIsExportOpen(true)}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 text-surface-700 hover:text-surface-900 border border-surface-300 font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 text-surface-700 hover:text-surface-900 border border-surface-300 font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <Download className="h-3.5 w-3.5 text-state-success" aria-hidden /> Export ({selectedDealIds.size})
                   </button>
+                  {!isUsingFixtures && (
+                    <button
+                      type="button"
+                      onClick={handleRequestDeleteBatch}
+                      disabled={isDeleting}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-state-error/15 hover:bg-state-error/25 text-state-error border border-state-error/40 font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete ({selectedDealIds.size})
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setSelectedDealIds(new Set())}
-                    className="inline-flex min-h-[38px] items-center gap-1 rounded-xl text-surface-500 hover:text-surface-900 font-mono text-xs px-2.5 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-xl text-surface-500 hover:text-surface-900 font-mono text-xs px-2.5 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden /> Deselect
                   </button>
@@ -1143,7 +1395,7 @@ export default function DealsPage() {
                       <tr><td colSpan={11} className="py-12 text-center text-surface-600 font-mono">No transactions match your search filter criteria.</td></tr>
                     ) : sortedDeals.map((deal, idx) => {
                       const stg = PIPELINE_STAGES.find(s => s.id === deal.stage) || PIPELINE_STAGES[0];
-                      const assignee = (deal.assignedTo ?? []).join(', ') || deal.ownerUid;
+                      const assignee = resolveAssigneeLabel(deal);
                       const isSelected = selectedDealIds.has(deal.id);
                       const rowPadding = density === 'compact' ? 'py-1.5 px-3' : 'py-3 px-4';
                       const fontSize = density === 'compact' ? 'text-[11px]' : 'text-xs';
@@ -1228,7 +1480,9 @@ export default function DealsPage() {
                           )}
                           {visibleColumns.yield && (
                             <td className={cn(rowPadding, 'font-mono text-state-warning font-semibold', fontSize)}>
-                              {deal.netAnnualYield}%
+                              {typeof deal.netAnnualYield === 'number' && Number.isFinite(deal.netAnnualYield)
+                                ? `${deal.netAnnualYield}%`
+                                : 'Unverified'}
                             </td>
                           )}
                           {visibleColumns.assignee && (
@@ -1280,6 +1534,18 @@ export default function DealsPage() {
                                   {busyStageDealIds.has(deal.id) ? 'Updating…' : 'Advance →'}
                                 </button>
                               )}
+                              {!isUsingFixtures && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRequestDeleteSingle(deal)}
+                                  aria-label={`Delete ${deal.projectName || deal.parcelId}`}
+                                  className="text-[11px] text-state-error hover:text-state-error inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] min-w-[44px] justify-center px-1.5 rounded hover:bg-state-error/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                  title="Delete deal"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span className="hidden xl:inline">Delete</span>
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1302,9 +1568,44 @@ export default function DealsPage() {
           await updateDeal(id, updates);
           await fetchDeals();
         }}
+        onDeleteDeal={isUsingFixtures ? undefined : handleRequestDeleteSingle}
+        canDelete={!isUsingFixtures}
+        tenantMembers={tenantMembers}
+        memberMap={memberMap}
+        currentUser={currentUserIdentity}
         onStageChange={(id, newStage) => handleSetDirectStage(id, newStage)}
         isStageUpdating={Boolean(activeDossierDeal && busyStageDealIds.has(activeDossierDeal.id))}
         onLocate={(dealRecord) => handleLocateOnMap(dealRecord as DealRecord)}
+      />
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !isDeleting) {
+            setDeleteTarget(null);
+          }
+        }}
+        title={
+          deleteTarget?.mode === 'batch'
+            ? `Delete ${deleteTarget.deals.length} Deal${deleteTarget.deals.length === 1 ? '' : 's'}?`
+            : `Delete "${deleteTarget?.deal.projectName || deleteTarget?.deal.parcelId || 'Deal'}"?`
+        }
+        description={
+          deleteTarget?.mode === 'batch'
+            ? `Permanently delete ${deleteTarget.deals.length} selected deals (${deleteTarget.deals
+                .slice(0, 3)
+                .map((d) => d.projectName || d.parcelId)
+                .join(', ')}${deleteTarget.deals.length > 3 ? ` and ${deleteTarget.deals.length - 3} more` : ''})? This action cannot be undone and will remove all selected deals from your pipeline.`
+            : `Permanently delete "${deleteTarget?.deal.projectName || deleteTarget?.deal.parcelId}" (${deleteTarget?.deal.parcelId})? This action cannot be undone and will remove the deal from your pipeline.`
+        }
+        confirmText={
+          deleteTarget?.mode === 'batch'
+            ? `Delete ${deleteTarget.deals.length} Deals`
+            : 'Delete Deal'
+        }
+        cancelText="Cancel"
+        variant="destructive"
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDelete}
       />
       <ExportChoiceDialog
         isOpen={isExportOpen}

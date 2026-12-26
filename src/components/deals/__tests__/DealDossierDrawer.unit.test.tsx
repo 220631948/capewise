@@ -40,7 +40,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React, { act, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { DealDossierDrawer } from '../dossier/DealDossierDrawer';
@@ -62,6 +61,9 @@ function setupDom() {
     'CustomEvent',
     'NodeFilter',
     'HTMLElement',
+    'HTMLInputElement',
+    'HTMLTextAreaElement',
+    'HTMLSelectElement',
     'HTMLFormElement',
     'SVGElement',
     'Element',
@@ -86,6 +88,9 @@ function setupDom() {
   g.CustomEvent = dom.window.CustomEvent;
   g.NodeFilter = dom.window.NodeFilter;
   g.HTMLElement = dom.window.HTMLElement;
+  g.HTMLInputElement = dom.window.HTMLInputElement;
+  g.HTMLTextAreaElement = dom.window.HTMLTextAreaElement;
+  g.HTMLSelectElement = dom.window.HTMLSelectElement;
   g.HTMLFormElement = dom.window.HTMLFormElement;
   g.SVGElement = dom.window.SVGElement;
   g.Element = dom.window.Element;
@@ -136,6 +141,7 @@ function findStageButtons(doc: Document) {
 
 test('DealDossierDrawer + DealsPage stage handler emits exactly one success toast and blocks duplicate clicks while in flight', async () => {
   const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
   const root = createRoot(container);
 
   let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];
@@ -238,6 +244,7 @@ test('DealDossierDrawer + DealsPage stage handler emits exactly one success toas
 
 test('DealDossierDrawer + DealsPage stage handler emits only destructive Update Failed toast when updateDealStage rejects', async () => {
   const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
   const root = createRoot(container);
 
   let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];
@@ -324,6 +331,158 @@ test('DealDossierDrawer + DealsPage stage handler emits only destructive Update 
     assert.equal(latestToasts.length, 1);
     assert.equal(latestToasts[0].title, 'Update Failed');
     assert.equal(latestToasts[0].variant, 'destructive');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('DealDossierDrawer shows explicit Unverified indicators when zoning and yield are absent', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/deals'] },
+          React.createElement(DealDossierDrawer, {
+            deal: SAMPLE_DEAL,
+            isOpen: true,
+            onClose: () => {},
+          }),
+        ),
+      );
+    });
+
+    const text = dom.window.document.body.textContent ?? '';
+    assert.match(text, /Unverified/i, 'Drawer must display explicit Unverified indicator');
+    assert.equal(text.includes('GR4'), false, 'Drawer must not fabricate GR4 zoning');
+    assert.equal(text.includes('8.5%'), false, 'Drawer must not fabricate 8.5% net yield');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('DealDossierDrawer inline edit mode saves updated fields with recalculated CoCT rates and Delete triggers callback', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
+  const root = createRoot(container);
+
+  let savedId: string | null = null;
+  let savedUpdates: Partial<DealRecord> | null = null;
+  let deletedDeal: DealRecord | null = null;
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/deals'] },
+          React.createElement(DealDossierDrawer, {
+            deal: SAMPLE_DEAL,
+            isOpen: true,
+            onClose: () => {},
+            tenantMembers: [
+              { uid: 'analyst-1', displayName: 'Thabo Nkosi', email: 'thabo@acme.co.za' },
+              { uid: 'analyst-2', displayName: 'Naledi Mokoena', email: 'naledi@acme.co.za' },
+            ],
+            onUpdateDeal: async (dealId, updates) => {
+              savedId = dealId;
+              savedUpdates = updates;
+            },
+            onDeleteDeal: (deal) => {
+              deletedDeal = deal;
+            },
+          }),
+        ),
+      );
+    });
+
+    const doc = dom.window.document;
+    // Verify resolved owner/assignee name renders in header
+    assert.equal((doc.body.textContent ?? '').includes('Thabo Nkosi'), true);
+
+    // Click Delete button
+    const deleteBtn = doc.querySelector(
+      'button[aria-label="Delete Observatory Mixed-Use"]',
+    ) as HTMLButtonElement | null;
+    assert.ok(deleteBtn, 'Delete button should render in drawer header');
+    await act(async () => {
+      deleteBtn.click();
+    });
+    assert.equal(deletedDeal?.id, SAMPLE_DEAL.id);
+
+    // Enter inline Edit mode
+    const editBtn = doc.querySelector('button[aria-label="Edit deal"]') as HTMLButtonElement | null;
+    assert.ok(editBtn, 'Edit button should render when onUpdateDeal is provided');
+    await act(async () => {
+      editBtn.click();
+    });
+
+    const setInputValue = (selector: string, val: string) => {
+      const el = doc.querySelector(selector) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
+      assert.ok(el, `Expected form control ${selector}`);
+      const view = el.ownerDocument.defaultView!;
+      const proto =
+        el.tagName === 'TEXTAREA'
+          ? view.HTMLTextAreaElement.prototype
+          : el.tagName === 'SELECT'
+            ? view.HTMLSelectElement.prototype
+            : view.HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      setter?.call(el, val);
+      el.dispatchEvent(new view.Event('input', { bubbles: true }));
+    };
+
+    await act(async () => {
+      setInputValue('#edit-deal-project-name', 'Observatory Prime Mixed-Use');
+      setInputValue('#edit-deal-value', '10500000');
+      setInputValue('#edit-deal-yield', '9.25');
+      setInputValue('#edit-zoning-code', 'MU2');
+      setInputValue('#edit-floor-factor', '3.5');
+      setInputValue('#edit-max-height', '20');
+      setInputValue('#edit-max-coverage', '75');
+    });
+
+    // Toggle teammate checkbox for Naledi Mokoena
+    const checkboxes = Array.from(doc.querySelectorAll('input[type="checkbox"]')) as HTMLInputElement[];
+    assert.equal(checkboxes.length, 2, 'Two teammate checkboxes should render');
+    await act(async () => {
+      checkboxes[1].click();
+    });
+
+    // Submit form via Save Changes button
+    const saveBtn = doc.querySelector('form button[type="submit"]') as HTMLButtonElement | null;
+    assert.ok(saveBtn, 'Save Changes submit button must be present');
+    await act(async () => {
+      saveBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.equal(savedId, SAMPLE_DEAL.id);
+    assert.ok(savedUpdates, 'onUpdateDeal must be called with payload');
+    assert.equal('ownerUid' in savedUpdates, false, 'ownerUid must not be sent on update');
+    assert.equal(savedUpdates.projectName, 'Observatory Prime Mixed-Use');
+    assert.equal(savedUpdates.value, 10_500_000);
+    assert.equal(savedUpdates.netAnnualYield, 9.25);
+    assert.deepEqual(savedUpdates.assignedTo, ['analyst-2']);
+    assert.equal(savedUpdates.evidenceDossier?.zoningEnvelope?.zoningCode, 'MU2');
+    assert.equal(savedUpdates.evidenceDossier?.zoningEnvelope?.maxHeightMeters, 20);
+    assert.equal(savedUpdates.evidenceDossier?.zoningEnvelope?.maxCoveragePercent, 75);
+    assert.ok(
+      typeof savedUpdates.evidenceDossier?.statutoryUnderwriting?.monthlyRatesZar === 'number' &&
+        savedUpdates.evidenceDossier.statutoryUnderwriting.monthlyRatesZar > 0,
+      'Recalculated CoCT FY2025 monthly rates must be included in update payload',
+    );
   } finally {
     await act(async () => {
       root.unmount();

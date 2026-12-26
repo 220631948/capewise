@@ -61,18 +61,32 @@
  * ============================================================
  */
 
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { useReactToPrint } from 'react-to-print';
-import type { DealRecord, DealStage } from '@/types/domain';
+import type { DealPriority, DealRecord, DealStage } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/useToast';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
+import {
+  buildDealUpdatePayload,
+  computeStatutorySnapshot,
+  createInitialEditValues,
+  type DealEditFormValues,
+} from '@/components/deals/dealEditUtils';
+import {
+  buildMemberMap,
+  formatDealAssignees,
+  type CurrentUserIdentity,
+  type TenantMemberOption,
+} from '@/components/deals/dealTeamUtils';
+import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
 
 
 import {
@@ -89,6 +103,10 @@ import {
   CheckSquare,
   Square,
   ExternalLink,
+  Pencil,
+  Trash2,
+  Save,
+  Users,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
@@ -100,11 +118,16 @@ export interface DealDossierDrawerProps {
     floorFactor?: number;
     capRate?: number;
     monthlyRatesZar?: number;
-    netAnnualYield?: number;
+    netAnnualYield?: number | null;
   }) | null;
   isOpen: boolean;
   onClose: () => void;
   onUpdateDeal?: (id: string, updates: Partial<DealRecord>) => Promise<void> | void;
+  onDeleteDeal?: (deal: DealRecord) => void;
+  canDelete?: boolean;
+  tenantMembers?: TenantMemberOption[];
+  memberMap?: Map<string, TenantMemberOption>;
+  currentUser?: CurrentUserIdentity | null;
   onStageChange?: (id: string, newStage: DealStage) => Promise<boolean | void> | boolean | void;
   isStageUpdating?: boolean;
   onLocate?: (deal: DealRecord) => void;
@@ -119,6 +142,11 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   isOpen,
   onClose,
   onUpdateDeal,
+  onDeleteDeal,
+  canDelete,
+  tenantMembers = [],
+  memberMap,
+  currentUser = null,
   onStageChange,
   isStageUpdating = false,
   onLocate,
@@ -126,7 +154,39 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   const navigate = useNavigate();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValues, setEditValues] = useState<DealEditFormValues>(() =>
+    deal ? createInitialEditValues(deal) : {
+      projectName: '',
+      value: '',
+      priority: 'Medium',
+      expectedCloseDate: '',
+      notes: '',
+      assignedTo: [],
+      netAnnualYield: '',
+      zoningCode: '',
+      zoningCategory: '',
+      floorFactor: '',
+      maxHeightMeters: '',
+      maxCoveragePercent: '',
+      primaryPermittedUses: '',
+    },
+  );
+  const [editError, setEditError] = useState<string | null>(null);
   const reportRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setIsEditing(false);
+    setEditError(null);
+    if (deal) {
+      setEditValues(createInitialEditValues(deal));
+    }
+  }, [deal, isOpen]);
+
+  const effectiveMemberMap = useMemo(
+    () => memberMap ?? buildMemberMap(tenantMembers, currentUser),
+    [memberMap, tenantMembers, currentUser],
+  );
 
   const { execute: executeStageChange, isPending: isStageActionPending } = useAsyncAction(
     async (dealId: string, targetStage: DealStage) => {
@@ -136,14 +196,54 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     { showErrorToast: false },
   );
 
+  const { execute: executeSaveEdit, isPending: isSavingEdit } = useAsyncAction(
+    async (targetDeal: DealRecord, formValues: DealEditFormValues) => {
+      if (!onUpdateDeal) return;
+      setEditError(null);
+      const payload = buildDealUpdatePayload(targetDeal, formValues);
+      await onUpdateDeal(targetDeal.id, payload);
+      setIsEditing(false);
+      toast({
+        title: 'Deal Updated',
+        description: `"${payload.projectName || targetDeal.projectName}" saved with recalculated CoCT statutory underwriting.`,
+        variant: 'success',
+      });
+    },
+    {
+      showErrorToast: false,
+      onError: (err) => {
+        const msg = formatDealErrorMessage(err, 'Unable to save deal changes. Please try again.');
+        setEditError(msg);
+        toast({
+          title: 'Update Failed',
+          description: msg,
+          variant: 'destructive',
+        });
+      },
+    },
+  );
+
   const isStageBusy = Boolean(isStageUpdating || isStageActionPending);
 
   const handlePrint = useReactToPrint({
     contentRef: reportRef,
-    documentTitle: deal ? `CapeWise_IC_Memo_${deal.parcelId}_${deal.projectName.replace(/\s+/g, '_')}` : 'CapeWise_IC_Memo',
+    documentTitle: deal
+      ? `CapeWise_IC_Memo_${deal.parcelId}_${(deal.projectName || deal.parcelId).replace(/\s+/g, '_')}`
+      : 'CapeWise_IC_Memo',
   });
 
   const dossier = deal?.evidenceDossier;
+
+  const liveEditStatutoryPreview = useMemo(() => {
+    if (!isEditing) return null;
+    const parsed = Number(editValues.value);
+    const val = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+    return computeStatutorySnapshot(
+      val,
+      editValues.zoningCode || undefined,
+      dossier?.statutoryUnderwriting?.valuationTier,
+    );
+  }, [isEditing, editValues.value, editValues.zoningCode, dossier?.statutoryUnderwriting?.valuationTier]);
 
   // Resolve statutory rates math: either from frozen dossier or canonical coctFY2025()
   const ratesData = useMemo(() => {
@@ -184,23 +284,88 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
   const zoningInfo = useMemo(() => {
     if (!deal) return null;
-    if (dossier?.zoningEnvelope) {
-      return {
-        ...dossier.zoningEnvelope,
-        primaryPermittedUses: dossier.zoningEnvelope.primaryPermittedUses ?? ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
-      };
-    }
+    const env = dossier?.zoningEnvelope;
+    const rawCode =
+      env?.zoningCode?.trim() ||
+      (deal.zoning && deal.zoning !== 'Unverified' ? deal.zoning.trim() : '');
+    const floorFactor =
+      typeof env?.floorFactor === 'number' && Number.isFinite(env.floorFactor)
+        ? env.floorFactor
+        : typeof deal.floorFactor === 'number' && Number.isFinite(deal.floorFactor)
+          ? deal.floorFactor
+          : null;
+    const maxHeightMeters =
+      typeof env?.maxHeightMeters === 'number' && Number.isFinite(env.maxHeightMeters)
+        ? env.maxHeightMeters
+        : null;
+    const maxCoveragePercent =
+      typeof env?.maxCoveragePercent === 'number' && Number.isFinite(env.maxCoveragePercent)
+        ? env.maxCoveragePercent
+        : null;
+    const primaryPermittedUses =
+      Array.isArray(env?.primaryPermittedUses) && env.primaryPermittedUses.length > 0
+        ? env.primaryPermittedUses
+        : [];
+
     return {
-      zoningCode: deal.zoning || 'GR4',
-      category: 'General Residential 4',
-      floorFactor: deal.floorFactor ?? 1.5,
-      maxHeightMeters: 15,
-      maxCoveragePercent: 60,
-      primaryPermittedUses: ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
+      zoningCode: rawCode || null,
+      category: env?.category?.trim() || null,
+      floorFactor,
+      maxHeightMeters,
+      maxCoveragePercent,
+      primaryPermittedUses,
+      hasUnverifiedFields:
+        !rawCode ||
+        floorFactor === null ||
+        maxHeightMeters === null ||
+        maxCoveragePercent === null,
     };
   }, [dossier, deal]);
 
   if (!isOpen || !deal || !ratesData || !zoningInfo) return null;
+
+  const hasVerifiedYield =
+    typeof deal.netAnnualYield === 'number' && Number.isFinite(deal.netAnnualYield);
+  const assigneeSummary = formatDealAssignees(deal, effectiveMemberMap, currentUser);
+  const showDeleteButton = Boolean(onDeleteDeal && (canDelete ?? true));
+
+  const handleStartEdit = () => {
+    setEditValues(createInitialEditValues(deal));
+    setEditError(null);
+    setIsEditing(true);
+  };
+
+  const handleCancelEdit = () => {
+    setIsEditing(false);
+    setEditError(null);
+    setEditValues(createInitialEditValues(deal));
+  };
+
+  const handleToggleAssignee = (uid: string) => {
+    setEditValues((prev) => {
+      const exists = prev.assignedTo.includes(uid);
+      return {
+        ...prev,
+        assignedTo: exists
+          ? prev.assignedTo.filter((id) => id !== uid)
+          : [...prev.assignedTo, uid],
+      };
+    });
+  };
+
+  const handleEditSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editValues.projectName.trim()) {
+      setEditError('Project name is required.');
+      return;
+    }
+    const parsedVal = Number(editValues.value);
+    if (editValues.value.trim() !== '' && (!Number.isFinite(parsedVal) || parsedVal < 0)) {
+      setEditError('Acquisition value must be a valid non-negative number.');
+      return;
+    }
+    await executeSaveEdit(deal, editValues);
+  };
 
   const spatialFindings = dossier?.spatialFindings ?? [];
   const dueDiligenceList = dossier?.dueDiligenceChecklist ?? [];
@@ -317,7 +482,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-2 text-xs text-surface-400 font-mono">
+            <div className="flex items-center gap-2 text-xs text-surface-400 font-mono flex-wrap">
               <MapPin className="w-3.5 h-3.5 text-surface-500 shrink-0" />
               <span className="text-primary-400 font-semibold">[{deal.parcelId}]</span>
               <span className="truncate">{deal.address || 'Cape Town Metro'}</span>
@@ -326,16 +491,50 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   v{dossier.snapshotVersion} Snapshot
                 </span>
               )}
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-800 text-surface-200 border border-surface-700 text-[10px]">
+                <Users className="w-3 h-3 text-primary-400" aria-hidden="true" />
+                {assigneeSummary}
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+            {onUpdateDeal && !isEditing && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleStartEdit}
+                className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs gap-1.5 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                aria-label="Edit deal"
+                title="Edit deal terms and underwriting"
+              >
+                <Pencil className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
+                <span>Edit</span>
+              </Button>
+            )}
+
+            {showDeleteButton && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onDeleteDeal?.(deal)}
+                className="bg-surface-800 hover:bg-state-error/20 border-surface-700 hover:border-state-error/40 text-state-error text-xs gap-1.5 min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                aria-label={`Delete ${deal.projectName || deal.parcelId}`}
+                title="Delete deal"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Delete</span>
+              </Button>
+            )}
+
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={handleInspectMap}
-              className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs gap-1.5 h-8"
+              className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs gap-1.5 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Inspect on Interactive Map"
             >
               <MapIcon className="w-3.5 h-3.5 text-primary-400" />
@@ -347,7 +546,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               variant="outline"
               size="sm"
               onClick={() => handlePrint()}
-              className="bg-primary-600 hover:bg-primary-500 text-surface-50 border-primary-500 font-semibold text-xs gap-1.5 h-8 shadow-sm"
+              className="bg-primary-600 hover:bg-primary-500 text-surface-50 border-primary-500 font-semibold text-xs gap-1.5 min-h-[44px] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Export 1-Click Investment Committee Deal Memo PDF"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -357,7 +556,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-surface-400 hover:text-surface-100 hover:bg-surface-800 transition-colors cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="p-1.5 rounded-lg text-surface-400 hover:text-surface-100 hover:bg-surface-800 transition-colors cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Close dossier drawer"
             >
               <X className="w-5 h-5" />
@@ -390,7 +589,308 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           </div>
         </div>
 
-        {/* Tab Navigation & Content */}
+        {/* Edit Mode Form OR Tab Navigation & Content */}
+        {isEditing ? (
+          <form onSubmit={handleEditSubmit} className="flex flex-col flex-1 min-h-0">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+              <div className="flex items-center justify-between border-b border-surface-800 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-surface-100 font-display">Edit Deal Terms & Underwriting</h3>
+                  <p className="text-[11px] text-surface-400 font-mono">
+                    Changes recalculate CoCT FY2025 statutory rates and update cards, tables, and the IC memo.
+                  </p>
+                </div>
+              </div>
+
+              {editError && (
+                <InlineAlert variant="error" title="Could not save deal changes">
+                  {editError}
+                </InlineAlert>
+              )}
+
+              {/* Commercial Terms */}
+              <div className="space-y-3">
+                <h4 className="text-[11px] font-mono font-bold uppercase tracking-wider text-primary-400">
+                  Commercial Terms
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="sm:col-span-2">
+                    <label htmlFor="edit-deal-project-name" className="block text-xs font-semibold text-surface-200 mb-1">
+                      Project / Opportunity Name
+                    </label>
+                    <input
+                      id="edit-deal-project-name"
+                      type="text"
+                      required
+                      value={editValues.projectName}
+                      onChange={(e) => setEditValues((prev) => ({ ...prev, projectName: e.target.value }))}
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-sans focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="edit-deal-value" className="block text-xs font-semibold text-surface-200 mb-1">
+                      Acquisition Value (ZAR)
+                    </label>
+                    <input
+                      id="edit-deal-value"
+                      type="number"
+                      min="0"
+                      step="1000"
+                      value={editValues.value}
+                      onChange={(e) => setEditValues((prev) => ({ ...prev, value: e.target.value }))}
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="edit-deal-yield" className="block text-xs font-semibold text-surface-200 mb-1">
+                      Target Net Annual Yield (%)
+                    </label>
+                    <input
+                      id="edit-deal-yield"
+                      type="number"
+                      step="0.1"
+                      placeholder="Unverified"
+                      value={editValues.netAnnualYield}
+                      onChange={(e) => setEditValues((prev) => ({ ...prev, netAnnualYield: e.target.value }))}
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="edit-deal-priority" className="block text-xs font-semibold text-surface-200 mb-1">
+                      Priority
+                    </label>
+                    <select
+                      id="edit-deal-priority"
+                      value={editValues.priority}
+                      onChange={(e) => setEditValues((prev) => ({ ...prev, priority: e.target.value as DealPriority }))}
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                    >
+                      <option value="High">High</option>
+                      <option value="Medium">Medium</option>
+                      <option value="Low">Low</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="edit-deal-close-date" className="block text-xs font-semibold text-surface-200 mb-1">
+                      Expected Close Date
+                    </label>
+                    <input
+                      id="edit-deal-close-date"
+                      type="date"
+                      value={editValues.expectedCloseDate}
+                      onChange={(e) => setEditValues((prev) => ({ ...prev, expectedCloseDate: e.target.value }))}
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label htmlFor="edit-deal-notes" className="block text-xs font-semibold text-surface-200 mb-1">
+                      Investment Notes
+                    </label>
+                    <textarea
+                      id="edit-deal-notes"
+                      rows={3}
+                      value={editValues.notes}
+                      onChange={(e) => setEditValues((prev) => ({ ...prev, notes: e.target.value }))}
+                      className="w-full rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-sans focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Team Assignment Multi-Select */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-[11px] font-mono font-bold uppercase tracking-wider text-primary-400">
+                    Assigned Teammates ({editValues.assignedTo.length})
+                  </h4>
+                </div>
+                {tenantMembers.length === 0 ? (
+                  <p className="text-xs text-surface-400 font-mono bg-surface-800/60 border border-surface-700 rounded-xl p-3">
+                    No organization teammates loaded for this workspace.
+                  </p>
+                ) : (
+                  <div
+                    role="group"
+                    aria-label="Assign teammates"
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto p-1"
+                  >
+                    {tenantMembers.map((member) => {
+                      const isChecked = editValues.assignedTo.includes(member.uid);
+                      return (
+                        <label
+                          key={member.uid}
+                          className={cn(
+                            'flex items-center gap-2.5 min-h-[44px] px-3 py-2 rounded-xl border text-xs cursor-pointer transition-colors',
+                            isChecked
+                              ? 'bg-primary-500/15 border-primary-500/50 text-surface-100'
+                              : 'bg-surface-800/70 border-surface-700 text-surface-300 hover:border-surface-600',
+                          )}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => handleToggleAssignee(member.uid)}
+                            className="h-4 w-4 rounded border-surface-600 bg-surface-900 text-primary-500 focus:ring-2 focus:ring-focus-ring cursor-pointer"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block font-semibold truncate">{member.displayName}</span>
+                            {member.email && member.email !== member.displayName && (
+                              <span className="block text-[10px] font-mono text-surface-400 truncate">
+                                {member.email}
+                              </span>
+                            )}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* DMS 2015 Zoning Envelope */}
+              <div className="space-y-3">
+                <h4 className="text-[11px] font-mono font-bold uppercase tracking-wider text-primary-400">
+                  DMS 2015 Zoning Envelope
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label htmlFor="edit-zoning-code" className="block text-xs font-semibold text-surface-200 mb-1">
+                      Zoning Code
+                    </label>
+                    <input
+                      id="edit-zoning-code"
+                      type="text"
+                      placeholder="e.g. MU2, GR4, GB5"
+                      value={editValues.zoningCode}
+                      onChange={(e) => setEditValues((prev) => ({ ...prev, zoningCode: e.target.value }))}
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label htmlFor="edit-zoning-category" className="block text-xs font-semibold text-surface-200 mb-1">
+                      Scheme Category
+                    </label>
+                    <input
+                      id="edit-zoning-category"
+                      type="text"
+                      placeholder="e.g. Mixed Use 2"
+                      value={editValues.zoningCategory}
+                      onChange={(e) => setEditValues((prev) => ({ ...prev, zoningCategory: e.target.value }))}
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-sans placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-floor-factor" className="block text-xs font-semibold text-surface-200 mb-1">
+                      Floor Factor (FAR)
+                    </label>
+                    <input
+                      id="edit-floor-factor"
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      placeholder="Unverified"
+                      value={editValues.floorFactor}
+                      onChange={(e) => setEditValues((prev) => ({ ...prev, floorFactor: e.target.value }))}
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-max-height" className="block text-xs font-semibold text-surface-200 mb-1">
+                      Max Height (m)
+                    </label>
+                    <input
+                      id="edit-max-height"
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      placeholder="Unverified"
+                      value={editValues.maxHeightMeters}
+                      onChange={(e) => setEditValues((prev) => ({ ...prev, maxHeightMeters: e.target.value }))}
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-max-coverage" className="block text-xs font-semibold text-surface-200 mb-1">
+                      Max Coverage (%)
+                    </label>
+                    <input
+                      id="edit-max-coverage"
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="1"
+                      placeholder="Unverified"
+                      value={editValues.maxCoveragePercent}
+                      onChange={(e) => setEditValues((prev) => ({ ...prev, maxCoveragePercent: e.target.value }))}
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                    />
+                  </div>
+                  <div className="col-span-2 sm:col-span-3">
+                    <label htmlFor="edit-permitted-uses" className="block text-xs font-semibold text-surface-200 mb-1">
+                      Primary Permitted Uses (comma-separated)
+                    </label>
+                    <input
+                      id="edit-permitted-uses"
+                      type="text"
+                      placeholder="e.g. Flats, Business premises, Dwelling house"
+                      value={editValues.primaryPermittedUses}
+                      onChange={(e) => setEditValues((prev) => ({ ...prev, primaryPermittedUses: e.target.value }))}
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-sans placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Live CoCT FY2025 Statutory Recalculation Preview */}
+              {liveEditStatutoryPreview && (
+                <div className="p-3.5 bg-surface-800/70 border border-primary-500/30 rounded-xl font-mono text-xs space-y-1.5">
+                  <div className="flex items-center justify-between text-primary-400 font-bold">
+                    <span>Recalculated CoCT FY2025 Statutory Preview</span>
+                    <span className="text-[10px]">{liveEditStatutoryPreview.formulaReference}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-surface-300">
+                    <span>Est. Monthly Property Rates:</span>
+                    <span className="font-bold text-surface-100">
+                      {formatZar(liveEditStatutoryPreview.monthlyRatesZar, DEAL_ZAR_OPTIONS)} / mo
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-surface-300">
+                    <span>Total Monthly Municipal Overhead:</span>
+                    <span className="font-bold text-state-success">
+                      {formatZar(liveEditStatutoryPreview.totalMonthlyMunicipalCostZar, DEAL_ZAR_OPTIONS)} / mo
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 border-t border-surface-800 bg-surface-900/90 flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSavingEdit}
+                onClick={handleCancelEdit}
+                className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={isSavingEdit}
+                aria-busy={isSavingEdit}
+                className="bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs gap-1.5 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <Save className="w-4 h-4" aria-hidden="true" />
+                <span>{isSavingEdit ? 'Saving…' : 'Save Changes'}</span>
+              </Button>
+            </div>
+          </form>
+        ) : (
         <Tabs
           value={activeTab}
           onValueChange={(value) => setActiveTab(value as DossierTab)}
@@ -443,9 +943,15 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Net Yield</span>
-                  <span className="text-base font-bold text-state-warning font-mono">
-                    {deal.netAnnualYield ?? 8.5}%
-                  </span>
+                  {hasVerifiedYield ? (
+                    <span className="text-base font-bold text-state-warning font-mono">
+                      {deal.netAnnualYield}%
+                    </span>
+                  ) : (
+                    <span className="text-xs font-bold text-state-warning font-mono uppercase">
+                      Unverified
+                    </span>
+                  )}
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Rates Factor</span>
@@ -519,31 +1025,60 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           {/* TAB 2: ZONING & RIGHTS */}
           <TabsContent value="zoning" className="mt-0">
             <div className="space-y-4">
+              {zoningInfo.hasUnverifiedFields && (
+                <div className="p-3 bg-state-warning/10 border border-state-warning/30 rounded-xl flex items-center justify-between gap-3 text-xs text-state-warning">
+                  <span className="font-mono text-[11px]">
+                    Some DMS 2015 zoning parameters are unverified. Edit the deal to enter verified scheme rights.
+                  </span>
+                  {onUpdateDeal && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleStartEdit}
+                      className="shrink-0 min-h-[44px] border-state-warning/40 bg-state-warning/15 hover:bg-state-warning/25 text-state-warning text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      Edit Zoning
+                    </Button>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Zoning Scheme</span>
-                  <span className="text-base font-bold text-primary-400 font-mono">{zoningInfo.zoningCode}</span>
+                  <span className={cn('font-bold font-mono', zoningInfo.zoningCode ? 'text-base text-primary-400' : 'text-xs text-state-warning uppercase')}>
+                    {zoningInfo.zoningCode ?? 'Unverified'}
+                  </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Floor Factor (FAR)</span>
-                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.floorFactor}</span>
+                  <span className={cn('font-bold font-mono', zoningInfo.floorFactor !== null ? 'text-base text-surface-100' : 'text-xs text-state-warning uppercase')}>
+                    {zoningInfo.floorFactor !== null ? zoningInfo.floorFactor : 'Unverified'}
+                  </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Height</span>
-                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.maxHeightMeters}m</span>
+                  <span className={cn('font-bold font-mono', zoningInfo.maxHeightMeters !== null ? 'text-base text-surface-100' : 'text-xs text-state-warning uppercase')}>
+                    {zoningInfo.maxHeightMeters !== null ? `${zoningInfo.maxHeightMeters}m` : 'Unverified'}
+                  </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Coverage</span>
-                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.maxCoveragePercent}%</span>
+                  <span className={cn('font-bold font-mono', zoningInfo.maxCoveragePercent !== null ? 'text-base text-surface-100' : 'text-xs text-state-warning uppercase')}>
+                    {zoningInfo.maxCoveragePercent !== null ? `${zoningInfo.maxCoveragePercent}%` : 'Unverified'}
+                  </span>
                 </div>
               </div>
 
               <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
                 <span className="text-xs font-semibold text-surface-200 block">Zoning Scheme Category</span>
-                <p className="text-xs text-surface-300 font-sans">{zoningInfo.category}</p>
+                <p className={cn('text-xs font-sans', zoningInfo.category ? 'text-surface-300' : 'text-state-warning font-mono uppercase')}>
+                  {zoningInfo.category ?? 'Unverified'}
+                </p>
               </div>
 
-              {zoningInfo.primaryPermittedUses && zoningInfo.primaryPermittedUses.length > 0 && (
+              {zoningInfo.primaryPermittedUses.length > 0 ? (
                 <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
                   <span className="text-xs font-semibold text-surface-200 block">Primary Permissible Uses (DMS 2015)</span>
                   <div className="flex flex-wrap gap-1.5 pt-1">
@@ -553,6 +1088,10 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       </span>
                     ))}
                   </div>
+                </div>
+              ) : (
+                <div className="p-4 bg-surface-900/60 border border-dashed border-surface-800 rounded-xl text-xs text-surface-400 font-mono">
+                  Primary permissible uses unverified.
                 </div>
               )}
             </div>
@@ -668,8 +1207,10 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           </TabsContent>
         </div>
         </Tabs>
+        )}
 
         {/* Drawer Footer Actions (Pipeline Stage Controls) */}
+        {!isEditing && (
         <div className="p-4 border-t border-surface-800 bg-surface-900/80 flex items-center justify-between gap-3">
           <Button
             type="button"
@@ -708,6 +1249,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             )}
           </div>
         </div>
+        )}
 
       {/* Hidden Printable IC Deal Memo Target for react-to-print */}
       <div className="hidden">

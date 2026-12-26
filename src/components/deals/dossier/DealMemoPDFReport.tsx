@@ -71,7 +71,7 @@ interface DealMemoPDFReportProps {
     floorFactor?: number;
     capRate?: number;
     monthlyRatesZar?: number;
-    netAnnualYield?: number;
+    netAnnualYield?: number | null;
   };
   ref?: React.Ref<HTMLDivElement>;
 }
@@ -127,21 +127,46 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
   }, [dossier, deal.value, deal.zoning]);
 
   const zoningInfo = React.useMemo(() => {
-    if (dossier?.zoningEnvelope) {
-      return {
-        ...dossier.zoningEnvelope,
-        primaryPermittedUses: dossier.zoningEnvelope.primaryPermittedUses ?? ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
-      };
-    }
+    const env = dossier?.zoningEnvelope;
+    const rawCode =
+      env?.zoningCode?.trim() ||
+      (deal.zoning && deal.zoning !== 'Unverified' ? deal.zoning.trim() : '');
+    const floorFactor =
+      typeof env?.floorFactor === 'number' && Number.isFinite(env.floorFactor)
+        ? env.floorFactor
+        : typeof deal.floorFactor === 'number' && Number.isFinite(deal.floorFactor)
+          ? deal.floorFactor
+          : null;
+    const maxHeightMeters =
+      typeof env?.maxHeightMeters === 'number' && Number.isFinite(env.maxHeightMeters)
+        ? env.maxHeightMeters
+        : null;
+    const maxCoveragePercent =
+      typeof env?.maxCoveragePercent === 'number' && Number.isFinite(env.maxCoveragePercent)
+        ? env.maxCoveragePercent
+        : null;
+    const primaryPermittedUses =
+      Array.isArray(env?.primaryPermittedUses) && env.primaryPermittedUses.length > 0
+        ? env.primaryPermittedUses
+        : [];
+
     return {
-      zoningCode: deal.zoning || 'GR4',
-      category: 'General Residential 4',
-      floorFactor: deal.floorFactor ?? 1.5,
-      maxHeightMeters: 15,
-      maxCoveragePercent: 60,
-      primaryPermittedUses: ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
+      zoningCode: rawCode || null,
+      category: env?.category?.trim() || null,
+      floorFactor,
+      maxHeightMeters,
+      maxCoveragePercent,
+      primaryPermittedUses,
+      isUnverified:
+        !rawCode &&
+        floorFactor === null &&
+        maxHeightMeters === null &&
+        maxCoveragePercent === null,
     };
   }, [dossier, deal.zoning, deal.floorFactor]);
+
+  const hasVerifiedYield =
+    typeof deal.netAnnualYield === 'number' && Number.isFinite(deal.netAnnualYield);
 
   const spatialFindings = dossier?.spatialFindings ?? [];
   const dueDiligenceList = dossier?.dueDiligenceChecklist ?? [];
@@ -244,7 +269,11 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
             </div>
             <div className="bg-white p-2 rounded border border-slate-200">
               <span className="text-[9px] text-slate-500 uppercase font-mono block">Target Net Yield</span>
-              <span className="text-sm font-bold text-amber-700 font-mono">{deal.netAnnualYield ?? 8.5}%</span>
+              {hasVerifiedYield ? (
+                <span className="text-sm font-bold text-amber-700 font-mono">{deal.netAnnualYield}%</span>
+              ) : (
+                <span className="text-xs font-bold text-slate-500 font-mono uppercase">Unverified</span>
+              )}
             </div>
             <div className="bg-white p-2 rounded border border-slate-200">
               <span className="text-[9px] text-slate-500 uppercase font-mono block">Pipeline Stage</span>
@@ -252,7 +281,9 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
             </div>
             <div className="bg-white p-2 rounded border border-slate-200">
               <span className="text-[9px] text-slate-500 uppercase font-mono block">Priority & Target Date</span>
-              <span className="text-xs font-semibold text-slate-700">{deal.priority} · {formatDate(deal.expectedCloseDate)}</span>
+              <span className="text-xs font-semibold text-slate-700">
+                {deal.priority || 'Medium'} · {deal.expectedCloseDate ? formatDate(deal.expectedCloseDate) : 'Unscheduled'}
+              </span>
             </div>
           </div>
         </div>
@@ -326,23 +357,38 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
         <div className="grid grid-cols-4 gap-3 mb-2 font-mono text-[11px]">
           <div className="p-2 bg-slate-50 border border-slate-200 rounded">
             <span className="text-[9px] text-slate-500 block uppercase">Base Zoning Code</span>
-            <span className="font-bold text-slate-900">{zoningInfo.zoningCode}</span>
+            <span className={zoningInfo.zoningCode ? 'font-bold text-slate-900' : 'font-semibold text-amber-700 uppercase'}>
+              {zoningInfo.zoningCode ?? 'Unverified'}
+            </span>
           </div>
           <div className="p-2 bg-slate-50 border border-slate-200 rounded">
             <span className="text-[9px] text-slate-500 block uppercase">Floor Factor (FAR)</span>
-            <span className="font-bold text-sky-800">{zoningInfo.floorFactor} FAR</span>
+            <span className={zoningInfo.floorFactor !== null ? 'font-bold text-sky-800' : 'font-semibold text-amber-700 uppercase'}>
+              {zoningInfo.floorFactor !== null ? `${zoningInfo.floorFactor} FAR` : 'Unverified'}
+            </span>
           </div>
           <div className="p-2 bg-slate-50 border border-slate-200 rounded">
             <span className="text-[9px] text-slate-500 block uppercase">Max Height Limit</span>
-            <span className="font-bold text-slate-900">{zoningInfo.maxHeightMeters}m</span>
+            <span className={zoningInfo.maxHeightMeters !== null ? 'font-bold text-slate-900' : 'font-semibold text-amber-700 uppercase'}>
+              {zoningInfo.maxHeightMeters !== null ? `${zoningInfo.maxHeightMeters}m` : 'Unverified'}
+            </span>
           </div>
           <div className="p-2 bg-slate-50 border border-slate-200 rounded">
             <span className="text-[9px] text-slate-500 block uppercase">Max Ground Coverage</span>
-            <span className="font-bold text-slate-900">{zoningInfo.maxCoveragePercent}%</span>
+            <span className={zoningInfo.maxCoveragePercent !== null ? 'font-bold text-slate-900' : 'font-semibold text-amber-700 uppercase'}>
+              {zoningInfo.maxCoveragePercent !== null ? `${zoningInfo.maxCoveragePercent}%` : 'Unverified'}
+            </span>
           </div>
         </div>
 
-        {zoningInfo.primaryPermittedUses && zoningInfo.primaryPermittedUses.length > 0 && (
+        {zoningInfo.category && (
+          <div className="p-2 mb-2 bg-slate-50 border border-slate-200 rounded text-[10px]">
+            <span className="font-semibold text-slate-700">Scheme Category: </span>
+            <span className="text-slate-700">{zoningInfo.category}</span>
+          </div>
+        )}
+
+        {zoningInfo.primaryPermittedUses.length > 0 ? (
           <div className="p-2 bg-slate-50 border border-slate-200 rounded text-[10px]">
             <span className="font-semibold text-slate-700 block mb-1">Permissible Uses under Scheme Rules:</span>
             <div className="flex flex-wrap gap-1">
@@ -352,6 +398,10 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
                 </span>
               ))}
             </div>
+          </div>
+        ) : (
+          <div className="p-2 bg-amber-50 border border-amber-200 rounded text-[10px] text-amber-900 font-mono">
+            Zoning envelope unverified — confirm DMS 2015 zoning rights in the deal dossier before Investment Committee sign-off.
           </div>
         )}
       </div>

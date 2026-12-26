@@ -3,7 +3,9 @@
  * FILE: src/hooks/useDeals.ts
  * PURPOSE:
  *   Manages property deal pipeline records persisted in the Firestore `deals`
- *   collection, scoped to the signed-in user (ownerUid).
+ *   collection, scoped to the user's organization tenant (`tenantId`) when
+ *   present or to the signed-in solo user (`ownerUid`), with sessionStorage
+ *   fallback for guest/unauthenticated demos.
  *   Canonical deal types are imported from src/types/domain.ts (FOUNDATION seam).
  *   Provides fetch, create, update, stage-update, and delete operations with
  *   legacy stage normalization and Firestore-compatible error fallbacks.
@@ -126,6 +128,51 @@ export { classifyDealWriteError } from '@/lib/dealSyncQueue';
 
 export type DealMutationOperation = 'create' | 'update' | 'updateStage' | 'delete';
 
+/**
+ * Resolves the signed-in user's organization tenantId when they belong to a
+ * shared organization workspace. Returns null for solo accounts whose tenantId
+ * is absent or matches their own user UID.
+ */
+export function resolveOrganizationTenantId(params: {
+  claimsTenantId?: unknown;
+  userTenantId?: unknown;
+  projectTenantId?: unknown;
+  userUid?: string | null;
+}): string | null {
+  if (!params.userUid) return null;
+  const candidates = [params.claimsTenantId, params.userTenantId, params.projectTenantId];
+  for (const raw of candidates) {
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (trimmed && trimmed !== params.userUid) {
+        return trimmed;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Strips immutable provenance and tenancy fields (`id`, `ownerUid`, `tenantId`,
+ * `createdAt`) from client-side deal update payloads.
+ */
+export function sanitizeDealUpdates(
+  updates: Partial<DealRecord> & { stage?: string },
+): Partial<DealRecord> {
+  const {
+    id: _id,
+    ownerUid: _ownerUid,
+    tenantId: _tenantId,
+    createdAt: _createdAt,
+    ...rest
+  } = updates;
+  const normalizedUpdates: Partial<DealRecord> = { ...rest } as Partial<DealRecord>;
+  if (updates.stage) {
+    normalizedUpdates.stage = normalizeDealStage(String(updates.stage));
+  }
+  return normalizedUpdates;
+}
+
 export class DealMutationError extends Error {
   public readonly operation: DealMutationOperation;
   public readonly cause?: unknown;
@@ -148,19 +195,21 @@ export function useDeals() {
   const [isSyncingPending, setIsSyncingPending] = useState(false);
   const isSyncingRef = useRef(false);
 
-  const effectiveTenantId = useMemo(() => {
-    const claimTenant = typeof claims?.tenantId === 'string' && claims.tenantId.trim() ? claims.tenantId : null;
-    const userTenant =
-      typeof (user as { tenantId?: unknown } | null)?.tenantId === 'string' &&
-      String((user as { tenantId?: unknown } | null)?.tenantId).trim()
-        ? String((user as { tenantId?: unknown } | null)?.tenantId)
-        : null;
-    const projectTenant =
-      typeof activeProject?.tenantId === 'string' && activeProject.tenantId.trim()
-        ? activeProject.tenantId
-        : null;
-    return claimTenant || userTenant || projectTenant || 'tenant_companya';
-  }, [claims, user, activeProject]);
+  const organizationTenantId = useMemo(
+    () =>
+      resolveOrganizationTenantId({
+        claimsTenantId: claims?.tenantId,
+        userTenantId: (user as { tenantId?: unknown } | null)?.tenantId,
+        projectTenantId: activeProject?.tenantId,
+        userUid: user?.uid ?? null,
+      }),
+    [claims, user, activeProject],
+  );
+
+  const effectiveTenantId = useMemo(
+    () => organizationTenantId || user?.uid || 'tenant_companya',
+    [organizationTenantId, user?.uid],
+  );
 
   const pendingDealIds = useMemo(
     () => new Set(pendingSyncItems.map((item) => item.dealId)),
@@ -198,10 +247,9 @@ export function useDeals() {
     setError(null);
     try {
       if (user) {
-        const q = query(
-          collection(db, 'deals'),
-          where('ownerUid', '==', user.uid)
-        );
+        const q = organizationTenantId
+          ? query(collection(db, 'deals'), where('tenantId', '==', organizationTenantId))
+          : query(collection(db, 'deals'), where('ownerUid', '==', user.uid));
         const snap = await getDocs(q);
         const firestoreList = snap.docs.map(d => {
           const raw = { id: d.id, ...d.data() } as DealRecord & { stage: string };
@@ -252,7 +300,7 @@ export function useDeals() {
     } finally {
       setIsLoading(false);
     }
-  }, [user, effectiveTenantId]);
+  }, [user, organizationTenantId, effectiveTenantId]);
 
   useEffect(() => {
     fetchDeals();
@@ -478,8 +526,7 @@ export function useDeals() {
   }, [user?.uid, effectiveTenantId, fetchDeals]);
 
   const updateDeal = async (id: string, updates: Partial<DealRecord> & { stage?: string }) => {
-    const normalizedUpdates: Partial<DealRecord> = { ...updates } as Partial<DealRecord>;
-    if (updates.stage) normalizedUpdates.stage = normalizeDealStage(String(updates.stage));
+    const normalizedUpdates = sanitizeDealUpdates(updates);
     const now = new Date().toISOString();
 
     if (user) {
@@ -543,6 +590,7 @@ export function useDeals() {
     deals,
     isLoading,
     error,
+    organizationTenantId,
     pendingSyncItems,
     pendingDealIds,
     isSyncingPending,
