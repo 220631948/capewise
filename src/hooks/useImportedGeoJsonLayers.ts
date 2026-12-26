@@ -45,6 +45,11 @@
  *     loading with per-tenant session caching, bounded concurrency, and
  *     cancellation guards.
  *   - Subscription errors are handled gracefully without crashing the map.
+ *   - 2026-12-26: Normalized untagged imported features with deterministic
+ *     layer-scoped ingestion IDs (`ingest:<layerId>:<index>`) via
+ *     `assignLayerIngestionIds` without mutating raw payloads. Note: layer-scoped
+ *     ingestion IDs do not deduplicate identical untagged geometries across two
+ *     different layers.
  *
  * AI AGENT NOTES:
  *   - Layer features live in a subcollection, not inline on the layer doc.
@@ -54,6 +59,11 @@
  */
 import { getDocs } from '@/lib/safeFirestore';
 import { getFirestoreTimestampCacheKey } from '@/lib/firestoreUtils';
+import {
+  assignLayerIngestionIds,
+  buildDeterministicIngestionFeatureId,
+  getExplicitFeatureId,
+} from '@/utils/featureId';
 import { useState, useEffect, useRef } from 'react';
 import { db } from '../lib/firebase';
 import { collection, query, where, limit, onSnapshot } from 'firebase/firestore';
@@ -154,19 +164,38 @@ export function getLayerFeatureVersionKey(layerData: Record<string, any> | null 
 /**
  * Reconstructs a GeoJSON Feature from either a direct feature document
  * (client GeoJSON import) or a wrapped `{ feature }` document (server CSV import).
+ * Preserves explicit `docId` or feature IDs (`id`, `properties.OBJECTID`,
+ * `properties.ERF_NO`), and falls back to the deterministic layer-scoped
+ * ingestion ID when `docId` is absent and `layerId`/`index` are provided.
+ * Layer-scoped ingestion IDs do not deduplicate identical untagged geometries
+ * across two different layers.
  */
-export function reconstructGeoJsonFeature(docId: string, rawData: Record<string, any>) {
+export function reconstructGeoJsonFeature(
+  docId: string,
+  rawData: Record<string, any>,
+  layerId?: string,
+  index?: number,
+) {
   const source =
     rawData && typeof rawData.feature === 'object' && rawData.feature !== null
       ? rawData.feature
       : rawData;
 
-  return {
+  const feature: Record<string, any> = {
     type: source?.type || 'Feature',
     geometry: source?.geometry,
     properties: source?.properties || {},
-    id: docId,
   };
+
+  if (docId !== undefined && docId !== null && String(docId).length > 0) {
+    feature.id = docId;
+  } else if (source?.id !== undefined && source?.id !== null && String(source.id).length > 0) {
+    feature.id = source.id;
+  } else if (getExplicitFeatureId(feature) === null && layerId !== undefined && index !== undefined) {
+    feature.id = buildDeterministicIngestionFeatureId(layerId, index);
+  }
+
+  return feature;
 }
 
 /**
@@ -227,7 +256,9 @@ const defaultFirestoreAdapter: ImportedGeoJsonFirestoreAdapter = {
   },
   async fetchLayerFeatures(layerId) {
     const featuresSnapshot = await getDocs(collection(db, 'imported_geojson', layerId, 'features'));
-    return featuresSnapshot.docs.map((fDoc) => reconstructGeoJsonFeature(fDoc.id, fDoc.data()));
+    return featuresSnapshot.docs.map((fDoc, index) =>
+      reconstructGeoJsonFeature(fDoc.id, fDoc.data(), layerId, index),
+    );
   },
 };
 
@@ -348,7 +379,8 @@ export function useImportedGeoJsonLayers(
             maxConcurrentFetches,
             async (item) => {
               try {
-                const features = await firestoreAdapter.fetchLayerFeatures(item.id);
+                const rawFeatures = await firestoreAdapter.fetchLayerFeatures(item.id);
+                const features = assignLayerIngestionIds(item.id, rawFeatures);
                 if (!cancelled && generationRef.current === effectGen) {
                   cache.set(item.id, {
                     versionKey: item.versionKey,
