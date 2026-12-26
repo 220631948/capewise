@@ -1350,7 +1350,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                                   type="button"
                                   onClick={() => { void handleCopyApiKey(key); }}
                                   aria-label={`Copy API Key ${key.name}`}
-                                  className="text-surface-500 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer text-[10px] font-semibold flex items-center gap-1"
+                                  className="text-surface-500 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer text-[10px] font-semibold flex items-center gap-1 target-min-24"
                                   title="Copy API Key"
                                 >
                                   {copiedKeyId === key.id ? <Check className="w-3.5 h-3.5 text-state-success" /> : <Copy className="w-3.5 h-3.5" />}
@@ -1359,7 +1359,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                                   type="button"
                                   onClick={() => toggleKeyVisibility(key.id)}
                                   aria-label={key.isVisible ? `Hide API Key ${key.name}` : `Reveal API Key ${key.name}`}
-                                  className="text-surface-400 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer"
+                                  className="text-surface-400 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer target-min-24"
                                   title={key.isVisible ? "Hide API Key" : "Reveal API Key"}
                                 >
                                   {key.isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}

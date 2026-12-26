@@ -222,7 +222,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                   onClick={() => {
                     onRemoveLayer(layer.id);
                   }}
-                  className="p-0.5 rounded hover:bg-surface-700/80 text-surface-400 hover:text-state-error transition-colors ml-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="p-0.5 rounded hover:bg-surface-700/80 text-surface-400 hover:text-state-error transition-colors ml-0.5 cursor-pointer target-min-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title={`Remove ${layer.title} layer`}
                   aria-label={`Remove ${layer.title} layer`}
                 >

@@ -254,7 +254,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
               Neighborhood Amenity Search
             </h4>
           </div>
-          <label className="flex items-center gap-1.5 text-[11px] text-surface-500 dark:text-surface-400 cursor-pointer">
+          <label className="flex items-center gap-1.5 min-h-6 text-[11px] text-surface-500 dark:text-surface-400 cursor-pointer">
             <input
               type="checkbox"
               checked={isFixtureMode}

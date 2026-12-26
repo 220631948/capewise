@@ -1745,16 +1745,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               </div>
             </div>
 
-            <div className="flex items-center gap-2 mt-1">
-              <input 
-                type="checkbox" 
-                id="meet_attach" 
-                checked={attachMeet}
-                onChange={(e) => setAttachMeet(e.target.checked)}
-                className="w-3.5 h-3.5 border-surface-300 rounded text-primary-600"
-              />
-              <label htmlFor="meet_attach" className="text-xs text-surface-600 cursor-pointer">
-                Attach Google Meet Room Code
+            <div className="flex items-center mt-1">
+              <label htmlFor="meet_attach" className="inline-flex items-center gap-2 min-h-6 text-xs text-surface-600 cursor-pointer">
+                <input 
+                  type="checkbox" 
+                  id="meet_attach" 
+                  checked={attachMeet}
+                  onChange={(e) => setAttachMeet(e.target.checked)}
+                  className="w-3.5 h-3.5 border-surface-300 rounded text-primary-600"
+                />
+                <span>Attach Google Meet Room Code</span>
               </label>
             </div>
           </div>
@@ -2278,7 +2278,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   {/* Color Selector */}
                   <div className="flex items-center justify-between gap-2 overflow-x-auto py-1">
                     <span className="text-[10px] text-surface-500 font-medium">Card Color:</span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-2 px-1">
                       {[
                         { name: 'white', class: 'bg-surface-50 border-surface-300' },
                         { name: 'yellow', class: 'bg-state-warning/20 border-state-warning/50' },
@@ -2292,7 +2292,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                           aria-label={`Select ${colorObj.name} card color`}
                           aria-pressed={newNoteColor === colorObj.name}
                           onClick={() => setNewNoteColor(colorObj.name)}
-                          className={`w-4 h-4 rounded-full border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${colorObj.class} ${
+                          className={`w-4 h-4 rounded-full border cursor-pointer target-min-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${colorObj.class} ${
                             newNoteColor === colorObj.name ? 'ring-2 ring-primary-500' : ''
                           }`}
                         />

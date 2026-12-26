@@ -568,7 +568,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                 Simulate potential constraints
               </span>
               <div className="grid grid-cols-2 gap-2 text-xs">
-                <label className="flex items-center gap-2 cursor-pointer text-surface-700 dark:text-surface-300">
+                <label className="flex items-center gap-2 min-h-6 cursor-pointer text-surface-700 dark:text-surface-300">
                   <input
                     type="checkbox"
                     checked={isHeritageProtected}
@@ -577,7 +577,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                   />
                   Heritage HPOZ
                 </label>
-                <label className="flex items-center gap-2 cursor-pointer text-surface-700 dark:text-surface-300">
+                <label className="flex items-center gap-2 min-h-6 cursor-pointer text-surface-700 dark:text-surface-300">
                   <input
                     type="checkbox"
                     checked={isCoastalSetbackZone}
@@ -586,7 +586,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                   />
                   Coastal Setback
                 </label>
-                <label className="flex items-center gap-2 cursor-pointer text-surface-700 dark:text-surface-300">
+                <label className="flex items-center gap-2 min-h-6 cursor-pointer text-surface-700 dark:text-surface-300">
                   <input
                     type="checkbox"
                     checked={isFloodLineHazard}
@@ -595,7 +595,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                   />
                   1:50yr Floodline
                 </label>
-                <label className="flex items-center gap-2 cursor-pointer text-surface-700 dark:text-surface-300">
+                <label className="flex items-center gap-2 min-h-6 cursor-pointer text-surface-700 dark:text-surface-300">
                   <input
                     type="checkbox"
                     checked={hasSewerMoratorium}
