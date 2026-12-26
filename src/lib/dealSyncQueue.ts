@@ -35,6 +35,9 @@
  * CHANGE NOTES:
  *   - 2026-12-25: Created real local draft staging and retry queue module with
  *     capewise_pending_deals_* key prefix so purgeCapewiseStorage clears it on sign-out.
+ *   - 2026-12-26: Extended queue to support general `update` and `archive` (soft-delete
+ *     / restore) operations alongside `create` and `updateStage`, plus `'conflict'`
+ *     mutation status for optimistic concurrency checks.
  *
  * AI AGENT NOTES:
  *   - Storage keys MUST start with `capewise_` so AuthContext.logout purges them.
@@ -44,12 +47,13 @@
 import type { DealRecord, DealStage } from '@/types/domain';
 import { normalizeDealStage } from '@/types/domain';
 
-export type DealMutationStatus = 'persisted' | 'staged_locally' | 'failed';
+export type DealMutationStatus = 'persisted' | 'staged_locally' | 'conflict' | 'failed';
 
 export interface DealMutationResult {
   status: DealMutationStatus;
   dealId: string | null;
   error?: string;
+  remoteDeal?: DealRecord;
 }
 
 export type PendingDealOperation =
@@ -68,6 +72,28 @@ export type PendingDealOperation =
       ownerUid: string;
       tenantId: string;
       stage: DealStage;
+      updatedAt: string;
+      queuedAt: string;
+      lastError?: string;
+    }
+  | {
+      type: 'update';
+      dealId: string;
+      ownerUid: string;
+      tenantId: string;
+      updates: Partial<DealRecord>;
+      expectedUpdatedAt?: string | null;
+      updatedAt: string;
+      queuedAt: string;
+      lastError?: string;
+    }
+  | {
+      type: 'archive';
+      dealId: string;
+      ownerUid: string;
+      tenantId: string;
+      archivedAt: string | null;
+      archivedByUid: string | null;
       updatedAt: string;
       queuedAt: string;
       lastError?: string;
@@ -244,6 +270,19 @@ function isValidPendingOperation(item: unknown, ownerUid: string, tenantId: stri
   if (candidate.type === 'updateStage') {
     return typeof candidate.stage === 'string' && typeof candidate.updatedAt === 'string';
   }
+  if (candidate.type === 'update') {
+    return (
+      Boolean(candidate.updates && typeof candidate.updates === 'object') &&
+      typeof candidate.updatedAt === 'string'
+    );
+  }
+  if (candidate.type === 'archive') {
+    const validArchivedAt =
+      candidate.archivedAt === null || typeof candidate.archivedAt === 'string';
+    const validArchivedByUid =
+      candidate.archivedByUid === null || typeof candidate.archivedByUid === 'string';
+    return validArchivedAt && validArchivedByUid && typeof candidate.updatedAt === 'string';
+  }
   return false;
 }
 
@@ -273,10 +312,25 @@ export function readPendingDealQueue(
             },
           };
         }
-        return {
-          ...entry,
-          stage: normalizeDealStage(String(entry.stage)),
-        };
+        if (entry.type === 'updateStage') {
+          return {
+            ...entry,
+            stage: normalizeDealStage(String(entry.stage)),
+          };
+        }
+        if (entry.type === 'update') {
+          const normalizedUpdates: Partial<DealRecord> = {
+            ...entry.updates,
+            ...(entry.updates.stage
+              ? { stage: normalizeDealStage(String(entry.updates.stage)) }
+              : {}),
+          };
+          return {
+            ...entry,
+            updates: normalizedUpdates,
+          };
+        }
+        return entry;
       });
   } catch {
     return [];
@@ -413,6 +467,186 @@ export function enqueuePendingStageUpdate(
   return { ok: true, items: next };
 }
 
+export function enqueuePendingDealUpdate(
+  ownerUid: string,
+  tenantId: string,
+  dealId: string,
+  updates: Partial<DealRecord>,
+  updatedAt: string,
+  options?: {
+    expectedUpdatedAt?: string | null;
+    lastError?: string;
+    storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+  },
+): EnqueuePendingResult {
+  const storage = options?.storage;
+  const lastError = options?.lastError;
+  const normalizedUpdates: Partial<DealRecord> = {
+    ...updates,
+    ...(updates.stage ? { stage: normalizeDealStage(String(updates.stage)) } : {}),
+  };
+  const current = readPendingDealQueue(ownerUid, tenantId, storage);
+  const existingIndex = current.findIndex((item) => item.dealId === dealId);
+
+  let next: PendingDealOperation[];
+  if (existingIndex >= 0) {
+    const existing = current[existingIndex];
+    next = [...current];
+    if (existing.type === 'create') {
+      next[existingIndex] = {
+        ...existing,
+        deal: {
+          ...existing.deal,
+          ...normalizedUpdates,
+          updatedAt,
+        },
+        ...(lastError ? { lastError } : {}),
+      };
+    } else if (existing.type === 'update') {
+      next[existingIndex] = {
+        ...existing,
+        updates: {
+          ...existing.updates,
+          ...normalizedUpdates,
+        },
+        updatedAt,
+        ...(lastError ? { lastError } : {}),
+      };
+    } else if (existing.type === 'updateStage') {
+      next[existingIndex] = {
+        type: 'update',
+        dealId,
+        ownerUid,
+        tenantId,
+        updates: {
+          stage: existing.stage,
+          ...normalizedUpdates,
+        },
+        ...(options?.expectedUpdatedAt !== undefined
+          ? { expectedUpdatedAt: options.expectedUpdatedAt }
+          : {}),
+        updatedAt,
+        queuedAt: existing.queuedAt,
+        ...(lastError ? { lastError } : {}),
+      };
+    } else {
+      // Existing archive op merged with general update
+      next[existingIndex] = {
+        type: 'update',
+        dealId,
+        ownerUid,
+        tenantId,
+        updates: {
+          archivedAt: existing.archivedAt,
+          archivedByUid: existing.archivedByUid,
+          ...normalizedUpdates,
+        },
+        ...(options?.expectedUpdatedAt !== undefined
+          ? { expectedUpdatedAt: options.expectedUpdatedAt }
+          : {}),
+        updatedAt,
+        queuedAt: existing.queuedAt,
+        ...(lastError ? { lastError } : {}),
+      };
+    }
+  } else {
+    const nextOp: PendingDealOperation = {
+      type: 'update',
+      dealId,
+      ownerUid,
+      tenantId,
+      updates: normalizedUpdates,
+      ...(options?.expectedUpdatedAt !== undefined
+        ? { expectedUpdatedAt: options.expectedUpdatedAt }
+        : {}),
+      updatedAt,
+      queuedAt: new Date().toISOString(),
+      ...(lastError ? { lastError } : {}),
+    };
+    next = [...current, nextOp];
+  }
+
+  const writeResult = writePendingDealQueue(ownerUid, tenantId, next, storage);
+  if (!writeResult.ok) {
+    return { ok: false, items: current, error: writeResult.error || 'Failed to write pending deal update.' };
+  }
+  return { ok: true, items: next };
+}
+
+export function enqueuePendingDealArchive(
+  ownerUid: string,
+  tenantId: string,
+  dealId: string,
+  archivedAt: string | null,
+  archivedByUid: string | null,
+  updatedAt: string,
+  lastError?: string,
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
+): EnqueuePendingResult {
+  const current = readPendingDealQueue(ownerUid, tenantId, storage);
+  const existingIndex = current.findIndex((item) => item.dealId === dealId);
+
+  let next: PendingDealOperation[];
+  if (existingIndex >= 0) {
+    const existing = current[existingIndex];
+    next = [...current];
+    if (existing.type === 'create') {
+      next[existingIndex] = {
+        ...existing,
+        deal: {
+          ...existing.deal,
+          archivedAt,
+          archivedByUid,
+          updatedAt,
+        },
+        ...(lastError ? { lastError } : {}),
+      };
+    } else if (existing.type === 'update') {
+      next[existingIndex] = {
+        ...existing,
+        updates: {
+          ...existing.updates,
+          archivedAt,
+          archivedByUid,
+        },
+        updatedAt,
+        ...(lastError ? { lastError } : {}),
+      };
+    } else {
+      next[existingIndex] = {
+        type: 'archive',
+        dealId,
+        ownerUid,
+        tenantId,
+        archivedAt,
+        archivedByUid,
+        updatedAt,
+        queuedAt: existing.queuedAt,
+        ...(lastError ? { lastError } : {}),
+      };
+    }
+  } else {
+    const nextOp: PendingDealOperation = {
+      type: 'archive',
+      dealId,
+      ownerUid,
+      tenantId,
+      archivedAt,
+      archivedByUid,
+      updatedAt,
+      queuedAt: new Date().toISOString(),
+      ...(lastError ? { lastError } : {}),
+    };
+    next = [...current, nextOp];
+  }
+
+  const writeResult = writePendingDealQueue(ownerUid, tenantId, next, storage);
+  if (!writeResult.ok) {
+    return { ok: false, items: current, error: writeResult.error || 'Failed to write pending archive update.' };
+  }
+  return { ok: true, items: next };
+}
+
 export function removePendingDealOperation(
   ownerUid: string,
   tenantId: string,
@@ -477,8 +711,45 @@ export function mergeDealsWithPendingQueue(
           remainingPending.push(item);
         }
       } else {
-        // Deal no longer exists in Firestore; keep pending entry only if we shouldn't drop silently?
-        // Actually, if the deal is missing from Firestore, prune stale stage update to avoid orphan badge.
+        prunedCount += 1;
+      }
+    } else if (item.type === 'update') {
+      if (existing) {
+        const existingUpdatedAt = typeof existing.updatedAt === 'string' ? existing.updatedAt : '';
+        // Only prune once Firestore reflects the exact locally staged updatedAt;
+        // incoming teammate snapshots must NOT silently overwrite locally staged offline edits.
+        if (existingUpdatedAt === item.updatedAt) {
+          prunedCount += 1;
+        } else {
+          byId.set(item.dealId, {
+            ...existing,
+            ...item.updates,
+            stage: item.updates.stage
+              ? normalizeDealStage(String(item.updates.stage))
+              : existing.stage,
+            updatedAt: item.updatedAt,
+          });
+          remainingPending.push(item);
+        }
+      } else {
+        prunedCount += 1;
+      }
+    } else if (item.type === 'archive') {
+      if (existing) {
+        const existingUpdatedAt = typeof existing.updatedAt === 'string' ? existing.updatedAt : '';
+        const existingArchivedAt = existing.archivedAt ?? null;
+        if (existingArchivedAt === item.archivedAt && existingUpdatedAt >= item.updatedAt) {
+          prunedCount += 1;
+        } else {
+          byId.set(item.dealId, {
+            ...existing,
+            archivedAt: item.archivedAt,
+            archivedByUid: item.archivedByUid,
+            updatedAt: item.updatedAt,
+          });
+          remainingPending.push(item);
+        }
+      } else {
         prunedCount += 1;
       }
     }
@@ -508,11 +779,24 @@ export function mergeDealsWithPendingQueue(
 export interface ReplayDealCallbacks {
   persistCreate: (deal: DealRecord) => Promise<void>;
   persistStageUpdate: (dealId: string, stage: DealStage, updatedAt: string) => Promise<void>;
+  persistUpdate?: (
+    dealId: string,
+    updates: Partial<DealRecord>,
+    updatedAt: string,
+    expectedUpdatedAt?: string | null,
+  ) => Promise<void>;
+  persistArchive?: (
+    dealId: string,
+    archivedAt: string | null,
+    archivedByUid: string | null,
+    updatedAt: string,
+  ) => Promise<void>;
 }
 
 /**
- * Replays queued deal creations and stage updates idempotently by `deal.id`.
- * Each entry is removed from storage ONLY after the corresponding Firestore write resolves.
+ * Replays queued deal creations, stage updates, general edits, and archive
+ * operations idempotently by `deal.id`. Each entry is removed from storage
+ * ONLY after the corresponding Firestore write resolves.
  */
 export async function replayPendingDealQueue(
   ownerUid: string,
@@ -540,8 +824,28 @@ export async function replayPendingDealQueue(
     try {
       if (item.type === 'create') {
         await callbacks.persistCreate(item.deal);
-      } else {
+      } else if (item.type === 'updateStage') {
         await callbacks.persistStageUpdate(item.dealId, item.stage, item.updatedAt);
+      } else if (item.type === 'update') {
+        if (!callbacks.persistUpdate) {
+          throw new Error('No update replay handler configured.');
+        }
+        await callbacks.persistUpdate(
+          item.dealId,
+          item.updates,
+          item.updatedAt,
+          item.expectedUpdatedAt,
+        );
+      } else if (item.type === 'archive') {
+        if (!callbacks.persistArchive) {
+          throw new Error('No archive replay handler configured.');
+        }
+        await callbacks.persistArchive(
+          item.dealId,
+          item.archivedAt,
+          item.archivedByUid,
+          item.updatedAt,
+        );
       }
       // Clear item ONLY after Firestore confirms persistence
       workingQueue = workingQueue.filter((entry) => entry.dealId !== item.dealId);

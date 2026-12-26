@@ -47,6 +47,7 @@ import { DealDossierDrawer } from '../dossier/DealDossierDrawer';
 import { runDirectStageUpdate } from '../dealStageMutation';
 import { useToast } from '@/components/ui/useToast';
 import { DealMutationError } from '@/hooks/useDeals';
+import { DataConfidenceTier } from '@/types/confidence';
 import type { DealRecord, DealStage } from '@/types/domain';
 
 function setupDom() {
@@ -324,6 +325,159 @@ test('DealDossierDrawer + DealsPage stage handler emits only destructive Update 
     assert.equal(latestToasts.length, 1);
     assert.equal(latestToasts[0].title, 'Update Failed');
     assert.equal(latestToasts[0].variant, 'destructive');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('DealDossierDrawer and DealMemoPDFReport do not render hardcoded GR4/15m/60%/1.5/8.5% fallbacks when dossier data is absent', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const root = createRoot(container);
+
+  const bareDeal: DealRecord = {
+    id: 'deal-bare-1',
+    projectName: 'Ununderwritten Erf',
+    parcelId: 'ERF-9999',
+    address: '1 Main Rd, Cape Town',
+    stage: 'lead',
+    priority: 'Low',
+    value: 2000000,
+    ownerUid: 'analyst-1',
+    tenantId: 'tenant-1',
+    createdAt: '2026-12-25T00:00:00.000Z',
+    updatedAt: '2026-12-25T00:00:00.000Z',
+  };
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/deals'] },
+          React.createElement(DealDossierDrawer, {
+            deal: bareDeal,
+            isOpen: true,
+            onClose: () => {},
+          }),
+        ),
+      );
+    });
+
+    const fullText = dom.window.document.body.textContent ?? '';
+    assert.equal(fullText.includes('General Residential 4'), false, 'must not fabricate General Residential 4');
+    assert.equal(fullText.includes('GR4'), false, 'must not fabricate GR4');
+    assert.equal(fullText.includes('8.5%'), false, 'must not fabricate 8.5% net yield');
+    assert.equal(fullText.includes('15m'), false, 'must not fabricate 15m height');
+    assert.equal(fullText.includes('60%'), false, 'must not fabricate 60% coverage');
+    assert.equal(fullText.includes('1.5 FAR'), false, 'must not fabricate 1.5 FAR');
+    assert.match(fullText, /Not recorded/i);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('DealDossierDrawer allows switching to historical dossier snapshots in read-only mode', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const root = createRoot(container);
+
+  const versionedDeal: DealRecord = {
+    ...SAMPLE_DEAL,
+    value: 12000000,
+    evidenceDossier: {
+      parcelId: SAMPLE_DEAL.parcelId,
+      capturedAt: '2026-12-25T10:00:00.000Z',
+      capturedByUid: 'analyst-2',
+      snapshotVersion: '2',
+      spatialFindings: [],
+      dueDiligenceChecklist: [],
+      zoningEnvelope: { zoningCode: 'MU2', floorFactor: 2.5 },
+      statutoryUnderwriting: {
+        valuationZar: 12000000,
+        valuationTier: DataConfidenceTier.VERIFIED,
+        taxableValuationZar: 12000000,
+        rebateDeductionZar: 0,
+        rateFactor: 0.0126,
+        monthlyRatesZar: 12600,
+        fixedWaterTariffZar: 245,
+        fixedElectricityServiceZar: 280,
+        fixedRefuseChargeZar: 185,
+        totalMonthlyMunicipalCostZar: 13310,
+        fiscalYear: 'FY2025',
+        formulaReference: 'CoCT MPRA FY2025',
+        targetNetYieldPercent: 9.5,
+      },
+    },
+    dossierHistory: [
+      {
+        parcelId: SAMPLE_DEAL.parcelId,
+        capturedAt: '2026-12-20T08:00:00.000Z',
+        capturedByUid: 'analyst-1',
+        snapshotVersion: '1',
+        spatialFindings: [],
+        dueDiligenceChecklist: [],
+        zoningEnvelope: { zoningCode: 'GR4', floorFactor: 1.5 },
+        statutoryUnderwriting: {
+          valuationZar: 8200000,
+          valuationTier: DataConfidenceTier.VERIFIED,
+          taxableValuationZar: 7750000,
+          rebateDeductionZar: 450000,
+          rateFactor: 0.0063,
+          monthlyRatesZar: 4069,
+          fixedWaterTariffZar: 245,
+          fixedElectricityServiceZar: 280,
+          fixedRefuseChargeZar: 185,
+          totalMonthlyMunicipalCostZar: 4779,
+          fiscalYear: 'FY2025',
+          formulaReference: 'CoCT MPRA FY2025',
+          targetNetYieldPercent: 7.4,
+        },
+      },
+    ],
+  };
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/deals'] },
+          React.createElement(DealDossierDrawer, {
+            deal: versionedDeal,
+            isOpen: true,
+            onClose: () => {},
+            assigneeLabel: 'Alice Mbeki',
+          }),
+        ),
+      );
+    });
+
+    const select = dom.window.document.querySelector(
+      'select[aria-label="Select dossier snapshot version"]',
+    ) as HTMLSelectElement | null;
+    assert.ok(select, 'snapshot version selector should render when dossierHistory has entries');
+    assert.equal(select.options.length, 2);
+    assert.match(dom.window.document.body.textContent ?? '', /9\.5%/);
+    assert.match(dom.window.document.body.textContent ?? '', /Alice Mbeki/);
+
+    const historyValue = select.options[1].value;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLSelectElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(select, historyValue);
+      select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    });
+
+    const afterText = dom.window.document.body.textContent ?? '';
+    assert.match(afterText, /Viewing historical snapshot v1/i);
+    assert.match(afterText, /7\.4%/);
   } finally {
     await act(async () => {
       root.unmount();

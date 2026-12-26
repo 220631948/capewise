@@ -186,6 +186,7 @@ async function runInner() {
       'user_profiles/u-su-a': { uid: 'u-su-a', role: 'standard_user', tenantId: 'tenant-A' },
       'user_profiles/u-su-b': { uid: 'u-su-b', role: 'standard_user', tenantId: 'tenant-B' },
       'deals/deal-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'A' },
+      'deals/deal-A-del': { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'A-del', archivedAt: '2026-12-26T00:00:00.000Z' },
       'deals/deal-B': { ownerUid: 'u-su-b', tenantId: 'tenant-B', label: 'B' },
       'drawings/draw-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A' },
       'drawings/draw-B': { ownerUid: 'u-su-b', tenantId: 'tenant-B' },
@@ -634,6 +635,18 @@ async function runInner() {
     WRITE('gis_reports/rep-solo-null', P.SOLO, { ownerUid: 'u-solo', tenantId: 'tenant-B', title: 'Injected' }, 'update'));
   await assert('ALLOW', 'gis_reports/rep-A cross-tenant migration by super_admin', 'firestore.rules:gis_reports',
     WRITE('gis_reports/rep-A', P.SUPER, { ownerUid: 'u-su-a', tenantId: 'tenant-B', title: 'Migrated' }, 'update'));
+
+  // ── SCOPE 10: Collaborative /deals/{dealId} tenant updates & hard-delete governance ──
+  await assert('ALLOW', 'deals/deal-A same-tenant collaborative update by non-owner teammate', 'firestore.rules:deals',
+    WRITE('deals/deal-A', P.SU_C, { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'Teammate-Edit' }, 'update'));
+  await assert('DENY', 'deals/deal-A cross-tenant update by tenant-B user', 'firestore.rules:deals',
+    WRITE('deals/deal-A', P.SU_B, { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'CrossTenant' }, 'update'));
+  await assert('DENY', 'deals/deal-A cross-tenant rebinding by owner', 'firestore.rules:deals',
+    WRITE('deals/deal-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-B', label: 'Rebind' }, 'update'));
+  await assert('DENY', 'deals/deal-A-del hard delete denied for non-owner same-tenant standard user', 'firestore.rules:deals',
+    DEL('deals/deal-A-del', P.SU_C));
+  await assert('ALLOW', 'deals/deal-A-del hard delete allowed for same-tenant tenant_admin', 'firestore.rules:deals',
+    DEL('deals/deal-A-del', P.TA_A));
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));

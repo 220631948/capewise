@@ -61,8 +61,14 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useDeals, type DealMutationResult } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
-import { coctFY2025 } from '@/services/SpatialComputationService';
 import { formatDealErrorMessage } from './dealErrorUtils';
+import {
+  computeLiveDealUnderwriting,
+  parseOptionalNumber,
+  validateDealFormInput,
+} from './dealFormUtils';
+import type { TenantDirectoryMember } from '@/hooks/useTenantDirectory';
+import { resolveMemberLabel } from '@/hooks/useTenantDirectory';
 import type { 
   DealRecord, 
   DealStage, 
@@ -124,6 +130,8 @@ export interface AddDealDialogProps {
   createDealOverride?: (
     deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>,
   ) => Promise<DealMutationResult>;
+  /** Optional list of tenant teammates for initial assignee selection */
+  tenantMembers?: TenantDirectoryMember[];
 }
 
 export const AddDealDialog: React.FC<AddDealDialogProps> = (props) => {
@@ -151,6 +159,7 @@ const AddDealDialogInner: React.FC<
   initialData,
   onSuccess,
   createDeal,
+  tenantMembers = [],
 }) => {
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -161,8 +170,10 @@ const AddDealDialogInner: React.FC<
   const [stage, setStage] = useState<DealStage>('lead');
   const [priority, setPriority] = useState<DealPriority>('Medium');
   const [value, setValue] = useState('');
+  const [targetNetYield, setTargetNetYield] = useState('');
   const [targetDate, setTargetDate] = useState('');
   const [notes, setNotes] = useState('');
+  const [assignedTo, setAssignedTo] = useState<string[]>([]);
   const [failedResultError, setFailedResultError] = useState<string | null>(null);
 
   const {
@@ -239,8 +250,10 @@ const AddDealDialogInner: React.FC<
       setStage(initialData.stage || 'lead');
       setPriority(initialData.priority || 'Medium');
       setValue(initialData.value ? String(initialData.value) : '');
+      setTargetNetYield(typeof initialData.capRate === 'number' ? String(initialData.capRate) : '');
       setNotes(initialData.notes || '');
       setTargetDate((initialData.targetDate as string) || '');
+      setAssignedTo(Array.isArray(initialData.assignedTo) ? initialData.assignedTo.filter(Boolean) : []);
       setFailedResultError(null);
       resetSubmitError();
     } else if (!isOpen) {
@@ -250,35 +263,24 @@ const AddDealDialogInner: React.FC<
       setStage('lead');
       setPriority('Medium');
       setValue('');
+      setTargetNetYield('');
       setNotes('');
       setTargetDate('');
+      setAssignedTo([]);
       setFailedResultError(null);
       resetSubmitError();
     }
   }, [initialData, isOpen, resetSubmitError]);
 
   // Real-time statutory CoCT rates calculation via canonical coctFY2025() (AGENTS.md §5)
-  const liveUnderwriting = React.useMemo(() => {
-    const numVal = parseFloat(value) || 0;
-    const zoningHint = initialData?.zoningEnvelope?.zoningCode || notes || 'Single Residential 1';
-    const matrix = coctFY2025(numVal, zoningHint);
-    const rateFactor = matrix.isCommercial 
-      ? matrix.band.commercialRateFactor 
-      : matrix.band.residentialRateFactor;
-    
-    return {
-      matrix,
-      isCommercial: matrix.isCommercial,
-      rateFactor,
-      rebateDeduction: matrix.exemptValueZar,
-      taxableValuation: matrix.taxableValueZar,
-      baseRatesMonthly: matrix.monthlyPropertyRatesZar,
-      refuseCharge: matrix.monthlyRefuseBaseZar,
-      waterCharge: matrix.monthlyWaterBaseZar,
-      electricityCharge: matrix.monthlyElectricityBaseZar,
-      totalMonthlyUtilityEstimateZar: matrix.totalMonthlyUtilityEstimateZar,
-    };
-  }, [value, notes, initialData?.zoningEnvelope?.zoningCode]);
+  const liveUnderwriting = React.useMemo(
+    () =>
+      computeLiveDealUnderwriting(
+        value,
+        initialData?.zoningEnvelope?.zoningCode || notes || 'Single Residential 1',
+      ),
+    [value, notes, initialData?.zoningEnvelope?.zoningCode],
+  );
 
   const [isEvidenceExpanded, setIsEvidenceExpanded] = useState(false);
 
@@ -286,10 +288,16 @@ const AddDealDialogInner: React.FC<
     e.preventDefault();
     if (isSubmitting) return;
 
-    if (!projectName.trim() || !parcelId.trim()) {
+    const validation = validateDealFormInput({
+      projectName,
+      parcelId,
+      value,
+      targetNetYield,
+    });
+    if (!validation.valid) {
       toast({
-        title: 'Missing Required Fields',
-        description: 'Please provide both a project name and parcel identifier.',
+        title: 'Invalid Deal Details',
+        description: validation.error || 'Please check your required inputs.',
         variant: 'destructive',
       });
       return;
@@ -350,6 +358,7 @@ const AddDealDialogInner: React.FC<
       });
     }
 
+    const parsedYield = parseOptionalNumber(targetNetYield);
     const statutoryUnderwriting: StatutoryUnderwritingSnapshot = {
       valuationZar: numVal,
       valuationTier: valTier,
@@ -361,26 +370,27 @@ const AddDealDialogInner: React.FC<
       fixedElectricityServiceZar: liveUnderwriting.electricityCharge,
       fixedRefuseChargeZar: liveUnderwriting.refuseCharge,
       totalMonthlyMunicipalCostZar: liveUnderwriting.totalMonthlyUtilityEstimateZar,
+      targetNetYieldPercent: parsedYield,
       formulaReference: `CoCT Municipal Property Rates Act (MPRA) FY2025 via coctFY2025() (${liveUnderwriting.matrix.band.tier})`,
       fiscalYear: 'FY2025',
     };
 
     const coordinates = (initialData?.coordinates && isValidLngLat(initialData.coordinates))
       ? initialData.coordinates
-      : undefined;
+      : null;
 
     const evidenceDossier: DealEvidenceDossier = {
       snapshotVersion: '1.0',
       capturedAt: new Date().toISOString(),
       capturedByUid: 'analyst',
-      coordinates,
+      ...(coordinates ? { coordinates } : {}),
       erfNumber: initialData?.erfNumber || (parcelId.replace(/^[a-z]+-/, '')),
       parcelId: parcelId.trim(),
       address: address.trim(),
-      areaSqm,
+      ...(areaSqm !== undefined ? { areaSqm } : {}),
       areaTier,
       statutoryUnderwriting,
-      zoningEnvelope: initialData?.zoningEnvelope,
+      ...(initialData?.zoningEnvelope ? { zoningEnvelope: initialData.zoningEnvelope } : {}),
       spatialFindings: initialData?.spatialFindings ?? [],
       dueDiligenceChecklist,
     };
@@ -390,14 +400,17 @@ const AddDealDialogInner: React.FC<
       parcelId: parcelId.trim(),
       erfNumber: initialData?.erfNumber || (parcelId.replace(/^[a-z]+-/, '')),
       address: address.trim(),
-      coordinates,
+      ...(coordinates ? { coordinates } : {}),
       stage,
       priority,
       value: numVal,
       monthlyRatesZar: statutoryUnderwriting.totalMonthlyMunicipalCostZar,
       notes: notes.trim(),
-      expectedCloseDate: targetDate || undefined,
-      capRate: 8.5,
+      expectedCloseDate: targetDate || null,
+      capRate: parsedYield,
+      ...(assignedTo.length > 0 ? { assignedTo } : {}),
+      archivedAt: null,
+      archivedByUid: null,
       evidenceDossier,
     };
 
@@ -537,8 +550,8 @@ const AddDealDialogInner: React.FC<
             </div>
           </div>
 
-          {/* Valuation & Target Date Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Valuation, Target Yield & Target Date Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label htmlFor="modal-deal-value" className="text-[11px] font-semibold text-surface-300 block mb-1">
                 Estimated Valuation (ZAR)
@@ -557,6 +570,23 @@ const AddDealDialogInner: React.FC<
             </div>
 
             <div>
+              <label htmlFor="modal-deal-yield" className="text-[11px] font-semibold text-surface-300 block mb-1">
+                Target Net Yield (%)
+              </label>
+              <Input
+                id="modal-deal-yield"
+                type="number"
+                step="0.1"
+                min="0"
+                max="100"
+                value={targetNetYield}
+                onChange={(e) => setTargetNetYield(e.target.value)}
+                placeholder="Optional"
+                className="bg-surface-900 border-surface-700 text-surface-100 text-xs h-9 font-mono"
+              />
+            </div>
+
+            <div>
               <label htmlFor="modal-deal-targetDate" className="text-[11px] font-semibold text-surface-300 block mb-1">
                 Target Close Date
               </label>
@@ -572,6 +602,41 @@ const AddDealDialogInner: React.FC<
               </div>
             </div>
           </div>
+
+          {tenantMembers.length > 0 && (
+            <div className="p-2.5 rounded-xl bg-surface-900/70 border border-surface-800 space-y-1.5">
+              <span className="text-[11px] font-semibold text-surface-300 block">
+                Assign Teammates ({assignedTo.length})
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {tenantMembers.map((member) => {
+                  const selected = assignedTo.includes(member.uid);
+                  return (
+                    <button
+                      key={member.uid}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() =>
+                        setAssignedTo((prev) =>
+                          prev.includes(member.uid)
+                            ? prev.filter((id) => id !== member.uid)
+                            : [...prev, member.uid],
+                        )
+                      }
+                      className={cn(
+                        'min-h-[32px] px-2 py-1 rounded-lg text-[11px] font-mono border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                        selected
+                          ? 'bg-primary-600/20 border-primary-500 text-primary-300 font-semibold'
+                          : 'bg-surface-800 border-surface-700 text-surface-300 hover:border-surface-500',
+                      )}
+                    >
+                      {resolveMemberLabel(member)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Live CoCT Statutory Underwriting Breakdown */}
           {parseFloat(value) > 0 && (
@@ -644,7 +709,13 @@ const AddDealDialogInner: React.FC<
                   <div>
                     <span className="text-surface-400 dark:text-surface-500 block">Zoning Code & FAR:</span>
                     <span className="font-semibold text-primary-600 dark:text-primary-300">
-                      {initialData?.zoningEnvelope?.zoningCode || 'GR4'} · FAR {initialData?.zoningEnvelope?.floorFactor ?? 1.5}
+                      {initialData?.zoningEnvelope?.zoningCode
+                        ? `${initialData.zoningEnvelope.zoningCode}${
+                            initialData.zoningEnvelope.floorFactor !== undefined
+                              ? ` · FAR ${initialData.zoningEnvelope.floorFactor}`
+                              : ''
+                          }`
+                        : 'Not recorded'}
                     </span>
                   </div>
                 </div>

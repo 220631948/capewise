@@ -58,7 +58,7 @@
  */
 
 import React from 'react';
-import type { DealRecord } from '@/types/domain';
+import type { DealEvidenceDossier, DealRecord } from '@/types/domain';
 import { DEAL_STAGE_LABELS } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Table, TableHead } from '@/components/ui/Table';
@@ -68,12 +68,14 @@ import { Building2, ShieldCheck, MapPin, CheckCircle2, AlertTriangle } from 'luc
 
 interface DealMemoPDFReportProps {
   deal: DealRecord & {
-    zoning?: string;
-    floorFactor?: number;
-    capRate?: number;
-    monthlyRatesZar?: number;
-    netAnnualYield?: number;
+    zoning?: string | null;
+    floorFactor?: number | null;
+    capRate?: number | null;
+    monthlyRatesZar?: number | null;
+    netAnnualYield?: number | null;
   };
+  dossierOverride?: DealEvidenceDossier | null;
+  assigneeLabel?: string;
   ref?: React.Ref<HTMLDivElement>;
 }
 
@@ -88,8 +90,9 @@ function formatDate(isoString: string | undefined | null): string {
   }
 }
 
-export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
-  const dossier = deal.evidenceDossier;
+export const DealMemoPDFReport = ({ deal, dossierOverride, assigneeLabel, ref }: DealMemoPDFReportProps) => {
+  const dossier = dossierOverride !== undefined ? dossierOverride : deal.evidenceDossier;
+  const priorSnapshotsCount = Array.isArray(deal.dossierHistory) ? deal.dossierHistory.length : 0;
 
   // Resolve statutory rates math: either from frozen dossier or canonical coctFY2025()
   const ratesData = React.useMemo(() => {
@@ -109,7 +112,7 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
       };
     }
 
-    const matrix = coctFY2025(deal.value || 0, deal.zoning || 'Single Residential 1');
+    const matrix = coctFY2025(deal.value || 0, deal.zoning || '');
     const factor = matrix.isCommercial ? matrix.band.commercialRateFactor : matrix.band.residentialRateFactor;
 
     return {
@@ -130,19 +133,45 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
   const zoningInfo = React.useMemo(() => {
     if (dossier?.zoningEnvelope) {
       return {
-        ...dossier.zoningEnvelope,
-        primaryPermittedUses: dossier.zoningEnvelope.primaryPermittedUses ?? ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
+        zoningCode: dossier.zoningEnvelope.zoningCode || null,
+        category: dossier.zoningEnvelope.category || null,
+        floorFactor:
+          typeof dossier.zoningEnvelope.floorFactor === 'number' && Number.isFinite(dossier.zoningEnvelope.floorFactor)
+            ? dossier.zoningEnvelope.floorFactor
+            : null,
+        maxHeightMeters:
+          typeof dossier.zoningEnvelope.maxHeightMeters === 'number' &&
+          Number.isFinite(dossier.zoningEnvelope.maxHeightMeters)
+            ? dossier.zoningEnvelope.maxHeightMeters
+            : null,
+        maxCoveragePercent:
+          typeof dossier.zoningEnvelope.maxCoveragePercent === 'number' &&
+          Number.isFinite(dossier.zoningEnvelope.maxCoveragePercent)
+            ? dossier.zoningEnvelope.maxCoveragePercent
+            : null,
+        primaryPermittedUses: Array.isArray(dossier.zoningEnvelope.primaryPermittedUses)
+          ? dossier.zoningEnvelope.primaryPermittedUses
+          : [],
       };
     }
     return {
-      zoningCode: deal.zoning || 'GR4',
-      category: 'General Residential 4',
-      floorFactor: deal.floorFactor ?? 1.5,
-      maxHeightMeters: 15,
-      maxCoveragePercent: 60,
-      primaryPermittedUses: ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
+      zoningCode: deal.zoning && deal.zoning.trim() ? deal.zoning.trim() : null,
+      category: null as string | null,
+      floorFactor:
+        typeof deal.floorFactor === 'number' && Number.isFinite(deal.floorFactor)
+          ? deal.floorFactor
+          : null,
+      maxHeightMeters: null as number | null,
+      maxCoveragePercent: null as number | null,
+      primaryPermittedUses: [] as string[],
     };
   }, [dossier, deal.zoning, deal.floorFactor]);
+
+  const targetNetYieldPercent =
+    dossier?.statutoryUnderwriting?.targetNetYieldPercent ??
+    deal.capRate ??
+    deal.netAnnualYield ??
+    null;
 
   const spatialFindings = dossier?.spatialFindings ?? [];
   const dueDiligenceList = dossier?.dueDiligenceChecklist ?? [];
@@ -175,8 +204,16 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
           </div>
           <div className="text-right font-mono text-[10px] text-slate-600 space-y-0.5">
             <div><span className="font-semibold">Date Generated:</span> {formatDate(dossier?.capturedAt)}</div>
-            <div><span className="font-semibold">Snapshot:</span> {dossier ? `v${dossier.snapshotVersion} (Audit-Proof)` : 'Live Draft'}</div>
+            <div>
+              <span className="font-semibold">Snapshot:</span>{' '}
+              {dossier
+                ? `v${dossier.snapshotVersion}${priorSnapshotsCount > 0 ? ` (${priorSnapshotsCount} prior)` : ' (Audit-Proof)'}`
+                : 'Live Draft'}
+            </div>
             <div><span className="font-semibold">Deal ID:</span> <span className="text-slate-800">{deal.id.slice(0, 8)}</span></div>
+            {assigneeLabel && (
+              <div><span className="font-semibold">Assignee:</span> <span className="text-slate-800">{assigneeLabel}</span></div>
+            )}
             <div><span className="font-semibold">Fiscal Roll:</span> {ratesData.fiscalYear}</div>
           </div>
         </div>
@@ -245,7 +282,11 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
             </div>
             <div className="bg-white p-2 rounded border border-slate-200">
               <span className="text-[9px] text-slate-500 uppercase font-mono block">Target Net Yield</span>
-              <span className="text-sm font-bold text-amber-700 font-mono">{deal.netAnnualYield ?? 8.5}%</span>
+              <span className="text-sm font-bold text-amber-700 font-mono">
+                {targetNetYieldPercent !== null && Number.isFinite(targetNetYieldPercent)
+                  ? `${targetNetYieldPercent}%`
+                  : 'Not recorded'}
+              </span>
             </div>
             <div className="bg-white p-2 rounded border border-slate-200">
               <span className="text-[9px] text-slate-500 uppercase font-mono block">Pipeline Stage</span>
@@ -253,7 +294,9 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
             </div>
             <div className="bg-white p-2 rounded border border-slate-200">
               <span className="text-[9px] text-slate-500 uppercase font-mono block">Priority & Target Date</span>
-              <span className="text-xs font-semibold text-slate-700">{deal.priority} · {formatDate(deal.expectedCloseDate)}</span>
+              <span className="text-xs font-semibold text-slate-700">
+                {deal.priority} · {deal.expectedCloseDate ? formatDate(deal.expectedCloseDate) : 'Not scheduled'}
+              </span>
             </div>
           </div>
         </div>
@@ -327,23 +370,29 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
         <div className="grid grid-cols-4 gap-3 mb-2 font-mono text-[11px]">
           <div className="p-2 bg-slate-50 border border-slate-200 rounded">
             <span className="text-[9px] text-slate-500 block uppercase">Base Zoning Code</span>
-            <span className="font-bold text-slate-900">{zoningInfo.zoningCode}</span>
+            <span className="font-bold text-slate-900">{zoningInfo.zoningCode || 'Not recorded'}</span>
           </div>
           <div className="p-2 bg-slate-50 border border-slate-200 rounded">
             <span className="text-[9px] text-slate-500 block uppercase">Floor Factor (FAR)</span>
-            <span className="font-bold text-sky-800">{zoningInfo.floorFactor} FAR</span>
+            <span className="font-bold text-sky-800">
+              {zoningInfo.floorFactor !== null ? `${zoningInfo.floorFactor} FAR` : 'Not recorded'}
+            </span>
           </div>
           <div className="p-2 bg-slate-50 border border-slate-200 rounded">
             <span className="text-[9px] text-slate-500 block uppercase">Max Height Limit</span>
-            <span className="font-bold text-slate-900">{zoningInfo.maxHeightMeters}m</span>
+            <span className="font-bold text-slate-900">
+              {zoningInfo.maxHeightMeters !== null ? `${zoningInfo.maxHeightMeters}m` : 'Not recorded'}
+            </span>
           </div>
           <div className="p-2 bg-slate-50 border border-slate-200 rounded">
             <span className="text-[9px] text-slate-500 block uppercase">Max Ground Coverage</span>
-            <span className="font-bold text-slate-900">{zoningInfo.maxCoveragePercent}%</span>
+            <span className="font-bold text-slate-900">
+              {zoningInfo.maxCoveragePercent !== null ? `${zoningInfo.maxCoveragePercent}%` : 'Not recorded'}
+            </span>
           </div>
         </div>
 
-        {zoningInfo.primaryPermittedUses && zoningInfo.primaryPermittedUses.length > 0 && (
+        {zoningInfo.primaryPermittedUses.length > 0 && (
           <div className="p-2 bg-slate-50 border border-slate-200 rounded text-[10px]">
             <span className="font-semibold text-slate-700 block mb-1">Permissible Uses under Scheme Rules:</span>
             <div className="flex flex-wrap gap-1">
