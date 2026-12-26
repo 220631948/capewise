@@ -42,6 +42,8 @@
  *   Output: polled job progress -> persisted tenant layer + enriched CSV export
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Use accessible Table/TableHead primitives with aria-labelledby
+ *     on the GIS feature preview table to satisfy require-accessible-table.
  *   - 2026-12-24: Pass encoded resultLayerId via `?importLayer=` in View on Map
  *     link so MapPage activates imported_geojson and fits bounds to the layer.
  *   - 2026-12-21: Upgraded to full bulk address/erf CSV import workflow with
@@ -245,7 +247,7 @@ export const ImportPage = ({
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const { projects, createProject } = useProjects();
-  const { createBookmark } = useBookmarks();
+  const { createBookmarksBatch } = useBookmarks(undefined, { enabled: false });
   const { createWatchlist } = useWatchlists();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -921,14 +923,13 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         );
       }
 
-      let savedCount = 0;
-      for (const item of matchedRows) {
+      const bookmarksToCreate = matchedRows.map((item) => {
         const label = item.erfNumber
           ? `Erf ${item.erfNumber}${item.suburb ? ` — ${item.suburb}` : ''}`
           : item.address || `Imported Parcel #${item.row}`;
-        await createBookmark({
+        return {
           label,
-          type: 'feature',
+          type: 'feature' as const,
           projectId: targetProjectId,
           featureRef: {
             erfNumber: item.erfNumber ?? null,
@@ -947,13 +948,14 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             retrievedAt: item.retrievedAt,
             crs: 'EPSG:4326',
           },
-        });
-        savedCount += 1;
-      }
+        };
+      });
+
+      const createdIds = await createBookmarksBatch(bookmarksToCreate);
 
       toast({
         title: 'Parcels saved to project',
-        description: `Saved ${savedCount} matched parcel bookmark(s) to the selected project.`,
+        description: `Saved ${createdIds.length} matched parcel bookmark(s) to the selected project.`,
       });
       setShowSaveProjectPanel(false);
     } catch (err: unknown) {
