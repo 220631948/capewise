@@ -26,7 +26,8 @@
  *   - ParcelId, ErfId, GeoPoint, LngLatTuple re-export + guards
  *   - ParcelRecord, ParcelRecordProvenance
  *   - formatSg26Code: canonical 26-character Surveyor-General key generator
- *   - DealStage (10-stage), DealRecord, DealPriority, StageTransition
+ *   - DealStage (10-stage), DealRecord, DealPriority, StageTransition,
+ *     DEAL_STAGE_LABELS, DEAL_STAGE_NEXT_ACTIONS, nextActionForStage
  *   - DealEvidenceDossier, StatutoryUnderwritingSnapshot, ZoningEnvelopeSnapshot,
  *     SpatialFindingSnapshot, UnderwritingChecklistItem (Evidence-to-Decision Pipeline)
  *   - LayerDefinition, LayerCategory, GeometryType, SourceType
@@ -50,6 +51,8 @@
  *     MapPage persistence (userPreferences/{uid}), and layer registry.
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Centralized DEAL_STAGE_NEXT_ACTIONS and nextActionForStage
+ *     alongside DEAL_STAGE_LABELS for DealsPage, ParcelNextActionPanel, and KanbanCard.
  *   - 2026-09-11 (Boost P0): Added optional sg26Code to ParcelRecord and formatSyntheticSg26
  *     helper ensuring strict 26-character SG code compliance.
  *   - ParcelRecord is a superset; every ErfRecord/ParcelData field is optional
@@ -375,9 +378,27 @@ export const DEAL_STAGE_LABELS: Record<DealStage, string> = {
   lost: 'Lost',
 };
 
+export const DEAL_STAGE_NEXT_ACTIONS: Record<DealStage, string> = {
+  lead: 'Qualify & assign — confirm owner & mandate',
+  qualified: 'Run site & zoning feasibility (DMS 2015)',
+  site_analysis: 'Complete due diligence checklist & OSINT',
+  due_diligence: 'Order valuation & GV2025 rates audit',
+  valuation: 'Prepare offer terms & negotiation deck',
+  negotiation: 'Issue LOI / offer and track acceptance',
+  offer: 'Move to conveyancing — conditions precedent',
+  under_contract: 'Lodge transfer & monitor registration',
+  closed: 'Archive & hand over — no action',
+  lost: 'Post-mortem & archive — no action',
+};
+
 /** Type-guard for runtime stage validation (e.g. Firestore reads). */
 export function isDealStage(value: unknown): value is DealStage {
   return typeof value === 'string' && (DEAL_STAGES_ORDERED as readonly string[]).includes(value);
+}
+
+/** Return stage-specific next-action guidance with a safe runtime fallback. */
+export function nextActionForStage(stage: DealStage): string {
+  return isDealStage(stage) ? DEAL_STAGE_NEXT_ACTIONS[stage] : 'Update stage';
 }
 
 // ============================================================

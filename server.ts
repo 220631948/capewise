@@ -435,7 +435,6 @@ import {
   buildElevationUrl,
   buildPlaceDetailUrl,
   buildPlacePhotoUrl,
-  buildPlacesNearbyCacheKey,
 } from './src/server/googleApiUrl.ts';
 import { TARIFF_PLANS_REGISTRY } from './src/services/solar/tariffPlanStore.ts';
 import { TwoBranchComparisonService } from './src/services/solar/twoBranchComparisonService.ts';
@@ -477,8 +476,10 @@ import { handleConsentPrerequisiteRequest } from './src/services/permitwise/Cons
 import {
   SolarSiteService,
   handleCreateSolarSiteRequest,
+  handleListSolarSitesRequest,
   handleGetSolarSiteRequest,
 } from './src/services/solar/SolarSiteService.ts';
+import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
@@ -537,6 +538,13 @@ import {
   type AuthedRequest,
   type AuthGuardDeps,
 } from './src/server/authGuard.ts';
+import {
+  buildPlacesNearbyCacheKey,
+  createRequireAuthOrMediaSignature,
+  isMapsMediaScope,
+  signMapsMediaToken,
+  type MapsMediaScope,
+} from './src/server/mapsMediaSignature.ts';
 import {
   createForcePasswordResetHandler,
   createImpersonateHandler,
@@ -662,6 +670,10 @@ import {
   evaluateEnrichmentTenantAccess,
   validatePropertyEnrichmentId,
 } from './src/server/routes/propertyEnrichmentRoutes.ts';
+import {
+  createGetTenantBrandingHandler,
+  createSaveTenantBrandingHandler,
+} from './src/server/routes/tenantBrandingRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
 const impersonateLimiter = rateLimit({
@@ -724,6 +736,13 @@ const adminWriteLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const tenantBrandingReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -995,6 +1014,9 @@ async function startServer() {
       createRequireAuth(deps, options)(req, res, next);
     };
   };
+
+  const requireMapsMediaAuth = (scope: MapsMediaScope): express.RequestHandler =>
+    createRequireAuthOrMediaSignature(scope, requireAuth());
 
   const getAuditLogService = (): AuditLogService => {
     return new AuditLogService(new FirestoreAuditLogStore(getDb()));
@@ -1716,7 +1738,7 @@ async function startServer() {
   app.use('/api/import', importLimiter, requireAuth());
   app.use(createImportRouter({ getDb, getAdminApp }));
 
-  app.get('/api/streetview/static', mapsLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/streetview/static', mapsLimiter, requireMapsMediaAuth('streetview:static'), async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -1761,7 +1783,7 @@ async function startServer() {
 
       const contentType = response.headers.get('content-type');
       if (contentType) res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', 'private, max-age=86400');
       
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
@@ -2148,6 +2170,21 @@ async function startServer() {
       return sendSafeError(res, err, { message: 'Internal failure revoking invite' });
     }
   });
+
+  // Unified Tenant White-Label Branding API (reads/writes /tenants/{tenantId}/settings/branding)
+  const tenantBrandingDeps = { getDb, sanitizeAgentText };
+  app.get(
+    '/api/tenants/branding',
+    tenantBrandingReadLimiter,
+    requireAuth(),
+    createGetTenantBrandingHandler(tenantBrandingDeps)
+  );
+  app.put(
+    '/api/tenants/branding',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    createSaveTenantBrandingHandler(tenantBrandingDeps)
+  );
 
   // Tenant-scoped member invitation with seat limit enforcement & automated onboarding email
   app.post('/api/tenants/invites', adminRequireRole(['tenant_admin', 'owner', 'super_admin']), adminWriteLimiter, async (req, res) => {
@@ -3771,6 +3808,28 @@ async function startServer() {
     });
   });
 
+  app.post('/api/maps/media-token', mapsLimiter, requireAuth(), (req, res) => {
+    const uid =
+      (req as AuthedRequest).auth?.decodedToken?.uid ||
+      (req as AuthedRequest).auth?.identity?.uid;
+    if (!uid || typeof uid !== 'string' || !uid.trim()) {
+      return res.status(401).json({ error: 'Authenticated user UID required', code: 'UNAUTHENTICATED' });
+    }
+    const { scope, ttlSeconds } = req.body || {};
+    if (!isMapsMediaScope(scope)) {
+      return res.status(400).json({
+        error: "Invalid media token scope. Expected one of: 'streetview:static', 'maps:tiles', 'maps:places:photo'.",
+      });
+    }
+    const signed = signMapsMediaToken({
+      uid,
+      scope,
+      ttlSeconds: typeof ttlSeconds === 'number' ? ttlSeconds : undefined,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(signed);
+  });
+
   app.post('/api/maps/session', mapsLimiter, requireAuth(), async (req, res) => {
     let { mapType = 'roadmap', language = 'en-US', region = 'ZA', mapId } = req.body || {};
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY || 
@@ -3783,11 +3842,20 @@ async function startServer() {
       });
     }
 
-    const authedTenant = (req as any).auth?.identity?.tenantId || (req as any).auth?.decodedToken?.uid || 'authenticated';
+    const authedUid =
+      (req as AuthedRequest).auth?.decodedToken?.uid ||
+      (req as AuthedRequest).auth?.identity?.uid ||
+      'authenticated';
+    const authedTenant = (req as any).auth?.identity?.tenantId || authedUid;
     const cacheKey = `${authedTenant}_${mapType}_${language}_${region}_${mapId || ''}`;
     const cached = googleMapsSessionCache[cacheKey];
     if (cached && cached.expires > Date.now()) {
-      return res.json({ session: cached.session });
+      const signedTileMedia = signMapsMediaToken({ uid: authedUid, scope: 'maps:tiles' });
+      return res.json({
+        session: cached.session,
+        mediaToken: signedTileMedia.token,
+        mediaTokenExpiresAt: signedTileMedia.expiresAt,
+      });
     }
 
     try {
@@ -3827,14 +3895,19 @@ async function startServer() {
          };
       }
 
-      res.json(data);
+      const signedTileMedia = signMapsMediaToken({ uid: authedUid, scope: 'maps:tiles' });
+      res.json({
+        ...data,
+        mediaToken: signedTileMedia.token,
+        mediaTokenExpiresAt: signedTileMedia.expiresAt,
+      });
     } catch (err) {
       console.warn("Map Session Warning, falling back", err.message);
       res.json({ session: null, fallback: true, message: "Fallback session" });
     }
   });
 
-  app.get('/api/maps/tiles/:session/:z/:x/:y', mapsLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/maps/tiles/:session/:z/:x/:y', mapsLimiter, requireMapsMediaAuth('maps:tiles'), async (req, res) => {
     let session: string;
     let z: number;
     let x: number;
@@ -3866,7 +3939,7 @@ async function startServer() {
 
       const contentType = response.headers.get('content-type');
       if (contentType) res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'public, max-age=604800'); // Cache for 7 days
+      res.setHeader('Cache-Control', 'private, max-age=604800'); // Cache for 7 days in browser
       
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
@@ -4315,7 +4388,7 @@ async function startServer() {
       }
   });
 
-  app.get('/api/maps/places/photo/:photoName', mapsLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/maps/places/photo/:photoName', mapsLimiter, requireMapsMediaAuth('maps:places:photo'), async (req, res) => {
       let photoName: string;
       let maxwidth: number;
       try {
@@ -4341,6 +4414,7 @@ async function startServer() {
 
         const contentType = response.headers.get('content-type');
         if (contentType) res.setHeader('content-type', contentType);
+        res.setHeader('Cache-Control', 'private, max-age=86400');
         
         const buffer = await response.arrayBuffer();
         res.send(Buffer.from(buffer));
@@ -6409,8 +6483,16 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
-  // PBI-046: /app/solar Site Shell, Roof Capture, and Per-Site CRS
+  // Solar Screening & Tenant-Scoped Site Shell, Roof Capture, and Per-Site CRS
   // ---------------------------------------------------------------------------
+  app.get('/api/solar/screening', planningLimiter, async (req, res) => {
+    await handleGetScreeningMetricsRequest(req, res);
+  });
+
+  app.get('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleListSolarSitesRequest(req, res, solarSiteService);
+  });
+
   app.post('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleCreateSolarSiteRequest(req, res, solarSiteService);
   });

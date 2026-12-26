@@ -19,12 +19,9 @@
  *     /api/places/*, /api/context/weather,
  *     /api/context/air-quality, /api/context/fires, /api/context/seismic,
  *     /api/context/earth-observation) remain public with appropriate rate limiting.
- *   - Paid Google Maps Platform & Street View proxy routes (/api/maps/session,
- *     /api/maps/tiles/:session/:z/:x/:y, /api/maps/solar, /api/maps/elevation,
- *     /api/maps/placesNearby, /api/maps/autocomplete, /api/maps/addressvalidation,
- *     /api/maps/places, /api/maps/places/:placeId, /api/maps/places/photo/:photoName,
- *     /api/maps/routes, /api/streetview/static, /api/streetview/metadata,
- *     /api/property/streetview-availability) require requireAuth() alongside mapsLimiter.
+ *   - Paid Google Maps / Street View JSON proxies require requireAuth(), and the
+ *     3 binary media routes (/api/streetview/static, /api/maps/tiles/*,
+ *     /api/maps/places/photo/*) require requireMapsMediaAuth() (Bearer or HMAC).
  *   - Tenant-owned vector tile routes (/api/tiles/properties/*,
  *     /api/tiles/:layerId/*) require requireAuth() and enforce tenant-scoped
  *     access (R1/R2 security fixes, 2026-11-06).
@@ -121,10 +118,9 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     { method: 'post', path: '/api/agent/stream' },
     { method: 'post', path: '/api/analytics/area-summary' },
     { method: 'post', path: '/api/analytics/bigquery' },
+    { method: 'post', path: '/api/maps/media-token' },
     { method: 'post', path: '/api/maps/session' },
-    { method: 'get', path: '/api/streetview/static' },
     { method: 'get', path: '/api/property/streetview-availability' },
-    { method: 'get', path: '/api/maps/tiles/:session/:z/:x/:y' },
     { method: 'get', path: '/api/streetview/metadata' },
     { method: 'post', path: '/api/maps/solar' },
     { method: 'all', path: '/api/maps/elevation' },
@@ -133,7 +129,6 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     { method: 'post', path: '/api/maps/addressvalidation' },
     { method: 'post', path: '/api/maps/places' },
     { method: 'get', path: '/api/maps/places/:placeId' },
-    { method: 'get', path: '/api/maps/places/photo/:photoName' },
     { method: 'post', path: '/api/maps/routes' },
     { method: 'get', path: '/api/admin/audit-logs' },
     { method: 'post', path: '/api/admin/audit-log' },
@@ -164,6 +159,30 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     assert.ok(
       hasGuard,
       `Endpoint ${ep.method.toUpperCase()} ${ep.path} must be registered with requireAuth() or adminRequireRole() guard. Got middleware chain: ${middlewareChain.trim()}`
+    );
+  }
+});
+
+test('Maps binary media proxy routes must mount mapsLimiter and requireMapsMediaAuth()', () => {
+  const binaryMediaEndpoints = [
+    { method: 'get', path: '/api/streetview/static', scope: 'streetview:static' },
+    { method: 'get', path: '/api/maps/tiles/:session/:z/:x/:y', scope: 'maps:tiles' },
+    { method: 'get', path: '/api/maps/places/photo/:photoName', scope: 'maps:places:photo' },
+  ];
+
+  for (const ep of binaryMediaEndpoints) {
+    const middlewareChain = extractRouteRegistration(ep.method, ep.path);
+    assert.ok(
+      middlewareChain !== null,
+      `Binary media route ${ep.method.toUpperCase()} ${ep.path} must exist in server.ts`
+    );
+    assert.ok(
+      middlewareChain.includes('mapsLimiter'),
+      `Binary media route ${ep.method.toUpperCase()} ${ep.path} must mount mapsLimiter. Got: ${middlewareChain.trim()}`
+    );
+    assert.ok(
+      middlewareChain.includes(`requireMapsMediaAuth('${ep.scope}')`),
+      `Binary media route ${ep.method.toUpperCase()} ${ep.path} must mount requireMapsMediaAuth('${ep.scope}'). Got: ${middlewareChain.trim()}`
     );
   }
 });
@@ -259,5 +278,70 @@ test('AST duplicate-route guard detects duplicate static app.<method> registrati
     { method: 'POST', path: '/api/example', lines: [1, 4] },
   ]);
 });
+
+function getRouteMiddlewareArgs(
+  sourceText: string,
+  method: string,
+  routePath: string,
+): string[] | null {
+  const sourceFile = ts.createSourceFile(
+    'server.ts',
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  let matchedArgs: string[] | null = null;
+
+  const visit = (node: ts.Node): void => {
+    if (matchedArgs !== null) return;
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'app' &&
+      node.expression.name.text === method &&
+      node.arguments.length >= 2
+    ) {
+      const firstArg = node.arguments[0];
+      if (
+        (ts.isStringLiteral(firstArg) || ts.isNoSubstitutionTemplateLiteral(firstArg)) &&
+        firstArg.text === routePath
+      ) {
+        matchedArgs = node.arguments.slice(1).map((arg) => arg.getText(sourceFile));
+        return;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return matchedArgs;
+}
+
+test('Tenant branding routes must apply rate limiting before authorization middleware (CodeQL js/missing-rate-limiting)', () => {
+  const brandingRoutes = [
+    { method: 'get', path: '/api/tenants/branding', authPrefix: 'requireAuth(' },
+    { method: 'put', path: '/api/tenants/branding', authPrefix: 'adminRequireRole(' },
+  ];
+
+  for (const route of brandingRoutes) {
+    const args = getRouteMiddlewareArgs(serverContent, route.method, route.path);
+    assert.ok(args !== null, `Route ${route.method.toUpperCase()} ${route.path} must exist in server.ts`);
+
+    const authIdx = args.findIndex((arg) => arg.startsWith(route.authPrefix));
+    assert.ok(
+      authIdx >= 0,
+      `${route.method.toUpperCase()} ${route.path} must include ${route.authPrefix} middleware. Got: ${args.join(', ')}`
+    );
+
+    const limiterIdx = args.findIndex((arg) => /Limiter$/.test(arg));
+    assert.ok(
+      limiterIdx >= 0 && limiterIdx < authIdx,
+      `${route.method.toUpperCase()} ${route.path} must apply a rate limiter before ${route.authPrefix} (limiterIdx=${limiterIdx}, authIdx=${authIdx}). Got: ${args.join(', ')}`
+    );
+  }
+});
+
 
 
