@@ -336,3 +336,44 @@ test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant
   assert.match(rowsBody, /allow update, delete:\s*if\s+isDocTenantMember\(\)/);
 });
 
+test('Firestore Rules: /tenant_memberships/{membershipId} restricts reads to owner, tenant_admin, or super_admin and blocks all client writes', () => {
+  const membershipMatch = rulesContent.match(/match\s+\/tenant_memberships\/\{membershipId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(membershipMatch, 'match /tenant_memberships/{membershipId} rule block must exist in firestore.rules');
+  const body = membershipMatch[1];
+
+  assert.ok(body.includes('isSuperAdmin()'), 'tenant_memberships read must allow isSuperAdmin()');
+  assert.ok(
+    body.includes("resource.data.get('uid', '') == request.auth.uid"),
+    'tenant_memberships read must allow clients to read only their own memberships'
+  );
+  assert.ok(
+    body.includes("isTenantAdmin(resource.data.get('tenantId', ''))"),
+    'tenant_memberships read must allow tenant_admin to read memberships within their administered tenant'
+  );
+  assert.match(
+    body,
+    /allow create, update, delete:\s*if\s+false;|allow write:\s*if\s+false;/,
+    'tenant_memberships must block all client writes (Server Admin SDK only)'
+  );
+  assert.ok(!body.includes('allow read, write:'), 'tenant_memberships must never combine read and write');
+
+  // Verify users/{uid} and user_profiles/{uid} anti-escalation rules remain intact
+  const usersMatch = rulesContent.match(/match\s+\/users\/\{uid\}\s*\{([\s\S]*?)\n\s*\}/);
+  const profilesMatch = rulesContent.match(/match\s+\/user_profiles\/\{uid\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(usersMatch && profilesMatch, 'users and user_profiles rule blocks must exist');
+  for (const [label, block] of [
+    ['users/{uid}', usersMatch[1]],
+    ['user_profiles/{uid}', profilesMatch[1]],
+  ] as const) {
+    assert.ok(
+      block.includes("request.resource.data.get('tenantId', '') == resource.data.get('tenantId', '')"),
+      `${label} must keep tenantId pinned against client updates`
+    );
+    assert.ok(
+      block.includes("request.resource.data.get('role', resource.data.get('role', 'standard_user')) == resource.data.get('role', 'standard_user')"),
+      `${label} must keep role pinned against client updates`
+    );
+  }
+});
+
+

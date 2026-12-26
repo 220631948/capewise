@@ -232,6 +232,7 @@ export class SubscriptionWebhookProcessor {
         {
           ...existingTenant,
           id: existingTenant?.id || tenantId,
+          planId: plan.id,
           maxUsers: nextMaxUsers,
           tier: plan.id === 'enterprise' ? 'enterprise' : 'standard',
           updatedAt: nowIso,
