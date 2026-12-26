@@ -20,7 +20,7 @@
 #   - jobs.tests (4-leg parallel sharded test:discover matrix: shard 1/4..4/4)
 #   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
-#   - jobs.functions-build (Cloud Functions npm ci + TypeScript build for functions/)
+#   - jobs.functions-build (Cloud Functions npm ci + TypeScript build + functions/lib drift check + firebase.json predeploy validation)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
@@ -45,6 +45,8 @@
 #     check as skipped on upstream failure and treats skipped as passing
 #   - Concurrency cancels superseded runs per workflow+ref
 #   - Test execution delegates to npm run test:discover -- --shard=<1..4>/4 (scripts/qa/run-discovered-tests.mjs)
+#   - 2026-12-26: added functions/lib freshness gate (git diff --exit-code + untracked file check)
+#     and firebase.json functions.predeploy validation to jobs.functions-build.
 #   - 2026-12-25: restored npm run test:discover in jobs.tests as a 4-leg sharded matrix
 #     (shards 1..4) with fail-fast: false after merge 1d2039d5 reverted to manual suites.
 #   - 2026-11-04: conflict-marker step added. Markers compile, so no
@@ -334,6 +336,47 @@ jobs:
 
       - name: Build functions
         run: npm --prefix functions run build
+
+      - name: Verify functions/lib is up to date
+        run: |
+          if ! git diff --exit-code -- functions/lib; then
+            echo "::error::functions/lib is out of date with functions/src. Run 'npm --prefix functions ci && npm --prefix functions run build' and commit the updated functions/lib files."
+            exit 1
+          fi
+          untracked="$(git ls-files --others --exclude-standard -- functions/lib)"
+          if [ -n "$untracked" ]; then
+            echo "::error::Untracked build artifacts detected under functions/lib/:"
+            printf '%s\n' "$untracked"
+            echo "Commit the generated files or remove stale artifacts before merging."
+            exit 1
+          fi
+
+      - name: Validate firebase.json functions predeploy hooks
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const cfg = JSON.parse(fs.readFileSync("firebase.json", "utf8"));
+            const predeploy = cfg?.functions?.predeploy;
+            if (!Array.isArray(predeploy)) {
+              console.error("firebase.json functions.predeploy must be an array");
+              process.exit(1);
+            }
+            const required = [
+              "npm --prefix functions ci",
+              "npm --prefix functions run build",
+            ];
+            for (const cmd of required) {
+              if (!predeploy.includes(cmd)) {
+                console.error(`firebase.json functions.predeploy is missing required command: ${cmd}`);
+                process.exit(1);
+              }
+            }
+            if (predeploy.indexOf(required[0]) > predeploy.indexOf(required[1])) {
+              console.error("firebase.json functions.predeploy must run ci before build");
+              process.exit(1);
+            }
+            console.log("Verified firebase.json functions.predeploy:", predeploy);
+          '
 
   gate:
     name: CI & Security Checks

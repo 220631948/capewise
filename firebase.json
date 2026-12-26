@@ -10,7 +10,8 @@
     "source": "functions",
     "runtime": "nodejs24",
     "predeploy": [
-      "npm --prefix functions install"
+      "npm --prefix functions ci",
+      "npm --prefix functions run build"
     ]
   },
   "hosting": {

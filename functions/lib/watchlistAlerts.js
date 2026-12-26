@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.onPropertyUpdated = exports.onPropertyCreated = exports.hasWatchedPropertyFieldsChanged = exports.MAX_CONCURRENT_CHUNK_QUERIES = exports.FIRESTORE_IN_QUERY_LIMIT = exports.WATCHED_PROPERTY_FIELDS = void 0;
 exports.createFirestoreAdapter = createFirestoreAdapter;
 exports.hasWatchedFieldsChanged = hasWatchedFieldsChanged;
+exports.matchesPropertyFilters = matchesPropertyFilters;
 exports.checkWatchlists = checkWatchlists;
 exports.handlePropertyUpdated = handlePropertyUpdated;
 /**
@@ -55,6 +56,9 @@ exports.handlePropertyUpdated = handlePropertyUpdated;
  *     erfNumber, allotmentArea, matchedAt, read:false) committed in batches of up to 500.
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Exported `matchesPropertyFilters` and extended filter evaluation
+ *     to support `allotmentAreas`, `zonings`, `municipalities`, and `propertyTypes`
+ *     arrays alongside legacy `allotmentArea`, `zoning`, and price checks.
  *   - 2026-12-21 (Tenant-scoped queries, filter-first batching & update gate):
  *     Added watched-field diff guard (`hasWatchedFieldsChanged` /
  *     `hasWatchedPropertyFieldsChanged` / `handlePropertyUpdated`) to exit
@@ -86,7 +90,10 @@ const firestore_1 = require("firebase-functions/v2/firestore");
 const admin_1 = require("./admin");
 exports.WATCHED_PROPERTY_FIELDS = [
     'allotmentArea',
+    'municipality',
     'zoning',
+    'propertyType',
+    'parcelType',
     'askingPrice',
     'lastValuation',
     'landValue',
@@ -237,25 +244,58 @@ function hasWatchedFieldsChanged(before, after) {
     return false;
 }
 exports.hasWatchedPropertyFieldsChanged = hasWatchedFieldsChanged;
+function normalizeFilterValues(single, list) {
+    const values = [];
+    if (typeof single === 'string' && single.trim()) {
+        values.push(single.trim().toLowerCase());
+    }
+    if (Array.isArray(list)) {
+        for (const item of list) {
+            if (typeof item === 'string' && item.trim()) {
+                values.push(item.trim().toLowerCase());
+            }
+        }
+    }
+    return Array.from(new Set(values));
+}
 function matchesPropertyFilters(rawFilters, property) {
     const filters = rawFilters || {};
-    // Check Allotment Area (case insensitive)
-    if (filters.allotmentArea && property.allotmentArea) {
-        if (String(property.allotmentArea).toLowerCase() !== String(filters.allotmentArea).toLowerCase()) {
+    // Check Allotment Area(s) (case-insensitive exact match)
+    const targetAllotmentAreas = normalizeFilterValues(filters.allotmentArea, filters.allotmentAreas);
+    if (targetAllotmentAreas.length > 0) {
+        const propArea = typeof property.allotmentArea === 'string' ? property.allotmentArea.trim().toLowerCase() : '';
+        if (!propArea || !targetAllotmentAreas.includes(propArea)) {
             return false;
         }
     }
-    else if (filters.allotmentArea) {
-        return false;
-    }
-    // Check Zoning
-    if (filters.zoning && property.zoning) {
-        if (!String(property.zoning).toLowerCase().includes(String(filters.zoning).toLowerCase())) {
+    // Check Municipalities (case-insensitive exact match)
+    const targetMunicipalities = normalizeFilterValues(undefined, filters.municipalities);
+    if (targetMunicipalities.length > 0) {
+        const propMunicipality = typeof property.municipality === 'string' ? property.municipality.trim().toLowerCase() : '';
+        if (!propMunicipality || !targetMunicipalities.includes(propMunicipality)) {
             return false;
         }
     }
-    else if (filters.zoning) {
-        return false;
+    // Check Zoning(s) (case-insensitive substring match)
+    const targetZonings = normalizeFilterValues(filters.zoning, filters.zonings);
+    if (targetZonings.length > 0) {
+        const propZoning = typeof property.zoning === 'string' ? property.zoning.trim().toLowerCase() : '';
+        if (!propZoning || !targetZonings.some((z) => propZoning.includes(z))) {
+            return false;
+        }
+    }
+    // Check Property Types (case-insensitive exact match against propertyType or parcelType)
+    const targetPropertyTypes = normalizeFilterValues(undefined, filters.propertyTypes);
+    if (targetPropertyTypes.length > 0) {
+        const rawPropType = typeof property.propertyType === 'string' && property.propertyType.trim()
+            ? property.propertyType
+            : typeof property.parcelType === 'string'
+                ? property.parcelType
+                : '';
+        const propType = rawPropType.trim().toLowerCase();
+        if (!propType || !targetPropertyTypes.includes(propType)) {
+            return false;
+        }
     }
     // Check Price against askingPrice, lastValuation, or landValue
     const priceToCompare = property.askingPrice || property.lastValuation || property.landValue;
