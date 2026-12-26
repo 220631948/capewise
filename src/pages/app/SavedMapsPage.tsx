@@ -45,7 +45,7 @@
 
 import React, { useState } from 'react';
 import { LayoutDashboard, Search, FolderKanban, Layers, Map as MapIcon } from 'lucide-react';
-import { EmptyState, CollectionStateView, Skeleton, Button } from '@/components/ui';
+import { ActionItemContext, EmptyState, CollectionStateView, Skeleton, Button } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
@@ -186,6 +186,7 @@ export const SavedMapsPage = ({
                         <Link to={`/app/projects/${map.projectId}`} aria-labelledby={viewProjectAction.labelledBy} className="flex items-center gap-1.5 text-surface-500 hover:text-surface-900 transition-colors">
                            <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
                            <span id={viewProjectAction.labelId}>View Project</span>
+                           <ActionItemContext itemName={map.title} />
                         </Link>
                      ) : (
                         <span className="text-surface-400 italic">Unassigned</span>
@@ -198,6 +199,7 @@ export const SavedMapsPage = ({
                           className="min-h-[44px] text-xs px-2"
                           onClick={() => handleCompareClick(map)}
                           aria-labelledby={compareAction.labelledBy}
+                          itemContext={map.title}
                         >
                            <Layers className="h-3 w-3 mr-1" aria-hidden="true" />
                            <span id={compareAction.labelId}>{isComparing(map.id) ? 'Comparing' : 'Compare'}</span>
@@ -211,7 +213,7 @@ export const SavedMapsPage = ({
                         >
                            Delete
                         </Button>
-                        <Button asChild size="sm" className="min-h-[44px] text-xs px-4 bg-primary-600 hover:bg-primary-700 text-white" aria-labelledby={openMapAction.labelledBy}>
+                        <Button asChild size="sm" className="min-h-[44px] text-xs px-4 bg-primary-600 hover:bg-primary-700 text-white" aria-labelledby={openMapAction.labelledBy} itemContext={map.title}>
                            <Link to={`/app/map`} state={{ savedMapId: map.id }}><span id={openMapAction.labelId}>Open Map</span></Link>
                         </Button>
                      </div>

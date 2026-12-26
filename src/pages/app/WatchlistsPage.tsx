@@ -659,7 +659,14 @@ export const WatchlistsPage = ({
                           <h3 id={itemIds.headingId} className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
                            <p className="text-xs text-surface-500 mt-1">Matched on {new Date(log.matchedAt).toLocaleDateString()}</p>
                         </div>
-                        <Button variant="outline" size="sm" onClick={() => handleReadAndGo(log.id, log.erfNumber, log.allotmentArea)} className="gap-2" aria-labelledby={viewMapAction.labelledBy}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleReadAndGo(log.id, log.erfNumber, log.allotmentArea)}
+                          className="gap-2"
+                          aria-labelledby={viewMapAction.labelledBy}
+                          itemContext={`ERF ${log.erfNumber} in ${log.allotmentArea}`}
+                        >
                           <MapPin className="h-4 w-4" aria-hidden="true" /> <span id={viewMapAction.labelId}>View Map</span>
                         </Button>
                        </div>

@@ -42,6 +42,9 @@
  * CHANGE NOTES:
  *   - Extracted shared read/listener lifecycle from useBookmarks, useSavedMaps,
  *     and useAnnotations to eliminate duplicated query and sorting logic.
+ *   - Removed automatic mount-time getDocs fetch in favor of live onSnapshot
+ *     initial delivery; added optional enabled flag for write-only callers while
+ *     keeping fetchItems exported for explicit retry handlers.
  *
  * AI AGENT NOTES:
  *   - Every query always includes where('tenantId', '==', tenantId).
@@ -72,6 +75,7 @@ export interface UseTenantFirestoreCollectionOptions {
   listenerPrefix: string;
   errorFallback: string;
   filters?: ReadonlyArray<TenantCollectionFilter>;
+  enabled?: boolean;
 }
 
 export interface UseTenantFirestoreCollectionResult<T> {
@@ -141,10 +145,10 @@ function getErrorMessage(err: unknown, fallback: string): string {
 export function useTenantFirestoreCollection<T extends { id: string; updatedAt?: unknown }>(
   options: UseTenantFirestoreCollectionOptions,
 ): UseTenantFirestoreCollectionResult<T> {
-  const { collectionName, listenerPrefix, errorFallback, filters } = options;
+  const { collectionName, listenerPrefix, errorFallback, filters, enabled = true } = options;
   const { user } = useAuth();
   const [items, setItems] = useState<T[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(() => Boolean(user && enabled));
   const [error, setError] = useState<string | null>(null);
 
   const tenantId = user ? user.tenantId || user.uid : null;
@@ -171,18 +175,19 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
   }, [user, tenantId, collectionName, stableFilters, errorFallback]);
 
   useEffect(() => {
-    if (!user) {
+    if (!user || !enabled) {
       setItems([]);
       setIsLoading(false);
       setError(null);
-    } else {
-      fetchItems();
+      return;
     }
-  }, [user, fetchItems]);
+    setIsLoading(true);
+    setError(null);
+  }, [user, enabled, tenantId, collectionName, serializedFilters]);
 
   const q = useMemo(
-    () => (user && tenantId ? buildTenantCollectionQuery(db, collectionName, tenantId, stableFilters) : null),
-    [user, tenantId, collectionName, stableFilters],
+    () => (enabled && user && tenantId ? buildTenantCollectionQuery(db, collectionName, tenantId, stableFilters) : null),
+    [enabled, user, tenantId, collectionName, stableFilters],
   );
 
   const scopeSegments = useMemo(
@@ -190,11 +195,11 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     [stableFilters],
   );
 
-  const listenerId = formatTenantListenerId(listenerPrefix, tenantId, scopeSegments);
+  const listenerId = enabled ? formatTenantListenerId(listenerPrefix, tenantId, scopeSegments) : '';
 
   const listenerDeps = useMemo(
-    () => [user?.uid, user?.tenantId, ...scopeSegments],
-    [user?.uid, user?.tenantId, scopeSegments],
+    () => [enabled, user?.uid, user?.tenantId, ...scopeSegments],
+    [enabled, user?.uid, user?.tenantId, scopeSegments],
   );
 
   useSafeFirestoreListener(
@@ -202,6 +207,7 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     q,
     (snap) => {
       setItems(mapAndSortSnapshotDocs<T>(snap));
+      setError(null);
       setIsLoading(false);
     },
     (err) => {

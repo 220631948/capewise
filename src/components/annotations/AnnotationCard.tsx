@@ -158,6 +158,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
              className="h-7 text-[10px] font-bold uppercase"
              onClick={() => onEdit(annotation)}
              aria-labelledby={editAction.labelledBy}
+             itemContext={annotation.title}
            >
               <span id={editAction.labelId}>Edit</span>
            </Button>
@@ -167,6 +168,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
              className="h-7 text-[10px] font-bold uppercase"
              onClick={() => onView(annotation)}
              aria-labelledby={viewAction.labelledBy}
+             itemContext={annotation.title}
            >
               <span id={viewAction.labelId}>View on Map</span>
            </Button>
@@ -178,7 +180,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
              aria-label={`Delete annotation ${annotation.title}`}
              title="Delete annotation"
            >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
            </Button>
         </div>
       </CardContent>

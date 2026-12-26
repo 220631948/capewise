@@ -44,7 +44,7 @@
 import React, { useState, useEffect } from 'react';
 import { Bookmark, Search, FolderKanban, ShieldCheck, Layers, RefreshCw, Trash2 } from 'lucide-react';
 import { useBookmarks } from '@/hooks/useBookmarks';
-import { CollectionStateView, Button, ErrorState, Skeleton } from '@/components/ui';
+import { ActionItemContext, CollectionStateView, Button, ErrorState, Skeleton } from '@/components/ui';
 import { Link } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
@@ -122,6 +122,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: a
                <Link to={`/app/projects/${bookmark.projectId}`} aria-labelledby={viewProjectAction.labelledBy} className="flex items-center gap-1.5 text-surface-500 hover:text-surface-900 transition-colors">
                   <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
                   <span id={viewProjectAction.labelId}>View Project</span>
+                  <ActionItemContext itemName={bookmark.label} />
                </Link>
             ) : (
                <span className="text-surface-400 italic">Unassigned</span>
@@ -134,16 +135,17 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: a
                  className="h-6 text-[10px] px-2"
                  onClick={() => onCompareClick(bookmark)}
                  aria-labelledby={compareAction.labelledBy}
+                 itemContext={bookmark.label}
                >
                  <Layers className="h-3 w-3 mr-1" aria-hidden="true" />
                  <span id={compareAction.labelId}>{isComparing(bookmark.id) ? 'Comparing' : 'Compare'}</span>
                </Button>
                {liveData ? (
-                  <Button asChild size="sm" className="h-6 text-[10px] px-2" aria-labelledby={openParcelAction.labelledBy}>
+                  <Button asChild size="sm" className="h-6 text-[10px] px-2" aria-labelledby={openParcelAction.labelledBy} itemContext={bookmark.label}>
                      <Link to={`/app/parcel/${liveData.id}`}><span id={openParcelAction.labelId}>Open Parcel</span></Link>
                   </Button>
                ) : (
-                  <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-primary-600 hover:bg-primary-700 text-white" aria-labelledby={openMapAction.labelledBy}>
+                  <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-primary-600 hover:bg-primary-700 text-white" aria-labelledby={openMapAction.labelledBy} itemContext={bookmark.label}>
                      <Link to={`/app/map`} state={buildBookmarkMapLinkState(bookmark.mapState)}><span id={openMapAction.labelId}>Open Map</span></Link>
                   </Button>
                )}

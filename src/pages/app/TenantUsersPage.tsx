@@ -76,6 +76,7 @@ import {
   Compass
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { RBACGuard } from '@/components/auth/RBACGuard';
 import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -365,6 +366,7 @@ export const TenantUsersPage: React.FC = () => {
                       const loginAsAction = itemIds.action('login-as');
                       const editAction = itemIds.action('edit');
                       const deleteAction = itemIds.action('delete');
+                      const userLabel = u.fullName || u.email || u.uid;
                       return (
                       <tr key={u.uid} className="hover:bg-surface-50 transition-colors">
                         <td className="px-6 py-4">
@@ -414,6 +416,7 @@ export const TenantUsersPage: React.FC = () => {
                                 >
                                   <Key className="h-3 w-3" aria-hidden="true" />
                                   <span id={loginAsAction.labelId}>Login As</span>
+                                  <ActionItemContext itemName={userLabel} />
                                 </button>
                               )}
                               {u.uid !== profile?.uid && (
@@ -424,6 +427,7 @@ export const TenantUsersPage: React.FC = () => {
                                 >
                                   <Edit2 className="h-3 w-3" aria-hidden="true" />
                                   <span id={editAction.labelId}>Edit</span>
+                                  <ActionItemContext itemName={userLabel} />
                                 </button>
                               )}
                               {u.uid !== profile?.uid && (
@@ -434,6 +438,7 @@ export const TenantUsersPage: React.FC = () => {
                                 >
                                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                   <span id={deleteAction.labelId}>Delete</span>
+                                  <ActionItemContext itemName={userLabel} />
                                 </button>
                               )}
                             </RBACGuard>

@@ -55,6 +55,7 @@ import { addDoc, updateDoc as firestoreUpdateDoc } from '@/lib/safeFirestore';
 import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { useAuth } from '@/contexts/AuthContext';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/Dialog';
+import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -339,6 +340,7 @@ export const TenantsPage: React.FC = () => {
                         >
                           <Edit2 className="w-3 h-3" aria-hidden="true" />
                           <span id={editAction.labelId}>Edit</span>
+                          <ActionItemContext itemName={tenant.name} />
                         </button>
                         <button
                           onClick={() => handleDeleteTenant(tenant)}
@@ -347,6 +349,7 @@ export const TenantsPage: React.FC = () => {
                         >
                           <Trash2 className="w-3 h-3" aria-hidden="true" />
                           <span id={deleteAction.labelId}>Delete</span>
+                          <ActionItemContext itemName={tenant.name} />
                         </button>
                       </div>
                     </td>

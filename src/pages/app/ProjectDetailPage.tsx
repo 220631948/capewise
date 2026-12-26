@@ -453,7 +453,7 @@ export const ProjectDetailPage: React.FC = () => {
                                        <div className="flex items-center gap-1 text-[10px] font-bold text-state-success bg-state-success-bg px-1.5 py-0.5 rounded">
                                           <BookmarkIcon className="h-3 w-3" /> Saved bookmark
                                        </div>
-                                       <Button variant="ghost" size="sm" className="min-h-[44px] text-xs px-2 text-surface-500 hover:text-surface-900" aria-labelledby={viewAction.labelledBy}><span id={viewAction.labelId}>View</span></Button>
+                                       <Button variant="ghost" size="sm" className="min-h-[44px] text-xs px-2 text-surface-500 hover:text-surface-900" aria-labelledby={viewAction.labelledBy} itemContext={bk.label}><span id={viewAction.labelId}>View</span></Button>
                                     </div>
                                  </Card>
                                  );
@@ -501,7 +501,7 @@ export const ProjectDetailPage: React.FC = () => {
                                           <p className="text-[10px] text-surface-500 uppercase font-bold tracking-tight">{d.geometryType}</p>
                                        </div>
                                     </div>
-                                    <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase" onClick={() => navigate('/app/map', { state: { focusDrawing: d } })} aria-labelledby={viewAction.labelledBy}><span id={viewAction.labelId}>View</span></Button>
+                                    <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase" onClick={() => navigate('/app/map', { state: { focusDrawing: d } })} aria-labelledby={viewAction.labelledBy} itemContext={d.title}><span id={viewAction.labelId}>View</span></Button>
                                  </Card>
                                  );
                               })}
@@ -543,7 +543,7 @@ export const ProjectDetailPage: React.FC = () => {
                                        <h3 id={itemIds.headingId} className="text-xs font-semibold text-surface-900 dark:text-surface-100 truncate">{note.title}</h3>
                                        <p className="text-[11px] text-surface-500 line-clamp-2">{note.body}</p>
                                     </div>
-                                    <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase shrink-0" onClick={() => navigate('/app/map', { state: { focusAnnotation: note } })} aria-labelledby={viewAction.labelledBy}><span id={viewAction.labelId}>View</span></Button>
+                                    <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase shrink-0" onClick={() => navigate('/app/map', { state: { focusAnnotation: note } })} aria-labelledby={viewAction.labelledBy} itemContext={note.title}><span id={viewAction.labelId}>View</span></Button>
                                  </Card>
                                  );
                               })}
