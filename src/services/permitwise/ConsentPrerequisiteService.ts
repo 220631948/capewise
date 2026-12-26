@@ -23,8 +23,8 @@
  *   - ./dms2015RulesMatrix
  *   - ./DmsScheduleRepository
  *   - ./consentPrerequisiteChecklist
- *   - ./PermitFeasibilityService (isValidSg26)
  *   - ./permitwiseRouteAuth (resolvePermitwiseRouteAuth)
+ *   - ./permitwiseRouteHelpers (validatePermitwiseSg26Param, findParcelInStore)
  * ============================================================
  */
 
@@ -47,8 +47,11 @@ import {
   CHECKLIST_PROVENANCE,
   getChecklistForVerdict,
 } from './consentPrerequisiteChecklist';
-import { isValidSg26 } from './PermitFeasibilityService';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
+import {
+  validatePermitwiseSg26Param,
+  findParcelInStore,
+} from './permitwiseRouteHelpers';
 
 export type PrerequisiteVerdict =
   | RegulatoryStatus
@@ -246,14 +249,8 @@ export class ConsentPrerequisiteService {
 
     // 1. Resolve Zoning Code
     let rawZone = options.zoningCode;
-    if (!rawZone && options.parcelsStore && Array.isArray(options.parcelsStore)) {
-      const targetSg = options.sg26?.trim()?.toUpperCase();
-      const match = options.parcelsStore.find(
-        (p) =>
-          (p.sg26Code && String(p.sg26Code).trim().toUpperCase() === targetSg) ||
-          (p.id && String(p.id).trim().toUpperCase() === targetSg) ||
-          (p.sg26 && String(p.sg26).trim().toUpperCase() === targetSg)
-      );
+    if (!rawZone) {
+      const match = findParcelInStore(options.parcelsStore, options.sg26, 'caseInsensitiveCore');
       if (match) {
         rawZone = match.zoning || match.zoningCode;
       }
@@ -834,14 +831,11 @@ export async function handleConsentPrerequisiteRequest(
   if (!auth.ok) return;
 
   // 3. Cadastral SG26 validation
-  const rawSg26 = req.params?.sg26;
-  if (!isValidSg26(rawSg26)) {
-    res.status(400).json({
-      error: 'SG26 code must be 26 alphanumeric characters',
-      code: 'INVALID_SG26_CODE',
-    });
-    return;
-  }
+  const sg26Result = validatePermitwiseSg26Param(req, res, {
+    includeSuccessField: false,
+    error: 'SG26 code must be 26 alphanumeric characters',
+  });
+  if (!sg26Result.ok) return;
 
   // 4. Input concept validation
   const body = req.body || {};
@@ -885,7 +879,7 @@ export async function handleConsentPrerequisiteRequest(
 
   const service = new ConsentPrerequisiteService(deps?.scheduleRepo);
   const result = service.evaluatePrerequisites({
-    sg26: rawSg26.trim().toUpperCase(),
+    sg26: sg26Result.sg26,
     zoningCode: zoning || req.query?.zoning,
     canonicalUse: hasCanonical ? canonicalUse.trim() : undefined,
     intentQuery: hasIntent ? intentQuery.trim() : undefined,
