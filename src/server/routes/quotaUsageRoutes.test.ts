@@ -219,3 +219,43 @@ test('POST /api/quota/maps/increment fails closed with 500 when Firestore Admin 
   );
   assert.equal(writes.length, 0);
 });
+
+test('POST /api/quota/maps/increment rejects super_admin missing or invalid tenantId with 400 and allows override', async () => {
+  const { deps, writes } = makeDeps();
+  await withServer(
+    deps,
+    { uid: 'u-super', role: 'super_admin', isSuperAdmin: true, tenantId: null },
+    async (baseUrl) => {
+      const missingRes = await realFetch(`${baseUrl}/api/quota/maps/increment`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ amount: 1 }),
+      });
+      assert.equal(missingRes.status, 400);
+      assert.deepEqual(await missingRes.json(), {
+        error: 'A valid tenantId is required to record quota usage.',
+      });
+
+      const invalidRes = await realFetch(`${baseUrl}/api/quota/maps/increment`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ amount: 1, tenantId: 'bad/tenant' }),
+      });
+      assert.equal(invalidRes.status, 400);
+      assert.deepEqual(await invalidRes.json(), {
+        error: 'A valid tenantId is required to record quota usage.',
+      });
+
+      const okRes = await realFetch(`${baseUrl}/api/quota/maps/increment`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ amount: 2, tenantId: 'tenant-override' }),
+      });
+      assert.equal(okRes.status, 200);
+      const okBody = await okRes.json();
+      assert.equal(okBody.tenantId, 'tenant-override');
+    },
+  );
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].path, ['tenants', 'tenant-override', 'system_internal', 'quotaUsage']);
+});
