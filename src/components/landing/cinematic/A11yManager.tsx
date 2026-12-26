@@ -75,7 +75,7 @@ export const A11yManager: React.FC<A11yManagerProps> = ({
       </a>
 
       {/* ── Motion Control Toggle ─────────────────────────────────── */}
-      <ViewportHudShell positioning="fixed" className="z-20">
+      <ViewportHudShell positioning="absolute" className="z-20">
         <ViewportHudSlot
           zone="top-right"
           dataOverlayId="landing-motion-toggle"
