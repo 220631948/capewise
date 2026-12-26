@@ -706,6 +706,13 @@ const adminWriteLimiter = rateLimit({
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
+const tenantBrandingReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
 const registerTenantLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
@@ -2130,11 +2137,16 @@ async function startServer() {
 
   // Unified Tenant White-Label Branding API (reads/writes /tenants/{tenantId}/settings/branding)
   const tenantBrandingDeps = { getDb, sanitizeAgentText };
-  app.get('/api/tenants/branding', requireAuth(), createGetTenantBrandingHandler(tenantBrandingDeps));
+  app.get(
+    '/api/tenants/branding',
+    tenantBrandingReadLimiter,
+    requireAuth(),
+    createGetTenantBrandingHandler(tenantBrandingDeps)
+  );
   app.put(
     '/api/tenants/branding',
-    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
     adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
     createSaveTenantBrandingHandler(tenantBrandingDeps)
   );
 
