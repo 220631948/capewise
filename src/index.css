@@ -1105,6 +1105,7 @@ body {
   }
 }
 
+:root[data-reduce-motion="true"],
 :root[data-reduce-motion="true"] *,
 :root[data-reduce-motion="true"] *::before,
 :root[data-reduce-motion="true"] *::after {

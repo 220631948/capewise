@@ -72,10 +72,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
             className="pointer-events-auto flex items-center gap-3 rounded-full border border-primary-500/50 bg-surface-950/90 px-5 py-2.5 shadow-2xl backdrop-blur-xl"
           >
             <div className="flex items-center gap-2">
-              <span className="relative flex h-2.5 w-2.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent-cyan-400 opacity-75" />
-                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-accent-cyan-500" />
-              </span>
+              <span className="inline-flex h-2.5 w-2.5 rounded-full bg-accent-cyan-500" aria-hidden="true" />
               <span className="text-xs font-semibold uppercase tracking-wider text-primary-200">
                 Free Exploration Active
               </span>

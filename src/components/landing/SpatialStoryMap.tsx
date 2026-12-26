@@ -224,7 +224,6 @@ export const SpatialStoryMap: React.FC<SpatialStoryMapProps> = ({
                   stroke="#38bdf8"
                   strokeWidth="1.5"
                   strokeDasharray="2 2"
-                  className="animate-[spin_18s_linear_infinite] motion-reduce:animate-none"
                 />
               )}
             </g>
@@ -242,7 +241,7 @@ export const SpatialStoryMap: React.FC<SpatialStoryMapProps> = ({
         transition={{ type: "spring", damping: 25, stiffness: 180 }}
       >
         <div className="relative -translate-x-1/2 -translate-y-1/2 flex items-center justify-center">
-          <div className="w-12 h-12 rounded-full border border-primary-400/40 bg-primary-500/10 animate-ping motion-reduce:animate-none" />
+          <div className="w-12 h-12 rounded-full border border-primary-400/40 bg-primary-500/10" />
           <div className="absolute w-6 h-6 rounded-full border border-primary-400 bg-primary-500/20 flex items-center justify-center">
             <div className="w-2 h-2 rounded-full bg-primary-400 shadow-sm" />
           </div>

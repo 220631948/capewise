@@ -186,7 +186,6 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
               stroke="#0e98d9"
               strokeWidth="2"
               strokeDasharray="4 3"
-              className="animate-pulse motion-reduce:animate-none"
             />
           </g>
         )}

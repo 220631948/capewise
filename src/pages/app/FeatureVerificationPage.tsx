@@ -387,7 +387,7 @@ export const FeatureVerificationPage: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
           <div className="space-y-2">
             <span className="flex items-center gap-1.5 text-xs text-primary-300 font-bold uppercase tracking-wider bg-primary-500/15 py-1 px-3 rounded-full border border-primary-400/20 fits-content">
-              <Sparkles className="w-3.5 h-3.5 text-primary-300 animate-pulse" /> Diagnostic Matrix v1.4
+              <Sparkles className="w-3.5 h-3.5 text-primary-300" aria-hidden="true" /> Diagnostic Matrix v1.4
             </span>
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-display mb-1">
               Diagnostics Lab
@@ -1004,7 +1004,7 @@ export const FeatureVerificationPage: React.FC = () => {
           <div className="bg-surface-900 text-surface-100 rounded-2xl shadow-2xl p-6 space-y-4 border border-primary-500/25 max-h-96 flex flex-col relative overflow-hidden">
             <div className="flex items-center justify-between border-b border-primary-500/25 pb-2 shrink-0">
                <span className="flex items-center gap-2 text-[10px] text-primary-400 font-extrabold tracking-widest uppercase">
-                 <Terminal className="w-4 h-4 text-primary-400 animate-pulse" /> COMPLIANCE ASSURE LOGS
+                 <Terminal className="w-4 h-4 text-primary-400" aria-hidden="true" /> COMPLIANCE ASSURE LOGS
                </span>
                <span className="w-2 h-2 rounded-full bg-state-success" />
             </div>

@@ -91,10 +91,7 @@ export const DataFreshnessPill: React.FC<DataFreshnessPillProps> = ({
         className
       )}
     >
-      <span className="relative flex h-2 w-2 shrink-0">
-        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-state-success opacity-75" />
-        <span className="relative inline-flex rounded-full h-2 w-2 bg-state-success" />
-      </span>
+      <span className="inline-flex h-2 w-2 shrink-0 rounded-full bg-state-success" aria-hidden="true" />
       <HardDriveDownload className="h-3 w-3 shrink-0 text-state-success" />
       {fullLabel}
     </span>
