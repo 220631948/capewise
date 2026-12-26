@@ -97,6 +97,7 @@ import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ActionItemContext } from "./ActionItemContext";
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "secondary" | "ghost" | "outline" | "default" | "destructive" | "link";
@@ -105,6 +106,8 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   loading?: boolean;
   /** Optional supplemental screen-reader context wired via aria-describedby (WCAG ARIA1) without overriding the visible label. */
   accessibleDescription?: string;
+  /** Optional visually hidden item context appended to the accessible name (WCAG SC 2.4.4 / 2.4.6 / 2.5.3) without altering the visible label or aria-describedby. */
+  itemContext?: string;
   ref?: React.Ref<HTMLButtonElement>;
 }
 
@@ -115,6 +118,7 @@ const Button = ({
   asChild = false,
   loading = false,
   accessibleDescription,
+  itemContext,
   "aria-describedby": ariaDescribedBy,
   children,
   disabled,
@@ -145,6 +149,15 @@ const Button = ({
     };
 
     const Comp = asChild ? Slot : "button";
+    const resolvedAsChild =
+      asChild && itemContext && React.isValidElement<{ children?: React.ReactNode }>(children)
+        ? React.cloneElement(
+            children,
+            undefined,
+            children.props.children,
+            <ActionItemContext itemName={itemContext} />,
+          )
+        : children;
 
     const buttonEl = (
       <Comp
@@ -155,10 +168,11 @@ const Button = ({
         aria-describedby={describedBy}
         {...props}
       >
-        {asChild ? children : (
+        {asChild ? resolvedAsChild : (
           <>
             {loading && <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />}
             {children}
+            {itemContext && <ActionItemContext itemName={itemContext} />}
           </>
         )}
       </Comp>

@@ -46,6 +46,9 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useProjects } from '@/hooks/useProjects';
+import { useTasks } from '@/hooks/useTasks';
+import { useWatchlists } from '@/hooks/useWatchlists';
+import { useBookmarks } from '@/hooks/useBookmarks';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { TriPanelDashboard } from '@/components/dashboard/TriPanelDashboard';
 import { Skeleton, CollectionStateView, ErrorState, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
@@ -54,15 +57,29 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 export interface DashboardPageProps {
   projectsHook?: typeof useProjects;
   useProjectsHook?: typeof useProjects;
+  tasksHook?: typeof useTasks;
+  watchlistsHook?: typeof useWatchlists;
+  bookmarksHook?: typeof useBookmarks;
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   projectsHook,
   useProjectsHook,
+  tasksHook,
+  watchlistsHook,
+  bookmarksHook,
 } = {}) => {
   useRouteMeta({ title: 'Dashboard — CapeWise GIS' });
   const resolvedUseProjects = projectsHook ?? useProjectsHook ?? useProjects;
+  const resolvedUseTasks = tasksHook ?? useTasks;
+  const resolvedUseWatchlists = watchlistsHook ?? useWatchlists;
+  const resolvedUseBookmarks = bookmarksHook ?? useBookmarks;
+
   const { projects, isLoading, error, fetchProjects, createProject } = resolvedUseProjects();
+  const { rawTasks, tasks, error: tasksError } = resolvedUseTasks();
+  const { watchlists, matchLogs, error: watchlistsError } = resolvedUseWatchlists();
+  const { bookmarks, error: bookmarksError } = resolvedUseBookmarks();
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const navigate = useNavigate();
@@ -87,6 +104,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const handleCreate = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = newTitle.trim();
+    if (!trimmed) return;
+    await executeCreateProject(trimmed);
+  };
+
+  const handleCreateFromTemplate = async (templateTitle: string) => {
+    const trimmed = templateTitle.trim();
     if (!trimmed) return;
     await executeCreateProject(trimmed);
   };
@@ -129,12 +152,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       className="my-8 mx-auto max-w-4xl"
     >
       <div className="h-full bg-surface-50 overflow-y-auto">
-        <TriPanelDashboard 
+        <TriPanelDashboard
           projects={projects}
+          tasks={rawTasks ?? tasks}
+          watchlists={watchlists}
+          matchLogs={matchLogs}
+          bookmarks={bookmarks}
+          tasksError={tasksError ?? null}
+          watchlistsError={watchlistsError ?? null}
+          bookmarksError={bookmarksError ?? null}
           onCreateProject={() => {
             resetCreateError();
             setIsModalOpen(true);
           }}
+          onCreateFromTemplate={handleCreateFromTemplate}
+          isCreatingProject={isCreating}
         />
 
         {/* Quick Create Project Modal */}

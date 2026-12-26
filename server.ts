@@ -301,7 +301,6 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
-import { resolveTenantAccess } from './src/server/tenantAuthorization.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -389,6 +388,13 @@ import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
 import { createApiCorsOptionsDelegate } from './src/server/corsConfig.ts';
+import {
+  INVALID_REDIRECT_URL_CODE,
+  getCheckoutUrlConfigFromEnv,
+  resolveCheckoutNotifyUrl,
+  resolveOptionalCheckoutRedirectUrl,
+  validateCheckoutRedirectUrl,
+} from './src/server/http/checkoutUrls.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports, used server-side for spatial buffer/intersection/distance APIs.
@@ -622,6 +628,10 @@ import {
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
+import {
+  createRequireAuthorizedTenant,
+  getAuthorizedTenantId,
+} from './src/server/middleware/requireAuthorizedTenant.ts';
 import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
 import {
   createListApiKeysHandler,
@@ -765,6 +775,15 @@ const invitePreviewLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 30,
   message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const billingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many billing requests, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -2187,32 +2206,50 @@ async function startServer() {
     createSaveTenantBrandingHandler(tenantBrandingDeps)
   );
 
-  // Tenant-scoped member invitation with seat limit enforcement & automated onboarding email
-  app.post('/api/tenants/invites', adminRequireRole(['tenant_admin', 'owner', 'super_admin']), adminWriteLimiter, async (req, res) => {
-    const db = getDb();
-    if (!db) {
-      return res.status(500).json({ error: 'Database not initialized' });
+  const requireDbInitialized: express.RequestHandler = (_req, res, next) => {
+    if (!getDb()) {
+      res.status(500).json({ error: 'Database not initialized' });
+      return;
     }
+    next();
+  };
 
-    const { decodedToken, identity } = (req as AuthedRequest).auth;
+  const validateInviteEmail: express.RequestHandler = (req, res, next) => {
     const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const requestedRoleRaw = typeof req.body?.role === 'string' ? req.body.role.trim() : 'standard_user';
-
     if (!emailRaw || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
-      return res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
+      res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
+      return;
     }
+    next();
+  };
 
-    const tenantResolution = resolveTenantAccess(identity, req.body?.tenantId, {
-      trimClaimTenant: false,
-      trimRequestedTenant: true,
-    });
-    if (tenantResolution.ok === false) {
-      if (tenantResolution.reason === 'cross_tenant') {
-        return res.status(403).json({ error: 'Cross-tenant invite access denied', code: 'TENANT_MISMATCH' });
+  const requireInviteTenant = createRequireAuthorizedTenant({
+    extractRequestedTenant: (req) => req.body?.tenantId,
+    trimClaimTenant: false,
+    trimRequestedTenant: true,
+    validateRequestedBeforeCrossTenant: false,
+    formatError: (failure) => {
+      if (failure.reason === 'cross_tenant') {
+        return { status: 403, body: { error: 'Cross-tenant invite access denied', code: 'TENANT_MISMATCH' } };
       }
-      return res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
-    }
-    const resolvedTenantId = tenantResolution.tenantId;
+      return { status: 403, body: { error: 'Tenant context required', code: 'TENANT_REQUIRED' } };
+    },
+  });
+
+  // Tenant-scoped member invitation with seat limit enforcement & automated onboarding email
+  app.post(
+    '/api/tenants/invites',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    requireDbInitialized,
+    validateInviteEmail,
+    requireInviteTenant,
+    async (req, res) => {
+      const db = getDb()!;
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
+      const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const requestedRoleRaw = typeof req.body?.role === 'string' ? req.body.role.trim() : 'standard_user';
+      const resolvedTenantId = getAuthorizedTenantId(res);
 
     const normalizedRequestedRole = normalizeRole(requestedRoleRaw);
     if (normalizedRequestedRole === 'super_admin' && !identity.isSuperAdmin) {
@@ -2783,59 +2820,65 @@ async function startServer() {
     return buildPaymentGatewayService(db);
   }
 
-  function resolveMemberBillingTenant(req: AuthedRequest, res: express.Response): string | null {
-    const requestedTenantId =
-      (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
-      (typeof req.query?.tenantId === 'string' && req.query.tenantId.trim()) ||
-      undefined;
-    const resolution = resolveTenantAccess(req.auth?.identity, requestedTenantId, {
-      trimClaimTenant: false,
-      trimRequestedTenant: true,
-    });
-
-    if (resolution.ok === false) {
-      if (resolution.reason === 'cross_tenant') {
-        res.status(403).json({ error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' });
-        return null;
-      }
-      res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
-      return null;
-    }
-
-    return resolution.tenantId;
-  }
-
-  function resolveAuthorizedBillingTenant(req: AuthedRequest, res: express.Response): string | null {
-    const identity = req.auth?.identity;
+  const requireBillingManagementPermission: express.RequestHandler = (req, res, next) => {
+    const authReq = req as AuthedRequest;
+    const identity = authReq.auth?.identity;
     const rawRole = identity?.role ?? null;
-    const tokenPermissions = Array.isArray(req.auth?.decodedToken?.permissions)
-      ? (req.auth.decodedToken.permissions as string[])
+    const tokenPermissions = Array.isArray(authReq.auth?.decodedToken?.permissions)
+      ? (authReq.auth.decodedToken.permissions as string[])
       : undefined;
 
     if (!identity?.isSuperAdmin && !canManageBilling(rawRole, tokenPermissions)) {
       res.status(403).json({ error: 'Billing management permission required', code: 'BILLING_FORBIDDEN' });
-      return null;
+      return;
     }
+    next();
+  };
 
-    return resolveMemberBillingTenant(req, res);
-  }
+  const requireBillingTenant = createRequireAuthorizedTenant({
+    extractRequestedTenant: (req) =>
+      (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
+      (typeof req.query?.tenantId === 'string' && req.query.tenantId.trim()) ||
+      '',
+    trimClaimTenant: false,
+    trimRequestedTenant: true,
+    validateRequestedBeforeCrossTenant: false,
+    formatError: (failure) => {
+      if (failure.reason === 'cross_tenant') {
+        return { status: 403, body: { error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' } };
+      }
+      return { status: 403, body: { error: 'Tenant context required', code: 'TENANT_REQUIRED' } };
+    },
+  });
+
+  const requireSubscriptionCheckoutTenant: express.RequestHandler = (req, res, next) => {
+    if (req.body?.planId === undefined) {
+      next();
+      return;
+    }
+    requireBillingManagementPermission(req, res, () => {
+      requireBillingTenant(req, res, next);
+    });
+  };
 
   // 1. Checkout session initialization (Recurring SaaS subscriptions + Single-parcel dossiers)
-  app.post("/api/billing/create-checkout-session", requireAuth({ structuredErrors: true }), async (req: express.Request, res: express.Response) => {
-    const db = getDb();
-    if (!db) {
-      return res.status(500).json({ error: "Database not initialized" });
-    }
+  app.post(
+    "/api/billing/create-checkout-session",
+    billingLimiter,
+    requireAuth({ structuredErrors: true }),
+    requireDbInitialized,
+    requireSubscriptionCheckoutTenant,
+    async (req: express.Request, res: express.Response) => {
+      const db = getDb()!;
 
-    const body = req.body || {};
-    const authReq = req as AuthedRequest;
-    const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
-    const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || body.buyerEmail || 'buyer@capewise.co.za';
+      const body = req.body || {};
+      const authReq = req as AuthedRequest;
+      const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
+      const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || body.buyerEmail || 'buyer@capewise.co.za';
 
-    // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
-    if (body.planId !== undefined) {
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
+      if (body.planId !== undefined) {
+        const tenantId = getAuthorizedTenantId(res);
 
       if (!isPaidPlanTier(body.planId)) {
         return res.status(400).json({
@@ -2852,16 +2895,32 @@ async function startServer() {
         });
       }
 
-      const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
-        ? req.headers.origin.replace(/\/$/, '')
-        : (process.env.APP_BASE_URL || 'https://capewise.co.za').replace(/\/$/, '');
-      const returnUrl = typeof body.returnUrl === 'string' && body.returnUrl.startsWith('http')
-        ? body.returnUrl
-        : `${originHeader}/app/settings?tab=billing&billing=success`;
-      const cancelUrl = typeof body.cancelUrl === 'string' && body.cancelUrl.startsWith('http')
-        ? body.cancelUrl
-        : `${originHeader}/app/settings?tab=billing&billing=cancelled`;
-      const notifyUrl = process.env.PAYFAST_NOTIFY_URL || `${originHeader}/api/billing/webhook`;
+      const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+      const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
+        body.returnUrl,
+        '/app/settings?tab=billing&billing=success',
+        checkoutUrlConfig,
+      );
+      if (!validatedReturnUrl.ok) {
+        return res.status(400).json({
+          error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+          code: INVALID_REDIRECT_URL_CODE,
+        });
+      }
+      const validatedCancelUrl = resolveOptionalCheckoutRedirectUrl(
+        body.cancelUrl,
+        '/app/settings?tab=billing&billing=cancelled',
+        checkoutUrlConfig,
+      );
+      if (!validatedCancelUrl.ok) {
+        return res.status(400).json({
+          error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+          code: INVALID_REDIRECT_URL_CODE,
+        });
+      }
+      const returnUrl = validatedReturnUrl.url;
+      const cancelUrl = validatedCancelUrl.url;
+      const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
 
       try {
         const paymentService = getPaymentGatewayService(db);
@@ -2906,9 +2965,34 @@ async function startServer() {
       erfNumber = 'Unknown',
       suburb = 'Cape Town',
       sg26,
-      returnUrl = 'https://capewise.co.za/app/map',
-      cancelUrl = 'https://capewise.co.za/app/map',
+      returnUrl: rawReturnUrl,
+      cancelUrl: rawCancelUrl,
     } = body;
+
+    const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+    const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
+      rawReturnUrl,
+      '/app/map',
+      checkoutUrlConfig,
+    );
+    if (!validatedReturnUrl.ok) {
+      return res.status(400).json({
+        error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+        code: INVALID_REDIRECT_URL_CODE,
+      });
+    }
+    const validatedCancelUrl = resolveOptionalCheckoutRedirectUrl(
+      rawCancelUrl,
+      '/app/map',
+      checkoutUrlConfig,
+    );
+    if (!validatedCancelUrl.ok) {
+      return res.status(400).json({
+        error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+        code: INVALID_REDIRECT_URL_CODE,
+      });
+    }
+    const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
 
     try {
       const paymentService = getPaymentGatewayService(db);
@@ -2925,8 +3009,9 @@ async function startServer() {
         buyerEmail,
         uid,
         sg26: sg26 ? String(sg26) : undefined,
-        returnUrl: String(returnUrl),
-        cancelUrl: String(cancelUrl),
+        returnUrl: validatedReturnUrl.url,
+        cancelUrl: validatedCancelUrl.url,
+        notifyUrl,
       });
 
       return res.json({
@@ -3161,14 +3246,15 @@ async function startServer() {
 
   // 5. Query current tenant subscription state, live seat usage, and plan catalog
   // Accessible in read-only mode to all authenticated workspace members for their own tenant.
-  app.get("/api/billing/subscription", requireAuth(), async (req: express.Request, res: express.Response) => {
-    const db = getDb();
-    if (!db) {
-      res.status(500).json({ error: "Database not initialized" });
-      return;
-    }
-    const tenantId = resolveMemberBillingTenant(req as AuthedRequest, res);
-    if (!tenantId) return;
+  app.get(
+    "/api/billing/subscription",
+    billingLimiter,
+    requireAuth(),
+    requireDbInitialized,
+    requireBillingTenant,
+    async (req: express.Request, res: express.Response) => {
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
     try {
       const subStore = new SubscriptionStore({ db });
@@ -3223,14 +3309,14 @@ async function startServer() {
   // 6. List tenant-scoped VAT-ready invoices from TransactionLedger (Tenant Admin / Owner only)
   app.get(
     "/api/billing/invoices",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       try {
         const ledger = new TransactionLedger({ db });
@@ -3260,14 +3346,14 @@ async function startServer() {
   // Propagates cancellation to PayFast Subscriptions API before mutating Firestore.
   app.post(
     "/api/billing/subscription/cancel",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       try {
         const subStore = new SubscriptionStore({ db });
@@ -3363,14 +3449,14 @@ async function startServer() {
   // 7b. Resume auto-renewal before currentPeriodEnd (Tenant Admin / Owner only)
   app.post(
     "/api/billing/subscription/resume",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       try {
         const subStore = new SubscriptionStore({ db });
@@ -3474,14 +3560,14 @@ async function startServer() {
   // checkout so the prior mandate is canceled on COMPLETE ITN.
   app.post(
     "/api/billing/subscription/change-plan",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       const body = req.body || {};
       if (!isPaidPlanTier(body.planId)) {
@@ -3619,20 +3705,37 @@ async function startServer() {
           });
         }
 
+        const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+        const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
+          body.returnUrl,
+          '/app/settings?tab=billing&billing=success',
+          checkoutUrlConfig,
+        );
+        if (!validatedReturnUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+        const validatedCancelUrl = resolveOptionalCheckoutRedirectUrl(
+          body.cancelUrl,
+          '/app/settings?tab=billing&billing=cancelled',
+          checkoutUrlConfig,
+        );
+        if (!validatedCancelUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+
         if (existing) {
           await subStore.recordPendingPlanReplacement(tenantId, targetPlan.id, existingToken || null);
         }
 
-        const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
-          ? req.headers.origin.replace(/\/$/, '')
-          : (process.env.APP_BASE_URL || 'https://capewise.co.za').replace(/\/$/, '');
-        const returnUrl = typeof body.returnUrl === 'string' && body.returnUrl.startsWith('http')
-          ? body.returnUrl
-          : `${originHeader}/app/settings?tab=billing&billing=success`;
-        const cancelUrl = typeof body.cancelUrl === 'string' && body.cancelUrl.startsWith('http')
-          ? body.cancelUrl
-          : `${originHeader}/app/settings?tab=billing&billing=cancelled`;
-        const notifyUrl = process.env.PAYFAST_NOTIFY_URL || `${originHeader}/api/billing/webhook`;
+        const returnUrl = validatedReturnUrl.url;
+        const cancelUrl = validatedCancelUrl.url;
+        const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
 
         const session = await paymentService.createSubscriptionCheckoutSession({
           planId: targetPlan.id,
@@ -3687,14 +3790,14 @@ async function startServer() {
   // 8. Customer billing portal metadata (Tenant Admin / Owner only — replaces 503 stub)
   app.post(
     "/api/billing/create-customer-portal",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       try {
         const subStore = new SubscriptionStore({ db });
@@ -4898,16 +5001,35 @@ async function startServer() {
     }
   });
 
+  const extractMcpApiKeyHeader = (req: express.Request): string | undefined => {
+    const raw = req.headers?.['x-capewise-api-key'];
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  };
+
+  const timingSafeSecretEquals = (provided: string | undefined, expected: string | undefined): boolean => {
+    if (!provided || !expected) return false;
+    const providedBuf = Buffer.from(provided, 'utf8');
+    const expectedBuf = Buffer.from(expected, 'utf8');
+    if (providedBuf.length !== expectedBuf.length) {
+      crypto.timingSafeEqual(expectedBuf, expectedBuf);
+      return false;
+    }
+    return crypto.timingSafeEqual(providedBuf, expectedBuf);
+  };
+
   const authenticateMcp = async (req: express.Request, res: express.Response): Promise<{ authed: boolean; decoded?: unknown }> => {
-    const apiKey = (req.headers['x-capewise-api-key'] || req.query.apiKey) as string | undefined;
+    const apiKey = extractMcpApiKeyHeader(req);
     const authHeader = req.headers.authorization;
 
     // In dev / test environments, accept developer test key
     if (process.env.NODE_ENV !== 'production') {
-      if (apiKey === 'cw-dev-mcp-key-2026') return { authed: true };
+      if (timingSafeSecretEquals(apiKey, 'cw-dev-mcp-key-2026')) return { authed: true };
     }
 
-    if (apiKey && process.env.CAPEWISE_MCP_API_KEY && apiKey === process.env.CAPEWISE_MCP_API_KEY) {
+    const configuredApiKey = process.env.CAPEWISE_MCP_API_KEY?.trim();
+    if (timingSafeSecretEquals(apiKey, configuredApiKey)) {
       return { authed: true };
     }
 
@@ -7119,23 +7241,36 @@ async function startServer() {
         });
       }
 
+      const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+      const validatedReturnUrl = validateCheckoutRedirectUrl(returnUrl, checkoutUrlConfig);
+      if (!validatedReturnUrl.ok) {
+        return res.status(400).json({
+          error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+          code: INVALID_REDIRECT_URL_CODE,
+        });
+      }
+      const validatedCancelUrl = validateCheckoutRedirectUrl(cancelUrl, checkoutUrlConfig);
+      if (!validatedCancelUrl.ok) {
+        return res.status(400).json({
+          error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+          code: INVALID_REDIRECT_URL_CODE,
+        });
+      }
+
       const gateway = getPaymentGateway();
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
 
-      const host = req.get('host');
-      const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-      const defaultNotifyUrl = host ? `${protocol}://${host}/api/commercial/webhook/payment` : undefined;
-      const notifyUrl = process.env.PAYFAST_NOTIFY_URL || defaultNotifyUrl;
+      const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
       const session = await gateway.createCheckoutSession({
         profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
         erfNumber: String(erfNumber),
         suburb: String(suburb),
         buyerEmail: String(buyerEmail),
-        returnUrl: String(returnUrl),
-        cancelUrl: String(cancelUrl),
+        returnUrl: validatedReturnUrl.url,
+        cancelUrl: validatedCancelUrl.url,
         notifyUrl,
         sg26: sg26 ? String(sg26) : undefined,
       });
