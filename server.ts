@@ -5610,8 +5610,10 @@ async function startServer() {
       }
 
       // PII discipline: log the ticket ID and category only, never email addresses or message bodies.
+      // Strip CR/LF from user-provided source to prevent log injection.
+      const safeLogSource = source.replace(/[\r\n]/g, ' ');
       console.log(
-        `[SUPPORT] ticket recorded id=${ref.id} category=${category} source=${source} receiptSent=${receiptSent}`,
+        `[SUPPORT] ticket recorded id=${ref.id} category=${category} source=${safeLogSource} receiptSent=${receiptSent}`,
       );
 
       res.status(201).json({
