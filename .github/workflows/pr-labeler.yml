@@ -9,7 +9,7 @@
 #
 # RESPONSIBILITIES:
 #   - Apply path-based area:* labels via actions/labeler@v5 on PR events
-#   - Classify open, non-draft PRs targeting master or main:
+#   - Classify open, non-draft PRs targeting master:
 #     - Sensitive path match -> add `manual-review`, omit/remove `auto-merge`
 #     - Zero sensitive path matches & no `do-not-merge`/`manual-review` ->
 #       add `auto-merge`
@@ -45,6 +45,8 @@
 #   - 2026-12-25: added risk-classification step using shared
 #     .github/sensitive-paths.txt + .github/scripts/check-sensitive-paths.sh,
 #     added ready_for_review trigger, and added workflow_dispatch backfill.
+#   - 2026-12-26: restricted trunk base-branch filter to `master` only
+#     ahead of retiring legacy `main`.
 #
 # AI AGENT NOTES:
 #   - When adding repo areas, update .github/labeler.yml
@@ -132,7 +134,7 @@ jobs:
               return 0
             fi
 
-            if [[ "$base_ref" != "master" && "$base_ref" != "main" ]]; then
+            if [[ "$base_ref" != "master" ]]; then
               echo "| #$pr_num | \`$base_ref\` | - | ⏭ Skipped (non-trunk base) |" >> "$GITHUB_STEP_SUMMARY"
               return 0
             fi
@@ -210,7 +212,7 @@ jobs:
             while IFS= read -r pr_num; do
               [[ -z "$pr_num" ]] && continue
               classify_pr "$pr_num"
-            done < <(printf '%s\n' "$OPEN_PRS" | jq -r '.[] | select(.isDraft == false and (.baseRefName == "master" or .baseRefName == "main")) | .number')
+            done < <(printf '%s\n' "$OPEN_PRS" | jq -r '.[] | select(.isDraft == false and .baseRefName == "master") | .number')
           else
             echo "::warning::No PR number available for event '$EVENT_NAME'; nothing to classify."
           fi

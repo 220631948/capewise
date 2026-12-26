@@ -1,14 +1,18 @@
 # ============================================================
 # FILE: .github/workflows/prune-stale-branches.yml
 # PURPOSE:
-#   Safely prune stale remote branches that have already been merged
-#   into `master` and have not been updated for at least 14 days.
-#   Supports manual dry-run inspection (default) and weekly scheduled
-#   cleanup.
+#   Delete merged same-repo pull request head branches immediately on
+#   merge and safely prune stale remote branches that have already been
+#   merged into `master` and have not been updated for at least 1 day.
+#   Supports pull_request: [closed], manual dry-run inspection (default),
+#   and daily scheduled cleanup.
 #
 # RESPONSIBILITIES:
+#   - On merged same-repo PRs, immediately delete the head branch if it
+#     is not `master`, the repository default branch, protected, or
+#     referenced by another open/draft PR (head or base)
 #   - Enumerate all remote branches and all open/draft pull requests
-#   - Protect `master`, `main`, the repository default branch, any
+#   - Protect `master`, the repository default branch, any
 #     protected branch, any branch referenced by an open/draft PR
 #     (head or base), and any branch updated within `min_age_days`
 #   - Delete only branches verified as merged into `master` (either
@@ -18,10 +22,12 @@
 #     rather than shell interpolation
 #
 # ARCHITECTURE ROLE:
-#   Complements `delete_branch_on_merge: true` by sweeping historical
-#   orphan branches and any merged branches left behind.
+#   Complements `delete_branch_on_merge: true` by immediately deleting
+#   merged head branches (treating already-deleted 404/422 responses as
+#   clean no-ops) and sweeping historical orphan branches daily.
 #
 # KEY ELEMENTS:
+#   - jobs.delete-merged-head (immediate same-repo merged PR head cleanup)
 #   - jobs.prune (paginated GitHub REST API sweep with dry-run default)
 #
 # DEPENDENCIES:
@@ -29,15 +35,20 @@
 #
 # DATA FLOW:
 #   Input:
-#     workflow_dispatch (dry_run default true, min_age_days default 14)
-#     or weekly schedule (dry_run false)
+#     pull_request (types: [closed], merged == true),
+#     workflow_dispatch (dry_run default true, min_age_days default 1),
+#     or daily schedule (dry_run false)
 #   Output:
-#     Summary report in $GITHUB_STEP_SUMMARY and, when dry_run is
-#     false, deletion of eligible merged stale refs
+#     Summary report in $GITHUB_STEP_SUMMARY and, when live, deletion
+#     of eligible merged refs
 #
 # CHANGE NOTES:
 #   - 2026-12-25: initial workflow created to safely prune merged
 #     orphan branches without touching open/draft PRs or unmerged work.
+#   - 2026-12-26: added immediate `delete-merged-head` job on merged PR
+#     close, accelerated schedule to daily with 1-day default min age,
+#     scoped concurrency by event and PR number, and removed legacy
+#     `main` branch protection.
 #
 # AI AGENT NOTES:
 #   - Never relax the unmerged or open-PR protection checks
@@ -47,6 +58,8 @@
 name: Prune Stale Merged Branches
 
 on:
+  pull_request:
+    types: [closed]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -58,22 +71,129 @@ on:
         description: Minimum branch age in days since last commit before pruning
         type: string
         required: false
-        default: '14'
+        default: '1'
   schedule:
-    # Weekly on Sunday at 04:00 UTC
-    - cron: '0 4 * * 0'
+    # Daily at 04:00 UTC
+    - cron: '0 4 * * *'
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || 'sweep' }}
   cancel-in-progress: false
 
 jobs:
+  delete-merged-head:
+    name: Delete merged PR head branch
+    if: github.event_name == 'pull_request' && github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+
+    steps:
+      - name: Delete merged same-repo head branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+
+          SUMMARY_FILE="${GITHUB_STEP_SUMMARY:-/dev/null}"
+          sanitize_md() {
+            printf '%s' "$1" | tr '\r\n|`' '   /'
+          }
+          SAFE_BRANCH_MD="$(sanitize_md "${HEAD_REF:-}")"
+
+          {
+            echo "## Merged PR Branch Cleanup — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+            echo "- PR: \`#${PR_NUMBER}\`"
+            echo "- Head branch: \`${SAFE_BRANCH_MD}\`"
+          } >> "$SUMMARY_FILE"
+
+          if [[ -z "$HEAD_REF" ]]; then
+            echo "Skipping PR #${PR_NUMBER}: empty head branch name."
+            echo "- Action: Skipped (empty head ref)" >> "$SUMMARY_FILE"
+            exit 0
+          fi
+
+          # 1. Only delete branches belonging to this repository (never forks).
+          if [[ -z "$HEAD_REPO" || "$HEAD_REPO" != "$REPO" ]]; then
+            echo "Skipping PR #${PR_NUMBER}: head repo '${HEAD_REPO}' is not '${REPO}'."
+            echo "- Action: Skipped (external/fork head repository)" >> "$SUMMARY_FILE"
+            exit 0
+          fi
+
+          # 2. Never delete master or the repository default branch.
+          DEFAULT_BRANCH="$(gh api "repos/${REPO}" --jq '.default_branch // ""')"
+          if [[ -z "$DEFAULT_BRANCH" ]]; then
+            echo "::error::Failed to resolve repository default branch for ${REPO}."
+            exit 1
+          fi
+
+          if [[ "$HEAD_REF" == "master" || "$HEAD_REF" == "$DEFAULT_BRANCH" ]]; then
+            echo "Skipping PR #${PR_NUMBER}: '${HEAD_REF}' is a core/default branch."
+            echo "- Action: Skipped (core/default branch)" >> "$SUMMARY_FILE"
+            exit 0
+          fi
+
+          # 3. Inspect branch metadata; treat 404 as clean no-op if delete_branch_on_merge already removed it.
+          ENCODED_BRANCH="$(printf '%s' "$HEAD_REF" | jq -sRr '@uri')"
+          BRANCH_EXIT=0
+          BRANCH_OUT="$(gh api "repos/${REPO}/branches/${ENCODED_BRANCH}" 2>&1)" || BRANCH_EXIT=$?
+          if [[ $BRANCH_EXIT -ne 0 ]]; then
+            if printf '%s\n' "$BRANCH_OUT" | grep -qiE 'HTTP 404|Branch not found|Not Found'; then
+              echo "[NO-OP] Branch '${HEAD_REF}' was already deleted (PR #${PR_NUMBER})."
+              echo "- Action: No-op (already deleted)" >> "$SUMMARY_FILE"
+              exit 0
+            fi
+            echo "::warning::Failed to inspect branch '${HEAD_REF}' for PR #${PR_NUMBER}; skipping deletion: ${BRANCH_OUT}"
+            echo "- Action: Skipped (branch lookup failed)" >> "$SUMMARY_FILE"
+            exit 0
+          fi
+
+          IS_PROTECTED="$(printf '%s\n' "$BRANCH_OUT" | jq -r '.protected // false')"
+          if [[ "$IS_PROTECTED" == "true" ]]; then
+            echo "Skipping PR #${PR_NUMBER}: branch '${HEAD_REF}' is protected."
+            echo "- Action: Skipped (protected branch)" >> "$SUMMARY_FILE"
+            exit 0
+          fi
+
+          # 4. Protect branches referenced as head or base by any open/draft PR (e.g. stacked PRs).
+          OPEN_PRS_JSON="$(gh api --paginate --slurp "repos/${REPO}/pulls?state=open&per_page=100")"
+          OPEN_PR_REFS_JSON="$(printf '%s\n' "$OPEN_PRS_JSON" | jq -c '[.[][] | .head.ref, .base.ref] | map(select(type == "string" and length > 0)) | unique')"
+          if printf '%s\n' "$OPEN_PR_REFS_JSON" | jq -e --arg branch "$HEAD_REF" 'index($branch) != null' > /dev/null; then
+            echo "Skipping PR #${PR_NUMBER}: branch '${HEAD_REF}' is referenced by an open/draft PR."
+            echo "- Action: Skipped (referenced by open/draft PR)" >> "$SUMMARY_FILE"
+            exit 0
+          fi
+
+          # 5. Delete the merged head ref, treating 404 or 422 ref-not-found as a clean no-op.
+          ENCODED_REF="$(printf '%s' "$HEAD_REF" | jq -sRr 'split("/") | map(@uri) | join("/")')"
+          DELETE_EXIT=0
+          DELETE_OUT="$(gh api -X DELETE "repos/${REPO}/git/refs/heads/${ENCODED_REF}" 2>&1)" || DELETE_EXIT=$?
+          if [[ $DELETE_EXIT -eq 0 ]]; then
+            echo "[DELETED] ${HEAD_REF} (merged PR #${PR_NUMBER})"
+            echo "- Action: Deleted" >> "$SUMMARY_FILE"
+          elif printf '%s\n' "$DELETE_OUT" | grep -qiE 'HTTP 404|Reference does not exist|Not Found'; then
+            echo "[NO-OP] Branch '${HEAD_REF}' was already deleted (PR #${PR_NUMBER})."
+            echo "- Action: No-op (already deleted)" >> "$SUMMARY_FILE"
+          else
+            echo "::warning::Failed to delete merged branch '${HEAD_REF}' (PR #${PR_NUMBER}): ${DELETE_OUT}"
+            echo "- Action: Delete failed (may be protected by a ruleset)" >> "$SUMMARY_FILE"
+          fi
+
   prune:
     name: Prune stale merged branches
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -101,7 +221,7 @@ jobs:
             DRY_RUN="true"
           fi
 
-          MIN_AGE_DAYS="${INPUT_MIN_AGE_DAYS:-14}"
+          MIN_AGE_DAYS="${INPUT_MIN_AGE_DAYS:-1}"
           if [[ ! "$MIN_AGE_DAYS" =~ ^[0-9]+$ ]] || (( MIN_AGE_DAYS < 1 )); then
             echo "::error::Invalid min_age_days value: '$MIN_AGE_DAYS' (must be a positive integer >= 1)."
             exit 1
@@ -158,8 +278,8 @@ jobs:
             IS_PROTECTED="$(printf '%s\n' "$branch_json" | jq -r '.protected')"
             COMMIT_SHA="$(printf '%s\n' "$branch_json" | jq -r '.commit.sha')"
 
-            # 1. Always protect master, main, and the repository default branch.
-            if [[ "$BRANCH_NAME" == "master" || "$BRANCH_NAME" == "main" || "$BRANCH_NAME" == "$DEFAULT_BRANCH" ]]; then
+            # 1. Always protect master and the repository default branch.
+            if [[ "$BRANCH_NAME" == "master" || "$BRANCH_NAME" == "$DEFAULT_BRANCH" ]]; then
               SKIPPED_CORE=$((SKIPPED_CORE + 1))
               continue
             fi
@@ -254,7 +374,7 @@ jobs:
           {
             echo ""
             echo "### Totals"
-            echo "- Skipped (core: master/main/default): ${SKIPPED_CORE}"
+            echo "- Skipped (core: master/default): ${SKIPPED_CORE}"
             echo "- Skipped (protected): ${SKIPPED_PROTECTED}"
             echo "- Skipped (open/draft PR): ${SKIPPED_OPEN_PR}"
             echo "- Skipped (updated within ${MIN_AGE_DAYS}d): ${SKIPPED_RECENT}"
