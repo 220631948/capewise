@@ -129,6 +129,18 @@ export function clampMapsMediaTtlSeconds(requestedSeconds?: unknown): number {
   return Math.min(Math.max(rounded, MIN_MAPS_MEDIA_TTL_SECONDS), MAX_MAPS_MEDIA_TTL_SECONDS);
 }
 
+function normalizePrincipalId(rawUid: string): string {
+  const trimmed = rawUid.trim();
+  if (!trimmed) {
+    return '';
+  }
+  const codes: number[] = [];
+  for (let i = 0; i < trimmed.length; i += 1) {
+    codes.push(trimmed.charCodeAt(i));
+  }
+  return String.fromCharCode(...codes);
+}
+
 export function signMapsMediaToken(params: {
   uid: string;
   scope: MapsMediaScope;
@@ -136,7 +148,7 @@ export function signMapsMediaToken(params: {
   nowMs?: number;
   secret?: string;
 }): SignedMapsMediaToken {
-  const uid = params.uid.trim();
+  const uid = normalizePrincipalId(params.uid);
   if (!uid) {
     throw new Error('Cannot sign media token without a non-empty user UID');
   }

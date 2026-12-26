@@ -22,7 +22,7 @@
  *
  * KEY ELEMENTS:
  *   - API_KEY_PREFIX, hashApiKey, extractApiKey
- *   - ApiKeyVerifyDeps, ApiKeyVerifyResult, resolveTenantPrincipal, verifyTenantApiKey
+ *   - ApiKeyVerifyDeps, ApiKeyVerifyResult, verifyTenantApiKey
  *   - createRequireAuthOrApiKey
  *
  * DEPENDENCIES:
@@ -101,16 +101,13 @@ export type ApiKeyVerifyResult =
     }
   | {
       valid: false;
-      reason: 'missing' | 'malformed' | 'not_found' | 'revoked' | 'unavailable';
+      reason: 'malformed' | 'not_found' | 'revoked' | 'unavailable';
     };
 
-export async function resolveTenantPrincipal(
+export async function verifyTenantApiKey(
   rawKey: string,
   deps: ApiKeyVerifyDeps,
 ): Promise<ApiKeyVerifyResult> {
-  if (!rawKey) {
-    return { valid: false, reason: 'missing' };
-  }
   if (!isApiKeyToken(rawKey) || rawKey.length < MIN_API_KEY_LENGTH) {
     return { valid: false, reason: 'malformed' };
   }
@@ -181,34 +178,15 @@ export function createRequireAuthOrApiKey(
 
   return async (req: Request, res: Response, next: NextFunction) => {
     const apiKey = extractApiKey(req);
+    if (!apiKey) {
+      firebaseAuth(req, res, next);
+      return;
+    }
 
     try {
-      const result = await resolveTenantPrincipal(apiKey ?? '', apiKeyDeps);
-      if (result.valid) {
-        const syntheticUid = `apikey:${result.keyId}`;
-        const decodedToken = {
-          uid: syntheticUid,
-          tenantId: result.tenantId,
-          role: 'api_key',
-          apiKeyId: result.keyId,
-        } as unknown as DecodedIdToken;
-
-        (req as AuthedRequest).auth = {
-          decodedToken,
-          identity: {
-            uid: syntheticUid,
-            email: null,
-            role: 'api_key',
-            isSuperAdmin: false,
-            tenantId: result.tenantId,
-          },
-        };
-        next();
-        return;
-      }
-
-      const failure = result as Extract<ApiKeyVerifyResult, { valid: false }>;
-      if (failure.reason !== 'missing') {
+      const result = await verifyTenantApiKey(apiKey, apiKeyDeps);
+      if (!result.valid) {
+        const failure = result as Extract<ApiKeyVerifyResult, { valid: false }>;
         if (failure.reason === 'unavailable') {
           res.status(503).json({
             error: 'API key verification service unavailable',
@@ -222,13 +200,28 @@ export function createRequireAuthOrApiKey(
         });
         return;
       }
+
+      const syntheticUid = `apikey:${result.keyId}`;
+      const decodedToken = {
+        uid: syntheticUid,
+        tenantId: result.tenantId,
+        role: 'api_key',
+        apiKeyId: result.keyId,
+      } as unknown as DecodedIdToken;
+
+      (req as AuthedRequest).auth = {
+        decodedToken,
+        identity: {
+          uid: syntheticUid,
+          email: null,
+          role: 'api_key',
+          isSuperAdmin: false,
+          tenantId: result.tenantId,
+        },
+      };
+      next();
     } catch (err) {
       next(err);
-      return;
     }
-
-    firebaseAuth(req, res, next);
   };
 }
-
-export const verifyTenantApiKey = resolveTenantPrincipal;
