@@ -51,6 +51,7 @@ import { getTenantUsers, getTenantRoles, updateMemberRole, TenantRole } from '@/
 import { PermissionToggle } from '@/components/ui/PermissionToggle';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { Table, TableHead } from '@/components/ui/Table';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const TenantUserRolePage: React.FC = () => {
@@ -253,7 +254,7 @@ export const TenantUserRolePage: React.FC = () => {
           <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
             <div className="px-6 py-4 border-b border-surface-200 flex justify-between items-center bg-surface-50">
               <div>
-                <h2 className="font-bold text-surface-900 text-sm flex items-center gap-2">
+                <h2 id="crud-overrides-matrix-heading" className="font-bold text-surface-900 text-sm flex items-center gap-2">
                   <Shield className="w-4 h-4 text-primary-600 text-primary-600" />
                   Granular CRUD Overrides Matrix
                 </h2>
@@ -264,17 +265,16 @@ export const TenantUserRolePage: React.FC = () => {
             </div>
 
             <div className="p-6">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-surface-100 text-[10px] font-mono uppercase tracking-wider text-surface-400 text-surface-500">
-                      <th className="py-2.5 px-4 font-semibold">Authoritative Dataset</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-state-success">Create</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-primary-600">Read</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-state-warning">Update</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-state-error">Delete</th>
-                    </tr>
-                  </thead>
+              <Table aria-labelledby="crud-overrides-matrix-heading" className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-surface-100 text-[10px] font-mono uppercase tracking-wider text-surface-400 text-surface-500">
+                    <TableHead className="h-auto py-2.5 px-4 font-semibold text-inherit">Authoritative Dataset</TableHead>
+                    <TableHead className="h-auto py-2.5 px-4 text-center font-semibold text-state-success">Create</TableHead>
+                    <TableHead className="h-auto py-2.5 px-4 text-center font-semibold text-primary-600">Read</TableHead>
+                    <TableHead className="h-auto py-2.5 px-4 text-center font-semibold text-state-warning">Update</TableHead>
+                    <TableHead className="h-auto py-2.5 px-4 text-center font-semibold text-state-error">Delete</TableHead>
+                  </tr>
+                </thead>
                   <tbody className="divide-y divide-surface-100">
                     {[
                       { id: 'parcels', label: 'Land Parcels Registry' },
@@ -317,8 +317,7 @@ export const TenantUserRolePage: React.FC = () => {
                       );
                     })}
                   </tbody>
-                </table>
-              </div>
+                </Table>
             </div>
           </div>
 
