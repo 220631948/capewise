@@ -571,6 +571,7 @@ import {
   createEarthObservationPostHandler,
   type ContextRouteDependencies
 } from './src/server/routes/contextRoutes.ts';
+import { ContextFeedService } from './src/server/services/contextFeedService.ts';
 import {
   createListPropertyNotesHandler,
   createSavePropertyNoteHandler,
@@ -3726,19 +3727,20 @@ async function startServer() {
   // Handlers live in src/server/routes/contextRoutes.ts; registration stays inline here
   // so middleware/registration order is unchanged and route-auth-parity.test.ts can keep
   // asserting these paths remain public against real source text.
+  const contextFeedService = new ContextFeedService();
   const contextRouteDeps: ContextRouteDependencies = {
     stacProvider: {
       getParcelObservation: async () => null
     },
   };
 
-  app.get('/api/context/weather', createWeatherHandler());
+  app.get('/api/context/weather', createWeatherHandler(contextFeedService));
 
-  app.get('/api/context/air-quality', createAirQualityHandler());
+  app.get('/api/context/air-quality', createAirQualityHandler(contextFeedService));
 
-  app.get('/api/context/fires', createFiresHandler());
+  app.get('/api/context/fires', createFiresHandler(contextFeedService));
 
-  app.get('/api/context/seismic', createSeismicHandler());
+  app.get('/api/context/seismic', createSeismicHandler(contextFeedService));
 
   app.get('/api/context/earth-observation', createEarthObservationGetHandler(contextRouteDeps));
 
@@ -9089,6 +9091,17 @@ async function startServer() {
     const status = (err as { status?: number; statusCode?: number }).status || (err as { status?: number; statusCode?: number }).statusCode || 500;
     res.status(status).json({ error: isProd ? 'Internal server error' : (err as Error).message });
   });
+  const shutdownContextFeeds = () => {
+    contextFeedService.dispose();
+  };
+  httpServer.once('close', shutdownContextFeeds);
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    process.once(signal, () => {
+      shutdownContextFeeds();
+      httpServer.close(() => process.exit(0));
+    });
+  }
+
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
