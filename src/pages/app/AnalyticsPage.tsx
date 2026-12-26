@@ -47,6 +47,7 @@
 import React, { useState, useEffect } from 'react';
 import { useProfile } from '@/contexts/useProfile';
 import { downloadBlob } from '@/utils/blobDownload';
+import { serializeCsv } from '@/utils/csv';
 import {
   BarChart,
   Bar,
@@ -1036,8 +1037,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
         rows.push([`Zoning Group: ${z.name} (%)`, `${z.percentage}%`]);
       });
 
-      const csvContent = "data:text/csv;charset=utf-8," 
-        + [headers.join(","), ...rows.map(e => e.map(val => `"${val.replace(/"/g, '""')}"`).join(","))].join("\n");
+      const csvContent = "data:text/csv;charset=utf-8,"
+        + serializeCsv(headers, rows, {
+          bom: false,
+          lineEnding: '\n',
+          escapeHeaders: false,
+          cellOptions: { quote: 'always' },
+        });
       
       const encodedUri = encodeURI(csvContent);
       const link = document.createElement("a");

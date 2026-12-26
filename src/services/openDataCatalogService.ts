@@ -48,6 +48,7 @@
 import type { OpenDatasetItem, OpenDatasetFeaturePayload, OpenDatasetCategory } from '@/types/openData';
 import type { Feature } from 'geojson';
 import { downloadBlob } from '@/utils/blobDownload';
+import { serializeCsv } from '@/utils/csv';
 
 export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
   {
@@ -541,17 +542,17 @@ export function exportDatasetToCsv(payload: OpenDatasetFeaturePayload): void {
   });
   const headers = Array.from(keysSet);
 
-  const rows = features.map(f => {
+  const rows = features.map((f) => {
     const props = f.properties || {};
-    return headers.map(h => {
-      const val = props[h];
-      if (val === null || val === undefined) return '';
-      const str = String(val).replace(/"/g, '""');
-      return `"${str}"`;
-    }).join(',');
+    return headers.map((h) => props[h]);
   });
 
-  const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+  const csvContent = serializeCsv(headers, rows, {
+    bom: true,
+    lineEnding: '\r\n',
+    escapeHeaders: false,
+    cellOptions: { quote: 'non-empty' },
+  });
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   downloadBlob(blob, `${payload.datasetId}_${new Date().toISOString().split('T')[0]}.csv`);
 }
