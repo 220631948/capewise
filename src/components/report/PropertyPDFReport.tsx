@@ -76,19 +76,28 @@ import { buildDossierModel, buildTaxSection, buildPlanningSection } from '@/serv
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { formatCurrency } from '@/utils/formatters';
 import { Table, TableHead } from '@/components/ui/Table';
+import { useTenantBranding } from '@/services/branding/clientBranding';
+import type { BrandingResolutionInput, ResolvedPdfBranding } from '@/services/branding/types';
 
 interface PropertyPDFReportProps {
   properties: any;
   lngLat: [number, number];
   layerId: string;
   constructionYear?: number | null;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
   ref?: React.Ref<HTMLDivElement>;
 }
 
 const UNKNOWN_LABEL = 'Unknown — insufficient data';
 
-export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYear, ref }: PropertyPDFReportProps) => {
+export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYear, branding, ref }: PropertyPDFReportProps) => {
   void layerId;
+  const resolvedBranding = useTenantBranding(branding);
+  const [logoLoadFailed, setLogoLoadFailed] = React.useState(false);
+
+  React.useEffect(() => {
+    setLogoLoadFailed(false);
+  }, [resolvedBranding.logoUrl]);
   const model = React.useMemo(
     () => buildDossierModel(properties, lngLat),
     [properties, lngLat],
@@ -152,16 +161,38 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
       id="printable-property-report"
     >
       {/* Report Summary Cover Header */}
-      <div className="flex justify-between items-start border-b-2 border-state-success pb-5 mb-6">
-        <div>
-          <h1 className="text-2xl font-extrabold text-state-success flex items-center gap-2">
-            <Landmark className="w-7 h-7 text-state-success shrink-0" />
-            SPATIAL ANALYTICA
-          </h1>
-          <p className="text-xs text-surface-500 font-mono tracking-tight mt-0.5">CAPE TOWN URBAN INTELLIGENCE HUB</p>
+      <div
+        className="flex justify-between items-start border-b-2 pb-5 mb-6"
+        style={{ borderColor: resolvedBranding.primaryColorHex }}
+      >
+        <div className="flex items-center gap-3">
+          {resolvedBranding.isWhiteLabeled && resolvedBranding.logoUrl && !logoLoadFailed ? (
+            <img
+              src={resolvedBranding.logoUrl}
+              alt={`${resolvedBranding.displayName} logo`}
+              onError={() => setLogoLoadFailed(true)}
+              className="w-11 h-11 rounded-lg object-contain border border-surface-200 bg-surface-50 p-1 shrink-0"
+            />
+          ) : (
+            <Landmark
+              className="w-7 h-7 shrink-0"
+              style={{ color: resolvedBranding.primaryColorHex }}
+            />
+          )}
+          <div>
+            <h1
+              className="text-2xl font-extrabold flex items-center gap-2"
+              style={{ color: resolvedBranding.primaryColorHex }}
+            >
+              {resolvedBranding.displayNameUpper}
+            </h1>
+            <p className="text-xs text-surface-500 font-mono tracking-tight mt-0.5">
+              CAPE TOWN URBAN PROPERTY INTELLIGENCE REPORT
+            </p>
+          </div>
         </div>
         <div className="text-right">
-          <span className="bg-state-success-bg text-state-success text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+          <span className="bg-primary-50 text-primary-700 text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">
             Spatial Record
           </span>
           <p className="text-xs font-medium text-surface-500 mt-2 font-mono">Date: {new Date().toLocaleDateString()}</p>
@@ -612,11 +643,18 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
       </div>
 
       {/* Caveat & Verification Footer */}
-      <div className="border-t border-surface-200 mt-8 pt-4 flex gap-2 text-[10px] text-surface-400">
-        <Info className="w-4 h-4 shrink-0 mt-0.5 text-surface-400" />
-        <p className="leading-tight">
-          <strong>CONFIDENTIALITY & CAVEAT NOTE:</strong> This automated urban spatial synthesis is generated on behalf of the registered tenant using the Cape Town Spatial Analytics and Registry indexes. The underlying indicators are aggregated from multiple authoritative and OSINT open sources. While coordinates and spatial geometries are cross-verified, on-site physical appraisal remains recommended for definitive commercial use. Figures appear only where official records exist; unknown fields are shown as unknown rather than estimated.
-        </p>
+      <div className="border-t border-surface-200 mt-8 pt-4 space-y-2 text-[10px] text-surface-400">
+        {resolvedBranding.customDisclaimer && (
+          <p className="leading-tight text-surface-600 font-medium">
+            {resolvedBranding.customDisclaimer}
+          </p>
+        )}
+        <div className="flex gap-2">
+          <Info className="w-4 h-4 shrink-0 mt-0.5 text-surface-400" />
+          <p className="leading-tight">
+            <strong>CONFIDENTIALITY & CAVEAT NOTE:</strong> This automated urban spatial synthesis is prepared for {resolvedBranding.displayName} using City of Cape Town statutory and registry indexes. While coordinates and spatial geometries are cross-verified, on-site physical appraisal remains recommended for definitive commercial use. Figures appear only where official records exist; unknown fields are shown as unknown rather than estimated.
+          </p>
+        </div>
       </div>
     </div>
   );
