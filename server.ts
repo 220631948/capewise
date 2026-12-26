@@ -5613,8 +5613,8 @@ async function startServer() {
 
   app.post(
     '/api/register-tenant',
-    requireAuth(),
     registerTenantLimiter,
+    requireAuth(),
     createRegisterTenantHandler({
       getDb,
       getAdminAuth,
