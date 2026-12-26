@@ -1,80 +1,77 @@
 <!--
 FILE: docs/operations/github-automation-app.md
-PURPOSE: Operations runbook for provisioning the GitHub Automation App used by branch-sync and auto-merge workflows, and recovering pull requests stranded in action_required CI deadlocks.
+PURPOSE: Operations runbook for provisioning the GitHub Automation App used by PR branch-sync workflows and recovering PRs stranded in `action_required`.
 LAST-VERIFIED: 2026-12-26
 CHANGE NOTES:
-  - 2026-12-26: initial runbook documenting minimum GitHub App permissions, repository secrets (AUTOMATION_APP_ID, AUTOMATION_APP_PRIVATE_KEY), installation steps, and stranded PR recovery.
+  - 2026-12-26: initial runbook documenting minimum GitHub App permissions, repository secrets, installation steps, and stranded PR recovery.
 -->
 
 # GitHub Automation App Runbook
 
+The automated PR branch-sync workflow (`.github/workflows/auto-rebase-and-merge.yml`) requires a dedicated GitHub App installation token to run `gh pr update-branch`.
+
 ## Why this App is required
 
-GitHub Actions prevents recursive workflow triggers when mutations are performed with the default `secrets.GITHUB_TOKEN`. When a branch-sync workflow runs `gh pr update-branch` with `GITHUB_TOKEN`, the resulting merge commit is authored by `github-actions[bot]` and downstream `pull_request` workflows complete immediately with `action_required` and zero jobs. Because the default branch ruleset enforces `strict_required_status_checks_policy` requiring `CI & Security Checks`, any PR updated with `GITHUB_TOKEN` becomes permanently `BLOCKED`.
+GitHub intentionally prevents commits pushed with `GITHUB_TOKEN` (`github-actions[bot]`) from triggering downstream `pull_request` workflows (or completes them immediately with `conclusion: action_required` and 0 jobs). Because the repository ruleset (`Protect Default Branch (master & main)`) enforces `strict_required_status_checks_policy: true` requiring `CI & Security Checks`, any branch update pushed with `GITHUB_TOKEN` leaves the pull request permanently `BLOCKED`.
 
-To prevent automated branch updates from poisoning passing PRs:
-
-- `.github/workflows/auto-rebase-and-merge.yml` enforces a **fail-closed token guard**: if `AUTOMATION_APP_ID` or `AUTOMATION_APP_PRIVATE_KEY` is unset, or if `actions/create-github-app-token` fails to mint an installation token, the workflow skips `gh pr update-branch` and records `Skipped (missing App token)` in `$GITHUB_STEP_SUMMARY`.
-- `.github/workflows/jules-pr-reconcile.yml` reports whether `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY` are configured on every 30-minute sweep and flags any open PR targeting `master` with zero `CI & Security Checks` runs and an `action_required` check suite as `CI deadlocked (action_required)`.
+To prevent poisoning passing pull requests, the branch-sync workflow **fails closed**: when `AUTOMATION_APP_ID` or `AUTOMATION_APP_PRIVATE_KEY` is unset, or when `actions/create-github-app-token` fails to mint a token, `gh pr update-branch` is skipped and recorded as `Skipped (missing App token)` in the workflow step summary.
 
 ## Minimum GitHub App permissions
 
-Create a dedicated, minimal-privilege GitHub App with **only** the following permissions:
+Configure the GitHub App with least-privilege permissions only:
 
-| Scope | Permission | Access level | Reason |
-|---|---|---|---|
-| Repository | `Contents` (`contents`) | **Read and write** (`contents: write`) | Required by `gh pr update-branch` to merge `master` into the PR head branch |
-| Repository | `Pull requests` (`pull-requests`) | **Read and write** (`pull-requests: write`) | Required by `gh pr update-branch` and `gh pr merge --auto --squash` |
-| Repository | `Metadata` | **Read-only** (mandatory default) | Required by GitHub for all repository-installed Apps |
-
-Do **not** grant `Administration`, `Workflows`, organization permissions, or webhook subscriptions. Disable **Webhook → Active** during App creation.
+- **Repository permissions:**
+  - `Contents`: **Read and write** (`contents: write`) — required to push merge-update commits via GitHub's update-branch API.
+  - `Pull requests`: **Read and write** (`pull-requests: write`) — required to update PR branches and enable native squash auto-merge.
+  - `Metadata`: **Read-only** (mandatory GitHub default).
+- **Account permissions:** None.
+- **Webhooks:** Disabled (`Active` unchecked; tokens are minted on demand via `actions/create-github-app-token`).
+- **Installation scope:** `Only select repositories` → select only this repository.
 
 ## Creation and installation steps
 
-1. Open **GitHub Settings → Developer settings → GitHub Apps → New GitHub App** (or the equivalent organization/account settings page).
-2. Configure the App:
-   - **GitHub App name:** e.g. `capewise-pr-automation` (must be globally unique on GitHub).
-   - **Homepage URL:** `https://github.com/220631948/capewise`.
-   - **Webhook:** uncheck **Active**.
-   - **Repository permissions:** set `Contents` to **Read and write** and `Pull requests` to **Read and write**.
-   - **Where can this GitHub App be installed?:** select **Only on this account**.
-3. Click **Create GitHub App**.
-4. Record the **Client ID** shown on the App's **General** settings page (recommended by `actions/create-github-app-token` v3; the numeric App ID is also accepted under `client-id:`).
-5. Under **Private keys**, click **Generate a private key** to download the `.pem` file. Store it securely and delete the local copy after saving it to repository secrets.
-6. In the left sidebar, select **Install App**, choose the account owning `220631948/capewise`, select **Only select repositories → `capewise`**, and click **Install**.
+1. Open GitHub **Settings → Developer settings → GitHub Apps → New GitHub App**.
+2. Enter a descriptive name (for example, `capewise-pr-branch-sync`) and set Homepage URL to the repository URL.
+3. Uncheck **Webhook → Active**.
+4. Under **Repository permissions**, grant only `Contents: Read and write` and `Pull requests: Read and write` (`Metadata: Read-only` is selected automatically).
+5. Under **Where can this GitHub App be installed?**, select **Only on this account**, then click **Create GitHub App**.
+6. On the App's **General** page:
+   - Copy the **Client ID** (passed to `actions/create-github-app-token` v3 via `client-id`).
+   - Scroll to **Private keys** and click **Generate a private key** to download the `.pem` file.
+7. Open **Install App** in the left sidebar, install it on the repository owner account, choose **Only select repositories**, and select this repository.
 
 ## Repository secrets
 
-Navigate to **Repository Settings → Secrets and variables → Actions → Repository secrets** and add:
+Add the following repository secrets under **Repository Settings → Secrets and variables → Actions → Repository secrets** (never commit values, App IDs, or private keys to the repository):
 
-| Secret name | Value | Notes |
-|---|---|---|
-| `AUTOMATION_APP_ID` | GitHub App **Client ID** (or numeric App ID) | Passed to `actions/create-github-app-token` via `client-id:` |
-| `AUTOMATION_APP_PRIVATE_KEY` | Full contents of the generated `.pem` private key | Include the `-----BEGIN RSA PRIVATE KEY-----` and `-----END RSA PRIVATE KEY-----` lines |
+| Secret name | Value |
+|---|---|
+| `AUTOMATION_APP_ID` | GitHub App **Client ID** from the App's General settings page |
+| `AUTOMATION_APP_PRIVATE_KEY` | Full contents of the downloaded `.pem` private key file |
 
-Never commit App IDs, Client IDs, installation tokens, or private keys to the repository or print them in workflow logs.
+### Verify configuration
 
-## Verification
+1. Manually run **Jules PR Reconciliation** (`.github/workflows/jules-pr-reconcile.yml`) via `workflow_dispatch`.
+2. In the run's step summary under **GitHub settings health check**, confirm:
+   - `GitHub App automation secrets: AUTOMATION_APP_ID and AUTOMATION_APP_PRIVATE_KEY configured`
+3. Trigger **Auto-Update PR Branches and Auto-Merge** (`.github/workflows/auto-rebase-and-merge.yml`) via `workflow_dispatch` on a single stale PR (`pr_number`) and confirm `CI & Security Checks` starts normally without `action_required`.
 
-1. Trigger `.github/workflows/jules-pr-reconcile.yml` via **Actions → Jules PR Reconciliation → Run workflow** and confirm the **GitHub settings health check** summary reports:
-   - `Automation GitHub App secrets (AUTOMATION_APP_ID, AUTOMATION_APP_PRIVATE_KEY): configured`
-2. Trigger `.github/workflows/auto-rebase-and-merge.yml` via **Actions → Auto-Update PR Branches and Auto-Merge → Run workflow** with a single clean, behind PR number (`pr_number`).
-3. Confirm the branch updates as the GitHub App and `CI & Security Checks` starts and completes without `action_required`.
+## Recovering already-stranded (`action_required`) pull requests
 
-## Recovering already-stranded pull requests
+`.github/workflows/jules-pr-reconcile.yml` flags any open pull request targeting `master` with zero `CI & Security Checks` runs and an `action_required` check suite as `CI deadlocked (action_required)` in its step summary.
 
-Any open PR whose current head commit was pushed by `github-actions[bot]` (and therefore has zero `CI & Security Checks` runs and `action_required` check suites) needs a fresh commit authored/pushed by a non-`GITHUB_TOKEN` actor to re-trigger CI:
+Because `action_required` check suites with 0 jobs cannot be cleared by re-running the deadlocked suite alone, each stranded PR branch needs a fresh non-`github-actions[bot]` commit:
 
-1. Ensure `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY` are provisioned and verified (above).
-2. Either:
-   - **Wait for or trigger a branch sync** once `master` advances (or run `auto-rebase-and-merge.yml` via `workflow_dispatch` with `pr_number`), which pushes a fresh merge commit using the GitHub App token; **or**
-   - **Push an empty commit** from a maintainer workstation on the stranded PR branch:
-     ```bash
-     git fetch origin
-     git checkout <pr-branch>
-     git commit --allow-empty -m "chore(ci): retrigger CI checks after App token setup"
-     git push origin <pr-branch>
-     ```
-3. Confirm `CI & Security Checks` runs and passes on the new head SHA, and verify the PR disappears from the `CI deadlocked (action_required)` list on the next `Jules PR Reconciliation` sweep.
+1. Ensure `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY` are configured (above) so future sweeps do not re-strand the branch.
+2. Push a fresh commit to the PR branch (without force-pushing or using `--admin`):
 
-See [docs/OPERATIONS.md](../OPERATIONS.md) for the broader operations and secure configuration index.
+```bash
+# Check out the stranded PR branch locally
+gh pr checkout <PR_NUMBER>
+
+# Create a fresh non-bot commit to trigger pull_request: synchronize
+git commit --allow-empty -m "chore(ci): retrigger CI checks after automation app setup"
+git push
+```
+
+Alternatively, if `master` has advanced since the stranded commit and the GitHub App secrets are already configured, running **Auto-Update PR Branches and Auto-Merge** (`workflow_dispatch` with `pr_number: <PR_NUMBER>`) will push a fresh merge-update commit as the GitHub App and trigger `CI & Security Checks`.

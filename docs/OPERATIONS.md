@@ -1,9 +1,9 @@
 <!--
 FILE: docs/OPERATIONS.md
 PURPOSE: Supplied CapeWise v0.2 documentation; requirements/proposals remain distinct from current evidence.
-LAST-VERIFIED: 2026-12-26 (added GitHub Automation App runbook reference under Secure configuration)
+LAST-VERIFIED: 2026-12-26 (repository source inspection; runtime limits recorded below)
 CHANGE NOTES:
-  - 2026-12-26: linked `docs/operations/github-automation-app.md` under Secure configuration for GitHub Actions branch-sync credentials and stranded PR recovery.
+  - 2026-12-26: added reference to docs/operations/github-automation-app.md under Secure configuration.
   - 2026-10-09: reconciled supplied v0.2 with the preserved working tree; no feature implementation or Git history changes.
 -->
 
@@ -25,7 +25,7 @@ CHANGE NOTES:
 - Use approved secret storage and managed service identities where possible.
 - Keep frontend variables strictly public; server secrets never present in Vite bundles.
 - Validate correct project IDs and storage accounts before deploying; fail deployment on production/emulator mismatch.
-- Configure GitHub Actions branch-sync automation credentials (`AUTOMATION_APP_ID`, `AUTOMATION_APP_PRIVATE_KEY`) using the [GitHub Automation App runbook](operations/github-automation-app.md); branch-sync workflows fail closed when these secrets are absent.
+- Configure GitHub Actions branch-sync credentials (`AUTOMATION_APP_ID`, `AUTOMATION_APP_PRIVATE_KEY`) via the [GitHub Automation App runbook](operations/github-automation-app.md) so automated PR branch updates run with least-privilege App tokens instead of `GITHUB_TOKEN`.
 
 ## Deployment runbook (template)
 

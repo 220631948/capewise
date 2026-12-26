@@ -73,11 +73,10 @@
 #     `no-autoupdate` skip both; retired `.github/workflows/update-jules-prs.yml`
 #     so this workflow is the sole owner of automated PR branch syncing
 #     under the `pr-branch-sync-sweep` concurrency group.
-#   - 2026-12-26: enforced fail-closed token guard on `gh pr update-branch`
-#     so missing/unminted GitHub App tokens skip branch updates instead of
-#     falling back to `GITHUB_TOKEN` (which strands PRs in `action_required`),
-#     while preserving read-only inspection and safe auto-merge enablement
-#     for already up-to-date PRs.
+#   - 2026-12-26: added fail-closed token guard in `update-pr-branches`
+#     so `gh pr update-branch` is skipped whenever the minted GitHub App
+#     token is empty, preventing `github-actions[bot]` merge commits from
+#     deadlocking downstream `pull_request` workflows in `action_required`.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -148,7 +147,7 @@ jobs:
           if [[ -n "$AUTOMATION_APP_ID" && -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; skipping gh pr update-branch (fail-closed). Read-only status checks and auto-merge on up-to-date PRs will continue with GITHUB_TOKEN. See docs/operations/github-automation-app.md."
+            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; branch updates will be skipped to avoid action_required CI deadlocks (see docs/operations/github-automation-app.md)."
             echo "configured=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -169,7 +168,7 @@ jobs:
           steps.app_token.outputs.token == ''
         shell: bash
         run: |
-          echo "::warning::Failed to mint GitHub App installation token; skipping gh pr update-branch (fail-closed). Read-only status checks and auto-merge on up-to-date PRs will continue with GITHUB_TOKEN. See docs/operations/github-automation-app.md."
+          echo "::warning::Failed to mint GitHub App installation token; branch updates will be skipped to avoid action_required CI deadlocks (see docs/operations/github-automation-app.md)."
 
       - name: Update clean open PR branches and ensure auto-merge
         shell: bash
@@ -184,17 +183,10 @@ jobs:
           {
             echo "## PR Branch Update & Auto-Merge Sweep — $(date -u '+%Y-%m-%d %H:%M UTC')"
             echo ""
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          if [[ "$HAS_APP_TOKEN" != "true" ]]; then
-            echo "::warning::GitHub App installation token unavailable; skipping gh pr update-branch for behind PRs (fail-closed). See docs/operations/github-automation-app.md."
-            {
-              echo "> ⚠️ **Fail-closed guard active:** GitHub App installation token is unavailable. Stale PR branches will be marked \`Skipped (missing App token)\` rather than updated with \`GITHUB_TOKEN\`. Read-only inspection and auto-merge enablement on already up-to-date PRs will still run. See \`docs/operations/github-automation-app.md\`."
+            if [[ "$HAS_APP_TOKEN" != "true" ]]; then
+              echo "> ⚠️ **Branch updates skipped (missing App token):** GitHub App installation token is unavailable. \`gh pr update-branch\` will not run with \`GITHUB_TOKEN\` to prevent \`action_required\` CI deadlocks. Read-only inspection and \`gh pr merge --auto --squash\` on up-to-date PRs remain enabled. See \`docs/operations/github-automation-app.md\`."
               echo ""
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-          {
+            fi
             echo "| PR | Branch | Branch Update | Auto-Merge |"
             echo "|----|--------|---------------|------------|"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -221,8 +213,8 @@ jobs:
           UP_TO_DATE_COUNT=0
           AUTOMERGE_ENABLED_COUNT=0
           AUTOMERGE_SKIPPED_COUNT=0
+          MISSING_TOKEN_SKIP_COUNT=0
           SKIPPED_COUNT=0
-          SKIPPED_MISSING_TOKEN_COUNT=0
           ERROR_COUNT=0
 
           while IFS= read -r pr; do
@@ -285,16 +277,15 @@ jobs:
             CURRENT_HEAD_SHA="$HEAD_SHA"
             BRANCH_UPDATED="false"
             UPDATE_FAILED="false"
-            UPDATE_SKIPPED_TOKEN="false"
 
             if [[ $COMPARE_EXIT -eq 0 && "$BEHIND_BY" == "0" ]]; then
               echo "PR #$PR_NUM: already up-to-date with master."
               UP_TO_DATE_COUNT=$((UP_TO_DATE_COUNT + 1))
             elif [[ "$HAS_APP_TOKEN" != "true" ]]; then
-              echo "PR #$PR_NUM: skipping branch update (missing App token; behind_by=${BEHIND_BY:-unknown})."
+              echo "::warning::PR #$PR_NUM: skipping gh pr update-branch because GitHub App installation token is unavailable (behind_by=${BEHIND_BY:-unknown})."
               UPDATE_STATUS="Skipped (missing App token)"
-              UPDATE_SKIPPED_TOKEN="true"
-              SKIPPED_MISSING_TOKEN_COUNT=$((SKIPPED_MISSING_TOKEN_COUNT + 1))
+              MISSING_TOKEN_SKIP_COUNT=$((MISSING_TOKEN_SKIP_COUNT + 1))
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
             else
               echo "PR #$PR_NUM: updating branch with master (behind_by=${BEHIND_BY:-unknown})..."
               UPDATE_EXIT=0
@@ -330,8 +321,6 @@ jobs:
               AUTOMERGE_SKIPPED_COUNT=$((AUTOMERGE_SKIPPED_COUNT + 1))
             elif [[ "$UPDATE_FAILED" == "true" ]]; then
               AUTOMERGE_STATUS="Skipped (branch update failed)"
-            elif [[ "$UPDATE_SKIPPED_TOKEN" == "true" && "$HAS_AUTOMERGE" != "true" ]]; then
-              AUTOMERGE_STATUS="Skipped (missing App token)"
             elif [[ "$HAS_AUTOMERGE" != "true" ]]; then
               MERGE_EXIT=0
               MERGE_OUTPUT=$(gh pr merge "$PR_NUM" \
@@ -366,8 +355,8 @@ jobs:
             echo "- Already up-to-date: $UP_TO_DATE_COUNT"
             echo "- Auto-merge newly enabled: $AUTOMERGE_ENABLED_COUNT"
             echo "- Auto-merge skipped (manual-review / opt-out): $AUTOMERGE_SKIPPED_COUNT"
-            echo "- Skipped (missing App token): $SKIPPED_MISSING_TOKEN_COUNT"
-            echo "- Branch update skipped (draft / fork / do-not-merge / no-autoupdate / conflict): $SKIPPED_COUNT"
+            echo "- Branch update skipped (missing App token): $MISSING_TOKEN_SKIP_COUNT"
+            echo "- Branch update skipped (total: draft / fork / do-not-merge / no-autoupdate / conflict / missing App token): $SKIPPED_COUNT"
             echo "- Per-PR update errors: $ERROR_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
