@@ -124,7 +124,7 @@
  *   - All header icon buttons min 44px + focus-visible:ring-2 focus-ring; contrast AA via surface-600/700
  * ============================================================
  */
-import React, { useState, useEffect, useId, Suspense } from 'react';
+import React, { useState, useEffect, useId, useRef, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
@@ -159,6 +159,7 @@ import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import type { ParcelRecord } from '@/types/domain';
 import { AppTitleContext, useAppRouteTitle } from '@/hooks/useAppRouteTitle';
+import { AppScrollContainerContext } from '@/hooks/useAppScrollContainer';
 import { useRouteTitleFallback } from '@/hooks/useRouteMeta';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { useApiErrorStore } from '@/lib/apiError';
@@ -192,6 +193,7 @@ export const AppLayout = () => {
   // WCAG 2.2 SC 2.4.2: sync document.title and polite route announcements unconditionally
   // above the !isAuthReady early return to prevent React #310 on guest loads.
   const { announcement: routeAnnouncement, contextValue: titleContextValue } = useAppRouteTitle();
+  const mainScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between
@@ -305,6 +307,7 @@ export const AppLayout = () => {
 
   return (
     <AppTitleContext.Provider value={titleContextValue}>
+    <AppScrollContainerContext.Provider value={mainScrollContainerRef}>
     <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-primary-500/20 selection:text-primary-700 dark:selection:text-primary-300 transition-colors duration-200">
 
       {/* Route-change polite live region (WCAG 2.2 SC 2.4.2 / SPA announcement) */}
@@ -613,7 +616,11 @@ export const AppLayout = () => {
 
         {/* Dynamic Outlet Route Layout rendering */}
         <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
-          <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col scroll-pad-has-bottom-bar">
+          <div
+            ref={mainScrollContainerRef}
+            data-scroll-padding-container="true"
+            className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col scroll-pad-has-bottom-bar"
+          >
             <RouteErrorBoundary
               shellName="app-layout"
               fallbackRoute="/app/map"
@@ -638,6 +645,7 @@ export const AppLayout = () => {
       </div>
 
     </div>
+    </AppScrollContainerContext.Provider>
     </AppTitleContext.Provider>
   );
 };
