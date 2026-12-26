@@ -27,6 +27,7 @@ import React from 'react';
 import { Check, Minus, FileDown, Shield } from 'lucide-react';
 import { WD_STAT_01_NO_PI_CLEARED } from '@/config/complianceFlags';
 import { cn } from '@/lib/utils';
+import { Table, TableHead } from '@/components/ui/Table';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
 
@@ -186,38 +187,40 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
       </div>
 
       {/* Side-by-side Feature Comparison Matrix */}
-      <div className="overflow-x-auto rounded-lg border border-surface-200">
-        <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="bg-surface-100 border-b border-surface-200">
-              <th scope="col" className="py-2 px-2.5 font-semibold text-surface-700">
-                Included capability
-              </th>
-              <th scope="col" className="py-2 px-2.5 text-center font-bold text-surface-900">
-                Tier 1 (R199)
-              </th>
-              <th scope="col" className="py-2 px-2.5 text-center font-bold text-primary-600 dark:text-primary-400">
-                Tier 2 (R450)
-              </th>
+      <Table
+        caption="Dossier tier feature comparison"
+        wrapperClassName="rounded-lg border border-surface-200"
+        className="w-full text-left border-collapse text-xs"
+      >
+        <thead>
+          <tr className="bg-surface-100 border-b border-surface-200">
+            <TableHead className="h-auto py-2 px-2.5 font-semibold text-surface-700">
+              Included capability
+            </TableHead>
+            <TableHead className="h-auto py-2 px-2.5 text-center font-bold text-surface-900">
+              Tier 1 (R199)
+            </TableHead>
+            <TableHead className="h-auto py-2 px-2.5 text-center font-bold text-primary-600 dark:text-primary-400">
+              Tier 2 (R450)
+            </TableHead>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-surface-200 bg-surface-50">
+          {COMPARISON_ROWS.map((row) => (
+            <tr key={row.label}>
+              <TableHead scope="row" className="h-auto py-1.5 px-2.5 font-medium text-surface-700">
+                {row.label}
+              </TableHead>
+              <td className="py-1.5 px-2.5 text-center">
+                {renderCellValue(row.tier1, 'Tier 1')}
+              </td>
+              <td className="py-1.5 px-2.5 text-center">
+                {renderCellValue(row.tier2, 'Tier 2')}
+              </td>
             </tr>
-          </thead>
-          <tbody className="divide-y divide-surface-200 bg-surface-50">
-            {COMPARISON_ROWS.map((row) => (
-              <tr key={row.label}>
-                <th scope="row" className="py-1.5 px-2.5 font-medium text-surface-700">
-                  {row.label}
-                </th>
-                <td className="py-1.5 px-2.5 text-center">
-                  {renderCellValue(row.tier1, 'Tier 1')}
-                </td>
-                <td className="py-1.5 px-2.5 text-center">
-                  {renderCellValue(row.tier2, 'Tier 2')}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          ))}
+        </tbody>
+      </Table>
 
       {/* Static Redacted Sample PDF Link + WD-STAT-01 Notice */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

@@ -52,6 +52,8 @@
  *   - 2026-12-06 (Beyond Limits Cycle 2): Added development_precedent,
  *     heritage_status, flood_risk_check, comparable_sales, and multi-step
  *     parcel_due_diligence intents with extractErfAndSuburb() & extractYearBuilt().
+ *   - 2026-12-25: Bounded TAX_AMOUNT_PATTERN quantifiers and added leading
+ *     boundary lookbehind to eliminate polynomial ReDoS on repeated digits.
  *
  * AI AGENT NOTES:
  *   - Do not invent intents or tools here that the registry does not expose;
@@ -210,13 +212,14 @@ export function extractRadiusMeters(query: string): number | undefined {
 export const DEFAULT_TAX_CAPEX_ZAR = 10_000_000;
 export const MAX_TAX_CAPEX_ZAR = 10_000_000_000;
 
-// Simple bounded amount pattern (no nested quantifiers): optional `R`
+// Strictly bounded amount pattern (linear time, no unbounded quantifiers or
+// overlapping digit groups): leading non-alphanumeric boundary, optional `R`
 // prefix, digits with optional commas/decimals and optional sign (so
 // `R-5m` is seen and rejected, not silently re-read as `5m`), optional
 // k/m/b or thousand/million/billion multiplier, word boundary so
 // `13quad` never parses as an amount.
 const TAX_AMOUNT_PATTERN =
-  /(?:R\s?)?(-?\d[\d,]*\.?\d*)\s*(billion|million|thousand|[kmb])?\b/gi;
+  /(?<![\dA-Za-z])(?:R\s?)?(-?\d[\d,]{0,20}(?:\.\d{1,6})?)(?:\s{0,4}(billion|million|thousand|[kmb]))?\b/gi;
 
 const TAX_AMOUNT_MULTIPLIERS: Record<string, number> = {
   k: 1_000,

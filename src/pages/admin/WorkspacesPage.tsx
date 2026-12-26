@@ -34,10 +34,12 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { Table, TableHead } from '@/components/ui/Table';
 import { useToast } from '@/components/ui/useToast';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, doc } from 'firebase/firestore';
 import { updateDoc } from '@/lib/safeFirestore';
+import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface WorkspaceRecord {
@@ -114,7 +116,7 @@ export const WorkspacesPage: React.FC = () => {
               seatCount: data.seatCount || 1,
               maxSeats: data.maxSeats || 5,
               adminEmail: data.adminEmail || 'admin@workspace.co.za',
-              createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : '2025-01-01',
+              createdAt: toFirestoreDate(data.createdAt)?.toISOString() ?? '2025-01-01',
               status: data.status || 'active',
             };
           });
@@ -263,15 +265,15 @@ export const WorkspacesPage: React.FC = () => {
 
       {/* Workspaces Table */}
       <div className="rounded-xl border border-surface-200 dark:border-surface-800 overflow-hidden bg-surface-50 dark:bg-surface-900 shadow-2xs">
-        <table className="w-full text-left text-sm border-collapse">
+        <Table disableWrapper caption="Organization workspaces and seat utilization" className="w-full text-left text-sm border-collapse">
           <thead className="bg-surface-100 dark:bg-surface-800/60 text-xs font-semibold uppercase text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-800">
             <tr>
-              <th className="px-4 py-3">Workspace Name</th>
-              <th className="px-4 py-3">Subscription Tier</th>
-              <th className="px-4 py-3">Seat Utilization</th>
-              <th className="px-4 py-3">Admin Email</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3 text-right">Actions</th>
+              <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">Workspace Name</TableHead>
+              <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">Subscription Tier</TableHead>
+              <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">Seat Utilization</TableHead>
+              <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">Admin Email</TableHead>
+              <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">Status</TableHead>
+              <TableHead className="h-auto px-4 py-3 font-semibold text-inherit text-right">Actions</TableHead>
             </tr>
           </thead>
           <tbody className="divide-y divide-surface-200 dark:divide-surface-800">
@@ -327,7 +329,7 @@ export const WorkspacesPage: React.FC = () => {
               );
             })}
           </tbody>
-        </table>
+        </Table>
       </div>
 
       {/* Seat Allocation Dialog */}

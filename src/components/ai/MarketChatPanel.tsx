@@ -39,10 +39,9 @@
  *
  * CHANGE NOTES:
  *   - Feature list is sliced to 50 items to bound prompt size.
- *   - The file opens with a leading blank line (line 1) — keep it intact.
  *   - Streaming failure appends a fallback apology message.
- *   - 2026-12-25: Added AbortController and stream generation guard so clearing
- *     or closing the panel aborts active requests and ignores late chunks.
+ *   - 2026-12-25: Added AbortController and stream generation guarding on clear,
+ *     close, and unmount so active streams cancel cleanly without stale chunks.
  *
  * AI AGENT NOTES:
  *   - Keep the 50-feature cap; unbounded context will bloat the prompt.

@@ -37,6 +37,7 @@
  *   Output: Dispatches geometric actions, measurements, and buffer results
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Converted SiteMeasurementHUD and ArcGisSpatialGeoprocessingHUD to React.lazy() inside existing local Suspense wrappers.
  *    - 2026-11-29 (unslop pass 8/9): the intersecting-parcel count is now quiet mono
  *     text with a centre-dot separator instead of a filled rounded-full pill (L4).
  *     Sparkles animate-pulse on the Similar-Parcels HUD tile replaced with a static
@@ -73,8 +74,8 @@ const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/Paramet
 const IntersectionResultsPanel = lazy(() => import("@/components/map/intersection/IntersectionResultsPanel").then(m => ({ default: m.IntersectionResultsPanel })));
 const SelectionWorkbench = lazy(() => import("@/components/map/selection/SelectionWorkbench").then(m => ({ default: m.SelectionWorkbench })));
 const FeatureAttributeTable = lazy(() => import("@/components/map/selection/FeatureAttributeTable").then(m => ({ default: m.FeatureAttributeTable })));
-import { SiteMeasurementHUD } from "@/components/map/SiteMeasurementHUD";
-import { ArcGisSpatialGeoprocessingHUD } from "@/components/map/ArcGisSpatialGeoprocessingHUD";
+const SiteMeasurementHUD = lazy(() => import("@/components/map/SiteMeasurementHUD").then(m => ({ default: m.SiteMeasurementHUD })));
+const ArcGisSpatialGeoprocessingHUD = lazy(() => import("@/components/map/ArcGisSpatialGeoprocessingHUD").then(m => ({ default: m.ArcGisSpatialGeoprocessingHUD })));
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { useOptionalMapWorkspace } from "./MapWorkspaceContext";
 import type { DrawMode } from "@/components/map/DrawToolbar";

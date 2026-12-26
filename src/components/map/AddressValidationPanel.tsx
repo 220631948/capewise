@@ -44,6 +44,7 @@ import React, { useState, useEffect } from 'react';
 import { ShieldCheck, SearchCheck, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
 interface AddressValidationPanelProps {
     address: string;
@@ -57,7 +58,7 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
         const validate = async () => {
             setLoading(true);
             try {
-                const res = await fetch('/api/maps/addressvalidation', {
+                const res = await fetchWithAuthRetry('/api/maps/addressvalidation', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ addressLines: [address] })
@@ -87,7 +88,7 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
                 <CardTitle className="text-xs font-bold uppercase tracking-widest text-state-success flex items-center justify-between">
                     <span className="flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-state-success" /> Authority Validation</span>
                     {verdict.addressComplete ? (
-                        <Badge className="bg-state-success-solid text-white border-0 text-[9px] h-4">Complete</Badge>
+                        <Badge variant="success" className="text-[9px] h-4">Complete</Badge>
                     ) : (
                         <Badge variant="outline" className="text-state-warning border-state-warning-border text-[9px] h-4">Partial</Badge>
                     )}
