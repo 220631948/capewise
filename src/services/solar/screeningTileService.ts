@@ -34,15 +34,23 @@
  *   - OQ1 pending: PMTiles vs vector tiles format decision.
  */
 
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type express from 'express';
 import { fetchPvgisTmy, type TmyDataset } from './pvgisAdapter';
 import { TARIFF_PLANS_REGISTRY } from './tariffPlanStore';
 import { resolveSolarProviderKey } from './solarProviderKey';
+import { safeErrorMessage } from '../../server/http/sendSafeError.ts';
+
+export type ScreeningMetricType = 'roi' | 'capacity' | 'payback' | 'co2';
+
+const VALID_METRICS: ReadonlySet<string> = new Set<ScreeningMetricType>(['roi', 'capacity', 'payback', 'co2']);
 
 export interface SuburbSolarMetric {
   suburbId: string;
   suburbName: string;
   centroid: [number, number]; // [lng, lat]
-  metric: 'roi' | 'capacity' | 'payback' | 'co2';
+  metric: ScreeningMetricType;
   value: number;
   unit: string;
   provenance: 'Verified' | 'Modelled' | 'Assumed' | 'Unavailable';
@@ -57,24 +65,41 @@ export interface ScreeningTileProps {
   data: SuburbSolarMetric[];
 }
 
-const CAPE_TOWN_SUBURB_CENTROIDS: Array<{
+export interface ScreeningMetricsSnapshot {
+  metrics: SuburbSolarMetric[];
+  tileVersion: string;
+  generatedAt: string;
+  suburbCount: number;
+}
+
+interface SuburbCentroidEntry {
   suburbId: string;
   suburbName: string;
   centroid: [number, number];
   estimatedRoofAreaM2: number; // placeholder until Open Buildings integration
-}> = [
-  { suburbId: 'cape_town_cbd', suburbName: 'Cape Town CBD', centroid: [18.4182, -33.9234], estimatedRoofAreaM2: 15000 },
-  { suburbId: 'sea_point', suburbName: 'Sea Point', centroid: [18.3897, -33.9150], estimatedRoofAreaM2: 8000 },
-  { suburbId: 'observatory', suburbName: 'Observatory', centroid: [18.4572, -33.9396], estimatedRoofAreaM2: 6000 },
-  { suburbId: 'woodstock', suburbName: 'Woodstock', centroid: [18.4432, -33.9162], estimatedRoofAreaM2: 5500 },
-  { suburbId: 'salt_river', suburbName: 'Salt River', centroid: [18.4556, -33.9281], estimatedRoofAreaM2: 7000 },
-  { suburbId: 'claremont', suburbName: 'Claremont', centroid: [18.4619, -33.9819], estimatedRoofAreaM2: 12000 },
-  { suburbId: 'wynberg', suburbName: 'Wynberg', centroid: [18.4595, -34.0129], estimatedRoofAreaM2: 9000 },
-  { suburbId: ' Stellenbosch', suburbName: 'Stellenbosch', centroid: [18.8602, -33.9361], estimatedRoofAreaM2: 11000 },
+  referenceStation: { lat: number; lon: number };
+}
+
+const CAPE_TOWN_SUBURB_CENTROIDS: readonly SuburbCentroidEntry[] = [
+  { suburbId: 'cape_town_cbd', suburbName: 'Cape Town CBD', centroid: [18.4182, -33.9234], estimatedRoofAreaM2: 15000, referenceStation: { lat: -33.9249, lon: 18.4241 } },
+  { suburbId: 'sea_point', suburbName: 'Sea Point', centroid: [18.3897, -33.9150], estimatedRoofAreaM2: 8000, referenceStation: { lat: -33.9249, lon: 18.4241 } },
+  { suburbId: 'observatory', suburbName: 'Observatory', centroid: [18.4572, -33.9396], estimatedRoofAreaM2: 6000, referenceStation: { lat: -33.9249, lon: 18.4241 } },
+  { suburbId: 'woodstock', suburbName: 'Woodstock', centroid: [18.4432, -33.9162], estimatedRoofAreaM2: 5500, referenceStation: { lat: -33.9249, lon: 18.4241 } },
+  { suburbId: 'salt_river', suburbName: 'Salt River', centroid: [18.4556, -33.9281], estimatedRoofAreaM2: 7000, referenceStation: { lat: -33.9249, lon: 18.4241 } },
+  { suburbId: 'claremont', suburbName: 'Claremont', centroid: [18.4619, -33.9819], estimatedRoofAreaM2: 12000, referenceStation: { lat: -33.9249, lon: 18.4241 } },
+  { suburbId: 'wynberg', suburbName: 'Wynberg', centroid: [18.4595, -34.0129], estimatedRoofAreaM2: 9000, referenceStation: { lat: -33.9249, lon: 18.4241 } },
+  { suburbId: 'stellenbosch', suburbName: 'Stellenbosch', centroid: [18.8602, -33.9361], estimatedRoofAreaM2: 11000, referenceStation: { lat: -34.0757, lon: 18.8433 } },
 ] as const;
 
 const ACTIVE_TARIFF = TARIFF_PLANS_REGISTRY['coct-residential-home-user-2024-2025'];
 const TILE_VERSION = '2026-11-12-v1';
+
+let cachedScreeningSnapshot: ScreeningMetricsSnapshot | null = null;
+
+function resolveFixturesDir(): string | undefined {
+  const cwdFixtures = resolve(process.cwd(), 'fixtures/pvgis');
+  return existsSync(cwdFixtures) ? cwdFixtures : undefined;
+}
 
 /**
  * Orientation factor for Southern Hemisphere: cos(abs(azimuth - 0°)),
@@ -91,7 +116,7 @@ function orientationFactor(azimuthDegrees: number): number {
  * Score = roofAreaM2 × annualGhKwhM2 × orientationFactor × (1 - shadingFactor) × activeTariffRate
  */
 function computeSuburbOpportunityScore(
-  suburb: (typeof CAPE_TOWN_SUBURB_CENTROIDS)[number],
+  suburb: SuburbCentroidEntry,
   tmy: TmyDataset
 ): SuburbSolarMetric[] {
   const roofAreaM2 = suburb.estimatedRoofAreaM2;
@@ -102,7 +127,7 @@ function computeSuburbOpportunityScore(
   const orientation = orientationFactor(0);
 
   // Shading factor: 0 (no shade) to 1 (fully shaded)
-  // Placeholder: 0.2 average shading until astronomy core shading mask is integrated (D-16)
+  // Placeholder: 0.2 average shading until astronomy core shading mask is integrated
   const shadingFactor = 0.2;
 
   const annualYieldKwh = roofAreaM2 * annualGhKwhM2 * orientation * (1 - shadingFactor) * 0.85; // 0.85 derate
@@ -120,7 +145,7 @@ function computeSuburbOpportunityScore(
       value: Math.round(annualRoiZar * 100) / 100,
       unit: 'ZAR/yr',
       provenance: 'Modelled',
-      sourceCitation: 'PVGIS TMY v6 · CoCT Home User tariff · USER_AUTHORED roof estimate',
+      sourceCitation: 'PVGIS TMY v6 · CoCT Home User tariff · estimated suburb roof area',
       tileVersion: TILE_VERSION,
     },
     {
@@ -131,7 +156,7 @@ function computeSuburbOpportunityScore(
       value: Math.round(systemKwp * 10) / 10,
       unit: 'kWp',
       provenance: 'Modelled',
-      sourceCitation: 'PVGIS TMY v6 · CoCT Home User tariff · USER_AUTHORED roof estimate',
+      sourceCitation: 'PVGIS TMY v6 · CoCT Home User tariff · estimated suburb roof area',
       tileVersion: TILE_VERSION,
     },
     {
@@ -142,7 +167,7 @@ function computeSuburbOpportunityScore(
       value: Math.round(paybackYears * 10) / 10,
       unit: 'years',
       provenance: 'Modelled',
-      sourceCitation: 'PVGIS TMY v6 · CoCT Home User tariff · USER_AUTHORED roof estimate',
+      sourceCitation: 'PVGIS TMY v6 · CoCT Home User tariff · estimated suburb roof area',
       tileVersion: TILE_VERSION,
     },
     {
@@ -161,41 +186,55 @@ function computeSuburbOpportunityScore(
 
 /**
  * Fetch PVGIS TMY for a suburb centroid with cache + golden fixture fallback.
+ * When offlineOnly is true, uses checked-in Cape Town reference station fixtures
+ * and makes zero live PVGIS network calls.
  */
-async function fetchSuburbTmy(lat: number, lon: number): Promise<TmyDataset | null> {
-  const providerKey = resolveSolarProviderKey(process.env);
+async function fetchSuburbTmy(
+  suburb: SuburbCentroidEntry,
+  options: { offlineOnly: boolean }
+): Promise<TmyDataset | null> {
+  resolveSolarProviderKey(process.env);
+  const fixturesDir = resolveFixturesDir();
+  const [lon, lat] = suburb.centroid;
+
   try {
     return await fetchPvgisTmy({
       lat,
       lon,
       startyear: 2005,
       endyear: 2020,
-      offlineOnly: false, // live first, fall back to golden fixtures
+      offlineOnly: options.offlineOnly,
+      fixturesDir,
     });
   } catch {
-    // PVGIS unavailable — return null; caller marks as Unavailable
-    return null;
+    // Fall back to nearest Cape Town checked-in PVGIS TMY reference station fixture
+    try {
+      return await fetchPvgisTmy({
+        lat: suburb.referenceStation.lat,
+        lon: suburb.referenceStation.lon,
+        startyear: 2005,
+        endyear: 2020,
+        offlineOnly: true,
+        fixturesDir,
+      });
+    } catch {
+      // PVGIS unavailable — return null; caller marks as Unavailable
+      return null;
+    }
   }
 }
 
-/**
- * Main batch entry point. Generates screening tiles for all Cape Town suburbs.
- */
-export async function generateScreeningTiles(): Promise<{
-  suburbCount: number;
-  tileCount: number;
-  generationDurationMs: number;
-  pvgisCacheHitRate: number;
-  outputPath: string;
+async function computeAllSuburbMetrics(options: { offlineOnly: boolean }): Promise<{
+  metrics: SuburbSolarMetric[];
+  pvgisCalls: number;
+  pvgisCacheHits: number;
 }> {
-  const startTime = Date.now();
   const metrics: SuburbSolarMetric[] = [];
   let pvgisCalls = 0;
   let pvgisCacheHits = 0;
 
   for (const suburb of CAPE_TOWN_SUBURB_CENTROIDS) {
-    const [lon, lat] = suburb.centroid;
-    const tmy = await fetchSuburbTmy(lat, lon);
+    const tmy = await fetchSuburbTmy(suburb, options);
     pvgisCalls++;
 
     if (tmy) {
@@ -220,12 +259,36 @@ export async function generateScreeningTiles(): Promise<{
     }
   }
 
+  return { metrics, pvgisCalls, pvgisCacheHits };
+}
+
+/**
+ * Main batch entry point. Generates screening metrics for all Cape Town suburbs
+ * and populates the in-memory cache until PMTiles serialization is complete.
+ */
+export async function generateScreeningTiles(options?: { offlineOnly?: boolean }): Promise<{
+  suburbCount: number;
+  tileCount: number;
+  generationDurationMs: number;
+  pvgisCacheHitRate: number;
+  outputPath: string;
+}> {
+  const startTime = Date.now();
+  const { metrics, pvgisCalls, pvgisCacheHits } = await computeAllSuburbMetrics({
+    offlineOnly: options?.offlineOnly ?? false,
+  });
+
+  cachedScreeningSnapshot = {
+    metrics,
+    tileVersion: TILE_VERSION,
+    generatedAt: new Date().toISOString(),
+    suburbCount: CAPE_TOWN_SUBURB_CENTROIDS.length,
+  };
+
   const generationDurationMs = Date.now() - startTime;
   const tileCount = metrics.length;
   const outputPath = `app-uploads/tiles/solar/screening/${new Date().toISOString().slice(0, 10)}.pmtiles`;
 
-  // TODO (OQ1): Serialize to PMTiles archive once format decided.
-  // For now, write JSON manifest alongside for development.
   console.log('[screening-tiles] Generated', {
     suburbCount: CAPE_TOWN_SUBURB_CENTROIDS.length,
     tileCount,
@@ -244,13 +307,94 @@ export async function generateScreeningTiles(): Promise<{
 }
 
 /**
- * Get screening metrics for a specific suburb + metric combination.
- * Used by GET /api/solar/screening/parcel/:erf and tile lookup.
+ * Returns pre-computed screening metrics from the in-memory cache, computing
+ * them once from offline PVGIS fixtures on first read (zero live PVGIS traffic).
+ */
+export async function getCachedScreeningMetrics(options?: {
+  metric?: ScreeningMetricType;
+}): Promise<ScreeningMetricsSnapshot> {
+  if (!cachedScreeningSnapshot) {
+    const { metrics } = await computeAllSuburbMetrics({ offlineOnly: true });
+    cachedScreeningSnapshot = {
+      metrics,
+      tileVersion: TILE_VERSION,
+      generatedAt: new Date().toISOString(),
+      suburbCount: CAPE_TOWN_SUBURB_CENTROIDS.length,
+    };
+  }
+
+  const filtered = options?.metric
+    ? cachedScreeningSnapshot.metrics.filter((item) => item.metric === options.metric)
+    : cachedScreeningSnapshot.metrics;
+
+  return {
+    metrics: filtered,
+    tileVersion: cachedScreeningSnapshot.tileVersion,
+    generatedAt: cachedScreeningSnapshot.generatedAt,
+    suburbCount: cachedScreeningSnapshot.suburbCount,
+  };
+}
+
+/**
+ * Clears the in-memory screening metrics cache (useful in tests).
+ */
+export function clearScreeningMetricsCache(): void {
+  cachedScreeningSnapshot = null;
+}
+
+/**
+ * Get screening metrics for a specific suburb + metric combination from cache.
  */
 export function getSuburbMetric(
   suburbId: string,
-  metric: 'roi' | 'capacity' | 'payback' | 'co2'
+  metric: ScreeningMetricType
 ): SuburbSolarMetric | null {
-  // TODO: Query pre-computed tile cache / PMTiles lookup
-  return null;
+  if (!cachedScreeningSnapshot || !suburbId) {
+    return null;
+  }
+  const normalizedId = suburbId.trim().toLowerCase();
+  return (
+    cachedScreeningSnapshot.metrics.find(
+      (item) => item.suburbId.trim().toLowerCase() === normalizedId && item.metric === metric
+    ) ?? null
+  );
+}
+
+/**
+ * Express handler adapter for GET /api/solar/screening.
+ */
+export async function handleGetScreeningMetricsRequest(
+  req: express.Request,
+  res: express.Response
+): Promise<void> {
+  try {
+    const rawMetric = req.query?.metric;
+    let metricFilter: ScreeningMetricType | undefined;
+
+    if (rawMetric !== undefined && rawMetric !== '') {
+      const normalized = String(rawMetric).trim().toLowerCase();
+      if (!VALID_METRICS.has(normalized)) {
+        res.status(400).json({
+          error: 'Invalid metric parameter. Expected one of: roi, capacity, payback, co2.',
+          code: 'INVALID_METRIC',
+        });
+        return;
+      }
+      metricFilter = normalized as ScreeningMetricType;
+    }
+
+    const snapshot = await getCachedScreeningMetrics({ metric: metricFilter });
+    res.status(200).json({
+      status: 'ok',
+      tileVersion: snapshot.tileVersion,
+      generatedAt: snapshot.generatedAt,
+      suburbCount: snapshot.suburbCount,
+      metrics: snapshot.metrics,
+    });
+  } catch (err: unknown) {
+    res.status(500).json({
+      error: safeErrorMessage(err, { status: 500, message: 'Failed to load solar screening metrics' }),
+      code: 'SOLAR_SCREENING_ERROR',
+    });
+  }
 }

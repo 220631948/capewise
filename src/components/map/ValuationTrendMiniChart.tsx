@@ -28,6 +28,8 @@
  *     Rendered SVG valuation trend line
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Updated accessible chart label/summary to clearly identify the
+ *     derived 6-year trajectory as illustrative.
  *   - 2026-09-07 perf: Extracted from FeaturePopup.tsx to decouple recharts/d3
  *     from initial map bundle and parcel click interactions.
  *   - 2026-11-29 (unslop pass 8): L9 removed the emerald linearGradient area fill
@@ -69,16 +71,16 @@ export const ValuationTrendMiniChart: React.FC<ValuationTrendMiniChartProps> = (
   const firstPoint = trendData[0];
   const lastPoint = trendData[trendData.length - 1];
   const chartSummary = firstPoint && lastPoint
-    ? `AVM valuation progression from ${firstPoint.year} (${formatCurrency(firstPoint.value)}) to ${lastPoint.year} (${formatCurrency(lastPoint.value)}).`
+    ? `Illustrative valuation trajectory from ${firstPoint.year} (${formatCurrency(firstPoint.value)}) to ${lastPoint.year} (${formatCurrency(lastPoint.value)}).`
     : undefined;
 
   return (
     <AccessibleChartContainer
-      label="10-year AVM valuation trend chart"
+      label="Illustrative 6-year valuation trajectory chart"
       summary={chartSummary}
       tableData={{
-        caption: 'AVM valuation progression by year',
-        headers: ['Year', 'Valuation'],
+        caption: 'Illustrative valuation trajectory by year',
+        headers: ['Year', 'Illustrative Value'],
         rows: trendData.map((point) => [point.year, formatCurrency(point.value)]),
       }}
     >

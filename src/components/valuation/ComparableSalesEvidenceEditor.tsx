@@ -393,7 +393,7 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
                     disabled={!exportable && !row.selected}
                     onChange={() => handleToggleRow(row.id)}
                     aria-label={`Include Erf ${row.erfNumber} in objection packet`}
-                    className="mt-0.5 h-4 w-4 rounded border-surface-300 accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="mt-0.5 h-6 w-6 shrink-0 rounded border-surface-300 accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
                   <div className="space-y-0.5">
                     <div className="font-semibold text-surface-900 dark:text-surface-100">

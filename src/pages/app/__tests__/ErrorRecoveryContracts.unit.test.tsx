@@ -179,6 +179,7 @@ function makeMockBookmarksHook(overrides: Partial<ReturnType<typeof useBookmarks
     error: null,
     fetchBookmarks: async () => {},
     createBookmark: async () => 'bm-1',
+    createBookmarksBatch: async () => [],
     updateBookmark: async () => {},
     deleteBookmark: async () => {},
     ...overrides,
