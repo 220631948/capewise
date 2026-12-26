@@ -169,7 +169,7 @@ async function resolveLiveSeatMetrics(
   db: any,
   membershipService: TenantMembershipService,
   tenantId: string,
-  tenantData: Record<string, any>
+  tenantData: Record<string, unknown>
 ): Promise<{
   planId: PlanTier;
   planName: string;
@@ -198,7 +198,7 @@ async function resolveLiveSeatMetrics(
 
 function buildDirectoryRecord(
   tenantId: string,
-  tenantData: Record<string, any>,
+  tenantData: Record<string, unknown>,
   metrics: { planId: PlanTier; planName: string; currentUsers: number; maxUsers: number },
   canOverrideSeats: boolean
 ): WorkspaceDirectoryRecord {
@@ -267,7 +267,7 @@ export function createWorkspacesHandler(
                 results.push(buildDirectoryRecord(doc.id, data, metrics, false));
               }
             } catch (dbErr) {
-              console.warn('[API Workspaces DB fetch fallback]', (dbErr as any)?.message);
+              console.warn('[API Workspaces DB fetch fallback]', dbErr instanceof Error ? dbErr.message : String(dbErr));
             }
           }
           dbWorkspaces = results;
@@ -278,19 +278,19 @@ export function createWorkspacesHandler(
           const snapshots = await db.collection('tenants').limit(100).get();
           const docs = Array.isArray(snapshots?.docs) ? snapshots.docs : [];
           dbWorkspaces = await Promise.all(
-            docs.map(async (doc: any) => {
+            docs.map(async (doc: { id: string; data: () => Record<string, unknown> | undefined }) => {
               const data = doc.data() || {};
               const metrics = await resolveLiveSeatMetrics(db, membershipService, doc.id, data);
               return buildDirectoryRecord(doc.id, data, metrics, true);
             })
           );
         } catch (dbErr) {
-          console.warn('[API Workspaces DB fetch fallback]', (dbErr as any)?.message);
+          console.warn('[API Workspaces DB fetch fallback]', dbErr instanceof Error ? dbErr.message : String(dbErr));
         }
       }
 
       res.json({ success: true, workspaces: dbWorkspaces });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[API Workspaces Error]', err);
       res.status(500).json({ success: false, error: 'Failed to fetch workspaces', code: 'WORKSPACES_FETCH_FAILED' });
     }
@@ -364,7 +364,7 @@ export function createWorkspaceMembershipsHandler(
         const snapshots = await db.collection('tenants').limit(100).get().catch(() => ({ docs: [] }));
         const docs = Array.isArray(snapshots?.docs) ? snapshots.docs : [];
         platformWorkspaces = await Promise.all(
-          docs.map(async (doc: any) => {
+          docs.map(async (doc: { id: string; data: () => Record<string, unknown> | undefined }) => {
             const data = doc.data() || {};
             const metrics = await resolveLiveSeatMetrics(db, membershipService, doc.id, data);
             return {
@@ -398,7 +398,7 @@ export function createWorkspaceMembershipsHandler(
         memberships,
         ...(isSuper ? { platformWorkspaces } : {}),
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[API Workspace Memberships Error]', err);
       return res.status(500).json({
         success: false,
@@ -606,7 +606,7 @@ export function createSwitchWorkspaceHandler(
         role: targetRole,
         customToken,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[API Workspaces Switch Error]', err);
       return res.status(500).json({
         success: false,
@@ -747,7 +747,7 @@ export function createUpdateWorkspaceSeatsHandler(
         maxUsers,
         currentUsers: metrics.currentUsers,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[API Workspaces Seats Error]', err);
       return res.status(500).json({
         success: false,
