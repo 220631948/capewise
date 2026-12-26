@@ -40,6 +40,7 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Hid the Google Street View overlay badge when GoogleStreetView reports unavailable imagery.
  *   - 2026-12-24: Passed active parcel coordinates, area, zoning, suburb,
  *     erfNumber, parcelId, and municipalValuationZar into ComparableSalesPanel
  *     so ParcelDetailPage uses the shared cadastre-backed comparable engine.
@@ -121,6 +122,7 @@ export const ParcelDetailPage = ({
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
   const [linkDialogNavigateOnCreate, setLinkDialogNavigateOnCreate] = useState(false);
   const [isDownloadingDossier, setIsDownloadingDossier] = useState(false);
+  const [isStreetViewAvailable, setIsStreetViewAvailable] = useState(true);
   const [proximity, setProximity] = useState<ParcelProximitySummary>({ transit: null, safety: null });
   const [isLoadingProximity, setIsLoadingProximity] = useState(false);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
@@ -936,10 +938,13 @@ export const ParcelDetailPage = ({
                           <GoogleStreetView 
                              location={parcelData.center} 
                              className="w-full h-full"
+                             onAvailabilityChange={setIsStreetViewAvailable}
                           />
-                          <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-white text-[11px] px-2 py-0.5 rounded pointer-events-none">
-                             Google Street View™
-                          </div>
+                          {isStreetViewAvailable && (
+                            <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-surface-50 text-[11px] px-2 py-0.5 rounded pointer-events-none">
+                               Google Street View™
+                            </div>
+                          )}
                        </div>
                     </div>
                   )}
