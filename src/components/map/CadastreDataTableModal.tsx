@@ -155,6 +155,7 @@ import {
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 
 export interface CadastreParcelRecord {
   id: string;
@@ -279,6 +280,7 @@ function SortableHeadTh({
   sortOrderLabel,
   children,
   isFrozen,
+  measureRef,
 }: {
   id: string;
   label: string;
@@ -293,8 +295,15 @@ function SortableHeadTh({
   sortOrderLabel?: 'ascending' | 'descending' | 'none';
   children: React.ReactNode;
   isFrozen?: boolean;
+  measureRef?: React.RefObject<HTMLTableCellElement | null>;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const combinedRef = (node: HTMLTableCellElement | null) => {
+    setNodeRef(node);
+    if (measureRef) {
+      measureRef.current = node;
+    }
+  };
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -303,7 +312,7 @@ function SortableHeadTh({
   };
   return (
     <SortableTableHead
-      ref={setNodeRef}
+      ref={combinedRef}
       style={style}
       sortable={sortable}
       sortDirection={isSorted ? sortOrderLabel : 'none'}
@@ -380,7 +389,23 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   const [focusedRowIdx, setFocusedRowIdx] = useState<number>(-1);
   const lastSelectedIdxRef = useRef<number | null>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
+  const tableHeaderRef = useRef<HTMLTableSectionElement | null>(null);
+  const selectColRef = useRef<HTMLTableCellElement | null>(null);
+  const indexColRef = useRef<HTMLTableCellElement | null>(null);
+  const frozenErfColRef = useRef<HTMLTableCellElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useScrollPaddingOffset({
+    targetRef: tableWrapRef,
+    top: {
+      refs: tableHeaderRef,
+    },
+    left: {
+      refs: [selectColRef, indexColRef, frozenErfColRef],
+    },
+    enabled: isOpen,
+    deps: [isOpen, columnOrder.join(','), columnVisibility.erfNumber],
+  });
   const [isExportDialogOpen, setIsExportDialogOpen] = useState(initialExportDialogOpen);
   const [isExportBusy, setIsExportBusy] = useState(false);
 
@@ -939,18 +964,18 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
           </div>
         )}
 
-        <div ref={tableWrapRef} className="flex-1 overflow-auto bg-surface-50 dark:bg-surface-100 scrollbar-thin scroll-pad-sticky-header scroll-pad-frozen-cols" role="region" aria-label="Cadastral attribute table" tabIndex={0}>
+        <div ref={tableWrapRef} data-scroll-padding-container="true" className="flex-1 overflow-auto bg-surface-50 dark:bg-surface-100 scrollbar-thin scroll-pad-sticky-header scroll-pad-frozen-cols" role="region" aria-label="Cadastral attribute table" tabIndex={0}>
           <div className="min-w-[1200px] p-2">
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
               <Table disableWrapper caption="Cadastral parcel attributes" className="w-full text-left border-collapse text-xs">
-                <thead className="sticky top-0 z-[var(--z-tool-strip,30)] bg-surface-900 text-surface-300 border-b border-surface-800 text-[11px] font-mono uppercase tracking-wider select-none shadow-sm">
+                <thead ref={tableHeaderRef} className="sticky top-0 z-[var(--z-tool-strip,30)] bg-surface-900 text-surface-300 border-b border-surface-800 text-[11px] font-mono uppercase tracking-wider select-none shadow-sm">
                   <tr>
-                    <TableHead className="h-auto py-3 px-2 w-8 text-center sticky left-0 z-[var(--z-tool-strip,30)] bg-surface-900 text-inherit border-r border-surface-800">
+                    <TableHead ref={selectColRef} className="h-auto py-3 px-2 w-8 text-center sticky left-0 z-[var(--z-tool-strip,30)] bg-surface-900 text-inherit border-r border-surface-800">
                       <button type="button" onClick={handleToggleSelectAll} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded min-h-[44px] min-w-[44px]" title={sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id))?"Deselect All":"Select All"} aria-label="Toggle select all parcels">
                         {sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id)) ? <CheckSquare className="h-4 w-4 text-primary-400" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}
                       </button>
                     </TableHead>
-                    <TableHead className="h-auto py-3 px-2 w-8 text-center sticky left-[44px] z-[var(--z-tool-strip,30)] bg-surface-900 text-inherit border-r border-surface-800 shadow-[2px_0_4px_rgba(0,0,0,0.2)]">#</TableHead>
+                    <TableHead ref={indexColRef} className="h-auto py-3 px-2 w-8 text-center sticky left-[44px] z-[var(--z-tool-strip,30)] bg-surface-900 text-inherit border-r border-surface-800 shadow-[2px_0_4px_rgba(0,0,0,0.2)]">#</TableHead>
                     <SortableContext items={orderedVisibleColumns} strategy={horizontalListSortingStrategy}>
                       {orderedVisibleColumns.map((colKey, idx) => {
                         const def = COLUMN_DEFS.find(c=>c.key===colKey)!;
@@ -972,6 +997,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                             isSorted={!!isSorted}
                             sortOrderLabel={isSorted ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
                             isFrozen={isFrozen}
+                            measureRef={isFrozen ? frozenErfColRef : undefined}
                           >
                             <span className="flex items-center gap-1">
                               {def.label}

@@ -46,10 +46,11 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useEffect } from 'react';
+import React, { lazy, Suspense } from 'react';
 import { Bot, MessageSquare, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { useHudExclusiveExpandSubscription } from '@/store/overlayRegistryStore';
 
 export type RightRailTab = 'agent' | 'chat';
 
@@ -121,17 +122,12 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
 }) => {
   // Bottom-right corner exclusivity: the SpatialSuitability Studio drawer (fixed bottom-6 right-6,
   // z-40) and this rail (z-50, w-80) physically overlap. When the studio requests exclusive expand,
-  // close the rail via the same capewise:hud:exclusive-expand contract MapController already honours.
-  useEffect(() => {
-    const handleExclusive = (event: Event) => {
-      const source = (event as CustomEvent<{ source?: string }>).detail?.source;
-      if (source === 'suitability-studio' && (showGisAgent || showMarketChat)) {
-        onClose();
-      }
-    };
-    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive);
-    return () => window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive);
-  }, [showGisAgent, showMarketChat, onClose]);
+  // close the rail via the centralized overlayRegistryStore exclusivity state.
+  useHudExclusiveExpandSubscription((source) => {
+    if (source === 'suitability-studio' && (showGisAgent || showMarketChat)) {
+      onClose();
+    }
+  });
 
   const isVisible = showGisAgent || showMarketChat;
   if (!isVisible) return null;

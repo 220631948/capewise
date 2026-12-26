@@ -53,7 +53,6 @@ import {
   listStatutoryDossiers,
   saveStatutoryDossier,
 } from '@/services/statutoryDossierClient';
-import { buildStatutorySummaryPdf } from '@/services/dossierPdfService';
 import type { StatutoryDossierRecord, StatutoryParcelSource } from '@/types/statutoryDossier';
 
 export interface WizardState {
@@ -380,6 +379,7 @@ export const RezoningWizard: React.FC = () => {
       const saved = await persistWizardState();
 
       // 2. Build vector PDF summary with dynamic pdf-lib import & verified provenance
+      const { buildStatutorySummaryPdf } = await import('@/services/dossierPdfService');
       const pdfBytes = await buildStatutorySummaryPdf({
         dossierType: 'rezoning',
         title: `Rezoning & Departure Application Summary (${state.currentZoning} to ${state.proposedZoning})`,
