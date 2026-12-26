@@ -94,12 +94,40 @@ const anomaly = ValuationAppealService.analyzeParcelValuationAnomaly(
   1500000  // Proposed value
 );
 
-assert.ok(anomaly.anomalyScore >= 0 && anomaly.anomalyScore <= 100, 'Anomaly score must be normalized 0-100');
+assert.ok(anomaly.anomalyScore !== null && anomaly.anomalyScore >= 0 && anomaly.anomalyScore <= 100, 'Anomaly score must be normalized 0-100 when GV2022 is supplied');
 assert.strictEqual(anomaly.currentRoll.marketValueZar, 1850000, 'Current roll valuation must match parcel valuation');
+assert.ok(anomaly.previousRoll !== null, 'Previous roll must be computed when GV2022 is supplied');
 assert.strictEqual(anomaly.previousRoll.marketValueZar, 1200000, 'Previous roll valuation must match override');
+assert.strictEqual(anomaly.percentageChange, 54.2, 'Percentage change must reflect real GV2022->GV2025 math');
 assert.ok(anomaly.statutoryGrounds.length >= 3, 'Must provide statutory grounds for objection');
-assert.ok(anomaly.comparableEvidence.length > 0, 'Must provide comparable market evidence');
-console.log('✔ Anomaly detection engine computes valid severity score, grounds, and comparables');
+assert.strictEqual(anomaly.comparableEvidence.length, 0, 'Must NOT fabricate comparable sales by default');
+console.log('✔ Anomaly detection engine computes valid severity score, grounds, and empty default comparables');
+
+// 4b. Test Nullable GV2022 and Missing GV2025 Handling (no synthetic baselines)
+const noBaselineAnomaly = ValuationAppealService.analyzeParcelValuationAnomaly({
+  id: 'wcgp-1030',
+  erfNumber: '1030',
+  suburb: 'Retreat',
+  address: '10 Main Road, Retreat',
+  zoning: 'SR1',
+  extentM2: 400,
+  valuation: 2400000,
+  center: { lng: 18.4725, lat: -34.0542 },
+});
+assert.strictEqual(noBaselineAnomaly.previousRoll, null, 'previousRoll must be null when GV2022 is omitted');
+assert.strictEqual(noBaselineAnomaly.percentageChange, null, 'percentageChange must be null when GV2022 is omitted');
+assert.strictEqual(noBaselineAnomaly.relativeAnomalyDelta, null, 'relativeAnomalyDelta must be null when GV2022 is omitted');
+assert.strictEqual(noBaselineAnomaly.anomalyScore, null, 'anomalyScore must be null when GV2022 is omitted');
+assert.strictEqual(noBaselineAnomaly.comparableEvidence.length, 0, 'comparableEvidence must be empty by default');
+
+const missingRollAnomaly = ValuationAppealService.analyzeParcelValuationAnomaly({
+  erfNumber: '1031',
+  suburb: 'Retreat',
+  zoning: 'SR1',
+});
+assert.strictEqual(missingRollAnomaly.currentRoll.marketValueZar, 0, 'Missing GV2025 must not default to 4850000');
+assert.strictEqual(missingRollAnomaly.previousRoll, null, 'Missing GV2022 must remain null');
+console.log('✔ Nullable GV2022 and missing GV2025 handling verified without fabrication');
 
 // 5. Test MPRA Objection Payload Formulation
 const payload: MpraObjectionPayload = {
