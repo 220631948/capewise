@@ -52,6 +52,7 @@
 
 import { point } from '@turf/helpers';
 import centroid from '@turf/centroid';
+import pointOnFeature from '@turf/point-on-feature';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import { CCT_OPEN_DATA_CONFIG } from '../../config/cctOpenDataConfig.ts';
 import { SpatialComputationService } from '../../services/SpatialComputationService.ts';
@@ -318,6 +319,23 @@ function getGeometryCenter(geom: GeoJSON.Geometry): { lng: number; lat: number }
   } catch {
     return null;
   }
+}
+
+function getRepresentativePoint(geom: GeoJSON.Geometry): { lng: number; lat: number } | null {
+  if (geom.type === 'Point' && Array.isArray(geom.coordinates) && geom.coordinates.length >= 2) {
+    const [lng, lat] = geom.coordinates;
+    return isValidLngLat([lng, lat]) ? { lng, lat } : null;
+  }
+  try {
+    const pof = pointOnFeature({ type: 'Feature', geometry: geom, properties: {} });
+    const [lng, lat] = pof.geometry.coordinates;
+    if (isValidLngLat([lng, lat])) {
+      return { lng, lat };
+    }
+  } catch {
+    // Fallback to centroid below
+  }
+  return getGeometryCenter(geom);
 }
 
 function getFieldValue(
@@ -1349,6 +1367,215 @@ export async function enrichCsvBatch(
     runIndexPool(addressIndices, maxConcurrency),
   ]);
 
+  zoningBatcher?.flush();
+  return results;
+}
+
+export interface GisEnrichmentInputFeature {
+  index: number;
+  id: string | null;
+  geometry: GeoJSON.Geometry;
+  properties: CsvRowRecord;
+}
+
+async function enrichSingleGisFeature(
+  feature: GisEnrichmentInputFeature,
+  rowNum: number,
+  mapping: ImportColumnMapping | undefined,
+  resolvedDeps: {
+    geocodeAddress: (query: string) => Promise<GeocodeCandidate | null>;
+    queryParcelsByPoint: (lng: number, lat: number) => Promise<GeoJSON.Feature[]>;
+    queryParcelsByErfSuburb: (erfNumber: string, suburb: string) => Promise<GeoJSON.Feature[]>;
+    queryZoningByPoint: (lng: number, lat: number) => Promise<GeoJSON.Feature | null>;
+  },
+): Promise<EnrichedRowResult> {
+  const retrievedAt = new Date().toISOString();
+  const row = feature.properties;
+
+  if (Object.keys(row).length > MAX_FIELDS_PER_FEATURE_SAFE) {
+    return buildFailedResult(rowNum, row, null, `Too many attributes (max ${MAX_FIELDS_PER_ROW})`, retrievedAt);
+  }
+
+  const topo = SpatialComputationService.validateGeometry(feature.geometry);
+  if (!topo.isValid) {
+    return buildFailedResult(
+      rowNum,
+      row,
+      'geometry',
+      topo.errorReason || 'Invalid GIS geometry (self-intersecting or malformed)',
+      retrievedAt,
+    );
+  }
+
+  const repPoint = getRepresentativePoint(feature.geometry);
+  if (!repPoint || !isValidLngLat([repPoint.lng, repPoint.lat])) {
+    return buildFailedResult(
+      rowNum,
+      row,
+      'geometry',
+      'Coordinate out of WGS84 range or Null Island [0,0]',
+      retrievedAt,
+    );
+  }
+
+  const erfNumber = getFieldValue(row, mapping?.erfNumber, ['erfNumber', 'erf_number', 'erf_no', 'erf', 'PRTY_NMBR', 'ERF_NUMBER', 'ERF_NMBR', 'parcel_id']);
+  const suburb = getFieldValue(row, mapping?.suburb, ['suburb', 'OFC_SBRB_NAME', 'town', 'town_name', 'allotment', 'allotment_area']);
+  const streetAddress = getFieldValue(row, mapping?.streetAddress, ['streetAddress', 'street_address', 'address', 'full_address', 'property_address', 'location', 'site_address', 'name']);
+
+  // Spatial point-in-polygon / representative-point lookup against live CoCT cadastre & zoning
+  // even when no erf number attribute exists.
+  const parcels = await resolvedDeps.queryParcelsByPoint(repPoint.lng, repPoint.lat);
+  const zoningFeature = await resolvedDeps.queryZoningByPoint(repPoint.lng, repPoint.lat);
+
+  let matchedParcel: GeoJSON.Feature | null = null;
+  if (parcels.length === 1) {
+    matchedParcel = parcels[0];
+  } else if (parcels.length > 1) {
+    // Disambiguate by erfNumber/suburb if supplied, else pick first polygon containing repPoint
+    const byAttr = parcels.find((f) => {
+      const p = (f.properties ?? {}) as Record<string, unknown>;
+      const pErf = String(p.PRTY_NMBR ?? p.TAG_VALUE ?? '').trim();
+      const pSub = String(p.OFC_SBRB_NAME ?? '').toLowerCase();
+      if (erfNumber && pErf === erfNumber) return true;
+      if (suburb && pSub.includes(suburb.toLowerCase())) return true;
+      return false;
+    });
+    if (byAttr) {
+      matchedParcel = byAttr;
+    } else {
+      const pt = point([repPoint.lng, repPoint.lat]);
+      matchedParcel =
+        parcels.find((f) => {
+          if (!f.geometry || (f.geometry.type !== 'Polygon' && f.geometry.type !== 'MultiPolygon')) return false;
+          try {
+            return booleanPointInPolygon(pt, f as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>);
+          } catch {
+            return false;
+          }
+        }) ?? parcels[0];
+    }
+  }
+
+  // Optional fallback to erf+suburb lookup if spatial point query returned no parcel
+  if (!matchedParcel && erfNumber && suburb) {
+    const erfMatches = await resolvedDeps.queryParcelsByErfSuburb(erfNumber, suburb);
+    if (erfMatches.length === 1) {
+      matchedParcel = erfMatches[0];
+    }
+  }
+
+  if (matchedParcel) {
+    const attrs = extractParcelAttributes(
+      matchedParcel,
+      zoningFeature,
+      erfNumber || feature.id || null,
+      streetAddress || null,
+      suburb || null,
+    );
+
+    // For point inputs, adopt valid CoCT parcel polygon; for polygons/lines, preserve user boundary.
+    let finalGeom: GeoJSON.Geometry = feature.geometry;
+    if (
+      (feature.geometry.type === 'Point' || feature.geometry.type === 'MultiPoint') &&
+      matchedParcel.geometry &&
+      SpatialComputationService.validateGeometry(matchedParcel.geometry).isValid
+    ) {
+      finalGeom = matchedParcel.geometry;
+    }
+
+    const center = getRepresentativePoint(finalGeom) ?? repPoint;
+    return {
+      row: rowNum,
+      status: 'matched',
+      field: null,
+      reason: null,
+      originalRow: row,
+      ...attrs,
+      lng: center.lng,
+      lat: center.lat,
+      geometry: finalGeom,
+      provenance: buildLiveProvenance(),
+      verificationStatus: 'verified-source-record',
+      retrievedAt,
+    };
+  }
+
+  // No CoCT parcel matched at representative point: preserve validated user geometry & attach any zoning found
+  const zProps = (zoningFeature?.properties ?? {}) as Record<string, unknown>;
+  const zoningCode =
+    stringOrNull(zProps.INT_ZONE_CODE) ??
+    stringOrNull(zProps.LU_IZNG_CD_KEY) ??
+    stringOrNull(zProps.CODE_DESC) ??
+    null;
+  const zoningDescription =
+    stringOrNull(zProps.INT_ZONE_DESC) ??
+    stringOrNull(zProps.INT_ZONE_VALUE) ??
+    zoningCode;
+
+  return {
+    row: rowNum,
+    status: 'matched',
+    field: null,
+    reason: null,
+    originalRow: row,
+    erfNumber: erfNumber || feature.id || `gis-${rowNum}`,
+    address: streetAddress || null,
+    suburb: suburb || null,
+    zoningCode,
+    zoningDescription,
+    extentM2: null,
+    valuationZar: null,
+    lng: repPoint.lng,
+    lat: repPoint.lat,
+    geometry: feature.geometry,
+    provenance: zoningCode
+      ? 'User-supplied GIS geometry + City of Cape Town Zoning FeatureServer'
+      : 'User-supplied GIS geometry (no CoCT cadastre parcel at representative point)',
+    verificationStatus: 'user-supplied',
+    retrievedAt,
+  };
+}
+
+const MAX_FIELDS_PER_FEATURE_SAFE = MAX_FIELDS_PER_ROW;
+
+/**
+ * Enrich a batch of normalized EPSG:4326 GIS features (points, polygons, lines)
+ * against live CoCT cadastre and zoning services using spatial representative-point
+ * lookups and bounded concurrency.
+ */
+export async function enrichGisFeaturesBatch(
+  features: GisEnrichmentInputFeature[],
+  mapping?: ImportColumnMapping,
+  deps?: CsvEnrichmentDeps,
+  onRowProcessed?: (result: EnrichedRowResult) => void,
+): Promise<EnrichedRowResult[]> {
+  const timeoutMs = deps?.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
+  const maxConcurrency = Math.max(1, Math.min(32, deps?.maxConcurrency ?? DEFAULT_ENRICHMENT_CONCURRENCY));
+
+  const useBatchZoning = !deps?.queryZoningByPoint;
+  const zoningBatcher = useBatchZoning ? new ZoningBatchCoordinator(timeoutMs) : null;
+
+  const resolvedDeps = {
+    geocodeAddress: deps?.geocodeAddress ?? ((q: string) => defaultGeocodeAddress(q, timeoutMs)),
+    queryParcelsByPoint: deps?.queryParcelsByPoint ?? ((lng: number, lat: number) => defaultQueryParcelsByPoint(lng, lat, timeoutMs)),
+    queryParcelsByErfSuburb: deps?.queryParcelsByErfSuburb ?? ((erf: string, sub: string) => defaultQueryParcelsByErfSuburb(erf, sub, timeoutMs)),
+    queryZoningByPoint: deps?.queryZoningByPoint ?? ((lng: number, lat: number) => zoningBatcher!.query(lng, lat)),
+  };
+
+  const results: EnrichedRowResult[] = new Array(features.length);
+  let cursor = 0;
+
+  const worker = async (): Promise<void> => {
+    while (cursor < features.length) {
+      const idx = cursor++;
+      const res = await enrichSingleGisFeature(features[idx], features[idx].index, mapping, resolvedDeps);
+      results[idx] = res;
+      onRowProcessed?.(res);
+    }
+  };
+
+  const workerCount = Math.min(maxConcurrency, features.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
   zoningBatcher?.flush();
   return results;
 }
