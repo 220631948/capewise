@@ -363,7 +363,21 @@ test('formatQuarantineSummaryMarkdown highlights promotion candidates and append
   assert.match(markdown, /- `scripts\/repaired\.test\.ts`/);
 
   assert.equal(appendStepSummary(markdown, ''), false);
-  assert.equal(appendStepSummary(markdown, undefined), false);
+  assert.equal(appendStepSummary(markdown, '   '), false);
+  assert.equal(appendStepSummary(markdown, null), false);
+
+  const prevStepSummary = process.env.GITHUB_STEP_SUMMARY;
+  delete process.env.GITHUB_STEP_SUMMARY;
+  try {
+    assert.equal(appendStepSummary(markdown, undefined), false);
+    assert.equal(appendStepSummary(markdown), false);
+  } finally {
+    if (prevStepSummary === undefined) {
+      delete process.env.GITHUB_STEP_SUMMARY;
+    } else {
+      process.env.GITHUB_STEP_SUMMARY = prevStepSummary;
+    }
+  }
 
   const tempDir = mkdtempSync(join(tmpdir(), 'capewise-quarantine-summary-'));
   try {
