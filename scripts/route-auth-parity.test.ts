@@ -16,9 +16,12 @@
  *     /api/analytics/bigquery, /api/db/property-notes/:noteId) are strictly guarded.
  *   - Public routes (/api/health, /api/search, /api/reports/verify/:sealId,
  *     /api/planning/dossier/verify/:sha256, /api/tiles/traffic/*, /api/layers/udz,
- *     /api/maps/*, /api/places/*, /api/streetview/*, /api/context/weather,
+ *     /api/places/*, /api/context/weather,
  *     /api/context/air-quality, /api/context/fires, /api/context/seismic,
  *     /api/context/earth-observation) remain public with appropriate rate limiting.
+ *   - Paid Google Maps / Street View JSON proxies require requireAuth(), and the
+ *     3 binary media routes (/api/streetview/static, /api/maps/tiles/*,
+ *     /api/maps/places/photo/*) require requireMapsMediaAuth() (Bearer or HMAC).
  *   - Tenant-owned vector tile routes (/api/tiles/properties/*,
  *     /api/tiles/:layerId/*) require requireAuth() and enforce tenant-scoped
  *     access (R1/R2 security fixes, 2026-11-06).
@@ -115,7 +118,18 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     { method: 'post', path: '/api/agent/stream' },
     { method: 'post', path: '/api/analytics/area-summary' },
     { method: 'post', path: '/api/analytics/bigquery' },
+    { method: 'post', path: '/api/maps/media-token' },
     { method: 'post', path: '/api/maps/session' },
+    { method: 'get', path: '/api/property/streetview-availability' },
+    { method: 'get', path: '/api/streetview/metadata' },
+    { method: 'post', path: '/api/maps/solar' },
+    { method: 'all', path: '/api/maps/elevation' },
+    { method: 'post', path: '/api/maps/placesNearby' },
+    { method: 'post', path: '/api/maps/autocomplete' },
+    { method: 'post', path: '/api/maps/addressvalidation' },
+    { method: 'post', path: '/api/maps/places' },
+    { method: 'get', path: '/api/maps/places/:placeId' },
+    { method: 'post', path: '/api/maps/routes' },
     { method: 'get', path: '/api/admin/audit-logs' },
     { method: 'post', path: '/api/admin/audit-log' },
     { method: 'post', path: '/api/admin/invites' },
@@ -145,6 +159,30 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     assert.ok(
       hasGuard,
       `Endpoint ${ep.method.toUpperCase()} ${ep.path} must be registered with requireAuth() or adminRequireRole() guard. Got middleware chain: ${middlewareChain.trim()}`
+    );
+  }
+});
+
+test('Maps binary media proxy routes must mount mapsLimiter and requireMapsMediaAuth()', () => {
+  const binaryMediaEndpoints = [
+    { method: 'get', path: '/api/streetview/static', scope: 'streetview:static' },
+    { method: 'get', path: '/api/maps/tiles/:session/:z/:x/:y', scope: 'maps:tiles' },
+    { method: 'get', path: '/api/maps/places/photo/:photoName', scope: 'maps:places:photo' },
+  ];
+
+  for (const ep of binaryMediaEndpoints) {
+    const middlewareChain = extractRouteRegistration(ep.method, ep.path);
+    assert.ok(
+      middlewareChain !== null,
+      `Binary media route ${ep.method.toUpperCase()} ${ep.path} must exist in server.ts`
+    );
+    assert.ok(
+      middlewareChain.includes('mapsLimiter'),
+      `Binary media route ${ep.method.toUpperCase()} ${ep.path} must mount mapsLimiter. Got: ${middlewareChain.trim()}`
+    );
+    assert.ok(
+      middlewareChain.includes(`requireMapsMediaAuth('${ep.scope}')`),
+      `Binary media route ${ep.method.toUpperCase()} ${ep.path} must mount requireMapsMediaAuth('${ep.scope}'). Got: ${middlewareChain.trim()}`
     );
   }
 });
