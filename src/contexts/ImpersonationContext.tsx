@@ -44,8 +44,8 @@
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { InlineAlert } from '@/components/ui/InlineAlert';
 import { AuthContext } from '@/contexts/AuthContext';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { loadFirebaseModule, loadFirebaseAuth } from '@/lib/firebaseLazy';
 
 interface ImpersonationContextType {

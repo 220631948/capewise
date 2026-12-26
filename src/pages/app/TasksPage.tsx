@@ -297,7 +297,7 @@ const SortableTaskItem = ({
                 animate={{ scale: 1, rotate: 0 }}
                 exit={{ scale: 0, rotate: 45 }}
                 transition={{ duration: 0.2, ease: "easeOut" }}
-                className="flex items-center justify-center w-full h-full text-white"
+                className="flex items-center justify-center w-full h-full text-state-success"
               >
                 <Check className="w-3.5 h-3.5 stroke-[3]" />
               </motion.div>
