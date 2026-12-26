@@ -90,12 +90,12 @@ describe('LiveCompareColumn DMS 2015 permitted uses & municipal rates', () => {
     );
 
     assert.ok(text.includes('Dwelling house'), 'must render DMS 2015 primary permitted uses');
-    assert.ok(text.includes('Consent uses:'), 'must render summary of DMS 2015 consent uses');
+    assert.ok(text.includes('DMS 2015 Consent Uses'), 'must render summary of DMS 2015 consent uses');
     assert.ok(
       text.includes('DMS 2015') && text.toLowerCase().includes('indicative'),
       'must display statutory DMS 2015 indicative notice'
     );
-    assert.ok(!text.includes('Permitted UsesNot available from source'), 'must not hardcode null permitted uses');
+    assert.ok(!text.includes('DMS 2015 Primary UsesNot available from source'), 'must not hardcode null permitted uses');
     assert.ok(text.includes('Monthly Municipal Rates'), 'must render Monthly Municipal Rates for ODP marketValuation');
     assert.ok(text.includes('Total Utility + Rates Est.'), 'must render Total Utility + Rates Est.');
     assert.ok(text.includes('720'), 'must render parcel extent in m2');
@@ -135,7 +135,7 @@ describe('LiveCompareColumn DMS 2015 permitted uses & municipal rates', () => {
       })
     );
 
-    assert.ok(text.includes('No market data connected yet.'));
+    assert.ok(text.includes('No market valuation available from source.'));
     assert.ok(!text.includes('Monthly Municipal Rates'));
   });
 });

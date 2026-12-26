@@ -384,7 +384,7 @@ import { ParcelHoverHighlightLayer } from "@/components/map/ParcelHoverHighlight
 import { exceedsCameraDriftThreshold, reconcileCameraViewState } from "./map/cameraDriftGuard";
 import { useScenarioEngine } from "@/hooks/useScenarioEngine";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
-import { useCompareState, MAX_COMPARE_ITEMS } from "@/contexts/CompareContext";
+import { MAX_COMPARE_ITEMS, useCompareState } from "@/contexts/CompareContext";
 import { useDestructiveAction } from "@/contexts/DestructiveActionContext";
 import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
 import { mergeParcelGeometries } from "@/services/siteAssemblyService";

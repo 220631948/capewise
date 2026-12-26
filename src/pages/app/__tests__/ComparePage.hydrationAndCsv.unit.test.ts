@@ -176,7 +176,7 @@ describe('Full-attribute RFC 4180 CSV export', () => {
     const items = [
       {
         id: 'cct-101',
-        title: 'ERF 101, "North"',
+        title: 'Lot 101, "North"',
         data: normalizeCompareParcelRecord({
           erfNumber: '101',
           address: '14 Kloof St, Gardens',
@@ -213,7 +213,7 @@ describe('Full-attribute RFC 4180 CSV export', () => {
 
     // Row 1 (ERF 101): contains RFC 4180 escaped label & address, DMS uses, and calculated rates
     const row1 = lines[1];
-    assert.ok(row1.includes('"ERF 101, ""North"""'), 'must RFC 4180 escape quotes and commas in label');
+    assert.ok(row1.includes('"Lot 101, ""North"""'), 'must RFC 4180 escape quotes and commas in label');
     assert.ok(row1.includes('"14 Kloof St, Gardens"'), 'must RFC 4180 escape comma in address');
     assert.ok(row1.includes('18.412300,-33.930100'), 'must include EPSG:4326 lon,lat coordinates');
     assert.ok(row1.includes(',800,3500000,'), 'must include extent_m2 and valuation_zar');
