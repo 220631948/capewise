@@ -764,3 +764,234 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
     await new Promise<void>((resolve) => restarted.srv.close(() => resolve()));
   }
 });
+
+test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 features via chunked persistence without erfNumber attribute', async () => {
+  const layerBatchSizes: number[] = [];
+  let layerParentDoc: Record<string, any> | null = null;
+  const jobChunkDocs: Array<{ docId: string; rowCount: number }> = [];
+
+  const mockDb = {
+    collection: (name: string) => ({
+      doc: (docId: string) => ({
+        set: async (data: Record<string, any>) => {
+          if (name === 'imported_geojson') {
+            layerParentDoc = data;
+          }
+        },
+        collection: (subName: string) => ({
+          doc: (subDocId: string) => ({
+            __colName: name,
+            __subName: subName,
+            __subDocId: subDocId,
+          }),
+        }),
+      }),
+    }),
+    batch: () => {
+      const ops: Array<{ colName: string; subName: string; subDocId: string; data: Record<string, any> }> = [];
+      return {
+        set: (ref: { __colName: string; __subName: string; __subDocId: string }, data: Record<string, any>) => {
+          ops.push({ colName: ref.__colName, subName: ref.__subName, subDocId: ref.__subDocId, data });
+        },
+        commit: async () => {
+          const geoOps = ops.filter((o) => o.colName === 'imported_geojson');
+          if (geoOps.length > 0) {
+            layerBatchSizes.push(geoOps.length);
+          }
+          const jobOps = ops.filter((o) => o.colName === 'import_jobs' && o.subName === 'rows');
+          for (const op of jobOps) {
+            jobChunkDocs.push({ docId: op.subDocId, rowCount: Number(op.data.rowCount ?? 0) });
+          }
+        },
+      };
+    },
+  };
+
+  let pointLookupCount = 0;
+  const app = express();
+  app.use(express.json());
+  app.use((r, _res, next) => {
+    const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-gis';
+    const uid = (r.headers['x-test-uid'] as string) || 'user-gis';
+    (r as any).auth = { identity: { uid, tenantId: tenant } };
+    next();
+  });
+  app.use(
+    createImportRouter({
+      getDb: () => mockDb as any,
+      getAdminApp: stubDeps.getAdminApp,
+      enrichmentDeps: {
+        maxConcurrency: 16,
+        queryParcelsByPoint: async (lng: number, lat: number) => {
+          pointLookupCount += 1;
+          return [
+            {
+              type: 'Feature',
+              properties: {
+                PRTY_NMBR: `ERF-${pointLookupCount}`,
+                OFC_SBRB_NAME: 'SEA POINT',
+                FULL_ADR: `${pointLookupCount} MAIN RD, SEA POINT`,
+                Shape__Area: 520.5,
+              },
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[[lng - 0.0001, lat - 0.0001], [lng + 0.0001, lat - 0.0001], [lng + 0.0001, lat + 0.0001], [lng - 0.0001, lat + 0.0001], [lng - 0.0001, lat - 0.0001]]],
+              },
+            },
+          ];
+        },
+        queryZoningByPoint: async () => ({
+          type: 'Feature',
+          properties: { INT_ZONE_CODE: 'GR4', INT_ZONE_DESC: 'General Residential 4 (GR4)' },
+          geometry: null as any,
+        }),
+      },
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const addr = srv.address() as { port: number };
+  const url = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // Build a 600-feature GeoJSON portfolio (exceeding the 500-row client CSV cap) with NO erfNumber attributes
+    const features = Array.from({ length: 600 }, (_, i) => {
+      const lng = 18.38 + (i % 30) * 0.001;
+      const lat = -33.91 - Math.floor(i / 30) * 0.001;
+      return {
+        type: 'Feature',
+        properties: { site_label: `Portfolio Site ${i + 1}` },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[lng, lat], [lng + 0.0005, lat], [lng + 0.0005, lat + 0.0005], [lng, lat + 0.0005], [lng, lat]]],
+        },
+      };
+    });
+
+    const form = new FormData();
+    form.append(
+      'file',
+      new Blob([JSON.stringify({ type: 'FeatureCollection', features })], { type: 'application/geo+json' }),
+      'enterprise_600.geojson',
+    );
+
+    const previewRes = await fetch(`${url}/api/import/gis/preview`, { method: 'POST', body: form });
+    assert.strictEqual(previewRes.status, 200);
+    const preview = (await previewRes.json()) as any;
+    assert.ok(preview.uploadId);
+    assert.strictEqual(preview.format, 'geojson');
+    assert.strictEqual(preview.totalFeatureCount, 600);
+    assert.strictEqual(preview.validFeatureCount, 600);
+
+    // Enrich synchronously via uploadId
+    const enrichRes = await fetch(`${url}/api/import/gis/enrich`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ uploadId: preview.uploadId, async: false }),
+    });
+    assert.strictEqual(enrichRes.status, 200);
+    const job = (await enrichRes.json()) as any;
+    assert.strictEqual(job.status, 'completed');
+    assert.strictEqual(job.rowCount, 600);
+    assert.strictEqual(job.matchedCount, 600);
+    assert.strictEqual(job.failedCount, 0);
+    assert.ok(job.resultLayerId);
+    assert.strictEqual(pointLookupCount, 600, 'spatial lookup must run even without erfNumber');
+    assert.strictEqual(job.enrichedRows[0].zoningCode, 'GR4');
+    assert.strictEqual(job.enrichedRows[0].suburb, 'SEA POINT');
+    assert.strictEqual(job.enrichedRows[0].verificationStatus, 'verified-source-record');
+
+    // Verify chunked Firestore persistence (>400 features split into 400 + 200 batches)
+    assert.deepEqual(layerBatchSizes, [400, 200]);
+    assert.ok(layerParentDoc);
+    assert.strictEqual((layerParentDoc as any).tenantId, 'tenant-gis');
+    assert.strictEqual((layerParentDoc as any).featuresReady, true);
+    assert.strictEqual((layerParentDoc as any).featureCount, 600);
+    assert.strictEqual(jobChunkDocs.reduce((sum, c) => sum + c.rowCount, 0), 600);
+
+    // Verify tenant-scoped status polling
+    const ownStatus = await fetch(`${url}/api/import/${job.jobId}/status`);
+    assert.strictEqual(ownStatus.status, 200);
+    const otherTenantStatus = await fetch(`${url}/api/import/${job.jobId}/status`, {
+      headers: { 'x-test-tenant': 'tenant-other', 'x-test-uid': 'user-other' },
+    });
+    assert.strictEqual(otherTenantStatus.status, 404);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers async CoCT enrichment, and enforces per-tenant rate limits + 400 security rejections', async () => {
+  const app = express();
+  app.use(express.json());
+  app.use((r, _res, next) => {
+    const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-a';
+    const uid = (r.headers['x-test-uid'] as string) || 'user-a';
+    (r as any).auth = { identity: { uid, tenantId: tenant } };
+    next();
+  });
+  app.use(
+    createImportRouter({
+      getDb: () => null,
+      getAdminApp: stubDeps.getAdminApp,
+      gisUploadRateLimitMax: 2,
+      enrichmentDeps: {
+        queryParcelsByPoint: async () => [],
+        queryZoningByPoint: async () => null,
+      },
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const addr = srv.address() as { port: number };
+  const url = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const validKml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><name>Site A</name><Point><coordinates>18.4241,-33.9249,0</coordinates></Point></Placemark></Document></kml>`;
+    const form1 = new FormData();
+    form1.append('file', new Blob([validKml], { type: 'application/vnd.google-earth.kml+xml' }), 'site_a.kml');
+    form1.append('layerName', 'My KML Overlay');
+    form1.append('enrichWithCoct', 'true');
+
+    const res1 = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form1 });
+    assert.strictEqual(res1.status, 201);
+    const body1 = (await res1.json()) as any;
+    assert.strictEqual(body1.format, 'kml');
+    assert.strictEqual(body1.layerName, 'My KML Overlay');
+    assert.strictEqual(body1.validFeatureCount, 1);
+    assert.ok(typeof body1.jobId === 'string' && body1.jobId.startsWith('import-'));
+
+    // Second request from tenant-a with XXE payload returns 400
+    const xxeKml = `<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><kml><Document><Placemark><Point><coordinates>18.42,-33.92</coordinates></Point></Placemark></Document></kml>`;
+    const form2 = new FormData();
+    form2.append('file', new Blob([xxeKml], { type: 'application/xml' }), 'evil.kml');
+    const res2 = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form2 });
+    assert.strictEqual(res2.status, 400);
+    const body2 = (await res2.json()) as any;
+    assert.strictEqual(body2.error.code, 'UNSAFE_XML_ENTITY');
+
+    // Third request from tenant-a hits per-tenant rate limit (429)
+    const form3 = new FormData();
+    form3.append('file', new Blob([validKml], { type: 'application/vnd.google-earth.kml+xml' }), 'site_a.kml');
+    const res3 = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form3 });
+    assert.strictEqual(res3.status, 429);
+
+    // Tenant-b is isolated and still allowed (201)
+    const formB = new FormData();
+    formB.append('file', new Blob([validKml], { type: 'application/vnd.google-earth.kml+xml' }), 'site_b.kml');
+    const resB = await fetch(`${url}/api/import/gis/normalize`, {
+      method: 'POST',
+      headers: { 'x-test-tenant': 'tenant-b', 'x-test-uid': 'user-b' },
+      body: formB,
+    });
+    assert.strictEqual(resB.status, 201);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});

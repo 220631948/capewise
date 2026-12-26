@@ -155,15 +155,44 @@ interface ImportJobHistoryItem {
 type ResultFilter = 'all' | 'matched' | 'ambiguous' | 'failed';
 
 const MAX_CLIENT_ROWS = 500;
+const MAX_GIS_FEATURES = 10_000;
 const MAX_POLL_ATTEMPTS = 90;
 const NEW_PROJECT_OPTION = '__new__';
-const IMPORT_FILE_ACCEPT =
-  '.csv,.geojson,.json,.kml,.kmz,.zip,text/csv,application/geo+json,application/json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/zip';
+const SUPPORTED_IMPORT_EXTENSIONS = ['.csv', '.geojson', '.json', '.kml', '.kmz', '.zip'] as const;
+const SUPPORTED_IMPORT_ACCEPT = '.csv,.geojson,.json,.kml,.kmz,.zip';
 
 interface GisSourceMeta {
   format: 'geojson' | 'kml' | 'kmz' | 'shapefile';
   sourceCrs: string;
   reprojectedFrom: string | null;
+}
+
+interface GisPreviewState {
+  uploadId: string;
+  fileName: string;
+  format: 'geojson' | 'kml' | 'kmz' | 'shapefile';
+  crs: {
+    name: string;
+    epsg: string | null;
+    reprojected: boolean;
+    southOriented: boolean;
+  };
+  totalFeatureCount: number;
+  validFeatureCount: number;
+  invalidFeatures: Array<{ index: number; reason: string }>;
+  headers: string[];
+  previewRows: Array<Record<string, string | number | boolean | null>>;
+}
+
+function isGisArchiveOrVectorFile(fileName: string): boolean {
+  const lower = fileName.toLowerCase();
+  return (
+    lower.endsWith('.geojson') ||
+    lower.endsWith('.json') ||
+    lower.endsWith('.kml') ||
+    lower.endsWith('.kmz') ||
+    lower.endsWith('.zip')
+  );
 }
 
 function buildImportLayerMapUrl(resultLayerId: string): string {
@@ -227,6 +256,9 @@ export const ImportPage = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [uploadMode, setUploadMode] = useState<'csv' | 'gis'>('csv');
+  const [gisPreview, setGisPreview] = useState<GisPreviewState | null>(null);
+  const [gisPreviewLoading, setGisPreviewLoading] = useState(false);
   const [rows, setRows] = useState<CsvRow[]>([]);
   const [headers, setHeaders] = useState<string[]>([]);
   const [columnMapping, setColumnMapping] = useState<ColumnMapping>({});
@@ -332,6 +364,9 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
   const handleClear = useCallback(() => {
     stopPolling();
     setFile(null);
+    setUploadMode('csv');
+    setGisPreview(null);
+    setGisPreviewLoading(false);
     setRows([]);
     setHeaders([]);
     setColumnMapping({});
@@ -353,27 +388,103 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     }
   }, [stopPolling, syncJobIdToUrl]);
 
-  const processSelectedFile = useCallback(
-    async (f: File) => {
-      const lowerName = f.name.trim().toLowerCase();
-      const isCsv = lowerName.endsWith('.csv');
-      const isGis =
-        lowerName.endsWith('.geojson') ||
-        lowerName.endsWith('.json') ||
-        lowerName.endsWith('.kml') ||
-        lowerName.endsWith('.kmz') ||
-        lowerName.endsWith('.zip');
+  const uploadGisForPreview = useCallback(async (targetFile: File) => {
+    setGisPreviewLoading(true);
+    setParseError(null);
+    setGisPreview(null);
+    setGisSourceMeta(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', targetFile, targetFile.name);
+      const res = await fetchWithAuthRetry('/api/import/gis/preview', {
+        method: 'POST',
+        body: formData,
+      });
 
-      if (!isCsv && !isGis) {
+      if (res.status === 404 || res.status === 501) {
+        setGisPreviewLoading(false);
+        setIsParsingFile(true);
+        try {
+          const { normalizeGisFileForBulkImport } = await import('@/utils/gisImportNormalizer');
+          const normalized = await normalizeGisFileForBulkImport(targetFile, {
+            maxFeatures: MAX_CLIENT_ROWS,
+          });
+          setUploadMode('csv');
+          setHeaders(normalized.headers);
+          setRows(normalized.rows);
+          setColumnMapping(autoDetectColumnMapping(normalized.headers));
+          setGisSourceMeta({
+            format: normalized.format,
+            sourceCrs: normalized.sourceCrs,
+            reprojectedFrom: normalized.reprojectedFrom,
+          });
+        } catch (fallbackErr: unknown) {
+          const msg = fallbackErr instanceof Error ? fallbackErr.message : 'Failed to parse GIS file.';
+          setParseError(msg);
+          setHeaders([]);
+          setRows([]);
+          setColumnMapping({});
+          setGisSourceMeta(null);
+        } finally {
+          setIsParsingFile(false);
+        }
+        return;
+      }
+
+      const body = (await res.json()) as Partial<GisPreviewState> & {
+        suggestedMapping?: ColumnMapping;
+        error?: { code?: string; message?: string };
+      };
+      if (!res.ok || !body.uploadId) {
+        setParseError(body?.error?.message || `GIS pre-flight validation failed (HTTP ${res.status}).`);
+        setFile(null);
+        setHeaders([]);
+        setColumnMapping({});
+        return;
+      }
+      const nextPreview: GisPreviewState = {
+        uploadId: body.uploadId,
+        fileName: body.fileName ?? targetFile.name,
+        format: body.format ?? 'geojson',
+        crs: body.crs ?? {
+          name: 'WGS 84 (EPSG:4326)',
+          epsg: 'EPSG:4326',
+          reprojected: false,
+          southOriented: false,
+        },
+        totalFeatureCount: body.totalFeatureCount ?? 0,
+        validFeatureCount: body.validFeatureCount ?? 0,
+        invalidFeatures: body.invalidFeatures ?? [],
+        headers: body.headers ?? [],
+        previewRows: body.previewRows ?? [],
+      };
+      setGisPreview(nextPreview);
+      setHeaders(nextPreview.headers);
+      setColumnMapping(body.suggestedMapping ?? autoDetectColumnMapping(nextPreview.headers));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to upload GIS file for preview.';
+      setParseError(msg);
+      setFile(null);
+    } finally {
+      setGisPreviewLoading(false);
+    }
+  }, []);
+
+  const processSelectedFile = useCallback(
+    (f: File) => {
+      const lowerName = f.name.trim().toLowerCase();
+      const isSupported = SUPPORTED_IMPORT_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+      if (!isSupported) {
         const message = lowerName.endsWith('.shp')
           ? 'Shapefiles must be uploaded as a .zip archive containing the .shp, .dbf, and .prj files.'
-          : 'Unsupported file format. Please upload a .csv, .geojson, .json, .kml, .kmz, or zipped Shapefile (.zip) file.';
+          : 'Unsupported file format. Please upload a .csv, .geojson, .json, .kml, .kmz, or zipped Shapefile (.zip).';
         setParseError(message);
         setFile(null);
+        setGisPreview(null);
+        setGisSourceMeta(null);
         setRows([]);
         setHeaders([]);
         setColumnMapping({});
-        setGisSourceMeta(null);
         return;
       }
 
@@ -393,66 +504,50 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       hydratedJobIdRef.current = null;
       syncJobIdToUrl(null);
 
-      if (isCsv) {
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-          const text = String(ev.target?.result ?? '');
-          const parsed = parseCsvText(text);
-          if (!parsed) {
-            setParseError('Empty or unreadable CSV file.');
-            setHeaders([]);
-            setRows([]);
-            setColumnMapping({});
-            return;
-          }
-          if (parsed.rows.length > MAX_CLIENT_ROWS) {
-            setParseError(`Too many rows (${parsed.rows.length}). Maximum ${MAX_CLIENT_ROWS} rows per import.`);
-            setHeaders([]);
-            setRows([]);
-            setColumnMapping({});
-            return;
-          }
-          setHeaders(parsed.headers);
-          setRows(parsed.rows);
-          setColumnMapping(autoDetectColumnMapping(parsed.headers));
-        };
-        reader.onerror = () => setParseError('Failed to read file.');
-        reader.readAsText(f);
+      if (isGisArchiveOrVectorFile(f.name)) {
+        setUploadMode('gis');
+        setRows([]);
+        setHeaders([]);
+        setColumnMapping({});
+        void uploadGisForPreview(f);
         return;
       }
 
-      setIsParsingFile(true);
-      try {
-        const { normalizeGisFileForBulkImport } = await import('@/utils/gisImportNormalizer');
-        const normalized = await normalizeGisFileForBulkImport(f, {
-          maxFeatures: MAX_CLIENT_ROWS,
-        });
-        setHeaders(normalized.headers);
-        setRows(normalized.rows);
-        setColumnMapping(autoDetectColumnMapping(normalized.headers));
-        setGisSourceMeta({
-          format: normalized.format,
-          sourceCrs: normalized.sourceCrs,
-          reprojectedFrom: normalized.reprojectedFrom,
-        });
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Failed to parse GIS file.';
-        setParseError(msg);
-        setHeaders([]);
-        setRows([]);
-        setColumnMapping({});
-        setGisSourceMeta(null);
-      } finally {
-        setIsParsingFile(false);
-      }
+      setUploadMode('csv');
+      setGisPreview(null);
+
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const text = String(ev.target?.result ?? '');
+        const parsed = parseCsvText(text);
+        if (!parsed) {
+          setParseError('Empty or unreadable CSV file.');
+          setHeaders([]);
+          setRows([]);
+          setColumnMapping({});
+          return;
+        }
+        if (parsed.rows.length > MAX_CLIENT_ROWS) {
+          setParseError(`Too many rows (${parsed.rows.length}). Maximum ${MAX_CLIENT_ROWS} rows per CSV import.`);
+          setHeaders([]);
+          setRows([]);
+          setColumnMapping({});
+          return;
+        }
+        setHeaders(parsed.headers);
+        setRows(parsed.rows);
+        setColumnMapping(autoDetectColumnMapping(parsed.headers));
+      };
+      reader.onerror = () => setParseError('Failed to read file.');
+      reader.readAsText(f);
     },
-    [stopPolling, syncJobIdToUrl],
+    [stopPolling, syncJobIdToUrl, uploadGisForPreview],
   );
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0] ?? null;
     if (!f) return;
-    void processSelectedFile(f);
+    processSelectedFile(f);
   };
 
   const handleDropFile = (e: React.DragEvent<HTMLDivElement>) => {
@@ -460,7 +555,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     setIsDragActive(false);
     const f = e.dataTransfer.files?.[0] ?? null;
     if (!f) return;
-    void processSelectedFile(f);
+    processSelectedFile(f);
   };
 
   const handleMappingChange = (field: SemanticImportField, value: string) => {
@@ -697,7 +792,84 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     startPolling(jobId, jobResult?.processedRows ?? -1);
   }, [jobId, jobResult?.processedRows, startPolling]);
 
+  const submitGisUpload = useCallback(async () => {
+    if (!gisPreview) return;
+    stopPolling();
+    setSubmitError(null);
+    setStatus('submitting');
+    setSelectedRetryRows([]);
+    setShowSaveProjectPanel(false);
+    setShowWatchlistPanel(false);
+    pollAttemptsRef.current = 0;
+
+    try {
+      const res = await fetchWithAuthRetry('/api/import/gis/enrich', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          uploadId: gisPreview.uploadId,
+          ...(Object.keys(columnMapping).length > 0 ? { columnMapping } : {}),
+          fileName: gisPreview.fileName,
+          async: true,
+        }),
+      });
+      const body = (await res.json()) as Partial<ImportJobState> & {
+        jobId?: string;
+        status?: string;
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        setSubmitError(body?.error?.message || `GIS enrichment submit failed (HTTP ${res.status}).`);
+        setStatus('error');
+        return;
+      }
+
+      const jid = body.jobId ?? null;
+      hydratedJobIdRef.current = jid;
+      setJobId(jid);
+      syncJobIdToUrl(jid);
+      setJobResult({
+        rowCount: body.rowCount ?? gisPreview.totalFeatureCount,
+        processedRows: body.processedRows ?? 0,
+        matchedCount: body.matchedCount ?? 0,
+        ambiguousCount: body.ambiguousCount ?? 0,
+        failedCount: body.failedCount ?? 0,
+        errorRows: body.errorRows ?? [],
+        enrichedRows: body.enrichedRows ?? [],
+        resultLayerId: body.resultLayerId ?? null,
+        columnMapping: body.columnMapping ?? columnMapping ?? null,
+        fileName: body.fileName ?? gisPreview.fileName,
+        createdAt: body.createdAt ?? Date.now(),
+        updatedAt: body.updatedAt ?? Date.now(),
+        warning: body.warning ?? null,
+      });
+
+      // Staged upload was consumed server-side.
+      setGisPreview(null);
+
+      if (body.status === 'completed' || body.status === 'failed') {
+        setStatus('done');
+        void fetchImportHistory();
+        return;
+      }
+
+      if (jid) {
+        setStatus('polling');
+        startPolling(jid);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'GIS enrichment submit failed.';
+      setSubmitError(msg);
+      setStatus('error');
+    }
+  }, [columnMapping, fetchImportHistory, gisPreview, startPolling, stopPolling, syncJobIdToUrl]);
+
   const handleSubmit = async () => {
+    if (uploadMode === 'gis') {
+      if (!gisPreview || gisPreview.validFeatureCount === 0) return;
+      await submitGisUpload();
+      return;
+    }
     if (!rows.length || !mappingValidation.valid) return;
     await submitCsvRows(rows, columnMapping, file?.name ?? null);
   };
@@ -953,7 +1125,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
               <BarChart3 className="h-6 w-6 text-primary-500" /> Bulk Parcel &amp; GIS Import
             </h1>
             <p className="text-sm text-surface-600 mt-1">
-              Upload CSV spreadsheets, GeoJSON, KML, KMZ, or zipped Shapefiles (.zip).
+              Upload CSV spreadsheets or GeoJSON, KML, KMZ, and zipped Shapefile portfolios (with automatic South African CRS reprojection).
               Matched parcels are enriched with live CoCT cadastre polygons and zoning, saved to your workspace layers, and exported as CSV.
             </p>
           </div>
@@ -1011,7 +1183,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
               </div>
             </div>
             <p className="text-xs text-surface-500 mt-3">
-              Limits: up to {MAX_CLIENT_ROWS} rows and 100 columns per upload. Municipal valuations are left blank whenever absent from public CoCT registers, and explicit source provenance is recorded on every row.
+              Limits: up to {MAX_CLIENT_ROWS} rows for CSV uploads or up to {MAX_GIS_FEATURES.toLocaleString()} features (25 MB) for GeoJSON, KML, KMZ, and zipped Shapefile archives. Hartebeesthoek94 Lo19 and other projected .prj definitions reproject automatically to WGS84 (EPSG:4326).
             </p>
           </Card>
         )}
@@ -1024,7 +1196,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                 htmlFor="csv-file-upload"
                 className="text-xs font-semibold text-surface-600 uppercase tracking-wider block mb-2"
               >
-                Step 1: Select or Drop Dataset (.csv, .geojson, .kml, .kmz, or zipped Shapefile .zip — max {MAX_CLIENT_ROWS} features)
+                Step 1: Select or Drop CSV or GIS File (.csv, .geojson, .kml, .kmz, .zip Shapefile)
               </label>
               <div
                 onDragOver={(e) => {
@@ -1044,7 +1216,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                   ref={fileInputRef}
                   id="csv-file-upload"
                   type="file"
-                  accept={IMPORT_FILE_ACCEPT}
+                  accept={SUPPORTED_IMPORT_ACCEPT}
                   className="block w-full text-sm text-surface-600 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded"
                   onChange={handleFileChange}
                 />
@@ -1052,6 +1224,12 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                   Drag and drop a CSV or GIS file here, or choose a file above. Shapefile archives must include <code className="font-mono">.shp</code> and <code className="font-mono">.dbf</code> (plus optional <code className="font-mono">.prj</code>).
                 </p>
               </div>
+              {gisPreviewLoading && (
+                <div className="mt-2 flex items-center gap-2 text-xs text-primary-700">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Uploading to server, validating archive security, and detecting CRS...</span>
+                </div>
+              )}
               {isParsingFile && (
                 <div className="mt-2 flex items-center gap-2 text-xs text-primary-700">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1070,7 +1248,118 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
               )}
             </div>
 
-            {file && headers.length > 0 && (
+            {uploadMode === 'gis' && gisPreview && (
+              <div className="pt-4 border-t border-surface-200 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold text-surface-900 flex items-center gap-1.5">
+                      <Table2 className="h-4 w-4 text-primary-500" /> Step 2: Review GIS Dataset &amp; Optional Attribute Mapping
+                    </h2>
+                    <p className="text-xs text-surface-500 mt-0.5">
+                      Spatial CoCT cadastre &amp; zoning enrichment runs automatically using each feature&apos;s geometry—attribute mapping is optional.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-mono text-surface-600">{gisPreview.fileName}</span>
+                    <Badge variant="outline">{gisPreview.format.toUpperCase()}</Badge>
+                    <Badge variant="outline">{gisPreview.validFeatureCount.toLocaleString()} valid features</Badge>
+                    <Badge
+                      variant="outline"
+                      className={
+                        gisPreview.crs.reprojected
+                          ? 'text-primary-700 border-primary-300 bg-primary-50/60'
+                          : 'text-surface-700'
+                      }
+                    >
+                      {gisPreview.crs.reprojected
+                        ? `Reprojected: ${gisPreview.crs.name} -> WGS84`
+                        : gisPreview.crs.name}
+                    </Badge>
+                  </div>
+                </div>
+
+                {gisPreview.invalidFeatures.length > 0 && (
+                  <DataStatusBanner
+                    variant="warning"
+                    title={`${gisPreview.invalidFeatures.length} feature(s) skipped during pre-flight validation`}
+                    description={gisPreview.invalidFeatures
+                      .slice(0, 3)
+                      .map((f) => `#${f.index}: ${f.reason}`)
+                      .join(' · ')}
+                  />
+                )}
+
+                {gisPreview.headers.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {SEMANTIC_IMPORT_FIELDS.filter((f) =>
+                      f.key === 'erfNumber' || f.key === 'suburb' || f.key === 'streetAddress',
+                    ).map((fieldMeta) => (
+                      <div key={fieldMeta.key} className="space-y-1">
+                        <label
+                          htmlFor={`gis-col-map-${fieldMeta.key}`}
+                          className="block text-xs font-medium text-surface-700"
+                        >
+                          {fieldMeta.label} (optional)
+                        </label>
+                        <select
+                          id={`gis-col-map-${fieldMeta.key}`}
+                          value={columnMapping[fieldMeta.key] ?? ''}
+                          onChange={(e) => handleMappingChange(fieldMeta.key, e.target.value)}
+                          className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                        >
+                          <option value="">(Auto / Spatial lookup)</option>
+                          {gisPreview.headers.map((h) => (
+                            <option key={h} value={h}>
+                              {h}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {gisPreview.previewRows.length > 0 && (
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                      Feature Preview (first {gisPreview.previewRows.length} of {gisPreview.validFeatureCount.toLocaleString()} valid features)
+                    </h3>
+                    <div className="overflow-x-auto max-h-56 border border-surface-200 rounded bg-surface-50 text-xs">
+                      <table className="w-full text-left" aria-label="GIS feature preview">
+                        <thead>
+                          <tr className="border-b border-surface-300 bg-surface-100">
+                            <th scope="col" className="px-2.5 py-1.5 font-medium text-surface-600">#</th>
+                            <th scope="col" className="px-2.5 py-1.5 font-medium text-surface-600">Geometry</th>
+                            {gisPreview.headers.slice(0, 6).map((h) => (
+                              <th scope="col" key={h} className="px-2.5 py-1.5 font-medium text-surface-600">
+                                {h}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {gisPreview.previewRows.map((pRow, idx) => (
+                            <tr key={idx} className="border-b border-surface-100 hover:bg-surface-100/50">
+                              <td className="px-2.5 py-1.5 font-mono text-surface-500">{idx + 1}</td>
+                              <td className="px-2.5 py-1.5 font-mono text-primary-700">
+                                {String(pRow.__geometryType ?? 'Geometry')}
+                              </td>
+                              {gisPreview.headers.slice(0, 6).map((h) => (
+                                <td key={h} className="px-2.5 py-1.5 text-surface-800 max-w-44 truncate">
+                                  {pRow[h] == null || pRow[h] === '' ? '—' : String(pRow[h])}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {uploadMode === 'csv' && file && headers.length > 0 && (
               <>
                 {/* Step 2: Interactive Column Mapper */}
                 <div className="pt-4 border-t border-surface-200 space-y-4">
@@ -1185,11 +1474,12 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
               <Button
                 onClick={handleSubmit}
                 disabled={
-                  !file ||
-                  rows.length === 0 ||
-                  !mappingValidation.valid ||
+                  gisPreviewLoading ||
                   status === 'submitting' ||
-                  status === 'polling'
+                  status === 'polling' ||
+                  (uploadMode === 'gis'
+                    ? !gisPreview || gisPreview.validFeatureCount === 0
+                    : !file || rows.length === 0 || !mappingValidation.valid)
                 }
                 className="bg-primary-500 hover:bg-primary-600"
               >
@@ -1199,11 +1489,11 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                   </span>
                 ) : status === 'polling' ? (
                   <span className="flex items-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin" /> Enriching ({jobResult?.processedRows ?? 0}/{jobResult?.rowCount ?? rows.length})...
+                    <Loader2 className="h-4 w-4 animate-spin" /> Enriching ({jobResult?.processedRows ?? 0}/{jobResult?.rowCount ?? (gisPreview?.totalFeatureCount ?? rows.length)})...
                   </span>
                 ) : (
                   <span className="flex items-center gap-2">
-                    <Upload className="h-4 w-4" /> Import &amp; Enrich CSV
+                    <Upload className="h-4 w-4" /> {uploadMode === 'gis' ? 'Import & Enrich GIS Dataset' : 'Import & Enrich CSV'}
                   </span>
                 )}
               </Button>

@@ -2,48 +2,49 @@
  * ============================================================
  * FILE: src/hooks/useTenantData.ts
  * PURPOSE:
- *   Imports tenant-owned GeoJSON into Firestore: validates RFC 7946 structure
- *   and WGS84 [lng, lat] coordinate ordering, then creates an
- *   `imported_geojson` layer document with a `features` subcollection.
- *   Reports per-feature validation results and import state.
+ *   Uploads tenant-owned GIS overlay files (.geojson, .json, .kml, .kmz,
+ *   and zipped Shapefile .zip) to the shared server-side normalization
+ *   endpoint (`POST /api/import/gis/normalize`), which performs archive
+ *   security checks, South African CRS reprojection, topology validation,
+ *   tenant-scoped Firestore persistence, and optional background CoCT
+ *   cadastre + zoning enrichment.
  *
  * RESPONSIBILITIES:
- *   - Parse and validate GeoJSON FeatureCollections (schema + coordinates)
- *   - Detect missing erfNumber/municipality/zoning fields
- *   - Detect coordinate-order flips for South African bounds
- *   - Persist layer metadata and a subset of features to Firestore
+ *   - Upload GeoJSON, KML, KMZ, and zipped Shapefile overlays via
+ *     authenticated multipart FormData (`fetchWithAuthRetry`).
+ *   - Surface structured validation results, CRS reprojection metadata,
+ *     and optional background CoCT enrichment job IDs.
  *
  * ARCHITECTURE ROLE:
- *   Ingestion gateway for tenant-custom map layers.
+ *   Shared client ingestion hook for map overlay uploaders
+ *   (`AddLayerDialog.tsx` and `LayerPanel.tsx`).
  *
  * KEY ELEMENTS:
- *   - TenantLayer, ValidationResult interfaces
- *   - useTenantData(), importGeoJSON(file, tenantId)
+ *   - TenantLayer, ValidationResult, GisOverlayUploadResult interfaces
+ *   - useTenantData(), importGeoJSON(file, tenantId, options)
  *
  * DEPENDENCIES:
- *   - @/lib/safeFirestore (addDoc)
- *   - ../lib/firebase (db, auth)
- *   - firebase/firestore (collection, serverTimestamp)
+ *   - @/utils/apiConfig (fetchWithAuthRetry)
  *
  * DATA FLOW:
  *   Input:
- *     GeoJSON File, tenantId
+ *     GIS File (.geojson, .json, .kml, .kmz, .zip) + optional layerName & enrichWithCoct
  *   Output:
- *     layer id; writes to imported_geojson and its features subcollection;
- *     validationResults summary
+ *     Persisted tenant-scoped layerId, optional background jobId, CRS info,
+ *     and validationResults summary.
  *
  * CHANGE NOTES:
- *   - Feature writes are capped at the first 500 features to avoid quota issues
- *   - Rejects non-FeatureCollection roots and empty collections
+ *   - 2026-12-26: Switched from client-only GeoJSON parsing to the shared
+ *     server normalizer (`POST /api/import/gis/normalize`) supporting
+ *     GeoJSON, KML, KMZ, and zipped Shapefiles with optional CoCT enrichment.
  *
  * AI AGENT NOTES:
- *   - Uses per-feature addDocs (no batch); large imports should add batching.
+ *   - Never send caller-supplied tenantId/ownerId as authorization authority;
+ *     the server derives identity strictly from verified Firebase auth claims.
  * ============================================================
  */
 import { useState, useCallback } from 'react';
-import { db, auth } from '../lib/firebase';
-import { collection, serverTimestamp } from 'firebase/firestore';
-import { addDoc, updateDoc } from '@/lib/safeFirestore';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
 export interface TenantLayer {
   id: string;
@@ -55,127 +56,129 @@ export interface TenantLayer {
 export interface ValidationResult {
   total: number;
   valid: number;
+  invalidCount?: number;
   missingErfNumber: number;
   missingMunicipality: number;
   missingZoning: number;
   errors: string[];
 }
 
+export interface GisOverlayCrsInfo {
+  name: string;
+  epsg: string | null;
+  reprojected: boolean;
+  southOriented: boolean;
+}
+
+export interface GisOverlayUploadResult {
+  layerId: string | null;
+  jobId: string | null;
+  layerName: string;
+  fileName: string;
+  format: 'geojson' | 'kml' | 'kmz' | 'shapefile';
+  crs: GisOverlayCrsInfo;
+  totalFeatureCount: number;
+  validFeatureCount: number;
+  invalidCount: number;
+  validationSummary: ValidationResult;
+  warning?: string;
+}
+
+export interface ImportGisOverlayOptions {
+  layerName?: string;
+  enrichWithCoct?: boolean;
+}
+
+export const SUPPORTED_GIS_OVERLAY_ACCEPT =
+  '.geojson,.json,.kml,.kmz,.zip,application/geo+json,application/json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/zip';
+
 export function useTenantData() {
   const [isImporting, setIsImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [validationResults, setValidationResults] = useState<ValidationResult | null>(null);
+  const [lastUploadResult, setLastUploadResult] = useState<GisOverlayUploadResult | null>(null);
 
-  const importGeoJSON = useCallback(async (file: File, tenantId: string, customLayerName?: string) => {
-    setIsImporting(true);
-    setError(null);
-    setValidationResults(null);
+  const importGeoJSON = useCallback(
+    async (
+      file: File,
+      _tenantId?: string,
+      options?: ImportGisOverlayOptions,
+    ): Promise<GisOverlayUploadResult> => {
+      setIsImporting(true);
+      setError(null);
+      setValidationResults(null);
+      setLastUploadResult(null);
 
-    try {
-      const { normalizeGisFileForOverlay, stripGisExtension } = await import('@/utils/gisImportNormalizer');
-      const normalized = await normalizeGisFileForOverlay(file);
-      const rawData = normalized.featureCollection;
-
-      const results: ValidationResult = {
-        total: rawData.features.length,
-        valid: 0,
-        missingErfNumber: 0,
-        missingMunicipality: 0,
-        missingZoning: 0,
-        errors: []
-      };
-
-      for (const feature of rawData.features) {
-        let isValid = true;
-        const props = (feature.properties ?? {}) as Record<string, unknown>;
-        if (!props.erfNumber && !props.ERF_NMBR && !props.PRTY_NMBR && !props.erf_number) {
-          results.missingErfNumber++;
-          isValid = false;
-        }
-        if (!props.municipality && !props.MUNICIPALITY) {
-          results.missingMunicipality++;
-          isValid = false;
-        }
-        if (!props.zoning && !props.ZONING) {
-          results.missingZoning++;
-          isValid = false;
-        }
-        if (isValid) results.valid++;
-      }
-
-      setValidationResults(results);
-
-      const subset = rawData.features.slice(0, 500);
-      const resolvedLayerName = (customLayerName?.trim() || stripGisExtension(file.name) || 'Imported Layer');
-
-      // Create the parent layer record in an importing state first so active
-      // snapshot listeners wait until all feature subcollection writes finish.
-      const layerRef = await addDoc(collection(db, 'imported_geojson'), {
-        name: resolvedLayerName,
-        tenantId,
-        ownerId: auth.currentUser?.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        featureCount: subset.length,
-        validationSummary: results,
-        status: 'importing',
-        featuresReady: false,
-        featuresVersion: 0,
-        provenance: {
-          tenantId,
-          sourceFilename: file.name,
-          sourceFormat: normalized.format,
-          sourceCrs: normalized.sourceCrs,
-          reprojectedFrom: normalized.reprojectedFrom,
-          importTimestamp: serverTimestamp(),
-          validationStatus: 'success',
-          rejectedFeatures: []
-        }
-      });
-
-      // Save features in subcollection, then mark parent layer ready with version marker.
-      const featuresRef = collection(db, 'imported_geojson', layerRef.id, 'features');
       try {
-        const promises = subset.map((f: any) => addDoc(featuresRef, {
-          ...f,
-          tenantId,
-          layerId: layerRef.id,
-          createdAt: serverTimestamp()
-        }));
-
-        await Promise.all(promises);
-
-        await updateDoc(layerRef, {
-          status: 'active',
-          featuresReady: true,
-          featuresVersion: 1,
-          featuresUpdatedAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-          featureCount: subset.length,
-        });
-      } catch (writeErr) {
-        try {
-          await updateDoc(layerRef, {
-            status: 'failed',
-            featuresReady: false,
-            updatedAt: serverTimestamp(),
-          });
-        } catch {
-          // Best-effort status update; preserve the original write error.
+        if (file.name.trim().toLowerCase().endsWith('.shp')) {
+          throw new Error(
+            'Shapefiles must be uploaded as a .zip archive containing the .shp, .dbf, and .prj files.',
+          );
         }
-        throw writeErr;
+
+        const { stripGisExtension } = await import('@/utils/gisImportNormalizer');
+        const formData = new FormData();
+        formData.append('file', file, file.name);
+        if (options?.layerName && options.layerName.trim()) {
+          formData.append('layerName', options.layerName.trim());
+        }
+        if (options?.enrichWithCoct) {
+          formData.append('enrichWithCoct', 'true');
+        }
+
+        const res = await fetchWithAuthRetry('/api/import/gis/normalize', {
+          method: 'POST',
+          body: formData,
+        });
+
+        const body = (await res.json()) as Partial<GisOverlayUploadResult> & {
+          error?: { code?: string; message?: string };
+        };
+
+        if (!res.ok) {
+          throw new Error(body?.error?.message || `Layer upload failed (HTTP ${res.status}).`);
+        }
+
+        const result: GisOverlayUploadResult = {
+          layerId: body.layerId ?? null,
+          jobId: body.jobId ?? null,
+          layerName: body.layerName ?? stripGisExtension(file.name),
+          fileName: body.fileName ?? file.name,
+          format: body.format ?? 'geojson',
+          crs: body.crs ?? {
+            name: 'WGS 84 (EPSG:4326)',
+            epsg: 'EPSG:4326',
+            reprojected: false,
+            southOriented: false,
+          },
+          totalFeatureCount: body.totalFeatureCount ?? 0,
+          validFeatureCount: body.validFeatureCount ?? 0,
+          invalidCount: body.invalidCount ?? 0,
+          validationSummary: body.validationSummary ?? {
+            total: body.totalFeatureCount ?? 0,
+            valid: body.validFeatureCount ?? 0,
+            invalidCount: body.invalidCount ?? 0,
+            missingErfNumber: 0,
+            missingMunicipality: 0,
+            missingZoning: 0,
+            errors: [],
+          },
+          ...(body.warning ? { warning: body.warning } : {}),
+        };
+
+        setValidationResults(result.validationSummary);
+        setLastUploadResult(result);
+        return result;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to import GIS layer.';
+        setError(msg);
+        throw err instanceof Error ? err : new Error(msg);
+      } finally {
+        setIsImporting(false);
       }
+    },
+    [],
+  );
 
-      return layerRef.id;
-
-    } catch (err: any) {
-      console.error(err);
-      setError(err.message || 'Failed to import GeoJSON.');
-      throw err;
-    } finally {
-      setIsImporting(false);
-    }
-  }, []);
-
-  return { importGeoJSON, isImporting, error, validationResults };
+  return { importGeoJSON, isImporting, error, validationResults, lastUploadResult };
 }

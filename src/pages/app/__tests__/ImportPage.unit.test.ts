@@ -431,3 +431,21 @@ test('MapPage handles ?importLayer activation, profile-defaults guard, one-shot 
   assert.match(mapPageSrc, /computeImportedLayerFitBounds\(targetLayer\)/);
   assert.match(mapPageSrc, /mapRef\.current\?\.fitBounds\(bounds,\s*\{\s*padding:\s*50,\s*maxZoom:\s*16\s*\}\)/);
 });
+
+test('ImportPage and map overlay uploaders accept .geojson, .kml, .kmz, and .zip via shared server GIS endpoints', () => {
+  const importPageSrc = fs.readFileSync(path.resolve('src/pages/app/ImportPage.tsx'), 'utf8');
+  assert.match(importPageSrc, /\.csv,\.geojson,\.json,\.kml,\.kmz,\.zip/);
+  assert.match(importPageSrc, /fetchWithAuthRetry\s*\(\s*['"]\/api\/import\/gis\/preview['"]/);
+  assert.match(importPageSrc, /fetchWithAuthRetry\s*\(\s*['"]\/api\/import\/gis\/enrich['"]/);
+
+  const useTenantDataSrc = fs.readFileSync(path.resolve('src/hooks/useTenantData.ts'), 'utf8');
+  assert.match(useTenantDataSrc, /fetchWithAuthRetry\s*\(\s*['"]\/api\/import\/gis\/normalize['"]/);
+  assert.match(useTenantDataSrc, /\.geojson,\.json,\.kml,\.kmz,\.zip/);
+
+  const addLayerSrc = fs.readFileSync(path.resolve('src/components/map/AddLayerDialog.tsx'), 'utf8');
+  assert.match(addLayerSrc, /SUPPORTED_GIS_OVERLAY_ACCEPT/);
+  assert.match(addLayerSrc, /enrichWithCoct/);
+
+  const layerPanelSrc = fs.readFileSync(path.resolve('src/components/map/LayerPanel.tsx'), 'utf8');
+  assert.match(layerPanelSrc, /SUPPORTED_GIS_OVERLAY_ACCEPT/);
+});
