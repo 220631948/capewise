@@ -66,26 +66,40 @@
  * ============================================================
  */
 
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import multer from 'multer';
 import { z } from 'zod';
 import type { App } from 'firebase-admin/app';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getFirestoreTimestampMillisOrNull } from '../../lib/firestoreUtils';
 import {
   enrichCsvBatch,
+  enrichGisFeaturesBatch,
   type CsvEnrichmentDeps,
   type CsvRowRecord,
   type EnrichedRowResult,
   type ImportColumnMapping,
 } from '../services/csvEnrichmentService.ts';
+import {
+  GisUploadValidationError,
+  MAX_COMPRESSED_UPLOAD_BYTES,
+  parseAndNormalizeGisUpload,
+  type GisCrsInfo,
+  type GisInvalidFeature,
+  type NormalizedGisFeature,
+  type SupportedGisFormat,
+} from '../services/gisUploadService.ts';
 
 const MAX_ROWS_PER_IMPORT = 500;
 const FIRESTORE_BATCH_LIMIT = 400;
 const IMPORT_JOB_ROWS_PER_CHUNK = 50;
 const IMPORT_JOB_CHUNK_MAX_BYTES = 200_000;
+const MAX_PARENT_ERROR_ROWS = 500;
 const DEFAULT_HISTORY_LIMIT = 20;
 const MAX_HISTORY_LIMIT = 50;
 const JOB_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const STAGED_UPLOAD_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
 interface ImportErrorRow {
   row: number;
@@ -119,6 +133,20 @@ export interface ImportRouteDependencies {
   getAdminApp: () => App | null;
   adminApp?: App | null;
   enrichmentDeps?: CsvEnrichmentDeps;
+  gisUploadRateLimitMax?: number;
+}
+
+interface StagedGisUpload {
+  uploadId: string;
+  ownerId: string;
+  tenantId: string;
+  fileName: string;
+  format: SupportedGisFormat;
+  crs: GisCrsInfo;
+  totalFeatureCount: number;
+  features: NormalizedGisFeature[];
+  invalidFeatures: GisInvalidFeature[];
+  createdAt: number;
 }
 
 const columnMappingSchema = z
@@ -321,7 +349,7 @@ async function persistImportJobToFirestore(
     matchedCount: job.matchedCount,
     ambiguousCount: job.ambiguousCount,
     failedCount: job.failedCount,
-    errorRows: job.errorRows,
+    errorRows: job.errorRows.slice(0, MAX_PARENT_ERROR_ROWS),
     resultLayerId: job.resultLayerId ?? null,
     warning: job.warning ?? null,
     columnMapping: job.columnMapping ?? null,
@@ -378,12 +406,76 @@ async function loadImportJobFromFirestore(
 export function createImportRouter(deps: ImportRouteDependencies): Router {
   const router = Router();
   const importJobs = new Map<string, ImportJob>();
+  const stagedGisUploads = new Map<string, StagedGisUpload>();
 
-  // Cleanup stale in-memory jobs periodically (persisted jobs remain in Firestore).
+  // Per-tenant upload rate limit for GIS archive uploads (keyed strictly by verified tenant/user).
+  const gisUploadTenantLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: deps.gisUploadRateLimitMax ?? 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req: Request) => {
+      const authContext = (req as Request & { auth?: { identity?: { uid: string; tenantId?: string } } }).auth;
+      return authContext?.identity?.tenantId || authContext?.identity?.uid || 'anonymous';
+    },
+    message: {
+      error: {
+        code: 'RATE_LIMIT_EXCEEDED',
+        message: 'Too many GIS uploads for this workspace. Please wait a minute and try again.',
+      },
+    },
+    validate: false,
+  });
+
+  const gisMulter = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      fileSize: MAX_COMPRESSED_UPLOAD_BYTES,
+      files: 1,
+      fields: 10,
+    },
+  });
+
+  const handleSingleGisUpload = (req: Request, res: Response, next: NextFunction): void => {
+    gisMulter.single('file')(req, res, (err: unknown) => {
+      if (!err) {
+        next();
+        return;
+      }
+      if (err instanceof multer.MulterError) {
+        const message =
+          err.code === 'LIMIT_FILE_SIZE'
+            ? `File exceeds the maximum upload size of ${Math.round(MAX_COMPRESSED_UPLOAD_BYTES / (1024 * 1024))} MB.`
+            : `Upload rejected: ${err.message}`;
+        res.status(400).json({
+          error: {
+            code: err.code === 'LIMIT_FILE_SIZE' ? 'UPLOAD_TOO_LARGE' : 'UPLOAD_ERROR',
+            message,
+          },
+        });
+        return;
+      }
+      const message = err instanceof Error ? err.message : 'File upload failed';
+      res.status(400).json({ error: { code: 'UPLOAD_ERROR', message } });
+    });
+  };
+
+  function releaseUploadedBuffer(req: Request): void {
+    const file = req.file;
+    if (file && Buffer.isBuffer(file.buffer)) {
+      file.buffer.fill(0);
+    }
+    req.file = undefined;
+  }
+
+  // Cleanup stale in-memory jobs and staged GIS uploads periodically (persisted jobs remain in Firestore).
   setInterval(() => {
     const now = Date.now();
     for (const [jobId, job] of importJobs.entries()) {
       if (now - job.updatedAt > JOB_TTL_MS) importJobs.delete(jobId);
+    }
+    for (const [uploadId, staged] of stagedGisUploads.entries()) {
+      if (now - staged.createdAt > STAGED_UPLOAD_TTL_MS) stagedGisUploads.delete(uploadId);
     }
   }, 5 * 60 * 1000).unref();
 
@@ -564,6 +656,466 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       });
     }
   });
+
+  const gisEnrichSchema = z.object({
+    uploadId: z.string().min(1).max(120),
+    columnMapping: columnMappingSchema,
+    fileName: z.string().max(200).optional(),
+    async: z.boolean().optional(),
+  });
+
+  async function persistLayerFeaturesChunked(
+    db: import('firebase-admin/firestore').Firestore,
+    layerId: string,
+    features: GeoJSON.Feature[],
+    metadata: {
+      ownerId: string;
+      tenantId: string;
+      title: string;
+      description: string;
+      source: string;
+      jobId: string | null;
+      sourceFormat?: string;
+      sourceCrs?: string;
+    },
+  ): Promise<void> {
+    const layerDocRef = db.collection('imported_geojson').doc(layerId);
+    for (let start = 0; start < features.length; start += FIRESTORE_BATCH_LIMIT) {
+      const slice = features.slice(start, start + FIRESTORE_BATCH_LIMIT);
+      const batch = db.batch();
+      slice.forEach((f, offset) => {
+        const idx = start + offset;
+        batch.set(layerDocRef.collection('features').doc(`f-${idx}`), {
+          id: `f-${idx}`,
+          type: f.type,
+          geometry: f.geometry,
+          properties: f.properties ?? {},
+          feature: f,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    }
+
+    // Parent doc last so live snapshot listeners never read a partial layer.
+    await layerDocRef.set({
+      id: layerId,
+      name: metadata.title,
+      ownerId: metadata.ownerId,
+      tenantId: metadata.tenantId,
+      title: metadata.title,
+      description: metadata.description,
+      source: metadata.source,
+      jobId: metadata.jobId,
+      ...(metadata.sourceFormat ? { sourceFormat: metadata.sourceFormat } : {}),
+      ...(metadata.sourceCrs ? { sourceCrs: metadata.sourceCrs } : {}),
+      featureCount: features.length,
+      status: 'processed',
+      featuresReady: true,
+      featuresVersion: 1,
+      featuresUpdatedAt: FieldValue.serverTimestamp(),
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
+
+  async function executeGisImportJob(
+    job: ImportJob,
+    staged: {
+      fileName: string;
+      format: SupportedGisFormat;
+      crs: GisCrsInfo;
+      features: NormalizedGisFeature[];
+      invalidFeatures: GisInvalidFeature[];
+    },
+    columnMapping: ImportColumnMapping | undefined,
+  ): Promise<void> {
+    // Seed any pre-flight invalid features into the job error list
+    for (const inv of staged.invalidFeatures) {
+      job.processedRows += 1;
+      job.failedCount += 1;
+      job.errorRows.push({
+        row: inv.index,
+        field: 'geometry',
+        reason: inv.reason,
+        status: 'failed',
+      });
+    }
+
+    const enrichedResults = await enrichGisFeaturesBatch(
+      staged.features,
+      columnMapping,
+      deps.enrichmentDeps,
+      (res) => {
+        job.processedRows += 1;
+        if (res.status === 'matched') {
+          job.matchedCount += 1;
+        } else if (res.status === 'ambiguous') {
+          job.ambiguousCount += 1;
+          job.errorRows.push({
+            row: res.row,
+            field: res.field,
+            reason: res.reason || 'Ambiguous cadastre match',
+            status: 'ambiguous',
+          });
+        } else {
+          job.failedCount += 1;
+          job.errorRows.push({
+            row: res.row,
+            field: res.field,
+            reason: res.reason || 'Validation or enrichment failed',
+            status: 'failed',
+          });
+        }
+        job.updatedAt = Date.now();
+      },
+    );
+
+    job.errorRows.sort((a, b) => a.row - b.row);
+    job.enrichedRows = enrichedResults;
+
+    const validFeatures = enrichedResults
+      .map(buildFeatureFromEnrichedRow)
+      .filter((f): f is GeoJSON.Feature => f !== null);
+
+    const db = deps.getDb();
+    if (!deps.getAdminApp() || !db) {
+      job.status = job.errorRows.length > 0 && validFeatures.length === 0 ? 'failed' : 'completed';
+      job.warning = 'Persistence unavailable; GIS features validated and enriched but not written.';
+      job.updatedAt = Date.now();
+      return;
+    }
+
+    const layerId = `import-layer-${job.jobId}`;
+    if (validFeatures.length > 0) {
+      const baseTitle = staged.fileName.replace(/\.[^/.]+$/, '') || `GIS import ${new Date().toISOString().slice(0, 10)}`;
+      await persistLayerFeaturesChunked(db, layerId, validFeatures, {
+        ownerId: job.ownerId,
+        tenantId: job.tenantId,
+        title: baseTitle,
+        description: `Imported ${validFeatures.length} enriched parcel(s) from ${staged.format.toUpperCase()}${staged.crs.reprojected ? ` (reprojected from ${staged.crs.name})` : ''}`,
+        source: `gis-import-${staged.format}`,
+        jobId: job.jobId,
+        sourceFormat: staged.format,
+        sourceCrs: staged.crs.name,
+      });
+      job.resultLayerId = layerId;
+    }
+
+    job.status = job.errorRows.length > 0 && validFeatures.length === 0 ? 'failed' : 'completed';
+    job.updatedAt = Date.now();
+
+    try {
+      await persistImportJobToFirestore(db, job);
+    } catch (persistErr: unknown) {
+      console.error('[IMPORT_GIS] Failed to persist import job history:', persistErr instanceof Error ? persistErr.message : 'unknown');
+    }
+  }
+
+  // POST /api/import/gis/preview — parse, security-check, reproject, and stage GIS file for optional attribute mapping.
+  router.post(
+    '/api/import/gis/preview',
+    gisUploadTenantLimiter,
+    handleSingleGisUpload,
+    async (req: Request, res: Response) => {
+      const authContext = (req as Request & { auth?: { identity?: { uid: string; tenantId?: string } } }).auth;
+      const identity = authContext?.identity;
+      if (!identity?.uid) {
+        releaseUploadedBuffer(req);
+        return res.status(401).json({
+          error: { code: 'UNAUTHORIZED', message: 'Verified user identity is required for GIS uploads' },
+        });
+      }
+
+      const file = req.file;
+      if (!file || !Buffer.isBuffer(file.buffer)) {
+        return res.status(400).json({
+          error: {
+            code: 'MISSING_FILE',
+            message: 'No file uploaded. Attach a .geojson, .json, .kml, .kmz, or zipped Shapefile (.zip) in the "file" field.',
+          },
+        });
+      }
+
+      const callerUid = identity.uid;
+      const callerTenantId = identity.tenantId || callerUid;
+
+      try {
+        const parsed = await parseAndNormalizeGisUpload(file.buffer, file.originalname);
+        const uploadId = `gis-upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+        stagedGisUploads.set(uploadId, {
+          uploadId,
+          ownerId: callerUid,
+          tenantId: callerTenantId,
+          fileName: parsed.fileName,
+          format: parsed.format,
+          crs: parsed.crs,
+          totalFeatureCount: parsed.totalFeatureCount,
+          features: parsed.features,
+          invalidFeatures: parsed.invalidFeatures,
+          createdAt: Date.now(),
+        });
+
+        return res.json({
+          uploadId,
+          fileName: parsed.fileName,
+          format: parsed.format,
+          crs: parsed.crs,
+          totalFeatureCount: parsed.totalFeatureCount,
+          validFeatureCount: parsed.validFeatureCount,
+          invalidFeatures: parsed.invalidFeatures.slice(0, 50),
+          headers: parsed.headers,
+          suggestedMapping: parsed.suggestedMapping,
+          previewRows: parsed.previewRows,
+          validationSummary: parsed.validationSummary,
+        });
+      } catch (err: unknown) {
+        if (err instanceof GisUploadValidationError) {
+          return res.status(err.statusCode).json({
+            error: {
+              code: err.code,
+              message: err.message,
+              ...(err.details ? { details: err.details } : {}),
+            },
+          });
+        }
+        const message = err instanceof Error ? err.message : 'GIS upload parsing failed';
+        console.error('[IMPORT_GIS_PREVIEW] Fatal:', message);
+        return res.status(500).json({
+          error: { code: 'GIS_PARSE_FAILED', message: 'Failed to parse GIS upload' },
+        });
+      } finally {
+        releaseUploadedBuffer(req);
+      }
+    },
+  );
+
+  // POST /api/import/gis/enrich — launch CoCT cadastre & zoning enrichment for a staged GIS upload.
+  router.post('/api/import/gis/enrich', gisUploadTenantLimiter, async (req: Request, res: Response) => {
+    const parse = gisEnrichSchema.safeParse(req.body ?? {});
+    if (!parse.success) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid GIS enrichment request', details: parse.error.issues },
+      });
+    }
+
+    const authContext = (req as Request & { auth?: { identity?: { uid: string; tenantId?: string } } }).auth;
+    const identity = authContext?.identity;
+    if (!identity?.uid) {
+      return res.status(401).json({
+        error: { code: 'UNAUTHORIZED', message: 'Verified user identity is required for GIS enrichment' },
+      });
+    }
+
+    const callerUid = identity.uid;
+    const callerTenantId = identity.tenantId || callerUid;
+    const { uploadId, columnMapping, fileName, async: runAsync } = parse.data;
+
+    const staged = stagedGisUploads.get(uploadId);
+    if (!staged || staged.tenantId !== callerTenantId) {
+      return res.status(404).json({
+        error: {
+          code: 'UPLOAD_NOT_FOUND',
+          message: 'Staged GIS upload not found or expired. Please re-upload the file.',
+        },
+      });
+    }
+
+    // Consume staged upload immediately to free memory.
+    stagedGisUploads.delete(uploadId);
+
+    const jobId = `import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const now = Date.now();
+    const effectiveFileName = fileName?.trim() || staged.fileName;
+    const job: ImportJob = {
+      jobId,
+      ownerId: callerUid,
+      tenantId: callerTenantId,
+      status: 'running',
+      rowCount: staged.totalFeatureCount,
+      processedRows: 0,
+      matchedCount: 0,
+      ambiguousCount: 0,
+      failedCount: 0,
+      errorRows: [],
+      enrichedRows: [],
+      resultLayerId: null,
+      warning: null,
+      columnMapping: normalizeColumnMapping(columnMapping),
+      fileName: effectiveFileName,
+      createdAt: now,
+      updatedAt: now,
+    };
+    importJobs.set(jobId, job);
+
+    if (runAsync) {
+      void executeGisImportJob(job, staged, columnMapping).catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : 'GIS enrichment failed';
+        job.status = 'failed';
+        job.warning = 'GIS enrichment failed unexpectedly.';
+        job.updatedAt = Date.now();
+        console.error('[IMPORT_GIS_ENRICH] Async job failed:', message);
+      });
+      return res.status(202).json(serializeJob(job));
+    }
+
+    try {
+      await executeGisImportJob(job, staged, columnMapping);
+      return res.json(serializeJob(job));
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'GIS enrichment failed';
+      job.status = 'failed';
+      job.updatedAt = Date.now();
+      console.error('[IMPORT_GIS_ENRICH] Fatal:', message);
+      return res.status(500).json({
+        error: { code: 'IMPORT_FAILED', message: 'GIS enrichment failed' },
+      });
+    }
+  });
+
+  // POST /api/import/gis/normalize — shared map overlay normalizer with optional background CoCT enrichment.
+  router.post(
+    '/api/import/gis/normalize',
+    gisUploadTenantLimiter,
+    handleSingleGisUpload,
+    async (req: Request, res: Response) => {
+      const authContext = (req as Request & { auth?: { identity?: { uid: string; tenantId?: string } } }).auth;
+      const identity = authContext?.identity;
+      if (!identity?.uid) {
+        releaseUploadedBuffer(req);
+        return res.status(401).json({
+          error: { code: 'UNAUTHORIZED', message: 'Verified user identity is required for layer uploads' },
+        });
+      }
+
+      const file = req.file;
+      if (!file || !Buffer.isBuffer(file.buffer)) {
+        return res.status(400).json({
+          error: {
+            code: 'MISSING_FILE',
+            message: 'No file uploaded. Attach a .geojson, .json, .kml, .kmz, or zipped Shapefile (.zip).',
+          },
+        });
+      }
+
+      const callerUid = identity.uid;
+      const callerTenantId = identity.tenantId || callerUid;
+      const requestedName =
+        typeof req.body?.layerName === 'string' && req.body.layerName.trim()
+          ? req.body.layerName.trim().slice(0, 160)
+          : file.originalname.replace(/\.[^/.]+$/, '');
+      const enrichWithCoct =
+        req.body?.enrichWithCoct === true ||
+        req.body?.enrichWithCoct === 'true' ||
+        req.body?.enrichWithCoct === '1';
+
+      try {
+        const parsed = await parseAndNormalizeGisUpload(file.buffer, file.originalname);
+        const geoFeatures: GeoJSON.Feature[] = parsed.features.map((f) => ({
+          type: 'Feature',
+          id: f.id ?? `f-${f.index}`,
+          geometry: f.geometry,
+          properties: f.properties,
+        }));
+
+        const db = deps.getDb();
+        let layerId: string | null = null;
+        let warning: string | null = null;
+
+        if ((deps.getAdminApp() || deps.adminApp) && db) {
+          layerId = `overlay-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          await persistLayerFeaturesChunked(db, layerId, geoFeatures, {
+            ownerId: callerUid,
+            tenantId: callerTenantId,
+            title: requestedName,
+            description: `Normalized ${geoFeatures.length} feature(s) from ${parsed.format.toUpperCase()}${parsed.crs.reprojected ? ` (reprojected from ${parsed.crs.name})` : ''}`,
+            source: `overlay-${parsed.format}`,
+            jobId: null,
+            sourceFormat: parsed.format,
+            sourceCrs: parsed.crs.name,
+          });
+        } else {
+          warning = 'Persistence unavailable; layer normalized and validated but not written.';
+        }
+
+        let enrichmentJobId: string | null = null;
+        if (enrichWithCoct) {
+          enrichmentJobId = `import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          const now = Date.now();
+          const job: ImportJob = {
+            jobId: enrichmentJobId,
+            ownerId: callerUid,
+            tenantId: callerTenantId,
+            status: 'running',
+            rowCount: parsed.totalFeatureCount,
+            processedRows: 0,
+            matchedCount: 0,
+            ambiguousCount: 0,
+            failedCount: 0,
+            errorRows: [],
+            enrichedRows: [],
+            resultLayerId: null,
+            warning: null,
+            columnMapping: normalizeColumnMapping(parsed.suggestedMapping),
+            fileName: parsed.fileName,
+            createdAt: now,
+            updatedAt: now,
+          };
+          importJobs.set(enrichmentJobId, job);
+
+          void executeGisImportJob(
+            job,
+            {
+              fileName: parsed.fileName,
+              format: parsed.format,
+              crs: parsed.crs,
+              features: parsed.features,
+              invalidFeatures: parsed.invalidFeatures,
+            },
+            parsed.suggestedMapping,
+          ).catch((err: unknown) => {
+            const message = err instanceof Error ? err.message : 'Background CoCT enrichment failed';
+            job.status = 'failed';
+            job.warning = 'Background CoCT enrichment failed unexpectedly.';
+            job.updatedAt = Date.now();
+            console.error('[IMPORT_GIS_NORMALIZE] Background enrichment failed:', message);
+          });
+        }
+
+        return res.status(201).json({
+          layerId,
+          jobId: enrichmentJobId,
+          layerName: requestedName,
+          fileName: parsed.fileName,
+          format: parsed.format,
+          crs: parsed.crs,
+          totalFeatureCount: parsed.totalFeatureCount,
+          validFeatureCount: parsed.validFeatureCount,
+          invalidCount: parsed.invalidFeatures.length,
+          validationSummary: parsed.validationSummary,
+          ...(warning ? { warning } : {}),
+        });
+      } catch (err: unknown) {
+        if (err instanceof GisUploadValidationError) {
+          return res.status(err.statusCode).json({
+            error: {
+              code: err.code,
+              message: err.message,
+              ...(err.details ? { details: err.details } : {}),
+            },
+          });
+        }
+        const message = err instanceof Error ? err.message : 'GIS normalization failed';
+        console.error('[IMPORT_GIS_NORMALIZE] Fatal:', message);
+        return res.status(500).json({
+          error: { code: 'GIS_NORMALIZE_FAILED', message: 'Failed to normalize GIS layer' },
+        });
+      } finally {
+        releaseUploadedBuffer(req);
+      }
+    },
+  );
 
   // GET /api/import/history — tenant-scoped list of past import jobs ordered by createdAt desc.
   router.get('/api/import/history', async (req: Request, res: Response) => {

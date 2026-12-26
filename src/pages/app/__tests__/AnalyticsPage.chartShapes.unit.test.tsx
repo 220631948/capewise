@@ -38,6 +38,7 @@ import {
   renderPropertyTypeBarShape,
   renderSubAreaPriceBarShape,
 } from '@/pages/app/AnalyticsPage';
+import { CHART_COLORS } from '@/lib/chartTheme';
 
 const ANALYTICS_PAGE_PATH = path.resolve(process.cwd(), 'src/pages/app/AnalyticsPage.tsx');
 
@@ -108,25 +109,25 @@ describe('AnalyticsPage Recharts shape renderers', () => {
     assert.ok(svgHtml.includes('fill="#10B981"'), 'Rectangle should render SVG path with payload color fill');
   });
 
-  it('renderSubAreaPriceBarShape highlights index 0 with var(--state-success) and subsequent bars with var(--color-primary-500)', () => {
+  it('renderSubAreaPriceBarShape highlights index 0 with series2 and subsequent bars with series1', () => {
     const baseProps = {
       x: 16,
       y: 40,
       width: 28,
       height: 110,
       radius: [6, 6, 0, 0],
-      fill: 'var(--color-primary-500)',
+      fill: CHART_COLORS.series1,
       isActive: false,
     };
 
     const first = renderSubAreaPriceBarShape({ ...baseProps, index: 0 } as unknown as BarShapeProps);
     assert.equal(first.type, Rectangle);
-    assert.equal(first.props.fill, 'var(--state-success)');
+    assert.equal(first.props.fill, CHART_COLORS.series2);
     assert.deepEqual(first.props.radius, [6, 6, 0, 0]);
 
     const second = renderSubAreaPriceBarShape({ ...baseProps, index: 1 } as unknown as BarShapeProps);
     assert.equal(second.type, Rectangle);
-    assert.equal(second.props.fill, 'var(--color-primary-500)');
+    assert.equal(second.props.fill, CHART_COLORS.series1);
 
     const svgHtml = renderToStaticMarkup(
       <svg>
@@ -134,7 +135,7 @@ describe('AnalyticsPage Recharts shape renderers', () => {
         {second}
       </svg>,
     );
-    assert.ok(svgHtml.includes('fill="var(--state-success)"'), 'Sub-area bar index 0 should render fill="var(--state-success)"');
-    assert.ok(svgHtml.includes('fill="var(--color-primary-500)"'), 'Sub-area bar index > 0 should render fill="var(--color-primary-500)"');
+    assert.ok(svgHtml.includes(`fill="${CHART_COLORS.series2}"`), 'Sub-area bar index 0 should render series2 token');
+    assert.ok(svgHtml.includes(`fill="${CHART_COLORS.series1}"`), 'Sub-area bar index > 0 should render series1 token');
   });
 });
