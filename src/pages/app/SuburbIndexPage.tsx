@@ -27,13 +27,15 @@
  *   - react
  *   - @/components/suburb (SuburbTable, SuburbTermsOfUseBanner)
  *   - @/components/ui/Button (Button)
- *   - @/types/suburb (SuburbListItem)
+ *   - @/hooks/useSuburbDirectory (useSuburbDirectory)
  *
  * DATA FLOW:
  *   Input: GET /api/suburbs?search&sort&dir&page&pageSize response
  *   Output: Rendered suburb dashboard UI + pagination controls
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Integrated shared useSuburbDirectory hook while keeping
+ *     SuburbTable unconditional and non-blocking inline provenance banner.
  *   - 2026-12-25: Replaced blocking terms modal gate with inline dismissible
  *     SuburbTermsOfUseBanner persisted under `suburb-terms-acknowledged`
  *     (initialized synchronously), rendered SuburbTable unconditionally,
@@ -60,9 +62,8 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { SuburbListItem } from '@/types/suburb';
 import {
   SuburbTable,
   SuburbTermsOfUseBanner,
@@ -71,84 +72,58 @@ import {
 } from '@/components/suburb';
 import { Button } from '@/components/ui/Button';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useSuburbDirectory } from '@/hooks/useSuburbDirectory';
 
 export const SuburbIndexPage: React.FC = () => {
-  useRouteMeta({ title: 'Suburb Comparison — CapeWise GIS' });
+  useRouteMeta({ title: 'Suburb Valuation Table — CapeWise GIS' });
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const initialSearchParam = searchParams.get('search')?.trim() ?? '';
-  const [suburbs, setSuburbs] = useState<SuburbListItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [sortBy, setSortBy] = useState<'medianValueZar' | 'zarPerSqm' | 'propertyCount'>('medianValueZar');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-  const [searchQuery, setSearchQuery] = useState(initialSearchParam);
-  const [currentPage, setCurrentPage] = useState(1);
+
+  const [isBannerDismissed, setIsBannerDismissed] = useState<boolean>(() =>
+    readSuburbTermsAcknowledged(),
+  );
+
+  const {
+    suburbs,
+    isLoading,
+    error,
+    total,
+    totalPages,
+    searchQuery,
+    sortBy,
+    sortDir,
+    currentPage,
+    setSearchQuery,
+    toggleSort,
+    setCurrentPage,
+  } = useSuburbDirectory({
+    initialSearch: initialSearchParam,
+    initialSortBy: 'medianValueZar',
+    initialSortDir: 'desc',
+    pageSize: 20,
+  });
 
   useEffect(() => {
     const param = searchParams.get('search')?.trim() ?? '';
     if (param) {
       setSearchQuery(param);
-      setCurrentPage(1);
     }
-  }, [searchParams]);
-  const [pageSize] = useState(20);
-  const [isBannerDismissed, setIsBannerDismissed] = useState<boolean>(() =>
-    readSuburbTermsAcknowledged(),
-  );
-  const [total, setTotal] = useState<number | null>(null);
-  const [totalPages, setTotalPages] = useState(1);
+  }, [searchParams, setSearchQuery]);
 
   const handleDismissBanner = () => {
     setIsBannerDismissed(true);
   };
 
-  const fetchSuburbs = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams({
-        search: searchQuery,
-        sort: sortBy,
-        dir: sortDir,
-        page: String(currentPage),
-        pageSize: String(pageSize),
-      });
-      const response = await fetch(`/api/suburbs?${params.toString()}`);
-      if (!response.ok) {
-        throw new Error(`Failed to load suburbs: ${response.status}`);
-      }
-      const data = await response.json();
-      setSuburbs(data.suburbs);
-      // The API paginates; without total/totalPages the table can only ever
-      // show page 1 and the caller cannot tell whether more rows exist.
-      setTotalPages(typeof data.totalPages === 'number' ? data.totalPages : 1);
-      if (typeof data.total === 'number') setTotal(data.total);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Unknown error';
-      setError(message);
-      setSuburbs([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [searchQuery, sortBy, sortDir, currentPage, pageSize]);
-
-  useEffect(() => {
-    fetchSuburbs();
-  }, [fetchSuburbs]);
+  const tableSortBy: 'medianValueZar' | 'zarPerSqm' | 'propertyCount' =
+    sortBy === 'zarPerSqm' || sortBy === 'propertyCount' ? sortBy : 'medianValueZar';
 
   const handleSort = (column: 'medianValueZar' | 'zarPerSqm' | 'propertyCount') => {
-    if (sortBy === column) {
-      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortBy(column);
-      setSortDir('desc');
-    }
+    toggleSort(column);
   };
 
   const handleSearchChange = (query: string) => {
     setSearchQuery(query);
-    setCurrentPage(1);
   };
 
   return (
@@ -160,19 +135,21 @@ export const SuburbIndexPage: React.FC = () => {
               <div className="flex items-center text-sm text-surface-500 mb-1">
                 <span>App</span>
                 <span className="w-4 h-4 mx-1">/</span>
-                <span>Suburb Comparison</span>
+                <span>Suburb Valuation Table</span>
               </div>
               <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2">
-                Suburb Comparison Dashboard
+                Suburb Valuation Comparison
               </h1>
             </div>
             <div className="flex items-center gap-2">
-              <button
+              <Button
+                type="button"
+                variant="outline"
                 onClick={() => navigate('/app/map')}
-                className="inline-flex items-center gap-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 px-4 py-2 text-sm font-medium text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
+                className="min-h-[44px]"
               >
                 Map Workspace
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -187,7 +164,7 @@ export const SuburbIndexPage: React.FC = () => {
             suburbs={suburbs}
             isLoading={isLoading}
             error={error}
-            sortBy={sortBy}
+            sortBy={tableSortBy}
             sortDir={sortDir}
             onSort={handleSort}
             searchQuery={searchQuery}

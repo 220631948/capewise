@@ -21,7 +21,6 @@
  * KEY ELEMENTS:
  *   - CANONICAL_ROLES
  *   - normalizeRole
- *   - isPrivilegedRole
  *   - canManageTeamMembers
  *   - canManageRoles
  *   - roleBadgeTone
@@ -45,7 +44,7 @@
  * AI AGENT NOTES:
  *   - Never add a new gate that compares a raw role string to a literal. Call a
  *     predicate from this module so client, route, and rules layers stay aligned.
- *   - Privileged aliases must be added to isPrivilegedRole AND to every
+ *   - Privileged aliases must be mapped in ROLE_ALIASES AND listed in every
  *     firestore.rules denylist location; missing one reopens self-escalation.
  * ============================================================
  */
@@ -86,15 +85,6 @@ export function normalizeRole(raw: unknown): CanonicalRole {
   if (typeof raw !== 'string') return 'standard_user';
   const key = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
   return ROLE_ALIASES[key] ?? 'standard_user';
-}
-
-/**
- * True when the role carries tenant-spanning or tenant-administrative power.
- * Used by client gates; firestore.rules enforces this independently and is
- * the authoritative boundary.
- */
-export function isPrivilegedRole(raw: unknown): boolean {
-  return normalizeRole(raw) !== 'standard_user';
 }
 
 /**
