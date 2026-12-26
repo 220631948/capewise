@@ -319,10 +319,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       }
 
       // Generate institutional vector PDF binary (dynamically imported to defer pdf-lib)
-      const [{ buildDossierPdfFromPayload }, resolvedBranding] = await Promise.all([
-        import('@/services/dossierPdfService'),
-        fetchActiveTenantBranding(),
-      ]);
+      const brandingPromise = fetchActiveTenantBranding();
+      const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
+      const resolvedBranding = await brandingPromise;
       const pdfBytes = await buildDossierPdfFromPayload(dossier, { branding: resolvedBranding });
 
       // Trigger browser download
