@@ -77,8 +77,9 @@
 #   - 2026-12-26: split opt-out label handling so `manual-review` and
 #     `no-automerge` PRs still receive `gh pr update-branch` while
 #     keeping auto-merge disabled, while `do-not-merge` and
-#     `no-autoupdate` skip both; aligned full-sweep concurrency onto
-#     the shared `pr-branch-sync-sweep` group with `update-jules-prs.yml`.
+#     `no-autoupdate` skip both; retired `.github/workflows/update-jules-prs.yml`
+#     so this workflow is the sole owner of automated PR branch syncing
+#     under the `pr-branch-sync-sweep` concurrency group.
 #   - 2026-12-26: removed unconditional `gh pr merge --auto --squash`
 #     enablement from both jobs so `auto-merge-jules.yml` is the
 #     single opt-in auto-merge enabler; added default-branch checkout,
