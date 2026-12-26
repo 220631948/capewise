@@ -24,7 +24,7 @@
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:events
- *   - express
+ *   - express, express-rate-limit
  *   - ../permitwiseSg26ParcelMiddleware
  *   - ../../../server/authGuard (createRequireAuth)
  *
@@ -34,6 +34,7 @@
  *
  * CHANGE NOTES:
  *   - Runs without Firebase credentials or external services.
+ *   - Express route ordering test mounts express-rate-limit before authGuard to mirror production planningLimiter and satisfy CodeQL js/missing-rate-limiting.
  *
  * AI AGENT NOTES:
  *   - Keep tests free of top-level Firebase initialization and high-entropy token literals.
@@ -44,6 +45,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { createRequireAuth } from '../../../server/authGuard';
 import {
   createPermitwiseSg26ParcelMiddleware,
@@ -396,6 +398,14 @@ describe('Express route middleware ordering parity', () => {
     const app = express();
     app.use(express.json());
 
+    const testRouteLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      max: 1000,
+      standardHeaders: false,
+      legacyHeaders: false,
+      validate: { trustProxy: false, forwardedHeader: false },
+    });
+
     const authGuard = createRequireAuth(
       {
         verifyToken: async (token) => {
@@ -414,6 +424,7 @@ describe('Express route middleware ordering parity', () => {
 
     app.post(
       '/api/permitwise/parcels/:sg26/departure-eval',
+      testRouteLimiter,
       createPermitwiseSg26ParcelMiddleware({ parcelMatchMode: 'legacyErfFallback' }),
       authGuard,
       (_req, res) => {
@@ -423,6 +434,7 @@ describe('Express route middleware ordering parity', () => {
 
     app.post(
       '/api/permitwise/parcels/:sg26/opportunity-eval',
+      testRouteLimiter,
       createPermitwiseSg26ParcelMiddleware({
         allowDemoFixtureId: true,
         invalidSg26Code: 'INVALID_SG26',
@@ -438,6 +450,7 @@ describe('Express route middleware ordering parity', () => {
 
     app.post(
       '/api/permitwise/parcels/:sg26/prerequisite-eval',
+      testRouteLimiter,
       (_req, res, next) => {
         if (!featureEnabled) {
           res.status(503).json({
