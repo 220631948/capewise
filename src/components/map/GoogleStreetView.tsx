@@ -42,6 +42,10 @@
  */
 import React from 'react';
 import { Camera } from 'lucide-react';
+import { useAuthenticatedImageUrl } from '@/hooks/useAuthenticatedImageUrl';
+
+const STREET_VIEW_FALLBACK_URL =
+  'https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=500&h=300&fit=crop';
 
 interface GoogleStreetViewProps {
   location: { lat: number; lng: number };
@@ -56,6 +60,14 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({ location, cl
     Math.abs(location.lat) > 90 ||
     Math.abs(location.lng) > 180 ||
     (Math.abs(location.lat) < 0.0001 && Math.abs(location.lng) < 0.0001);
+
+  const staticUrl = isInvalid
+    ? null
+    : `/api/streetview/static?lat=${location.lat}&lng=${location.lng}&size=600x400`;
+
+  const { objectUrl } = useAuthenticatedImageUrl(staticUrl, {
+    fallbackUrl: STREET_VIEW_FALLBACK_URL,
+  });
 
   if (isInvalid) {
     return (
@@ -73,15 +85,17 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({ location, cl
 
   return (
     <div className={`relative bg-surface-100 dark:bg-surface-800 rounded-xl overflow-hidden border border-surface-200/70 dark:border-surface-700/60 shadow-md ${className || ''}`}>
-       <img 
-          src={`/api/streetview/static?lat=${location.lat}&lng=${location.lng}&size=600x400`}
-          onError={(e) => {
-            e.currentTarget.src = "https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=500&h=300&fit=crop";
-          }}
-          alt="Street View / Property Context"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover"
-       />
+       {objectUrl && (
+         <img 
+            src={objectUrl}
+            onError={(e) => {
+              e.currentTarget.src = STREET_VIEW_FALLBACK_URL;
+            }}
+            alt="Street View / Property Context"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover"
+         />
+       )}
        <div className="absolute bottom-2 right-2 bg-surface-900/85 dark:bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[9px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
           Street View
        </div>
