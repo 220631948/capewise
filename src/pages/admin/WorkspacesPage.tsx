@@ -27,7 +27,7 @@
  * DEPENDENCIES:
  *   - react, react-router, lucide-react
  *   - useAuth, useProfile, useToast, useRouteMeta
- *   - Button, Dialog primitives
+ *   - Button, Dialog, Table primitives
  *
  * DATA FLOW:
  *   Input: `GET /api/workspaces` (Bearer token authenticated)
@@ -71,6 +71,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/Dialog';
+import { Table, TableHead } from '@/components/ui/Table';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -384,15 +385,31 @@ export const WorkspacesPage: React.FC = () => {
             </p>
           </div>
         ) : (
-          <table className="w-full text-left text-sm border-collapse">
+          <Table
+            disableWrapper
+            caption="Organization workspaces and seat utilization"
+            className="w-full text-left text-sm border-collapse"
+          >
             <thead className="bg-surface-100 dark:bg-surface-800/60 text-xs font-semibold uppercase text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-800">
               <tr>
-                <th className="px-4 py-3">Workspace</th>
-                <th className="px-4 py-3">Plan Tier</th>
-                <th className="px-4 py-3">Seat Utilization</th>
-                <th className="px-4 py-3">Admin Contact</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Actions</th>
+                <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">
+                  Workspace
+                </TableHead>
+                <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">
+                  Plan Tier
+                </TableHead>
+                <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">
+                  Seat Utilization
+                </TableHead>
+                <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">
+                  Admin Contact
+                </TableHead>
+                <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">
+                  Status
+                </TableHead>
+                <TableHead className="h-auto px-4 py-3 font-semibold text-inherit text-right">
+                  Actions
+                </TableHead>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-200 dark:divide-surface-800">
@@ -480,7 +497,7 @@ export const WorkspacesPage: React.FC = () => {
                 );
               })}
             </tbody>
-          </table>
+          </Table>
         )}
       </div>
 

@@ -36,6 +36,7 @@
  *   - suburbMomentum uses keyword-matching against known suburbs
  *   - P0 TRUST (2026-09-03): missing currentValuation no longer silently fakes
  *     R3,850,000 as production; illustrative baseline is DEMO-badged Insufficient Data.
+ *   - 2026-12-26: Wrapped Valuation Curve AreaChart in AccessibleChartContainer with dynamic summary and sr-only data table.
  * ============================================================
  */
 import React, { useState, useMemo } from 'react';
@@ -57,6 +58,7 @@ import {
   Legend
 } from 'recharts';
 import { Badge } from '@/components/ui/Badge';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { cn } from '@/lib/utils';
 import { formatZarCompact } from '@/utils/formatters';
 
@@ -189,6 +191,11 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
     return projectionData.find(p => p.year === targetYr) || projectionData[projectionData.length - 1];
   }, [projectionData, horizonYears, currentYear]);
 
+  const visibleProjectionData = useMemo(
+    () => projectionData.filter(p => p.year <= currentYear + horizonYears),
+    [projectionData, currentYear, horizonYears],
+  );
+
   const projectedValue = targetPoint?.projectedBase || baseVal;
   const netUplift = projectedValue - baseVal;
   const percentageGain = ((netUplift / baseVal) * 100).toFixed(1);
@@ -224,6 +231,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
         {/* Model Selector Pills */}
         <div className="flex items-center gap-1 bg-surface-100 p-1 rounded-xl shrink-0 self-start md:self-auto">
           <button
+            type="button"
+            aria-pressed={modelType === 'ensemble'}
             onClick={() => setModelType('ensemble')}
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
@@ -235,6 +244,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             Spatial Ensemble
           </button>
           <button
+            type="button"
+            aria-pressed={modelType === 'gradient_boost'}
             onClick={() => setModelType('gradient_boost')}
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
@@ -246,6 +257,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             XGBoost Cadastre
           </button>
           <button
+            type="button"
+            aria-pressed={modelType === 'cagr_spatial'}
             onClick={() => setModelType('cagr_spatial')}
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
@@ -276,6 +289,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             {[1, 3, 5, 10].map(yr => (
               <button
                 key={yr}
+                type="button"
+                aria-pressed={horizonYears === yr}
                 onClick={() => setHorizonYears(yr)}
                 className={cn(
                   "flex-1 py-1.5 rounded-lg text-xs font-semibold border transition-all",
@@ -298,6 +313,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
           </span>
           <div className="grid grid-cols-2 gap-1.5">
             <button
+              type="button"
+              aria-pressed={scenario === 'base'}
               onClick={() => setScenario('base')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -309,6 +326,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               📊 Baseline Trend
             </button>
             <button
+              type="button"
+              aria-pressed={scenario === 'optimistic_infra'}
               onClick={() => setScenario('optimistic_infra')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -320,6 +339,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               🚀 Infra & Transit TOD
             </button>
             <button
+              type="button"
+              aria-pressed={scenario === 'rezoning_uplift'}
               onClick={() => setScenario('rezoning_uplift')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -331,6 +352,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               🏗️ High-Density Rezoning
             </button>
             <button
+              type="button"
+              aria-pressed={scenario === 'high_interest_rates'}
               onClick={() => setScenario('high_interest_rates')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -394,80 +417,102 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
         </div>
 
         <div className="h-64 w-full min-h-[256px] bg-surface-50/50 p-3 rounded-xl border border-surface-200/70 relative">
-          <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
-            <AreaChart 
-              data={projectionData.filter(p => p.year <= currentYear + horizonYears)} 
-              margin={{ top: 10, right: 15, left: 15, bottom: 5 }}
-            >
-              <defs>
-                <linearGradient id="colorProjected" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--color-primary-500)" stopOpacity={0.25}/>
-                  <stop offset="95%" stopColor="var(--color-primary-500)" stopOpacity={0}/>
-                </linearGradient>
-                <linearGradient id="colorHistorical" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--state-success)" stopOpacity={0.25}/>
-                  <stop offset="95%" stopColor="var(--state-success)" stopOpacity={0}/>
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-default)" />
-              <XAxis 
-                dataKey="year" 
-                axisLine={false} 
-                tickLine={false} 
-                tick={{ fontSize: 11, fill: 'var(--fg-secondary)' }} 
-              />
-              <YAxis 
-                axisLine={false} 
-                tickLine={false} 
-                tick={{ fontSize: 10, fill: 'var(--fg-secondary)' }}
-                tickFormatter={(val) => `R ${(val / 1000000).toFixed(1)}M`}
-              />
-              <Tooltip 
-                content={({ active, payload }) => {
-                  if (active && payload && payload.length) {
-                    const data = payload[0].payload as ProjectionDataPoint;
-                    const val = data.projectedBase || data.historical || 0;
-                    return (
-                      <div className="bg-surface-900 text-white p-3 rounded-xl border border-surface-800 shadow-2xl text-xs space-y-1">
-                        <div className="font-bold text-primary-400">{data.year} ({data.label})</div>
-                        <div className="font-mono font-bold text-sm text-state-success">
-                          {formatZarCompact(val, ML_VALUATION_COMPACT_OPTIONS)}
-                        </div>
-                        {data.upperBound && (
-                          <div className="text-[10px] text-surface-400">
-                            Range: {formatZarCompact(data.lowerBound || 0, ML_VALUATION_COMPACT_OPTIONS)} – {formatZarCompact(data.upperBound, ML_VALUATION_COMPACT_OPTIONS)}
+          <AccessibleChartContainer
+            label="Property valuation projection curve area chart"
+            summary={`Plots historical valuation rolls and projected values from 2018 to ${currentYear + horizonYears} for ${suburb}, projecting ${formatZarCompact(projectedValue, ML_VALUATION_COMPACT_OPTIONS)} (+${percentageGain}% from ${formatZarCompact(baseVal, ML_VALUATION_COMPACT_OPTIONS)}).`}
+            tableData={{
+              caption: `Valuation Curve (${suburb}, 2018–${currentYear + horizonYears})`,
+              headers: ['Year', 'Period', 'Historical CoCT Roll', 'ML Projected Value', 'Confidence Range'],
+              rows: visibleProjectionData.map((point) => [
+                point.year,
+                point.label,
+                point.historical !== undefined
+                  ? formatZarCompact(point.historical, ML_VALUATION_COMPACT_OPTIONS)
+                  : '—',
+                point.projectedBase !== undefined
+                  ? formatZarCompact(point.projectedBase, ML_VALUATION_COMPACT_OPTIONS)
+                  : '—',
+                point.lowerBound !== undefined && point.upperBound !== undefined
+                  ? `${formatZarCompact(point.lowerBound, ML_VALUATION_COMPACT_OPTIONS)} – ${formatZarCompact(point.upperBound, ML_VALUATION_COMPACT_OPTIONS)}`
+                  : '—',
+              ]),
+            }}
+          >
+            <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
+              <AreaChart 
+                data={visibleProjectionData} 
+                margin={{ top: 10, right: 15, left: 15, bottom: 5 }}
+              >
+                <defs>
+                  <linearGradient id="colorProjected" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="var(--color-primary-500)" stopOpacity={0.25}/>
+                    <stop offset="95%" stopColor="var(--color-primary-500)" stopOpacity={0}/>
+                  </linearGradient>
+                  <linearGradient id="colorHistorical" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="var(--state-success)" stopOpacity={0.25}/>
+                    <stop offset="95%" stopColor="var(--state-success)" stopOpacity={0}/>
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-default)" />
+                <XAxis 
+                  dataKey="year" 
+                  axisLine={false} 
+                  tickLine={false} 
+                  tick={{ fontSize: 11, fill: 'var(--fg-secondary)' }} 
+                />
+                <YAxis 
+                  axisLine={false} 
+                  tickLine={false} 
+                  tick={{ fontSize: 10, fill: 'var(--fg-secondary)' }}
+                  tickFormatter={(val) => `R ${(val / 1000000).toFixed(1)}M`}
+                />
+                <Tooltip 
+                  content={({ active, payload }) => {
+                    if (active && payload && payload.length) {
+                      const data = payload[0].payload as ProjectionDataPoint;
+                      const val = data.projectedBase || data.historical || 0;
+                      return (
+                        <div className="bg-surface-900 text-white p-3 rounded-xl border border-surface-800 shadow-2xl text-xs space-y-1">
+                          <div className="font-bold text-primary-400">{data.year} ({data.label})</div>
+                          <div className="font-mono font-bold text-sm text-state-success">
+                            {formatZarCompact(val, ML_VALUATION_COMPACT_OPTIONS)}
                           </div>
-                        )}
-                      </div>
-                    );
-                  }
-                  return null;
-                }}
-              />
-              <Legend 
-                wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }}
-              />
-              <Area 
-                name="Historical CoCT Roll"
-                type="monotone" 
-                dataKey="historical" 
-                stroke="var(--state-success)" 
-                strokeWidth={2.5}
-                fillOpacity={1} 
-                fill="url(#colorHistorical)" 
-              />
-              <Area 
-                name="ML Projected Value"
-                type="monotone" 
-                dataKey="projectedBase" 
-                stroke="var(--color-primary-500)" 
-                strokeWidth={2.5}
-                strokeDasharray="4 4"
-                fillOpacity={1} 
-                fill="url(#colorProjected)" 
-              />
-            </AreaChart>
-          </ResponsiveContainer>
+                          {data.upperBound && (
+                            <div className="text-[10px] text-surface-400">
+                              Range: {formatZarCompact(data.lowerBound || 0, ML_VALUATION_COMPACT_OPTIONS)} – {formatZarCompact(data.upperBound, ML_VALUATION_COMPACT_OPTIONS)}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+                    return null;
+                  }}
+                />
+                <Legend 
+                  wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }}
+                />
+                <Area 
+                  name="Historical CoCT Roll"
+                  type="monotone" 
+                  dataKey="historical" 
+                  stroke="var(--state-success)" 
+                  strokeWidth={2.5}
+                  fillOpacity={1} 
+                  fill="url(#colorHistorical)" 
+                />
+                <Area 
+                  name="ML Projected Value"
+                  type="monotone" 
+                  dataKey="projectedBase" 
+                  stroke="var(--color-primary-500)" 
+                  strokeWidth={2.5}
+                  strokeDasharray="4 4"
+                  fillOpacity={1} 
+                  fill="url(#colorProjected)" 
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </AccessibleChartContainer>
         </div>
       </div>
 
