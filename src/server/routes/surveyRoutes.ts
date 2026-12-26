@@ -53,7 +53,10 @@ import {
   InspectionPhotoInput,
 } from '../../db/surveyOperations.ts';
 import type { AuthedRequest } from '../authGuard.ts';
-import { resolveTenantAccess } from '../tenantAuthorization.ts';
+import {
+  createRequireAuthorizedTenant,
+  getAuthorizedTenantId,
+} from '../middleware/requireAuthorizedTenant.ts';
 
 const execFileAsync = promisify(execFile);
 const EXTRACTOR_TIMEOUT_MS = 30_000;
@@ -71,6 +74,15 @@ const surveyImportLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many survey import requests, please try again later.' },
+  validate: { trustProxy: false, forwardedHeader: false },
+});
+
+const surveyApiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many survey requests, please try again later.' },
   validate: { trustProxy: false, forwardedHeader: false },
 });
 
@@ -102,33 +114,32 @@ function readZipEntryAsync(entry: AdmZip.IZipEntry): Promise<Buffer> {
 
 const SURVEY_TENANT_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 
-function resolveAuthorizedTenant(req: Request): { tenantId: string } | { error: string; status: number } {
-  const authedReq = req as unknown as AuthedRequest;
-  const identity = authedReq.auth?.identity;
-  const requestedTenant = (req.headers['x-tenant-id'] as string) || req.body?.tenantId;
-
-  const resolution = resolveTenantAccess(identity, requestedTenant, {
-    validator: (id) => SURVEY_TENANT_ID_PATTERN.test(id),
-    superAdminFallbackTenantId: 'tenant_capewise_demo',
-    trimClaimTenant: false,
-    trimRequestedTenant: false,
-  });
-
-  if (resolution.ok === false) {
-    if (resolution.reason === 'missing_identity') {
-      return { error: 'Authentication required', status: 401 };
+const requireSurveyTenant = createRequireAuthorizedTenant({
+  extractRequestedTenant: (req) => {
+    const headerTenant = req.headers['x-tenant-id'];
+    if (typeof headerTenant === 'string' && headerTenant.length > 0) {
+      return headerTenant;
     }
-    if (resolution.reason === 'missing_tenant') {
-      return { error: 'Requester has no tenant affiliation', status: 403 };
+    return req.body?.tenantId;
+  },
+  validator: (value) => SURVEY_TENANT_ID_PATTERN.test(value),
+  superAdminFallbackTenantId: 'tenant_capewise_demo',
+  trimClaimTenant: false,
+  trimRequestedTenant: false,
+  validateRequestedBeforeCrossTenant: false,
+  formatError: (failure) => {
+    switch (failure.reason) {
+      case 'unauthenticated':
+        return { status: 401, body: { error: 'Authentication required' } };
+      case 'missing_tenant':
+        return { status: 403, body: { error: 'Requester has no tenant affiliation' } };
+      case 'cross_tenant':
+        return { status: 403, body: { error: 'Requester identity does not match requested tenant' } };
+      case 'invalid_tenant':
+        return { status: 400, body: { error: 'Invalid tenantId format' } };
     }
-    if (resolution.reason === 'cross_tenant') {
-      return { error: 'Requester identity does not match requested tenant', status: 403 };
-    }
-    return { error: 'Invalid tenantId format', status: 400 };
-  }
-
-  return { tenantId: resolution.tenantId };
-}
+  },
+});
 
 export interface SurveyRouterOptions {
   extractorScript?: string;
@@ -147,12 +158,13 @@ export function createSurveyRouter(
    * Ingests a synchronized QField survey package (ZIP containing survey_data.gpkg,
    * manifest.json, and optional DCIM/ photo directory).
    */
-  router.post('/api/survey/import-package', surveyImportLimiter, requireAuthMiddleware, async (req: Request, res: Response) => {
-    const tenantResolution = resolveAuthorizedTenant(req);
-    if ('error' in tenantResolution) {
-      return res.status(tenantResolution.status).json({ error: tenantResolution.error });
-    }
-    const tenantId = tenantResolution.tenantId;
+  router.post(
+    '/api/survey/import-package',
+    surveyImportLimiter,
+    requireAuthMiddleware,
+    requireSurveyTenant,
+    async (req: Request, res: Response) => {
+      const tenantId = getAuthorizedTenantId(res);
 
     const authedReq = req as unknown as AuthedRequest;
     const uid = authedReq.auth?.decodedToken?.uid || 'anonymous_surveyor';
@@ -470,12 +482,13 @@ export function createSurveyRouter(
    * 2. GET /api/survey/inspections/:parcelId
    * Retrieves inspection history and ground-truth observations for an Erf.
    */
-  router.get('/api/survey/inspections/:parcelId', requireAuthMiddleware, async (req: Request, res: Response) => {
-    const tenantResolution = resolveAuthorizedTenant(req);
-    if ('error' in tenantResolution) {
-      return res.status(tenantResolution.status).json({ error: tenantResolution.error });
-    }
-    const tenantId = tenantResolution.tenantId;
+  router.get(
+    '/api/survey/inspections/:parcelId',
+    surveyApiLimiter,
+    requireAuthMiddleware,
+    requireSurveyTenant,
+    async (req: Request, res: Response) => {
+      const tenantId = getAuthorizedTenantId(res);
     const parcelId = String(req.params.parcelId);
 
     try {
@@ -499,14 +512,12 @@ export function createSurveyRouter(
    */
   router.post(
     '/api/survey/inspections/:id/qa-review',
+    surveyApiLimiter,
     requireAuthMiddleware,
     requireRoleMiddleware(['tenant_admin', 'super_admin']),
+    requireSurveyTenant,
     async (req: Request, res: Response) => {
-      const tenantResolution = resolveAuthorizedTenant(req);
-      if ('error' in tenantResolution) {
-        return res.status(tenantResolution.status).json({ error: tenantResolution.error });
-      }
-      const tenantId = tenantResolution.tenantId;
+      const tenantId = getAuthorizedTenantId(res);
 
       const authedReq = req as unknown as AuthedRequest;
       const reviewerUid = authedReq.auth?.decodedToken?.uid || 'qa_reviewer';
