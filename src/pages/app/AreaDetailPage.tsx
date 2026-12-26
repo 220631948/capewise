@@ -62,42 +62,43 @@ import { useCompareState } from '@/contexts/CompareContext';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { useBookmarks } from '@/hooks/useBookmarks';
-import { useProjects } from '@/hooks/useProjects';
+import { useBookmarks, type Bookmark as SavedBookmark } from '@/hooks/useBookmarks';
+import { useProjects, type SavedProject } from '@/hooks/useProjects';
+import { normalizeAreaSlug, matchSuburbForAreaId } from '@/utils/areaSlug';
 import type { SuburbListItem } from '@/types/suburb';
 
-export function normalizeAreaSlug(areaId: string): string {
-  try {
-    return decodeURIComponent(areaId).replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
-  } catch {
-    return areaId.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
-  }
+export { normalizeAreaSlug, matchSuburbForAreaId };
+
+export interface LinkedAreaProject {
+  bookmark: SavedBookmark;
+  projectId: string;
+  project: SavedProject | null;
 }
 
-export function matchSuburbForAreaId(areaId: string, suburbs: SuburbListItem[]): SuburbListItem | null {
-  if (!areaId || !Array.isArray(suburbs) || suburbs.length === 0) return null;
-  const normalizedTarget = normalizeAreaSlug(areaId).toLowerCase();
-  if (!normalizedTarget) return null;
+export function getLinkedAreaProjects(
+  areaId: string | undefined,
+  bookmarks: SavedBookmark[],
+  projects: SavedProject[],
+): LinkedAreaProject[] {
+  if (!areaId) return [];
+  const normalizedCurrentId = normalizeAreaSlug(areaId).toLowerCase();
+  const projectMap = new Map(projects.map((p) => [p.id, p]));
 
-  const exact = suburbs.find((item) => item.suburb.trim().toLowerCase() === normalizedTarget);
-  if (exact) return exact;
-
-  const hyphenNormalizedExact = suburbs.find(
-    (item) => normalizeAreaSlug(item.suburb).toLowerCase() === normalizedTarget
-  );
-  if (hyphenNormalizedExact) return hyphenNormalizedExact;
-
-  if (suburbs.length === 1) {
-    return suburbs[0];
-  }
-
-  return (
-    suburbs.find(
-      (item) =>
-        item.suburb.trim().toLowerCase().startsWith(normalizedTarget) ||
-        normalizeAreaSlug(item.suburb).toLowerCase().startsWith(normalizedTarget)
-    ) ?? null
-  );
+  return bookmarks
+    .filter((b) => {
+      if (b.type !== 'area' || !b.projectId) return false;
+      const refId = typeof b.featureRef?.id === 'string' ? b.featureRef.id : '';
+      if (!refId) return false;
+      return (
+        refId === areaId ||
+        normalizeAreaSlug(refId).toLowerCase() === normalizedCurrentId
+      );
+    })
+    .map((bookmark) => ({
+      bookmark,
+      projectId: bookmark.projectId as string,
+      project: bookmark.projectId ? projectMap.get(bookmark.projectId) ?? null : null,
+    }));
 }
 
 function formatZar(value: number | null | undefined): string {
@@ -137,26 +138,10 @@ export const AreaDetailPage = () => {
     ? `/app/map?allotmentArea=${encodeURIComponent(mapSuburbQuery)}`
     : '/app/map';
 
-  const linkedAreaProjects = useMemo(() => {
-    if (!areaId) return [];
-    const normalizedCurrentId = normalizeAreaSlug(areaId).toLowerCase();
-    const projectMap = new Map(projects.map((p) => [p.id, p]));
-
-    return bookmarks
-      .filter((b) => {
-        if (b.type !== 'area' || !b.projectId) return false;
-        const refId = typeof b.featureRef?.id === 'string' ? b.featureRef.id : '';
-        if (!refId) return false;
-        return (
-          refId === areaId ||
-          normalizeAreaSlug(refId).toLowerCase() === normalizedCurrentId
-        );
-      })
-      .map((bookmark) => ({
-        bookmark,
-        project: bookmark.projectId ? projectMap.get(bookmark.projectId) ?? null : null,
-      }));
-  }, [areaId, bookmarks, projects]);
+  const linkedAreaProjects = useMemo(
+    () => getLinkedAreaProjects(areaId, bookmarks, projects),
+    [areaId, bookmarks, projects],
+  );
 
   useRouteMeta({
     title: displayAreaName ? `${displayAreaName} — Area Analysis — CapeWise GIS` : 'Area Analysis — CapeWise GIS',
