@@ -17,7 +17,7 @@
  *     temporary /tmp/capewise_import_* directories
  *   - Assert cross-tenant isolation on survey inspection and photo imports
  *     (server-side UUID generation, photo remapping, ownership validation,
- *     uncompressed photo size cap, and DB-layer tenant guards)
+ *     per-entry and aggregate uncompressed ZIP size caps, and DB-layer tenant guards)
  *
  * ARCHITECTURE ROLE:
  *   Regression safety net for non-blocking survey package ingestion.
@@ -55,7 +55,15 @@ import crypto from 'node:crypto';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import express from 'express';
 import AdmZip from 'adm-zip';
-import { createSurveyRouter } from './surveyRoutes.ts';
+import {
+  createSurveyRouter,
+  MAX_GPKG_UNCOMPRESSED_BYTES,
+  MAX_MANIFEST_UNCOMPRESSED_BYTES,
+  MAX_PHOTO_UNCOMPRESSED_BYTES,
+  MAX_TOTAL_ARCHIVE_UNCOMPRESSED_BYTES,
+  readZipEntryAsync,
+  ZipEntrySizeLimitError,
+} from './surveyRoutes.ts';
 import {
   insertFieldInspections,
   insertInspectionPhotos,
@@ -726,6 +734,199 @@ describe('POST /api/survey/import-package tenant ownership isolation', () => {
     });
     const getBody = (await getRes.json()) as { count: number };
     assert.equal(getBody.count, 0, 'Oversized photo rejection must not persist inspections');
+  });
+
+  it('rejects oversized manifest.json entries with HTTP 400 and cleans up /tmp', async () => {
+    const tmpBefore = listCapewiseImportTmpDirs();
+    const oversizedManifestPadding = 'a'.repeat(MAX_MANIFEST_UNCOMPRESSED_BYTES + 1024);
+    const oversizedManifest = Buffer.from(
+      JSON.stringify({
+        package_uuid: 'oversized-manifest-pkg',
+        checksums: {},
+        padding: oversizedManifestPadding,
+      }),
+      'utf8'
+    );
+    assert.ok(oversizedManifest.length > MAX_MANIFEST_UNCOMPRESSED_BYTES);
+
+    const zip = new AdmZip();
+    zip.addFile('manifest.json', oversizedManifest);
+    zip.addFile('survey_data.gpkg', Buffer.from('{"inspections":[],"photos":[]}', 'utf8'));
+
+    const res = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-tenant': TENANT_A,
+      },
+      body: JSON.stringify({ packageBase64: zip.toBuffer().toString('base64') }),
+    });
+
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as { error?: string };
+    assert.match(String(body.error), /Manifest entry exceeds maximum allowed uncompressed size/i);
+
+    const leakedDirs = await waitForTempDirsCleanup(tmpBefore);
+    assert.deepEqual(
+      leakedDirs,
+      [],
+      `Temp directories leaked after oversized manifest rejection: ${leakedDirs.join(', ')}`
+    );
+  });
+
+  it('rejects oversized survey_data.gpkg entries with HTTP 400 and cleans up /tmp', async () => {
+    const tmpBefore = listCapewiseImportTmpDirs();
+    const oversizedGpkg = Buffer.alloc(MAX_GPKG_UNCOMPRESSED_BYTES + 1024, 0x41);
+    const manifest = {
+      package_uuid: 'oversized-gpkg-pkg',
+      checksums: {},
+    };
+
+    const zip = new AdmZip();
+    zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest), 'utf8'));
+    zip.addFile('survey_data.gpkg', oversizedGpkg);
+
+    const res = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-tenant': TENANT_A,
+      },
+      body: JSON.stringify({ packageBase64: zip.toBuffer().toString('base64') }),
+    });
+
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as { error?: string };
+    assert.match(String(body.error), /GeoPackage entry exceeds maximum allowed uncompressed size/i);
+
+    const leakedDirs = await waitForTempDirsCleanup(tmpBefore);
+    assert.deepEqual(
+      leakedDirs,
+      [],
+      `Temp directories leaked after oversized GeoPackage rejection: ${leakedDirs.join(', ')}`
+    );
+  });
+
+  it('rejects archives exceeding aggregate uncompressed size cap and cleans up /tmp and written photos', async () => {
+    const tmpBefore = listCapewiseImportTmpDirs();
+    const parcelId = 'PARCEL_TENANT_A_AGGREGATE_CAP';
+    const tenantPhotoDir = path.join(ROOT_DIR, 'uploads', 'survey', TENANT_A);
+    const beforeFiles = fs.existsSync(tenantPhotoDir)
+      ? new Set(fs.readdirSync(tenantPhotoDir))
+      : new Set<string>();
+
+    // Each photo is 9.5 MiB (<= 10 MiB per-photo cap), but 11 photos = 104.5 MiB > 100 MiB aggregate cap
+    const photoSizeBytes = Math.floor(9.5 * 1024 * 1024);
+    assert.ok(photoSizeBytes <= MAX_PHOTO_UNCOMPRESSED_BYTES);
+    const photoCount = Math.floor(MAX_TOTAL_ARCHIVE_UNCOMPRESSED_BYTES / photoSizeBytes) + 1;
+    assert.ok(photoCount * photoSizeBytes > MAX_TOTAL_ARCHIVE_UNCOMPRESSED_BYTES);
+
+    const sharedPhotoBuffer = Buffer.alloc(photoSizeBytes, 0x42);
+    const photos: Record<string, unknown>[] = [];
+    const extraFiles: Record<string, Buffer> = {};
+    for (let i = 0; i < photoCount; i++) {
+      const filePath = `DCIM/aggregate_${i}.jpg`;
+      photos.push({
+        id: `aggregate-photo-${i}`,
+        inspection_id: 'client-insp-aggregate-001',
+        file_path: filePath,
+      });
+      extraFiles[filePath] = sharedPhotoBuffer;
+    }
+
+    const pkg = buildSurveyPackageBase64(
+      {
+        inspections: [
+          {
+            id: 'client-insp-aggregate-001',
+            parcel_id: parcelId,
+            access_status: 'full_access',
+            lat: '-33.9270',
+            lng: '18.4270',
+          },
+        ],
+        photos,
+      },
+      extraFiles
+    );
+
+    const res = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-tenant': TENANT_A,
+      },
+      body: JSON.stringify({ packageBase64: pkg }),
+    });
+
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as { error?: string };
+    assert.match(String(body.error), /maximum allowed total uncompressed size/i);
+
+    const leakedDirs = await waitForTempDirsCleanup(tmpBefore);
+    assert.deepEqual(
+      leakedDirs,
+      [],
+      `Temp directories leaked after aggregate size cap rejection: ${leakedDirs.join(', ')}`
+    );
+
+    const afterFiles = fs.existsSync(tenantPhotoDir) ? fs.readdirSync(tenantPhotoDir) : [];
+    const leakedPhotos = afterFiles.filter((f) => !beforeFiles.has(f));
+    assert.deepEqual(
+      leakedPhotos,
+      [],
+      `Written photos leaked after aggregate size cap rejection: ${leakedPhotos.join(', ')}`
+    );
+
+    const getRes = await fetch(`${baseUrl}/api/survey/inspections/${parcelId}`, {
+      headers: { 'x-test-tenant': TENANT_A },
+    });
+    const getBody = (await getRes.json()) as { count: number };
+    assert.equal(getBody.count, 0, 'Aggregate cap rejection must not persist inspections');
+  });
+
+  it('rejects negative, missing, or forged uncompressed sizes in readZipEntryAsync', async () => {
+    let getDataCalled = false;
+    const negativeSizeEntry = {
+      entryName: 'manifest.json',
+      header: { size: -1 },
+      getDataAsync: () => {
+        getDataCalled = true;
+      },
+    } as unknown as AdmZip.IZipEntry;
+
+    await assert.rejects(
+      () => readZipEntryAsync(negativeSizeEntry, MAX_MANIFEST_UNCOMPRESSED_BYTES, 'Manifest entry'),
+      ZipEntrySizeLimitError
+    );
+    assert.equal(getDataCalled, false, 'Negative declared size must fail before getDataAsync');
+
+    const missingHeaderEntry = {
+      entryName: 'manifest.json',
+      header: {},
+      getDataAsync: () => {
+        getDataCalled = true;
+      },
+    } as unknown as AdmZip.IZipEntry;
+
+    await assert.rejects(
+      () => readZipEntryAsync(missingHeaderEntry, MAX_MANIFEST_UNCOMPRESSED_BYTES, 'Manifest entry'),
+      ZipEntrySizeLimitError
+    );
+    assert.equal(getDataCalled, false, 'Missing declared size must fail before getDataAsync');
+
+    const forgedHeaderEntry = {
+      entryName: 'manifest.json',
+      header: { size: 16 },
+      getDataAsync: (cb: (data: Buffer, err?: string) => void) => {
+        cb(Buffer.alloc(64, 0x41));
+      },
+    } as unknown as AdmZip.IZipEntry;
+
+    await assert.rejects(
+      () => readZipEntryAsync(forgedHeaderEntry, 32, 'Manifest entry'),
+      ZipEntrySizeLimitError
+    );
   });
 
   it('enforces tenant ownership guards directly in surveyOperations', async () => {
