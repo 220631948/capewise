@@ -28,8 +28,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import express from 'express';
+import ts from 'typescript';
 import {
   createWorkspacesHandler,
   createWorkspaceMembershipsHandler,
@@ -709,3 +712,88 @@ test('PATCH /api/workspaces/:tenantId/seats blocks tenant_admin with 403 and dir
     }
   );
 });
+
+// ─── server.ts Rate-Limiting Contract (CodeQL js/missing-rate-limiting) ──────
+
+test('server.ts mounts express-rate-limit middleware before requireAuth() on all /api/workspaces routes', () => {
+  const serverPath = path.resolve(process.cwd(), 'server.ts');
+  const sourceText = fs.readFileSync(serverPath, 'utf8');
+  const sourceFile = ts.createSourceFile(
+    'server.ts',
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+
+  // Collect all variable names initialized with rateLimit(...)
+  const rateLimiterNames = new Set<string>();
+  const routeCalls = new Map<string, ts.CallExpression>();
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      ts.isCallExpression(node.initializer) &&
+      ts.isIdentifier(node.initializer.expression) &&
+      node.initializer.expression.text === 'rateLimit'
+    ) {
+      rateLimiterNames.add(node.name.text);
+    }
+
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'app' &&
+      node.arguments.length >= 2 &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      const method = node.expression.name.text.toUpperCase();
+      const routePath = node.arguments[0].text;
+      routeCalls.set(`${method} ${routePath}`, node);
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+
+  const requiredRoutes = [
+    'GET /api/workspaces',
+    'GET /api/workspaces/memberships',
+    'POST /api/workspaces/switch',
+    'PATCH /api/workspaces/:tenantId/seats',
+  ];
+
+  for (const routeKey of requiredRoutes) {
+    const call = routeCalls.get(routeKey);
+    assert.ok(call, `Expected ${routeKey} to be registered in server.ts`);
+
+    const middlewareArgs = call.arguments.slice(1);
+    const limiterIndex = middlewareArgs.findIndex(
+      (arg) => ts.isIdentifier(arg) && rateLimiterNames.has(arg.text),
+    );
+    const authIndex = middlewareArgs.findIndex(
+      (arg) =>
+        ts.isCallExpression(arg) &&
+        ts.isIdentifier(arg.expression) &&
+        arg.expression.text === 'requireAuth',
+    );
+
+    assert.ok(
+      authIndex >= 0,
+      `Expected ${routeKey} to include inline requireAuth() middleware`,
+    );
+    assert.ok(
+      limiterIndex >= 0,
+      `Expected ${routeKey} to include an express-rate-limit middleware`,
+    );
+    assert.ok(
+      limiterIndex < authIndex,
+      `Expected ${routeKey} to apply rate limiter before requireAuth() (got limiterIndex=${limiterIndex}, authIndex=${authIndex})`,
+    );
+  }
+});
+

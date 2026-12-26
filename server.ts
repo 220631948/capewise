@@ -278,6 +278,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     and enforced strict same-principal validation in handleMcpPost (HTTP 403
  *     MCP_SESSION_FORBIDDEN on cross-user, cross-tenant, or mismatched-auth-mode
  *     POSTs) with cleanup on close and initialization errors.
+ *   - 2026-12-26 (workspace route rate limiting): Added workspacesReadLimiter
+ *     and workspacesWriteLimiter before requireAuth() on GET /api/workspaces,
+ *     GET /api/workspaces/memberships, POST /api/workspaces/switch, and
+ *     PATCH /api/workspaces/:tenantId/seats to satisfy CodeQL
+ *     js/missing-rate-limiting on authorization handlers.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -725,6 +730,20 @@ const autoProvisionLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
   message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const workspacesReadLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 60,
+  message: { success: false, error: "Too many workspace requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const workspacesWriteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: { success: false, error: "Too many workspace mutation requests, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -5718,12 +5737,13 @@ async function startServer() {
   );
 
   // Workspace directory, memberships, switch, and seat override handlers live in
-  // src/server/routes/workspacesRoutes.ts; requireAuth() stays inline here.
+  // src/server/routes/workspacesRoutes.ts; rate limiters precede requireAuth()
+  // so authorization checks are rate-limited (CodeQL js/missing-rate-limiting).
   const workspacesRouteDeps = { getDb, getAdminAuth, getAuditLogService };
-  app.get('/api/workspaces', requireAuth(), createWorkspacesHandler(workspacesRouteDeps));
-  app.get('/api/workspaces/memberships', requireAuth(), createWorkspaceMembershipsHandler(workspacesRouteDeps));
-  app.post('/api/workspaces/switch', requireAuth(), createSwitchWorkspaceHandler(workspacesRouteDeps));
-  app.patch('/api/workspaces/:tenantId/seats', requireAuth(), createUpdateWorkspaceSeatsHandler(workspacesRouteDeps));
+  app.get('/api/workspaces', workspacesReadLimiter, requireAuth(), createWorkspacesHandler(workspacesRouteDeps));
+  app.get('/api/workspaces/memberships', workspacesReadLimiter, requireAuth(), createWorkspaceMembershipsHandler(workspacesRouteDeps));
+  app.post('/api/workspaces/switch', workspacesWriteLimiter, requireAuth(), createSwitchWorkspaceHandler(workspacesRouteDeps));
+  app.patch('/api/workspaces/:tenantId/seats', workspacesWriteLimiter, requireAuth(), createUpdateWorkspaceSeatsHandler(workspacesRouteDeps));
 
   // =========================================================================
   // CAPEWISE URBAN PLANNING INTELLIGENCE API ROUTES (Features 1-10)
