@@ -107,6 +107,7 @@
 import React, { useState, useEffect, useMemo, useRef, useId } from 'react';
 import { useDeals } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
+import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { downloadBlob } from '@/utils/blobDownload';
 import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
@@ -225,7 +226,7 @@ function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig
   return (
     <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 backdrop-blur-xl">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-xs font-bold uppercase tracking-widest text-surface-700 flex items-center gap-2"><FolderKanban className="h-4 w-4 text-primary-400" aria-hidden /> Pipeline Funnel</h3>
+        <h2 className="text-xs font-bold uppercase tracking-widest text-surface-700 flex items-center gap-2"><FolderKanban className="h-4 w-4 text-primary-400" aria-hidden /> Pipeline Funnel</h2>
         <span className="text-[11px] font-mono text-surface-500">{enrichedDeals.length} deals · {formatZar(total)} total</span>
       </div>
       <div className="flex gap-1.5 items-end h-20 sm:h-24 overflow-x-auto pb-1">
@@ -273,6 +274,16 @@ export default function DealsPage() {
   const [busyStageDealIds, setBusyStageDealIds] = useState<Set<string>>(new Set());
   const busyStageDealIdsRef = useRef<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const tableHeaderRef = useRef<HTMLTableSectionElement | null>(null);
+  useScrollPaddingOffset({
+    targetRef: tableScrollRef,
+    top: {
+      refs: tableHeaderRef,
+    },
+    enabled: viewMode === 'table',
+    deps: [viewMode],
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStageFilter, setSelectedStageFilter] = useState<string>('ALL');
   const [selectedPriorityFilter, setSelectedPriorityFilter] = useState<string>('ALL');
@@ -772,7 +783,7 @@ export default function DealsPage() {
               disabled={isSyncingPending}
               aria-busy={isSyncingPending}
               onClick={() => handleRetrySync()}
-              className="shrink-0 min-h-[44px] border-state-warning/40 bg-state-warning/15 hover:bg-state-warning/25 text-state-warning font-bold text-xs px-3.5 rounded-xl cursor-pointer inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="shrink-0 min-h-[44px] border-state-warning-border bg-state-warning-bg hover:bg-state-warning/20 text-state-warning font-bold text-xs px-3.5 rounded-xl cursor-pointer inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <RefreshCw className={cn('h-3.5 w-3.5', isSyncingPending && 'animate-spin')} aria-hidden="true" />
               {isSyncingPending ? 'Syncing…' : 'Retry Sync'}
@@ -995,7 +1006,7 @@ export default function DealsPage() {
                     onClick={() => handleBatchAdvance()}
                     disabled={isBatchAdvancing}
                     aria-busy={isBatchAdvancing}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-state-success-solid hover:bg-state-success-solid/90 text-white font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isBatchAdvancing ? 'Advancing…' : `Advance (${selectedDealIds.size}) →`}
                   </button>
@@ -1025,10 +1036,10 @@ export default function DealsPage() {
             )}
 
             <div className="bg-surface-100 border border-surface-200 rounded-2xl overflow-hidden backdrop-blur-xl shadow-xl">
-              <div className="overflow-auto max-h-[70vh] scroll-pad-sticky-header">
+              <div ref={tableScrollRef} data-scroll-padding-container="true" className="overflow-auto max-h-[70vh] scroll-pad-sticky-header">
                 <table className="w-full text-left text-xs tabular-nums">
                   <caption className="sr-only">Property acquisition deals with stage, priority, valuation, monthly rates, yield, owner and target date. Activate column headers to sort.</caption>
-                  <thead className="bg-surface-100 border-b border-surface-200 text-surface-500 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
+                  <thead ref={tableHeaderRef} className="bg-surface-100 border-b border-surface-200 text-surface-500 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
                     <tr>
                       <th scope="col" className="py-3 px-3 w-12 text-center">
                         <input
