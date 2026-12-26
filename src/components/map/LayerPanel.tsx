@@ -138,7 +138,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useLayerSymbology } from "@/hooks/useLayerSymbology";
 import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
 
-const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, onSelect, layerStatus, layerOpacities, onOpacityChange, onExport, symbologyConfig, onSymbologyClick, position, total, onMovePrev, onMoveNext }: any) => {
+const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, onSelect, isActive = true, layerStatus, layerOpacities, onOpacityChange, onExport, symbologyConfig, onSymbologyClick, position, total, onMovePrev, onMoveNext }: any) => {
   // Rights badge driver: a dot on the palette button marks this layer as not
   // cleared for configurable symbology, so the state is visible before the
   // panel is opened rather than only inside it.
@@ -186,7 +186,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       )}
       <ToggleButton
         variant="unstyled"
-        pressed={true}
+        pressed={Boolean(isActive)}
         onClick={(e) => { e.stopPropagation(); onToggle(id); }}
         aria-label={`Toggle visibility for ${name}`}
         title="Hide layer"
@@ -664,6 +664,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                   onClick={() => onToggleLayer(layer.id)}
                   title={isActive ? "Hide layer" : "Show layer"}
                   aria-label={isActive ? `Hide ${layer.name}` : `Show ${layer.name}`}
+                  aria-pressed={isActive}
                   className={cn(
                     "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-all duration-300 ease-in-out transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isActive
@@ -787,6 +788,8 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
           icon={ChevronRight}
           label="Expand layers panel"
           title="Expand layers"
+          aria-expanded={isOpen}
+          aria-controls="layer-panel-body"
           onClick={() => setIsOpen(true)}
           className="text-surface-500 hover:text-surface-900"
         />
@@ -822,6 +825,8 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
             size="icon"
             onClick={() => setIsOpen(false)}
             aria-label="Collapse layer panel"
+            aria-expanded={isOpen}
+            aria-controls="layer-panel-body"
             className="-mr-2 text-surface-400 hover:text-surface-900"
           >
             <ChevronLeft className="h-5 w-5" />
@@ -863,13 +868,13 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-6">
+      <div id="layer-panel-body" className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-6">
         {/* Active Layers Section (Drag to Reorder) */}
         {!searchTerm && activeLayers.length > 0 && (
           <section className="bg-surface-50 -mx-4 px-4 py-3 border-y border-surface-200">
              <DisclosureButton
                expanded={!collapsedSections.activeLayers}
-               controlsId="layer-panel-active-layers"
+               controlsId="layer-panel-section-active-layers"
                onClick={() => toggleSection('activeLayers')}
                className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
              >
@@ -880,7 +885,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                <ChevronRight className={cn("h-4 w-4 transition-transform text-surface-400", !collapsedSections.activeLayers && "rotate-90")} />
              </DisclosureButton>
              {!collapsedSections.activeLayers && (
-               <div id="layer-panel-active-layers" className="mt-2 animate-fadeIn">
+               <div id="layer-panel-section-active-layers" className="mt-2 animate-fadeIn">
                  <p className="text-[10px] text-surface-600 dark:text-surface-300 mb-2 leading-tight px-1">
                    Drag layers to reorder them on the map. Top layers render above bottom layers.
                  </p>
@@ -964,7 +969,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
           <section className="border-b border-surface-100 pb-2">
              <DisclosureButton
                expanded={!collapsedSections.municipalityFilter}
-               controlsId="layer-panel-municipality-filter"
+               controlsId="layer-panel-section-municipality-filter"
                onClick={() => toggleSection('municipalityFilter')}
                className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
              >
@@ -975,7 +980,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                <ChevronRight className={cn("h-4 w-4 transition-transform text-surface-400", !collapsedSections.municipalityFilter && "rotate-90")} />
              </DisclosureButton>
              {!collapsedSections.municipalityFilter && (
-               <div id="layer-panel-municipality-filter" className="mt-2 animate-fadeIn">
+               <div id="layer-panel-section-municipality-filter" className="mt-2 animate-fadeIn">
                  <p className="text-[10px] text-surface-600 dark:text-surface-400 mb-2 leading-tight px-1 font-medium">
                    Isolate features by municipality boundary.
                  </p>
@@ -990,7 +995,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
           <section className="border-b border-surface-100 pb-2">
              <DisclosureButton
                expanded={!collapsedSections.basemaps}
-               controlsId="layer-panel-basemaps"
+               controlsId="layer-panel-section-basemaps"
                onClick={() => toggleSection('basemaps')}
                className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
              >
@@ -1001,7 +1006,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                <ChevronRight className={cn("h-4 w-4 transition-transform text-surface-400", !collapsedSections.basemaps && "rotate-90")} />
              </DisclosureButton>
              {!collapsedSections.basemaps && (
-               <div id="layer-panel-basemaps" className="mt-3 space-y-4 animate-fadeIn">
+               <div id="layer-panel-section-basemaps" className="mt-3 space-y-4 animate-fadeIn">
                  <p className="text-[10px] text-surface-600 dark:text-surface-400 mb-2 leading-tight px-1 font-medium">
                    Base contextual map style.
                  </p>

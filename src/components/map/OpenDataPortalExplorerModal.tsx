@@ -67,6 +67,7 @@ import { LiveSearchTab } from './openData/LiveSearchTab';
 import { EarthEngineTab } from './openData/EarthEngineTab';
 import { CustomFeedTab } from './openData/CustomFeedTab';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { Table, TableHead } from '@/components/ui/Table';
 import {
   X,
   Search,
@@ -604,13 +605,13 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                             No geometry sample available in current viewport extent.
                           </div>
                         ) : (
-                          <table className="w-full text-left text-[11px] font-mono">
+                          <Table disableWrapper caption="Open Data Portal feature preview" className="w-full text-left text-[11px] font-mono">
                             <thead className="bg-surface-50 dark:bg-surface-100 text-surface-600 sticky top-0 border-b border-surface-200 dark:border-surface-300">
                               <tr>
                                 {Object.keys(previewPayload.featureCollection.features[0]?.properties || {})
                                   .slice(0, 4)
                                   .map(k => (
-                                    <th key={k} className="p-2 whitespace-nowrap">{k}</th>
+                                    <TableHead key={k} className="h-auto p-2 whitespace-nowrap text-inherit">{k}</TableHead>
                                   ))}
                               </tr>
                             </thead>
@@ -627,7 +628,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                                 </tr>
                               ))}
                             </tbody>
-                          </table>
+                          </Table>
                         )}
                       </div>
                     </div>

@@ -60,6 +60,7 @@
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { Table, TableHead } from '@/components/ui/Table';
 import { ErfRecord } from '@/types/spatial';
 import { formatZar } from '@/utils/formatters';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
@@ -664,7 +665,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       {/* Amortization Schedule Table */}
       <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 overflow-hidden shadow-xs">
         <div className="p-4 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+          <h3 id="udz-amortization-schedule-heading" className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
             <FileText className="w-4 h-4 text-primary-500" />
             Annual Depreciation Amortization Schedule ({amortization.annualSchedule.length} Years)
           </h3>
@@ -672,18 +673,17 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             Section 13quat Schedule
           </span>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-surface-100 dark:bg-surface-800/60 text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-700 uppercase font-semibold">
-              <tr>
-                <th className="py-2.5 px-4">Period</th>
-                <th className="py-2.5 px-3 text-right">Allowance %</th>
-                <th className="py-2.5 px-4 text-right">Tax Write-Off</th>
-                <th className="py-2.5 px-4 text-right text-state-success">Cash Tax Savings</th>
-                <th className="py-2.5 px-4 text-right">Cumulative Savings</th>
-                <th className="py-2.5 px-4 text-right text-primary-600 dark:text-primary-400">NPV Present Value</th>
-              </tr>
-            </thead>
+        <Table aria-labelledby="udz-amortization-schedule-heading" className="w-full text-xs text-left">
+          <thead className="bg-surface-100 dark:bg-surface-800/60 text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-700 uppercase font-semibold">
+            <tr>
+              <TableHead className="h-auto py-2.5 px-4 font-semibold text-inherit">Period</TableHead>
+              <TableHead className="h-auto py-2.5 px-3 font-semibold text-inherit text-right">Allowance %</TableHead>
+              <TableHead className="h-auto py-2.5 px-4 font-semibold text-inherit text-right">Tax Write-Off</TableHead>
+              <TableHead className="h-auto py-2.5 px-4 font-semibold text-right text-state-success">Cash Tax Savings</TableHead>
+              <TableHead className="h-auto py-2.5 px-4 font-semibold text-inherit text-right">Cumulative Savings</TableHead>
+              <TableHead className="h-auto py-2.5 px-4 font-semibold text-right text-primary-600 dark:text-primary-400">NPV Present Value</TableHead>
+            </tr>
+          </thead>
             <tbody className="divide-y divide-surface-200/60 dark:divide-surface-800">
               {amortization.annualSchedule.map((row) => (
                 <tr
@@ -718,8 +718,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+          </Table>
       </div>
 
       {/* SARS Statutory Requirements Accordion */}

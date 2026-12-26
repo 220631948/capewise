@@ -172,6 +172,7 @@ export default defineConfig(
       'custom-rules/no-bare-outline-none': 'error',
       'custom-rules/no-raw-fixed-overlay': 'error',
       'custom-rules/require-button-aria-state': 'error',
+      'custom-rules/require-accessible-table': 'error',
     },
   },
   {

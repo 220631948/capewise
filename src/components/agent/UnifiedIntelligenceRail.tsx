@@ -668,7 +668,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
             <DisclosureButton
               expanded={expandedSections.steps}
-              controlsId="intelligence-rail-steps"
+              controlsId="intelligence-rail-steps-panel"
               onClick={() => toggleSection('steps')}
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
@@ -681,7 +681,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </DisclosureButton>
 
             {expandedSections.steps && (
-              <div id="intelligence-rail-steps" className="divide-y divide-surface-200/60">
+              <div id="intelligence-rail-steps-panel" className="divide-y divide-surface-200/60">
                 {steps.map((step) => (
                   <div key={step.stepId} className="p-3 flex items-start gap-2.5">
                     <div className="mt-0.5 shrink-0">
@@ -722,7 +722,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
             <DisclosureButton
               expanded={expandedSections.evidence}
-              controlsId="intelligence-rail-evidence"
+              controlsId="intelligence-rail-evidence-panel"
               onClick={() => toggleSection('evidence')}
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
@@ -734,7 +734,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </DisclosureButton>
 
             {expandedSections.evidence && (
-              <div id="intelligence-rail-evidence" className="divide-y divide-surface-200/60">
+              <div id="intelligence-rail-evidence-panel" className="divide-y divide-surface-200/60">
                 {evidenceList.map((item) => {
                   const isHighlighted = activeEvidenceId === item.id;
                   return (
@@ -813,7 +813,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
             <DisclosureButton
               expanded={expandedSections.answer}
-              controlsId="intelligence-rail-answer"
+              controlsId="intelligence-rail-answer-panel"
               onClick={() => toggleSection('answer')}
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
@@ -825,7 +825,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </DisclosureButton>
 
             {expandedSections.answer && (
-              <div id="intelligence-rail-answer" className="p-3.5 text-surface-800 leading-relaxed whitespace-pre-line text-xs font-sans">
+              <div id="intelligence-rail-answer-panel" className="p-3.5 text-surface-800 leading-relaxed whitespace-pre-line text-xs font-sans">
                 {finalAnswer}
               </div>
             )}
