@@ -58,6 +58,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import React, { Suspense } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import centroid from '@turf/centroid';
@@ -66,6 +68,7 @@ import pointToLineDistance from '@turf/point-to-line-distance';
 import distance from '@turf/distance';
 import { buildDrawingAnnotationMarkers } from '@/pages/app/map/drawingAnnotationMarkers';
 import { deferredMapChrome } from '@/pages/app/MapPage';
+import { RailBookmarksPanel, RailProjectsPanel } from '@/pages/app/map/mapLazyChrome';
 import {
   loadPlanningOverlayServices,
   peekPlanningOverlayServices,
@@ -504,5 +507,123 @@ test('15. a convex parcel still anchors identically, so the change moves nothing
   assert.ok(
     Math.abs(coordinate[0] - 18.4704) < 1e-6 && Math.abs(coordinate[1] - (-33.9206)) < 1e-6,
     `convex anchor drifted to ${coordinate.join(',')}`,
+  );
+});
+
+// ===========================================================================
+// Zone tools, secondary rail panels, and liveLayerExport lazy boundaries
+// ===========================================================================
+
+function stripComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+}
+
+function extractStaticImportSpecifiers(source: string): string[] {
+  const code = stripComments(source);
+  const specifiers: string[] = [];
+  const regex = /(?:^|\n)\s*import\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(code)) !== null) {
+    specifiers.push(match[1]);
+  }
+  return specifiers;
+}
+
+test('16. RailBookmarksPanel and RailProjectsPanel are lazy boundaries and not statically imported by MapPage', () => {
+  const railBoundaries = [
+    { key: 'RailBookmarksPanel', Lazy: RailBookmarksPanel },
+    { key: 'RailProjectsPanel', Lazy: RailProjectsPanel },
+  ] as const;
+
+  for (const { key, Lazy } of railBoundaries) {
+    assert.equal(
+      (Lazy as any)?.$$typeof,
+      Symbol.for('react.lazy'),
+      `${key} must be a React.lazy boundary in mapLazyChrome.ts`,
+    );
+
+    const fallback = React.createElement('div', { 'data-slot': key }, `Loading ${key}`);
+    const deferred = renderToStaticMarkup(
+      React.createElement(Suspense, { fallback }, React.createElement(Lazy as any, {})),
+    );
+    assert.equal(
+      deferred,
+      renderToStaticMarkup(fallback),
+      `${key} must suspend to its fallback markup without leaking component markup`,
+    );
+  }
+
+  const mapPageSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/app/MapPage.tsx'),
+    'utf8',
+  );
+  const specifiers = extractStaticImportSpecifiers(mapPageSource);
+
+  for (const forbidden of [
+    /(?:^|\/)RailBookmarksPanel$/,
+    /(?:^|\/)RailProjectsPanel$/,
+    /(?:^|\/)liveLayerExport$/,
+  ]) {
+    const match = specifiers.find((s) => forbidden.test(s));
+    assert.equal(
+      match,
+      undefined,
+      `MapPage.tsx must not statically import ${forbidden}: found "${match}"`,
+    );
+  }
+});
+
+test('17. MapToolsZone lazy-loads SiteMeasurementHUD and ArcGisSpatialGeoprocessingHUD inside Suspense', () => {
+  const toolsZoneSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/app/map/MapToolsZone.tsx'),
+    'utf8',
+  );
+  const code = stripComments(toolsZoneSource);
+  const specifiers = extractStaticImportSpecifiers(toolsZoneSource);
+
+  for (const name of ['SiteMeasurementHUD', 'ArcGisSpatialGeoprocessingHUD']) {
+    const staticMatch = specifiers.find((s) => new RegExp(`(?:^|/)${name}$`).test(s));
+    assert.equal(
+      staticMatch,
+      undefined,
+      `MapToolsZone.tsx must not statically import ${name}: found "${staticMatch}"`,
+    );
+    assert.ok(
+      new RegExp(`const\\s+${name}\\s*=\\s*lazy\\(`).test(code),
+      `MapToolsZone.tsx must declare ${name} via React.lazy()`,
+    );
+    assert.ok(
+      new RegExp(`<Suspense[\\s\\S]*?<${name}\\b`).test(code),
+      `MapToolsZone.tsx must wrap ${name} in a local Suspense boundary`,
+    );
+  }
+});
+
+test('18. MapSearchZone lazy-loads SpatialCommandBar inside Suspense without pulling geminiService statically', () => {
+  const searchZoneSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/app/map/MapSearchZone.tsx'),
+    'utf8',
+  );
+  const code = stripComments(searchZoneSource);
+  const specifiers = extractStaticImportSpecifiers(searchZoneSource);
+
+  for (const forbidden of [/(?:^|\/)SpatialCommandBar$/, /(?:^|\/)geminiService$/]) {
+    const staticMatch = specifiers.find((s) => forbidden.test(s));
+    assert.equal(
+      staticMatch,
+      undefined,
+      `MapSearchZone.tsx must not statically import ${forbidden}: found "${staticMatch}"`,
+    );
+  }
+
+  assert.ok(
+    /const\s+SpatialCommandBar\s*=\s*lazy\(/.test(code),
+    'MapSearchZone.tsx must declare SpatialCommandBar via React.lazy()',
+  );
+  assert.ok(
+    /<Suspense[\s\S]*?<SpatialCommandBar/.test(code),
+    'MapSearchZone.tsx must wrap SpatialCommandBar in a local Suspense boundary',
   );
 });
