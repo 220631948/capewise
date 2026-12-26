@@ -60,6 +60,10 @@
 #   - 2026-12-25: scoped concurrency by event_name and PR number so
 #     burst pull_request events never cancel unrelated PR runs or
 #     active schedule/workflow_dispatch sweeps.
+#   - 2026-12-26: added `action_required` check-suite deadlock detection
+#     when `CI & Security Checks` has zero check runs on open PRs targeting
+#     `master`, and extended the settings health check to report
+#     `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY` configuration.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata and bare Git objects,
@@ -322,6 +326,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      checks: read
       pull-requests: write
       actions: write
 
@@ -414,6 +419,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
           TRIAGE_JSON: ${{ needs.conflict-triage.outputs.triage_json }}
         run: |
@@ -427,6 +433,7 @@ jobs:
           ELIGIBLE_COUNT=0
           BLOCKED_COUNT=0
           CONFLICT_COUNT=0
+          DEADLOCKED_COUNT=0
 
           # Process each PR with auto-merge label
           while IFS= read -r pr; do
@@ -450,12 +457,25 @@ jobs:
             fi
 
             # Check CI status
-            CI_STATUS=$(gh api \
-              "repos/${{ github.repository }}/commits/$HEAD_SHA/check-runs" \
-              --jq '[.check_runs[] | select(.name == "CI & Security Checks")] | .[0]' \
-              2>&1)
-            CI_CONCLUSION=$(echo "$CI_STATUS" | jq -r '.conclusion // "pending"' 2>/dev/null || echo "unknown")
-            CI_RUN_STATUS=$(echo "$CI_STATUS" | jq -r '.status // "not_found"' 2>/dev/null || echo "unknown")
+            CI_CHECK_RUNS=$(gh api \
+              "repos/${REPO}/commits/$HEAD_SHA/check-runs" \
+              --jq '[.check_runs[] | select(.name == "CI & Security Checks")]' \
+              2>/dev/null || echo "[]")
+            CI_CHECK_COUNT=$(printf '%s\n' "$CI_CHECK_RUNS" | jq 'length' 2>/dev/null || echo "0")
+            [[ "$CI_CHECK_COUNT" =~ ^[0-9]+$ ]] || CI_CHECK_COUNT=0
+
+            CI_STATUS=$(printf '%s\n' "$CI_CHECK_RUNS" | jq -c '.[0] // empty' 2>/dev/null || echo "")
+            CI_CONCLUSION=$(printf '%s\n' "$CI_STATUS" | jq -r '.conclusion // "pending"' 2>/dev/null || echo "unknown")
+            CI_RUN_STATUS=$(printf '%s\n' "$CI_STATUS" | jq -r '.status // "not_found"' 2>/dev/null || echo "unknown")
+
+            ACTION_REQUIRED_SUITES=0
+            if [[ "$CI_CHECK_COUNT" -eq 0 ]]; then
+              ACTION_REQUIRED_SUITES=$(gh api \
+                "repos/${REPO}/commits/$HEAD_SHA/check-suites" \
+                --jq '[.check_suites[] | select(.conclusion == "action_required")] | length' \
+                2>/dev/null || echo "0")
+              [[ "$ACTION_REQUIRED_SUITES" =~ ^[0-9]+$ ]] || ACTION_REQUIRED_SUITES=0
+            fi
 
             if [[ "$MERGEABLE" == "CONFLICTING" ]]; then
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | ⚠️ CONFLICTING | $CI_CONCLUSION | 🔴 Needs conflict resolution |" >> "$GITHUB_STEP_SUMMARY"
@@ -507,19 +527,23 @@ jobs:
               continue
             fi
 
-            if [[ "$CI_CONCLUSION" == "success" && "$IS_DRAFT" == "false" ]]; then
+            if [[ "$CI_CHECK_COUNT" -eq 0 && "$ACTION_REQUIRED_SUITES" -gt 0 ]]; then
+              echo "::warning::PR #$PR_NUM ($HEAD_SHA) has 0 'CI & Security Checks' runs and $ACTION_REQUIRED_SUITES check suite(s) in action_required. See docs/operations/github-automation-app.md."
+              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | 🛑 action_required | CI deadlocked (action_required) — see \`docs/operations/github-automation-app.md\` |" >> "$GITHUB_STEP_SUMMARY"
+              DEADLOCKED_COUNT=$((DEADLOCKED_COUNT + 1))
+            elif [[ "$CI_CONCLUSION" == "success" && "$IS_DRAFT" == "false" ]]; then
               echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | 🚀 Triggering auto-merge |" >> "$GITHUB_STEP_SUMMARY"
               ELIGIBLE_COUNT=$((ELIGIBLE_COUNT + 1))
               # Dispatch auto-merge workflow for this PR
               gh workflow run auto-merge-jules.yml \
-                --repo "${{ github.repository }}" \
+                --repo "$REPO" \
                 --field pr_number="$PR_NUM" \
                 2>&1 || true
             elif [[ "$IS_DRAFT" == "true" ]]; then
               echo "| #$PR_NUM | $PR_TITLE | true | $MERGEABLE | $CI_CONCLUSION | 📝 Draft — will promote after CI |" >> "$GITHUB_STEP_SUMMARY"
               # If draft + auto-merge label, trigger the workflow to promote it
               gh workflow run auto-merge-jules.yml \
-                --repo "${{ github.repository }}" \
+                --repo "$REPO" \
                 --field pr_number="$PR_NUM" \
                 2>&1 || true
             elif [[ "$CI_CONCLUSION" == "failure" ]]; then
@@ -536,12 +560,14 @@ jobs:
             echo "- Eligible for auto-merge: $ELIGIBLE_COUNT"
             echo "- Blocked (label/conflict): $BLOCKED_COUNT"
             echo "- With merge conflicts: $CONFLICT_COUNT"
+            echo "- CI deadlocked (action_required): $DEADLOCKED_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report unlabeled PRs needing attention
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
         run: |
           {
@@ -550,33 +576,69 @@ jobs:
             echo ""
             echo "These open PRs have no \`auto-merge\` label. They will not be automatically merged."
             echo ""
-            echo "| PR | Title | Draft | Author Type |"
-            echo "|----|-------|-------|-------------|"
+            echo "| PR | Title | Draft | Author Type | CI Status |"
+            echo "|----|-------|-------|-------------|-----------|"
           } >> "$GITHUB_STEP_SUMMARY"
 
-          echo "$OPEN_PRS" | jq -c '.[]' | while IFS= read -r pr; do
-            HAS_AUTO_MERGE=$(echo "$pr" | jq -r '[.labels[].name] | contains(["auto-merge"])' 2>/dev/null || echo "false")
+          UNLABELED_DEADLOCKED_COUNT=0
+
+          while IFS= read -r pr; do
+            [[ -z "$pr" ]] && continue
+            HAS_AUTO_MERGE=$(printf '%s\n' "$pr" | jq -r '[.labels[].name] | contains(["auto-merge"])' 2>/dev/null || echo "false")
             if [[ "$HAS_AUTO_MERGE" == "false" ]]; then
-              PR_NUM=$(echo "$pr" | jq -r '.number')
-              PR_TITLE=$(echo "$pr" | jq -r '.title' | cut -c1-60)
-              IS_DRAFT=$(echo "$pr" | jq -r '.isDraft')
-              HEAD_REF=$(echo "$pr" | jq -r '.headRefName')
+              PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
+              PR_TITLE=$(printf '%s\n' "$pr" | jq -r '.title' | cut -c1-60)
+              IS_DRAFT=$(printf '%s\n' "$pr" | jq -r '.isDraft')
+              HEAD_REF=$(printf '%s\n' "$pr" | jq -r '.headRefName')
+              BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
+              HEAD_SHA=$(printf '%s\n' "$pr" | jq -r '.headRefOid')
               # Classify by branch name convention
-              if echo "$HEAD_REF" | grep -qE "^(jules-|palette/|sentinel/|bolt/|perf/|test/|feat/.*-[0-9]{10,}|refactor/.*-[0-9]{10,})"; then
+              if printf '%s\n' "$HEAD_REF" | grep -qE "^(jules-|palette/|sentinel/|bolt/|perf/|test/|feat/.*-[0-9]{10,}|refactor/.*-[0-9]{10,})"; then
                 AUTHOR_TYPE="Jules/automated"
-              elif echo "$HEAD_REF" | grep -q "dependabot"; then
+              elif printf '%s\n' "$HEAD_REF" | grep -q "dependabot"; then
                 AUTHOR_TYPE="Dependabot"
               else
                 AUTHOR_TYPE="Human/manual"
               fi
-              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $AUTHOR_TYPE |" >> "$GITHUB_STEP_SUMMARY"
+
+              CI_CELL="-"
+              if [[ "$BASE_REF" == "master" && -n "$HEAD_SHA" && "$HEAD_SHA" != "null" ]]; then
+                CI_CHECK_COUNT=$(gh api \
+                  "repos/${REPO}/commits/$HEAD_SHA/check-runs" \
+                  --jq '[.check_runs[] | select(.name == "CI & Security Checks")] | length' \
+                  2>/dev/null || echo "")
+                if [[ "$CI_CHECK_COUNT" == "0" ]]; then
+                  ACTION_REQUIRED_SUITES=$(gh api \
+                    "repos/${REPO}/commits/$HEAD_SHA/check-suites" \
+                    --jq '[.check_suites[] | select(.conclusion == "action_required")] | length' \
+                    2>/dev/null || echo "0")
+                  [[ "$ACTION_REQUIRED_SUITES" =~ ^[0-9]+$ ]] || ACTION_REQUIRED_SUITES=0
+                  if [[ "$ACTION_REQUIRED_SUITES" -gt 0 ]]; then
+                    echo "::warning::PR #$PR_NUM ($HEAD_SHA) has 0 'CI & Security Checks' runs and $ACTION_REQUIRED_SUITES check suite(s) in action_required. See docs/operations/github-automation-app.md."
+                    CI_CELL="🛑 CI deadlocked (action_required)"
+                    UNLABELED_DEADLOCKED_COUNT=$((UNLABELED_DEADLOCKED_COUNT + 1))
+                  fi
+                fi
+              fi
+
+              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $AUTHOR_TYPE | $CI_CELL |" >> "$GITHUB_STEP_SUMMARY"
             fi
-          done
+          done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[]' 2>/dev/null)
+
+          if [[ "$UNLABELED_DEADLOCKED_COUNT" -gt 0 ]]; then
+            {
+              echo ""
+              echo "- Unlabeled PRs CI deadlocked (action_required): $UNLABELED_DEADLOCKED_COUNT (see \`docs/operations/github-automation-app.md\`)"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Verify required GitHub settings
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HAS_AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID != '' }}
+          HAS_AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY != '' }}
         run: |
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "### GitHub settings health check" >> "$GITHUB_STEP_SUMMARY"
@@ -584,7 +646,7 @@ jobs:
           # Health check only — every read here is best-effort. Under bash -e an
           # unguarded `gh api`/`jq` failure would abort the reconcile job, so each
           # lookup degrades to "unknown" and the summary reports the gap instead.
-          REPO_SETTINGS=$(gh api "repos/${{ github.repository }}" \
+          REPO_SETTINGS=$(gh api "repos/${REPO}" \
             --jq '{allow_auto_merge, delete_branch_on_merge, allow_squash_merge}' \
             2>/dev/null || echo '{}')
 
@@ -607,13 +669,26 @@ jobs:
           # `|| true` is required: this step runs under bash -e, the job token has no
           # `administration` scope, so a 403 on /rulesets must degrade to the warning
           # branch below instead of aborting the whole reconcile job.
-          RULESET=$(gh api "repos/${{ github.repository }}/rulesets" \
+          RULESET=$(gh api "repos/${REPO}/rulesets" \
             --jq '[.[] | select(.name | contains("Protect Default Branch"))] | .[0].id' \
             2>&1 || true)
           if [[ -n "$RULESET" && "$RULESET" != "null" ]]; then
             echo "- ✅ Branch protection ruleset found (ID: $RULESET)" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "- ⚠️ Branch protection ruleset not found — required checks may not be enforced" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          # Report GitHub App secret presence (booleans only; secret values are never loaded).
+          if [[ "$HAS_AUTOMATION_APP_ID" == "true" && "$HAS_AUTOMATION_APP_PRIVATE_KEY" == "true" ]]; then
+            echo "- ✅ Automation GitHub App secrets (\`AUTOMATION_APP_ID\`, \`AUTOMATION_APP_PRIVATE_KEY\`): configured" >> "$GITHUB_STEP_SUMMARY"
+          else
+            MISSING_SECRETS=()
+            [[ "$HAS_AUTOMATION_APP_ID" != "true" ]] && MISSING_SECRETS+=("AUTOMATION_APP_ID")
+            [[ "$HAS_AUTOMATION_APP_PRIVATE_KEY" != "true" ]] && MISSING_SECRETS+=("AUTOMATION_APP_PRIVATE_KEY")
+            MISSING_LIST=$(printf '%s, ' "${MISSING_SECRETS[@]}")
+            MISSING_LIST="${MISSING_LIST%, }"
+            echo "::warning::Missing GitHub App automation secret(s): ${MISSING_LIST}. Branch sync workflows are running fail-closed; see docs/operations/github-automation-app.md."
+            echo "- ⚠️ Automation GitHub App secrets missing: \`${MISSING_LIST}\` — automated branch updates are skipped (fail-closed); see \`docs/operations/github-automation-app.md\`" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Verify master HEAD CI coverage

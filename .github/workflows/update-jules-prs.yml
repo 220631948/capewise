@@ -44,6 +44,9 @@
 #     `auto-merge` label gate, added explicit `isDraft` skip, and
 #     allowed both `master` and `main` base branches while continuing
 #     to skip `do-not-merge`, `manual-review`, and `CONFLICTING` PRs.
+#   - 2026-12-26: enforced fail-closed token guard so missing/unminted
+#     GitHub App tokens exit cleanly with a warning and summary notice
+#     instead of running `gh pr update-branch` with `secrets.GITHUB_TOKEN`.
 #
 # AI AGENT NOTES:
 #   - Keep `--rebase` flag removed: merge updates are safer
@@ -88,7 +91,7 @@ jobs:
           if [[ -n "$AUTOMATION_APP_ID" && -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; falling back to GITHUB_TOKEN (updated PR branches may not trigger pull_request: synchronize)."
+            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; branch updates will be skipped (fail-closed). See docs/operations/github-automation-app.md."
             echo "configured=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -109,18 +112,34 @@ jobs:
           steps.app_token.outputs.token == ''
         shell: bash
         run: |
-          echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (updated PR branches may not trigger pull_request: synchronize)."
+          echo "::warning::Failed to mint GitHub App installation token; branch updates will be skipped (fail-closed). See docs/operations/github-automation-app.md."
 
       - name: Fetch open PRs and update stale branches
         shell: bash
         env:
-          GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          HAS_APP_TOKEN: ${{ steps.app_token.outputs.token != '' }}
+          REPO: ${{ github.repository }}
         run: |
-          echo "## Branch Update Run — $(date -u '+%Y-%m-%d %H:%M UTC')" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+
+          {
+            echo "## Branch Update Run — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$HAS_APP_TOKEN" != "true" || -z "$GH_TOKEN" ]]; then
+            echo "::warning::Skipping branch updates (fail-closed): GitHub App installation token is unavailable. Configure AUTOMATION_APP_ID and AUTOMATION_APP_PRIVATE_KEY (see docs/operations/github-automation-app.md)."
+            {
+              echo "⚠️ **Skipped (missing App token):** GitHub App installation token is unavailable; \`gh pr update-branch\` was not executed to avoid \`GITHUB_TOKEN\` \`action_required\` CI deadlocks."
+              echo ""
+              echo "Configure \`AUTOMATION_APP_ID\` and \`AUTOMATION_APP_PRIVATE_KEY\` per \`docs/operations/github-automation-app.md\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
 
           OPEN_PRS=$(gh pr list \
-            --repo "${{ github.repository }}" \
+            --repo "$REPO" \
             --state open \
             --limit 100 \
             --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid \
@@ -134,15 +153,18 @@ jobs:
           UPDATE_COUNT=0
           SKIP_COUNT=0
 
-          echo "| PR | Branch | Action |" >> "$GITHUB_STEP_SUMMARY"
-          echo "|----|--------|--------|" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "| PR | Branch | Action |"
+            echo "|----|--------|--------|"
+          } >> "$GITHUB_STEP_SUMMARY"
 
           while IFS= read -r pr; do
-            PR_NUM=$(echo "$pr" | jq -r '.number')
-            HEAD_REF=$(echo "$pr" | jq -r '.headRefName')
-            BASE_REF=$(echo "$pr" | jq -r '.baseRefName')
-            IS_DRAFT=$(echo "$pr" | jq -r '.isDraft')
-            MERGEABLE=$(echo "$pr" | jq -r '.mergeable')
+            PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
+            HEAD_REF=$(printf '%s\n' "$pr" | jq -r '.headRefName')
+            BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
+            IS_DRAFT=$(printf '%s\n' "$pr" | jq -r '.isDraft')
+            MERGEABLE=$(printf '%s\n' "$pr" | jq -r '.mergeable')
+            SAFE_HEAD_REF=$(printf '%s' "$HEAD_REF" | tr -d '`\r\n|' | cut -c1-80)
 
             # Only target master or main PRs
             if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
@@ -151,21 +173,21 @@ jobs:
 
             # Skip draft PRs during opt-out branch syncing
             if [[ "$IS_DRAFT" == "true" ]]; then
-              echo "| #$PR_NUM | \`$HEAD_REF\` | ⏭ Skipped (draft) |" >> "$GITHUB_STEP_SUMMARY"
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | ⏭ Skipped (draft) |" >> "$GITHUB_STEP_SUMMARY"
               SKIP_COUNT=$((SKIP_COUNT + 1))
               continue
             fi
 
             # Skip if blocking labels are present
             if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review")' > /dev/null; then
-              echo "| #$PR_NUM | \`$HEAD_REF\` | ⏭ Skipped (blocked label) |" >> "$GITHUB_STEP_SUMMARY"
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | ⏭ Skipped (blocked label) |" >> "$GITHUB_STEP_SUMMARY"
               SKIP_COUNT=$((SKIP_COUNT + 1))
               continue
             fi
 
             # Skip conflicting PRs (updating won't help conflicts from the PR branch itself)
             if [[ "$MERGEABLE" == "CONFLICTING" ]]; then
-              echo "| #$PR_NUM | \`$HEAD_REF\` | ⚠️ Skipped (conflict — needs manual resolution) |" >> "$GITHUB_STEP_SUMMARY"
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | ⚠️ Skipped (conflict — needs manual resolution) |" >> "$GITHUB_STEP_SUMMARY"
               SKIP_COUNT=$((SKIP_COUNT + 1))
               continue
             fi
@@ -176,22 +198,24 @@ jobs:
             # loop on the first non-zero update instead of reporting it per PR.
             UPDATE_EXIT=0
             UPDATE_RESULT=$(gh pr update-branch "$PR_NUM" \
-              --repo "${{ github.repository }}" \
+              --repo "$REPO" \
               2>&1) || UPDATE_EXIT=$?
 
             if [[ $UPDATE_EXIT -eq 0 ]]; then
-              if echo "$UPDATE_RESULT" | grep -qi "already up-to-date\|nothing to update"; then
-                echo "| #$PR_NUM | \`$HEAD_REF\` | ✅ Already up-to-date |" >> "$GITHUB_STEP_SUMMARY"
+              if printf '%s\n' "$UPDATE_RESULT" | grep -qiE "already up-to-date|nothing to update"; then
+                echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | ✅ Already up-to-date |" >> "$GITHUB_STEP_SUMMARY"
               else
-                echo "| #$PR_NUM | \`$HEAD_REF\` | 🔄 Updated (merge from base) |" >> "$GITHUB_STEP_SUMMARY"
+                echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | 🔄 Updated (merge from base) |" >> "$GITHUB_STEP_SUMMARY"
                 UPDATE_COUNT=$((UPDATE_COUNT + 1))
                 # Small delay to avoid triggering CI storms
                 sleep 5
               fi
             else
-              echo "| #$PR_NUM | \`$HEAD_REF\` | ❌ Update failed: $UPDATE_RESULT |" >> "$GITHUB_STEP_SUMMARY"
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | ❌ Update failed: $UPDATE_RESULT |" >> "$GITHUB_STEP_SUMMARY"
             fi
           done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[]')
 
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Branch updates complete (updated: $UPDATE_COUNT, skipped: $SKIP_COUNT)." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo ""
+            echo "Branch updates complete (updated: $UPDATE_COUNT, skipped: $SKIP_COUNT)."
+          } >> "$GITHUB_STEP_SUMMARY"
