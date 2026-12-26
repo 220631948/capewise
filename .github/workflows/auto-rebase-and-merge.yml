@@ -13,9 +13,12 @@
 #   - On `pull_request` targeting `master` (and during sweeps):
 #     enable native GitHub squash auto-merge (`gh pr merge --auto
 #     --squash`) on qualifying PRs when not already enabled
-#   - Skip draft PRs, conflicting/dirty PRs, cross-repository
-#     fork PRs, and PRs carrying opt-out labels (`do-not-merge`,
-#     `manual-review`, `no-automerge`)
+#   - Skip branch updates and auto-merge for draft PRs,
+#     conflicting/dirty PRs, cross-repository fork PRs, and PRs
+#     carrying branch-update opt-out labels (`do-not-merge`,
+#     `no-autoupdate`)
+#   - Keep `manual-review` and `no-automerge` PRs up to date via
+#     `gh pr update-branch` while skipping `gh pr merge --auto`
 #   - Isolate per-PR update/merge errors so one failing PR never
 #     aborts processing the remaining PRs
 #
@@ -64,6 +67,12 @@
 #     automated branch updates and merges trigger downstream
 #     `pull_request: synchronize` and `push` workflows, with graceful
 #     fallback to `secrets.GITHUB_TOKEN`.
+#   - 2026-12-26: split opt-out label handling so `manual-review` and
+#     `no-automerge` PRs still receive `gh pr update-branch` while
+#     keeping auto-merge disabled, while `do-not-merge` and
+#     `no-autoupdate` skip both; retired `.github/workflows/update-jules-prs.yml`
+#     so this workflow is the sole owner of automated PR branch syncing
+#     under the `pr-branch-sync-sweep` concurrency group.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -104,9 +113,9 @@ permissions:
 
 concurrency:
   group: >-
-    ${{ github.workflow }}-${{
-      github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '' && format('pr-{0}', github.event.inputs.pr_number) || 'sweep')
+    ${{
+      github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '' && format('{0}-pr-{1}', github.workflow, github.event.inputs.pr_number) || 'pr-branch-sync-sweep')
     }}
   cancel-in-progress: true
 
@@ -194,6 +203,7 @@ jobs:
           UPDATED_COUNT=0
           UP_TO_DATE_COUNT=0
           AUTOMERGE_ENABLED_COUNT=0
+          AUTOMERGE_SKIPPED_COUNT=0
           SKIPPED_COUNT=0
           ERROR_COUNT=0
 
@@ -227,9 +237,9 @@ jobs:
               continue
             fi
 
-            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "no-automerge")' > /dev/null; then
-              echo "PR #$PR_NUM: skipping due to opt-out label."
-              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (opt-out label) | Skipped (opt-out label) |" >> "$GITHUB_STEP_SUMMARY"
+            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "no-autoupdate")' > /dev/null; then
+              echo "PR #$PR_NUM: skipping due to branch-update opt-out label (do-not-merge / no-autoupdate)."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (do-not-merge / no-autoupdate) | Skipped (do-not-merge / no-autoupdate) |" >> "$GITHUB_STEP_SUMMARY"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
               continue
             fi
@@ -290,7 +300,11 @@ jobs:
             fi
 
             AUTOMERGE_STATUS="Already enabled"
-            if [[ "$UPDATE_FAILED" == "true" ]]; then
+            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "no-automerge")' > /dev/null; then
+              echo "PR #$PR_NUM: skipping auto-merge due to opt-out label (manual-review / opt-out)."
+              AUTOMERGE_STATUS="Skipped (manual-review / opt-out)"
+              AUTOMERGE_SKIPPED_COUNT=$((AUTOMERGE_SKIPPED_COUNT + 1))
+            elif [[ "$UPDATE_FAILED" == "true" ]]; then
               AUTOMERGE_STATUS="Skipped (branch update failed)"
             elif [[ "$HAS_AUTOMERGE" != "true" ]]; then
               MERGE_EXIT=0
@@ -325,7 +339,8 @@ jobs:
             echo "- Branches updated: $UPDATED_COUNT"
             echo "- Already up-to-date: $UP_TO_DATE_COUNT"
             echo "- Auto-merge newly enabled: $AUTOMERGE_ENABLED_COUNT"
-            echo "- Skipped (draft / fork / opt-out / conflict): $SKIPPED_COUNT"
+            echo "- Auto-merge skipped (manual-review / opt-out): $AUTOMERGE_SKIPPED_COUNT"
+            echo "- Branch update skipped (draft / fork / do-not-merge / no-autoupdate / conflict): $SKIPPED_COUNT"
             echo "- Per-PR update errors: $ERROR_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
