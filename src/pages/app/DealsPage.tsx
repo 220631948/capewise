@@ -48,7 +48,7 @@
  *
  * DEPENDENCIES:
  *   - @/hooks/useDeals (useDeals) — tenantId persisted via createDeal/updateDealStage
- *   - @/types/domain (DealRecord, DealStage, DEAL_STAGE_LABELS, next/prevDealStage — canonical)
+ *   - @/types/domain (DealRecord, DealStage, DEAL_STAGE_LABELS, nextActionForStage, next/prevDealStage — canonical)
  *   - @/components/deals/kanban/KanbanBoard, KanbanColumn, KanbanCard (@dnd-kit drag + dropdown fallback)
  *   - @/components/deals/AddDealDialog
  *   - @/components/export/ExportChoiceDialog (ExportMode/ExportFormat)
@@ -109,7 +109,7 @@ import { useDeals } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { downloadBlob } from '@/utils/blobDownload';
 import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
-import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
+import { DEAL_STAGE_LABELS, nextActionForStage, nextDealStage, prevDealStage } from '@/types/domain';
 import { Button } from '@/components/ui/Button';
 import { SortableTableHead } from '@/components/ui/Table';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
@@ -196,22 +196,6 @@ const FALLBACK_FIXTURE_DEALS: DealRecord[] = [
   { id: 'deal-3104', parcelId: 'wcgp-3104', projectName: 'Durbanville Mixed-Use Redevelopment', address: '12 Wellington Road, Durbanville', stage: 'due_diligence' as DealStage, priority: 'Medium' as DealPriority, value: 6200000, notes: 'Zoning: GB1 • Extent: 980m² • Secondary dwelling rights confirmed • Water services cleared', expectedCloseDate: '2026-12-01', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
   { id: 'deal-5509', parcelId: 'wcgp-5509', projectName: 'Stellenbosch Winelands Boutique Reserve', address: 'Helshoogte Pass, Stellenbosch', stage: 'lead' as DealStage, priority: 'Low' as DealPriority, value: 19500000, notes: 'Zoning: AG • Extent: 42,000m² • Agricultural tourism overlay • Heritage survey underway', expectedCloseDate: '2027-02-28', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
 ];
-
-function nextActionForStage(stage: DealStage): string {
-  const map: Record<DealStage, string> = {
-    lead: 'Qualify & assign — confirm owner & mandate',
-    qualified: 'Run site & zoning feasibility (DMS 2015)',
-    site_analysis: 'Complete due diligence checklist & OSINT',
-    due_diligence: 'Order valuation & GV2025 rates audit',
-    valuation: 'Prepare offer terms & negotiation deck',
-    negotiation: 'Issue LOI / offer and track acceptance',
-    offer: 'Move to conveyancing — conditions precedent',
-    under_contract: 'Lodge transfer & monitor registration',
-    closed: 'Archive & hand over — no action',
-    lost: 'Post-mortem & archive — no action',
-  };
-  return map[stage] ?? 'Update stage';
-}
 
 function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig[]; enrichedDeals: Array<DealRecord & { monthlyRatesZar: number; value: number }> }) {
   const total = enrichedDeals.reduce((s, d) => s + (d.value || 0), 0) || 1;

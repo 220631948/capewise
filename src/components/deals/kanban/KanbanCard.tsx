@@ -33,7 +33,7 @@
  *   - @dnd-kit/sortable (useSortable)
  *   - @dnd-kit/utilities (CSS)
  *   - react-router (Link)
- *   - @/types/domain (DealPriority, DealRecord)
+ *   - @/types/domain (DealPriority, DealRecord, nextActionForStage)
  *   - @/lib/utils (cn)
  *   - lucide-react (GripVertical, MapPin, Calendar, Clock3, User, Building2, Map, FileText, ChevronLeft, ChevronRight, FileCheck, ShieldCheck)
  *
@@ -54,7 +54,7 @@
  * AI AGENT NOTES:
  *   - Do not re-implement yield or CoCT math here — consume enriched deal
  *   - Tokens: surface-*, primary-* only, valid shades 50-950
- *   - All money in ZAR; nextActionForStage mirrors DealsPage for consistency
+ *   - All money in ZAR; nextActionForStage is imported from @/types/domain
  * ============================================================
  */
 
@@ -64,25 +64,10 @@ import { GripVertical, MapPin, Calendar, Clock3, User, Building2, Map as MapIcon
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
+import { nextActionForStage } from '@/types/domain';
 import type { DealPriority, DealRecord } from '@/types/domain';
 import type { PipelineStageConfig } from '@/pages/app/DealsPage';
 import { formatZar } from '@/utils/formatters';
-
-function nextActionForStage(stage: string): string {
-  const map: Record<string, string> = {
-    lead: 'Qualify & assign — confirm owner & mandate',
-    qualified: 'Run site & zoning feasibility (DMS 2015)',
-    site_analysis: 'Complete due diligence checklist & OSINT',
-    due_diligence: 'Order valuation & GV2025 rates audit',
-    valuation: 'Prepare offer terms & negotiation deck',
-    negotiation: 'Issue LOI / offer and track acceptance',
-    offer: 'Move to conveyancing — conditions precedent',
-    under_contract: 'Lodge transfer & monitor registration',
-    closed: 'Archive & hand over — no action',
-    lost: 'Post-mortem & archive — no action',
-  };
-  return map[stage] ?? 'Update stage';
-}
 
 interface KanbanCardProps {
   deal: DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority };
@@ -239,7 +224,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
         )}
 
         <p className="text-[10px] text-surface-300 bg-surface-900/60 p-2 rounded-lg border border-surface-800 mb-1 leading-relaxed">
-          <span className="font-semibold text-surface-200">Next:</span> {nextActionForStage(deal.stage as string)}
+          <span className="font-semibold text-surface-200">Next:</span> {nextActionForStage(deal.stage)}
         </p>
         {deal.notes && <p className="text-[10px] text-surface-400 font-light line-clamp-2 bg-surface-900/60 p-2 rounded-lg border border-surface-800">{deal.notes}</p>}
       </div>
