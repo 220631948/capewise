@@ -2,229 +2,332 @@
  * ============================================================
  * FILE: src/components/compare/LiveCompareColumn.tsx
  * PURPOSE:
- *   Renders a single side-by-side comparison column for one compare item.
- *   For parcel items it fetches live City of Cape Town ERF records and
- *   displays cadastral, planning, market, context, notes, and provenance
- *   data in stacked cards.
+ *   Renders a single side-by-side comparison column driven by a canonical
+ *   `ComparisonDossierEntry` snapshot. Displays cadastral, CoCT DMS 2015
+ *   planning controls, market & municipal rates, spatial context, user notes,
+ *   and provenance metadata in stacked cards without local duplicate fetches.
  *
  * RESPONSIBILITIES:
- *   - Fetch live parcel data via getLiveErfRecordById for 'parcel' items.
- *   - Render planning/market/context/notes sections with graceful fallbacks.
- *   - Show a provenance card for the data source (live ODP vs placeholder).
- *   - Allow item removal via the onRemove callback.
+ *   - Render summary, planning/DMS 2015, market/rates, context, notes, and
+ *     provenance cards from the shared `ComparisonDossierEntry`
+ *   - Surface DMS 2015 primary uses, consent uses, development controls
+ *     (maxFloorFactor, maxCoveragePct, maxHeightM), and indicative statutory notice
+ *   - Render computed monthly municipal rates and utility estimates
+ *   - Allow item removal via the onRemove callback
  *
  * ARCHITECTURE ROLE:
- *   Column renderer inside the property comparison workflow; tightly
- *   coupled to the compare context and CCT open-data client.
+ *   Presentational column renderer inside `/app/compare`; consumes hydrated
+ *   dossier state owned by `CompareContext` and assembled by `ComparePage`.
  *
  * KEY ELEMENTS:
- *   - LiveCompareColumn (exported, loosely typed `any` props).
- *   - ComparisonCard and DataRow presentational helpers.
- *   - valueOrDefault helper for missing source values.
+ *   - LiveCompareColumnProps
+ *   - LiveCompareColumn (exported React.FC)
+ *   - ComparisonCard and DataRow helpers
  *
  * DEPENDENCIES:
- *   - @/source_connectors/cctOpenDataClient (getLiveErfRecordById).
- *   - @/services/SpatialComputationService (calculateValuation).
- *   - @/components/ui (ProvenanceCard, Skeleton); lucide-react.
+ *   - @/contexts/CompareContext (CompareItem, CompareItemType)
+ *   - @/services/comparisonDossierService (ComparisonDossierEntry, ScenarioScore,
+ *     normalizeParcelToDossierEntry, COCT_DMS_2015_STATUTORY_DISCLAIMER)
+ *   - @/components/ui (ProvenanceCard, Skeleton); lucide-react
  *
  * DATA FLOW:
  *   Input:
- *     item, getIcon, getProjectName, onRemove props.
+ *     item, entry (ComparisonDossierEntry), optional score, getIcon, getProjectName, onRemove
  *   Output:
- *     Rendered comparison column; network fetch on parcel items.
+ *     Rendered comparison column aligned with scenario scores and exports
  *
  * CHANGE NOTES:
- *   - 'cct-' id prefix is stripped before the source lookup.
- *   - Market and context sections dynamically compute official CoCT statutory rates and format EPSG:4326 coordinates.
+ *   - 2026-12-26: Removed component-local `getLiveErfRecordById` fetches and
+ *     hardcoded `null` Permitted Uses; now renders directly from
+ *     `ComparisonDossierEntry` including DMS 2015 rules and computed rates.
  *
  * AI AGENT NOTES:
- *   - Props are typed as `any`; consider introducing a shared CompareItemColumnProps type.
+ *   - Do not reintroduce local `getLiveErfRecordById` calls here; hydration
+ *     lives in `CompareContext` + `comparisonDossierService`.
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useMemo } from 'react';
 import { X } from 'lucide-react';
-import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import type { CompareItem, CompareItemType } from '@/contexts/CompareContext';
+import {
+  COCT_DMS_2015_STATUTORY_DISCLAIMER,
+  normalizeParcelToDossierEntry,
+  type ComparisonDossierEntry,
+  type ScenarioScore,
+} from '@/services/comparisonDossierService';
 import { ProvenanceCard, Skeleton } from '@/components/ui';
 
-const ComparisonCard = ({ children, className }: { children: React.ReactNode, className?: string }) => (
-  <div className="bg-surface-50 border border-surface-200 rounded-lg p-4 shadow-sm h-[200px] overflow-y-auto flex flex-col gap-3">
-     {children}
+export interface LiveCompareColumnProps {
+  item: CompareItem;
+  entry?: ComparisonDossierEntry;
+  score?: ScenarioScore;
+  getIcon: (type: CompareItemType) => React.ReactNode;
+  getProjectName: (projectId?: string | null) => string;
+  onRemove: (id: string) => void;
+}
+
+const ComparisonCard = ({ children }: { children: React.ReactNode }) => (
+  <div className="bg-surface-50 border border-surface-200 rounded-lg p-4 shadow-sm h-[220px] overflow-y-auto flex flex-col gap-3">
+    {children}
   </div>
 );
 
-const DataRow = ({ label, value }: { label: string, value: React.ReactNode }) => (
-  <div className="flex flex-col gap-1">
-    <span className="text-xs font-medium text-surface-500 uppercase tracking-tight">{label}</span>
+const DataRow = ({ label, value }: { label: string; value: React.ReactNode }) => (
+  <div className="flex flex-col gap-0.5">
+    <span className="text-[11px] font-medium text-surface-500 uppercase tracking-tight">{label}</span>
     <span className="text-sm text-surface-900 leading-snug">{value}</span>
   </div>
 );
 
-export const LiveCompareColumn = ({ item, getIcon, getProjectName, onRemove }: any) => {
-   const [liveData, setLiveData] = useState<any>(null);
-   const [isLoading, setIsLoading] = useState(false);
+const MissingValue = () => (
+  <span className="italic text-surface-400">Not available from source</span>
+);
 
-   useEffect(() => {
-     if (item.type === 'parcel') {
-       let objId = item.id;
-       if (objId.startsWith('cct-')) objId = objId.substring(4);
-       
-       setIsLoading(true);
-       getLiveErfRecordById(objId).then(data => {
-         setLiveData(data);
-         setIsLoading(false);
-       }).catch(() => setIsLoading(false));
-     }
-   }, [item]);
+function formatControlsSummary(entry: ComparisonDossierEntry): string | null {
+  const rules = entry.dmsRules;
+  if (!rules) return null;
+  const parts: string[] = [];
+  if (rules.maxFloorFactor !== null) parts.push(`FAR ${rules.maxFloorFactor}`);
+  if (rules.maxCoveragePct !== null) parts.push(`Coverage ${rules.maxCoveragePct}%`);
+  if (rules.maxHeightM !== null) parts.push(`Height ${rules.maxHeightM}m`);
+  return parts.length > 0 ? parts.join(' • ') : null;
+}
 
-   const valueOrDefault = (val: any) => val || <span className="italic text-surface-400">Not available from source</span>;
+export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
+  item,
+  entry: suppliedEntry,
+  score,
+  getIcon,
+  getProjectName,
+  onRemove,
+}) => {
+  const entry = useMemo(
+    () => suppliedEntry ?? normalizeParcelToDossierEntry(item),
+    [suppliedEntry, item]
+  );
 
-   return (
-      <div className="w-[300px] sm:w-[350px] shrink-0 flex flex-col gap-6">
-         {/* Column Header */}
-         <div className={`bg-surface-50 border text-center border-surface-200 rounded-lg p-4 shadow-sm relative group h-[72px] flex flex-col items-center justify-center ${liveData ? 'border-state-success-border bg-state-success/10' : ''}`}>
-            <button
-              type="button"
-              onClick={() => onRemove(item.id)}
-              aria-label="Remove from comparison"
-              className="absolute -top-2 -right-2 bg-surface-50 border border-surface-200 rounded-full p-1 text-surface-400 hover:text-state-error shadow-sm reveal-on-hover-or-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
-            <div className="flex items-center justify-center gap-2 mb-1">
-              {getIcon(item.type)}
-              <span className={`text-xs font-semibold uppercase tracking-wider ${liveData ? 'text-state-success' : 'text-surface-500'}`}>
-                 {liveData ? 'LIVE PARCEL' : item.type.replace('-', ' ')}
-              </span>
-            </div>
-            <h3 className="font-semibold text-surface-900 truncate w-full text-center" title={item.title}>{item.title}</h3>
-         </div>
+  const isLoading = entry.hydrationStatus === 'loading';
+  const isHydratedLive =
+    entry.type === 'parcel' &&
+    (entry.hydrationStatus === 'hydrated' || entry.hydrationStatus === 'partial') &&
+    entry.provenance.verificationStatus !== 'unverified';
 
-         {/* Summary */}
-         <ComparisonCard>
-            {isLoading ? <Skeleton className="h-20 w-full" /> : (
-              <>
-               <DataRow label="Identifier" value={liveData ? (liveData.erfNumber || liveData.id) : "Not available from source"} />
-               <DataRow label="Location Context" value={liveData ? (liveData.address || liveData.allotmentArea) : "Not available from source"} />
-               <DataRow label="Project" value={getProjectName(item.projectId)} />
-              </>
-            )}
-         </ComparisonCard>
+  const valueOrDefault = (val: React.ReactNode) => val || <MissingValue />;
+  const controlsSummary = formatControlsSummary(entry);
 
-         {/* Planning */}
-         <ComparisonCard>
-            {isLoading ? <Skeleton className="h-20 w-full" /> : (
-              <>
-               {liveData ? (
-                 <>
-                  <DataRow label="Base Zone" value={valueOrDefault(liveData.zoning)} />
-                  <DataRow label="Zoning Category" value={valueOrDefault(liveData.zoningCategory)} />
-                  <DataRow label="Permitted Uses" value={valueOrDefault(null)} />
-                 </>
-               ) : (
-                 <>
-                  <DataRow label="Zoning Rules" value="Zoning and planning rules are not yet connected to a verified source." />
-                  <DataRow label="Zoning Category" value="Not available from source" />
-                  <DataRow label="Permitted Uses" value="Not available from source" />
-                 </>
-               )}
-              </>
-            )}
-         </ComparisonCard>
-
-         {/* Market */}
-         <ComparisonCard>
-            {isLoading ? <Skeleton className="h-20 w-full" /> : liveData ? (
-              <>
-                <DataRow 
-                  label="Official Valuation" 
-                  value={liveData.marketValuation != null ? `R ${Number(liveData.marketValuation).toLocaleString()}` : "Not available"} 
-                />
-                {(() => {
-                  if (!liveData.valuationZar) return null;
-                  const val = SpatialComputationService.calculateValuation({
-                    valuation: liveData.valuationZar,
-                    zoningCode: liveData.zoningCode
-                  });
-                  return (
-                    <>
-                      <DataRow 
-                        label="Monthly Municipal Rates" 
-                        value={`R ${Math.round(val.monthlyPropertyRatesZar).toLocaleString()} / mo`} 
-                      />
-                      <DataRow 
-                        label="Total Utility + Rates Est." 
-                        value={`R ${Math.round(val.totalMonthlyUtilityEstimateZar).toLocaleString()} / mo`} 
-                      />
-                    </>
-                  );
-                })()}
-              </>
-            ) : (
-              <DataRow label="Market Status" value="No market data connected yet." />
-            )}
-         </ComparisonCard>
-
-         {/* Context */}
-         <ComparisonCard>
-            {isLoading ? <Skeleton className="h-20 w-full" /> : liveData ? (
-              <>
-                <DataRow label="Suburb / Allotment" value={valueOrDefault(liveData.suburb || liveData.allotmentArea)} />
-                <DataRow label="Municipality" value={valueOrDefault(liveData.municipality)} />
-                {liveData.center && (
-                  <DataRow 
-                    label="Coordinates (EPSG:4326)" 
-                    value={`[${Number(liveData.center.lng).toFixed(4)}, ${Number(liveData.center.lat).toFixed(4)}]`} 
-                  />
-                )}
-                {liveData.extentM2 != null && (
-                  <DataRow label="Area (m²)" value={Number(liveData.extentM2).toLocaleString()} />
-                )}
-              </>
-            ) : (
-              <DataRow label="Area Context" value="Context data not loaded." />
-            )}
-         </ComparisonCard>
-
-         {/* Notes */}
-         <ComparisonCard>
-            <DataRow label="Notes" value={item.type === 'bookmark' && item.notes ? item.notes : "No user notes available."} />
-         </ComparisonCard>
-
-         {/* Provenance */}
-         <ComparisonCard>
-            {isLoading ? <Skeleton className="h-20 w-full" /> : liveData ? (
-              <ProvenanceCard 
-                 source={{
-                   id: `cct_odp_${liveData.id}`,
-                   sourceId: `cct_odp_${liveData.id}`,
-                   name: "City of Cape Town ODP",
-                   websiteUrl: "https://odp.capetown.gov.za/",
-                   category: 'cadastre',
-                   coverage: 'City of Cape Town',
-                   isPublic: true,
-                   purposeDesc: 'Used for live rendering.',
-                   licenseNote: "Public Domain",
-                   qualityBadge: "Verified"
-                 }}
-              />
-            ) : (
-              <ProvenanceCard 
-                 source={{
-                   id: "placeholder",
-                   sourceId: "placeholder",
-                   name: "No live source connected yet.",
-                   websiteUrl: "#",
-                   category: 'registry',
-                   coverage: 'None',
-                   isPublic: false,
-                   purposeDesc: 'N/A',
-                   licenseNote: "No License",
-                   qualityBadge: "unknown"
-                 }}
-              />
-            )}
-         </ComparisonCard>
+  return (
+    <div className="w-[300px] sm:w-[350px] shrink-0 flex flex-col gap-6">
+      {/* Column Header */}
+      <div
+        className={`bg-surface-50 border text-center border-surface-200 rounded-lg p-4 shadow-sm relative group h-[72px] flex flex-col items-center justify-center ${
+          isHydratedLive ? 'border-state-success-border bg-state-success/10' : ''
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => onRemove(item.id)}
+          aria-label="Remove from comparison"
+          className="absolute -top-2 -right-2 bg-surface-50 border border-surface-200 rounded-full p-1 text-surface-400 hover:text-state-error shadow-sm reveal-on-hover-or-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        >
+          <X className="w-4 h-4" aria-hidden="true" />
+        </button>
+        <div className="flex items-center justify-center gap-2 mb-1">
+          {getIcon(item.type)}
+          <span
+            className={`text-xs font-semibold uppercase tracking-wider ${
+              isHydratedLive ? 'text-state-success' : 'text-surface-500'
+            }`}
+          >
+            {isHydratedLive ? 'LIVE PARCEL' : item.type.replace('-', ' ')}
+          </span>
+          {score && score.total !== null && (
+            <span className="rounded-full bg-primary-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-primary-700 dark:text-primary-300">
+              #{score.rank} • {score.total}/100
+            </span>
+          )}
+        </div>
+        <h3 className="font-semibold text-surface-900 truncate w-full text-center" title={entry.title}>
+          {entry.title}
+        </h3>
       </div>
-   );
+
+      {/* Summary */}
+      <ComparisonCard>
+        {isLoading ? (
+          <Skeleton className="h-24 w-full" />
+        ) : (
+          <>
+            <DataRow label="Identifier" value={valueOrDefault(entry.erfNumber || entry.id)} />
+            <DataRow
+              label="Location Context"
+              value={valueOrDefault(entry.address || entry.suburb || entry.allotmentArea)}
+            />
+            <DataRow label="Project" value={getProjectName(item.projectId)} />
+          </>
+        )}
+      </ComparisonCard>
+
+      {/* Planning & DMS 2015 Zoning */}
+      <ComparisonCard>
+        {isLoading ? (
+          <Skeleton className="h-24 w-full" />
+        ) : entry.zoningCode || entry.zoningName ? (
+          <>
+            <DataRow
+              label="Base Zone"
+              value={
+                entry.zoningCode && entry.zoningName && entry.zoningName !== entry.zoningCode
+                  ? `${entry.zoningCode} — ${entry.zoningName}`
+                  : valueOrDefault(entry.zoningCode || entry.zoningName)
+              }
+            />
+            <DataRow label="Zoning Category" value={valueOrDefault(entry.zoningCategory)} />
+            <DataRow
+              label="DMS 2015 Primary Uses"
+              value={
+                entry.dmsRules && entry.dmsRules.primaryUses.length > 0 ? (
+                  entry.dmsRules.primaryUses.join(', ')
+                ) : (
+                  <MissingValue />
+                )
+              }
+            />
+            <DataRow
+              label="DMS 2015 Consent Uses"
+              value={
+                entry.dmsRules && entry.dmsRules.consentUses.length > 0 ? (
+                  entry.dmsRules.consentUses.slice(0, 6).join(', ')
+                ) : (
+                  <span className="italic text-surface-400">None listed</span>
+                )
+              }
+            />
+            {controlsSummary && (
+              <DataRow label="Development Controls" value={controlsSummary} />
+            )}
+            <p className="text-[11px] leading-snug text-surface-500 border-t border-surface-200 pt-2">
+              {entry.dmsRules?.statutoryNotice || COCT_DMS_2015_STATUTORY_DISCLAIMER}
+            </p>
+          </>
+        ) : (
+          <>
+            <DataRow
+              label="Zoning Rules"
+              value="Zoning and planning rules are not yet connected to a verified source."
+            />
+            <DataRow label="DMS 2015 Primary Uses" value={<MissingValue />} />
+            <p className="text-[11px] leading-snug text-surface-500 border-t border-surface-200 pt-2">
+              {COCT_DMS_2015_STATUTORY_DISCLAIMER}
+            </p>
+          </>
+        )}
+      </ComparisonCard>
+
+      {/* Market & Municipal Rates */}
+      <ComparisonCard>
+        {isLoading ? (
+          <Skeleton className="h-24 w-full" />
+        ) : entry.valuationZar !== null ? (
+          <>
+            <DataRow
+              label="Official Valuation"
+              value={`R ${Math.round(entry.valuationZar).toLocaleString('en-ZA')}`}
+            />
+            {entry.monthlyRatesZar !== null && (
+              <DataRow
+                label="Monthly Municipal Rates"
+                value={`R ${Math.round(entry.monthlyRatesZar).toLocaleString('en-ZA')} / mo`}
+              />
+            )}
+            {entry.totalMonthlyUtilityEstimateZar !== null && (
+              <DataRow
+                label="Total Utility + Rates Est."
+                value={`R ${Math.round(entry.totalMonthlyUtilityEstimateZar).toLocaleString('en-ZA')} / mo`}
+              />
+            )}
+            {entry.valuationBand && (
+              <DataRow label="CoCT Valuation Band" value={entry.valuationBand} />
+            )}
+          </>
+        ) : (
+          <DataRow
+            label="Market Status"
+            value={entry.hydrationError ? `Partial data: ${entry.hydrationError}` : 'No market valuation available from source.'}
+          />
+        )}
+      </ComparisonCard>
+
+      {/* Context & Accessibility */}
+      <ComparisonCard>
+        {isLoading ? (
+          <Skeleton className="h-24 w-full" />
+        ) : (
+          <>
+            <DataRow
+              label="Suburb / Allotment"
+              value={valueOrDefault(entry.suburb || entry.allotmentArea)}
+            />
+            <DataRow label="Municipality" value={valueOrDefault(entry.municipality)} />
+            {entry.center && (
+              <DataRow
+                label="Coordinates (EPSG:4326)"
+                value={`[${entry.center.lng.toFixed(4)}, ${entry.center.lat.toFixed(4)}]`}
+              />
+            )}
+            <DataRow
+              label="Area (m²)"
+              value={
+                entry.extentM2 !== null ? (
+                  `${Math.round(entry.extentM2).toLocaleString('en-ZA')} m²`
+                ) : (
+                  <MissingValue />
+                )
+              }
+            />
+          </>
+        )}
+      </ComparisonCard>
+
+      {/* Notes */}
+      <ComparisonCard>
+        <DataRow label="Notes" value={entry.notes || 'No user notes available.'} />
+      </ComparisonCard>
+
+      {/* Provenance */}
+      <ComparisonCard>
+        {isLoading ? (
+          <Skeleton className="h-24 w-full" />
+        ) : (
+          <div className="space-y-2">
+            <ProvenanceCard
+              source={{
+                id: entry.provenance.sourceId,
+                sourceId: entry.provenance.sourceId,
+                name: entry.provenance.sourceName,
+                websiteUrl: isHydratedLive ? 'https://odp.capetown.gov.za/' : '#',
+                category: isHydratedLive ? 'cadastre' : 'registry',
+                coverage: entry.municipality || 'City of Cape Town',
+                isPublic: isHydratedLive,
+                purposeDesc: isHydratedLive
+                  ? 'Verified live municipal record powering scoring and exports.'
+                  : 'Awaiting live municipal verification.',
+                licenseNote: isHydratedLive ? 'Public Domain' : 'Pending',
+                qualityBadge: isHydratedLive ? 'Verified' : 'unknown',
+              }}
+            />
+            <div className="text-[11px] text-surface-500 space-y-0.5 pt-1 border-t border-surface-200">
+              <p>
+                <span className="font-semibold text-surface-700">Verification:</span>{' '}
+                {entry.provenance.verificationStatus}
+              </p>
+              <p className="font-mono">
+                <span className="font-sans font-semibold text-surface-700">Retrieved:</span>{' '}
+                {entry.provenance.retrievedAt.slice(0, 19).replace('T', ' ')} UTC
+              </p>
+            </div>
+          </div>
+        )}
+      </ComparisonCard>
+    </div>
+  );
 };
