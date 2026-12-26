@@ -1,8 +1,9 @@
 <!--
 FILE: functions/AGENTS.md
 PURPOSE: Scoped instructions for the separate Cloud Functions package — its own manifest, runtime and build output.
-LAST-VERIFIED: 2026-10-28
+LAST-VERIFIED: 2026-12-26
 CHANGE NOTES:
+  - 2026-12-26: Documented that functions/lib/ is gitignored compiled output, must be built before local Functions emulator runs, and aligned local verification commands with CI jobs.functions-build.
   - 2026-10-28: Refreshed for current state; confirmed Functions runtime nodejs24 per firebase.json and separate package structure.
   - 2026-10-09: created so the §20.3 registry matches the files on disk; functions/ is a second npm package, not a folder of the app.
 -->
@@ -21,7 +22,11 @@ hoisted between the two. Verify `functions/package.json` before assuming a versi
 
 ## Boundaries
 
-- `functions/lib/` is **compiled output**. Never hand-edit it and never document it (§8). Rebuild instead.
+- `functions/lib/` is **gitignored compiled output** (ignored in root `.gitignore`, never committed). Never
+  hand-edit it and never document it (§8). Run `npm --prefix functions run build` to generate `functions/lib/`
+  before starting the local Firebase Functions emulator; `firebase deploy --only functions` runs
+  `npm --prefix functions ci` and `npm --prefix functions run build` automatically via `firebase.json`
+  `functions.predeploy`.
 - The Functions runtime is declared in `firebase.json`; deploy with `--only functions`, separately from
   hosting. Root §12 owns the deploy surface — do not restate the runtime string here.
 - `@google/genai` is declared in both manifests; `@google/generative-ai` was not found in either at the
@@ -39,8 +44,10 @@ hoisted between the two. Verify `functions/package.json` before assuming a versi
 ## Verify before claiming done
 
 ```bash
-npm --prefix functions ci    # or install, per its own lockfile
+npm --prefix functions ci
 npm --prefix functions run build
+test -z "$(git ls-files functions/lib)"
+node -e 'const p = JSON.parse(require("node:fs").readFileSync("firebase.json", "utf8"))?.functions?.predeploy; const req = ["npm --prefix functions ci", "npm --prefix functions run build"]; if (!Array.isArray(p) || req.some((c) => !p.includes(c)) || p.indexOf(req[0]) > p.indexOf(req[1])) process.exit(1);'
 npx tsc --noEmit             # application typecheck, unchanged
 ```
 
