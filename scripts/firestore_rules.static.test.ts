@@ -336,3 +336,26 @@ test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant
   assert.match(rowsBody, /allow update, delete:\s*if\s+isDocTenantMember\(\)/);
 });
 
+test('Firestore Rules: /shared_map_workspaces and /spatial_comments enforce view/comment/edit RBAC without email claims', () => {
+  const wsMatch = rulesContent.match(/match\s+\/shared_map_workspaces\/\{workspaceId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(wsMatch, 'match /shared_map_workspaces/{workspaceId} rule block must exist in firestore.rules');
+  const wsBody = wsMatch[1];
+  assert.ok(wsBody.includes('canViewWorkspace(resource.data)'), 'shared_map_workspaces read must enforce canViewWorkspace');
+  assert.ok(wsBody.includes('canEditWorkspace(resource.data)'), 'shared_map_workspaces update must enforce canEditWorkspace');
+  assert.ok(wsBody.includes('isTenantUnchanged()'), 'shared_map_workspaces update must enforce isTenantUnchanged()');
+
+  const commentMatch = rulesContent.match(/match\s+\/spatial_comments\/\{commentId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(commentMatch, 'match /spatial_comments/{commentId} rule block must exist in firestore.rules');
+  const commentBody = commentMatch[1];
+  assert.ok(commentBody.includes('canViewWorkspace('), 'spatial_comments read must enforce canViewWorkspace');
+  assert.ok(commentBody.includes('canCommentWorkspace('), 'spatial_comments create/update must enforce canCommentWorkspace');
+  assert.ok(commentBody.includes('isTenantUnchanged()'), 'spatial_comments update must enforce isTenantUnchanged()');
+
+  assert.equal(
+    wsBody.includes('request.auth.token.email') || commentBody.includes('request.auth.token.email'),
+    false,
+    'workspace and spatial comment rules must never authorize based on request.auth.token.email',
+  );
+});
+
+

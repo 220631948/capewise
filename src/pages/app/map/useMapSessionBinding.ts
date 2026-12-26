@@ -83,6 +83,8 @@ export interface ParsedMapUrlState {
   zoom?: number;
   activeLayers?: string[];
   baseMap?: string;
+  workspace?: string | null;
+  shareToken?: string | null;
 }
 
 export interface MapUrlOverrides {
@@ -97,6 +99,8 @@ export interface SerializableMapUrlState {
   zoom: number;
   activeLayers: string[];
   baseMap?: string;
+  workspace?: string | null;
+  shareToken?: string | null;
 }
 
 function parseFiniteNumber(raw: string | null): number | null {
@@ -157,6 +161,16 @@ export function parseMapUrlState(searchParams: URLSearchParams): ParsedMapUrlSta
     }
   }
 
+  const workspaceRaw = searchParams.get('workspace');
+  if (workspaceRaw !== null && workspaceRaw.trim().length > 0 && workspaceRaw.trim().length <= 128) {
+    result.workspace = workspaceRaw.trim();
+  }
+
+  const shareTokenRaw = searchParams.get('shareToken');
+  if (shareTokenRaw !== null && shareTokenRaw.trim().length > 0 && shareTokenRaw.trim().length <= 128) {
+    result.shareToken = shareTokenRaw.trim();
+  }
+
   return result;
 }
 
@@ -202,6 +216,24 @@ export function applyMapStateToSearchParams(
   const normalizedBase = state.baseMap?.trim().toLowerCase();
   if (normalizedBase && ALLOWED_BASE_MAPS.has(normalizedBase)) {
     next.set('base', normalizedBase);
+  }
+
+  if (state.workspace !== undefined) {
+    const trimmedWs = state.workspace ? state.workspace.trim() : '';
+    if (trimmedWs) {
+      next.set('workspace', trimmedWs);
+    } else {
+      next.delete('workspace');
+    }
+  }
+
+  if (state.shareToken !== undefined) {
+    const trimmedToken = state.shareToken ? state.shareToken.trim() : '';
+    if (trimmedToken) {
+      next.set('shareToken', trimmedToken);
+    } else {
+      next.delete('shareToken');
+    }
   }
 
   return next;

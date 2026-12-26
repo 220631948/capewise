@@ -602,6 +602,7 @@ import {
 } from './src/server/routes/apiKeysRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
+import { createMapWorkspacesHandlers } from './src/server/routes/mapWorkspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 import { warmChoroplethCache } from './src/server/routes/suburbRoutes.ts';
 import {
@@ -713,6 +714,13 @@ const autoProvisionLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
   message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const mapWorkspacesLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 120,
+  message: { success: false, error: "Too many shared map workspace requests, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -5696,6 +5704,22 @@ async function startServer() {
 
   // Handler lives in src/server/routes/workspacesRoutes.ts; requireAuth() stays inline here.
   app.get('/api/workspaces', requireAuth(), createWorkspacesHandler({ getDb }));
+
+  // Shared Map Workspaces & Location-Pinned Spatial Comments API
+  // Handlers live in src/server/routes/mapWorkspacesRoutes.ts; rate limiter + requireAuth() stay inline here.
+  const mapWorkspacesHandlers = createMapWorkspacesHandlers({ getDb });
+  app.get('/api/workspaces/maps', mapWorkspacesLimiter, requireAuth(), mapWorkspacesHandlers.listWorkspaces);
+  app.post('/api/workspaces/maps', mapWorkspacesLimiter, requireAuth(), mapWorkspacesHandlers.createWorkspace);
+  app.get('/api/workspaces/maps/:workspaceId', mapWorkspacesLimiter, requireAuth(), mapWorkspacesHandlers.getWorkspace);
+  app.patch('/api/workspaces/maps/:workspaceId', mapWorkspacesLimiter, requireAuth(), mapWorkspacesHandlers.updateWorkspace);
+  app.post('/api/workspaces/maps/:workspaceId/invites', mapWorkspacesLimiter, requireAuth(), mapWorkspacesHandlers.inviteCollaborator);
+  app.delete('/api/workspaces/maps/:workspaceId/invites/:inviteId', mapWorkspacesLimiter, requireAuth(), mapWorkspacesHandlers.revokeInvite);
+  app.patch('/api/workspaces/maps/:workspaceId/members/:memberUid', mapWorkspacesLimiter, requireAuth(), mapWorkspacesHandlers.updateMember);
+  app.post('/api/workspaces/maps/:workspaceId/activity', mapWorkspacesLimiter, requireAuth(), mapWorkspacesHandlers.addActivity);
+  app.get('/api/workspaces/maps/:workspaceId/comments', mapWorkspacesLimiter, requireAuth(), mapWorkspacesHandlers.listComments);
+  app.post('/api/workspaces/maps/:workspaceId/comments', mapWorkspacesLimiter, requireAuth(), mapWorkspacesHandlers.createComment);
+  app.post('/api/workspaces/maps/:workspaceId/comments/:commentId/replies', mapWorkspacesLimiter, requireAuth(), mapWorkspacesHandlers.addCommentReply);
+  app.patch('/api/workspaces/maps/:workspaceId/comments/:commentId', mapWorkspacesLimiter, requireAuth(), mapWorkspacesHandlers.updateCommentStatus);
 
   // =========================================================================
   // CAPEWISE URBAN PLANNING INTELLIGENCE API ROUTES (Features 1-10)
