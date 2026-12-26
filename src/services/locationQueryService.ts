@@ -610,8 +610,8 @@ export function evaluateIndexedLocationQuery(
   if (excludedIndices && excludedIndices.length > 0) {
     for (let i = 0; i < excludedIndices.length; i += 1) {
       const idx = excludedIndices[i];
-      if (idx >= 0 && idx < index.count) {
-        index.excludedStamp[idx] = excludedMark;
+      if (typeof idx === 'number' && Number.isInteger(idx) && idx >= 0 && idx < index.count) {
+        index.excludedStamp.fill(excludedMark, idx, idx + 1);
       }
     }
   }

@@ -210,6 +210,11 @@ export function handleWorkerMessage(
 
 if (typeof self !== 'undefined') {
   self.onmessage = (event: MessageEvent<IncomingLocationWorkerMessage>) => {
+    // DedicatedWorker messages carry an empty origin string; if an origin is
+    // present (e.g. non-worker context), require an exact same-origin match.
+    if (event.origin && event.origin !== self.location?.origin) {
+      return;
+    }
     handleWorkerMessage(event.data, (msg) => self.postMessage(msg));
   };
 }
