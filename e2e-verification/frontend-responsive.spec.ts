@@ -13,6 +13,8 @@
  * CHANGE NOTES:
  *   - Uses real guest route, not legacy localStorage auth injection.
  *   - Browser-local theme selection is the only seeded preference.
+ *   - 2026-12-26: Added 320x568 reflow clipping check for /sources (ConnectionDashboard,
+ *     ProvenanceCard, and spotlight actions) under default and WCAG SC 1.4.12 text spacing.
  * AI AGENT NOTES:
  *   - DOM/WebGL canvas size is not a GPU performance certification.
  *   - No test claims authenticated exports, roles or saved-map persistence.
@@ -121,3 +123,132 @@ for (const route of ['/', '/sources', '/sign-in', '/sign-up', '/register-tenant'
     });
   }
 }
+
+test('public /sources 320x568: ConnectionDashboard and ProvenanceCard reflow without clipping', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/sources');
+  await expect(page.getByRole('main')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Live System Diagnostics' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Retry Connections/i })).toBeVisible();
+  await expect(page.getByText('Coverage / Category').first()).toBeVisible({ timeout: 15000 });
+
+  const auditSourcesReflow = async () =>
+    page.evaluate(() => {
+      const tolerance = 1;
+      const horizontalOverflow = document.documentElement.scrollWidth > window.innerWidth;
+      const mainEl = document.querySelector('main');
+      const mainHorizontalOverflow = mainEl ? mainEl.scrollWidth > mainEl.clientWidth + tolerance : false;
+
+      const diagnosticsHeading = Array.from(document.querySelectorAll('h2')).find(el =>
+        el.textContent?.includes('Live System Diagnostics'),
+      );
+      const diagnosticsCard = diagnosticsHeading?.closest('.overflow-hidden') as HTMLElement | null;
+      const diagnosticsCardRight = diagnosticsCard?.getBoundingClientRect().right ?? 0;
+
+      const retryButton = diagnosticsCard?.querySelector('button') as HTMLElement | null;
+      const retryButtonClipped =
+        !retryButton || !diagnosticsCard || retryButton.getBoundingClientRect().right > diagnosticsCardRight + tolerance;
+
+      const serviceRows = diagnosticsCard
+        ? Array.from(diagnosticsCard.querySelectorAll('.divide-y > div'))
+        : [];
+      const clippedBadges: Array<{ text: string; right: number; cardRight: number }> = [];
+      for (const row of serviceRows) {
+        const badge = row.querySelector('span.rounded-full') as HTMLElement | null;
+        if (!badge) continue;
+        const rect = badge.getBoundingClientRect();
+        if (rect.right > diagnosticsCardRight + tolerance) {
+          clippedBadges.push({
+            text: badge.textContent?.trim() ?? '',
+            right: rect.right,
+            cardRight: diagnosticsCardRight,
+          });
+        }
+      }
+
+      const spotlightSection = document.querySelector(
+        'section[aria-labelledby="opendata-spotlight-title"]',
+      ) as HTMLElement | null;
+      const spotlightRight = spotlightSection?.getBoundingClientRect().right ?? 0;
+      const clippedSpotlightButtons: Array<{ text: string; right: number; sectionRight: number }> = [];
+      if (spotlightSection) {
+        for (const button of Array.from(spotlightSection.querySelectorAll('button'))) {
+          const rect = button.getBoundingClientRect();
+          if (rect.right > spotlightRight + tolerance) {
+            clippedSpotlightButtons.push({
+              text: button.textContent?.trim() ?? '',
+              right: rect.right,
+              sectionRight: spotlightRight,
+            });
+          }
+        }
+      }
+
+      const coverageLabels = Array.from(document.querySelectorAll('p')).filter(
+        el => el.textContent?.trim() === 'Coverage / Category',
+      );
+      const clippedCoverageValues: Array<{ text: string; right: number; cardRight: number }> = [];
+      for (const label of coverageLabels) {
+        const valueEl = label.nextElementSibling as HTMLElement | null;
+        const card = label.closest('.overflow-hidden') as HTMLElement | null;
+        if (!valueEl || !card) continue;
+        const valueRect = valueEl.getBoundingClientRect();
+        const cardRect = card.getBoundingClientRect();
+        if (valueRect.right > cardRect.right + tolerance || valueEl.scrollWidth > valueEl.clientWidth + tolerance) {
+          clippedCoverageValues.push({
+            text: valueEl.textContent?.trim() ?? '',
+            right: valueRect.right,
+            cardRight: cardRect.right,
+          });
+        }
+      }
+
+      return {
+        horizontalOverflow,
+        mainHorizontalOverflow,
+        serviceRowCount: serviceRows.length,
+        coverageCount: coverageLabels.length,
+        retryButtonClipped,
+        clippedBadges,
+        clippedSpotlightButtons,
+        clippedCoverageValues,
+      };
+    });
+
+  const defaultResult = await auditSourcesReflow();
+  expect(defaultResult.serviceRowCount).toBeGreaterThan(0);
+  expect(defaultResult.coverageCount).toBeGreaterThan(0);
+  expect(defaultResult.horizontalOverflow).toBe(false);
+  expect(defaultResult.mainHorizontalOverflow).toBe(false);
+  expect(defaultResult.retryButtonClipped).toBe(false);
+  expect(defaultResult.clippedBadges).toEqual([]);
+  expect(defaultResult.clippedSpotlightButtons).toEqual([]);
+  expect(defaultResult.clippedCoverageValues).toEqual([]);
+
+  // Apply WCAG 2.2 SC 1.4.12 Text Spacing overrides via CSSOM adoptedStyleSheets (CSP-safe) and re-verify
+  await page.evaluate(
+    () =>
+      new Promise<void>(resolve => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`
+          * {
+            line-height: 1.5 !important;
+            letter-spacing: 0.12em !important;
+            word-spacing: 0.16em !important;
+          }
+          p {
+            margin-bottom: 2em !important;
+          }
+        `);
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        requestAnimationFrame(() => resolve());
+      }),
+  );
+
+  const spacedResult = await auditSourcesReflow();
+  expect(spacedResult.mainHorizontalOverflow).toBe(false);
+  expect(spacedResult.retryButtonClipped).toBe(false);
+  expect(spacedResult.clippedBadges).toEqual([]);
+  expect(spacedResult.clippedSpotlightButtons).toEqual([]);
+  expect(spacedResult.clippedCoverageValues).toEqual([]);
+});
