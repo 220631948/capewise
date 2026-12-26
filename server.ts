@@ -629,6 +629,10 @@ import {
   type ValuationAppealPacketDependencies,
 } from './src/server/routes/valuationAppealPacket.ts';
 import {
+  createValuationEvidenceLookupHandler,
+  type ValuationEvidenceLookupDependencies,
+} from './src/server/routes/valuationEvidenceLookup.ts';
+import {
   createBigQueryAnalyticsHandler,
   type BigQueryClientLike,
 } from './src/server/routes/bigqueryAnalyticsRoutes.ts';
@@ -7918,6 +7922,19 @@ async function startServer() {
     clampInt,
     planningError,
   };
+
+  const valuationEvidenceLookupDeps: ValuationEvidenceLookupDependencies = {
+    getDb,
+    sanitizeAgentText,
+    planningError,
+  };
+
+  app.post(
+    '/api/valuation/appeal/evidence-lookup',
+    planningLimiter,
+    requireAuth(),
+    createValuationEvidenceLookupHandler(valuationEvidenceLookupDeps)
+  );
 
   app.post(
     '/api/valuation/appeal/generate-packet',

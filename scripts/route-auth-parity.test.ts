@@ -104,6 +104,7 @@ function extractRouteRegistration(method: string, routePath: string): string | n
 test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireRole() guards', () => {
   const privateEndpointsToGuard = [
     { method: 'post', path: '/api/valuation/appeal/generate-packet' },
+    { method: 'post', path: '/api/valuation/appeal/evidence-lookup' },
     { method: 'post', path: '/api/valuation/anomaly-scan' },
     { method: 'post', path: '/api/property/context/enrich' },
     { method: 'post', path: '/api/context/property-dossier' },

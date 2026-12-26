@@ -40,12 +40,43 @@
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import zlib from 'node:zlib';
 import express from 'express';
 import type { Server } from 'node:http';
 import { createValuationAppealPacketHandler } from './valuationAppealPacket.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import { computeCanonicalPayloadDigest } from '../../services/reports/ReportSealEngine.ts';
+
+function extractPdfText(pdfBase64: string): string {
+  const buf = Buffer.from(pdfBase64, 'base64');
+  const latin1 = buf.toString('latin1');
+  const chunks: string[] = [latin1];
+  const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+  let match: RegExpExecArray | null;
+  while ((match = streamRegex.exec(latin1)) !== null) {
+    const rawStream = Buffer.from(match[1], 'latin1');
+    try {
+      const inflated = zlib.inflateSync(rawStream).toString('latin1');
+      chunks.push(inflated);
+      // pdf-lib encodes StandardFonts drawText strings as hex literals <48656c6c6f> Tj
+      const hexRegex = /<([0-9a-fA-F]{2,})>/g;
+      let hexMatch: RegExpExecArray | null;
+      const decodedHex: string[] = [];
+      while ((hexMatch = hexRegex.exec(inflated)) !== null) {
+        if (hexMatch[1].length % 2 === 0) {
+          decodedHex.push(Buffer.from(hexMatch[1], 'hex').toString('latin1'));
+        }
+      }
+      if (decodedHex.length > 0) {
+        chunks.push(decodedHex.join(' '));
+      }
+    } catch {
+      // non-deflated stream
+    }
+  }
+  return chunks.join('\n');
+}
 
 const realFetch = globalThis.fetch;
 let server: Server | undefined;
@@ -123,7 +154,12 @@ after(() => server?.close());
 
 test('generate-packet returns a valid PDF and unchanged success shape', async () => {
   await start();
-  const res = await post({ erfNumber: '1042', suburb: 'Retreat' });
+  const res = await post({
+    erfNumber: '1042',
+    suburb: 'Retreat',
+    rollValuationZar: 4850000,
+    proposedValuationZar: 3950000,
+  });
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.success, true);
@@ -132,10 +168,204 @@ test('generate-packet returns a valid PDF and unchanged success shape', async ()
   assert.equal(json.formType, 'FORM_A_RESIDENTIAL');
   assert.equal(json.summary.erfNumber, '1042');
   assert.ok(json.seal.hash && json.seal.shortCode);
+  assert.match(json.seal.evidenceProvenanceHash, /^[0-9a-f]{64}$/);
 
   const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
   assert.ok(pdf.startsWith('%PDF-'), 'payload must be a real PDF');
   assert.ok(pdf.length > 2000, 'PDF must not be empty');
+});
+
+test('generate-packet rejects missing or non-positive roll/proposed valuations instead of using 4850000 fallback', async () => {
+  const res = await post({ erfNumber: '1042', suburb: 'Retreat' });
+  assert.equal(res.status, 400);
+  const json: any = await res.json();
+  assert.equal(json.code, 'INVALID_VALUATION');
+});
+
+test('generate-packet renders verified GV2022 actual variance or Not provided without synthetic +41.2% SPIKE', async () => {
+  const withGv2022 = await post({
+    erfNumber: '1042',
+    suburb: 'Retreat',
+    rollValuationZar: 4500000,
+    previousRollValuationZar: 3600000,
+    proposedValuationZar: 3900000,
+  });
+  assert.equal(withGv2022.status, 200);
+  const withJson: any = await withGv2022.json();
+  assert.equal(withJson.summary.previousRollValuationZar, 3600000);
+  const withText = extractPdfText(withJson.pdfBase64);
+  assert.ok(withText.includes('+25.0%'), 'must compute actual +25.0% variance from verified GV2022');
+  assert.ok(!withText.includes('+41.2% SPIKE'), 'must never render hardcoded +41.2% SPIKE');
+  assert.ok(
+    withText.includes('No comparable sales schedule is attached to this submission.'),
+    'Section 50 oath must state no comparable sales schedule is attached when 0 comparables are provided'
+  );
+
+  const withoutGv2022 = await post({
+    erfNumber: '1042',
+    suburb: 'Retreat',
+    rollValuationZar: 4500000,
+    proposedValuationZar: 3900000,
+  });
+  assert.equal(withoutGv2022.status, 200);
+  const withoutJson: any = await withoutGv2022.json();
+  assert.equal(withoutJson.summary.previousRollValuationZar, null);
+  const withoutText = extractPdfText(withoutJson.pdfBase64);
+  assert.ok(withoutText.includes('Not provided'), 'must render Not provided when GV2022 baseline is absent');
+  assert.ok(!withoutText.includes('+41.2% SPIKE'), 'must never render hardcoded +41.2% SPIKE');
+});
+
+test('generate-packet rejects synthetic or unattributed comparable entries with 400 INVALID_COMPARABLE_EVIDENCE', async () => {
+  const syntheticCases = [
+    {
+      label: 'synthetic comp-sale id',
+      selectedComparables: [
+        {
+          id: 'comp-sale-1-1042',
+          erfNumber: '1049',
+          address: '12 Oak Street',
+          suburb: 'Retreat',
+          saleDate: '2025-02-14',
+          salePriceZar: 3900000,
+          extentM2: 650,
+          transferReference: 'T12345/2025',
+          sourceType: 'provider',
+          providerName: 'Lightstone',
+        },
+      ],
+    },
+    {
+      label: 'synthetic street name Nearby Road',
+      selectedComparables: [
+        {
+          id: 'ls-comp-1',
+          erfNumber: '1049',
+          address: '12 Nearby Road',
+          suburb: 'Retreat',
+          saleDate: '2025-02-14',
+          salePriceZar: 3900000,
+          extentM2: 650,
+          transferReference: 'T12345/2025',
+          sourceType: 'provider',
+          providerName: 'Lightstone',
+        },
+      ],
+    },
+    {
+      label: 'missing sourceType',
+      selectedComparables: [
+        {
+          id: 'comp-1',
+          erfNumber: '1049',
+          address: '12 Oak Street',
+          suburb: 'Retreat',
+          saleDate: '2025-02-14',
+          salePriceZar: 3900000,
+          extentM2: 650,
+          transferReference: 'T12345/2025',
+        },
+      ],
+    },
+    {
+      label: 'provider comparable missing transfer reference',
+      selectedComparables: [
+        {
+          id: 'ls-comp-2',
+          erfNumber: '1049',
+          address: '12 Oak Street',
+          suburb: 'Retreat',
+          saleDate: '2025-02-14',
+          salePriceZar: 3900000,
+          extentM2: 650,
+          sourceType: 'provider',
+          providerName: 'Lightstone',
+        },
+      ],
+    },
+  ];
+
+  for (const tc of syntheticCases) {
+    const res = await post({
+      erfNumber: '1042',
+      suburb: 'Retreat',
+      rollValuationZar: 4500000,
+      proposedValuationZar: 3900000,
+      selectedComparables: tc.selectedComparables,
+    });
+    assert.equal(res.status, 400, `${tc.label}: expected 400`);
+    const json: any = await res.json();
+    assert.equal(json.code, 'INVALID_COMPARABLE_EVIDENCE', `${tc.label}: expected INVALID_COMPARABLE_EVIDENCE`);
+  }
+});
+
+test('generate-packet accepts verified provider & manual comparables, renders transfer refs, and binds provenance into seal hash', async () => {
+  const baseBody = {
+    erfNumber: '1042',
+    suburb: 'Claremont',
+    rollValuationZar: 4850000,
+    previousRollValuationZar: 3600000,
+    proposedValuationZar: 3950000,
+  };
+
+  const providerRes = await post({
+    ...baseBody,
+    selectedComparables: [
+      {
+        id: 'ls-101',
+        erfNumber: '1049',
+        address: '14 Protea Road',
+        suburb: 'Claremont',
+        saleDate: '2025-01-20',
+        salePriceZar: 3850000,
+        extentM2: 710,
+        transferReference: 'T22190/2025',
+        deedNumber: 'T22190/2025',
+        sourceType: 'provider',
+        providerName: 'Lightstone Property API',
+        retrievedAt: '2025-07-05T10:00:00Z',
+      },
+    ],
+  });
+  assert.equal(providerRes.status, 200);
+  const providerJson: any = await providerRes.json();
+  assert.equal(providerJson.summary.comparablesCount, 1);
+  const providerText = extractPdfText(providerJson.pdfBase64);
+  assert.ok(providerText.includes('T22190/2025'), 'Section 7 must render transfer reference');
+  assert.ok(
+    providerText.includes('attached registered Deeds Office comparable sales records'),
+    'Section 50 oath must reference registered Deeds Office records when all comparables are provider-verified'
+  );
+
+  const manualRes = await post({
+    ...baseBody,
+    selectedComparables: [
+      {
+        id: 'manual-1',
+        erfNumber: '1055',
+        address: '22 Bowwood Road',
+        suburb: 'Claremont',
+        saleDate: '2025-02-11',
+        salePriceZar: 3920000,
+        extentM2: 730,
+        transferReference: 'T33410/2025',
+        sourceType: 'manual_user_entry',
+        providerName: 'User-entered declaration',
+      },
+    ],
+  });
+  assert.equal(manualRes.status, 200);
+  const manualJson: any = await manualRes.json();
+  const manualText = extractPdfText(manualJson.pdfBase64);
+  assert.ok(manualText.includes('T33410/2025'), 'Section 7 must render manual transfer reference');
+  assert.ok(
+    manualText.includes('attached comparable sales schedule and declared transfer references'),
+    'Section 50 oath must distinguish user-declared manual comparables'
+  );
+  assert.notEqual(
+    providerJson.seal.evidenceProvenanceHash,
+    manualJson.seal.evidenceProvenanceHash,
+    'evidenceProvenanceHash must change when attached comparable evidence changes'
+  );
 });
 
 test('generate-packet delegates statutory rates to coctFY2025', async () => {
@@ -230,7 +460,12 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
         'content-type': 'application/json',
         'x-tenant-id': 'tenant-b',
       },
-      body: JSON.stringify({ erfNumber: '1042', suburb: 'Retreat' }),
+      body: JSON.stringify({
+        erfNumber: '1042',
+        suburb: 'Retreat',
+        rollValuationZar: 4850000,
+        proposedValuationZar: 3950000,
+      }),
     });
 
     assert.equal(res.status, 200);
@@ -246,6 +481,7 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
       coordinates: [18.4241, -33.9249],
       generatedAt: json.generatedAt,
       tenantId: 'tenant-a',
+      evidenceProvenanceHash: json.seal.evidenceProvenanceHash,
     });
     const forgedTenantBDigest = computeCanonicalPayloadDigest({
       erfNumber: '1042',
@@ -256,6 +492,7 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
       coordinates: [18.4241, -33.9249],
       generatedAt: json.generatedAt,
       tenantId: 'tenant-b',
+      evidenceProvenanceHash: json.seal.evidenceProvenanceHash,
     });
 
     assert.equal(json.seal.hash, expectedTenantADigest, 'seal hash must bind to verified tenant-a');

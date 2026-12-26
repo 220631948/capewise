@@ -122,13 +122,25 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
     );
 
     assert.equal(analysis.erfNumber, '1042');
-    assert.ok(analysis.percentageChange > 40); // 3.4M -> 4.85M = +42.6%
+    assert.ok((analysis.percentageChange ?? 0) > 40); // 3.4M -> 4.85M = +42.6%
     assert.equal(analysis.anomalySeverity, 'CRITICAL');
     assert.equal(analysis.appealViability, 'HIGH');
     assert.ok(analysis.potentialMonthlySavingsZar > 0);
     assert.equal(analysis.potentialFiveYearCycleSavingsZar, analysis.potentialAnnualSavingsZar * 5);
-    assert.ok(analysis.comparableEvidence.length > 0);
+    assert.equal(analysis.comparableEvidence.length, 0, 'must not fabricate synthetic comparable sales when none are supplied');
     assert.ok(analysis.statutoryGrounds.length >= 3);
+
+    // When GV2022 baseline is omitted, previousRoll must remain null (never currentValuationZar / 1.41)
+    const noHistory = ValuationAppealService.analyzeParcelValuationAnomaly({
+      erfNumber: '1042',
+      suburb: 'Claremont',
+      zoning: 'SR1',
+      areaSqm: 750,
+      currentValuationZar: 4850000,
+    });
+    assert.equal(noHistory.previousRoll, null);
+    assert.equal(noHistory.percentageChange, null);
+    assert.equal(noHistory.comparableEvidence.length, 0);
   });
 
   // AC-010-05: Comparable sales normalization

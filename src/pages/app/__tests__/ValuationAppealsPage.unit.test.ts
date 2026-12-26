@@ -96,10 +96,10 @@ const anomaly = ValuationAppealService.analyzeParcelValuationAnomaly(
 
 assert.ok(anomaly.anomalyScore >= 0 && anomaly.anomalyScore <= 100, 'Anomaly score must be normalized 0-100');
 assert.strictEqual(anomaly.currentRoll.marketValueZar, 1850000, 'Current roll valuation must match parcel valuation');
-assert.strictEqual(anomaly.previousRoll.marketValueZar, 1200000, 'Previous roll valuation must match override');
+assert.strictEqual(anomaly.previousRoll?.marketValueZar, 1200000, 'Previous roll valuation must match override');
 assert.ok(anomaly.statutoryGrounds.length >= 3, 'Must provide statutory grounds for objection');
-assert.ok(anomaly.comparableEvidence.length > 0, 'Must provide comparable market evidence');
-console.log('✔ Anomaly detection engine computes valid severity score, grounds, and comparables');
+assert.strictEqual(anomaly.comparableEvidence.length, 0, 'Must not fabricate synthetic comparable sales when none are provided');
+console.log('✔ Anomaly detection engine computes valid severity score, grounds, and avoids synthetic comparables');
 
 // 5. Test MPRA Objection Payload Formulation
 const payload: MpraObjectionPayload = {
