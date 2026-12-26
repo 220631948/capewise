@@ -1701,17 +1701,21 @@ export const MapPage = () => {
     );
   }, [debouncedUrlSyncSnapshot, setSearchParams]);
 
-  const handleShareMapLink = useCallback(async () => {
+  const getMapShareUrl = useCallback(() => {
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const pathname = typeof window !== 'undefined' ? window.location.pathname : '/app/map';
     const currentView = viewStateRef.current;
-    const shareUrl = buildMapShareUrl(origin, pathname, searchParams, {
+    return buildMapShareUrl(origin, pathname, searchParams, {
       lat: currentView.latitude,
       lng: currentView.longitude,
       zoom: currentView.zoom,
       activeLayers,
       baseMap: baseMap as string,
     });
+  }, [searchParams, activeLayers, baseMap]);
+
+  const handleShareMapLink = useCallback(async (): Promise<boolean> => {
+    const shareUrl = getMapShareUrl();
     try {
       if (!navigator?.clipboard?.writeText) {
         throw new Error('Clipboard API unavailable');
@@ -1722,14 +1726,16 @@ export const MapPage = () => {
         description: 'Share this URL to open the current viewport and active layers.',
         variant: 'success',
       });
+      return true;
     } catch {
       toast({
         title: 'Could not copy map link',
         description: shareUrl,
         variant: 'destructive',
       });
+      return false;
     }
-  }, [searchParams, activeLayers, baseMap, toast]);
+  }, [getMapShareUrl, toast]);
 
   // Responsive Layout Mutual Exclusivity: On <1280px viewports, auto-collapse panels
   useEffect(() => {
@@ -7284,7 +7290,11 @@ export const MapPage = () => {
       {showCollaborationPanel && (
         <div className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 shadow-2xl rounded-2xl border border-surface-200">
           <Suspense fallback={null}>
-            <CollaborationPanel onClose={() => setShowCollaborationPanel(false)} />
+            <CollaborationPanel
+              onClose={() => setShowCollaborationPanel(false)}
+              getShareUrl={getMapShareUrl}
+              onShareMapLink={handleShareMapLink}
+            />
           </Suspense>
         </div>
       )}
