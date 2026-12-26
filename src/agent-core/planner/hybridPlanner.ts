@@ -35,6 +35,7 @@
  * CHANGE NOTES:
  *   - 2026-09-07: Dual-Mode Hybrid Planner implementation per Decision D17
  *     and approved architectural interview specification.
+ *   - 2026-12-25: Forward optional AbortSignal to planWithLlm and check before planning.
  *
  * AI AGENT NOTES:
  *   - Fast-path executes synchronously in <5ms with 0 inference cost.
@@ -52,15 +53,22 @@ export function planSync(request: RunRequest): AgentPlan {
 
 export async function planHybrid(
   request: RunRequest,
-  apiKey?: string
+  apiKey?: string,
+  signal?: AbortSignal
 ): Promise<AgentPlan> {
+  if (signal?.aborted) {
+    const abortErr = new Error('Agent planning aborted');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
+
   const intent = classifyIntent(request.query);
 
   if (intent !== 'unknown') {
     return planDeterministic(request);
   }
 
-  const llmPlan = await planWithLlm(request, apiKey);
+  const llmPlan = await planWithLlm(request, apiKey, signal);
   if (llmPlan && llmPlan.steps.length > 0) {
     return llmPlan;
   }

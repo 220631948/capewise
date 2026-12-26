@@ -9,8 +9,8 @@
  *
  * RESPONSIBILITIES:
  *   - Store the list of compare items (max 4, no duplicates)
- *   - Persist and hydrate compare items via versioned localStorage
- *   - Provide add/remove/clear/isComparing operations and logout cleanup
+ *   - Persist and hydrate compare items via versioned localStorage without bulky polygon geometries
+ *   - Provide add/updateCompareItemData/remove/clear/isComparing operations and logout cleanup
  *
  * ARCHITECTURE ROLE:
  *   Lightweight global state provider for the comparison feature
@@ -20,6 +20,7 @@
  *   - CompareProvider, useCompareState
  *   - MAX_COMPARE_ITEMS (exported tray cap; the single source of the "4")
  *   - COMPARE_STORAGE_KEY, loadPersistedCompareItems, persistCompareItems, clearPersistedCompareItems
+ *   - stripLargeGeometryFields (exported localStorage payload sanitizer)
  *   - CompareItem / CompareItemType types (exported)
  *
  * DEPENDENCIES:
@@ -35,12 +36,108 @@
  *   - Compare list is capped at 4 items.
  *   - Persisted under versioned key `capewise_compare_items_v1` with schema validation
  *     and logout cleanup via `clearPersistedCompareItems()`.
+ *   - Keeps geometry-field stripping local (zero non-React imports) so global
+ *     mounting never pulls Turf/SpatialComputationService into eager landing chunks.
  *
  * AI AGENT NOTES:
  *   - Storage reads/writes are guarded for SSR, private mode, and quota errors.
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback, useMemo, ReactNode } from 'react';
+import type {
+  ComparisonDossierEntry,
+  DossierHydrationStatus,
+  LiveErfFetcher,
+} from '@/services/comparisonDossierService';
+
+const BULKY_GEOMETRY_KEYS = new Set([
+  'geometry',
+  'parcelFeature',
+  'zoningFeature',
+  'coordinates',
+  'rings',
+  'geojson',
+  'feature',
+]);
+
+/**
+ * Removes raw GeoJSON polygon geometries and bulky feature payloads from
+ * `item.data` so localStorage only ever stores slim scalar parcel attributes.
+ */
+export function stripGeometryForStorage(data: unknown): Record<string, unknown> | undefined {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return undefined;
+  }
+  const source = data as Record<string, unknown>;
+  const cleaned: Record<string, unknown> = {};
+
+  for (const [key, value] of Object.entries(source)) {
+    if (BULKY_GEOMETRY_KEYS.has(key) || value === undefined) continue;
+    if (key === 'liveData' && value && typeof value === 'object' && !Array.isArray(value)) {
+      const nested = stripGeometryForStorage(value);
+      if (nested && Object.keys(nested).length > 0) {
+        cleaned.liveData = nested;
+      }
+      continue;
+    }
+    if (key === 'properties' && value && typeof value === 'object' && !Array.isArray(value)) {
+      const nestedProps: Record<string, unknown> = {};
+      for (const [pKey, pVal] of Object.entries(value as Record<string, unknown>)) {
+        if (BULKY_GEOMETRY_KEYS.has(pKey) || pVal === undefined) continue;
+        if (typeof pVal === 'string' || typeof pVal === 'number' || typeof pVal === 'boolean' || pVal === null) {
+          nestedProps[pKey] = pVal;
+        }
+      }
+      if (Object.keys(nestedProps).length > 0) {
+        cleaned.properties = nestedProps;
+      }
+      continue;
+    }
+    if (
+      value === null ||
+      typeof value === 'string' ||
+      typeof value === 'number' ||
+      typeof value === 'boolean'
+    ) {
+      cleaned[key] = value;
+    } else if (key === 'center' || key === 'provenance' || key === 'dmsRules') {
+      cleaned[key] = value;
+    }
+  }
+
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
+const LARGE_GEOMETRY_KEYS = new Set([
+  'geometry',
+  'parcelFeature',
+  'zoningFeature',
+  'geojson',
+  'feature',
+]);
+
+/**
+ * Removes bulky polygon geometry and GeoJSON feature wrappers from a compare
+ * item's `data` object before writing to `localStorage`.
+ */
+export function stripLargeGeometryFields(
+  data: unknown
+): Record<string, unknown> | undefined {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return undefined;
+  }
+  const source = data as Record<string, unknown>;
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(source)) {
+    if (LARGE_GEOMETRY_KEYS.has(key)) continue;
+    if (key === 'liveData' && val && typeof val === 'object' && !Array.isArray(val)) {
+      cleaned[key] = stripLargeGeometryFields(val);
+      continue;
+    }
+    cleaned[key] = val;
+  }
+  return cleaned;
+}
 
 export type CompareItemType = 'parcel' | 'area' | 'saved-map' | 'bookmark';
 
@@ -53,15 +150,28 @@ export interface CompareItem {
   title: string;
   subtitle?: string;
   projectId: string | null;
-  data?: any; // Full property/parcel data for dual-pane compare
+  notes?: string;
+  data?: any; // Slim property/parcel scalar attributes (never raw GeoJSON geometries in storage)
 }
 
 interface CompareContextType {
   compareItems: CompareItem[];
+  dossierEntries: Record<string, ComparisonDossierEntry>;
+  hydrationStatus: Record<string, DossierHydrationStatus>;
   addToCompare: (item: CompareItem) => void;
+  updateCompareItemData: (
+    id: string,
+    data: Record<string, unknown>,
+    metadata?: string | Partial<Pick<CompareItem, 'title' | 'subtitle'>>
+  ) => void;
   removeFromCompare: (id: string) => void;
   clearCompare: () => void;
   isComparing: (id: string) => boolean;
+  hydrateItem: (
+    id: string,
+    options?: { force?: boolean; signal?: AbortSignal }
+  ) => Promise<ComparisonDossierEntry | null>;
+  hydrateAllItems: (options?: { force?: boolean; signal?: AbortSignal }) => Promise<void>;
 }
 
 const CompareContext = createContext<CompareContextType | undefined>(undefined);
@@ -87,16 +197,23 @@ function sanitizeCompareItem(raw: unknown): CompareItem | null {
   const title = typeof candidate.title === 'string' ? candidate.title : '';
   if (!title) return null;
   const subtitle = typeof candidate.subtitle === 'string' ? candidate.subtitle : undefined;
+  const notes = typeof candidate.notes === 'string' ? candidate.notes : undefined;
   const projectId: string | null =
     typeof candidate.projectId === 'string' ? candidate.projectId : null;
+
+  const cleanedData =
+    candidate.data !== undefined
+      ? (stripLargeGeometryFields(candidate.data) ?? candidate.data)
+      : undefined;
 
   return {
     id,
     type: candidate.type as CompareItemType,
     title,
     ...(subtitle !== undefined ? { subtitle } : {}),
+    ...(notes !== undefined ? { notes } : {}),
     projectId,
-    ...(candidate.data !== undefined ? { data: candidate.data } : {}),
+    ...(cleanedData !== undefined ? { data: cleanedData } : {}),
   };
 }
 
@@ -133,13 +250,20 @@ export function loadPersistedCompareItems(): CompareItem[] {
 }
 
 /**
- * Persists compare items to localStorage. Removes the key when empty so sign-out
- * and clear-all leave no stale storage behind. If a quota error occurs (for example
- * when items carry large geometry payloads), retries storing slim metadata only.
+ * Persists compare items to localStorage using slim scalar attributes only
+ * (stripping raw GeoJSON polygon geometries before writing). Removes the key
+ * when empty so sign-out and clear-all leave no stale storage behind. If a
+ * quota error still occurs, retries storing metadata without `data`.
  */
 export function persistCompareItems(items: CompareItem[]): void {
   if (typeof window === 'undefined') return;
-  const normalized = normalizeCompareItems(items);
+  const normalized: CompareItem[] = normalizeCompareItems(items).map((item) => {
+    if (item.data === undefined) return item;
+    const slimData = stripGeometryForStorage(item.data);
+    if (slimData !== undefined) return { ...item, data: slimData };
+    const { data: _omitted, ...rest } = item;
+    return rest;
+  });
   if (normalized.length === 0) {
     try {
       window.localStorage.removeItem(COMPARE_STORAGE_KEY);
@@ -185,9 +309,38 @@ export function clearPersistedCompareItems(): void {
     // Ignore environments without Event support.
   }
 }
-export const CompareProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+
+export interface CompareProviderProps {
+  children?: ReactNode;
+  /** Optional custom parcel fetcher (primarily for unit tests). */
+  fetcher?: LiveErfFetcher;
+  /** Whether to automatically hydrate parcel stubs via ComparisonDossier pipeline (default true). */
+  autoHydrate?: boolean;
+}
+
+export const CompareProvider: React.FC<CompareProviderProps> = ({
+  children,
+  fetcher,
+  autoHydrate = true,
+}) => {
   const [compareItems, setCompareItems] = useState<CompareItem[]>(loadPersistedCompareItems);
+  const [dossierEntries, setDossierEntries] = useState<Record<string, ComparisonDossierEntry>>({});
+  const [hydrationStatus, setHydrationStatus] = useState<Record<string, DossierHydrationStatus>>({});
   const isFirstRender = useRef(true);
+  const compareItemsRef = useRef(compareItems);
+  const dossierEntriesRef = useRef(dossierEntries);
+  const inFlightRef = useRef<Map<string, Promise<ComparisonDossierEntry | null>>>(new Map());
+  const mountedRef = useRef(true);
+
+  compareItemsRef.current = compareItems;
+  dossierEntriesRef.current = dossierEntries;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (isFirstRender.current) {
@@ -201,6 +354,9 @@ export const CompareProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (typeof window === 'undefined') return;
     const handleClear = () => {
       setCompareItems([]);
+      setDossierEntries({});
+      setHydrationStatus({});
+      inFlightRef.current.clear();
     };
     window.addEventListener(COMPARE_CLEAR_EVENT, handleClear);
     return () => {
@@ -208,20 +364,183 @@ export const CompareProvider: React.FC<{ children: ReactNode }> = ({ children })
     };
   }, []);
 
+  const updateCompareItemData = useCallback(
+    (
+      id: string,
+      data: Record<string, unknown>,
+      metadata?: string | Partial<Pick<CompareItem, 'title' | 'subtitle'>>
+    ) => {
+      const sanitizedData = stripGeometryForStorage(data) ?? stripLargeGeometryFields(data) ?? data;
+      const meta = typeof metadata === 'string' ? { title: metadata } : metadata;
+      setCompareItems((prev) => {
+        const index = prev.findIndex((item) => item.id === id);
+        if (index === -1) return prev;
+        const existing = prev[index];
+        const nextTitle =
+          meta?.title && meta.title.trim().length > 0
+            ? meta.title.trim()
+            : existing.title;
+        const nextSubtitle =
+          meta?.subtitle !== undefined ? meta.subtitle : existing.subtitle;
+        const updated: CompareItem = {
+          ...existing,
+          title: nextTitle,
+          ...(nextSubtitle !== undefined ? { subtitle: nextSubtitle } : {}),
+          data: sanitizedData,
+        };
+        const next = [...prev];
+        next[index] = updated;
+        return next;
+      });
+    },
+    []
+  );
+
+  const hydrateItem = useCallback(
+    async (
+      id: string,
+      options?: { force?: boolean; signal?: AbortSignal }
+    ): Promise<ComparisonDossierEntry | null> => {
+      const target = compareItemsRef.current.find((item) => item.id === id);
+      if (!target) return null;
+
+      const existing = dossierEntriesRef.current[id];
+      if (
+        !options?.force &&
+        existing &&
+        (existing.hydrationStatus === 'hydrated' || existing.hydrationStatus === 'partial')
+      ) {
+        return existing;
+      }
+
+      const activePromise = inFlightRef.current.get(id);
+      if (activePromise && !options?.force) {
+        return activePromise;
+      }
+
+      if (mountedRef.current) {
+        setHydrationStatus((prev) => ({ ...prev, [id]: 'loading' }));
+      }
+
+      const task = (async () => {
+        try {
+          const {
+            buildSlimStorageData,
+            hydrateComparisonDossierItem,
+            normalizeParcelToDossierEntry,
+          } = await import('@/services/comparisonDossierService');
+          if (!mountedRef.current || options?.signal?.aborted) return null;
+
+          setDossierEntries((prev) => ({
+            ...prev,
+            [id]: prev[id]
+              ? { ...prev[id], hydrationStatus: 'loading' }
+              : normalizeParcelToDossierEntry(target, null, 'loading', null),
+          }));
+
+          const entry = await hydrateComparisonDossierItem(target, {
+            fetcher,
+            signal: options?.signal,
+          });
+          if (!mountedRef.current || options?.signal?.aborted) return null;
+
+          // Only apply if the item is still in the compare tray
+          const stillPresent = compareItemsRef.current.some((i) => i.id === id);
+          if (!stillPresent) return null;
+
+          setDossierEntries((prev) => ({ ...prev, [id]: entry }));
+          setHydrationStatus((prev) => ({ ...prev, [id]: entry.hydrationStatus }));
+
+          const slimData = buildSlimStorageData(entry);
+          setCompareItems((prev) =>
+            prev.map((item) =>
+              item.id === id
+                ? {
+                    ...item,
+                    title: entry.title || item.title,
+                    data: slimData,
+                  }
+                : item
+            )
+          );
+          return entry;
+        } finally {
+          inFlightRef.current.delete(id);
+        }
+      })();
+
+      inFlightRef.current.set(id, task);
+      return task;
+    },
+    [fetcher]
+  );
+
+  const hydrateAllItems = useCallback(
+    async (options?: { force?: boolean; signal?: AbortSignal }): Promise<void> => {
+      const itemsToHydrate = compareItemsRef.current.slice(0, MAX_COMPARE_ITEMS);
+      await Promise.all(
+        itemsToHydrate.map((item) => hydrateItem(item.id, options))
+      );
+    },
+    [hydrateItem]
+  );
+
+  // Automatically hydrate parcel stubs that lack a hydrated dossier entry
+  useEffect(() => {
+    if (!autoHydrate) return;
+    const unhydrated = compareItems.filter((item) => {
+      if (item.type !== 'parcel') return false;
+      const existing = dossierEntriesRef.current[item.id];
+      const inFlight = inFlightRef.current.has(item.id);
+      return !existing && !inFlight;
+    });
+    if (unhydrated.length === 0) return;
+
+    const controller = new AbortController();
+    void Promise.all(
+      unhydrated.map((item) => hydrateItem(item.id, { signal: controller.signal }))
+    );
+    return () => {
+      controller.abort();
+    };
+  }, [compareItems, autoHydrate, hydrateItem]);
+
   const addToCompare = useCallback((item: CompareItem) => {
     setCompareItems((prev) => {
       if (prev.find((i) => i.id === item.id)) return prev; // Avoid duplicates
       if (prev.length >= MAX_COMPARE_ITEMS) return prev; // Max items
-      return [...prev, item];
+      const sanitizedData =
+        item.data !== undefined
+          ? (stripLargeGeometryFields(item.data) ?? item.data)
+          : undefined;
+      return [
+        ...prev,
+        sanitizedData !== undefined ? { ...item, data: sanitizedData } : item,
+      ];
     });
   }, []);
 
   const removeFromCompare = useCallback((id: string) => {
     setCompareItems((prev) => prev.filter((item) => item.id !== id));
+    setDossierEntries((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setHydrationStatus((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   }, []);
 
   const clearCompare = useCallback(() => {
     setCompareItems([]);
+    setDossierEntries({});
+    setHydrationStatus({});
+    inFlightRef.current.clear();
   }, []);
 
   const isComparing = useCallback(
@@ -234,12 +553,28 @@ export const CompareProvider: React.FC<{ children: ReactNode }> = ({ children })
   const value = useMemo<CompareContextType>(
     () => ({
       compareItems,
+      dossierEntries,
+      hydrationStatus,
       addToCompare,
+      updateCompareItemData,
       removeFromCompare,
       clearCompare,
       isComparing,
+      hydrateItem,
+      hydrateAllItems,
     }),
-    [compareItems, addToCompare, removeFromCompare, clearCompare, isComparing]
+    [
+      compareItems,
+      dossierEntries,
+      hydrationStatus,
+      addToCompare,
+      updateCompareItemData,
+      removeFromCompare,
+      clearCompare,
+      isComparing,
+      hydrateItem,
+      hydrateAllItems,
+    ]
   );
 
   return (

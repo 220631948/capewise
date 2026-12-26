@@ -17,9 +17,9 @@ AGENTS.md: adapters may compress, never extend. Any line below that is not trace
 
 # Branching & Merge Gate (adapter)
 
-- Never commit directly to trunk. Resolve trunk dynamically via `git rev-parse --abbrev-ref origin/HEAD` (today `master`; `main` also exists; CI triggers on both). Never hardcode a branch name in a command; never run `git pull --rebase origin main`.
+- Never commit directly to trunk. CI enforces `master` as the sole trunk branch (resolve trunk dynamically via `git rev-parse --abbrev-ref origin/HEAD` → `origin/master`). Never hardcode a legacy branch name; rebase onto `origin master`.
 - Work on `feat/*`, `fix/*`, `chore/*` or a worktree; merge only after rebase onto the resolved trunk and passing the gate.
-- CI job `validate` (`.github/workflows/ci.yml`, checkout@v4 + setup-node@v4 Node 22 + gitleaks-action@v2): `npx eslint "src/" --quiet`, `npx tsc --noEmit`, `npm run build`, `npm run test:quality`. Job `gate` is a thin `needs: validate` confirmation. CodeQL runs as a second workflow.
+- CI runs five parallel blocking jobs in `.github/workflows/ci.yml` (`lint-typecheck-build`, 4-shard `tests` via `npm run test:discover`, `security-compliance`, `a11y-audit`, and `functions-build`), aggregated by `jobs.gate` (`CI & Security Checks`), using `npm run lint`, `npm run typecheck`, `npm run ui:tokens`, `npm run build`, and `zizmor --no-online-audits .github/workflows/ .github/actions/`. CodeQL runs as a second workflow.
 - `.claude/rules/*.md` (13 mirrors) ARE tracked via the `.gitignore` negation ladder; **`.claude/settings.json` is NOT** — it is ignored (`.gitignore:146-149`) and untracked, so a settings edit never appears in `git status`. Verify rule edits by reading the file back. (Verified 2026-11-29 with `git ls-files .claude/` + `git check-ignore`; the old "settings.json is tracked" claim was false.)
 - Completion protocol after any code change ("Completion protocol"): docs pass via the repo-registered `docs-writer` agent (inline if the host does not load it) + timestamped `.ai-memory/` session record; both before claiming complete.
 

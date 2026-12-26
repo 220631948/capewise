@@ -30,34 +30,48 @@ Run in this order — cheapest and most diagnostic first. Stop and report on the
 failure rather than running the rest to "collect" failures.
 
 ```bash
-# 1. Type-check (whole program, catches what lint misses)
-npx tsc --noEmit
+# 1. Type-check (whole program + scripts/learning/tsconfig.json)
+npm run typecheck
 
-# 2. Lint src/ only. Quote the glob — zsh fails on an unquoted --include=*.ts
-npx eslint "src/" --quiet
+# 2. Lint all 8 CI targets (--max-warnings=1879) + typecheck
+npm run lint
 
-# 3. Quality regression (CI `validate` job uses this, NOT test:all)
-npm run test:quality
+# 3. Auto-discovered CI-safe test suite (CI runs 4 parallel shards in `tests`, alongside `lint-typecheck-build`, `security-compliance`, `a11y-audit`, and `functions-build`)
+npm run test:discover
 
-# 4. Security scan — gitleaks over whole history
+# 4. UI design tokens, production build, and lazy chunk boundaries
+npm run ui:tokens
+npm run build
+npm run qa:lazy-chunks
+
+# 5. Security & compliance gates
 npm run security:scan
-
-# 5. Governance gate — pass a dir or it no-ops on zero product files
+npm run security:env-names
+npm run qa:conflict-markers
+npm run qa:test-scripts
+npm run qa:reachability
+npm run qa:ci-parity
 npm run governance:gate -- --dir .
-
-# 6. Docs link integrity
+npm run jargon:gate -- --dir .
 npm run docs:links
-
-# 7. Compliance
+npm run citations:gate
+npm run docs:specs
+npm run docs:mermaid
 npm run compliance:check
+
+# 6. Cloud Functions build
+npm --prefix functions run build
+
+# 7. GitHub Actions workflow lint (when touching .github/workflows/ or .github/actions/)
+actionlint && zizmor --no-online-audits .github/workflows/ .github/actions/
 ```
 
-`npm run security:gate` and `npm run lint` (`eslint src/ && tsc --noEmit`) are
-acceptable shorthands once steps 1-7 are individually proven green.
+`npm run security:gate` and `npm run gates` are acceptable shorthands once the
+individual gates above are understood.
 
 ## The EPERM False-Glock (KNOWN HAZARD — read twice)
 
-`npm run test:quality` and any `tsx --test` invocation can exit **0** while crashing
+`npm run test:discover`, `npm run test:quality`, and any `tsx --test` invocation can exit **0** while crashing
 with an IPC EPERM on `/tmp/claude-*/tsx-*/*.pipe`. Exit 0 is not proof.
 
 **Always verify a test gate with BOTH:**
@@ -105,10 +119,12 @@ name in governance, docs, or a commit message.
 
 ## One command instead of seven
 
-`npm run gates` already chains `lint` + `test:all` + `security:gate` +
-`compliance:check` + `docs:links` + `docs:specs` + `docs:mermaid` + `governance:gate`.
-It does NOT run `tsc --noEmit` separately (baked into `lint`) and does NOT run
-`security:scan` (gitleaks over history) — add that one by hand.
+`npm run gates` already chains `lint` (which includes `typecheck`) + `ui:tokens` +
+`test:all` (`test:discover`) + `qa:conflict-markers` + `qa:test-scripts` +
+`verify-lazy-chunk-boundaries.mjs --if-built` + `qa:reachability` + `security:env-names` +
+`security:gate` + `compliance:check` + `docs:links` + `citations:gate` + `docs:specs` +
+`docs:mermaid` + `governance:gate` + `jargon:gate` + `qa:ci-parity` + `npm --prefix functions run build`.
+It does NOT run `security:scan` (gitleaks over history), `a11y-audit` (Playwright), or `actionlint`/`zizmor` — add those by hand.
 
 Use `npm run gates` for the full sweep; use the per-gate list above when you want a
 faster diagnostic loop or a subset matched to the changed surface.
