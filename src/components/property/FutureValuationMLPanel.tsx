@@ -401,25 +401,25 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             >
               <defs>
                 <linearGradient id="colorProjected" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#4f46e5" stopOpacity={0.25}/>
-                  <stop offset="95%" stopColor="#4f46e5" stopOpacity={0}/>
+                  <stop offset="5%" stopColor="var(--color-primary-500)" stopOpacity={0.25}/>
+                  <stop offset="95%" stopColor="var(--color-primary-500)" stopOpacity={0}/>
                 </linearGradient>
                 <linearGradient id="colorHistorical" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#10b981" stopOpacity={0.25}/>
-                  <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
+                  <stop offset="5%" stopColor="var(--state-success)" stopOpacity={0.25}/>
+                  <stop offset="95%" stopColor="var(--state-success)" stopOpacity={0}/>
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-default)" />
               <XAxis 
                 dataKey="year" 
                 axisLine={false} 
                 tickLine={false} 
-                tick={{ fontSize: 11, fill: '#64748b' }} 
+                tick={{ fontSize: 11, fill: 'var(--fg-secondary)' }} 
               />
               <YAxis 
                 axisLine={false} 
                 tickLine={false} 
-                tick={{ fontSize: 10, fill: '#64748b' }}
+                tick={{ fontSize: 10, fill: 'var(--fg-secondary)' }}
                 tickFormatter={(val) => `R ${(val / 1000000).toFixed(1)}M`}
               />
               <Tooltip 
@@ -451,7 +451,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                 name="Historical CoCT Roll"
                 type="monotone" 
                 dataKey="historical" 
-                stroke="#10b981" 
+                stroke="var(--state-success)" 
                 strokeWidth={2.5}
                 fillOpacity={1} 
                 fill="url(#colorHistorical)" 
@@ -460,7 +460,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                 name="ML Projected Value"
                 type="monotone" 
                 dataKey="projectedBase" 
-                stroke="#4f46e5" 
+                stroke="var(--color-primary-500)" 
                 strokeWidth={2.5}
                 strokeDasharray="4 4"
                 fillOpacity={1} 
