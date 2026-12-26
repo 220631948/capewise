@@ -65,9 +65,10 @@
 #     the sole trunk branch.
 #   - 2026-12-26: added fail-closed CI gate parity check (npm run qa:ci-parity) to
 #     security-compliance to prevent drift between ci.yml, package.json gates, and live docs.
-#   - 2026-12-26: added non-blocking `tests-quarantine` job (`continue-on-error: true`,
-#     excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
-#     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY`.
+#   - 2026-12-26: added non-blocking `tests-quarantine` job (step-level `continue-on-error: true`
+#     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
+#     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
+#     emitting a failed check run for expected quarantined suite failures.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -152,7 +153,6 @@ jobs:
     name: Tests (quarantined)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    continue-on-error: true
 
     steps:
       - name: Checkout repository
@@ -163,7 +163,12 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
+      # Step-level continue-on-error keeps checkout/install fail-closed and prevents
+      # expected quarantined failures from marking the Tests (quarantined) check run
+      # as conclusion=failure on every PR while still recording the soft-failed step
+      # and writing the per-suite Markdown table to $GITHUB_STEP_SUMMARY.
       - name: Run quarantined test suites
+        continue-on-error: true
         run: npm run test:quarantine
 
   security-compliance:
