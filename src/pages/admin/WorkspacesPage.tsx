@@ -41,6 +41,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { Table, TableHead } from '@/components/ui/Table';
 import { useToast } from '@/components/ui/useToast';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, doc, getDoc } from 'firebase/firestore';
@@ -482,15 +483,31 @@ export const WorkspacesPage: React.FC<WorkspacesPageProps> = ({
       {/* Workspaces Table */}
       {!loading && !loadError && filtered.length > 0 && (
         <div className="rounded-xl border border-surface-200 dark:border-surface-800 overflow-x-auto bg-surface-50 dark:bg-surface-900 shadow-2xs">
-          <table className="w-full text-left text-sm border-collapse">
+          <Table
+            disableWrapper
+            caption="Organization workspaces and seat utilization"
+            className="w-full text-left text-sm border-collapse"
+          >
             <thead className="bg-surface-100 dark:bg-surface-800/60 text-xs font-semibold uppercase text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-800">
               <tr>
-                <th className="px-4 py-3">Workspace Name</th>
-                <th className="px-4 py-3">Subscription Plan</th>
-                <th className="px-4 py-3">Seat Utilization</th>
-                <th className="px-4 py-3">Admin Email</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Actions</th>
+                <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">
+                  Workspace Name
+                </TableHead>
+                <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">
+                  Subscription Plan
+                </TableHead>
+                <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">
+                  Seat Utilization
+                </TableHead>
+                <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">
+                  Admin Email
+                </TableHead>
+                <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">
+                  Status
+                </TableHead>
+                <TableHead className="h-auto px-4 py-3 font-semibold text-inherit text-right">
+                  Actions
+                </TableHead>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-200 dark:divide-surface-800">
@@ -504,7 +521,10 @@ export const WorkspacesPage: React.FC<WorkspacesPageProps> = ({
                   >
                     <td className="px-4 py-3.5 font-medium text-surface-900 dark:text-surface-100">
                       <div className="flex items-center gap-2">
-                        <Building2 className="w-4 h-4 text-primary-600 shrink-0" aria-hidden="true" />
+                        <Building2
+                          className="w-4 h-4 text-primary-600 shrink-0"
+                          aria-hidden="true"
+                        />
                         <span>{ws.name}</span>
                       </div>
                     </td>
@@ -563,7 +583,7 @@ export const WorkspacesPage: React.FC<WorkspacesPageProps> = ({
                 );
               })}
             </tbody>
-          </table>
+          </Table>
         </div>
       )}
 
