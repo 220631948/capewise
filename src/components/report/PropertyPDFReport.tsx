@@ -57,8 +57,7 @@
  *   - 2026-09-14 (Task 4 planning section): added Section 5 "Statutory
  *     Development Rights & Heritage Clearance (Advisory)" from
  *     buildPlanningSection() with DMS 2015 rights and HPOZ clearance.
- *   - 2026-12-26: Added role="img", dynamic aria-label, <title>, <desc>, and
- *     aria-hidden="true" on internal <g> label nodes for the native SVG trend chart (WCAG 2.2 SC 1.1.1).
+ *   - 2026-12-26: Wrapped 6-Year Valuation Momentum native SVG chart in AccessibleChartContainer (w-full max-w-[640px] h-[120px]) with dynamic summary and aria-hidden="true" on inner SVG.
  *
  * AI AGENT NOTES:
  *   - Do not reintroduce Recharts inside hidden printable containers
@@ -74,6 +73,7 @@
 import React from 'react';
 import { ShieldAlert, CheckCircle, Info, Landmark, ShieldCheck } from 'lucide-react';
 import { buildDossierModel, buildTaxSection, buildPlanningSection } from '@/services/dossierModel';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { formatCurrency } from '@/utils/formatters';
 
 interface PropertyPDFReportProps {
@@ -143,31 +143,6 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
     if (chartPoints.length === 0) return '';
     return `${pathD} L ${chartPoints[chartPoints.length - 1].x} 95 L ${chartPoints[0].x} 95 Z`;
   }, [pathD, chartPoints]);
-
-  const trendChartAccessibility = React.useMemo(() => {
-    if (historicalTrends.length === 0) {
-      return {
-        label: 'Valuation trend chart',
-        title: 'Valuation trend chart',
-        desc: 'No valuation history available.',
-      };
-    }
-    const first = historicalTrends[0];
-    const last = historicalTrends[historicalTrends.length - 1];
-    const spanText =
-      first.year === last.year
-        ? `${first.year} (${formatCurrency(first.value)})`
-        : `${first.year} to ${last.year}, ranging from ${formatCurrency(first.value)} to ${formatCurrency(last.value)}`;
-    const label = `${historicalTrends.length}-year valuation trend chart from ${spanText}`;
-    const seriesSummary = historicalTrends
-      .map((pt) => `${pt.year}: ${formatCurrency(pt.value)}`)
-      .join('; ');
-    return {
-      label,
-      title: `${historicalTrends.length}-Year Valuation Momentum Chart (${first.year}–${last.year})`,
-      desc: `Historical valuation trajectory from ${spanText}. Annual points: ${seriesSummary}.`,
-    };
-  }, [historicalTrends]);
 
   return (
     <div 
@@ -276,33 +251,32 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
           <p className="text-[10px] text-surface-500 font-bold uppercase tracking-wider mb-3">6-Year Valuation Momentum Chart</p>
           {hasHistory ? (
           <div className="w-full flex justify-center items-center">
-            <svg
-              viewBox="0 0 640 120"
+            <AccessibleChartContainer
+              label="6-year valuation momentum chart"
+              summary={`Valuation moved from ${formatCurrency(historicalTrends[0].value)} in ${historicalTrends[0].year} to ${formatCurrency(historicalTrends[historicalTrends.length - 1].value)} in ${historicalTrends[historicalTrends.length - 1].year} across ${historicalTrends.length} periods.`}
               className="w-full max-w-[640px] h-[120px]"
-              role="img"
-              aria-label={trendChartAccessibility.label}
             >
-              <title>{trendChartAccessibility.title}</title>
-              <desc>{trendChartAccessibility.desc}</desc>
-              <defs>
-                <linearGradient id="pdfTrendGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#059669" stopOpacity={0.3} />
-                  <stop offset="100%" stopColor="#059669" stopOpacity={0.02} />
-                </linearGradient>
-              </defs>
-              <line x1="50" y1="20" x2="600" y2="20" stroke="#e5e7eb" strokeDasharray="3 3" />
-              <line x1="50" y1="55" x2="600" y2="55" stroke="#e5e7eb" strokeDasharray="3 3" />
-              <line x1="50" y1="95" x2="600" y2="95" stroke="#e5e7eb" />
-              {areaD && <path d={areaD} fill="url(#pdfTrendGrad)" />}
-              {pathD && <path d={pathD} fill="none" stroke="#059669" strokeWidth="2.5" />}
-              {chartPoints.map((p) => (
-                <g key={p.year} aria-hidden="true">
-                  <circle cx={p.x} cy={p.y} r="3.5" fill="#059669" />
-                  <text x={p.x} y="112" textAnchor="middle" fontSize="10" fill="#4b5563" fontWeight="500">{p.year}</text>
-                  <text x={p.x} y={Math.max(12, p.y - 6)} textAnchor="middle" fontSize="9" fill="#059669" fontWeight="600">R {(p.value / 1000000).toFixed(2)}M</text>
-                </g>
-              ))}
-            </svg>
+              <svg viewBox="0 0 640 120" className="w-full h-full" aria-hidden="true">
+                <defs>
+                  <linearGradient id="pdfTrendGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#059669" stopOpacity={0.3} />
+                    <stop offset="100%" stopColor="#059669" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <line x1="50" y1="20" x2="600" y2="20" stroke="#e5e7eb" strokeDasharray="3 3" />
+                <line x1="50" y1="55" x2="600" y2="55" stroke="#e5e7eb" strokeDasharray="3 3" />
+                <line x1="50" y1="95" x2="600" y2="95" stroke="#e5e7eb" />
+                {areaD && <path d={areaD} fill="url(#pdfTrendGrad)" />}
+                {pathD && <path d={pathD} fill="none" stroke="#059669" strokeWidth="2.5" />}
+                {chartPoints.map((p) => (
+                  <g key={p.year}>
+                    <circle cx={p.x} cy={p.y} r="3.5" fill="#059669" />
+                    <text x={p.x} y="112" textAnchor="middle" fontSize="10" fill="#4b5563" fontWeight="500">{p.year}</text>
+                    <text x={p.x} y={Math.max(12, p.y - 6)} textAnchor="middle" fontSize="9" fill="#059669" fontWeight="600">R {(p.value / 1000000).toFixed(2)}M</text>
+                  </g>
+                ))}
+              </svg>
+            </AccessibleChartContainer>
           </div>
           ) : (
             <p className="text-xs text-surface-500 italic">{UNKNOWN_LABEL}: no valuation series to chart.</p>

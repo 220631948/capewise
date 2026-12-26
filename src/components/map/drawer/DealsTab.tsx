@@ -42,7 +42,7 @@
  *     13quat studio); L18 raised the 9px sub-chrome text (sunset badge, comparison
  *     zoning chips) to 11px; L17 narrowed the sub-pill transition-all to
  *     transition-colors.
- *   - 2026-12-26: Wrapped Visual Variance Analysis BarChart in AccessibleChartContainer with dynamic summary (omitting tableData to avoid duplicating the adjacent comparison table).
+ *   - 2026-12-26: Wrapped Visual Variance Analysis BarChart in AccessibleChartContainer with dynamic summary (omitting tableData since the comparison table precedes it).
  * ============================================================
  */
 
@@ -597,8 +597,8 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             </h4>
             <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs border border-surface-200/80 dark:border-surface-800 rounded-xl p-3 relative h-[220px] w-full shadow-xs">
               <AccessibleChartContainer
-                label="Side-by-side parcel variance comparison bar chart"
-                summary={`Comparing ${currentKey} (R ${Math.round(currentVal / 1000).toLocaleString()}k valuation, ${Math.round(currentArea).toLocaleString()} sqm) against ${compKey} (R ${Math.round(compVal / 1000).toLocaleString()}k valuation, ${Math.round(compArea).toLocaleString()} sqm).`}
+                label="Visual variance analysis bar chart"
+                summary={`Compares ${currentKey} (R ${Math.round(currentVal / 1000).toLocaleString()}k valuation, ${Math.round(currentArea).toLocaleString()} m²) against ${compKey} (R ${Math.round(compVal / 1000).toLocaleString()}k valuation, ${Math.round(compArea).toLocaleString()} m²).`}
               >
                 <ResponsiveContainer width="100%" height={196} minHeight={180} minWidth={1} initialDimension={{ width: 320, height: 196 }}>
                   <BarChart data={compareChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>

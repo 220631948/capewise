@@ -36,7 +36,7 @@
  *   - suburbMomentum uses keyword-matching against known suburbs
  *   - P0 TRUST (2026-09-03): missing currentValuation no longer silently fakes
  *     R3,850,000 as production; illustrative baseline is DEMO-badged Insufficient Data.
- *   - 2026-12-26: Wrapped Valuation Curve AreaChart in AccessibleChartContainer with dynamic summary and sr-only data table (WCAG 2.2 SC 1.1.1).
+ *   - 2026-12-26: Wrapped Valuation Curve AreaChart in AccessibleChartContainer with dynamic summary and sr-only data table.
  * ============================================================
  */
 import React, { useState, useMemo } from 'react';
@@ -186,15 +186,15 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
     return points;
   }, [baseVal, effectiveAnnualRate, suburbMomentum]);
 
-  const visibleProjectionData = useMemo(
-    () => projectionData.filter(p => p.year <= currentYear + horizonYears),
-    [projectionData, currentYear, horizonYears],
-  );
-
   const targetPoint = useMemo(() => {
     const targetYr = currentYear + horizonYears;
     return projectionData.find(p => p.year === targetYr) || projectionData[projectionData.length - 1];
   }, [projectionData, horizonYears, currentYear]);
+
+  const visibleProjectionData = useMemo(
+    () => projectionData.filter(p => p.year <= currentYear + horizonYears),
+    [projectionData, currentYear, horizonYears],
+  );
 
   const projectedValue = targetPoint?.projectedBase || baseVal;
   const netUplift = projectedValue - baseVal;
@@ -403,15 +403,19 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
         <div className="h-64 w-full min-h-[256px] bg-surface-50/50 p-3 rounded-xl border border-surface-200/70 relative">
           <AccessibleChartContainer
             label="Property valuation projection curve area chart"
-            summary={`Historical roll (2018–${currentYear}) and ${horizonYears}-year projection to ${currentYear + horizonYears} for ${suburb}: ${formatZarCompact(baseVal, ML_VALUATION_COMPACT_OPTIONS)} to ${formatZarCompact(projectedValue, ML_VALUATION_COMPACT_OPTIONS)} (+${percentageGain}%, ${compoundAnnualGrowth}% annual growth).`}
+            summary={`Plots historical valuation rolls and projected values from 2018 to ${currentYear + horizonYears} for ${suburb}, projecting ${formatZarCompact(projectedValue, ML_VALUATION_COMPACT_OPTIONS)} (+${percentageGain}% from ${formatZarCompact(baseVal, ML_VALUATION_COMPACT_OPTIONS)}).`}
             tableData={{
-              caption: `Historical and projected property valuations for ${suburb} (2018–${currentYear + horizonYears})`,
-              headers: ['Year', 'Period', 'Historical Valuation', 'Projected Valuation', 'Confidence Range'],
+              caption: `Valuation Curve (${suburb}, 2018–${currentYear + horizonYears})`,
+              headers: ['Year', 'Period', 'Historical CoCT Roll', 'ML Projected Value', 'Confidence Range'],
               rows: visibleProjectionData.map((point) => [
                 point.year,
                 point.label,
-                point.historical !== undefined ? formatZarCompact(point.historical, ML_VALUATION_COMPACT_OPTIONS) : '—',
-                point.projectedBase !== undefined ? formatZarCompact(point.projectedBase, ML_VALUATION_COMPACT_OPTIONS) : '—',
+                point.historical !== undefined
+                  ? formatZarCompact(point.historical, ML_VALUATION_COMPACT_OPTIONS)
+                  : '—',
+                point.projectedBase !== undefined
+                  ? formatZarCompact(point.projectedBase, ML_VALUATION_COMPACT_OPTIONS)
+                  : '—',
                 point.lowerBound !== undefined && point.upperBound !== undefined
                   ? `${formatZarCompact(point.lowerBound, ML_VALUATION_COMPACT_OPTIONS)} – ${formatZarCompact(point.upperBound, ML_VALUATION_COMPACT_OPTIONS)}`
                   : '—',
