@@ -46,7 +46,10 @@ import { JSDOM } from 'jsdom';
 import type { User } from 'firebase/auth';
 import { CollaborationPanel } from '../CollaborationPanel';
 import { AuthContext } from '@/contexts/AuthContext';
-import { GOOGLE_MEET_SPACES_ENDPOINT } from '@/services/googleMeetService';
+import {
+  buildSpatialReviewInviteText,
+  GOOGLE_MEET_SPACES_ENDPOINT,
+} from '@/services/googleMeetService';
 
 interface DomEnv {
   dom: JSDOM;
@@ -253,7 +256,10 @@ describe('CollaborationPanel', () => {
     assert.equal(fetchMethod, 'POST');
     assert.equal(authHeader, 'Bearer mock-google-workspace-access-token');
 
-    assert.ok(container.textContent?.includes('https://meet.google.com/abc-defg-hij'));
+    const meetUrlDisplay = container.querySelector(
+      'span[title="https://meet.google.com/abc-defg-hij"]'
+    );
+    assert.equal(meetUrlDisplay?.textContent?.trim(), 'https://meet.google.com/abc-defg-hij');
 
     const joinLink = container.querySelector(
       'a[href="https://meet.google.com/abc-defg-hij"]'
@@ -278,8 +284,10 @@ describe('CollaborationPanel', () => {
       copyInviteBtn.click();
     });
     assert.equal(copiedTexts.length, 2);
-    assert.ok(copiedTexts[1].includes('https://meet.google.com/abc-defg-hij'));
-    assert.ok(copiedTexts[1].includes(mapShareUrl));
+    assert.equal(
+      copiedTexts[1],
+      buildSpatialReviewInviteText('https://meet.google.com/abc-defg-hij', mapShareUrl)
+    );
   });
 
   it('prompts user to connect Google Workspace when token is missing and never creates a fake URL', async () => {
@@ -308,10 +316,12 @@ describe('CollaborationPanel', () => {
 
     assert.equal(fetchCalled, false, 'should not call Meet API without a token');
     assert.equal(
-      container.textContent?.includes('https://meet.google.com/'),
-      false,
-      'must never fabricate a fake meet.google.com URL'
+      container.querySelector('a[href]'),
+      null,
+      'must never render a join link without a token'
     );
+    const renderedUrls = (container.textContent ?? '').match(/https?:\/\/\S+/g) ?? [];
+    assert.deepEqual(renderedUrls, [], 'must never fabricate a fake meet URL');
     assert.ok(container.textContent?.includes('Google Workspace access required'));
 
     const connectBtn = findButtonByText(container, 'Connect Google Workspace');
@@ -373,7 +383,10 @@ describe('CollaborationPanel', () => {
     });
 
     assert.equal(attempt, 2);
-    assert.ok(container.textContent?.includes('https://meet.google.com/rec-over-123'));
+    const recoveredUrlDisplay = container.querySelector(
+      'span[title="https://meet.google.com/rec-over-123"]'
+    );
+    assert.equal(recoveredUrlDisplay?.textContent?.trim(), 'https://meet.google.com/rec-over-123');
   });
 
   it('shows Connect Google Workspace prompt when Meet API returns 401 Unauthorized', async () => {

@@ -241,19 +241,20 @@ describe('googleMeetService', () => {
   });
 
   it('formats combined spatial review invite text with Meet link and map URL', () => {
-    const withMap = buildSpatialReviewInviteText(
-      'https://meet.google.com/abc-defg-hij',
-      'https://capewise.app/app/map?lat=-33.9249&lng=18.4241&z=15&layers=cadastre&base=streets'
-    );
-    assert.ok(withMap.includes('https://meet.google.com/abc-defg-hij'));
-    assert.ok(
-      withMap.includes(
-        'https://capewise.app/app/map?lat=-33.9249&lng=18.4241&z=15&layers=cadastre&base=streets'
-      )
-    );
+    const meetUrl = 'https://meet.google.com/abc-defg-hij';
+    const mapUrl =
+      'https://capewise.app/app/map?lat=-33.9249&lng=18.4241&z=15&layers=cadastre&base=streets';
+    const withMap = buildSpatialReviewInviteText(meetUrl, mapUrl);
+    assert.deepEqual(withMap.split('\n'), [
+      'Spatial Review Meeting',
+      `Google Meet: ${meetUrl}`,
+      `Map View: ${mapUrl}`,
+    ]);
 
-    const withoutMap = buildSpatialReviewInviteText('https://meet.google.com/abc-defg-hij', null);
-    assert.ok(withoutMap.includes('https://meet.google.com/abc-defg-hij'));
-    assert.equal(withoutMap.includes('Map View:'), false);
+    const withoutMap = buildSpatialReviewInviteText(meetUrl, null);
+    assert.deepEqual(withoutMap.split('\n'), [
+      'Spatial Review Meeting',
+      `Google Meet: ${meetUrl}`,
+    ]);
   });
 });
