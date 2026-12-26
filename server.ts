@@ -380,6 +380,13 @@ import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
 import { createApiCorsOptionsDelegate } from './src/server/corsConfig.ts';
+import {
+  INVALID_REDIRECT_URL_CODE,
+  getCheckoutUrlConfigFromEnv,
+  resolveCheckoutNotifyUrl,
+  resolveOptionalCheckoutRedirectUrl,
+  validateCheckoutRedirectUrl,
+} from './src/server/http/checkoutUrls.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports, used server-side for spatial buffer/intersection/distance APIs.
@@ -2789,16 +2796,32 @@ async function startServer() {
         });
       }
 
-      const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
-        ? req.headers.origin.replace(/\/$/, '')
-        : (process.env.APP_BASE_URL || 'https://capewise.co.za').replace(/\/$/, '');
-      const returnUrl = typeof body.returnUrl === 'string' && body.returnUrl.startsWith('http')
-        ? body.returnUrl
-        : `${originHeader}/app/settings?tab=billing&billing=success`;
-      const cancelUrl = typeof body.cancelUrl === 'string' && body.cancelUrl.startsWith('http')
-        ? body.cancelUrl
-        : `${originHeader}/app/settings?tab=billing&billing=cancelled`;
-      const notifyUrl = process.env.PAYFAST_NOTIFY_URL || `${originHeader}/api/billing/webhook`;
+      const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+      const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
+        body.returnUrl,
+        '/app/settings?tab=billing&billing=success',
+        checkoutUrlConfig,
+      );
+      if (!validatedReturnUrl.ok) {
+        return res.status(400).json({
+          error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+          code: INVALID_REDIRECT_URL_CODE,
+        });
+      }
+      const validatedCancelUrl = resolveOptionalCheckoutRedirectUrl(
+        body.cancelUrl,
+        '/app/settings?tab=billing&billing=cancelled',
+        checkoutUrlConfig,
+      );
+      if (!validatedCancelUrl.ok) {
+        return res.status(400).json({
+          error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+          code: INVALID_REDIRECT_URL_CODE,
+        });
+      }
+      const returnUrl = validatedReturnUrl.url;
+      const cancelUrl = validatedCancelUrl.url;
+      const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
 
       try {
         const paymentService = getPaymentGatewayService(db);
@@ -2843,9 +2866,34 @@ async function startServer() {
       erfNumber = 'Unknown',
       suburb = 'Cape Town',
       sg26,
-      returnUrl = 'https://capewise.co.za/app/map',
-      cancelUrl = 'https://capewise.co.za/app/map',
+      returnUrl: rawReturnUrl,
+      cancelUrl: rawCancelUrl,
     } = body;
+
+    const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+    const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
+      rawReturnUrl,
+      '/app/map',
+      checkoutUrlConfig,
+    );
+    if (!validatedReturnUrl.ok) {
+      return res.status(400).json({
+        error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+        code: INVALID_REDIRECT_URL_CODE,
+      });
+    }
+    const validatedCancelUrl = resolveOptionalCheckoutRedirectUrl(
+      rawCancelUrl,
+      '/app/map',
+      checkoutUrlConfig,
+    );
+    if (!validatedCancelUrl.ok) {
+      return res.status(400).json({
+        error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+        code: INVALID_REDIRECT_URL_CODE,
+      });
+    }
+    const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
 
     try {
       const paymentService = getPaymentGatewayService(db);
@@ -2862,8 +2910,9 @@ async function startServer() {
         buyerEmail,
         uid,
         sg26: sg26 ? String(sg26) : undefined,
-        returnUrl: String(returnUrl),
-        cancelUrl: String(cancelUrl),
+        returnUrl: validatedReturnUrl.url,
+        cancelUrl: validatedCancelUrl.url,
+        notifyUrl,
       });
 
       return res.json({
@@ -3568,20 +3617,37 @@ async function startServer() {
           });
         }
 
+        const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+        const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
+          body.returnUrl,
+          '/app/settings?tab=billing&billing=success',
+          checkoutUrlConfig,
+        );
+        if (!validatedReturnUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+        const validatedCancelUrl = resolveOptionalCheckoutRedirectUrl(
+          body.cancelUrl,
+          '/app/settings?tab=billing&billing=cancelled',
+          checkoutUrlConfig,
+        );
+        if (!validatedCancelUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+
         if (existing) {
           await subStore.recordPendingPlanReplacement(tenantId, targetPlan.id, existingToken || null);
         }
 
-        const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
-          ? req.headers.origin.replace(/\/$/, '')
-          : (process.env.APP_BASE_URL || 'https://capewise.co.za').replace(/\/$/, '');
-        const returnUrl = typeof body.returnUrl === 'string' && body.returnUrl.startsWith('http')
-          ? body.returnUrl
-          : `${originHeader}/app/settings?tab=billing&billing=success`;
-        const cancelUrl = typeof body.cancelUrl === 'string' && body.cancelUrl.startsWith('http')
-          ? body.cancelUrl
-          : `${originHeader}/app/settings?tab=billing&billing=cancelled`;
-        const notifyUrl = process.env.PAYFAST_NOTIFY_URL || `${originHeader}/api/billing/webhook`;
+        const returnUrl = validatedReturnUrl.url;
+        const cancelUrl = validatedCancelUrl.url;
+        const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
 
         const session = await paymentService.createSubscriptionCheckoutSession({
           planId: targetPlan.id,
@@ -7302,23 +7368,36 @@ async function startServer() {
         });
       }
 
+      const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+      const validatedReturnUrl = validateCheckoutRedirectUrl(returnUrl, checkoutUrlConfig);
+      if (!validatedReturnUrl.ok) {
+        return res.status(400).json({
+          error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+          code: INVALID_REDIRECT_URL_CODE,
+        });
+      }
+      const validatedCancelUrl = validateCheckoutRedirectUrl(cancelUrl, checkoutUrlConfig);
+      if (!validatedCancelUrl.ok) {
+        return res.status(400).json({
+          error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+          code: INVALID_REDIRECT_URL_CODE,
+        });
+      }
+
       const gateway = getPaymentGateway();
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
 
-      const host = req.get('host');
-      const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-      const defaultNotifyUrl = host ? `${protocol}://${host}/api/commercial/webhook/payment` : undefined;
-      const notifyUrl = process.env.PAYFAST_NOTIFY_URL || defaultNotifyUrl;
+      const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
       const session = await gateway.createCheckoutSession({
         profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
         erfNumber: String(erfNumber),
         suburb: String(suburb),
         buyerEmail: String(buyerEmail),
-        returnUrl: String(returnUrl),
-        cancelUrl: String(cancelUrl),
+        returnUrl: validatedReturnUrl.url,
+        cancelUrl: validatedCancelUrl.url,
         notifyUrl,
         sg26: sg26 ? String(sg26) : undefined,
       });

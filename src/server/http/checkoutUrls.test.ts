@@ -1,0 +1,421 @@
+/**
+ * ============================================================
+ * FILE: src/server/http/checkoutUrls.test.ts
+ * PURPOSE:
+ *   Unit and HTTP integration tests for `src/server/http/checkoutUrls.ts`,
+ *   `PayFastPaymentProvider.createSession` defense-in-depth validation, and
+ *   live Express checkout route enforcement in `server.ts`.
+ *
+ * RESPONSIBILITIES:
+ *   - Verify allowlisted production origins (`https://capewise.co.za`,
+ *     `PRODUCTION_CORS_ORIGINS`, `APP_BASE_URL`, `CORS_ORIGINS`) preserve
+ *     paths and query strings intact
+ *   - Verify non-production loopback origins are permitted outside production
+ *     and rejected in production
+ *   - Verify rejection of external origins, lookalike domains, non-HTTP
+ *     schemes (`javascript:`, `data:`), credentialed URLs, and non-loopback `http:`
+ *   - Verify `resolveCheckoutNotifyUrl` derives strictly from `PAYFAST_NOTIFY_URL`
+ *     or canonical `APP_BASE_URL`
+ *   - Verify live `POST /api/commercial/checkout/snapshot` rejects untrusted
+ *     redirect URLs with HTTP 400 (`INVALID_REDIRECT_URL`) and ignores spoofed
+ *     `Host` / `X-Forwarded-Proto` headers when constructing `notify_url`
+ *
+ * ARCHITECTURE ROLE:
+ *   Offline node:test security regression suite for CWE-601 checkout redirect
+ *   and callback URL hardening.
+ *
+ * KEY ELEMENTS:
+ *   - Pure unit tests for `validateCheckoutRedirectUrl`,
+ *     `resolveOptionalCheckoutRedirectUrl`, `resolveCheckoutNotifyUrl`
+ *   - Defense-in-depth tests for `PayFastPaymentProvider.createSession`
+ *   - Live Express subprocess test against `POST /api/commercial/checkout/snapshot`
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict, node:child_process, node:net, node:timers/promises
+ *   - ./checkoutUrls.ts
+ *   - ../corsConfig.ts
+ *   - ../../services/commercial/PaymentGatewayService.ts
+ *
+ * DATA FLOW:
+ *   Input:  Candidate redirect URLs, server configs, and synthetic local HTTP requests
+ *   Output: Verified allow/reject decisions and signed PayFast checkout URL params
+ *
+ * CHANGE NOTES:
+ *   - Added as regression coverage for allowlisting checkout redirect URLs
+ *     and deriving `notifyUrl` strictly from server configuration.
+ *
+ * AI AGENT NOTES:
+ *   - Keep tests deterministic and offline (ephemeral loopback port only).
+ *   - Never use real payment credentials or high-entropy token literals.
+ * ============================================================
+ */
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  DEFAULT_APP_BASE_URL,
+  INVALID_REDIRECT_URL_CODE,
+  getAllowedCheckoutOrigins,
+  resolveCanonicalAppBaseUrl,
+  resolveCheckoutNotifyUrl,
+  resolveOptionalCheckoutRedirectUrl,
+  validateCheckoutNotifyUrl,
+  validateCheckoutRedirectUrl,
+} from './checkoutUrls.ts';
+import { PRODUCTION_CORS_ORIGINS } from '../corsConfig.ts';
+import { PayFastPaymentProvider } from '../../services/commercial/PaymentGatewayService.ts';
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  await new Promise<void>((resolve, reject) =>
+    server.close((error) => (error ? reject(error) : resolve())),
+  );
+  return address.port;
+}
+
+test('validateCheckoutRedirectUrl accepts production allowlisted origins and preserves paths and queries', () => {
+  const config = {
+    nodeEnv: 'production',
+    port: 3000,
+    appBaseUrl: 'https://app.capewise.co.za/',
+    corsOriginsEnv: 'https://staging.capewise.co.za, https://preview.capewise.co.za',
+  };
+
+  const validUrls = [
+    'https://capewise.co.za/app/settings?tab=billing&billing=success',
+    'https://capewise.co.za/commercial/cancel?erfNumber=1234&suburb=Camps+Bay',
+    `${PRODUCTION_CORS_ORIGINS[0]}/commercial/success`,
+    `${PRODUCTION_CORS_ORIGINS[1]}/app/map?erf=55443#details`,
+    'https://app.capewise.co.za/app/settings?tab=billing&billing=cancelled',
+    'https://staging.capewise.co.za/commercial/success',
+    'https://preview.capewise.co.za/app/map',
+  ];
+
+  for (const url of validUrls) {
+    const result = validateCheckoutRedirectUrl(url, config);
+    assert.equal(result.ok, true, `expected ${url} to be allowed`);
+    if (result.ok) {
+      assert.equal(result.url, new URL(url).toString());
+    }
+  }
+});
+
+test('validateCheckoutRedirectUrl allows loopback http origins only outside production', () => {
+  const devConfig = { nodeEnv: 'development', port: 4123 };
+  const prodConfig = { nodeEnv: 'production', port: 4123 };
+
+  for (const devUrl of [
+    'http://localhost:5173/commercial/success',
+    'http://127.0.0.1:3000/app/settings?tab=billing&billing=success',
+    'http://localhost:4123/commercial/cancel?erfNumber=1234',
+    'http://127.0.0.1:4123/app/map',
+  ]) {
+    const devResult = validateCheckoutRedirectUrl(devUrl, devConfig);
+    assert.equal(devResult.ok, true, `expected ${devUrl} to be allowed in development`);
+
+    const prodResult = validateCheckoutRedirectUrl(devUrl, prodConfig);
+    assert.equal(prodResult.ok, false, `expected ${devUrl} to be rejected in production`);
+  }
+});
+
+test('validateCheckoutRedirectUrl rejects external origins, lookalikes, non-HTTP schemes, credentials, and non-loopback http', () => {
+  const configs = [
+    { nodeEnv: 'production', port: 3000 },
+    { nodeEnv: 'development', port: 3000 },
+  ];
+
+  const badUrls: unknown[] = [
+    'https://example.invalid/phish',
+    'https://example.invalid/cancel',
+    'https://capewise.co.za.evil.invalid/app',
+    'https://capewise-fd-dev.web.app.evil.invalid/app',
+    'http://capewise.co.za/app/map',
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'ftp://capewise.co.za/file',
+    'https://user:pass@capewise.co.za/app/map',
+    'https://user@capewise.co.za/app/map',
+    '//example.invalid/phish',
+    '/relative/path',
+    '',
+    '   ',
+    null,
+    undefined,
+    12345,
+  ];
+
+  for (const config of configs) {
+    for (const candidate of badUrls) {
+      const result = validateCheckoutRedirectUrl(candidate, config);
+      assert.equal(
+        result.ok,
+        false,
+        `expected ${String(candidate)} to be rejected in ${config.nodeEnv}`,
+      );
+    }
+  }
+});
+
+test('resolveOptionalCheckoutRedirectUrl falls back to canonical APP_BASE_URL when omitted and rejects disallowed values', () => {
+  const config = {
+    nodeEnv: 'production',
+    port: 3000,
+    appBaseUrl: 'https://capewise.co.za/',
+  };
+
+  const omitted = resolveOptionalCheckoutRedirectUrl(
+    undefined,
+    '/app/settings?tab=billing&billing=success',
+    config,
+  );
+  assert.deepEqual(omitted, {
+    ok: true,
+    url: 'https://capewise.co.za/app/settings?tab=billing&billing=success',
+  });
+
+  const empty = resolveOptionalCheckoutRedirectUrl('   ', '/app/map', config);
+  assert.deepEqual(empty, {
+    ok: true,
+    url: 'https://capewise.co.za/app/map',
+  });
+
+  const rejected = resolveOptionalCheckoutRedirectUrl(
+    'https://example.invalid/phish',
+    '/app/map',
+    config,
+  );
+  assert.equal(rejected.ok, false);
+});
+
+test('resolveCanonicalAppBaseUrl and resolveCheckoutNotifyUrl derive strictly from server config', () => {
+  assert.equal(
+    resolveCanonicalAppBaseUrl({ nodeEnv: 'production' }),
+    DEFAULT_APP_BASE_URL,
+  );
+  assert.equal(
+    resolveCanonicalAppBaseUrl({ nodeEnv: 'production', appBaseUrl: 'http://localhost:3000' }),
+    DEFAULT_APP_BASE_URL,
+  );
+  assert.equal(
+    resolveCanonicalAppBaseUrl({ nodeEnv: 'production', appBaseUrl: 'https://user:pw@capewise.co.za' }),
+    DEFAULT_APP_BASE_URL,
+  );
+  assert.equal(
+    resolveCanonicalAppBaseUrl({ nodeEnv: 'production', appBaseUrl: 'https://custom.capewise.co.za/' }),
+    'https://custom.capewise.co.za',
+  );
+
+  // Explicit PAYFAST_NOTIFY_URL wins when valid
+  assert.equal(
+    resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', {
+      nodeEnv: 'production',
+      payfastNotifyUrl: 'https://api.capewise.co.za/api/commercial/webhook/payment',
+      appBaseUrl: 'https://capewise.co.za',
+    }),
+    'https://api.capewise.co.za/api/commercial/webhook/payment',
+  );
+
+  // Falls back to canonical APP_BASE_URL when PAYFAST_NOTIFY_URL is unset or invalid
+  assert.equal(
+    resolveCheckoutNotifyUrl('/api/billing/webhook', {
+      nodeEnv: 'production',
+      appBaseUrl: 'https://capewise.co.za/',
+    }),
+    'https://capewise.co.za/api/billing/webhook',
+  );
+  assert.equal(
+    resolveCheckoutNotifyUrl('/api/billing/webhook', {
+      nodeEnv: 'production',
+      payfastNotifyUrl: 'javascript:alert(1)',
+      appBaseUrl: 'https://capewise.co.za',
+    }),
+    'https://capewise.co.za/api/billing/webhook',
+  );
+
+  assert.equal(
+    validateCheckoutNotifyUrl('https://user:pw@api.capewise.co.za/webhook', { nodeEnv: 'production' }).ok,
+    false,
+  );
+  assert.ok(getAllowedCheckoutOrigins({ nodeEnv: 'production' }).has('https://capewise.co.za'));
+});
+
+test('PayFastPaymentProvider.createSession enforces defense-in-depth validation on redirect and notify URLs', async () => {
+  const provider = new PayFastPaymentProvider({
+    merchantId: '10000100',
+    merchantKey: 'test-merchant-key',
+    passphrase: 'test-signing-phrase',
+    isSandbox: true,
+  });
+
+  await assert.rejects(
+    () =>
+      provider.createSession({
+        amountZar: 199,
+        reference: 'ord_test_1',
+        buyerEmail: 'buyer@capewise.co.za',
+        itemName: 'CapeWise Factual Snapshot',
+        returnUrl: 'https://example.invalid/phish',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        notifyUrl: 'https://capewise.co.za/api/commercial/webhook/payment',
+      }),
+    new RegExp(INVALID_REDIRECT_URL_CODE),
+  );
+
+  await assert.rejects(
+    () =>
+      provider.createSession({
+        amountZar: 199,
+        reference: 'ord_test_2',
+        buyerEmail: 'buyer@capewise.co.za',
+        itemName: 'CapeWise Factual Snapshot',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'javascript:alert(1)',
+        notifyUrl: 'https://capewise.co.za/api/commercial/webhook/payment',
+      }),
+    new RegExp(INVALID_REDIRECT_URL_CODE),
+  );
+
+  await assert.rejects(
+    () =>
+      provider.createSession({
+        amountZar: 199,
+        reference: 'ord_test_3',
+        buyerEmail: 'buyer@capewise.co.za',
+        itemName: 'CapeWise Factual Snapshot',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        notifyUrl: 'https://user:pw@api.capewise.co.za/api/commercial/webhook/payment',
+      }),
+    /INVALID_NOTIFY_URL/,
+  );
+
+  const validSession = await provider.createSession({
+    amountZar: 199,
+    reference: 'ord_test_4',
+    buyerEmail: 'buyer@capewise.co.za',
+    itemName: 'CapeWise Factual Snapshot',
+    returnUrl: 'https://capewise.co.za/commercial/success',
+    cancelUrl: 'https://capewise.co.za/commercial/cancel?erfNumber=1234',
+    notifyUrl: 'https://capewise.co.za/api/commercial/webhook/payment',
+  });
+  const parsedCheckout = new URL(validSession.checkoutUrl);
+  assert.equal(
+    parsedCheckout.searchParams.get('cancel_url'),
+    'https://capewise.co.za/commercial/cancel?erfNumber=1234',
+  );
+  assert.equal(
+    parsedCheckout.searchParams.get('notify_url'),
+    'https://capewise.co.za/api/commercial/webhook/payment',
+  );
+});
+
+test(
+  'live POST /api/commercial/checkout/snapshot rejects untrusted redirect URLs and ignores spoofed Host/X-Forwarded-Proto',
+  { timeout: 45000 },
+  async () => {
+    const port = await freePort();
+    const env: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      NODE_ENV: 'production',
+      FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
+      GCE_METADATA_HOST: '127.0.0.1:1',
+      PORT: String(port),
+      PAYFAST_MERCHANT_ID: '10000100',
+      PAYFAST_MERCHANT_KEY: 'test-merchant-key',
+      PAYFAST_PASSPHRASE: 'test-signing-phrase',
+      PAYFAST_SANDBOX: 'true',
+      PAYMENT_HMAC_SECRET: 'test-hmac-secret',
+    };
+
+    const child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
+      cwd: process.cwd(),
+      env,
+      stdio: 'ignore',
+    });
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      let ready = false;
+      for (let attempt = 0; attempt < 150; attempt++) {
+        if (child.exitCode !== null || child.signalCode !== null) {
+          throw new Error(`server exited before startup: ${child.signalCode || child.exitCode}`);
+        }
+        try {
+          await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(500) });
+          ready = true;
+          break;
+        } catch {
+          await delay(200);
+        }
+      }
+      assert.ok(ready, 'local server must start');
+
+      // 1. Disallowed returnUrl/cancelUrl with spoofed Host and X-Forwarded-Proto must return HTTP 400
+      const rejectedRes = await fetch(`${base}/api/commercial/checkout/snapshot`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Host: 'example.invalid',
+          'X-Forwarded-Proto': 'https',
+        },
+        body: JSON.stringify({
+          profile: 'TIER_1_FACTUAL',
+          erfNumber: '1234',
+          suburb: 'Camps Bay',
+          buyerEmail: 'test@example.invalid',
+          returnUrl: 'https://example.invalid/phish',
+          cancelUrl: 'https://example.invalid/cancel',
+        }),
+      });
+      assert.equal(rejectedRes.status, 400);
+      const rejectedBody = (await rejectedRes.json()) as { code?: string; checkoutUrl?: string };
+      assert.equal(rejectedBody.code, INVALID_REDIRECT_URL_CODE);
+      assert.equal(rejectedBody.checkoutUrl, undefined);
+
+      // 2. Allowlisted returnUrl/cancelUrl with spoofed Host and X-Forwarded-Proto must derive notify_url from config
+      const acceptedRes = await fetch(`${base}/api/commercial/checkout/snapshot`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Host: 'example.invalid',
+          'X-Forwarded-Proto': 'https',
+        },
+        body: JSON.stringify({
+          profile: 'TIER_1_FACTUAL',
+          erfNumber: '1234',
+          suburb: 'Camps Bay',
+          buyerEmail: 'test@capewise.co.za',
+          returnUrl: 'https://capewise.co.za/commercial/success',
+          cancelUrl: 'https://capewise.co.za/commercial/cancel?erfNumber=1234',
+        }),
+      });
+      assert.equal(acceptedRes.status, 200);
+      const acceptedBody = (await acceptedRes.json()) as { checkoutUrl: string };
+      const checkoutUrl = new URL(acceptedBody.checkoutUrl);
+      assert.equal(
+        checkoutUrl.searchParams.get('notify_url'),
+        'https://capewise.co.za/api/commercial/webhook/payment',
+      );
+      assert.equal(
+        checkoutUrl.searchParams.get('cancel_url'),
+        'https://capewise.co.za/commercial/cancel?erfNumber=1234',
+      );
+      assert.ok(
+        !acceptedBody.checkoutUrl.includes('example.invalid'),
+        'signed checkoutUrl must never contain spoofed Host domain',
+      );
+    } finally {
+      child.kill('SIGTERM');
+      if (child.exitCode === null && child.signalCode === null) {
+        await new Promise<void>((resolve) => child.once('exit', () => resolve()));
+      }
+    }
+  },
+);
