@@ -174,6 +174,7 @@ export default defineConfig(
       'custom-rules/no-bare-outline-none': 'error',
       'custom-rules/no-raw-fixed-overlay': 'error',
       'custom-rules/no-deprecated-context-provider': 'error',
+      'custom-rules/require-accessible-table': 'error',
     },
   },
   {
