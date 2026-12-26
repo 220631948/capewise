@@ -30,7 +30,8 @@
  *     buildPlacePhotoUrl, buildEarthEngineTileUrl
  *
  * DEPENDENCIES:
- *   - none (standard URL / URLSearchParams only)
+ *   - node:crypto (SHA-256 hashing for cache keys)
+ *   - standard URL / URLSearchParams
  *
  * DATA FLOW:
  *   Input:  Raw route/query/body parameters plus server-side API key
@@ -38,6 +39,9 @@
  *           throws GoogleApiValidationError (safe for HTTP 400) on bad input
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added buildPlacesNearbyCacheKey using SHA-256 hex digest over
+ *     canonical { latitude, longitude, radius } fields to prevent Firestore
+ *     document path injection from standard base64 '/' characters.
  *   - Never include API keys in thrown error messages or assertion errors.
  *   - Tile x/y validation enforces non-negative safe integers rather than
  *     x < 2^z so existing route characterization fixtures (e.g. z=1, x=2, y=3)
@@ -50,6 +54,8 @@
  *     these builders so route behavior cannot drift.
  * ============================================================
  */
+
+import crypto from 'node:crypto';
 
 const SINGLE_SEGMENT_PATTERN = /^[A-Za-z0-9_-]+$/;
 const NON_NEGATIVE_INT_PATTERN = /^\d+$/;
@@ -290,4 +296,26 @@ export function buildEarthEngineTileUrl(params: {
     'https://earthengine.googleapis.com',
     '/v1beta/projects/earthengine-public/maps/',
   );
+}
+
+/**
+ * Build a fixed-length, Firestore-safe `_api_cache` document ID for
+ * POST /api/maps/placesNearby using a SHA-256 hex digest of the canonical
+ * locationRestriction fields (latitude, longitude, radius).
+ *
+ * Eliminates Firestore path-separator (`/`) injection that occurs with raw
+ * standard base64 encoding.
+ */
+export function buildPlacesNearbyCacheKey(locationRestriction: {
+  circle?: {
+    center?: { latitude?: unknown; longitude?: unknown };
+    radius?: unknown;
+  };
+}): string {
+  const latitude = locationRestriction?.circle?.center?.latitude ?? null;
+  const longitude = locationRestriction?.circle?.center?.longitude ?? null;
+  const radius = locationRestriction?.circle?.radius ?? null;
+  const canonical = JSON.stringify({ latitude, longitude, radius });
+  const digest = crypto.createHash('sha256').update(canonical).digest('hex');
+  return `places_nearby_${digest}`;
 }
