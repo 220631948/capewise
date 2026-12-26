@@ -63,6 +63,7 @@ import { Loader2, Camera, MapPin, Maximize2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { appendMediaToken, getMapsMediaToken } from '@/utils/mapsMediaAuth';
 
 interface StreetViewCardProps {
   lat: number;
@@ -113,8 +114,15 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         const data = await res.json();
         
         if (data.available) {
+          const mediaToken = await getMapsMediaToken('streetview:static');
+          if (!mediaToken) {
+            setAvailable(false);
+            setLoading(false);
+            return;
+          }
           setAvailable(true);
-          setSrc(`/api/streetview/static?lat=${lat}&lng=${lng}&heading=${heading}&pitch=${pitch}&fov=${fov}${propertyId ? `&propertyId=${propertyId}` : ''}`);
+          const baseUrl = `/api/streetview/static?lat=${lat}&lng=${lng}&heading=${heading}&pitch=${pitch}&fov=${fov}${propertyId ? `&propertyId=${propertyId}` : ''}`;
+          setSrc(appendMediaToken(baseUrl, mediaToken));
         } else {
           setAvailable(false);
           setLoading(false);
