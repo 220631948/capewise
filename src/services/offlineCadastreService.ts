@@ -450,33 +450,6 @@ function addSetWithFilter(source: Set<string> | undefined, target: Set<string>, 
   }
 }
 
-function addAddressSubstringCandidates(
-  source: Set<string> | undefined,
-  target: Set<string>,
-  normalizedQuery: string,
-  allowedSet?: Set<string>
-): void {
-  if (!source || source.size === 0) return;
-  if (allowedSet && allowedSet.size < source.size) {
-    for (const id of allowedSet) {
-      if (target.has(id) || !source.has(id)) continue;
-      const entry = inMemoryEntries.get(id);
-      if (entry && entry.normalizedAddress.includes(normalizedQuery)) {
-        target.add(id);
-      }
-    }
-    return;
-  }
-  for (const id of source) {
-    if (target.has(id)) continue;
-    if (allowedSet && !allowedSet.has(id)) continue;
-    const entry = inMemoryEntries.get(id);
-    if (entry && entry.normalizedAddress.includes(normalizedQuery)) {
-      target.add(id);
-    }
-  }
-}
-
 /**
  * Returns lightweight diagnostics from the most recent searchOfflineCadastre call.
  */
