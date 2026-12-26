@@ -1071,16 +1071,46 @@ body {
     scroll-behavior: auto !important;
   }
 
-  .animate-spin {
-    animation-duration: 1s !important;
-    animation-iteration-count: infinite !important;
-  }
-
+  .animate-ping,
+  .animate-pulse,
+  .animate-bounce,
+  .animate-\[spin_18s_linear_infinite\],
   .spatial-scan-line::after,
   .layer-shimmer,
   .spatial-pulse-beacon::before {
     animation: none !important;
+    animation-play-state: paused !important;
   }
+
+  .animate-spin {
+    animation-duration: 1s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+
+:root[data-reduce-motion="true"] *,
+:root[data-reduce-motion="true"] *::before,
+:root[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+:root[data-reduce-motion="true"] .animate-ping,
+:root[data-reduce-motion="true"] .animate-pulse,
+:root[data-reduce-motion="true"] .animate-bounce,
+:root[data-reduce-motion="true"] .animate-\[spin_18s_linear_infinite\],
+:root[data-reduce-motion="true"] .spatial-scan-line::after,
+:root[data-reduce-motion="true"] .layer-shimmer,
+:root[data-reduce-motion="true"] .spatial-pulse-beacon::before {
+  animation: none !important;
+  animation-play-state: paused !important;
+}
+
+:root[data-reduce-motion="true"] .animate-spin {
+  animation-duration: 1s !important;
+  animation-iteration-count: infinite !important;
 }
 
 /* ============================================================
