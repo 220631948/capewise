@@ -180,11 +180,11 @@ describe('TenantDashboard — live Firestore workspace stats', () => {
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={['/app/tenant-dashboard']}>
-          <ProfileContext.Provider value={makeProfileValue()}>
+          <ProfileContext value={makeProfileValue()}>
             <ImpersonationProvider>
               <TenantDashboard statsLoader={statsLoader} />
             </ImpersonationProvider>
-          </ProfileContext.Provider>
+          </ProfileContext>
         </MemoryRouter>,
       );
     });
