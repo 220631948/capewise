@@ -574,3 +574,46 @@ test('async seed loading: deduplicates concurrent seed reads and has zero sync f
     'layerTileService.ts must not contain synchronous fs.existsSync or fs.readFileSync calls',
   );
 });
+
+test('security hardening: rejects prototype-polluting layerIds and strips newlines from logged layerId', async () => {
+  const { db, getReadCount } = createMockLayerFirestore(
+    {},
+    { shouldThrow: () => true },
+  );
+  const warnings: unknown[][] = [];
+  const service = createLayerTileService({
+    logger: {
+      warn: (...args: unknown[]) => warnings.push(args),
+      error: () => {},
+    },
+  });
+
+  // Prototype-polluting layerIds must be rejected before Firestore lookup or PBF encoding
+  for (const unsafeId of ['__proto__', 'constructor', 'prototype', '']) {
+    const res = await service.getTilePbf({
+      db,
+      layerId: unsafeId,
+      z: 0,
+      x: 0,
+      y: 0,
+      callerTenant: 'tenant-alpha',
+      isSuper: false,
+    });
+    assert.equal(res.status, 'empty', `unsafe layerId ${JSON.stringify(unsafeId)} must return empty`);
+  }
+  assert.equal(getReadCount(), 0, 'unsafe layerIds must never query Firestore');
+
+  // Newlines / carriage returns in layerId must be stripped before logging
+  const errRes = await service.getTilePbf({
+    db,
+    layerId: 'layer-a\r\n[FORGED] fake log entry',
+    z: 0,
+    x: 0,
+    y: 0,
+    callerTenant: 'tenant-alpha',
+    isSuper: false,
+  });
+  assert.equal(errRes.status, 'empty');
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0][1], 'layer-a[FORGED] fake log entry');
+});

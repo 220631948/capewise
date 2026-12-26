@@ -180,16 +180,25 @@ function isUdzLayer(layerId: string): boolean {
   return (UDZ_LAYER_IDS as readonly string[]).includes(layerId);
 }
 
+const FORBIDDEN_LAYER_IDS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isUnsafeLayerId(layerId: string): boolean {
+  return !layerId || FORBIDDEN_LAYER_IDS.has(layerId);
+}
+
+function sanitizeLayerIdForLog(layerId: string): string {
+  return layerId.replace(/[\r\n]/g, '');
+}
+
 function defaultCreateTileIndex(geojson: GeoJSON.FeatureCollection): LayerGeoJsonVtIndexLike {
   return new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 7 }) as unknown as LayerGeoJsonVtIndexLike;
 }
 
 function defaultEncodeTilePbf(layerId: string, tile: unknown): Buffer {
-  return Buffer.from(
-    vtpbf.fromGeojsonVt({
-      [layerId]: tile as Parameters<typeof vtpbf.fromGeojsonVt>[0][string],
-    }),
-  );
+  const layers = Object.fromEntries([
+    [layerId, tile as Parameters<typeof vtpbf.fromGeojsonVt>[0][string]],
+  ]) as Parameters<typeof vtpbf.fromGeojsonVt>[0];
+  return Buffer.from(vtpbf.fromGeojsonVt(layers));
 }
 
 function extractBaseCacheKeyFromPbfKey(pbfKey: string): string {
@@ -317,7 +326,7 @@ export function createLayerTileService(options: LayerTileServiceOptions = {}): L
           }
         } catch (err) {
           firestoreLookupFailed = true;
-          logger.warn('[Vector Tiles] Firestore lookup error for', layerId, err);
+          logger.warn('[Vector Tiles] Firestore lookup error for', sanitizeLayerIdForLog(layerId), err);
         }
       }
 
@@ -372,7 +381,13 @@ export function createLayerTileService(options: LayerTileServiceOptions = {}): L
   async function getTilePbf(req: LayerTileRequest): Promise<LayerTileResult> {
     const { db, layerId, z, x, y, callerTenant, isSuper } = req;
 
-    if (!Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y) || z < 0) {
+    if (
+      isUnsafeLayerId(layerId) ||
+      !Number.isInteger(z) ||
+      !Number.isInteger(x) ||
+      !Number.isInteger(y) ||
+      z < 0
+    ) {
       return { status: 'empty' };
     }
 
