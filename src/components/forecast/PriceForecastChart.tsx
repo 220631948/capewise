@@ -42,6 +42,14 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { PriceForecastResult } from '../../types/forecast';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_GRID_PROPS,
+  CHART_TOOLTIP_CONTENT_STYLE,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+} from '@/lib/chartTheme';
 import { formatZar, formatZarCompact } from '@/utils/formatters';
 
 const FORECAST_AXIS_COMPACT_OPTIONS = {
@@ -110,10 +118,10 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
     >
       <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1} initialDimension={{ width: 320, height: 128 }}>
         <LineChart data={uniqueData} margin={{ top: 10, right: 10, left: 10, bottom: 5 }}>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-default)" />
+          <CartesianGrid {...CHART_GRID_PROPS} />
           <XAxis 
             dataKey="year" 
-            tick={{ fontSize: 10, fill: 'var(--fg-secondary)' }} 
+            tick={CHART_AXIS_TICK} 
             axisLine={false} 
             tickLine={false}
             type="number"
@@ -122,7 +130,7 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
           />
           <YAxis 
             tickFormatter={(val) => formatZarCompact(val, FORECAST_AXIS_COMPACT_OPTIONS)} 
-            tick={{ fontSize: 10, fill: 'var(--fg-secondary)' }} 
+            tick={CHART_AXIS_TICK} 
             axisLine={false} 
             tickLine={false} 
             width={45}
@@ -130,12 +138,13 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
           <Tooltip 
             formatter={(value: number) => formatZar(value)}
             labelFormatter={(label) => `Year: ${label}`}
-            contentStyle={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--fg-primary)', fontSize: '11px', borderRadius: '4px', border: '1px solid var(--border-default)' }}
-            labelStyle={{ color: 'var(--fg-secondary)' }}
+            contentStyle={{ ...CHART_TOOLTIP_CONTENT_STYLE, borderRadius: '4px' }}
+            itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+            labelStyle={CHART_TOOLTIP_LABEL_STYLE}
           />
-          <ReferenceLine x={currentYear} stroke="var(--fg-secondary)" strokeDasharray="3 3" label={{ position: 'top', value: 'Now', fill: 'var(--fg-secondary)', fontSize: 10 }} />
-          <Line type="monotone" dataKey="Historical" stroke="var(--color-primary-500)" strokeWidth={2} dot={{ r: 3, fill: 'var(--color-primary-500)' }} activeDot={{ r: 5 }} isAnimationActive={false} />
-          <Line type="monotone" dataKey="Forecast" stroke="var(--state-success)" strokeWidth={2} strokeDasharray="5 5" dot={{ r: 3, fill: 'var(--state-success)' }} activeDot={{ r: 5 }} isAnimationActive={false} />
+          <ReferenceLine x={currentYear} stroke={CHART_COLORS.axis} strokeDasharray="3 3" label={{ position: 'top', value: 'Now', fill: CHART_COLORS.axis, fontSize: 10 }} />
+          <Line type="monotone" dataKey="Historical" stroke={CHART_COLORS.series1} strokeWidth={2} dot={{ r: 3, fill: CHART_COLORS.series1 }} activeDot={{ r: 5 }} isAnimationActive={false} />
+          <Line type="monotone" dataKey="Forecast" stroke={CHART_COLORS.series2} strokeWidth={2} strokeDasharray="5 5" dot={{ r: 3, fill: CHART_COLORS.series2 }} activeDot={{ r: 5 }} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </AccessibleChartContainer>
