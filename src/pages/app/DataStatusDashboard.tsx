@@ -228,7 +228,7 @@ export const DataStatusDashboard: React.FC = () => {
 
           <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
             <div className="px-5 py-4 border-b border-surface-200 bg-surface-50">
-               <h3 className="font-semibold text-surface-900">Configured Sources & Integrations</h3>
+               <h2 className="font-semibold text-surface-900">Configured Sources & Integrations</h2>
             </div>
             <div className="divide-y divide-surface-200">
               {sources.map(source => (
@@ -236,7 +236,7 @@ export const DataStatusDashboard: React.FC = () => {
                    <div className="flex items-start gap-3">
                      <Database className="h-5 w-5 text-surface-400 mt-0.5" />
                      <div>
-                       <h4 className="font-semibold text-surface-900">{source.name}</h4>
+                       <h3 className="font-semibold text-surface-900">{source.name}</h3>
                        <div className="flex items-center gap-2 text-xs mt-1">
                          <span className="bg-surface-100 text-surface-600 px-1.5 py-0.5 rounded capitalize">{source.type}</span>
                          <span className="text-surface-500">ID: {source.id}</span>
@@ -279,12 +279,12 @@ export const DataStatusDashboard: React.FC = () => {
           
           <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
              <div className="px-5 py-4 border-b border-surface-200 bg-surface-50 flex items-center justify-between">
-                <h3 className="font-semibold text-surface-900">Background Processing (Cloud Functions)</h3>
+                <h2 className="font-semibold text-surface-900">Background Processing (Cloud Functions)</h2>
                 <span className="text-[10px] bg-primary-100 text-primary-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
              </div>
              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-3">
-                   <h4 className="text-sm font-bold text-surface-900">Vector Tile Pipeline</h4>
+                   <h3 className="text-sm font-bold text-surface-900">Vector Tile Pipeline</h3>
                    <p className="text-xs text-surface-500 leading-relaxed">
                       Recompute the vector tile cache if base cadastral data or imported geometries have changed significantly. This process runs as a background job.
                    </p>
@@ -316,7 +316,7 @@ export const DataStatusDashboard: React.FC = () => {
                    </button>
                 </div>
                 <div className="space-y-3 border-l border-surface-100 md:pl-6">
-                   <h4 className="text-sm font-bold text-surface-900">GeoJSON Import Queue</h4>
+                   <h3 className="text-sm font-bold text-surface-900">GeoJSON Import Queue</h3>
                    <p className="text-xs text-surface-500 leading-relaxed">
                       Automatically process pending file uploads. Validates geometry, checks CRS compatibility (EPSG:4326), and indexes attributes for search.
                    </p>
@@ -333,7 +333,7 @@ export const DataStatusDashboard: React.FC = () => {
 
           <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
              <div className="px-5 py-4 border-b border-surface-200 bg-surface-50">
-                <h3 className="font-semibold text-surface-900">Recent Validation Logs</h3>
+                <h2 className="font-semibold text-surface-900">Recent Validation Logs</h2>
              </div>
              <div className="p-0">
                <table className="w-full text-sm text-left tabular-nums">
