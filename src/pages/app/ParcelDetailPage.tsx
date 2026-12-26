@@ -77,7 +77,6 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
-import { buildDossierPdfDocument } from '@/services/dossierPdfService';
 import { GoogleStreetView } from '@/components/map/GoogleStreetView';
 import { GoogleNearbyPlaces } from '@/components/map/GoogleNearbyPlaces';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
@@ -308,6 +307,7 @@ export const ParcelDetailPage = ({
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
 
+      const { buildDossierPdfDocument } = await import('@/services/dossierPdfService');
       const pdfBytes = await buildDossierPdfDocument({
         erfNumber,
         suburb,
