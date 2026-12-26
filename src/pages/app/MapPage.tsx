@@ -384,7 +384,7 @@ import { ParcelHoverHighlightLayer } from "@/components/map/ParcelHoverHighlight
 import { exceedsCameraDriftThreshold, reconcileCameraViewState } from "./map/cameraDriftGuard";
 import { useScenarioEngine } from "@/hooks/useScenarioEngine";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
-import { useCompareState } from "@/contexts/CompareContext";
+import { MAX_COMPARE_ITEMS, useCompareState } from "@/contexts/CompareContext";
 import { useDestructiveAction } from "@/contexts/DestructiveActionContext";
 import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
 import { mergeParcelGeometries } from "@/services/siteAssemblyService";
@@ -3115,7 +3115,7 @@ export const MapPage = () => {
         })();
       }
       if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
-        sm.compareTrayIds.slice(0, 4).forEach(cid => {
+        sm.compareTrayIds.slice(0, MAX_COMPARE_ITEMS).forEach(cid => {
           if (!compareItemsRef.current.find(ci => ci.id === cid)) {
             addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
           }
@@ -3516,7 +3516,7 @@ export const MapPage = () => {
             })();
           }
           if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
-            sm.compareTrayIds.slice(0, 4).forEach(cid => {
+            sm.compareTrayIds.slice(0, MAX_COMPARE_ITEMS).forEach(cid => {
               if (!compareItemsRef.current.find(ci => ci.id === cid)) {
                 addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
               }
