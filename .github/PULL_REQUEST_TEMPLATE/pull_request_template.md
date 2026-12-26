@@ -37,16 +37,18 @@ AI AGENT NOTES:
 
 ## Verification
 <!-- Paste tails, not claims. -->
-- `npx tsc --noEmit` → exit (paste tail):
-- `npx eslint "src/" --quiet` → exit (paste tail):
-- CI (`CI & Security Checks`, CodeQL, GitGuardian): link or status
+- `npm run typecheck` → exit (paste tail):
+- `npm run lint` → exit (paste tail):
+- `npm run test:discover` → exit (paste tail):
+- CI (`CI & Security Checks` — `lint-typecheck-build`, 4-shard `tests`, `security-compliance`, `a11y-audit`, `functions-build`; CodeQL, GitGuardian): link or status
 
 ## Checklist
-- [ ] `npx tsc --noEmit` exit 0 on a clean tree
-- [ ] `npx eslint "src/" --quiet` exit 0
-- [ ] Every touched/added source file carries a truthful `FILE:` header (AGENTS.md §10)
+- [ ] `npm run typecheck` exit 0 on a clean tree
+- [ ] `npm run lint` exit 0
+- [ ] `npm run test:discover` exit 0 (or `npm run gates` exit 0)
+- [ ] Every touched/added source file carries a truthful `FILE:` header (AGENTS.md → "File Documentation Headers")
 - [ ] No secrets, tokens, or connection strings in the diff (Gitleaks-gated)
-- [ ] Base is `main`; branch rebased (`git pull --rebase origin main`), no merge bubbles
+- [ ] Base is `master`; branch rebased (`git pull --rebase origin master`), no merge bubbles
 - [ ] Role/tenancy impact considered (`super_admin` / `tenant_admin` / `standard_user`); no write-escalation paths
 - [ ] Spatial changes keep EPSG:4326 interchange + `[0,0]` rejection intact
 - [ ] No hardcoded CoCT rate factors (delegate to `coctFY2025()`)

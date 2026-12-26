@@ -23,7 +23,8 @@
  * DEPENDENCIES:
  *   - @sentry/node
  *   - express
- *   - ../utils/sentryScrubber (scrubSentryText, scrubSentryEvent)
+ *   - ../utils/popiaScrubber (SERVER_POPIA_PROFILE)
+ *   - ../utils/sentryScrubber (POSTGRES_SECRET_PATTERN, scrubSentryText, scrubSentryEvent)
  *
  * DATA FLOW:
  *   Input:
@@ -32,7 +33,8 @@
  *     Redacted, POPIA-compliant error payloads transmitted to Sentry
  *
  * CHANGE NOTES:
- *   - 2026-12-26: Delegated text and event scrubbing to shared pure src/utils/sentryScrubber.ts with server profile.
+ *   - 2026-12-26: Delegated scrubServerText and serverBeforeSendScrubber to
+ *     pure shared modules src/utils/popiaScrubber.ts and src/utils/sentryScrubber.ts.
  *   - 2026-11-01: Initial implementation for Express 5 runtime
  *
  * AI AGENT NOTES:
@@ -41,31 +43,27 @@
  */
 import * as Sentry from '@sentry/node';
 import type { Express } from 'express';
+import { SERVER_POPIA_PROFILE } from '../utils/popiaScrubber';
 import {
+  POSTGRES_SECRET_PATTERN,
   scrubSentryEvent,
   scrubSentryText,
-  type SentryScrubProfile,
 } from '../utils/sentryScrubber';
 
-const SERVER_SCRUB_PROFILE: SentryScrubProfile = {
-  popia: {
-    idToken: '[REDACTED_ID]',
-    emailPattern: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g,
-    emailToken: '[REDACTED_EMAIL]',
-    phoneToken: '[REDACTED_PHONE]',
-  },
-  extraSecretPatterns: [/postgres:\/\/[^@]+@/gi],
-};
+const SERVER_EXTRA_SECRET_PATTERNS = [POSTGRES_SECRET_PATTERN];
 
 export function scrubServerText(input: string): string {
-  return scrubSentryText(input, SERVER_SCRUB_PROFILE);
+  return scrubSentryText(input, {
+    popia: SERVER_POPIA_PROFILE,
+    extraSecretPatterns: SERVER_EXTRA_SECRET_PATTERNS,
+  });
 }
 
 export function serverBeforeSendScrubber(
   event: Sentry.ErrorEvent,
   _hint?: Sentry.EventHint
 ): Sentry.ErrorEvent | null {
-  return scrubSentryEvent(event, SERVER_SCRUB_PROFILE);
+  return scrubSentryEvent(event, scrubServerText);
 }
 
 /**

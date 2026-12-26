@@ -75,8 +75,10 @@ const SYNTHETIC_DB_URL = 'postgres://' + 'admin:supersecret@127.0.0.1:5432/capew
 
 test('src/utils/sentryScrubber.ts has zero third-party or framework imports', () => {
   const source = readFileSync(resolve(__dirname, '..', 'sentryScrubber.ts'), 'utf8');
-  const importMatches = source.match(/^\s*import\s+.*$/gm) ?? [];
-  assert.deepEqual(importMatches, []);
+  const importSpecifiers = [
+    ...source.matchAll(/^\s*import\s+.*?from\s+['"]([^'"]+)['"]/gm),
+  ].map((match) => match[1]);
+  assert.deepEqual(importSpecifiers, ['./popiaScrubber']);
   assert.equal(BASE_SECRET_PATTERNS.length, 5);
 });
 

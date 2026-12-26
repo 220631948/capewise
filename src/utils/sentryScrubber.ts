@@ -2,71 +2,48 @@
  * ============================================================
  * FILE: src/utils/sentryScrubber.ts
  * PURPOSE:
- *   Pure, zero-dependency Sentry POPIA and secret redaction pipeline
- *   shared by both client (src/lib/sentry.ts) and server
- *   (src/server/sentry.ts) runtimes with explicit runtime profiles.
+ *   Pure, zero-dependency Sentry text and event scrubbing utility shared
+ *   between client Sentry (src/lib/sentry.ts) and server Sentry
+ *   (src/server/sentry.ts). Composes src/utils/popiaScrubber.ts with shared
+ *   secret regexes and structural Sentry event traversal.
  *
  * RESPONSIBILITIES:
- *   - Centralize shared secret redaction regexes (API keys, bearer tokens,
- *     inline credentials, owner/holder contact names)
- *   - Scrub text using caller-supplied POPIA tokens/email regex and optional
- *     runtime-specific secret patterns
- *   - Traverse and redact Sentry error events (message, exception values,
- *     breadcrumbs, and user context) without SDK or UI dependencies
+ *   - Define structural Sentry event interfaces without importing Sentry SDKs
+ *   - Maintain the shared secret redaction patterns and optional Postgres pattern
+ *   - Scrub free-text strings for POPIA identifiers and secrets
+ *   - Traverse and sanitize Sentry event message, exception values, breadcrumbs,
+ *     and user context in place
  *
  * ARCHITECTURE ROLE:
- *   Framework-free shared utility under src/utils/ keeping browser and Node
- *   Sentry bundles isolated while eliminating duplicated scrubbing logic.
+ *   Pure observability utility under src/utils/ with zero third-party imports,
+ *   safe for both browser and Node/Express bundles.
  *
  * KEY ELEMENTS:
- *   - BASE_SECRET_PATTERNS: five shared secret redaction patterns
- *   - scrubSentryText: parameterized POPIA + secret string scrubber
- *   - scrubSentryEvent: parameterized structural Sentry event scrubber
- *   - ScrubbableSentryEvent / SentryScrubProfile: structural TypeScript types
+ *   - ScrubbableSentryEvent, ScrubbableSentryExceptionValue,
+ *     ScrubbableSentryBreadcrumb, ScrubbableSentryUser
+ *   - BASE_SECRET_PATTERNS, POSTGRES_SECRET_PATTERN, REDACTED_SECRET_TOKEN
+ *   - SentryTextScrubOptions
+ *   - scrubSentryText (exported), scrubSentryEvent (exported)
  *
  * DEPENDENCIES:
- *   - None (pure TypeScript, zero third-party or framework imports)
+ *   - ./popiaScrubber (scrubPopiaText, PopiaScrubOptions)
  *
  * DATA FLOW:
  *   Input:
- *     Raw text or Sentry ErrorEvent + explicit SentryScrubProfile
+ *     Raw text or Sentry-shaped error event object + scrubbing options/fn
  *   Output:
- *     POPIA- and secret-redacted text or mutated event
+ *     Redacted text or sanitized Sentry-shaped error event object
  *
  * CHANGE NOTES:
- *   - 2026-12-26: Extracted shared pure Sentry scrubber from src/lib/sentry.ts
- *     and src/server/sentry.ts with explicit runtime profiles.
+ *   - 2026-12-26: Extracted shared secret patterns and beforeSend event
+ *     traversal from src/lib/sentry.ts and src/server/sentry.ts.
  *
  * AI AGENT NOTES:
- *   - Keep this module strictly zero-dependency: never import clsx,
- *     tailwind-merge, @sentry/react, or @sentry/node here.
+ *   - Never import clsx, tailwind-merge, @sentry/react, or @sentry/node here.
+ *   - Preserve exact field mutation order in scrubSentryEvent.
  * ============================================================
  */
-
-export const SA_ID_PATTERN = /\b\d{13}\b/g;
-export const SA_PHONE_PATTERN = /(?:\+27|0)\d{9}/g;
-export const DEFAULT_SECRET_TOKEN = '[REDACTED_SECRET]';
-
-export const BASE_SECRET_PATTERNS: readonly RegExp[] = [
-  /AIzaSy[A-Za-z0-9-_]{35}/g,
-  /sk-[a-zA-Z0-9]{20,}/g,
-  /Bearer\s+[A-Za-z0-9-_.]+/gi,
-  /(key|secret|token|password)\s*[:=]\s*['"][a-zA-Z0-9-_]+['"]/gi,
-  /(owner|holder|contact_name)\s*[:=]\s*["'][^"']+["']/gi,
-];
-
-export interface SentryPopiaOptions {
-  readonly idToken: string;
-  readonly emailPattern: RegExp;
-  readonly emailToken: string;
-  readonly phoneToken: string;
-}
-
-export interface SentryScrubProfile {
-  readonly popia: SentryPopiaOptions;
-  readonly extraSecretPatterns?: readonly RegExp[];
-  readonly secretToken?: string;
-}
+import { type PopiaScrubOptions, scrubPopiaText } from './popiaScrubber';
 
 export interface ScrubbableSentryExceptionValue {
   value?: string;
@@ -82,7 +59,6 @@ export interface ScrubbableSentryUser {
   ip_address?: string;
   email?: string;
   username?: string;
-  [key: string]: unknown;
 }
 
 export interface ScrubbableSentryEvent {
@@ -94,74 +70,86 @@ export interface ScrubbableSentryEvent {
   user?: ScrubbableSentryUser;
 }
 
+export const REDACTED_SECRET_TOKEN = '[REDACTED_SECRET]';
+
+export const BASE_SECRET_PATTERNS: readonly RegExp[] = [
+  /AIzaSy[A-Za-z0-9-_]{35}/g,
+  /sk-[a-zA-Z0-9]{20,}/g,
+  /Bearer\s+[A-Za-z0-9-_.]+/gi,
+  /(key|secret|token|password)\s*[:=]\s*['"][a-zA-Z0-9-_]+['"]/gi,
+  /(owner|holder|contact_name)\s*[:=]\s*["'][^"']+["']/gi,
+];
+
+export const POSTGRES_SECRET_PATTERN = /postgres:\/\/[^@]+@/gi;
+
+export interface SentryTextScrubOptions {
+  popia: PopiaScrubOptions;
+  extraSecretPatterns?: readonly RegExp[];
+}
+
 /**
- * Sanitize text against POPIA identifiers (SA IDs, emails, phone numbers)
- * and secret patterns using the supplied runtime profile.
+ * Sanitize text against POPIA identifiers, shared secret patterns, and any
+ * runtime-specific extra secret patterns.
  */
 export function scrubSentryText(
   input: string,
-  profile: SentryScrubProfile
+  options: SentryTextScrubOptions
 ): string {
-  const secretToken = profile.secretToken ?? DEFAULT_SECRET_TOKEN;
-  let result = input;
-
-  result = result.replace(SA_ID_PATTERN, profile.popia.idToken);
-  result = result.replace(profile.popia.emailPattern, profile.popia.emailToken);
-  result = result.replace(SA_PHONE_PATTERN, profile.popia.phoneToken);
-
+  let result = scrubPopiaText(input, options.popia);
   for (const pattern of BASE_SECRET_PATTERNS) {
-    result = result.replace(pattern, secretToken);
+    result = result.replace(pattern, REDACTED_SECRET_TOKEN);
   }
-
-  if (profile.extraSecretPatterns) {
-    for (const pattern of profile.extraSecretPatterns) {
-      result = result.replace(pattern, secretToken);
+  if (options.extraSecretPatterns) {
+    for (const pattern of options.extraSecretPatterns) {
+      result = result.replace(pattern, REDACTED_SECRET_TOKEN);
     }
   }
-
   return result;
 }
 
 /**
- * Scrub sensitive POPIA and secret values across a Sentry event's message,
- * exception values, breadcrumbs, and user context in place.
+ * Scrub sensitive text and user PII from a Sentry-shaped error event in place.
  */
 export function scrubSentryEvent<T extends ScrubbableSentryEvent>(
   event: T,
-  profile: SentryScrubProfile
+  scrubTextFn: (input: string) => string
 ): T {
   if (event.message) {
-    event.message = scrubSentryText(event.message, profile);
+    event.message = scrubTextFn(event.message);
   }
 
+  // Scrub exception values and stack frames
   if (event.exception?.values) {
     for (const val of event.exception.values) {
       if (val.value) {
-        val.value = scrubSentryText(val.value, profile);
+        val.value = scrubTextFn(val.value);
       }
     }
   }
 
+  // Scrub breadcrumbs
   if (event.breadcrumbs) {
     for (const crumb of event.breadcrumbs) {
       if (crumb.message) {
-        crumb.message = scrubSentryText(crumb.message, profile);
+        crumb.message = scrubTextFn(crumb.message);
       }
       if (crumb.data && typeof crumb.data === 'object') {
         for (const [key, val] of Object.entries(crumb.data)) {
           if (typeof val === 'string') {
-            crumb.data[key] = scrubSentryText(val, profile);
+            crumb.data[key] = scrubTextFn(val);
           }
         }
       }
     }
   }
 
+  // Sanitize user context (mask IP, strip direct PII)
   if (event.user) {
     delete event.user.ip_address;
     delete event.user.email;
     delete event.user.username;
     if (event.user.id !== undefined && event.user.id !== null) {
+      // Keep only first 8 chars of id for multi-tenant isolation tracking
       event.user.id = String(event.user.id).slice(0, 8);
     }
   }

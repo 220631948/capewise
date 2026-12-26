@@ -23,6 +23,7 @@
  *
  * DEPENDENCIES:
  *   - @sentry/react
+ *   - ../utils/popiaScrubber (CLIENT_POPIA_PROFILE)
  *   - ../utils/sentryScrubber (scrubSentryText, scrubSentryEvent)
  *
  * DATA FLOW:
@@ -32,7 +33,8 @@
  *     Sanitized, anonymized Sentry error and transaction payloads
  *
  * CHANGE NOTES:
- *   - 2026-12-26: Delegated text and event scrubbing to shared pure src/utils/sentryScrubber.ts with client profile.
+ *   - 2026-12-26: Delegated scrubText and beforeSendScrubber to pure shared
+ *     modules src/utils/popiaScrubber.ts and src/utils/sentryScrubber.ts.
  *   - 2026-11-07: Gated envelope transmission on localhost/127.0.0.1 or VITE_DISABLE_SENTRY=true to prevent net::ERR_INTERNET_DISCONNECTED in offline sandbox audits.
  *   - 2026-11-01: Initial implementation with POPIA scrubbing and React 19 support
  *
@@ -41,31 +43,19 @@
  * ============================================================
  */
 import * as Sentry from '@sentry/react';
-import {
-  scrubSentryEvent,
-  scrubSentryText,
-  type SentryScrubProfile,
-} from '../utils/sentryScrubber';
+import { CLIENT_POPIA_PROFILE } from '../utils/popiaScrubber';
+import { scrubSentryEvent, scrubSentryText } from '../utils/sentryScrubber';
 
 export const CAPEWISE_SENTRY_DSN =
   (typeof process !== 'undefined' && process.env.SENTRY_DSN) ||
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SENTRY_DSN) ||
   '';
 
-const CLIENT_SCRUB_PROFILE: SentryScrubProfile = {
-  popia: {
-    idToken: '[REDACTED ID]',
-    emailPattern: /([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/gi,
-    emailToken: '[REDACTED EMAIL]',
-    phoneToken: '[REDACTED PHONE]',
-  },
-};
-
 /**
  * Recursively sanitize text against POPIA identifiers and secret patterns.
  */
 export function scrubText(input: string): string {
-  return scrubSentryText(input, CLIENT_SCRUB_PROFILE);
+  return scrubSentryText(input, { popia: CLIENT_POPIA_PROFILE });
 }
 
 /**
@@ -86,7 +76,7 @@ export function beforeSendScrubber(
   event: Sentry.ErrorEvent,
   _hint?: Sentry.EventHint
 ): Sentry.ErrorEvent | null {
-  return scrubSentryEvent(event, CLIENT_SCRUB_PROFILE);
+  return scrubSentryEvent(event, scrubText);
 }
 
 /**
