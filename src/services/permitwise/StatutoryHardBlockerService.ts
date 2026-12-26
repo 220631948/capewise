@@ -10,11 +10,15 @@
  *     still requires SERVER_VERIFIED_SPATIAL, so a fatal blocker detected from the synthetic
  *     cadastre fixture now yields PROVISIONAL_SCENARIO_CAP instead of a statutory prohibition.
  *     The <=25 score cap is unchanged for every capped verdict.
- *   - Delegates SG26 validation to ./sg26 and Bearer auth to ./permitwiseRouteAuth.
+ *   - Delegates SG26 validation and parcel lookup to ./permitwiseRouteHelpers, SG26 re-export to ./sg26, and Bearer auth to ./permitwiseRouteAuth.
  */
 
-import { isValidSg26, normalizeSg26 } from './sg26';
+import { isValidSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
+import {
+  validatePermitwiseSg26Param,
+  findParcelInStore,
+} from './permitwiseRouteHelpers';
 
 export { isValidSg26 };
 
@@ -460,18 +464,9 @@ export async function handleStatutoryBlockerRequest(
   deps?: BlockerRouteDeps
 ): Promise<void> {
   try {
-    const rawSg26 = req.params.sg26 || '';
-    if (!isValidSg26(rawSg26)) {
-      res.status(400).json({
-        success: false,
-        error:
-          'Invalid SG26 cadastral key. Expected 18-26 alphanumeric characters (e.g. C01600070000102900000).',
-        code: 'INVALID_SG26_CODE',
-      });
-      return;
-    }
-
-    const cleanSg26 = normalizeSg26(rawSg26);
+    const sg26Result = validatePermitwiseSg26Param(req, res);
+    if (!sg26Result.ok) return;
+    const cleanSg26 = sg26Result.sg26;
 
     // Fail-closed Bearer authentication guard
     const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
@@ -492,36 +487,29 @@ export async function handleStatutoryBlockerRequest(
     const proposal: ProposalContext = body.proposal || {};
 
     // If parcel exists in parcelsStore, augment server-verified evidence
-    if (deps?.parcelsStore && Array.isArray(deps.parcelsStore)) {
-      const found = deps.parcelsStore.find(
-        (p) =>
-          p.sg26 === cleanSg26 ||
-          p.id === cleanSg26 ||
-          p.properties?.SG26 === cleanSg26
-      );
-      if (found) {
-        const props = found.properties || found;
-        spatialContext = {
-          ...spatialContext,
-          isHeritageGrade1Or2: Boolean(props.isHeritageGrade1Or2 ?? props.isHeritage),
-          heritageGrade: props.heritageGrade ?? spatialContext.heritageGrade,
-          isCoastalHazardZone: Boolean(props.isCoastalHazardZone ?? props.isCoastalSetback),
-          isCoastalSetbackZone: Boolean(props.isCoastalSetbackZone),
-          isFloodLineHazard: Boolean(props.isFloodLineHazard ?? props.isFloodline100Yr),
-          hasRoadReservation: Boolean(props.hasRoadReservation),
-          hasCriticalInfrastructureMoratorium: Boolean(
-            props.hasCriticalInfrastructureMoratorium ??
-              props.infrastructureTier === 'CRITICAL_MORATORIUM'
-          ),
-          slopePercentage: props.slopePercentage ?? spatialContext.slopePercentage,
-          isProtectedNatureReserve: Boolean(props.isProtectedNatureReserve),
-          // A record flagged non-authoritative is a synthetic demo fixture, not surveyed
-          // evidence; grading it SERVER_VERIFIED would let a demo data point issue an
-          // authoritative statutory prohibition (PBI-029 evidence tiers).
-          evidenceProvenance:
-            props.isAuthoritative === false ? 'DEMO_FIXTURE_SPATIAL' : 'SERVER_VERIFIED_SPATIAL',
-        };
-      }
+    const found = findParcelInStore(deps?.parcelsStore, cleanSg26, 'exactSpatial');
+    if (found) {
+      const props = found.properties || found;
+      spatialContext = {
+        ...spatialContext,
+        isHeritageGrade1Or2: Boolean(props.isHeritageGrade1Or2 ?? props.isHeritage),
+        heritageGrade: props.heritageGrade ?? spatialContext.heritageGrade,
+        isCoastalHazardZone: Boolean(props.isCoastalHazardZone ?? props.isCoastalSetback),
+        isCoastalSetbackZone: Boolean(props.isCoastalSetbackZone),
+        isFloodLineHazard: Boolean(props.isFloodLineHazard ?? props.isFloodline100Yr),
+        hasRoadReservation: Boolean(props.hasRoadReservation),
+        hasCriticalInfrastructureMoratorium: Boolean(
+          props.hasCriticalInfrastructureMoratorium ??
+            props.infrastructureTier === 'CRITICAL_MORATORIUM'
+        ),
+        slopePercentage: props.slopePercentage ?? spatialContext.slopePercentage,
+        isProtectedNatureReserve: Boolean(props.isProtectedNatureReserve),
+        // A record flagged non-authoritative is a synthetic demo fixture, not surveyed
+        // evidence; grading it SERVER_VERIFIED would let a demo data point issue an
+        // authoritative statutory prohibition (PBI-029 evidence tiers).
+        evidenceProvenance:
+          props.isAuthoritative === false ? 'DEMO_FIXTURE_SPATIAL' : 'SERVER_VERIFIED_SPATIAL',
+      };
     }
 
     const assessment = StatutoryHardBlockerService.evaluate(
