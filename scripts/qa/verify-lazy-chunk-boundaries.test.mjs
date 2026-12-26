@@ -40,8 +40,12 @@ function withTempAssets(files, fn) {
 
 function makeCleanAssets() {
   return {
+    'MapPage-MMM111.js':
+      'const __vite__mapDeps=["assets/geoExport-G1.js","assets/geminiService-G2.js"];' +
+      'import{a as r}from"./vendor-react-RRR.js";' +
+      'export const MapPage=()=>import("./SpatialCommandBar-S1.js");',
     'RightDetailDrawer-AAA111.js':
-      'const __vite__mapDeps=["assets/vendor-pdf-PPP.js","assets/CartesianChart-CCC.js"];' +
+      'const __vite__mapDeps=["assets/vendor-pdf-PPP.js","assets/CartesianChart-CCC.js","assets/AddDealDialog-A1.js"];' +
       'import{a as r}from"./vendor-react-RRR.js";' +
       'export const RightDetailDrawer=()=>import("./PropertyTab-P1.js");',
     'PropertyTab-P1.js':
@@ -56,8 +60,32 @@ function makeCleanAssets() {
       'import{a as u}from"./UdzTaxSimulatorStudio-U1.js";export function DealsTab(){return u()}',
     'RecentActivityPanel-R1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function RecentActivityPanel(){return r("div",null,"act")}',
+    'SiteMeasurementHUD-SM1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function SiteMeasurementHUD(){return r("div",null,"measure")}',
+    'ArcGisSpatialGeoprocessingHUD-AG1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function ArcGisSpatialGeoprocessingHUD(){return r("div",null,"geoproc")}',
+    'SpatialCommandBar-S1.js':
+      'import{g}from"./geminiService-G2.js";export function SpatialCommandBar(){return g()}',
+    'RailBookmarksPanel-RB1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function RailBookmarksPanel(){return r("div",null,"bookmarks")}',
+    'RailProjectsPanel-RP1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function RailProjectsPanel(){return r("div",null,"projects")}',
+    'SectionalUnitsTab-SU1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function SectionalUnitsTab(){return r("div",null,"units")}',
+    'MultiParcelPortfolioSummary-MP1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function MultiParcelPortfolioSummary(){return r("div",null,"portfolio")}',
+    'AddDealDialog-A1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function AddDealDialog(){return r("div",null,"deal")}',
+    'CommercialSnapshotCheckoutModal-CS1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function CommercialSnapshotCheckoutModal(){return r("div",null,"checkout")}',
+    'AnnotationEditor-AE1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function AnnotationEditor(){return r("div",null,"editor")}',
+    'AnnotationCard-AC1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function AnnotationCard(){return r("div",null,"card")}',
     'dossierPdfService-D1.js':
       'import{PDFDocument as p}from"./vendor-pdf-PPP.js";export const build=()=>p.create();',
+    'geoExport-G1.js': 'export const exportDxf=()=>"dxf";',
+    'geminiService-G2.js': 'export const g=()=>"ai";',
     'vendor-react-RRR.js': 'export const a=(t)=>t;',
     'vendor-pdf-PPP.js': 'export const PDFDocument={create:()=>null};',
     'CartesianChart-CCC.js': 'export const a=(t)=>t;',
@@ -140,6 +168,42 @@ describe('verify-lazy-chunk-boundaries', () => {
       result.violations.some((v) => v.includes('PlanningTab-P2.js') && v.includes('vendor-pdf-PPP.js')),
       `Expected PlanningTab vendor-pdf leak violation, got: ${result.violations.join('\n')}`,
     );
+  });
+
+  test('verifyDistAssets fails when MapPage transitively statically imports geoExport or geminiService', () => {
+    const assets = makeCleanAssets();
+    assets['MapPage-MMM111.js'] =
+      'import{exportDxf}from"./geoExport-G1.js";import{SpatialCommandBar}from"./SpatialCommandBar-S1.js";export const MapPage=()=>[exportDxf,SpatialCommandBar];';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false);
+    assert.ok(
+      result.violations.some((v) => v.includes('MapPage-MMM111.js') && v.includes('geoExport-G1.js')),
+      `Expected MapPage geoExport leak violation, got: ${result.violations.join('\n')}`,
+    );
+    assert.ok(
+      result.violations.some((v) => v.includes('MapPage-MMM111.js') && v.includes('geminiService-G2.js')),
+      `Expected MapPage geminiService leak violation, got: ${result.violations.join('\n')}`,
+    );
+  });
+
+  test('verifyDistAssets fails when RightDetailDrawer statically imports deferred modals or annotation cards', () => {
+    const assets = makeCleanAssets();
+    assets['RightDetailDrawer-AAA111.js'] =
+      'import{AddDealDialog}from"./AddDealDialog-A1.js";' +
+      'import{CommercialSnapshotCheckoutModal}from"./CommercialSnapshotCheckoutModal-CS1.js";' +
+      'import{AnnotationEditor}from"./AnnotationEditor-AE1.js";' +
+      'import{AnnotationCard}from"./AnnotationCard-AC1.js";' +
+      'export const RightDetailDrawer=()=>[AddDealDialog,CommercialSnapshotCheckoutModal,AnnotationEditor,AnnotationCard];';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false);
+    for (const forbidden of ['AddDealDialog-A1.js', 'CommercialSnapshotCheckoutModal-CS1.js', 'AnnotationEditor-AE1.js', 'AnnotationCard-AC1.js']) {
+      assert.ok(
+        result.violations.some((v) => v.includes('RightDetailDrawer-AAA111.js') && v.includes(forbidden)),
+        `Expected RightDetailDrawer ${forbidden} leak violation, got: ${result.violations.join('\n')}`,
+      );
+    }
   });
 
   test('verifyDistAssets fails when PlanningTab statically imports non-default PermitWise sub-tabs', () => {
