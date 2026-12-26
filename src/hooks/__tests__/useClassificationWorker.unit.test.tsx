@@ -224,4 +224,32 @@ describe('useClassificationWorker', () => {
       g.Worker = prevWorker;
     }
   });
+
+  it('rejects invalid worker payloads with an error response', () => {
+    const responses: ClassificationWorkerResponse[] = [];
+    handleClassificationWorkerMessage(
+      {
+        requestId: 7,
+        sampleValues: 'not-an-array' as unknown as number[],
+        method: ClassificationMethod.NATURAL_BREAKS,
+        classCount: 5,
+      },
+      (msg) => responses.push(msg)
+    );
+    handleClassificationWorkerMessage(
+      {
+        requestId: 8,
+        sampleValues: [1, 2, 3, 4, 5],
+        method: ClassificationMethod.NATURAL_BREAKS,
+        classCount: Number.NaN,
+      },
+      (msg) => responses.push(msg)
+    );
+
+    assert.equal(responses.length, 2);
+    assert.equal(responses[0].requestId, 7);
+    assert.ok(responses[0].error);
+    assert.equal(responses[1].requestId, 8);
+    assert.ok(responses[1].error);
+  });
 });

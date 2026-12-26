@@ -37,8 +37,9 @@
  *   - Jenks implementation adapted from https://github.com/simogeo/geostats
  *   - All algorithms deterministic (no Math.random)
  *   - 2026-12-26: Fixed jenksNaturalBreaks DP overwrite bug using flat typed
- *     arrays (Int32Array/Float64Array) and replaced O(n^2) low-cardinality
- *     stdDev plus redundant Set/sort allocations with linear passes.
+ *     arrays (Int32Array/Float64Array), replaced O(n^2) low-cardinality stdDev
+ *     plus redundant Set/sort allocations with linear passes, and normalized
+ *     classCount + base-row TypedArray.fill initialization for CodeQL safety.
  * ============================================================
  */
 
@@ -198,12 +199,12 @@ function geometricInterval(data: Float64Array, classCount: number): number[] {
 // Jenks Natural Breaks
 // ------------------------------------------------------------
 function jenksNaturalBreaks(data: Float64Array, classCount: number): number[] {
-  if (data.length === 0 || classCount <= 0) return [];
-  if (classCount >= data.length) return Array.from(data);
-  if (classCount === 1) return [data[data.length - 1]];
+  const k = Math.trunc(Number(classCount));
+  if (data.length === 0 || !Number.isFinite(k) || k <= 0) return [];
+  if (k >= data.length) return Array.from(data);
+  if (k === 1) return [data[data.length - 1]];
 
   const n = data.length;
-  const k = classCount;
   const stride = k + 1;
 
   // Flat typed-array DP tables (1-based indexing: rows 1..n, cols 1..k)
@@ -211,10 +212,8 @@ function jenksNaturalBreaks(data: Float64Array, classCount: number): number[] {
   const varianceCombinations = new Float64Array((n + 1) * stride);
 
   // Initialize base row (l = 1) and fill rows l = 2..n with Infinity
-  for (let j = 1; j <= k; j++) {
-    lowerClassLimits[stride + j] = 1;
-    varianceCombinations[stride + j] = 0;
-  }
+  lowerClassLimits.fill(1, stride + 1, stride + k + 1);
+  varianceCombinations.fill(0, stride + 1, stride + k + 1);
   for (let l = 2; l <= n; l++) {
     const rowOffset = l * stride;
     for (let j = 1; j <= k; j++) {

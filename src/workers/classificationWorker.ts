@@ -30,6 +30,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created to offload synchronous classification from SymbologyPanel.
+ *   - 2026-12-26: Added message origin check and payload validation for CodeQL compliance.
  * ============================================================
  */
 
@@ -58,13 +59,21 @@ export function handleClassificationWorkerMessage(
   data: ClassificationWorkerRequest,
   post: (message: ClassificationWorkerResponse) => void
 ): void {
-  if (!data || typeof data.requestId !== 'number') return;
+  if (!data || typeof data.requestId !== 'number' || !Number.isFinite(data.requestId)) {
+    return;
+  }
+
+  const safeClassCount = Math.trunc(Number(data.classCount));
+  if (!Array.isArray(data.sampleValues) || !Number.isFinite(safeClassCount)) {
+    post({ requestId: data.requestId, error: 'Invalid classification request payload' });
+    return;
+  }
 
   try {
     const result = calculateBreaks(
       data.sampleValues,
       data.method,
-      data.classCount,
+      safeClassCount,
       data.options
     );
     post({ requestId: data.requestId, result });
@@ -77,6 +86,11 @@ export function handleClassificationWorkerMessage(
 
 if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
   self.onmessage = (event: MessageEvent<ClassificationWorkerRequest>) => {
+    // Dedicated Worker messages from the owning same-origin document carry an
+    // empty `event.origin` (""); reject any non-empty cross-origin message.
+    if (event.origin !== '' && event.origin !== self.location?.origin) {
+      return;
+    }
     handleClassificationWorkerMessage(event.data, (message) => {
       self.postMessage(message);
     });
