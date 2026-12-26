@@ -377,7 +377,7 @@ function useProfileInternal(enabled = true): ProfileContextValue {
  */
 export const ProfileProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const value = useProfileInternal();
-  return React.createElement(ProfileContext.Provider, { value }, children);
+  return React.createElement(ProfileContext, { value }, children);
 };
 
 /**

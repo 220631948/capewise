@@ -115,9 +115,9 @@ export const EnvironmentalProvider: React.FC<{ children: ReactNode }> = ({ child
   }), [activeLayers, toggleLayer, opacities, updateOpacity, timeRange]);
 
   return (
-    <EnvironmentalContext.Provider value={value}>
+    <EnvironmentalContext value={value}>
       {children}
-    </EnvironmentalContext.Provider>
+    </EnvironmentalContext>
   );
 };
 

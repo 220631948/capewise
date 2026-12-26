@@ -243,9 +243,9 @@ export const CompareProvider: React.FC<{ children: ReactNode }> = ({ children })
   );
 
   return (
-    <CompareContext.Provider value={value}>
+    <CompareContext value={value}>
       {children}
-    </CompareContext.Provider>
+    </CompareContext>
   );
 };
 

@@ -165,7 +165,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>, url = 'http://local
     render: async (element) => {
       await act(async () => {
         root.render(
-          <AuthContext.Provider value={makeAuthValue()}>
+          <AuthContext value={makeAuthValue()}>
             <ConnectionHealthProvider>
               <EnvironmentalProvider>
                 <WorkspaceProvider>
@@ -177,7 +177,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>, url = 'http://local
                 </WorkspaceProvider>
               </EnvironmentalProvider>
             </ConnectionHealthProvider>
-          </AuthContext.Provider>
+          </AuthContext>
         );
       });
     },

@@ -341,9 +341,9 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
   }), [services, checkAllServices, getServiceStatus, registerConsumer]);
 
   return (
-    <ConnectionHealthContext.Provider value={value}>
+    <ConnectionHealthContext value={value}>
       {children}
-    </ConnectionHealthContext.Provider>
+    </ConnectionHealthContext>
   );
 };
 

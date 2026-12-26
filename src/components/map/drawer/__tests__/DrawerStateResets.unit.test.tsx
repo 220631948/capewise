@@ -299,7 +299,7 @@ describe('EnvironmentTab wildfire reset and AbortController', () => {
 
     const renderEnvTab = (parcel: ParcelRecord) =>
       React.createElement(
-        AuthContext.Provider,
+        AuthContext,
         { value: { role: 'standard_user', user: null, loading: false } as any },
         React.createElement(EnvironmentTab, makeEnvironmentProps(parcel)),
       );

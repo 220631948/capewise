@@ -398,7 +398,7 @@ describe('Memoized root context providers', () => {
         } as unknown as React.ContextType<typeof AuthContext>;
 
         return React.createElement(
-          AuthContext.Provider,
+          AuthContext,
           { value: authValue },
           React.createElement(
             ImpersonationProvider,
@@ -465,12 +465,12 @@ describe('Memoized root context providers', () => {
         } as unknown as React.ContextType<typeof AuthContext>;
 
         return (
-          <AuthContext.Provider value={authValue}>
+          <AuthContext value={authValue}>
             <ThemeProvider defaultTheme="light" storageKey="test-theme-key">
               <MemoConsumer />
               <DirectProbe />
             </ThemeProvider>
-          </AuthContext.Provider>
+          </AuthContext>
         );
       };
 

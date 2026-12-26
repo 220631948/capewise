@@ -152,7 +152,7 @@ describe('Starter templates in ProjectsPage and WatchlistsPage', () => {
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={['/app/projects']}>
-          <AuthContext.Provider value={makeAuthValue()}>
+          <AuthContext value={makeAuthValue()}>
             <Routes>
               <Route
                 path="/app/projects"
@@ -167,7 +167,7 @@ describe('Starter templates in ProjectsPage and WatchlistsPage', () => {
               />
               <Route path="/app/projects/:id" element={<ProjectDetailProbe />} />
             </Routes>
-          </AuthContext.Provider>
+          </AuthContext>
         </MemoryRouter>
       );
     });
@@ -199,9 +199,9 @@ describe('Starter templates in ProjectsPage and WatchlistsPage', () => {
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={['/app/projects']}>
-          <AuthContext.Provider value={makeAuthValue()}>
+          <AuthContext value={makeAuthValue()}>
             <ProjectsPage />
-          </AuthContext.Provider>
+          </AuthContext>
         </MemoryRouter>
       );
     });
@@ -235,9 +235,9 @@ describe('Starter templates in ProjectsPage and WatchlistsPage', () => {
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={['/app/watchlists']}>
-          <AuthContext.Provider value={makeAuthValue()}>
+          <AuthContext value={makeAuthValue()}>
             <WatchlistsPage />
-          </AuthContext.Provider>
+          </AuthContext>
         </MemoryRouter>
       );
     });

@@ -395,9 +395,9 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
   );
 
   return (
-    <MapWorkspaceContext.Provider value={contextValue}>
+    <MapWorkspaceContext value={contextValue}>
       {children}
-    </MapWorkspaceContext.Provider>
+    </MapWorkspaceContext>
   );
 };
 
