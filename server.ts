@@ -373,18 +373,11 @@ import {
   getAdminDb,
 } from './src/server/firebaseAdmin.ts';
 import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
-import {
-  invalidateLayerTileCache,
-  buildLayerTileCacheKey,
-  setTileCacheEntry,
-} from './src/server/http/tileCache.ts';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { BigQuery } from '@google-cloud/bigquery';
 import fs from 'fs';
 import crypto from 'crypto';
-import geojsonvt from 'geojson-vt';
-import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
@@ -456,6 +449,7 @@ import {
   startTenantOverlayWorker,
 } from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
+import { createLayerTileService } from './src/server/tiles/layerTileService.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
@@ -4467,9 +4461,12 @@ async function startServer() {
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(TRANSPARENT_PNG);
   });
-  const tileCache: Record<string, any> = {};
   const propertyTileService = createPropertyTileService({
     cadastreParcelsStore: CADASTRE_PARCELS_STORE,
+  });
+
+  const layerTileService = createLayerTileService({
+    udzGeoJson: COCT_UDZ_GEOJSON as unknown as GeoJSON.FeatureCollection,
   });
 
   const propertiesTileFallbackHandler = createPropertiesTileFallbackHandler({
@@ -4492,29 +4489,6 @@ async function startServer() {
     return propertiesTileFallbackHandler(req, res, next);
   });
 
-  // Authoritative Western Cape Provincial Cadastre & Regional Farms GeoJSON (Decision D18)
-  let cachedProvincialCadastreGeoJson: unknown = null;
-
-  function getProvincialCadastreGeoJson(): unknown {
-    if (cachedProvincialCadastreGeoJson) {
-      return cachedProvincialCadastreGeoJson;
-    }
-    try {
-      const seedPath = path.join(process.cwd(), 'src/data/wcg_provincial_cadastre_seed.json');
-      if (fs.existsSync(seedPath)) {
-        const raw = fs.readFileSync(seedPath, 'utf8');
-        cachedProvincialCadastreGeoJson = JSON.parse(raw);
-        return cachedProvincialCadastreGeoJson;
-      }
-    } catch (err) {
-      console.warn('[Provincial Cadastre] Failed to load local seed file:', err);
-    }
-    return {
-      type: 'FeatureCollection',
-      features: []
-    };
-  }
-
   // Background hydration from authoritative live WCG Surveyor General MapServer endpoint
   (async () => {
     try {
@@ -4534,12 +4508,7 @@ async function startServer() {
             f.properties.MUNICIPALITY = f.properties.MUNICNAME || "";
             f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
           }
-          cachedProvincialCadastreGeoJson = data;
-          invalidateLayerTileCache(tileCache, [
-            'wcg-provincial-cadastre',
-            'provincial_cadastre',
-            'wcg_cadastre',
-          ]);
+          layerTileService.refreshProvincialCadastre(data as GeoJSON.FeatureCollection);
         }
       }
     } catch (err) {
@@ -4562,65 +4531,30 @@ async function startServer() {
     // Set cache headers
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader('Content-Type', 'application/x-protobuf');
-    
-    // Privilege- and tenant-scoped cache key so super_admin tiles never leak into
-    // non-admin buckets and one tenant never renders another tenant's layer tiles.
-    const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);
-    
+
     try {
-      let tileIndex = tileCache[cacheKey];
-      if (!tileIndex) {
-        let geojson: unknown = null;
-        const db = getDb();
-        if (db) {
-          try {
-            const doc = await db.collection('imported_geojson').doc(layerId).get();
-            if (doc.exists) {
-              const data = doc.data();
-              // Tenant ownership check: only the owning tenant (or super_admin)
-              // can render an imported layer's vector tiles.
-              if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {
-                return res.status(403).json({ error: 'Forbidden: Tenant mismatch for imported layer', code: 'TENANT_MISMATCH' });
-              }
-              geojson = data?.geojson;
-              if (!geojson && data?.features) {
-                geojson = { type: 'FeatureCollection', features: data.features };
-              }
-            }
-          } catch (e) {
-            console.warn('[Vector Tiles] Firestore lookup error for', layerId, e);
-          }
-        }
+      const result = await layerTileService.getTilePbf({
+        db: getDb() as any,
+        layerId,
+        z: Number(z),
+        x: Number(x),
+        y: Number(y),
+        callerTenant,
+        isSuper,
+      });
 
-        // Fallback for Western Cape provincial cadastre & regional farms
-        if (!geojson && (layerId === 'wcg-provincial-cadastre' || layerId === 'provincial_cadastre' || layerId === 'wcg_cadastre')) {
-          geojson = getProvincialCadastreGeoJson();
-        }
-
-        // Fallback for CoCT Urban Development Zone (UDZ) boundaries
-        if (!geojson && (layerId === 'cct-udz-boundary' || layerId === 'udz')) {
-          geojson = COCT_UDZ_GEOJSON;
-        }
-
-        if (!geojson) {
-          // Return 204 No Content for unpopulated layers so MapLibre does not record 404 network errors
-          return res.status(204).end();
-        }
-        
-        tileIndex = new geojsonvt(geojson as GeoJSON.FeatureCollection, { maxZoom: 20, indexMaxZoom: 7 });
-        setTileCacheEntry(tileCache, cacheKey, tileIndex);
+      if (result.status === 'forbidden') {
+        return res.status(403).json({ error: 'Forbidden: Tenant mismatch for imported layer', code: 'TENANT_MISMATCH' });
       }
-      
-      const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
-      if (!tile) {
-         return res.status(204).end();
+      if (result.status === 'empty') {
+        // Return 204 No Content for unpopulated layers or empty tiles so MapLibre does not record 404 network errors
+        return res.status(204).end();
       }
-      
-      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));
-      res.send(pbfBuffer);
+
+      return res.send(result.pbfBuffer);
     } catch (err) {
       console.error('Vector Tile Error:', err);
-      res.status(500).send('Tile generation failed');
+      return res.status(500).send('Tile generation failed');
     }
   });
 

@@ -115,18 +115,27 @@ test('P0-R2: /api/tiles/:layerId/:z/:x/:y.pbf is guarded by requireAuth()', () =
 
 test('P0-R2: tile layerId checks imported_geojson tenant ownership', () => {
   assertContains(
-    'P0-R2 tile layerId tenant check',
+    'P0-R2 tile layerId delegates to layerTileService',
     serverContent,
-    "if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {"
+    'const result = await layerTileService.getTilePbf({'
   );
   assertContains(
     'P0-R2 tile layerId 403 on mismatch',
     serverContent,
     "return res.status(403).json({ error: 'Forbidden: Tenant mismatch for imported layer', code: 'TENANT_MISMATCH' });"
   );
+  const layerTileServiceContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/server/tiles/layerTileService.ts'),
+    'utf8'
+  );
   assertContains(
-    'P0-R2 tile layerId privilege-scoped cache key',
-    serverContent,
+    'P0-R2 layerTileService tenant check',
+    layerTileServiceContent,
+    'if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {'
+  );
+  assertContains(
+    'P0-R2 layerTileService privilege-scoped cache key',
+    layerTileServiceContent,
     'const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);'
   );
 });
