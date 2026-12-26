@@ -296,3 +296,99 @@ test('generate-packet rejects missing or empty req.auth.identity.tenantId with 4
     }
   }
 });
+
+test('generate-packet applies Enterprise white-label branding with unreachable logo fallback while keeping seal intact', async () => {
+  const brandedDb = {
+    collection: (col: string) => ({
+      doc: (id: string) => ({
+        __col: col,
+        __id: id,
+        get: async () => {
+          if (col === 'tenants' && id === 'ent-val-tenant') {
+            return {
+              exists: true,
+              data: () => ({
+                id: 'ent-val-tenant',
+                name: 'Seeff Commercial Valuations',
+                tier: 'enterprise',
+                settings: { themeAccent: 'indigo', whiteLabeling: true },
+              }),
+            };
+          }
+          if (col === 'subscriptions' && id === 'ent-val-tenant') {
+            return {
+              exists: true,
+              data: () => ({
+                tenantId: 'ent-val-tenant',
+                plan: 'enterprise',
+                status: 'active',
+                exportsUsed: 0,
+                exportQuota: 20,
+              }),
+            };
+          }
+          return { exists: false, data: () => undefined };
+        },
+        set: async () => {},
+        collection: (sub: string) => ({
+          doc: (subId: string) => ({
+            get: async () => {
+              if (col === 'tenants' && id === 'ent-val-tenant' && sub === 'settings' && subId === 'branding') {
+                return {
+                  exists: true,
+                  data: () => ({
+                    agencyName: 'Seeff Commercial Valuations',
+                    primaryColorHex: '#4f46e5',
+                    logoUrl: 'http://127.0.0.1:1/unreachable-logo.png',
+                    customDisclaimer: 'Independent market valuation review by Seeff Commercial.',
+                    whiteLabeling: true,
+                  }),
+                };
+              }
+              return { exists: false, data: () => undefined };
+            },
+          }),
+        }),
+      }),
+      where: () => ({ limit: () => ({ get: async () => ({ empty: true, docs: [] }) }) }),
+    }),
+    runTransaction: async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
+      const tx = {
+        get: async () => ({ exists: true, data: () => ({ exportsUsed: 0, exportQuota: 20 }) }),
+        update: () => {},
+      };
+      return fn(tx);
+    },
+  };
+
+  const started = await startServerFor(
+    mount({
+      auth: {
+        identity: {
+          uid: 'ent-user',
+          tenantId: 'ent-val-tenant',
+          role: 'tenant_admin',
+          isSuperAdmin: false,
+        },
+      },
+      db: brandedDb,
+    })
+  );
+
+  try {
+    const res = await realFetch(`${started.baseUrl}/api/valuation/appeal/generate-packet`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ erfNumber: '7711', suburb: 'Claremont' }),
+    });
+    assert.equal(res.status, 200);
+    const json: any = await res.json();
+    assert.equal(json.success, true);
+    assert.match(json.filename, /^seeff_commercial_valuations_mpra_objection_erf_7711_.*\.pdf$/);
+    assert.ok(json.seal.hash && json.seal.shortCode);
+    const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
+    assert.ok(pdf.startsWith('%PDF-'), 'branded valuation appeal PDF must generate despite unreachable logo');
+  } finally {
+    await new Promise<void>((resolve) => started.server.close(() => resolve()));
+  }
+});
