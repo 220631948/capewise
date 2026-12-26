@@ -52,20 +52,13 @@ import { Building2, Search, Plus, Mail, RefreshCw, Edit2, Trash2 } from 'lucide-
 import { db } from '@/lib/firebase';
 import { collection, getDocs, serverTimestamp, doc, deleteDoc as firestoreDeleteDoc } from 'firebase/firestore';
 import { addDoc, updateDoc as firestoreUpdateDoc } from '@/lib/safeFirestore';
+import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { useAuth } from '@/contexts/AuthContext';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/Dialog';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
-
-function formatTenantDate(val: any): string {
-  if (!val) return 'N/A';
-  if (typeof val.toDate === 'function') return val.toDate().toLocaleDateString();
-  if (typeof val.seconds === 'number') return new Date(val.seconds * 1000).toLocaleDateString();
-  const d = new Date(val);
-  return isNaN(d.getTime()) ? 'N/A' : d.toLocaleDateString();
-}
 
 export const TenantsPage: React.FC = () => {
   useRouteMeta({ title: 'Tenant Directory — CapeWise GIS' });
@@ -335,7 +328,7 @@ export const TenantsPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-4 px-4 text-right transform-none text-[11px] font-mono text-surface-400 dark:text-surface-500">
-                      {formatTenantDate(tenant.createdAt)}
+                      {toFirestoreDate(tenant.createdAt, { allowString: true })?.toLocaleDateString() ?? 'N/A'}
                     </td>
                     <td className="py-4 px-4 text-right">
                       <div className="flex justify-end gap-2">
