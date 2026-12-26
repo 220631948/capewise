@@ -52,9 +52,24 @@
  * ============================================================
  */
 
+import { DataConfidenceTier } from './confidence';
+
 export type ValuationRollCycle = 'GV2018' | 'GV2022' | 'GV2025' | 'SV01' | 'SV02';
 
 export type AnomalySeverity = 'NORMAL' | 'MODERATE' | 'HIGH' | 'CRITICAL';
+
+export type EvidenceSourceType = 'provider' | 'manual_user_entry' | 'municipal_roll';
+
+export interface ValuationEvidenceProvenance {
+  tier: DataConfidenceTier;
+  sourceType: EvidenceSourceType;
+  providerName: string;
+  transferReference?: string;
+  deedNumber?: string;
+  retrievedAt: string;
+  cacheHit?: boolean;
+  licenseAttribution?: string;
+}
 
 export type AnomalyType = 
   | 'critical_overvaluation'
@@ -80,6 +95,9 @@ export interface ValuationRollRecord {
   monthlyRatesZar: number;
   annualRatesZar: number;
   valuationSource?: string;
+  providerName?: string;
+  retrievedAt?: string;
+  provenance?: ValuationEvidenceProvenance;
   // Dual-Model fields (SAPOA v City of Cape Town, 30 April 2026)
   uniformRateFactor?: number;
   uniformMonthlyRatesZar?: number;
@@ -109,6 +127,13 @@ export interface ComparableAppealEvidence {
   distanceMeters: number;
   varianceFromSubjectPercent: number;
   selected: boolean;
+  transferReference?: string;
+  deedNumber?: string;
+  providerName?: string;
+  retrievedAt?: string;
+  sourceType?: EvidenceSourceType;
+  provenanceTier?: DataConfidenceTier;
+  provenance?: ValuationEvidenceProvenance;
 }
 
 export interface ValuationAnomalyAnalysis {
@@ -117,12 +142,12 @@ export interface ValuationAnomalyAnalysis {
   suburb: string;
   address: string;
   coordinates: [number, number]; // [lng, lat] EPSG:4326
-  previousRoll: ValuationRollRecord; // GV2022
+  previousRoll: ValuationRollRecord | null; // GV2022 (null when unavailable)
   currentRoll: ValuationRollRecord;  // GV2025
-  varianceZar: number;
-  percentageChange: number;
+  varianceZar: number | null;
+  percentageChange: number | null;
   suburbMedianPercentageChange: number;
-  relativeAnomalyDelta: number; // Percentage points above suburb median
+  relativeAnomalyDelta: number | null; // Percentage points above suburb median
   anomalyType: AnomalyType;
   anomalySeverity: AnomalySeverity;
   anomalyScore: number; // 0-100 severity index
@@ -172,6 +197,10 @@ export interface MpraObjectionPayload {
   sg21Code?: string;
   objector: ObjectorDetails;
   rollValuationZar: number;
+  previousRollValuationZar?: number | null;
+  previousRollProvenance?: ValuationEvidenceProvenance | null;
+  currentRollProvenance?: ValuationEvidenceProvenance | null;
+  evidenceLookupDigest?: string | null;
   proposedValuationZar: number;
   currentRatesMonthlyZar: number;
   proposedRatesMonthlyZar: number;
@@ -200,10 +229,17 @@ export interface MpraObjectionPacketResponse {
   filename: string;
   pdfBase64: string;
   formType: MpraObjectionFormType;
+  seal?: {
+    hash: string;
+    shortCode: string;
+    verifiedAt: string;
+    evidenceProvenanceHash?: string;
+  };
   summary: {
     erfNumber: string;
     suburb: string;
     currentRollValuationZar: number;
+    previousRollValuationZar?: number | null;
     proposedValuationZar: number;
     valuationReductionZar: number;
     projectedMonthlySavingsZar: number;
@@ -212,6 +248,49 @@ export interface MpraObjectionPacketResponse {
     groundsCount: number;
     comparablesCount: number;
   };
+}
+
+export interface ValuationEvidenceLookupRequest {
+  erfNumber: string;
+  suburb?: string;
+  sg21Code?: string;
+  zoningCode?: string;
+  extentM2?: number;
+  coordinates?: [number, number];
+  radiusMeters?: number;
+  maxAgeDays?: number;
+}
+
+export interface ValuationEvidenceLookupResponse {
+  success: boolean;
+  status: 'ok' | 'partial' | 'unavailable' | 'provider_unconfigured' | 'quota_exceeded';
+  code?: string;
+  message?: string;
+  allowManualEntry: boolean;
+  retrievedAt: string;
+  provider: {
+    id: string;
+    name: string;
+    configured: boolean;
+    licenseNotice?: string;
+  };
+  cache: {
+    hit: boolean;
+    key: string;
+    cachedAt?: string;
+    expiresAt?: string;
+    ttlSeconds: number;
+  };
+  quota?: {
+    used: number;
+    limit: number;
+    remaining: number;
+  };
+  gv2022Roll: ValuationRollRecord | null;
+  gv2025Roll: ValuationRollRecord | null;
+  comparables: ComparableAppealEvidence[];
+  unavailableFields: Array<'gv2022Roll' | 'gv2025Roll' | 'comparables'>;
+  evidenceDigest: string;
 }
 
 export interface SuburbAnomalyScanItem {

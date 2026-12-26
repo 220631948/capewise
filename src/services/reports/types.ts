@@ -24,6 +24,7 @@ export interface CanonicalSealPayload {
   coordinates: [number, number]; // [lng, lat]
   generatedAt: string;           // ISO 8601
   tenantId: string;
+  evidenceProvenanceHash?: string;
 }
 
 export interface ReportSealRecord {

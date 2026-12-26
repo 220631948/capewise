@@ -44,6 +44,7 @@ export interface SubscriptionPlanDefinition {
   billingCycle: 'none' | 'monthly';
   maxUsers: number;
   exportQuota: number;
+  evidenceLookupQuota: number;
   popular?: boolean;
   features: readonly string[];
 }
@@ -60,6 +61,7 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'none',
     maxUsers: 2,
     exportQuota: 5,
+    evidenceLookupQuota: 5,
     features: [
       'Up to 2 workspace seats',
       '5 monthly parcel dossier exports',
@@ -76,6 +78,7 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 5,
     exportQuota: 50,
+    evidenceLookupQuota: 50,
     features: [
       'Up to 5 workspace seats',
       '50 monthly parcel dossier & CSV exports',
@@ -92,6 +95,7 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 15,
     exportQuota: 200,
+    evidenceLookupQuota: 250,
     popular: true,
     features: [
       'Up to 15 workspace seats',
@@ -109,6 +113,7 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 50,
     exportQuota: 1000,
+    evidenceLookupQuota: 1500,
     features: [
       'Up to 50 workspace seats',
       '1,000 monthly parcel dossier & CSV exports',

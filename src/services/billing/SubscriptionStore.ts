@@ -117,6 +117,51 @@ export class SubscriptionStore {
     });
   }
 
+  async recordEvidenceLookupUsage(
+    tenantId: string
+  ): Promise<{ allowed: boolean; remaining: number; used: number; limit: number }> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+
+    return this.deps.db.runTransaction(async (transaction) => {
+      const snap = await transaction.get(docRef);
+      if (!snap.exists) {
+        return { allowed: false, remaining: 0, used: 0, limit: 0 };
+      }
+
+      const data = snap.data() as SubscriptionRecord;
+      if (data.status !== 'active') {
+        const limit =
+          typeof data.evidenceLookupQuota === 'number'
+            ? data.evidenceLookupQuota
+            : PLAN_CATALOG[data.planId]?.evidenceLookupQuota ?? 0;
+        const used = data.evidenceLookupsUsed || 0;
+        return { allowed: false, remaining: 0, used, limit };
+      }
+
+      const planLimit = PLAN_CATALOG[data.planId]?.evidenceLookupQuota ?? 5;
+      const limit =
+        typeof data.evidenceLookupQuota === 'number' && data.evidenceLookupQuota >= 0
+          ? data.evidenceLookupQuota
+          : planLimit;
+      const used = data.evidenceLookupsUsed || 0;
+
+      if (used >= limit) {
+        return { allowed: false, remaining: 0, used, limit };
+      }
+
+      const nextUsed = used + 1;
+      const remaining = Math.max(0, limit - nextUsed);
+
+      transaction.update(docRef, {
+        evidenceLookupsUsed: nextUsed,
+        evidenceLookupQuota: limit,
+        updatedAt: new Date().toISOString(),
+      });
+
+      return { allowed: true, remaining, used: nextUsed, limit };
+    });
+  }
+
   async resetBillingCycleUsage(
     tenantId: string,
     newPeriodStart: string,
@@ -126,6 +171,7 @@ export class SubscriptionStore {
     await docRef.set(
       {
         exportsUsed: 0,
+        evidenceLookupsUsed: 0,
         currentPeriodStart: newPeriodStart,
         currentPeriodEnd: newPeriodEnd,
         updatedAt: new Date().toISOString(),
@@ -207,6 +253,7 @@ export class SubscriptionStore {
         planId: plan.id,
         status: 'active',
         exportQuota: plan.exportQuota,
+        evidenceLookupQuota: plan.evidenceLookupQuota,
         maxUsers: plan.maxUsers,
         monthlyPriceZar: plan.monthlyPriceZar,
         cancelAtPeriodEnd: false,

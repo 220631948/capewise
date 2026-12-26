@@ -72,6 +72,8 @@ export interface SubscriptionRecord {
   currentPeriodEnd: string;
   exportQuota: number;
   exportsUsed: number;
+  evidenceLookupQuota?: number;
+  evidenceLookupsUsed?: number;
   updatedAt: string;
   maxUsers?: number;
   monthlyPriceZar?: number;
