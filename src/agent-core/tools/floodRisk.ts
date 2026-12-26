@@ -62,6 +62,7 @@ import type {
   LngLat,
   ToolResult,
 } from '../types';
+import { haversineKilometersLngLat } from '../../utils/haversine';
 
 export interface FloodRiskInput {
   center: LngLat;
@@ -103,31 +104,17 @@ const CAPE_FLATS_CENTROID: LngLat = [18.5500, -34.0000];
 const COASTAL_BUFFER_KM = 2.0; // within 2 km of coast = coastal setback zone
 const CAPE_FLATS_BUFFER_KM = 5.0; // within 5 km of Cape Flats centroid = low-lying
 
-function haversineKm(a: LngLat, b: LngLat): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const [lon1, lat1] = a;
-  const [lon2, lat2] = b;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const rLat1 = toRad(lat1);
-  const rLat2 = toRad(lat2);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(rLat1) * Math.cos(rLat2) * Math.sin(dLon / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.sqrt(h)); // Earth radius in km
-}
-
 function distanceToNearestCoast(center: LngLat): number {
   let min = Infinity;
   for (const p of COASTLINE_POINTS) {
-    const d = haversineKm(center, p);
+    const d = haversineKilometersLngLat(center, p);
     if (d < min) min = d;
   }
   return min;
 }
 
 function distanceToCapeFlats(center: LngLat): number {
-  return haversineKm(center, CAPE_FLATS_CENTROID);
+  return haversineKilometersLngLat(center, CAPE_FLATS_CENTROID);
 }
 
 function classifyVerdict(

@@ -457,8 +457,8 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   className={cn(
                     "min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs transition-colors shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isPlaying
-                      ? "bg-state-warning text-surface-900 font-bold"
-                      : "bg-primary-600 text-surface-50 hover:bg-primary-500"
+                      ? "bg-state-warning-bg border border-state-warning-border text-state-warning font-bold"
+                      : "bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
                   )}
                   aria-label={isPlaying ? "Pause timeline animation" : "Animate timeline playback"}
                 >
