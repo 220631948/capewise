@@ -57,14 +57,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogC
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-
-function formatTenantDate(val: any): string {
-  if (!val) return 'N/A';
-  if (typeof val.toDate === 'function') return val.toDate().toLocaleDateString();
-  if (typeof val.seconds === 'number') return new Date(val.seconds * 1000).toLocaleDateString();
-  const d = new Date(val);
-  return isNaN(d.getTime()) ? 'N/A' : d.toLocaleDateString();
-}
+import { formatFirestoreLocaleDate } from '@/lib/firestoreDateFormat';
 
 export const TenantsPage: React.FC = () => {
   useRouteMeta({ title: 'Tenant Directory — CapeWise GIS' });
@@ -329,7 +322,7 @@ export const TenantsPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-4 px-4 text-right transform-none text-[11px] font-mono text-surface-400 dark:text-surface-500">
-                      {formatTenantDate(tenant.createdAt)}
+                      {formatFirestoreLocaleDate(tenant.createdAt, { parseStrings: true })}
                     </td>
                     <td className="py-4 px-4 text-right">
                       <div className="flex justify-end gap-2">

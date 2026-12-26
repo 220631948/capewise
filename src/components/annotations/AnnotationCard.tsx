@@ -29,7 +29,7 @@
  *   - Card / CardContent and Button from '@/components/ui'
  *   - lucide-react icons (MessageSquare, Clock, Trash2, MousePointer2,
  *     Map, Layers, FileText, Building2)
- *   - date-fns format for timestamp rendering
+ *   - @/lib/firestoreDateFormat (formatFirestoreCardDate) for timestamp rendering
  *
  * DATA FLOW:
  *   Input:
@@ -62,7 +62,7 @@ import {
   FileText,
   Building2
 } from 'lucide-react';
-import { format } from 'date-fns';
+import { formatFirestoreCardDate } from '@/lib/firestoreDateFormat';
 
 interface AnnotationCardProps {
   annotation: Annotation;
@@ -102,7 +102,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
                 </div>
                 <span className="text-[10px] text-surface-400 font-medium flex items-center gap-1">
                    <Clock className="h-2.5 w-2.5" />
-                   {annotation.updatedAt?.toMillis ? format(annotation.updatedAt.toMillis(), 'MMM d, yyyy') : 'Recently'}
+                   {formatFirestoreCardDate(annotation.updatedAt)}
                 </span>
              </div>
              <h3 className="font-semibold text-surface-900 leading-tight truncate">

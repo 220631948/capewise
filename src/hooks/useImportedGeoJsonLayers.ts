@@ -53,6 +53,7 @@
  * ============================================================
  */
 import { getDocs } from '@/lib/safeFirestore';
+import { getFirestoreTimestampCacheKey } from '@/lib/firestoreUtils';
 import { useState, useEffect, useRef } from 'react';
 import { db } from '../lib/firebase';
 import { collection, query, where, limit, onSnapshot } from 'firebase/firestore';
@@ -109,22 +110,6 @@ interface CachedLayerEntry {
   layerData: Record<string, any>;
 }
 
-function normalizeTimestampValue(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === 'number' || typeof value === 'string') return String(value);
-  if (value instanceof Date) return String(value.getTime());
-  if (typeof value === 'object') {
-    const obj = value as { toMillis?: () => number; seconds?: number; nanoseconds?: number };
-    if (typeof obj.toMillis === 'function') {
-      return String(obj.toMillis());
-    }
-    if (typeof obj.seconds === 'number') {
-      return `${obj.seconds}.${obj.nanoseconds ?? 0}`;
-    }
-  }
-  return null;
-}
-
 /**
  * Determines whether a parent `imported_geojson` document has finished its
  * subcollection feature writes and is safe to read.
@@ -154,7 +139,7 @@ export function getLayerFeatureVersionKey(layerData: Record<string, any> | null 
     parts.push(`fv:${String(explicitVersion)}`);
   }
 
-  const featuresUpdatedAt = normalizeTimestampValue(layerData.featuresUpdatedAt);
+  const featuresUpdatedAt = getFirestoreTimestampCacheKey(layerData.featuresUpdatedAt);
   if (featuresUpdatedAt !== null) {
     parts.push(`fua:${featuresUpdatedAt}`);
   }

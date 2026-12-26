@@ -54,6 +54,7 @@ import { useProfile } from '@/contexts/useProfile';
 import { Loader2, ServerCrash, Terminal, Globe, Calendar, Activity } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import { formatFirestoreAuditTimestamp } from '@/lib/firestoreDateFormat';
 
 // Since Recharts is requested typically via recharts library context
 import {
@@ -233,7 +234,7 @@ export const SuperAdminAuditDashboard = () => {
                        </span>
                        <span className="text-[10px] text-surface-400 flex items-center gap-1 font-mono">
                           <Calendar className="w-3 h-3" />
-                          {log.timestamp?.toDate ? log.timestamp.toDate().toLocaleString() : new Date().toLocaleString()}
+                          {formatFirestoreAuditTimestamp(log.timestamp)}
                        </span>
                      </div>
                      <span className="text-xs text-surface-300 truncate">

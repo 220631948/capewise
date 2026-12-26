@@ -21,7 +21,7 @@
  *
  * DEPENDENCIES:
  *   - @/hooks/useDrawings (Drawing type).
- *   - @/components/ui (Card, CardContent, Button); date-fns (format); lucide-react.
+ *   - @/components/ui (Card, CardContent, Button); @/lib/firestoreDateFormat (formatFirestoreCardDate); lucide-react.
  *
  * DATA FLOW:
  *   Input:
@@ -31,7 +31,7 @@
  *
  * CHANGE NOTES:
  *   - Icon selected by drawing.geometryType (Polygon/LineString/other).
- *   - Timestamp rendered only when drawing.updatedAt.toMillis is available.
+ *   - Timestamp rendered via formatFirestoreCardDate (falling back to 'Recently').
  *
  * AI AGENT NOTES:
  *   - Purely presentational; all mutation logic lives in the parent.
@@ -54,7 +54,7 @@ import {
   Pencil,
   GripVertical
 } from 'lucide-react';
-import { format } from 'date-fns';
+import { formatFirestoreCardDate } from '@/lib/firestoreDateFormat';
 
 interface DrawingCardProps {
   drawing: Drawing;
@@ -135,7 +135,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
                 <span>&bull;</span>
                 <span className="flex items-center gap-1">
                    <Clock className="h-2.5 w-2.5" />
-                   {drawing.updatedAt?.toMillis ? format(drawing.updatedAt.toMillis(), 'MMM d, yyyy') : 'Recently'}
+                   {formatFirestoreCardDate(drawing.updatedAt)}
                 </span>
              </div>
           </div>
