@@ -8343,7 +8343,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/add-member', requireAuth(), adminWriteLimiter, async (req, res) => {
+  app.post('/api/add-member', adminWriteLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     // Bearer verify + identity resolution handled by requireAuth (Phase 2); syncs users and user_profiles.

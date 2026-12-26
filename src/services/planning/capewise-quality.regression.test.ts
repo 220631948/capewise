@@ -967,9 +967,15 @@ async function main(): Promise<void> {
     const nextRoute = src.indexOf("app.post('/api/validateAccess'", anchor);
     const block = src.slice(anchor, nextRoute > anchor ? nextRoute : anchor + 6000);
     const headerLine = block.slice(0, block.indexOf('\n'));
+    const limiterIdx = headerLine.indexOf('adminWriteLimiter');
+    const authIdx = headerLine.indexOf('requireAuth()');
     assert.ok(
-      headerLine.includes('requireAuth()') && headerLine.includes('adminWriteLimiter'),
-      'POST /api/add-member must mount both requireAuth() and adminWriteLimiter'
+      limiterIdx > 0 && authIdx > 0,
+      'POST /api/add-member must mount both adminWriteLimiter and requireAuth()'
+    );
+    assert.ok(
+      limiterIdx < authIdx,
+      'POST /api/add-member must mount adminWriteLimiter before requireAuth() so authorization is rate-limited'
     );
     const reserveIdx = block.indexOf('reserveTenantSeat(');
     const createIdx = block.indexOf('createUser(');
