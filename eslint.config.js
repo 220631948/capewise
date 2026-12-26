@@ -58,6 +58,8 @@
  *     their named imports via no-restricted-syntax for src/ TS/TSX files.
  *   - 2026-12-25: blocked deprecated React 19 forwardRef (React.forwardRef and
  *     named forwardRef imports from react) via no-restricted-syntax for src/ TS/TSX files.
+ *   - 2026-12-26: blocked deprecated React 19 Context.Provider syntax via
+ *     custom-rules/no-deprecated-context-provider for src/ TS/TSX files.
  *
  * AI AGENT NOTES:
  *   - Keep custom-rules registration intact; do not re-enable no-unused-vars.
@@ -171,6 +173,7 @@ export default defineConfig(
       'custom-rules/no-clickable-non-semantic': 'error',
       'custom-rules/no-bare-outline-none': 'error',
       'custom-rules/no-raw-fixed-overlay': 'error',
+      'custom-rules/no-deprecated-context-provider': 'error',
       'custom-rules/require-accessible-table': 'error',
     },
   },

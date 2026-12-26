@@ -52,10 +52,10 @@ import { DealMutationError } from '@/hooks/useDeals';
 
 function TestProviders({ children }: { children: React.ReactNode }) {
   return React.createElement(
-    AuthContext.Provider,
+    AuthContext,
     { value: { user: null } as never },
     React.createElement(
-      WorkspaceContext.Provider,
+      WorkspaceContext,
       { value: { activeProject: null } as never },
       React.createElement(MemoryRouter, { initialEntries: ['/app/deals'] }, children),
     ),

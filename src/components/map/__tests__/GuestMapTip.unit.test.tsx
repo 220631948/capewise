@@ -171,12 +171,12 @@ describe('GuestMapTip', () => {
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={['/app/map']}>
-          <AuthContext.Provider value={makeAuthValue(options.user ?? null, options.isAuthReady ?? true)}>
+          <AuthContext value={makeAuthValue(options.user ?? null, options.isAuthReady ?? true)}>
             <Routes>
               <Route path="/app/map" element={<GuestMapTip />} />
               <Route path="/sign-up" element={<SignUpProbe />} />
             </Routes>
-          </AuthContext.Provider>
+          </AuthContext>
         </MemoryRouter>
       );
     });

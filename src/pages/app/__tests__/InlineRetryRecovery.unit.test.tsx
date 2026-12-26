@@ -229,7 +229,7 @@ describe('Inline retry recovery UI components', () => {
 
       await mount(
         React.createElement(
-          AuthContext.Provider,
+          AuthContext,
           { value: mockAuth as any },
           React.createElement(
             React.Fragment,

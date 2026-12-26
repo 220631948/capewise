@@ -578,9 +578,9 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
   );
 
   return (
-    <CompareContext.Provider value={value}>
+    <CompareContext value={value}>
       {children}
-    </CompareContext.Provider>
+    </CompareContext>
   );
 };
 

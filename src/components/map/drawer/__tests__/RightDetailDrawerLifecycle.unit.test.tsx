@@ -283,7 +283,7 @@ test('EnvironmentTab clears wildfireAssessment on parcel switch, aborts prior fe
 
   const renderEnvTab = (feature: Record<string, unknown>) =>
     React.createElement(
-      AuthContext.Provider,
+      AuthContext,
       { value: { role: 'standard_user', user: null, tenantId: null } as any },
       React.createElement(EnvironmentTab, makeProps(feature)),
     );

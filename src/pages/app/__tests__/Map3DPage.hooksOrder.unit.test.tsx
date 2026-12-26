@@ -184,13 +184,13 @@ describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () 
         MemoryRouter,
         { initialEntries: ['/app/map3d'] },
         React.createElement(
-          AuthContext.Provider,
+          AuthContext,
           { value: authValue },
           React.createElement(
-            WorkspaceContext.Provider,
+            WorkspaceContext,
             { value: workspaceValue },
             React.createElement(
-              ProfileContext.Provider,
+              ProfileContext,
               { value: profileValue },
               React.createElement(Map3DPage)
             )

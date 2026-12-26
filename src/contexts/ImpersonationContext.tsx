@@ -352,7 +352,7 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
   );
 
   return (
-    <ImpersonationContext.Provider value={value}>
+    <ImpersonationContext value={value}>
       {children}
       {toast && (
         <div
@@ -378,7 +378,7 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
           </InlineAlert>
         </div>
       )}
-    </ImpersonationContext.Provider>
+    </ImpersonationContext>
   );
 };
 

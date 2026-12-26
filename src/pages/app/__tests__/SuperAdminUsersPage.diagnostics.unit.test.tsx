@@ -177,7 +177,7 @@ describe('SuperAdminUsersPage and UserAuthSqlMismatchPanel shared diagnostics', 
         await act(async () => {
           root.render(
             React.createElement(
-              ProfileContext.Provider,
+              ProfileContext,
               { value: mockSuperAdminProfile },
               React.createElement(UserAuthSqlMismatchPanel, {
                 report: sampleReport,
@@ -220,7 +220,7 @@ describe('SuperAdminUsersPage and UserAuthSqlMismatchPanel shared diagnostics', 
         await act(async () => {
           root.render(
             React.createElement(
-              ProfileContext.Provider,
+              ProfileContext,
               { value: mockSuperAdminProfile },
               React.createElement(UserAuthSqlMismatchPanel),
             ),

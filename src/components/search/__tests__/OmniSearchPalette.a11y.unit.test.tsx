@@ -158,7 +158,7 @@ async function mountPalette(container: HTMLElement): Promise<{ root: Root; unmou
   await act(async () => {
     root.render(
       React.createElement(
-        AuthContext.Provider,
+        AuthContext,
         {
           value: {
             user: { uid: 'test-user', email: 'analyst@capewise.test' },
@@ -167,7 +167,7 @@ async function mountPalette(container: HTMLElement): Promise<{ root: Root; unmou
           } as never,
         },
         React.createElement(
-          ProfileContext.Provider,
+          ProfileContext,
           {
             value: {
               profile: { tenantId: 'tenant-test', role: 'standard_user' },
