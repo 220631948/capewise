@@ -212,50 +212,6 @@ export const deleteTenantRole = async (tenantId: string, roleId: string) => {
   await deleteDoc(doc(db, 'tenants', tenantId, 'roles', roleId));
 };
 
-
-export const createTenant = async (name: string) => {
-  const user = auth.currentUser;
-  if (!user) throw new Error('User must be authenticated to create a tenant.');
-
-  // Check if user already has a tenant
-  const userProfileRef = doc(db, 'users', user.uid);
-  const userProfile = await getDoc(userProfileRef);
-  if (userProfile.exists() && userProfile.data().tenantId) {
-    throw new Error('User is already associated with a tenant.');
-  }
-
-  const tenantId = `tenant-${Math.random().toString(36).substring(2, 9)}`;
-  const tenantRef = doc(db, 'tenants', tenantId);
-
-  const newTenant: Tenant = {
-    id: tenantId,
-    name,
-    ownerId: user.uid,
-    createdAt: serverTimestamp(),
-    maxUsers: 50,
-    currentUsers: 1,
-    status: 'active'
-  };
-
-  await setDoc(tenantRef, newTenant);
-
-  // Seed default tenant roles
-  const rolesRef = doc(db, 'tenants', tenantId, 'config', 'roles');
-  await setDoc(rolesRef, {
-    available: ['owner', 'analyst', 'viewer'],
-    updatedAt: serverTimestamp()
-  });
-
-  // Update user profile with tenant ID and owner role
-  await updateDoc(userProfileRef, {
-    tenantId,
-    role: 'owner',
-    updatedAt: serverTimestamp()
-  });
-
-  return tenantId;
-};
-
 export const getTenant = async (tenantId: string) => {
   const docRef = doc(db, 'tenants', tenantId);
   const snap = await getDoc(docRef);
