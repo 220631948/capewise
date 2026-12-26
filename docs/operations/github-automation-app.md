@@ -8,13 +8,13 @@ CHANGE NOTES:
 
 # GitHub Automation App Runbook
 
-Automated PR branch-sync workflows (`.github/workflows/auto-rebase-and-merge.yml` and `.github/workflows/update-jules-prs.yml`) require a dedicated GitHub App installation token to run `gh pr update-branch`.
+The automated PR branch-sync workflow (`.github/workflows/auto-rebase-and-merge.yml`) requires a dedicated GitHub App installation token to run `gh pr update-branch`.
 
 ## Why this App is required
 
 GitHub intentionally prevents commits pushed with `GITHUB_TOKEN` (`github-actions[bot]`) from triggering downstream `pull_request` workflows (or completes them immediately with `conclusion: action_required` and 0 jobs). Because the repository ruleset (`Protect Default Branch (master & main)`) enforces `strict_required_status_checks_policy: true` requiring `CI & Security Checks`, any branch update pushed with `GITHUB_TOKEN` leaves the pull request permanently `BLOCKED`.
 
-To prevent poisoning passing pull requests, both branch-sync workflows **fail closed**: when `AUTOMATION_APP_ID` or `AUTOMATION_APP_PRIVATE_KEY` is unset, or when `actions/create-github-app-token` fails to mint a token, `gh pr update-branch` is skipped and recorded as `Skipped (missing App token)` in the workflow step summary.
+To prevent poisoning passing pull requests, the branch-sync workflow **fails closed**: when `AUTOMATION_APP_ID` or `AUTOMATION_APP_PRIVATE_KEY` is unset, or when `actions/create-github-app-token` fails to mint a token, `gh pr update-branch` is skipped and recorded as `Skipped (missing App token)` in the workflow step summary.
 
 ## Minimum GitHub App permissions
 
