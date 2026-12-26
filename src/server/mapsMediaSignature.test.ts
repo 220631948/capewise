@@ -15,6 +15,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import {
   buildPlacesNearbyCacheKey,
   clampMapsMediaTtlSeconds,
@@ -175,8 +176,15 @@ describe('createRequireAuthOrMediaSignature middleware', () => {
   };
 
   const app = express();
+  const testMapsLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 100,
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
   app.get(
     '/api/streetview/static',
+    testMapsLimiter,
     createRequireAuthOrMediaSignature('streetview:static', fakeRequireAuth, {
       secret: TEST_SECRET,
       nowMs: () => nowMs,

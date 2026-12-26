@@ -31,7 +31,6 @@
  * DEPENDENCIES:
  *   - node:crypto (createHmac, createHash, randomBytes, timingSafeEqual)
  *   - express (type imports only)
- *   - ./authGuard.ts (extractBearerToken)
  *
  * DATA FLOW:
  *   Input:  Authenticated user UID + route scope (on mint) or incoming
@@ -44,6 +43,10 @@
  *     (/api/streetview/static, /api/maps/tiles/*, /api/maps/places/photo/*)
  *     without breaking browser Cache-Control or direct <img src> loading,
  *     and to replace raw base64 Firestore doc IDs in placesNearby.
+ *   - 2026-12-26: Simplified createRequireAuthOrMediaSignature to
+ *     unconditionally verify ?mediaToken and fall through to
+ *     requireAuthMiddleware, eliminating user-controlled security branch
+ *     conditions.
  *
  * AI AGENT NOTES:
  *   - Never accept Firebase ID tokens in query strings.
@@ -56,7 +59,6 @@
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import { extractBearerToken } from './authGuard.ts';
 
 export const MAPS_MEDIA_SCOPES = [
   'streetview:static',
@@ -256,33 +258,16 @@ export function createRequireAuthOrMediaSignature(
   options: { secret?: string; nowMs?: () => number } = {},
 ): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
-    const bearer = extractBearerToken(req);
-    if (bearer) {
-      requireAuthMiddleware(req, res, next);
-      return;
-    }
-
-    const rawMediaToken = req.query?.mediaToken;
-    if (typeof rawMediaToken === 'string' && rawMediaToken.trim().length > 0) {
-      const result = verifyMapsMediaToken(rawMediaToken, scope, {
-        secret: options.secret,
-        nowMs: options.nowMs ? options.nowMs() : undefined,
-      });
-      if (result.valid) {
-        next();
-        return;
-      }
-      res.status(401).json({
-        error: 'reason' in result && result.reason === 'expired' ? 'media signature expired' : 'invalid media signature',
-        code: 'UNAUTHENTICATED',
-      });
-      return;
-    }
-
-    res.status(401).json({
-      error: 'authentication or valid media signature required',
-      code: 'UNAUTHENTICATED',
+    const mediaResult = verifyMapsMediaToken(req.query?.mediaToken, scope, {
+      secret: options.secret,
+      nowMs: options.nowMs ? options.nowMs() : undefined,
     });
+    if (mediaResult.valid) {
+      next();
+      return;
+    }
+
+    requireAuthMiddleware(req, res, next);
   };
 }
 
