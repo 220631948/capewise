@@ -194,7 +194,7 @@ export const ProjectDetailPage: React.FC = () => {
       <Tabs
          value={activeTab}
          onValueChange={(value) => setActiveTab(value as 'overview' | 'evidence' | 'findings' | 'reports')}
-         className="flex flex-col h-full bg-surface-50 dark:bg-surface-900 overflow-y-auto"
+         className="flex flex-col h-full bg-surface-50 dark:bg-surface-900 overflow-y-auto scroll-pad-project-header"
       >
          {/* Detail Header & Navigation */}
          <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 shrink-0 sticky top-0 z-10">
