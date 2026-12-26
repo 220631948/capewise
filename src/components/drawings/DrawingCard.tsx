@@ -31,7 +31,7 @@
  *
  * CHANGE NOTES:
  *   - Icon selected by drawing.geometryType (Polygon/LineString/other).
- *   - Timestamp rendered only when drawing.updatedAt.toMillis is available.
+ *   - Timestamp parsed via toFirestoreTimestampMillis with 'Recently' fallback.
  *
  * AI AGENT NOTES:
  *   - Purely presentational; all mutation logic lives in the parent.
@@ -39,6 +39,7 @@
  */
 import React from 'react';
 import { Drawing } from '@/hooks/useDrawings';
+import { toFirestoreTimestampMillis } from '@/lib/firestoreUtils';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { ReorderControls } from '@/components/ui/ReorderControls';
@@ -135,7 +136,10 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
                 <span>&bull;</span>
                 <span className="flex items-center gap-1">
                    <Clock className="h-2.5 w-2.5" />
-                   {drawing.updatedAt?.toMillis ? format(drawing.updatedAt.toMillis(), 'MMM d, yyyy') : 'Recently'}
+                   {(() => {
+                     const updatedAtMs = toFirestoreTimestampMillis(drawing.updatedAt);
+                     return updatedAtMs !== null ? format(updatedAtMs, 'MMM d, yyyy') : 'Recently';
+                   })()}
                 </span>
              </div>
           </div>
