@@ -40,6 +40,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Gated the "Google Street View™" overlay badge on GoogleStreetView's
+ *     onStreetViewLoadedChange callback so attribution appears only when a genuine
+ *     Street View image loads (hidden during cadastral fallback or unavailable states).
  *   - 2026-12-24: Passed active parcel coordinates, area, zoning, suburb,
  *     erfNumber, parcelId, and municipalValuationZar into ComparableSalesPanel
  *     so ParcelDetailPage uses the shared cadastre-backed comparable engine.
@@ -135,6 +138,7 @@ export const ParcelDetailPage = ({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryTick, setRetryTick] = useState(0);
+  const [isStreetViewLoaded, setIsStreetViewLoaded] = useState(false);
 
   const parcelTitleOverride = parcelData?.erfNumber
     ? `ERF ${parcelData.erfNumber}`
@@ -962,13 +966,17 @@ export const ParcelDetailPage = ({
                          Street Level Context
                        </h3>
                        <div className="aspect-video bg-surface-100 rounded-xl overflow-hidden border border-surface-200 shadow-inner relative group">
-                          <GoogleStreetView 
-                             location={parcelData.center} 
+                          <GoogleStreetView
+                             location={parcelData.center}
+                             label={parcelData.erfNumber ? `ERF ${parcelData.erfNumber}` : undefined}
+                             onStreetViewLoadedChange={setIsStreetViewLoaded}
                              className="w-full h-full"
                           />
-                          <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-white text-[11px] px-2 py-0.5 rounded pointer-events-none">
-                             Google Street View™
-                          </div>
+                          {isStreetViewLoaded && (
+                            <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-surface-100 text-[11px] px-2 py-0.5 rounded pointer-events-none">
+                               Google Street View™
+                            </div>
+                          )}
                        </div>
                     </div>
                   )}
