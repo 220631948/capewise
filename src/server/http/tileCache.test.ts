@@ -654,7 +654,7 @@ describe('single-flight coalescing, negative caching, and async seed loading', (
         if (!tile) {
           return res.status(204).end();
         }
-        const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));
+        const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt(Object.fromEntries([[layerId, tile]])));
         return res.send(pbfBuffer);
       } catch {
         return res.status(500).send('Tile generation failed');

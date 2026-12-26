@@ -4551,7 +4551,8 @@ async function startServer() {
                 }
               } catch (e) {
                 firestoreLookupFailed = true;
-                console.warn('[Vector Tiles] Firestore lookup error for', layerId, e);
+                const safeLayerId = String(layerId).replace(/[\r\n]/g, '');
+                console.warn('[Vector Tiles] Firestore lookup error for', safeLayerId, e);
               }
             }
 
@@ -4601,7 +4602,7 @@ async function startServer() {
          return res.status(204).end();
       }
       
-      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));
+      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt(Object.fromEntries([[layerId, tile]])));
       res.send(pbfBuffer);
     } catch (err) {
       console.error('Vector Tile Error:', err);
