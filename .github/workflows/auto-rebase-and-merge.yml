@@ -70,8 +70,9 @@
 #   - 2026-12-26: split opt-out label handling so `manual-review` and
 #     `no-automerge` PRs still receive `gh pr update-branch` while
 #     keeping auto-merge disabled, while `do-not-merge` and
-#     `no-autoupdate` skip both; aligned full-sweep concurrency onto
-#     the shared `pr-branch-sync-sweep` group with `update-jules-prs.yml`.
+#     `no-autoupdate` skip both; retired `.github/workflows/update-jules-prs.yml`
+#     so this workflow is the sole owner of automated PR branch syncing
+#     under the `pr-branch-sync-sweep` concurrency group.
 #   - 2026-12-26: expanded prerequisite GitHub App token check and
 #     step-summary remediation notice to clarify that fallback
 #     `workflow_dispatch` recovery via `jules-pr-reconcile.yml` only
@@ -329,8 +330,8 @@ jobs:
 
             AUTOMERGE_STATUS="Already enabled"
             if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "no-automerge")' > /dev/null; then
-              echo "PR #$PR_NUM: skipping auto-merge due to opt-out label (manual-review / no-automerge)."
-              AUTOMERGE_STATUS="Skipped (manual-review / no-automerge)"
+              echo "PR #$PR_NUM: skipping auto-merge due to opt-out label (manual-review / opt-out)."
+              AUTOMERGE_STATUS="Skipped (manual-review / opt-out)"
               AUTOMERGE_SKIPPED_COUNT=$((AUTOMERGE_SKIPPED_COUNT + 1))
             elif [[ "$UPDATE_FAILED" == "true" ]]; then
               AUTOMERGE_STATUS="Skipped (branch update failed)"
@@ -367,7 +368,7 @@ jobs:
             echo "- Branches updated: $UPDATED_COUNT"
             echo "- Already up-to-date: $UP_TO_DATE_COUNT"
             echo "- Auto-merge newly enabled: $AUTOMERGE_ENABLED_COUNT"
-            echo "- Auto-merge skipped (manual-review / no-automerge): $AUTOMERGE_SKIPPED_COUNT"
+            echo "- Auto-merge skipped (manual-review / opt-out): $AUTOMERGE_SKIPPED_COUNT"
             echo "- Branch update skipped (draft / fork / do-not-merge / no-autoupdate / conflict): $SKIPPED_COUNT"
             echo "- Per-PR update errors: $ERROR_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
