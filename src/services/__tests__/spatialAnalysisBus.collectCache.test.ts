@@ -4,8 +4,8 @@
  * PURPOSE:
  *   Unit and regression tests for deterministic vector ingestion IDs,
  *   live-layer version counter invalidation, `collectAllVectorFeatures`
- *   snapshot caching, `WeakMap`-backed direct-caller deduplication without
- *   coordinate stringification, and end-to-end ID consistency with
+ *   snapshot caching, non-stringifying bucketed geometry hashing fallback
+ *   for direct untagged callers, and end-to-end ID consistency with
  *   `deriveFeatureId` and `resolveTableIdsToFeatures`.
  *
  * RESPONSIBILITIES:
@@ -20,8 +20,8 @@
  *   - Verify immediate cache invalidation when active vector layers load,
  *     update, or unmount, or when `importedLayers`, `drawings`, or
  *     `includeMockFixtures` change
- *   - Verify direct untagged callers use `WeakMap` object identity without
- *     reading or stringifying `geometry.coordinates`
+ *   - Verify direct untagged callers never stringify `geometry.coordinates`,
+ *     deduplicate identical geometries, and hit the snapshot cache
  *   - Verify `deriveFeatureId` and `resolveTableIdsToFeatures` resolve the
  *     exact same deterministic IDs for untagged ingested features
  *
@@ -309,50 +309,41 @@ describe('collectAllVectorFeatures snapshot cache & invalidation', () => {
   });
 });
 
-describe('direct untagged caller WeakMap fallback (no coordinate stringification)', () => {
-  it('never reads geometry.coordinates for untagged features and deduplicates identical object refs', () => {
-    let coordReads = 0;
-    const rawRing = makePolygon(18.4241, -33.9249).coordinates;
+describe('direct untagged caller bucketed geometry fallback (no coordinate stringification)', () => {
+  it('never stringifies geometry.coordinates for untagged features, deduplicates identical geometries, and caches snapshot', () => {
+    const geom1 = makePolygon(18.4241, -33.9249);
+    const geom2 = makePolygon(18.4241, -33.9249);
+    const geom3 = makePolygon(18.4341, -33.9349);
 
-    const makeTrappedUntaggedFeature = (label: string): GeoJSON.Feature => {
-      const geom: Record<string, unknown> = { type: 'Polygon' };
-      Object.defineProperty(geom, 'coordinates', {
-        enumerable: true,
-        get() {
-          coordReads += 1;
-          return rawRing;
+    for (const geom of [geom1, geom2, geom3]) {
+      Object.defineProperty(geom.coordinates, 'toString', {
+        value() {
+          throw new Error('geometry.coordinates.toString() must not be called during deduplication');
         },
+        enumerable: false,
+        configurable: true,
       });
-      return {
-        type: 'Feature',
-        geometry: geom as unknown as GeoJSON.Polygon,
-        properties: { label },
-      };
-    };
+    }
 
-    const f1 = makeTrappedUntaggedFeature('first');
-    const f2 = makeTrappedUntaggedFeature('second-same-coords');
+    const f1: GeoJSON.Feature = { type: 'Feature', geometry: geom1, properties: { label: 'first' } };
+    const f2: GeoJSON.Feature = { type: 'Feature', geometry: geom2, properties: { label: 'second-same-coords' } };
+    const f3: GeoJSON.Feature = { type: 'Feature', geometry: geom3, properties: { label: 'third-distinct' } };
 
-    // Pass f1 twice (same object ref) and f2 once (distinct object ref) bypassing ingestion
+    // Pass f1 twice, f2 (identical geometry), and f3 (distinct geometry) bypassing ingestion
     const directImported = [
       {
         id: 'direct-bypass',
-        features: [f1, f1, f2],
+        features: [f1, f1, f2, f3],
       },
     ];
 
     const result = collectAllVectorFeatures({ importedLayers: directImported });
+    const cachedResult = collectAllVectorFeatures({ importedLayers: directImported });
 
-    assert.equal(
-      coordReads,
-      0,
-      `collectAllVectorFeatures must never touch geometry.coordinates for untagged features, observed ${coordReads} reads`,
-    );
-
-    const matchesF1 = result.filter((f) => f === f1);
-    const matchesF2 = result.filter((f) => f === f2);
-    assert.equal(matchesF1.length, 1, 'duplicate untagged object reference must be deduplicated');
-    assert.equal(matchesF2.length, 1, 'distinct untagged object instance must be preserved');
+    assert.strictEqual(result, cachedResult, 'repeat call with unchanged direct untagged inputs must hit snapshot cache');
+    assert.equal(result.length, 2, 'identical untagged geometries must be deduplicated keeping first occurrence');
+    assert.strictEqual(result[0], f1);
+    assert.strictEqual(result[1], f3);
   });
 });
 

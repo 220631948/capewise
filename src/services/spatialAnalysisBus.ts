@@ -36,7 +36,9 @@
  *   - getBufferPolygon(center, radiusInMeters, opts?): turf.buffer with guards
  *   - createParametricBuffer(center, distance, unit): validated buffer
  *   - validateLngLat / assertValidLngLat (EPSG:4326)
- *   - collectAllVectorFeatures(seam): single ingestion seam
+ *   - collectAllVectorFeatures(seam): single ingestion seam with O(1) explicit-ID
+ *     dedup and WeakMap-cached bucketed geometry hashing for untagged features
+ *   - computeGeometryFingerprint / geometriesEqual: zero-allocation geometry dedup helpers
  *   - isValidBufferRadius / formatDistance helpers
  *
  * DEPENDENCIES:
@@ -64,6 +66,10 @@
  *   - Non-Point geometries in nearby queries reduced to centroid for distance
  *   - A feature is dropped (not thrown) when geometry is malformed
  *   - Buffer creation enforces steps=64, EPSG:4326, Null-Island, range, radius guards
+ *   - 2026-12-26 perf: replaced geometry.coordinates template-string interpolation
+ *     in collectAllVectorFeatures with WeakMap-cached O(1) numeric geometry
+ *     fingerprinting, bucketed Map lookup, and zero-allocation recursive structural
+ *     equality fallback for untagged features.
  *   - 2026-12-21 perf: added WeakMap-cached numeric AABB pre-filtering
  *     (via computeAABB) and latitude-scaled padded radius bounding boxes to
  *     queryNearbyFeatures, queryFeaturesInPolygon, and queryIntersectingFeatures
@@ -72,10 +78,12 @@
  *     with modular @turf/* imports + `turf` shim (zero call-site changes).
  *   - 2026-12-26 perf: cached deduplicated `collectAllVectorFeatures` snapshots
  *     keyed by the live-layer version counter, `importedLayers` reference,
- *     `drawings` reference, and `includeMockFixtures` flag; replaced coordinate
- *     stringification fallback with a `WeakMap`-backed object identity key for
- *     direct callers bypassing ingestion. Layer-scoped ingestion IDs do not
- *     deduplicate identical untagged geometries across two different layers.
+ *     `drawings` reference, and `includeMockFixtures` flag; combines O(1)
+ *     explicit/ingestion ID deduplication (`getExplicitFeatureId`) with
+ *     WeakMap-cached bucketed geometry hashing (`computeGeometryFingerprint` +
+ *     `geometriesEqual`) for direct untagged callers bypassing ingestion.
+ *     Layer-scoped ingestion IDs do not deduplicate identical untagged
+ *     geometries across two different layers.
  *
  * AI AGENT NOTES:
  *   - Callers must pass coordinates as [lng, lat]; swapping silently corrupts
@@ -580,20 +588,217 @@ interface VectorFeaturesSnapshotCache {
 
 let vectorFeaturesSnapshotCache: VectorFeaturesSnapshotCache | null = null;
 
-// WeakMap-backed object identity key for untagged features passed directly to
-// collectAllVectorFeatures without passing through layer ingestion. Never
-// stringifies geometry.coordinates and allows GC once features are released.
-const untaggedFeatureIdentityKeys = new WeakMap<object, string>();
-let nextUntaggedFeatureSeq = 0;
+// Reusable IEEE-754 scratch buffer for zero-allocation numeric coordinate hashing
+const fingerprintFloatScratch = new Float64Array(1);
+const fingerprintUint32Scratch = new Uint32Array(fingerprintFloatScratch.buffer);
 
-function getUntaggedFeatureIdentityKey(feature: GeoJSON.Feature): string {
-  let key = untaggedFeatureIdentityKeys.get(feature);
-  if (key === undefined) {
-    nextUntaggedFeatureSeq += 1;
-    key = `__untagged_obj_${nextUntaggedFeatureSeq}`;
-    untaggedFeatureIdentityKeys.set(feature, key);
+// WeakMap cache keyed by GeoJSON.Geometry object reference (zero mutation, auto-GC)
+const geometryFingerprintCache = new WeakMap<GeoJSON.Geometry, number>();
+
+const FNV_OFFSET_BASIS = 0x811c9dc5;
+const FNV_PRIME = 0x01000193;
+const MAX_GEOMETRY_HASH_DEPTH = 16;
+
+function mixUint32(hash: number, value: number): number {
+  return Math.imul(hash ^ (value >>> 0), FNV_PRIME) >>> 0;
+}
+
+function mixFloat64(hash: number, value: number): number {
+  if (Number.isNaN(value)) {
+    return mixUint32(mixUint32(hash, 0x7ff80000), 0);
   }
-  return key;
+  // Normalize -0 to +0 so -0 and +0 hash identically, matching === equality
+  fingerprintFloatScratch[0] = value === 0 ? 0 : value;
+  hash = mixUint32(hash, fingerprintUint32Scratch[0]);
+  return mixUint32(hash, fingerprintUint32Scratch[1]);
+}
+
+function mixPosition(hash: number, pos: unknown): number {
+  if (!Array.isArray(pos)) {
+    return mixUint32(hash, 0x9e3779b9);
+  }
+  const len = pos.length;
+  hash = mixUint32(hash, len);
+  for (let i = 0; i < len; i++) {
+    const v = pos[i];
+    hash = typeof v === 'number' ? mixFloat64(hash, v) : mixUint32(hash, 0x85ebca6b);
+  }
+  return hash;
+}
+
+function mixSampledPositions(hash: number, positions: unknown): number {
+  if (!Array.isArray(positions)) {
+    return mixUint32(hash, 0x9e3779b9);
+  }
+  const len = positions.length;
+  hash = mixUint32(hash, len);
+  if (len === 0) return hash;
+  if (len <= 4) {
+    for (let i = 0; i < len; i++) {
+      hash = mixPosition(hash, positions[i]);
+    }
+    return hash;
+  }
+  hash = mixPosition(hash, positions[0]);
+  hash = mixPosition(hash, positions[len >> 2]);
+  hash = mixPosition(hash, positions[len >> 1]);
+  hash = mixPosition(hash, positions[(len * 3) >> 2]);
+  return mixPosition(hash, positions[len - 1]);
+}
+
+function mixSampledRingsOrLines(hash: number, sequences: unknown): number {
+  if (!Array.isArray(sequences)) {
+    return mixUint32(hash, 0x9e3779b9);
+  }
+  const len = sequences.length;
+  hash = mixUint32(hash, len);
+  if (len === 0) return hash;
+  if (len === 1) {
+    return mixSampledPositions(hash, sequences[0]);
+  }
+  if (len === 2) {
+    hash = mixSampledPositions(hash, sequences[0]);
+    return mixSampledPositions(hash, sequences[1]);
+  }
+  hash = mixSampledPositions(hash, sequences[0]);
+  hash = mixSampledPositions(hash, sequences[len >> 1]);
+  return mixSampledPositions(hash, sequences[len - 1]);
+}
+
+function mixSampledPolygons(hash: number, polygons: unknown): number {
+  if (!Array.isArray(polygons)) {
+    return mixUint32(hash, 0x9e3779b9);
+  }
+  const len = polygons.length;
+  hash = mixUint32(hash, len);
+  if (len === 0) return hash;
+  if (len === 1) {
+    return mixSampledRingsOrLines(hash, polygons[0]);
+  }
+  if (len === 2) {
+    hash = mixSampledRingsOrLines(hash, polygons[0]);
+    return mixSampledRingsOrLines(hash, polygons[1]);
+  }
+  hash = mixSampledRingsOrLines(hash, polygons[0]);
+  hash = mixSampledRingsOrLines(hash, polygons[len >> 1]);
+  return mixSampledRingsOrLines(hash, polygons[len - 1]);
+}
+
+function hashGeometry(geometry: GeoJSON.Geometry, depth: number): number {
+  let hash = FNV_OFFSET_BASIS;
+  if (depth > MAX_GEOMETRY_HASH_DEPTH) {
+    return mixUint32(hash, 0xdeadbeef);
+  }
+
+  switch (geometry.type) {
+    case 'Point':
+      hash = mixUint32(hash, 1);
+      return mixPosition(hash, geometry.coordinates);
+    case 'MultiPoint':
+      hash = mixUint32(hash, 2);
+      return mixSampledPositions(hash, geometry.coordinates);
+    case 'LineString':
+      hash = mixUint32(hash, 3);
+      return mixSampledPositions(hash, geometry.coordinates);
+    case 'MultiLineString':
+      hash = mixUint32(hash, 4);
+      return mixSampledRingsOrLines(hash, geometry.coordinates);
+    case 'Polygon':
+      hash = mixUint32(hash, 5);
+      return mixSampledRingsOrLines(hash, geometry.coordinates);
+    case 'MultiPolygon':
+      hash = mixUint32(hash, 6);
+      return mixSampledPolygons(hash, geometry.coordinates);
+    case 'GeometryCollection': {
+      hash = mixUint32(hash, 7);
+      const geoms = geometry.geometries;
+      if (!Array.isArray(geoms)) return mixUint32(hash, 0);
+      const len = geoms.length;
+      hash = mixUint32(hash, len);
+      if (len === 0) return hash;
+      if (len <= 8) {
+        for (let i = 0; i < len; i++) {
+          const child = geoms[i];
+          hash = mixUint32(hash, child ? computeGeometryFingerprintInternal(child, depth + 1) : 0);
+        }
+        return hash;
+      }
+      const indices = [0, len >> 2, len >> 1, (len * 3) >> 2, len - 1];
+      for (let i = 0; i < indices.length; i++) {
+        const child = geoms[indices[i]];
+        hash = mixUint32(hash, child ? computeGeometryFingerprintInternal(child, depth + 1) : 0);
+      }
+      return hash;
+    }
+    default: {
+      hash = mixUint32(hash, 0);
+      const unknownType = (geometry as { type?: unknown }).type;
+      if (typeof unknownType === 'string') {
+        hash = mixUint32(hash, unknownType.length);
+        for (let i = 0; i < unknownType.length; i++) {
+          hash = mixUint32(hash, unknownType.charCodeAt(i));
+        }
+      }
+      return hash;
+    }
+  }
+}
+
+function computeGeometryFingerprintInternal(geometry: GeoJSON.Geometry, depth: number): number {
+  if (!geometry || typeof geometry !== 'object') return 0;
+  const cached = geometryFingerprintCache.get(geometry);
+  if (cached !== undefined) return cached;
+  const fp = hashGeometry(geometry, depth);
+  geometryFingerprintCache.set(geometry, fp);
+  return fp;
+}
+
+/**
+ * Computes a fixed-size 32-bit unsigned numeric fingerprint for any GeoJSON Geometry
+ * in O(1) time using geometry type, coordinate structure counts, and sampled boundary
+ * coordinates. Cached in a WeakMap keyed by geometry reference without mutating inputs.
+ */
+export function computeGeometryFingerprint(geometry: GeoJSON.Geometry): number {
+  return computeGeometryFingerprintInternal(geometry, 0);
+}
+
+function coordinatesEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b)) return false;
+  const len = a.length;
+  if (len !== b.length) return false;
+  for (let i = 0; i < len; i++) {
+    const av = a[i];
+    const bv = b[i];
+    if (av === bv) continue;
+    if (!coordinatesEqual(av, bv)) return false;
+  }
+  return true;
+}
+
+/**
+ * Zero-allocation recursive structural equality check for two GeoJSON Geometry objects.
+ * Used as the exact collision-resolution fallback when untagged features share a fingerprint.
+ */
+export function geometriesEqual(a: GeoJSON.Geometry, b: GeoJSON.Geometry): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.type !== b.type) return false;
+
+  if (a.type === 'GeometryCollection' && b.type === 'GeometryCollection') {
+    const ag = a.geometries;
+    const bg = b.geometries;
+    if (ag === bg) return true;
+    if (!Array.isArray(ag) || !Array.isArray(bg) || ag.length !== bg.length) return false;
+    for (let i = 0; i < ag.length; i++) {
+      if (!geometriesEqual(ag[i], bg[i])) return false;
+    }
+    return true;
+  }
+
+  return coordinatesEqual(
+    (a as { coordinates?: unknown }).coordinates,
+    (b as { coordinates?: unknown }).coordinates
+  );
 }
 
 /**
@@ -607,9 +812,10 @@ function getUntaggedFeatureIdentityKey(feature: GeoJSON.Feature): string {
  *   version counter (and `window.vectorActiveLayersData` reference),
  *   `importedLayers` reference, `drawings` reference, and `includeMockFixtures`.
  * - Deduplicates by explicit `feature.id`, `properties.OBJECTID`, or
- *   `properties.ERF_NO`, falling back to a `WeakMap`-backed object identity key
- *   for direct callers that bypass layer ingestion (never stringifying
- *   `geometry.coordinates`).
+ *   `properties.ERF_NO`, falling back to `WeakMap`-cached numeric geometry
+ *   fingerprinting (`computeGeometryFingerprint`) and structural equality
+ *   (`geometriesEqual`) for direct callers that bypass layer ingestion (never
+ *   stringifying `geometry.coordinates`).
  * - Note: Layer-scoped ingestion IDs (`ingest:<layerId>:<index>`) assigned by
  *   `ActiveVectorLayer` and `useImportedGeoJsonLayers` do not deduplicate
  *   identical untagged geometries across two different layers.
@@ -727,17 +933,57 @@ export function collectAllVectorFeatures(opts?: {
     }
   }
 
-  // Deduplicate by explicit id/properties.OBJECTID/properties.ERF_NO keeping first
-  // occurrence; fall back to WeakMap object identity for direct untagged callers.
-  const seen = new Set<string>();
+  // Deduplicate keeping first occurrence:
+  // 1) Fast O(1) string-key set for explicit id / properties.OBJECTID / properties.ERF_NO
+  //    (including deterministic layer-scoped ingestion IDs from ActiveVectorLayer / useImportedGeoJsonLayers)
+  // 2) WeakMap-cached numeric geometry fingerprint buckets + exact structural equality fallback
+  //    for direct untagged callers bypassing layer ingestion
+  const seenIds = new Set<string>();
+  const seenGeometryBuckets = new Map<number, GeoJSON.Geometry | GeoJSON.Geometry[]>();
   const deduped: GeoJSON.Feature[] = [];
-  features.forEach((f) => {
-    const id = getExplicitFeatureId(f) ?? getUntaggedFeatureIdentityKey(f);
-    if (!seen.has(id)) {
-      seen.add(id);
+
+  for (let i = 0; i < features.length; i++) {
+    const f = features[i];
+    const explicitId = getExplicitFeatureId(f);
+
+    if (explicitId !== null) {
+      if (!seenIds.has(explicitId)) {
+        seenIds.add(explicitId);
+        deduped.push(f);
+      }
+      continue;
+    }
+
+    const geom = f.geometry;
+    const fp = computeGeometryFingerprint(geom);
+    const existing = seenGeometryBuckets.get(fp);
+
+    if (existing === undefined) {
+      seenGeometryBuckets.set(fp, geom);
+      deduped.push(f);
+      continue;
+    }
+
+    if (!Array.isArray(existing)) {
+      if (!geometriesEqual(existing, geom)) {
+        seenGeometryBuckets.set(fp, [existing, geom]);
+        deduped.push(f);
+      }
+      continue;
+    }
+
+    let isDuplicate = false;
+    for (let j = 0; j < existing.length; j++) {
+      if (geometriesEqual(existing[j], geom)) {
+        isDuplicate = true;
+        break;
+      }
+    }
+    if (!isDuplicate) {
+      existing.push(geom);
       deduped.push(f);
     }
-  });
+  }
 
   vectorFeaturesSnapshotCache = {
     liveVersion,
