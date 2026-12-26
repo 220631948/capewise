@@ -40,6 +40,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Gated the "Google Street View™" overlay badge on GoogleStreetView's
+ *     onStreetViewLoadedChange callback so attribution appears only when a genuine
+ *     Street View image loads (hidden during cadastral fallback or unavailable states).
  *   - 2026-12-24: Passed active parcel coordinates, area, zoning, suburb,
  *     erfNumber, parcelId, and municipalValuationZar into ComparableSalesPanel
  *     so ParcelDetailPage uses the shared cadastre-backed comparable engine.
@@ -77,13 +80,12 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
-import { buildDossierPdfDocument } from '@/services/dossierPdfService';
 import { GoogleStreetView } from '@/components/map/GoogleStreetView';
 import { GoogleNearbyPlaces } from '@/components/map/GoogleNearbyPlaces';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
 import { LinkToProjectDialog, type LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
 import { useCompareState } from '@/contexts/CompareContext';
-import { stripGeometryForStorage } from '@/services/comparisonDossierService';
+import { normalizeCompareParcelRecord } from '@/utils/compareParcelData';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { extractNearestProximity, isValidCoordinate, type ParcelProximitySummary } from '@/utils/parcelProximity';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
@@ -105,6 +107,7 @@ import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLP
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
 export interface ParcelDetailPageProps {
   fetchParcelById?: typeof getLiveErfRecordById;
@@ -134,6 +137,7 @@ export const ParcelDetailPage = ({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryTick, setRetryTick] = useState(0);
+  const [isStreetViewLoaded, setIsStreetViewLoaded] = useState(false);
 
   const parcelTitleOverride = parcelData?.erfNumber
     ? `ERF ${parcelData.erfNumber}`
@@ -231,7 +235,7 @@ export const ParcelDetailPage = ({
     const fetchProximity = async () => {
       setIsLoadingProximity(true);
       try {
-        const response = await fetch('/api/maps/placesNearby', {
+        const response = await fetchWithAuthRetry('/api/maps/placesNearby', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -307,6 +311,7 @@ export const ParcelDetailPage = ({
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
 
+      const { buildDossierPdfDocument } = await import('@/services/dossierPdfService');
       const pdfBytes = await buildDossierPdfDocument({
         erfNumber,
         suburb,
@@ -341,12 +346,14 @@ export const ParcelDetailPage = ({
     if (isComparing(parcelId)) {
       removeFromCompare(parcelId);
     } else {
+      const normalized = parcelData ? normalizeCompareParcelRecord(parcelData) : null;
       addToCompare({
         id: parcelId,
         type: 'parcel',
         title: parcelData?.erfNumber ? `ERF ${parcelData.erfNumber}` : `Parcel ${parcelId}`,
+        subtitle: parcelData?.suburb || parcelData?.allotmentArea || undefined,
         projectId: null,
-        ...(parcelData ? { data: stripGeometryForStorage(parcelData) } : {}),
+        ...(normalized ? { data: normalized } : {}),
       });
     }
   };
@@ -959,13 +966,17 @@ export const ParcelDetailPage = ({
                          Street Level Context
                        </h3>
                        <div className="aspect-video bg-surface-100 rounded-xl overflow-hidden border border-surface-200 shadow-inner relative group">
-                          <GoogleStreetView 
-                             location={parcelData.center} 
+                          <GoogleStreetView
+                             location={parcelData.center}
+                             label={parcelData.erfNumber ? `ERF ${parcelData.erfNumber}` : undefined}
+                             onStreetViewLoadedChange={setIsStreetViewLoaded}
                              className="w-full h-full"
                           />
-                          <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-white text-[11px] px-2 py-0.5 rounded pointer-events-none">
-                             Google Street View™
-                          </div>
+                          {isStreetViewLoaded && (
+                            <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-surface-100 text-[11px] px-2 py-0.5 rounded pointer-events-none">
+                               Google Street View™
+                            </div>
+                          )}
                        </div>
                     </div>
                   )}

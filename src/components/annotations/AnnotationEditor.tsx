@@ -358,7 +358,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
           <Button 
             onClick={handleSave} 
             disabled={isSaving || !title.trim()}
-            className="w-full h-9 bg-state-error-solid hover:bg-state-error-solid/90 text-white text-xs font-semibold"
+            className="w-full h-9 text-xs font-semibold"
           >
             {isSaving ? 'Saving...' : (initialTitle ? 'Update Annotation' : 'Save Annotation')}
           </Button>

@@ -7,7 +7,7 @@
  *   Hartebeesthoek94 Gauss Conform Transverse Mercator (Lo19 / EPSG:2048).
  *
  * RESPONSIBILITIES:
- *   - Transform between WGS84 [lng, lat] and Hartebeesthoek94 Lo19 (Y, X in metres).
+ *   - Transform WGS84 [lng, lat] to Hartebeesthoek94 Lo19 (Y, X in metres).
  *   - Enforce South African survey conventions: Westing Y (+West of CM), Southing X (+South of Equator).
  *   - Enforce EPSG:4326 invariants: Null-Island [0,0] rejection, range bounds.
  *   - Provide statutory survey formatting for Surveyor-General diagrams.
@@ -18,7 +18,6 @@
  *
  * KEY ELEMENTS:
  *   - wgs84ToLo19(lng, lat): Lo19Coordinates { y, x, centralMeridian: 19, crs: 'EPSG:2048' }
- *   - lo19ToWgs84(y, x): Wgs84Coordinates { lng, lat, crs: 'EPSG:4326' }
  *   - formatLoDisplay(coords): canonical statutory coordinate string
  * ============================================================
  */
@@ -30,12 +29,6 @@ export interface Lo19Coordinates {
   x: number; // Southing (metres south of equator)
   centralMeridian: 19;
   crs: 'EPSG:2048';
-}
-
-export interface Wgs84Coordinates {
-  lng: number;
-  lat: number;
-  crs: 'EPSG:4326';
 }
 
 // WGS84 / Hartebeesthoek94 ellipsoid parameters
@@ -103,66 +96,6 @@ export function wgs84ToLo19(lng: number, lat: number): Lo19Coordinates {
     x: Math.round(x * 100) / 100,
     centralMeridian: 19,
     crs: 'EPSG:2048',
-  };
-}
-
-/**
- * Transforms Hartebeesthoek94 Lo19 (Y, X) to WGS84 [lng, lat] (EPSG:4326).
- */
-export function lo19ToWgs84(y: number, x: number): Wgs84Coordinates {
-  if (Math.abs(y) <= 180 && Math.abs(x) <= 90) {
-    if (isValidLngLat([y, x])) {
-      return { lng: y, lat: x, crs: 'EPSG:4326' };
-    }
-  }
-
-  const cm = 19.0;
-  const m = -x;
-  const mu = m / (A * (1.0 - E2 / 4.0 - (3.0 * E2 * E2) / 64.0 - (5.0 * Math.pow(E2, 3)) / 256.0));
-  const e1 = (1.0 - Math.sqrt(1.0 - E2)) / (1.0 + Math.sqrt(1.0 - E2));
-
-  const phi1 =
-    mu +
-    ((3.0 * e1) / 2.0 - (27.0 * Math.pow(e1, 3)) / 32.0) * Math.sin(2.0 * mu) +
-    ((21.0 * e1 * e1) / 16.0 - (55.0 * Math.pow(e1, 4)) / 32.0) * Math.sin(4.0 * mu) +
-    ((151.0 * Math.pow(e1, 3)) / 96.0) * Math.sin(6.0 * mu);
-
-  const sinPhi1 = Math.sin(phi1);
-  const cosPhi1 = Math.cos(phi1);
-  const tanPhi1 = Math.tan(phi1);
-
-  const n1 = A / Math.sqrt(1.0 - E2 * sinPhi1 * sinPhi1);
-  const t1 = tanPhi1 * tanPhi1;
-  const c1 = E_PRIME2 * cosPhi1 * cosPhi1;
-  const r1 = (A * (1.0 - E2)) / Math.pow(1.0 - E2 * sinPhi1 * sinPhi1, 1.5);
-  const d = -y / n1;
-
-  const latRad =
-    phi1 -
-    ((n1 * tanPhi1) / r1) *
-      ((d * d) / 2.0 -
-        ((5.0 + 3.0 * t1 + 10.0 * c1 - 4.0 * c1 * c1 - 9.0 * E_PRIME2) * Math.pow(d, 4)) / 24.0 +
-        ((61.0 + 90.0 * t1 + 298.0 * c1 + 45.0 * t1 * t1 - 252.0 * E_PRIME2 - 3.0 * c1 * c1) * Math.pow(d, 6)) /
-          720.0);
-
-  const lngRad =
-    (d -
-      ((1.0 + 2.0 * t1 + c1) * Math.pow(d, 3)) / 6.0 +
-      ((5.0 - 2.0 * c1 + 28.0 * t1 - 3.0 * c1 * c1 + 8.0 * E_PRIME2 + 24.0 * t1 * t1) * Math.pow(d, 5)) /
-        120.0) /
-    cosPhi1;
-
-  const lat = (latRad * 180.0) / Math.PI;
-  const lng = cm - (lngRad * 180.0) / Math.PI;
-
-  if (!isValidLngLat([lng, lat])) {
-    throw new Error(`Computed WGS84 coordinate [${lng}, ${lat}] outside valid bounds.`);
-  }
-
-  return {
-    lng: Math.round(lng * 1000000) / 1000000,
-    lat: Math.round(lat * 1000000) / 1000000,
-    crs: 'EPSG:4326',
   };
 }
 

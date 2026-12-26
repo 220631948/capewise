@@ -96,6 +96,7 @@ import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'rea
 import { PublicLayout } from './layouts/PublicLayout';
 import { LandingPage } from '@/pages/Landing';
 import { AuthProvider, ensureAuthInitialized, isAuthRequiredPath } from '@/contexts/AuthContext';
+import { MotionPreferenceProvider, useMotionPreference } from '@/contexts/MotionPreferenceContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
 import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable';
@@ -352,6 +353,15 @@ const SeoHeroRouteGate = () => {
   return null;
 };
 
+const MotionConfigBridge: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isMotionReduced } = useMotionPreference();
+  return (
+    <MotionConfig reducedMotion={isMotionReduced ? 'always' : 'user'}>
+      {children}
+    </MotionConfig>
+  );
+};
+
 export default function App() {
   useEffect(() => {
     const el = document.getElementById('debug-initial-load');
@@ -359,9 +369,10 @@ export default function App() {
   }, []);
   
   return (
-    <MotionConfig reducedMotion="user">
-      <AuthProvider>
-        <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
+    <MotionPreferenceProvider>
+      <MotionConfigBridge>
+        <AuthProvider>
+          <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
           <OverlayRegistryProvider>
             <Suspense fallback={null}>
               <Toaster />
@@ -440,8 +451,9 @@ export default function App() {
               </Suspense>
             </BrowserRouter>
           </OverlayRegistryProvider>
-        </ThemeProvider>
-      </AuthProvider>
-    </MotionConfig>
+          </ThemeProvider>
+        </AuthProvider>
+      </MotionConfigBridge>
+    </MotionPreferenceProvider>
   );
 }

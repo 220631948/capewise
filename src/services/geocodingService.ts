@@ -8,30 +8,28 @@
  *
  * RESPONSIBILITIES:
  *   - Forward geocode: address text -> up to 5 GeocodeResult candidates via POST /api/geocode/forward.
- *   - Reverse geocode: lat/lng -> single GeocodeResult via POST /api/geocode/reverse.
  *   - Surface structured server errors (validation 400, auth 401, quota 429, upstream 502).
  *   - Coordinates are returned as EPSG:4326 [lng, lat]; consumers must not reorder.
  *
  * ARCHITECTURE ROLE:
  *   Thin client boundary over the server geocoding proxy. Replaces the previous
  *   client-side OpenCage/Nominatim direct calls that read VITE_OPENCAGE_API_KEY
- *   in the browser (a key-exposure violation of AGENTS.md §9.G).
+ *   in the browser (a key-exposure violation of AGENTS.md -> "Security, Roles & Tenancy").
  *
  * KEY ELEMENTS:
  *   - GeocodeResult: output shape (address, lat, lng, source, confidence).
  *   - geocodeAddress(address): POST /api/geocode/forward.
- *   - reverseGeocode(lat, lng): POST /api/geocode/reverse.
  *
  * DEPENDENCIES:
  *   - ../lib/robustFetch (fetchJson)
  *   - The Express /api/geocode/* routes (server-side OPENCAGE_API_KEY).
  *
  * DATA FLOW:
- *   Input: Address string, or numeric lat/lng pair.
- *   Output: GeocodeResult[] (forward) or GeocodeResult | null (reverse);
- *           empty array / null when all providers fail or input is empty.
+ *   Input: Address string.
+ *   Output: GeocodeResult[]; empty array when all providers fail or input is empty.
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Removed dead reverseGeocode export.
  *   - 2026-11-06: Rewrote to call /api/geocode/* server routes; removed
  *     client-side OPENCAGE_API_KEY, circuit breaker, and direct Nominatim calls.
  *   - No client-side retry/circuit breaker; the server route handles upstream fallback.
@@ -75,29 +73,5 @@ export async function geocodeAddress(address: string): Promise<GeocodeResult[]> 
   } catch (e) {
     console.warn('Forward geocoding failed', e);
     return [];
-  }
-}
-
-/**
- * Reverse geocode coordinates to an address via the server-side geocoding proxy.
- */
-export async function reverseGeocode(lat: number, lng: number): Promise<GeocodeResult | null> {
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-    return null;
-  }
-
-  try {
-    const data = await fetchJson<{ result: GeocodeResult | null; cached?: boolean }>(
-      '/api/geocode/reverse',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lat, lng }),
-      },
-    );
-    return data?.result ?? null;
-  } catch (e) {
-    console.warn('Reverse geocoding failed', e);
-    return null;
   }
 }
