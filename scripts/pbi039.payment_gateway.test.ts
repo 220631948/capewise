@@ -327,11 +327,11 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
   });
 
   test('10b. PayFast Webhook Signature: accepts valid signed payload and rejects tampered or malformed signatures', async () => {
-    const passphrase = 'test_passphrase_secret';
+    const signingSalt = 'test_signing_salt_value';
     const pfProvider = new PayFastPaymentProvider({
       merchantId: '10000100',
       merchantKey: '46f0cd694581a',
-      passphrase,
+      passphrase: signingSalt,
       isSandbox: true,
     });
 
@@ -346,7 +346,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       Object.keys(fields)
         .sort()
         .map((k) => `${k}=${encodeURIComponent(String((fields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
+        .join('&') + `&passphrase=${encodeURIComponent(signingSalt.trim())}`;
     const validSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
 
     assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: validSignature }), true);
@@ -357,7 +357,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       Object.keys(wrongMerchantFields)
         .sort()
         .map((k) => `${k}=${encodeURIComponent(String((wrongMerchantFields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
+        .join('&') + `&passphrase=${encodeURIComponent(signingSalt.trim())}`;
     const wrongMerchantSig = crypto.createHash('md5').update(wrongMerchantString).digest('hex');
     assert.equal(await pfProvider.verifyWebhook({}, { ...wrongMerchantFields, signature: wrongMerchantSig }), false);
 
@@ -367,7 +367,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       Object.keys(missingMerchantFields)
         .sort()
         .map((k) => `${k}=${encodeURIComponent(String((missingMerchantFields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
+        .join('&') + `&passphrase=${encodeURIComponent(signingSalt.trim())}`;
     const missingMerchantSig = crypto.createHash('md5').update(missingMerchantString).digest('hex');
     assert.equal(await pfProvider.verifyWebhook({}, { ...missingMerchantFields, signature: missingMerchantSig }), false);
 

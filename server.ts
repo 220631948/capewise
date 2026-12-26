@@ -760,6 +760,16 @@ const pmtilesDescriptorLimiter = rateLimit({
   }
 });
 
+const paymentWebhookLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 120,
+  message: { error: "Too many payment webhook requests, try again later.", code: "RATE_LIMITED" },
+  validate: {
+    trustProxy: false,
+    forwardedHeader: false
+  }
+});
+
 let firebaseConfig: FirebaseAdminConfig | null = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
 
@@ -2909,7 +2919,7 @@ async function startServer() {
   });
 
   // 2. Incoming PSP Webhook (PayFast ITN: recurring subscriptions & single-parcel dossiers)
-  app.post("/api/billing/webhook", async (req, res) => {
+  app.post("/api/billing/webhook", paymentWebhookLimiter, async (req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
@@ -7165,7 +7175,7 @@ async function startServer() {
   // 4c. Payment webhook — verifies signature, builds sealed PDF, saves seal,
   // uploads exact PDF bytes to Azure Blob Storage, and issues 24hr entitlement token.
   // Idempotent: duplicate webhook delivery short-circuits with alreadyProcessed=true.
-  app.post('/api/commercial/webhook/payment', async (req, res) => {
+  app.post('/api/commercial/webhook/payment', paymentWebhookLimiter, async (req, res) => {
     try {
       const rawBody = req.body || {};
       const headers = req.headers as Record<string, any>;

@@ -52,7 +52,7 @@ const firebaseConfig = JSON.parse(fs.readFileSync('firebase-applet-config.json',
 const PROJECT_ID = firebaseConfig.projectId;
 const MERCHANT_ID = '10000100';
 const MERCHANT_KEY = 'test_merchant_key_webhook_validation';
-const PASSPHRASE = 'test_passphrase_webhook_validation';
+const ITN_SIGNING_SALT = 'test_salt_webhook_validation';
 const HMAC_SECRET = 'test_hmac_secret_webhook_validation_regression_only';
 
 async function freePort(): Promise<number> {
@@ -72,7 +72,7 @@ function signPayFastPayload(fields: Record<string, string>): Record<string, stri
       .filter((k) => fields[k] !== undefined && fields[k] !== null && String(fields[k]).trim() !== '')
       .sort()
       .map((k) => `${k}=${encodeURIComponent(String(fields[k]).trim()).replace(/%20/g, '+')}`)
-      .join('&') + `&passphrase=${encodeURIComponent(PASSPHRASE.trim()).replace(/%20/g, '+')}`;
+      .join('&') + `&passphrase=${encodeURIComponent(ITN_SIGNING_SALT.trim()).replace(/%20/g, '+')}`;
   const signature = crypto.createHash('md5').update(paramString).digest('hex');
   return { ...fields, signature };
 }
@@ -147,7 +147,6 @@ async function startMockFirestoreGrpcServer() {
     createdAt: new Date().toISOString(),
   });
 
-  const dbPrefix = `projects/${PROJECT_ID}/databases/(default)/documents`;
   const nowTimestamp = { seconds: Math.floor(Date.now() / 1000), nanos: 0 };
 
   const extractKey = (fullName: string): string => {
@@ -249,7 +248,7 @@ async function startServer(firestoreEmulatorHost: string) {
     GCE_METADATA_HOST: '127.0.0.1:1',
     PAYFAST_MERCHANT_ID: MERCHANT_ID,
     PAYFAST_MERCHANT_KEY: MERCHANT_KEY,
-    PAYFAST_PASSPHRASE: PASSPHRASE,
+    PAYFAST_PASSPHRASE: ITN_SIGNING_SALT,
     PAYFAST_SANDBOX: 'true',
     PAYMENT_HMAC_SECRET: HMAC_SECRET,
     APP_BASE_URL: 'https://capewise.co.za',
