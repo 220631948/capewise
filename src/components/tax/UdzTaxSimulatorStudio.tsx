@@ -64,7 +64,13 @@ import { ErfRecord } from '@/types/spatial';
 import { formatZar } from '@/utils/formatters';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { UdzProjectType, UdzEligibilityResult, UdzAcquisitionMode } from '@/types/tax';
+import {
+  exportUdzCsv,
+  exportUdzPdf,
+  type UdzScenarioPin,
+} from '@/services/proformaExportService';
 import { Button } from '@/components/ui/Button';
+import { useToast } from '@/components/ui/useToast';
 import {
   Building,
   ShieldCheck,
@@ -75,8 +81,20 @@ import {
   HelpCircle,
   Clock,
   Sparkles,
-  Info
+  Info,
+  Download,
+  RefreshCw,
+  Trash2,
+  GitCompareArrows,
 } from 'lucide-react';
+
+const MAX_PINNED_SCENARIOS = 3;
+
+const PROJECT_TYPE_SHORT_LABELS: Record<UdzProjectType, string> = {
+  refurbishment: 'Refurbishment (5y)',
+  new_erection: 'New Erection (11y)',
+  low_cost_residential: 'Low-Cost (7y)',
+};
 
 export interface UdzTaxSimulatorStudioProps {
   feature?: ErfRecord | null;
@@ -163,6 +181,9 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
   const [taxRatePercent, setTaxRatePercent] = useState<number>(27); // 27% Corporate default
   const [discountRatePercent, setDiscountRatePercent] = useState<number>(10); // 10% Discount rate default
   const [showComplianceDetails, setShowComplianceDetails] = useState<boolean>(false);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [pinnedScenarios, setPinnedScenarios] = useState<UdzScenarioPin[]>([]);
+  const { toast } = useToast();
 
   const capexZarRef = React.useRef(capexZar);
   capexZarRef.current = capexZar;
@@ -202,6 +223,83 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       onNavigateMapZone(eligibility.zoneId);
     } else {
       window.dispatchEvent(new CustomEvent('map:activate-layer', { detail: { layerId: 'cct-udz-boundary' } }));
+    }
+  };
+
+  const handleCompareScenario = () => {
+    setPinnedScenarios((prev) => {
+      if (prev.length >= MAX_PINNED_SCENARIOS) {
+        return prev;
+      }
+      const nextIndex = prev.length + 1;
+      const pin: UdzScenarioPin = {
+        id: `udz-pin-${Date.now()}-${nextIndex}`,
+        label: `Scenario ${nextIndex}: ${PROJECT_TYPE_SHORT_LABELS[projectType]}`,
+        projectType,
+        acquisitionMode,
+        rawExpenditureZar: amortization.rawExpenditureZar,
+        totalQualifyingCapexZar: amortization.totalQualifyingCapexZar,
+        marginalTaxRatePercent: amortization.marginalTaxRatePercent,
+        discountRatePercent: amortization.discountRatePercent,
+        year1TaxShelterZar: amortization.annualSchedule[0]?.taxSavingsZar ?? 0,
+        totalTaxSavingsZar: amortization.totalTaxSavingsZar,
+        npvTaxSavingsZar: amortization.npvTaxSavingsZar,
+        createdAt: new Date().toISOString(),
+      };
+      return [...prev, pin];
+    });
+  };
+
+  const handleRemovePinnedScenario = (pinId: string) => {
+    setPinnedScenarios((prev) => prev.filter((item) => item.id !== pinId));
+  };
+
+  const handleExportCsv = () => {
+    try {
+      const filename = exportUdzCsv({
+        amortization,
+        eligibility,
+        erfNumber: feature?.erfNumber ?? null,
+        suburb: feature?.suburb ?? null,
+        pinnedScenarios,
+      });
+      toast({
+        title: 'UDZ Schedule CSV Exported',
+        description: `Downloaded ${filename}.`,
+        variant: 'default',
+      });
+    } catch (err) {
+      toast({
+        title: 'CSV Export Failed',
+        description: err instanceof Error ? err.message : 'Unable to export UDZ schedule CSV.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleExportPdf = async () => {
+    setIsExportingPdf(true);
+    try {
+      const filename = await exportUdzPdf({
+        amortization,
+        eligibility,
+        erfNumber: feature?.erfNumber ?? null,
+        suburb: feature?.suburb ?? null,
+        pinnedScenarios,
+      });
+      toast({
+        title: 'UDZ Report PDF Downloaded',
+        description: `Saved ${filename}.`,
+        variant: 'default',
+      });
+    } catch (err) {
+      toast({
+        title: 'PDF Export Failed',
+        description: err instanceof Error ? err.message : 'Unable to generate UDZ tax report PDF.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExportingPdf(false);
     }
   };
 
@@ -656,14 +754,59 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
 
       {/* Amortization Schedule Table */}
       <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 overflow-hidden shadow-xs">
-        <div className="p-4 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-            <FileText className="w-4 h-4 text-primary-500" />
-            Annual Depreciation Amortization Schedule ({amortization.annualSchedule.length} Years)
-          </h3>
-          <span className="text-xs text-surface-500 font-medium">
-            Section 13quat Schedule
-          </span>
+        <div className="p-4 border-b border-surface-200 dark:border-surface-800 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+              <FileText className="w-4 h-4 text-primary-500" aria-hidden="true" />
+              Annual Depreciation Amortization Schedule ({amortization.annualSchedule.length} Years)
+            </h3>
+            <span className="text-xs text-surface-500 font-medium">
+              Section 13quat Schedule
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleCompareScenario}
+              disabled={pinnedScenarios.length >= MAX_PINNED_SCENARIOS}
+              className="text-xs gap-1.5 cursor-pointer"
+            >
+              <GitCompareArrows className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                {pinnedScenarios.length >= MAX_PINNED_SCENARIOS
+                  ? `Compare (${MAX_PINNED_SCENARIOS}/${MAX_PINNED_SCENARIOS})`
+                  : 'Compare Scenario'}
+              </span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={isExportingPdf}
+              className="text-xs gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Export CSV</span>
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={handleExportPdf}
+              disabled={isExportingPdf}
+              className="text-xs gap-1.5 cursor-pointer"
+            >
+              {isExportingPdf ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{isExportingPdf ? 'Building PDF...' : 'Export PDF'}</span>
+            </Button>
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
@@ -714,6 +857,81 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Pinned Scenarios Side-by-Side Comparison Table */}
+      {pinnedScenarios.length > 0 && (
+        <div
+          aria-label="Pinned UDZ scenarios comparison"
+          className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 overflow-hidden shadow-xs"
+        >
+          <div className="p-4 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                <GitCompareArrows className="w-4 h-4 text-primary-500" aria-hidden="true" />
+                Scenario Comparison ({pinnedScenarios.length}/{MAX_PINNED_SCENARIOS} Pinned)
+              </h3>
+              <p className="text-[11px] text-surface-500">
+                Side-by-side comparison of qualifying capex, Year 1 shelter, total savings, and NPV.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPinnedScenarios([])}
+              className="text-xs font-medium text-surface-500 hover:text-state-error transition-colors cursor-pointer"
+            >
+              Clear All
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-surface-100 dark:bg-surface-800/60 text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-700 uppercase font-semibold">
+                <tr>
+                  <th className="py-2.5 px-4">Scenario</th>
+                  <th className="py-2.5 px-3 text-right">Qualifying Capex</th>
+                  <th className="py-2.5 px-3 text-right">Year 1 Shelter</th>
+                  <th className="py-2.5 px-3 text-right text-state-success">Total Savings</th>
+                  <th className="py-2.5 px-3 text-right text-primary-600 dark:text-primary-400">NPV Savings</th>
+                  <th className="py-2.5 px-3 text-right">Remove</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-200/60 dark:divide-surface-800">
+                {pinnedScenarios.map((pin) => (
+                  <tr key={pin.id} className="hover:bg-surface-100/80 dark:hover:bg-surface-800/40 transition-colors">
+                    <td className="py-2.5 px-4">
+                      <div className="font-semibold text-surface-900 dark:text-surface-100">{pin.label}</div>
+                      <div className="text-[10px] text-surface-500">
+                        {pin.marginalTaxRatePercent}% tax • {pin.discountRatePercent}% discount
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-medium tabular-nums">
+                      {formatZar(pin.totalQualifyingCapexZar)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-medium text-primary-600 dark:text-primary-400 tabular-nums">
+                      {formatZar(pin.year1TaxShelterZar)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-bold text-state-success tabular-nums">
+                      {formatZar(pin.totalTaxSavingsZar)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-semibold text-primary-600 dark:text-primary-400 tabular-nums">
+                      {formatZar(pin.npvTaxSavingsZar)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleRemovePinnedScenario(pin.id)}
+                        aria-label={`Remove ${pin.label}`}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-surface-400 hover:bg-surface-200 dark:hover:bg-surface-700 hover:text-state-error transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* SARS Statutory Requirements Accordion */}
       <div className="bg-surface-50 dark:bg-surface-900/60 rounded-xl border border-surface-200 dark:border-surface-800 p-4">

@@ -13,7 +13,7 @@
  *   - Provide interactive rezoning scenario controls (zoning code, FAR, height, coverage)
  *   - Display real-time statutory metrics (GLA, units, bays, GDV, monthly rates)
  *   - Render AI statutory planning feasibility report with By-Law citations
- *   - Export assembly dossier as PDF or GeoJSON
+ *   - Export assembly dossier as PDF, CSV, or GeoJSON
  *
  * ARCHITECTURE ROLE:
  *   Mounted within RightDetailDrawer on the MapPage canvas when multiple
@@ -85,6 +85,7 @@ import type {
 } from '@/types/siteAssembly';
 import { useToast } from '@/components/ui/useToast';
 import { downloadBlob } from '@/utils/blobDownload';
+import { exportAssemblyCsv, exportAssemblyPdf } from '@/services/proformaExportService';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
 
@@ -113,6 +114,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
   const [aiReport, setAiReport] = useState<StatutoryFeasibilityReport | null>(null);
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const { toast } = useToast();
 
   // Compute merged spatial properties
@@ -193,6 +195,61 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
     const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
     downloadBlob(blob, `capewise-assembly-${Date.now()}.geojson`);
+  };
+
+  // Export CSV feasibility table
+  const handleExportCsv = () => {
+    try {
+      const filename = exportAssemblyCsv({
+        parcels,
+        combinedAreaSqm,
+        combinedPerimeterMeters,
+        asIsScenario,
+        proposedScenario,
+        comparison,
+        aiReport,
+      });
+      toast({
+        title: 'CSV Exported',
+        description: `Downloaded ${filename} (${parcels.length} assembled erven).`,
+        variant: 'default',
+      });
+    } catch (err) {
+      toast({
+        title: 'CSV Export Failed',
+        description: err instanceof Error ? err.message : 'Unable to generate assembly CSV.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  // Export vector PDF dossier
+  const handleExportPdf = async () => {
+    setIsExportingPdf(true);
+    try {
+      const filename = await exportAssemblyPdf({
+        parcels,
+        combinedAreaSqm,
+        combinedPerimeterMeters,
+        asIsScenario,
+        proposedScenario,
+        comparison,
+        aiReport,
+      });
+      toast({
+        title: 'PDF Dossier Downloaded',
+        description: `Saved ${filename} (${parcels.length}-Erf assembly, ${combinedAreaSqm.toLocaleString()} m²).`,
+        variant: 'default',
+      });
+    } catch (err) {
+      toast({
+        title: 'PDF Export Failed',
+        description: err instanceof Error ? err.message : 'Unable to build assembly PDF dossier.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   if (parcels.length === 0) {
@@ -616,25 +673,37 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
       {/* Studio Footer Action Bar */}
       <div className="p-3 border-t border-surface-200 bg-surface-100/90 flex items-center gap-2">
         <button
+          type="button"
           onClick={handleExportGeoJson}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors"
+          disabled={isExportingPdf}
+          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
         >
-          <Download className="w-3.5 h-3.5" />
+          <Download className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Export GeoJSON</span>
         </button>
 
         <button
-          onClick={() => {
-            toast({
-              title: 'Dossier Queued',
-              description: `Exporting ${parcels.length}-Erf statutory assembly report (${combinedAreaSqm.toLocaleString()} m²).`,
-              variant: 'default',
-            });
-          }}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors shadow-sm"
+          type="button"
+          onClick={handleExportCsv}
+          disabled={isExportingPdf}
+          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
         >
-          <FileText className="w-3.5 h-3.5" />
-          <span>PDF Dossier</span>
+          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Export CSV</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleExportPdf}
+          disabled={isExportingPdf}
+          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors shadow-sm disabled:opacity-50"
+        >
+          {isExportingPdf ? (
+            <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+          )}
+          <span>{isExportingPdf ? 'Building PDF...' : 'PDF Dossier'}</span>
         </button>
       </div>
     </div>

@@ -56,6 +56,8 @@ import {
   Info,
   Droplets,
   Trash2,
+  Download,
+  FileText,
 } from 'lucide-react';
 import {
   COCT_POST_SAPOA_2026_27_FACTORS,
@@ -65,9 +67,91 @@ import {
 } from '@/services/SpatialComputationService';
 import type { CoctWaterMeterSizeMm } from '@/components/property/coctUtilityTariffs';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
+import {
+  exportRatesCsv,
+  exportRatesPdf,
+  type RatesSnapshotRecord,
+} from '@/services/proformaExportService';
+import { useToast } from '@/components/ui/useToast';
 import { formatZar } from '@/utils/formatters';
 
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
+const MAX_SAVED_SNAPSHOTS = 5;
+
+function getRatesSnapshotStorageKey(erfNumber?: string): string {
+  return `capewise:rates-snapshot:${erfNumber || 'custom'}`;
+}
+
+function isValidCategory(value: unknown): value is CoctRatesCategory {
+  return value === 'residential' || value === 'commercial' || value === 'industrial';
+}
+
+function normalizeSnapshotItem(
+  raw: unknown,
+  fallbackErf: string | null,
+  index: number
+): RatesSnapshotRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const marketValueZar = Number(obj.marketValueZar);
+  const monthlyRatesZar = Number(obj.monthlyRatesZar);
+  if (!Number.isFinite(marketValueZar) || !Number.isFinite(monthlyRatesZar)) {
+    return null;
+  }
+  const category: CoctRatesCategory = isValidCategory(obj.category) ? obj.category : 'residential';
+  const meterCandidate = Number(obj.meterSizeMm);
+  const meterSizeMm = (
+    [15, 20, 25, 40, 50, 80, 100, 150].includes(meterCandidate) ? meterCandidate : 15
+  ) as CoctWaterMeterSizeMm;
+  const annualRatesZar = Number.isFinite(Number(obj.annualRatesZar))
+    ? Number(obj.annualRatesZar)
+    : Math.round(monthlyRatesZar * 12);
+  const rateFactor = Number.isFinite(Number(obj.rateFactor))
+    ? Number(obj.rateFactor)
+    : category === 'residential'
+      ? COCT_POST_SAPOA_2026_27_FACTORS.residential
+      : COCT_POST_SAPOA_2026_27_FACTORS.commercial;
+  const savedAt =
+    typeof obj.savedAt === 'string' && obj.savedAt.trim()
+      ? obj.savedAt
+      : new Date().toISOString();
+  const id =
+    typeof obj.id === 'string' && obj.id.trim()
+      ? obj.id
+      : `snap-${savedAt}-${index}`;
+
+  return {
+    id,
+    erfNumber: typeof obj.erfNumber === 'string' ? obj.erfNumber : fallbackErf,
+    marketValueZar,
+    category,
+    meterSizeMm,
+    monthlyRatesZar,
+    annualRatesZar,
+    rateFactor,
+    savedAt,
+  };
+}
+
+export function readRatesSnapshots(erfNumber?: string): RatesSnapshotRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage?.getItem(getRatesSnapshotStorageKey(erfNumber));
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    const fallbackErf = erfNumber ?? null;
+    if (Array.isArray(parsed)) {
+      return parsed
+        .map((item, idx) => normalizeSnapshotItem(item, fallbackErf, idx))
+        .filter((item): item is RatesSnapshotRecord => item !== null)
+        .slice(0, MAX_SAVED_SNAPSHOTS);
+    }
+    const migrated = normalizeSnapshotItem(parsed, fallbackErf, 0);
+    return migrated ? [migrated] : [];
+  } catch {
+    return [];
+  }
+}
 
 export type RatesUiState =
   | 'loading'
@@ -179,8 +263,17 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   );
   const [saveNotice, setSaveNotice] = useState<'idle' | 'unauthorized' | 'saved'>('idle');
   const [retryCount, setRetryCount] = useState<number>(0);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [savedSnapshots, setSavedSnapshots] = useState<RatesSnapshotRecord[]>(() =>
+    readRatesSnapshots(erfNumber)
+  );
+  const { toast } = useToast();
 
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setSavedSnapshots(readRatesSnapshots(erfNumber));
+  }, [erfNumber]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -279,19 +372,107 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
       setSaveNotice('unauthorized');
       return;
     }
+    if (!calculation) return;
     try {
+      const existing = readRatesSnapshots(erfNumber);
+      const nextRecord: RatesSnapshotRecord = {
+        id: `snap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        erfNumber: erfNumber ?? null,
+        marketValueZar: calculation.marketValueZar,
+        category,
+        meterSizeMm,
+        monthlyRatesZar: calculation.monthlyRatesZar,
+        annualRatesZar: calculation.annualRatesZar,
+        rateFactor: calculation.rateFactor,
+        savedAt: new Date().toISOString(),
+      };
+      const updated = [nextRecord, ...existing].slice(0, MAX_SAVED_SNAPSHOTS);
       window.localStorage?.setItem(
-        `capewise:rates-snapshot:${erfNumber || 'custom'}`,
-        JSON.stringify({
-          marketValueZar: calculation?.marketValueZar ?? null,
-          category,
-          monthlyRatesZar: calculation?.monthlyRatesZar ?? null,
-          savedAt: new Date().toISOString(),
-        })
+        getRatesSnapshotStorageKey(erfNumber),
+        JSON.stringify(updated)
       );
+      setSavedSnapshots(updated);
       setSaveNotice('saved');
     } catch {
       setSaveNotice('unauthorized');
+    }
+  };
+
+  const handleRemoveSnapshot = (snapshotId: string) => {
+    const updated = savedSnapshots.filter((item) => item.id !== snapshotId);
+    setSavedSnapshots(updated);
+    try {
+      const key = getRatesSnapshotStorageKey(erfNumber);
+      if (updated.length === 0) {
+        window.localStorage?.removeItem(key);
+      } else {
+        window.localStorage?.setItem(key, JSON.stringify(updated));
+      }
+    } catch {
+      // Ignore restricted storage environments cleanly
+    }
+  };
+
+  const handleLoadSnapshot = (snapshot: RatesSnapshotRecord) => {
+    setRawInput(String(snapshot.marketValueZar));
+    setCategory(snapshot.category);
+    setMeterSizeMm(snapshot.meterSizeMm);
+    setTouched(false);
+    setSaveNotice('idle');
+  };
+
+  const handleExportCsv = () => {
+    if (!calculation) return;
+    try {
+      const filename = exportRatesCsv({
+        calculation,
+        erfNumber: erfNumber ?? null,
+        zoning: zoning ?? null,
+        meterSizeMm,
+        includeFixedUtilities,
+        annexure6FixedVerified: ANNEXURE6_FIXED_UTILITIES_VERIFIED,
+        snapshots: savedSnapshots,
+      });
+      toast({
+        title: 'Rates CSV Exported',
+        description: `Downloaded ${filename}.`,
+        variant: 'default',
+      });
+    } catch (err) {
+      toast({
+        title: 'CSV Export Failed',
+        description: err instanceof Error ? err.message : 'Unable to export rates CSV.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleExportPdf = async () => {
+    if (!calculation) return;
+    setIsExportingPdf(true);
+    try {
+      const filename = await exportRatesPdf({
+        calculation,
+        erfNumber: erfNumber ?? null,
+        zoning: zoning ?? null,
+        meterSizeMm,
+        includeFixedUtilities,
+        annexure6FixedVerified: ANNEXURE6_FIXED_UTILITIES_VERIFIED,
+        snapshots: savedSnapshots,
+      });
+      toast({
+        title: 'Rates PDF Downloaded',
+        description: `Saved ${filename}.`,
+        variant: 'default',
+      });
+    } catch (err) {
+      toast({
+        title: 'PDF Export Failed',
+        description: err instanceof Error ? err.message : 'Unable to build rates PDF report.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExportingPdf(false);
     }
   };
 
@@ -603,7 +784,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             </div>
           )}
 
-          {/* Save / Workspace CTA & Unauthorized State */}
+          {/* Save / Export / Workspace CTA & Unauthorized State */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-surface-700/20">
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -611,8 +792,40 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 onClick={handleSaveSnapshot}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
-                <CheckCircle2 className="h-4 w-4" />
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                 <span>Save Estimate Snapshot</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                disabled={isExportingPdf}
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] disabled:opacity-50 ${
+                  isEditorial
+                    ? 'border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700'
+                    : 'border-surface-300 bg-surface-50 text-surface-800 hover:bg-surface-200/70'
+                }`}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>Export CSV</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportPdf}
+                disabled={isExportingPdf}
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] disabled:opacity-50 ${
+                  isEditorial
+                    ? 'border-primary-500/50 bg-primary-500/15 text-primary-300 hover:bg-primary-500/25'
+                    : 'border-primary-500/40 bg-primary-50 text-primary-700 hover:bg-primary-100'
+                }`}
+              >
+                {isExportingPdf ? (
+                  <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <FileText className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>{isExportingPdf ? 'Building PDF...' : 'Export PDF'}</span>
               </button>
 
               {isEditorial && (
@@ -646,6 +859,74 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
               </p>
             )}
           </div>
+
+          {/* Saved Snapshots Comparison Strip */}
+          {savedSnapshots.length > 0 && (
+            <div
+              aria-label="Saved rates snapshots comparison"
+              className={`mt-4 rounded-lg border p-3.5 space-y-2.5 ${
+                isEditorial
+                  ? 'border-surface-700 bg-surface-800/60'
+                  : 'border-surface-200 bg-surface-50'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className={`text-xs font-bold uppercase tracking-wider ${subtleTextClass}`}>
+                  Saved Snapshots ({savedSnapshots.length}/{MAX_SAVED_SNAPSHOTS})
+                </span>
+                <span className={`text-[11px] ${subtleTextClass}`}>
+                  Compare valuations &amp; categories
+                </span>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {savedSnapshots.map((snap) => (
+                  <div
+                    key={snap.id}
+                    className={`rounded-lg border p-2.5 text-xs flex flex-col justify-between gap-2 ${
+                      isEditorial
+                        ? 'border-surface-700 bg-surface-900/70'
+                        : 'border-surface-200 bg-surface-100/70'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleLoadSnapshot(snap)}
+                        className="text-left hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      >
+                        <p className={`font-mono font-bold ${headingTextClass}`}>
+                          {formatZar(snap.marketValueZar, WHOLE_ZAR_OPTIONS)}
+                        </p>
+                        <p className={`text-[11px] capitalize ${subtleTextClass}`}>
+                          {snap.category} • {snap.meterSizeMm}mm
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSnapshot(snap.id)}
+                        aria-label={`Remove saved snapshot ${formatZar(snap.marketValueZar, WHOLE_ZAR_OPTIONS)} ${snap.category}`}
+                        className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                          isEditorial
+                            ? 'text-surface-400 hover:bg-surface-800 hover:text-state-error'
+                            : 'text-surface-500 hover:bg-surface-200 hover:text-state-error'
+                        }`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="flex items-baseline justify-between border-t border-surface-700/15 pt-1.5 font-mono">
+                      <span className="font-bold text-primary-500">
+                        {formatZar(snap.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/mo
+                      </span>
+                      <span className={`text-[11px] ${subtleTextClass}`}>
+                        {formatZar(snap.annualRatesZar, WHOLE_ZAR_OPTIONS)}/yr
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Disclaimers */}
           <ul className={`mt-4 space-y-1 text-[11px] leading-relaxed ${subtleTextClass}`}>
