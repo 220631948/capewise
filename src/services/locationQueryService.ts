@@ -21,6 +21,7 @@
  *   - SpatialRelation union
  *   - LocationQueryParams / LocationQueryResult
  *   - selectByLocation(features, params)
+ *   - selectByLocationMultiSource(features, sources, params)
  *   - selectByDistance(features, center, meters)
  *
  * GEOMETRIC ACCURACY:
@@ -33,6 +34,11 @@
  *   parcel/point selection — not a cadastral overlay engine.
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added WeakMap-cached AABB pre-filtering via computeAABB and
+ *     computeRadiusBBox, hoisted loop-invariant query setup (buffered geometry,
+ *     query AABB, query area, anchor point, radius bbox) once per selectByLocation
+ *     call, and added selectByLocationMultiSource for candidate-skipping across
+ *     multi-source queries.
  *   - 2026-11-13: Created for Phase 4 Selection & Feature Inspection.
  *     Distances are always computed in meters (previous draft compared turf's
  *     default kilometres against a metres input).
@@ -51,6 +57,8 @@ import centroid from '@turf/centroid';
 import pointToPolygonDistance from '@turf/point-to-polygon-distance';
 import pointToLineDistance from '@turf/point-to-line-distance';
 import { assertValidLngLat, isValidLngLat, type LngLatTuple } from '@/types/domain';
+import { computeAABB } from '@/utils/spatialFilter';
+import { computeRadiusBBox } from '@/services/spatialAnalysisBus';
 
 export type SpatialRelation =
   | 'within'
@@ -80,9 +88,69 @@ export interface LocationQueryResult {
 }
 
 const AREA_TYPES = new Set(['Polygon', 'MultiPolygon']);
+const METERS_PER_DEG_UPPER_BOUND = 111320;
+/**
+ * Conservative bbox area threshold (m^2) below which `within` skips AABB
+ * disjoint rejection so tiny polygons (< 1 m^2) preserve the `area(remainder) < 1`
+ * tolerance in `fullyWithin`.
+ */
+const TINY_POLYGON_BBOX_AREA_GUARD_SQM = 2;
+
+type BBox = [number, number, number, number];
+
+interface PreparedQuery {
+  query: GeoJSON.Feature;
+  queryBox: BBox | null;
+  queryIsArea: boolean;
+  queryAreaSqm: number;
+  anchor: GeoJSON.Feature<GeoJSON.Point> | null;
+  radiusBox: BBox | null;
+}
 
 function isAreaGeometry(geometry: GeoJSON.Geometry | null | undefined): boolean {
   return !!geometry && AREA_TYPES.has(geometry.type);
+}
+
+function isBBoxDisjoint(a: BBox, b: BBox): boolean {
+  return a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3];
+}
+
+function approxBBoxAreaSqm(box: BBox): number {
+  const dLng = box[2] - box[0];
+  const dLat = box[3] - box[1];
+  if (!Number.isFinite(dLng) || !Number.isFinite(dLat) || dLng <= 0 || dLat <= 0) {
+    return 0;
+  }
+  const minAbsLat =
+    box[1] <= 0 && box[3] >= 0 ? 0 : Math.min(Math.abs(box[1]), Math.abs(box[3]));
+  const cosLat = Math.cos((minAbsLat * Math.PI) / 180);
+  return dLat * METERS_PER_DEG_UPPER_BOUND * dLng * METERS_PER_DEG_UPPER_BOUND * cosLat;
+}
+
+function isPointGeometryDisjoint(geom: GeoJSON.Point, queryBox: BBox): boolean {
+  const coords = geom.coordinates;
+  if (
+    Array.isArray(coords) &&
+    coords.length >= 2 &&
+    Number.isFinite(coords[0]) &&
+    Number.isFinite(coords[1])
+  ) {
+    const lng = coords[0];
+    const lat = coords[1];
+    return lng < queryBox[0] || lng > queryBox[2] || lat < queryBox[1] || lat > queryBox[3];
+  }
+  return false;
+}
+
+function isTargetDisjointFromBBox(target: GeoJSON.Feature, queryBox: BBox): boolean {
+  const geom = target.geometry;
+  if (!geom) return false;
+  if (geom.type === 'Point') {
+    return isPointGeometryDisjoint(geom, queryBox);
+  }
+  const targetBox = computeAABB(target);
+  if (!targetBox) return false;
+  return isBBoxDisjoint(targetBox, queryBox);
 }
 
 /** Recursively validate every [lng, lat] pair in a geometry. Throws on failure. */
@@ -182,15 +250,9 @@ function sharedArea(a: GeoJSON.Feature, b: GeoJSON.Feature): number {
   }
 }
 
-/** Minimum distance in meters from the query geometry to a target feature. */
-function distanceMetersTo(query: GeoJSON.Feature, target: GeoJSON.Feature): number {
+/** Minimum distance in meters from a precomputed query anchor point to a target feature. */
+function distanceMetersTo(anchor: GeoJSON.Feature<GeoJSON.Point>, target: GeoJSON.Feature): number {
   if (!target.geometry) return Number.POSITIVE_INFINITY;
-
-  // Anchor: the query point when it is a point, otherwise its centroid.
-  const anchor: GeoJSON.Feature<GeoJSON.Point> =
-    query.geometry?.type === 'Point'
-      ? (query as GeoJSON.Feature<GeoJSON.Point>)
-      : centroid(query);
 
   const targetGeometry = target.geometry;
 
@@ -236,36 +298,69 @@ function distanceMetersTo(query: GeoJSON.Feature, target: GeoJSON.Feature): numb
 
 function matchesRelation(
   target: GeoJSON.Feature,
-  query: GeoJSON.Feature,
+  prepared: PreparedQuery,
   relation: SpatialRelation,
   distanceMeters: number
 ): boolean {
   if (!target.geometry) return false;
 
+  const { query, queryBox, queryIsArea, queryAreaSqm, anchor, radiusBox } = prepared;
+
   switch (relation) {
     case 'intersects':
+      if (queryBox && isTargetDisjointFromBBox(target, queryBox)) return false;
       return safeIntersects(query, target);
-    case 'within':
+    case 'within': {
+      if (queryBox) {
+        if (target.geometry.type === 'Point') {
+          if (isPointGeometryDisjoint(target.geometry, queryBox)) return false;
+        } else {
+          const targetBox = computeAABB(target);
+          if (targetBox && isBBoxDisjoint(targetBox, queryBox)) {
+            if (
+              !(
+                queryIsArea &&
+                isAreaGeometry(target.geometry) &&
+                approxBBoxAreaSqm(targetBox) < TINY_POLYGON_BBOX_AREA_GUARD_SQM
+              )
+            ) {
+              return false;
+            }
+          }
+        }
+      }
       return fullyWithin(target, query);
-    case 'contains':
+    }
+    case 'contains': {
+      if (queryBox && isTargetDisjointFromBBox(target, queryBox)) {
+        if (!(queryIsArea && isAreaGeometry(target.geometry) && queryAreaSqm < 1)) {
+          return false;
+        }
+      }
       return fullyWithin(query, target);
+    }
     case 'overlaps': {
+      if (queryBox && isTargetDisjointFromBBox(target, queryBox)) return false;
       if (!safeIntersects(query, target)) return false;
       if (sharedArea(query, target) <= 0) return false;
       return !fullyWithin(target, query) && !fullyWithin(query, target);
     }
     case 'touches':
+      if (queryBox && isTargetDisjointFromBBox(target, queryBox)) return false;
       return safeIntersects(query, target) && sharedArea(query, target) <= 0;
     case 'crosses': {
+      if (queryBox && isTargetDisjointFromBBox(target, queryBox)) return false;
       if (!safeIntersects(query, target)) return false;
       // Mixed-dimension crossing: no areal target, or areal query over a line.
       const targetIsArea = isAreaGeometry(target.geometry);
-      if (targetIsArea && !isAreaGeometry(query.geometry)) return true;
+      if (targetIsArea && !queryIsArea) return true;
       return !targetIsArea && !fullyWithin(target, query);
     }
     case 'withinDistance': {
       if (!Number.isFinite(distanceMeters) || distanceMeters <= 0) return false;
-      return distanceMetersTo(query, target) <= distanceMeters;
+      if (!anchor) return false;
+      if (radiusBox && isTargetDisjointFromBBox(target, radiusBox)) return false;
+      return distanceMetersTo(anchor, target) <= distanceMeters;
     }
     default:
       return false;
@@ -321,8 +416,49 @@ export function selectByLocation(
     };
   }
 
+  const queryIsArea = isAreaGeometry(query.geometry);
+  const queryBox = computeAABB(query);
+  let queryAreaSqm = Number.POSITIVE_INFINITY;
+  if (relation === 'contains' && queryIsArea) {
+    try {
+      queryAreaSqm = area(query as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>);
+    } catch {
+      queryAreaSqm = 0;
+    }
+  }
+
+  let anchor: GeoJSON.Feature<GeoJSON.Point> | null = null;
+  let radiusBox: BBox | null = null;
+  if (relation === 'withinDistance') {
+    try {
+      anchor =
+        query.geometry?.type === 'Point'
+          ? (query as GeoJSON.Feature<GeoJSON.Point>)
+          : centroid(query);
+    } catch {
+      anchor = null;
+    }
+    if (
+      anchor &&
+      Array.isArray(anchor.geometry?.coordinates) &&
+      anchor.geometry.coordinates.length >= 2
+    ) {
+      const [lng, lat] = anchor.geometry.coordinates;
+      radiusBox = computeRadiusBBox([lng, lat], distanceMeters);
+    }
+  }
+
+  const prepared: PreparedQuery = {
+    query,
+    queryBox,
+    queryIsArea,
+    queryAreaSqm,
+    anchor,
+    radiusBox,
+  };
+
   const matched = features.filter((feature) =>
-    matchesRelation(feature, query, relation, distanceMeters)
+    matchesRelation(feature, prepared, relation, distanceMeters)
   );
 
   return {
@@ -330,6 +466,64 @@ export function selectByLocation(
     count: matched.length,
     totalCount: features.length,
     relation,
+  };
+}
+
+/**
+ * Runs a select-by-location query across multiple source geometries while
+ * excluding the source features once up front and skipping already-matched
+ * candidates on subsequent source iterations.
+ */
+export function selectByLocationMultiSource(
+  features: GeoJSON.Feature[],
+  sources: GeoJSON.Feature[],
+  params: Omit<LocationQueryParams, 'geometry'>,
+  queryFn: typeof selectByLocation = selectByLocation
+): LocationQueryResult {
+  const validSources = sources.filter((source) => Boolean(source?.geometry));
+  if (validSources.length === 0) {
+    return {
+      features: [],
+      count: 0,
+      totalCount: features.length,
+      relation: params.relation,
+      error: 'Select one or more features on the map to use as the source geometry.',
+    };
+  }
+
+  const excluded = new Set(validSources);
+  let remaining = features.filter((feature) => !excluded.has(feature));
+  const matched = new Set<GeoJSON.Feature>();
+
+  for (const source of validSources) {
+    const result = queryFn(remaining, {
+      ...params,
+      geometry: source.geometry,
+    });
+    if (result.error) {
+      return {
+        features: [],
+        count: 0,
+        totalCount: features.length,
+        relation: params.relation,
+        error: result.error,
+      };
+    }
+    if (result.features.length > 0) {
+      const newlyMatched = new Set(result.features);
+      result.features.forEach((feature) => matched.add(feature));
+      if (remaining.length > 0) {
+        remaining = remaining.filter((feature) => !newlyMatched.has(feature));
+      }
+    }
+  }
+
+  const matchedFeatures = Array.from(matched);
+  return {
+    features: matchedFeatures,
+    count: matchedFeatures.length,
+    totalCount: features.length,
+    relation: params.relation,
   };
 }
 
@@ -355,4 +549,4 @@ export function selectByDistance(
   });
 }
 
-export default { selectByLocation, selectByDistance, validateGeometry };
+export default { selectByLocation, selectByLocationMultiSource, selectByDistance, validateGeometry };
