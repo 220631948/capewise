@@ -39,6 +39,7 @@
  *   - TRACK R7: header badge relabeled SEED DATA — DEMO; seed banner + live parcel-comps CTA added (copy-only)
  *   - 2026-09-04 UI/UX: BigQuery results table gains caption/scope/tabular-nums.
  *   - 2026-12-25: Migrated deprecated Recharts Cell usages to Sector/Rectangle shape props.
+ *   - 2026-12-26: Wrapped all four Recharts visualizations in AccessibleChartContainer with dynamic summaries and sr-only data tables for tooltip-only charts.
  *
  * AI AGENT NOTES:
  *   - When wiring live data, preserve the AnalyticsData shape used by chart components
@@ -83,6 +84,7 @@ import {
   Lock
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
@@ -1308,7 +1310,23 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 <p className="text-xs text-surface-600 mt-0.5">Six-year historical value trend based on deeds data and municipal general valuations (GV).</p>
               </div>
               
-              <div className="relative w-full h-[300px] min-h-[300px] mt-6">
+              <AccessibleChartContainer
+                label="Average valuation progression trend area chart"
+                summary={
+                  currentData.valuationTrendOverTime.length > 0
+                    ? `${currentData.regionName} average valuation moved from ${formatZar(currentData.valuationTrendOverTime[0].avgValue)} in ${currentData.valuationTrendOverTime[0].year} to ${formatZar(currentData.valuationTrendOverTime[currentData.valuationTrendOverTime.length - 1].avgValue)} in ${currentData.valuationTrendOverTime[currentData.valuationTrendOverTime.length - 1].year} across ${currentData.valuationTrendOverTime.length} years.`
+                    : `${currentData.regionName} historical valuation progression.`
+                }
+                tableData={{
+                  caption: `Average Valuation Progression Trend (${currentData.regionName})`,
+                  headers: ['Year', 'Average Valuation'],
+                  rows: currentData.valuationTrendOverTime.map((point) => [
+                    point.year,
+                    formatZar(point.avgValue),
+                  ]),
+                }}
+                className="h-[300px] min-h-[300px] mt-6"
+              >
                 <ResponsiveContainer width="100%" height={300} minHeight={280} minWidth={100}>
                   <AreaChart data={currentData.valuationTrendOverTime} margin={{ top: 10, right: 10, left: 20, bottom: 0 }}>
                     <defs>
@@ -1333,7 +1351,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     <Area type="monotone" dataKey="avgValue" stroke="#2563EB" strokeWidth={2.5} fillOpacity={1} fill="url(#colorValue)" />
                   </AreaChart>
                 </ResponsiveContainer>
-              </div>
+              </AccessibleChartContainer>
             </div>
           )}
 
@@ -1351,7 +1369,15 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center mt-6">
-                <div className="relative w-full h-[300px] min-h-[300px]">
+                <AccessibleChartContainer
+                  label="Zoning classification share donut chart"
+                  summary={
+                    currentData.zoningDistribution.length > 0
+                      ? `${currentData.regionName} zoning share across ${currentData.zoningDistribution.length} classes: ${currentData.zoningDistribution.map((zone) => `${zone.name} ${zone.percentage}%`).join(', ')}.`
+                      : `${currentData.regionName} zoning distribution.`
+                  }
+                  className="h-[300px] min-h-[300px]"
+                >
                   <ResponsiveContainer width="100%" height={300} minHeight={280} minWidth={100}>
                     <PieChart>
                       <Pie
@@ -1370,7 +1396,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       />
                     </PieChart>
                   </ResponsiveContainer>
-                </div>
+                </AccessibleChartContainer>
 
                 <div className="space-y-3.5">
                   {currentData.zoningDistribution.map((zone) => (
@@ -1403,7 +1429,24 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 <p className="text-xs text-surface-600 mt-0.5">Segmented representation of suburban housing, premium apartments, and retail/industrial categories.</p>
               </div>
 
-              <div className="relative w-full h-[300px] min-h-[300px] mt-6">
+              <AccessibleChartContainer
+                label="Investment segment share bar chart"
+                summary={
+                  currentData.propertyTypeDistribution.length > 0
+                    ? `${currentData.regionName} property type share across ${currentData.propertyTypeDistribution.length} segments, led by ${currentData.propertyTypeDistribution[0].name} at ${currentData.propertyTypeDistribution[0].value}%.`
+                    : `${currentData.regionName} property type distribution.`
+                }
+                tableData={{
+                  caption: `Investment Segment Share (${currentData.regionName})`,
+                  headers: ['Segment', 'Share', 'Parcels'],
+                  rows: currentData.propertyTypeDistribution.map((segment) => [
+                    segment.name,
+                    `${segment.value}%`,
+                    segment.count,
+                  ]),
+                }}
+                className="h-[300px] min-h-[300px] mt-6"
+              >
                 <ResponsiveContainer width="100%" height={300} minHeight={280} minWidth={100}>
                   <BarChart 
                     layout="vertical" 
@@ -1427,7 +1470,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     <Bar dataKey="value" radius={[0, 6, 6, 0]} shape={renderPropertyTypeBarShape} />
                   </BarChart>
                 </ResponsiveContainer>
-              </div>
+              </AccessibleChartContainer>
             </div>
           )}
 
@@ -1444,7 +1487,23 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 <p className="text-xs text-surface-600 mt-0.5">Average estimated pricing comparison across primary residential nodes in the selected sector.</p>
               </div>
 
-              <div className="relative w-full h-[300px] min-h-[300px] mt-6">
+              <AccessibleChartContainer
+                label="Sub-market valuation benchmark bar chart"
+                summary={
+                  currentData.averagePriceBySubArea.length > 0
+                    ? `${currentData.regionName} average price benchmark across ${currentData.averagePriceBySubArea.length} sub-areas, led by ${currentData.averagePriceBySubArea[0].name} at ${formatZar(currentData.averagePriceBySubArea[0].value)}.`
+                    : `${currentData.regionName} sub-area average price benchmark.`
+                }
+                tableData={{
+                  caption: `Sub-Market Valuation Benchmark (${currentData.regionName})`,
+                  headers: ['Sub-Area', 'Average Price'],
+                  rows: currentData.averagePriceBySubArea.map((subArea) => [
+                    subArea.name,
+                    formatZar(subArea.value),
+                  ]),
+                }}
+                className="h-[300px] min-h-[300px] mt-6"
+              >
                 <ResponsiveContainer width="100%" height={300} minHeight={280} minWidth={100}>
                   <BarChart data={currentData.averagePriceBySubArea} margin={{ top: 10, right: 10, left: 15, bottom: 20 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
@@ -1462,7 +1521,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     <Bar dataKey="value" fill="#0e98d9" radius={[6, 6, 0, 0]} barSize={28} shape={renderSubAreaPriceBarShape} />
                   </BarChart>
                 </ResponsiveContainer>
-              </div>
+              </AccessibleChartContainer>
             </div>
           )}
 
