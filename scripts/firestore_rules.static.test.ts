@@ -336,3 +336,43 @@ test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant
   assert.match(rowsBody, /allow update, delete:\s*if\s+isDocTenantMember\(\)/);
 });
 
+test('Firestore Rules: /tenants/{tenantId}/system_internal/telemetrySummary and /user_onboarding/{uid} deny client writes', () => {
+  const telemetryMatch = rulesContent.match(/match\s+\/system_internal\/telemetrySummary\s*\{([\s\S]*?)\}/);
+  assert.ok(telemetryMatch, 'match /system_internal/telemetrySummary rule block must exist in firestore.rules');
+  assert.match(
+    telemetryMatch[1],
+    /allow read:\s*if\s+isTenantMember\(tenantId\)\s*\|\|\s*isSuperAdmin\(\);/,
+    'telemetrySummary must restrict reads to tenant members or super_admin',
+  );
+  assert.match(
+    telemetryMatch[1],
+    /allow write:\s*if\s+false;/,
+    'telemetrySummary must deny all client writes (Admin SDK only)',
+  );
+
+  const onboardingMatch = rulesContent.match(/match\s+\/user_onboarding\/\{uid\}\s*\{([\s\S]*?)\}/);
+  assert.ok(onboardingMatch, 'match /user_onboarding/{uid} rule block must exist in firestore.rules');
+  assert.match(
+    onboardingMatch[1],
+    /allow read:\s*if\s+isOwner\(uid\)\s*\|\|\s*isSuperAdmin\(\);/,
+    'user_onboarding must restrict reads to owner or super_admin',
+  );
+  assert.match(
+    onboardingMatch[1],
+    /allow write:\s*if\s+false;/,
+    'user_onboarding must deny all client writes (Admin SDK only)',
+  );
+});
+
+test('Firestore Rules: /tasks/{taskId} enforces tenant scoping while preserving legacy ownerUid access', () => {
+  const tasksMatch = rulesContent.match(/match\s+\/tasks\/\{taskId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(tasksMatch, 'match /tasks/{taskId} rule block must exist in firestore.rules');
+  const body = tasksMatch[1];
+
+  assert.ok(body.includes('isDocTenantMember()'), '/tasks/{taskId} must authorize tenant members');
+  assert.ok(body.includes('isRequestOwnerMatch() && isRequestTenantMatch()'), '/tasks/{taskId} create must require owner and tenant match');
+  assert.ok(body.includes('isTenantUnchanged()'), '/tasks/{taskId} update must enforce isTenantUnchanged()');
+  assert.ok(body.includes('isDocOwner()'), '/tasks/{taskId} must preserve legacy ownerUid compatibility');
+});
+
+

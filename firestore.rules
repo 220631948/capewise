@@ -158,6 +158,10 @@ service cloud.firestore {
       return isAuth() && resource.data.get('ownerUid', '') == request.auth.uid;
     }
 
+    function isLegacyUntenantedOwner() {
+      return isDocOwner() && (resource.data.get('tenantId', '') == '' || resource.data.get('tenantId', null) == null);
+    }
+
     // A tenant-less (solo) user stores documents tagged with their own uid.
     // Ownership therefore scopes correctly when the document carries no
     // tenantId at all, or carries one equal to the caller's own uid — never
@@ -354,6 +358,11 @@ service cloud.firestore {
         allow write: if false; // Server-only via Admin SDK
       }
 
+      match /system_internal/telemetrySummary {
+        allow read: if isTenantMember(tenantId) || isSuperAdmin();
+        allow write: if false; // Server-only via Admin SDK
+      }
+
       match /api_keys/{keyId} {
         allow read, write: if false; // Server-only via Admin SDK (hashed tokens)
       }
@@ -419,10 +428,18 @@ service cloud.firestore {
       allow delete: if isDocOwnerInScope() || isSuperAdmin();
     }
 
-    // ─── Tasks (user-scoped) ─────────────────────────────────────────
+    // ─── User Onboarding State (owner read; server Admin SDK writes) ─
+    match /user_onboarding/{uid} {
+      allow read: if isOwner(uid) || isSuperAdmin();
+      allow write: if false; // Server-only via Admin SDK
+    }
+
+    // ─── Tasks (tenant-scoped with legacy ownerUid compatibility) ────
     match /tasks/{taskId} {
-      allow read, write: if isDocOwner();
-      allow create: if isRequestOwnerMatch();
+      allow read: if isDocTenantMember() || isLegacyUntenantedOwner();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update: if (isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')))) || (isLegacyUntenantedOwner() && isRequestTenantMatch());
+      allow delete: if (isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')))) || isLegacyUntenantedOwner();
     }
 
     // ─── Watchlists (user-scoped) ────────────────────────────────────

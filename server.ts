@@ -595,6 +595,12 @@ import {
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
 import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
 import {
+  createTenantTelemetryHandler,
+  createGetOnboardingStateHandler,
+  createUpdateOnboardingStateHandler,
+  type TenantTelemetryRouteDependencies,
+} from './src/server/routes/tenantTelemetryRoutes.ts';
+import {
   createListApiKeysHandler,
   createCreateApiKeyHandler,
   createRevokeApiKeyHandler,
@@ -730,6 +736,19 @@ const pmtilesDescriptorLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 120,
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
+  validate: {
+    trustProxy: false,
+    forwardedHeader: false
+  }
+});
+
+// Authenticated tenant telemetry and onboarding state endpoints.
+// Bounds per-IP burst traffic ahead of Firebase token verification and
+// Firestore aggregation reads/writes while staying generous for normal UI usage.
+const tenantTelemetryLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 60,
+  message: { error: "Too many telemetry or onboarding requests, try again later.", code: "RATE_LIMITED" },
   validate: {
     trustProxy: false,
     forwardedHeader: false
@@ -5538,6 +5557,15 @@ async function startServer() {
     increment: (n: number) => FieldValue.increment(n),
   };
   app.post('/api/quota/maps/increment', requireAuth(), createIncrementMapsQuotaHandler(quotaUsageDeps));
+
+  // Tenant-wide telemetry aggregation & persisted cross-device onboarding state
+  const tenantTelemetryDeps: TenantTelemetryRouteDependencies = {
+    getDb,
+    getAdminApp,
+  };
+  app.get('/api/tenant/telemetry', tenantTelemetryLimiter, requireAuth(), createTenantTelemetryHandler(tenantTelemetryDeps));
+  app.get('/api/onboarding/state', tenantTelemetryLimiter, requireAuth(), createGetOnboardingStateHandler(tenantTelemetryDeps));
+  app.patch('/api/onboarding/state', tenantTelemetryLimiter, requireAuth(), createUpdateOnboardingStateHandler(tenantTelemetryDeps));
 
   // Tenant-scoped API key lifecycle management (tenants/{tenantId}/api_keys is client-denied in firestore.rules)
   const apiKeysDeps: ApiKeysRouteDependencies = {

@@ -50,21 +50,10 @@ import { useProjects } from '@/hooks/useProjects';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { STARTER_PROJECT_TEMPLATES } from '@/constants/starterProjectTemplates';
+import { recordOnboardingStep } from '@/hooks/useOnboardingState';
 
-export const STARTER_PROJECT_TEMPLATES = [
-   {
-      title: 'Sea Point Infill Feasibility',
-      subtitle: 'GR4 zoning, bulk & height checks along the Atlantic Seaboard',
-   },
-   {
-      title: 'Camps Bay Residential Comps',
-      subtitle: 'Municipal valuation benchmarks and SR1 parcel comparisons',
-   },
-   {
-      title: 'Woodstock Mixed-Use Rezoning',
-      subtitle: 'UDZ boundary, transit proximity, and development precedents',
-   },
-] as const;
+export { STARTER_PROJECT_TEMPLATES };
 
 export interface ProjectsPageProps {
    createProjectOverride?: (title: string) => Promise<string>;
@@ -104,10 +93,11 @@ export const ProjectsPage = ({
       async (title: string, _isTemplate: boolean) => createProject(title),
       {
          errorTitle: 'Failed to create project',
-         onSuccess: (id, _title, isTemplate) => {
+         onSuccess: (id, title, isTemplate) => {
             if (!isTemplate) {
                setNewTitle('');
             }
+            void recordOnboardingStep('project_created', isTemplate ? { starterTemplate: title } : undefined);
             navigate(`/app/projects/${id}`);
          },
       },

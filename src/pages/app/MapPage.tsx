@@ -308,6 +308,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { recordMapActivity } from "@/components/map/RecentActivityUtils";
+import { recordOnboardingStep } from "@/hooks/useOnboardingState";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
 
@@ -1337,12 +1338,21 @@ export const MapPage = () => {
   } = useParcelSelection();
   const isFetchingFeatureRef = useRef(false);
   const isMapPageMountedRef = useRef(true);
+  const recordedParcelOnboardingRef = useRef(false);
   useEffect(() => {
     isMapPageMountedRef.current = true;
     return () => {
       isMapPageMountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (selectedErf && !recordedParcelOnboardingRef.current) {
+      recordedParcelOnboardingRef.current = true;
+      const erfVal = String(selectedErf.erfNumber || selectedErf.id || '').trim();
+      void recordOnboardingStep('parcel_inspected', erfVal ? { metadata: { erf: erfVal } } : undefined);
+    }
+  }, [selectedErf]);
 
   const [parcelLookupError, setParcelLookupError] = useState<ParcelLookupError | null>(null);
   useEffect(() => {
