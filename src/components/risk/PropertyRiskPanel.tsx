@@ -40,6 +40,7 @@
  *     gauge to eliminate React error #185 layout loops inside drawers and modals
  *   - Automated score based on available spatial data; not a
  *     substitute for professional assessments
+ *   - 2026-12-26: Added role="img", <title>, and dynamic aria-label with risk band to the native SVG risk gauge (WCAG 2.2 SC 1.1.1).
  * ============================================================
  */
 import React from 'react';
@@ -149,7 +150,13 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
 
       <div className="flex flex-col items-center mb-6 relative">
         <div className="w-48 h-28 relative flex items-end justify-center">
-          <svg viewBox="0 0 200 115" className="w-full h-full overflow-visible" aria-label={`Risk gauge score ${risk.totalScore} out of 100`}>
+          <svg
+            viewBox="0 0 200 115"
+            className="w-full h-full overflow-visible"
+            role="img"
+            aria-label={`Risk gauge score ${risk.totalScore} out of 100, ${risk.band} risk`}
+          >
+            <title>{`Risk gauge score ${risk.totalScore} out of 100, ${risk.band} risk`}</title>
             {/* Background Arc */}
             <path
               d="M 25 105 A 75 75 0 0 1 175 105"
