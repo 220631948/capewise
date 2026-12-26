@@ -16,14 +16,15 @@
 #       `manual-review`, `no-automerge`), lacking the `auto-merge`
 #       label, or failing `.github/scripts/check-sensitive-paths.sh`
 #     - Update clean, non-conflicting PR branches via
-#       `gh pr update-branch`
+#       `gh pr update-branch` (including `manual-review` and
+#       `no-automerge` PRs while keeping auto-merge disabled)
 #   - On `pull_request` targeting `master` (opened, reopened,
 #     synchronize, ready_for_review, labeled, unlabeled):
 #     - Verify eligibility and disarm `autoMergeRequest` if the PR
 #       is ineligible
 #   - Skip branch updates for draft PRs, conflicting/dirty PRs,
-#     cross-repository fork PRs, and PRs carrying blocking labels
-#     (`do-not-merge`, `manual-review`, `no-automerge`)
+#     cross-repository fork PRs, and PRs carrying branch-update
+#     opt-out labels (`do-not-merge`, `no-autoupdate`)
 #   - Isolate per-PR update/disarm errors so one failing PR never
 #     aborts processing the remaining PRs
 #
@@ -73,6 +74,11 @@
 #     `gh pr update-branch` so automated branch updates trigger
 #     downstream `pull_request: synchronize` workflows, with graceful
 #     fallback to `secrets.GITHUB_TOKEN`.
+#   - 2026-12-26: split opt-out label handling so `manual-review` and
+#     `no-automerge` PRs still receive `gh pr update-branch` while
+#     keeping auto-merge disabled, while `do-not-merge` and
+#     `no-autoupdate` skip both; aligned full-sweep concurrency onto
+#     the shared `pr-branch-sync-sweep` group with `update-jules-prs.yml`.
 #   - 2026-12-26: removed unconditional `gh pr merge --auto --squash`
 #     enablement from both jobs so `auto-merge-jules.yml` is the
 #     single opt-in auto-merge enabler; added default-branch checkout,
@@ -119,9 +125,9 @@ permissions:
 
 concurrency:
   group: >-
-    ${{ github.workflow }}-${{
-      github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '' && format('pr-{0}', github.event.inputs.pr_number) || 'sweep')
+    ${{
+      github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '' && format('{0}-pr-{1}', github.workflow, github.event.inputs.pr_number) || 'pr-branch-sync-sweep')
     }}
   cancel-in-progress: true
 
@@ -250,6 +256,7 @@ jobs:
             MERGE_STATE=$(printf '%s\n' "$pr" | jq -r '.mergeStateStatus // "UNKNOWN"')
             HAS_AUTOMERGE=$(printf '%s\n' "$pr" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
             HAS_BLOCKING_LABEL=$(printf '%s\n' "$pr" | jq -r 'if any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "no-automerge") then "true" else "false" end')
+            HAS_BRANCH_UPDATE_OPT_OUT=$(printf '%s\n' "$pr" | jq -r 'if any(.labels[]?; .name == "do-not-merge" or .name == "no-autoupdate") then "true" else "false" end')
             HAS_AUTOMERGE_LABEL=$(printf '%s\n' "$pr" | jq -r 'if any(.labels[]?; .name == "auto-merge") then "true" else "false" end')
 
             # Sanitize branch name before embedding in Markdown table
@@ -312,9 +319,9 @@ jobs:
               continue
             fi
 
-            if [[ "$HAS_BLOCKING_LABEL" == "true" ]]; then
-              echo "PR #$PR_NUM: skipping branch update due to blocking label."
-              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (blocking label) | $AUTOMERGE_STATUS |" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$HAS_BRANCH_UPDATE_OPT_OUT" == "true" ]]; then
+              echo "PR #$PR_NUM: skipping branch update due to opt-out label (do-not-merge / no-autoupdate)."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (do-not-merge / no-autoupdate) | $AUTOMERGE_STATUS |" >> "$GITHUB_STEP_SUMMARY"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
               continue
             fi
@@ -372,7 +379,7 @@ jobs:
             echo "- Branches updated: $UPDATED_COUNT"
             echo "- Already up-to-date: $UP_TO_DATE_COUNT"
             echo "- Ineligible auto-merge disarmed: $DISARMED_COUNT"
-            echo "- Branch updates skipped (draft / fork / blocking label / conflict): $SKIPPED_COUNT"
+            echo "- Branch updates skipped (draft / fork / do-not-merge / no-autoupdate / conflict): $SKIPPED_COUNT"
             echo "- Per-PR errors: $ERROR_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
