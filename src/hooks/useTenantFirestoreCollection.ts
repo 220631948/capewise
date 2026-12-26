@@ -31,7 +31,7 @@
  *   - react (useState, useCallback, useEffect, useMemo, useRef)
  *   - firebase/firestore (collection, query, where, orderBy, limit, startAfter, getDocs)
  *   - @/lib/firebase (db)
- *   - @/contexts/AuthContext (useAuth)
+ *   - @/contexts/AuthContext (useOptionalAuth)
  *   - @/hooks/useSafeFirestoreListener (useSafeFirestoreListener)
  *   - @/lib/firestoreRetry (withFirestoreRetry)
  *   - @/lib/firestoreCollectionHelpers (mapAndSortSnapshotDocs)
@@ -83,7 +83,7 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useSafeFirestoreListener } from '@/hooks/useSafeFirestoreListener';
 import { withFirestoreRetry } from '@/lib/firestoreRetry';
 import { mapAndSortSnapshotDocs } from '@/lib/firestoreCollectionHelpers';
@@ -236,7 +236,7 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     pageSize,
     enabled = true,
   } = options;
-  const { user } = useAuth();
+  const { user = null } = useOptionalAuth() ?? {};
   const [items, setItemsState] = useState<T[]>([]);
   const [isLoading, setIsLoading] = useState(() => Boolean(user && enabled));
   const [isLoadingMore, setIsLoadingMore] = useState(false);

@@ -46,7 +46,7 @@
 import { doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc, commitSetBatch } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
-import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
 import { useTenantFirestoreCollection } from '@/hooks/useTenantFirestoreCollection';
 
@@ -83,7 +83,7 @@ export interface UseBookmarksOptions {
   enabled?: boolean;
 }
 export function useBookmarks(projectId?: string, options?: UseBookmarksOptions) {
-  const { user } = useAuth();
+  const { user = null } = useOptionalAuth() ?? {};
   const enabled = options?.enabled ?? true;
   const {
     items: bookmarks,
