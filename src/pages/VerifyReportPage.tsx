@@ -255,7 +255,7 @@ export const VerifyReportPage: React.FC = () => {
             <button
               type="submit"
               disabled={loading || !searchQuery.trim()}
-              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-state-success-solid hover:bg-state-success-solid/90 disabled:bg-surface-800 disabled:text-surface-400 text-white font-medium text-sm transition-colors shadow-sm"
+              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-state-success-solid hover:bg-state-success-solid/90 disabled:bg-surface-800 disabled:text-surface-400 text-state-success-on-solid font-medium text-sm transition-colors shadow-sm"
             >
               {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Verify Certificate'}
             </button>
@@ -450,14 +450,14 @@ export const VerifyReportPage: React.FC = () => {
                   </p>
                 </div>
                 {fileVerificationStatus === 'match' && (
-                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-state-success-solid border border-state-success text-state-success">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> PDF Verified Intact
-                  </span>
+                  <Badge variant="success" emphasis="solid" className="gap-1 px-3 py-1 font-semibold">
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> PDF Verified Intact
+                  </Badge>
                 )}
                 {fileVerificationStatus === 'tampered' && (
-                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-state-error-solid border border-state-error text-state-error">
-                    <ShieldAlert className="w-3.5 h-3.5" /> Byte Mismatch
-                  </span>
+                  <Badge variant="destructive" emphasis="solid" className="gap-1 px-3 py-1 font-semibold">
+                    <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" /> Byte Mismatch
+                  </Badge>
                 )}
               </div>
 

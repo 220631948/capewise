@@ -51,54 +51,133 @@ const inlineAlertVariants = cva(
   {
     variants: {
       variant: {
-        error: 'bg-state-error-bg border-state-error-border text-state-error',
-        warning: 'bg-state-warning-bg border-state-warning-border text-state-warning',
-        success: 'bg-state-success-bg border-state-success-border text-state-success',
-        info: 'bg-state-info-bg border-state-info-border text-state-info',
+        error: '',
+        warning: '',
+        success: '',
+        info: '',
+      },
+      emphasis: {
+        subtle: '',
+        solid: '',
       },
     },
+    compoundVariants: [
+      {
+        variant: 'error',
+        emphasis: 'subtle',
+        className: 'bg-state-error-bg border-state-error-border text-state-error',
+      },
+      {
+        variant: 'warning',
+        emphasis: 'subtle',
+        className: 'bg-state-warning-bg border-state-warning-border text-state-warning',
+      },
+      {
+        variant: 'success',
+        emphasis: 'subtle',
+        className: 'bg-state-success-bg border-state-success-border text-state-success',
+      },
+      {
+        variant: 'info',
+        emphasis: 'subtle',
+        className: 'bg-state-info-bg border-state-info-border text-state-info',
+      },
+      {
+        variant: 'error',
+        emphasis: 'solid',
+        className: 'bg-state-error-solid border-state-error-border text-state-error-on-solid',
+      },
+      {
+        variant: 'warning',
+        emphasis: 'solid',
+        className: 'bg-state-warning-solid border-state-warning-border text-state-warning-on-solid',
+      },
+      {
+        variant: 'success',
+        emphasis: 'solid',
+        className: 'bg-state-success-solid border-state-success-border text-state-success-on-solid',
+      },
+      {
+        variant: 'info',
+        emphasis: 'solid',
+        className: 'bg-state-info-solid border-state-info-border text-state-info-on-solid',
+      },
+    ],
     defaultVariants: {
       variant: 'error',
+      emphasis: 'subtle',
     },
   }
 );
 
 export type InlineAlertVariant = NonNullable<VariantProps<typeof inlineAlertVariants>['variant']>;
+export type InlineAlertEmphasis = NonNullable<VariantProps<typeof inlineAlertVariants>['emphasis']>;
 
-const defaultIconMap: Record<InlineAlertVariant, React.ReactNode> = {
-  error: <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-state-error" aria-hidden="true" />,
-  warning: <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-state-warning" aria-hidden="true" />,
-  success: <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-state-success" aria-hidden="true" />,
-  info: <Info className="h-4 w-4 shrink-0 mt-0.5 text-state-info" aria-hidden="true" />,
+const subtleIconColorMap: Record<InlineAlertVariant, string> = {
+  error: 'text-state-error',
+  warning: 'text-state-warning',
+  success: 'text-state-success',
+  info: 'text-state-info',
 };
+
+const solidIconColorMap: Record<InlineAlertVariant, string> = {
+  error: 'text-state-error-on-solid',
+  warning: 'text-state-warning-on-solid',
+  success: 'text-state-success-on-solid',
+  info: 'text-state-info-on-solid',
+};
+
+function renderDefaultIcon(variant: InlineAlertVariant, emphasis: InlineAlertEmphasis): React.ReactNode {
+  const colorClass = emphasis === 'solid' ? solidIconColorMap[variant] : subtleIconColorMap[variant];
+  const iconClass = cn('h-4 w-4 shrink-0 mt-0.5', colorClass);
+  switch (variant) {
+    case 'error':
+      return <AlertCircle className={iconClass} aria-hidden="true" />;
+    case 'warning':
+      return <AlertTriangle className={iconClass} aria-hidden="true" />;
+    case 'success':
+      return <CheckCircle2 className={iconClass} aria-hidden="true" />;
+    case 'info':
+      return <Info className={iconClass} aria-hidden="true" />;
+  }
+}
 
 export interface InlineAlertProps
   extends Omit<React.HTMLAttributes<HTMLDivElement>, 'title'> {
   variant?: InlineAlertVariant;
+  emphasis?: InlineAlertEmphasis;
   title?: React.ReactNode;
   /** Custom decorative icon element, or `false` to omit the icon. */
   icon?: React.ReactNode | false;
+  /** Optional dismiss handler; when provided, renders an accessible dismiss button. */
+  onDismiss?: () => void;
+  /** Accessible label for the dismiss button. Defaults to "Dismiss alert". */
+  dismissLabel?: string;
   ref?: React.Ref<HTMLDivElement>;
 }
 
 export const InlineAlert = ({
   className,
   variant = 'error',
+  emphasis = 'subtle',
   title,
   icon,
+  onDismiss,
+  dismissLabel = 'Dismiss alert',
   role,
   children,
   ref,
   ...props
 }: InlineAlertProps) => {
   const resolvedRole = role ?? (variant === 'error' ? 'alert' : 'status');
-  const resolvedIcon = icon === false ? null : (icon ?? defaultIconMap[variant]);
+  const resolvedIcon = icon === false ? null : (icon ?? renderDefaultIcon(variant, emphasis));
+  const dismissColorClass = emphasis === 'solid' ? solidIconColorMap[variant] : subtleIconColorMap[variant];
 
   return (
     <div
       ref={ref}
       role={resolvedRole}
-      className={cn(inlineAlertVariants({ variant }), className)}
+      className={cn(inlineAlertVariants({ variant, emphasis }), className)}
       {...props}
     >
       {resolvedIcon}
@@ -106,6 +185,19 @@ export const InlineAlert = ({
         {title && <div className="font-semibold">{title}</div>}
         {children}
       </div>
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label={dismissLabel}
+          className={cn(
+            'shrink-0 rounded p-0.5 text-base leading-none transition-opacity hover:opacity-80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+            dismissColorClass
+          )}
+        >
+          <span aria-hidden="true">&times;</span>
+        </button>
+      )}
     </div>
   );
 };

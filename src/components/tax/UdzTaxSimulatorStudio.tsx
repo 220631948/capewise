@@ -60,6 +60,7 @@
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { Badge } from '@/components/ui/Badge';
 import { ErfRecord } from '@/types/spatial';
 import { formatZar } from '@/utils/formatters';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
@@ -230,8 +231,8 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       {eligibility && (
         <div className={`p-4 rounded-xl border transition-all ${
           eligibility.isEligible
-            ? 'bg-state-success/70 dark:bg-state-success-bg border-state-success-border'
-            : 'bg-state-warning/70 dark:bg-state-warning-bg border-state-warning-border'
+            ? 'bg-state-success-bg border-state-success-border'
+            : 'bg-state-warning-bg border-state-warning-border'
         }`}>
           <div className="flex items-start gap-3">
             <div className={`p-2 rounded-lg mt-0.5 ${
@@ -247,13 +248,13 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className={`text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
-                  eligibility.isEligible
-                    ? 'bg-state-success-solid text-surface-50'
-                    : 'bg-state-warning-solid text-surface-50'
-                }`}>
+                <Badge
+                  variant={eligibility.isEligible ? 'success' : 'warning'}
+                  emphasis="solid"
+                  className="font-bold uppercase tracking-wider px-2 py-0.5 rounded"
+                >
                   {eligibility.isEligible ? 'Eligible for Section 13quat' : 'Outside UDZ Boundary'}
-                </span>
+                </Badge>
                 {feature?.erfNumber && (
                   <span className="text-xs font-medium text-surface-600 dark:text-surface-400">
                     Erf {feature.erfNumber} ({feature.suburb || 'Cape Town'})

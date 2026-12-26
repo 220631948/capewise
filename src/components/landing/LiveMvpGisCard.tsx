@@ -379,7 +379,7 @@ export const LiveMvpGisCard: React.FC = () => {
           onClick={() => setActiveTab("buffer")}
           className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             activeTab === "buffer"
-              ? "bg-state-info text-white shadow-md shadow-state-info/20"
+              ? "bg-state-info-solid text-state-info-on-solid border border-state-info-border shadow-md shadow-state-info/20"
               : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
           }`}
         >
@@ -392,7 +392,7 @@ export const LiveMvpGisCard: React.FC = () => {
           onClick={() => setActiveTab("zoning")}
           className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             activeTab === "zoning"
-              ? "bg-state-warning text-white shadow-md shadow-state-warning/20"
+              ? "bg-state-warning-solid text-state-warning-on-solid border border-state-warning-border shadow-md shadow-state-warning/20"
               : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
           }`}
         >
@@ -418,7 +418,7 @@ export const LiveMvpGisCard: React.FC = () => {
           onClick={() => setActiveTab("seal")}
           className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             activeTab === "seal"
-              ? "bg-state-success text-white shadow-md shadow-state-success/20"
+              ? "bg-state-success-solid text-state-success-on-solid border border-state-success-border shadow-md shadow-state-success/20"
               : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
           }`}
         >

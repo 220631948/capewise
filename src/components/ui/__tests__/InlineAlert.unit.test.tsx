@@ -85,4 +85,42 @@ describe('InlineAlert', () => {
     );
     assert.ok(customIconHtml.includes('data-custom-icon="yes"'));
   });
+
+  it('renders solid emphasis variants with bg-state-*-solid, border-state-*-border, and text-state-*-on-solid', () => {
+    const cases = [
+      { variant: 'error' as const, token: 'state-error', expectedRole: 'alert' },
+      { variant: 'warning' as const, token: 'state-warning', expectedRole: 'status' },
+      { variant: 'success' as const, token: 'state-success', expectedRole: 'status' },
+      { variant: 'info' as const, token: 'state-info', expectedRole: 'status' },
+    ];
+
+    for (const { variant, token, expectedRole } of cases) {
+      const html = renderToStaticMarkup(
+        React.createElement(InlineAlert, { variant, emphasis: 'solid' }, `Solid ${variant} message`)
+      );
+      assert.match(html, new RegExp(`role="${expectedRole}"`), `solid ${variant} must expose role="${expectedRole}"`);
+      assert.ok(html.includes(`bg-${token}-solid`), `solid ${variant} must use bg-${token}-solid`);
+      assert.ok(html.includes(`border-${token}-border`), `solid ${variant} must use border-${token}-border`);
+      assert.ok(html.includes(`text-${token}-on-solid`), `solid ${variant} must use text-${token}-on-solid`);
+      assert.match(html, /aria-hidden="true"/, `solid ${variant} default icon must be aria-hidden`);
+    }
+  });
+
+  it('renders an accessible dismiss button with on-solid foreground when onDismiss is provided', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        InlineAlert,
+        {
+          variant: 'error',
+          emphasis: 'solid',
+          onDismiss: () => {},
+          dismissLabel: 'Dismiss proximity alert',
+        },
+        'Critical buffer proximity warning'
+      )
+    );
+    assert.match(html, /role="alert"/);
+    assert.match(html, /<button[^>]*type="button"[^>]*aria-label="Dismiss proximity alert"/);
+    assert.match(html, /text-state-error-on-solid/);
+  });
 });

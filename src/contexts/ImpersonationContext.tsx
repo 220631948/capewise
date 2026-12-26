@@ -44,6 +44,7 @@
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { AuthContext } from '@/contexts/AuthContext';
 import { loadFirebaseModule, loadFirebaseAuth } from '@/lib/firebaseLazy';
 
@@ -354,19 +355,17 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
     <ImpersonationContext.Provider value={value}>
       {children}
       {toast && (
-        <div 
+        <InlineAlert
           id="impersonation-toast"
-          className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3.5 bg-state-error/95 border border-state-error/30 text-state-error text-sm font-semibold rounded-lg shadow-2xl animate-bounce max-w-sm"
+          variant="error"
+          emphasis="solid"
+          icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0" aria-hidden="true" />}
+          onDismiss={() => setToast(null)}
+          dismissLabel="Dismiss impersonation notice"
+          className="fixed bottom-6 right-6 z-50 items-center gap-3 px-4 py-3.5 text-sm font-semibold shadow-2xl animate-bounce max-w-sm"
         >
-          <AlertTriangle className="h-5 w-5 text-state-error shrink-0" />
-          <span className="flex-1">{toast.message}</span>
-          <button 
-            onClick={() => setToast(null)}
-            className="text-state-error hover:text-state-error transition-colors cursor-pointer text-lg font-bold p-1 leading-none"
-          >
-            &times;
-          </button>
-        </div>
+          <span>{toast.message}</span>
+        </InlineAlert>
       )}
     </ImpersonationContext.Provider>
   );

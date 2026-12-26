@@ -177,7 +177,7 @@ export const TenantDashboard: React.FC = () => {
           {profile?.role === 'tenant_admin' || isSuperAdmin ? (
              <button
               onClick={() => setShowCreateModal(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-state-success-solid border border-state-success text-[11px] font-bold tracking-wide uppercase text-white hover:bg-state-success-solid/90 hover:text-white cursor-pointer transition-colors shadow-sm"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-state-success-solid border border-state-success-border text-[11px] font-bold tracking-wide uppercase text-state-success-on-solid hover:bg-state-success-solid/90 hover:text-state-success-on-solid cursor-pointer transition-colors shadow-sm"
             >
               <UserPlus className="w-3.5 h-3.5" />
               <span>Create User</span>

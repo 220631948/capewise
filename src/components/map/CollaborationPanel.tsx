@@ -136,7 +136,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
                   href={meetingUrl} 
                   target="_blank" 
                   rel="noopener noreferrer"
-                  className="flex-1 flex items-center justify-center gap-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white px-4 py-2 rounded-lg font-semibold text-sm transition-colors shadow-sm"
+                  className="flex-1 flex items-center justify-center gap-2 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid px-4 py-2 rounded-lg font-semibold text-sm transition-colors shadow-sm"
                 >
                   <ExternalLink className="w-4 h-4" />
                   Join Now

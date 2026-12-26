@@ -87,7 +87,7 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
                 <CardTitle className="text-xs font-bold uppercase tracking-widest text-state-success flex items-center justify-between">
                     <span className="flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-state-success" /> Authority Validation</span>
                     {verdict.addressComplete ? (
-                        <Badge className="bg-state-success-solid text-white border-0 text-[9px] h-4">Complete</Badge>
+                        <Badge variant="success" emphasis="solid" className="text-[9px] h-4">Complete</Badge>
                     ) : (
                         <Badge variant="outline" className="text-state-warning border-state-warning-border text-[9px] h-4">Partial</Badge>
                     )}
