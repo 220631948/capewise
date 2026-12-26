@@ -49,6 +49,9 @@
  *     and enabled flag; removed mount-time getDocs double-read in favor of listener-only sync.
  *   - Extracted shared read/listener lifecycle from useBookmarks, useSavedMaps,
  *     and useAnnotations to eliminate duplicated query and sorting logic.
+ *   - Removed automatic mount-time getDocs fetch in favor of live onSnapshot
+ *     initial delivery; added optional enabled flag for write-only callers while
+ *     keeping fetchItems exported for explicit retry handlers.
  *
  * AI AGENT NOTES:
  *   - Every query always includes where('tenantId', '==', tenantId).
@@ -235,7 +238,7 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
   } = options;
   const { user } = useAuth();
   const [items, setItemsState] = useState<T[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(() => Boolean(user && enabled));
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -16,33 +16,35 @@
  *   Data-access hook backing bookmark UI, respecting multi-tenant isolation.
  *
  * KEY ELEMENTS:
- *   - Bookmark interface
- *   - useBookmarks(projectId?)
- *   - createBookmark / updateBookmark / deleteBookmark / fetchBookmarks
+ *   - Bookmark, UseBookmarksOptions, NewBookmarkInput interfaces/types
+ *   - useBookmarks(projectId?, options?)
+ *   - createBookmark / createBookmarksBatch / updateBookmark / deleteBookmark / fetchBookmarks
  *
  * DEPENDENCIES:
  *   - firebase/firestore
- *   - @/lib/safeFirestore (setDoc, updateDoc)
+ *   - @/lib/safeFirestore (setDoc, updateDoc, commitSetBatch)
  *   - @/lib/firebase (db), @/contexts/AuthContext
  *   - @/lib/firestoreUtils (sanitizeForFirestore)
  *   - @/hooks/useTenantFirestoreCollection
  *
  * DATA FLOW:
  *   Input:
- *     projectId?, authenticated user tenant context
+ *     projectId?, options?, authenticated user tenant context
  *   Output:
  *     bookmarks list + CRUD operations writing to the `bookmarks` collection
  *
  * CHANGE NOTES:
  *   - Subscriptions use useTenantFirestoreCollection (backed by useSafeFirestoreListener)
  *   - Keeps optimistic CRUD updates and rollback semantics local to this hook
+ *   - Added createBookmarksBatch and optional enabled flag; removed post-mutation
+ *     fetchBookmarks() scans in favor of live listener reconciliation.
  *
  * AI AGENT NOTES:
  *   - Bookmark can embed a serialized mapState for restoring viewports.
  * ============================================================
  */
 import { doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
-import { setDoc, updateDoc, commitSetDocsInBatches } from '@/lib/safeFirestore';
+import { setDoc, updateDoc, commitSetBatch } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
@@ -80,9 +82,9 @@ export interface UseBookmarksOptions {
   pageSize?: number;
   enabled?: boolean;
 }
-
 export function useBookmarks(projectId?: string, options?: UseBookmarksOptions) {
   const { user } = useAuth();
+  const enabled = options?.enabled ?? true;
   const {
     items: bookmarks,
     setItems: setBookmarks,
@@ -98,7 +100,7 @@ export function useBookmarks(projectId?: string, options?: UseBookmarksOptions) 
     errorFallback: 'Failed to load bookmarks.',
     filters: [{ field: 'projectId', value: projectId }],
     pageSize: options?.pageSize,
-    enabled: options?.enabled,
+    enabled,
   });
 
   const createBookmark = async (newBookmark: NewBookmarkInput): Promise<string> => {
@@ -139,26 +141,46 @@ export function useBookmarks(projectId?: string, options?: UseBookmarksOptions) 
     if (newBookmarks.length === 0) return [];
 
     const tenantId = user.tenantId || user.uid;
-    const ids: string[] = [];
-    const operations = newBookmarks.map((newBookmark) => {
+    const prepared = newBookmarks.map((newBookmark) => {
       const id = crypto.randomUUID();
-      ids.push(id);
-      const payload = sanitizeForFirestore({
+      const timestamp = serverTimestamp();
+      const record: Bookmark = {
         ...newBookmark,
         id,
         ownerUid: user.uid,
         tenantId,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      } as Bookmark;
       return {
-        reference: doc(db, 'bookmarks', id),
-        data: payload,
+        id,
+        record,
+        operation: {
+          reference: doc(db, 'bookmarks', id),
+          data: record,
+        },
       };
     });
 
-    await commitSetDocsInBatches(db, operations);
-    return ids;
+    const createdIds = prepared.map((entry) => entry.id);
+
+    if (enabled) {
+      setBookmarks(prev => [...prepared.map((entry) => entry.record), ...prev]);
+    }
+
+    try {
+      await commitSetBatch(
+        db,
+        prepared.map((entry) => entry.operation),
+      );
+      return createdIds;
+    } catch (err) {
+      if (enabled) {
+        const createdIdSet = new Set<string>(createdIds);
+        setBookmarks(prev => prev.filter(b => !createdIdSet.has(b.id)));
+      }
+      throw err;
+    }
   };
 
   const updateBookmark = async (id: string, updates: Partial<Bookmark>): Promise<void> => {

@@ -37,6 +37,7 @@
  * CHANGE NOTES:
  *   - Uses useTenantFirestoreCollection (backed by useSafeFirestoreListener)
  *   - Removed blanket eslint-disable directive and remediated hook/lint violations
+ *   - Removed post-mutation fetchAnnotations() scans in favor of live listener sync
  *
  * AI AGENT NOTES:
  *   - Keeps useCallback CRUD handlers and sanitizeForFirestore on create/update local.

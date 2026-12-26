@@ -35,6 +35,7 @@
  * CHANGE NOTES:
  *   - Subscriptions use useTenantFirestoreCollection (backed by useSafeFirestoreListener)
  *   - Keeps non-optimistic CRUD handlers local to this hook
+ *   - Removed post-mutation fetchSavedMaps() scans in favor of live listener sync
  *
  * AI AGENT NOTES:
  *   - SavedMap.viewport drives a MapLibre viewport restore on selection.

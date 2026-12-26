@@ -42,6 +42,8 @@
  *   Output: polled job progress -> persisted tenant layer + enriched CSV export
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Use accessible Table/TableHead primitives with aria-labelledby
+ *     on the GIS feature preview table to satisfy require-accessible-table.
  *   - 2026-12-24: Pass encoded resultLayerId via `?importLayer=` in View on Map
  *     link so MapPage activates imported_geojson and fits bounds to the layer.
  *   - 2026-12-21: Upgraded to full bulk address/erf CSV import workflow with
@@ -921,7 +923,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         );
       }
 
-      const bookmarkInputs = matchedRows.map((item) => {
+      const bookmarksToCreate = matchedRows.map((item) => {
         const label = item.erfNumber
           ? `Erf ${item.erfNumber}${item.suburb ? ` — ${item.suburb}` : ''}`
           : item.address || `Imported Parcel #${item.row}`;
@@ -950,12 +952,11 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         };
       });
 
-      const savedIds = await createBookmarksBatch(bookmarkInputs);
-      const savedCount = savedIds.length;
+      const createdIds = await createBookmarksBatch(bookmarksToCreate);
 
       toast({
         title: 'Parcels saved to project',
-        description: `Saved ${savedCount} matched parcel bookmark(s) to the selected project.`,
+        description: `Saved ${createdIds.length} matched parcel bookmark(s) to the selected project.`,
       });
       setShowSaveProjectPanel(false);
     } catch (err: unknown) {
