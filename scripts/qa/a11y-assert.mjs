@@ -153,6 +153,7 @@ export async function analyzeAt(browser, opts, viewportName, config = {}) {
   const settleMs = config.settleMs ?? SETTLE_MS;
   const theme = config.theme ?? THEME;
   const tags = config.tags ?? TAGS;
+  const extraRules = config.extraRules ?? [];
   const ctx = await browser.newContext({ ...opts, ...VIEWPORTS[viewportName] });
   const page = await ctx.newPage();
   let landed = null;
@@ -173,7 +174,7 @@ export async function analyzeAt(browser, opts, viewportName, config = {}) {
     landed = page.url();
     const builder = new AxeBuilder({ page }).withTags(tags);
     const res = await builder.analyze();
-    const ids = res.violations.map((v) => ({
+    const formatViolation = (v) => ({
       id: v.id,
       impact: v.impact,
       wcag: (v.tags || []).filter((t) => /^wcag|^best-practice/.test(t)).sort(),
@@ -182,13 +183,18 @@ export async function analyzeAt(browser, opts, viewportName, config = {}) {
         html: (n.html || '').replace(/\s+/g, ' ').slice(0, 180),
       })),
       nodeCount: v.nodes.length,
-    }));
+    });
+    const violationsById = new Map();
+    for (const v of res.violations) {
+      violationsById.set(v.id, formatViolation(v));
+    }
     // The rules axe actually executed this run, taken from the result buckets. With the
     // builder's default `resultTypes: ['violations']` this list contains ONLY violating
     // rules, so it proves "something is wrong" but cannot prove "the rule ran and was
     // clean" — see the CHANGE NOTES entry above.
-    const ruleIds = [...new Set(['passes', 'violations', 'incomplete', 'inapplicable']
-      .flatMap((k) => (res[k] || []).map((r) => r.id)))].filter(Boolean);
+    const ruleIdsSet = new Set(['passes', 'violations', 'incomplete', 'inapplicable']
+      .flatMap((k) => (res[k] || []).map((r) => r.id))
+      .filter(Boolean));
     // Two different questions, both must be answerable before a zero means anything:
     //   allRules  — does this rule id exist in this axe version at all?  (typo detection)
     //   eligible  — will axe actually evaluate it under the requested --tags?
@@ -217,6 +223,27 @@ export async function analyzeAt(browser, opts, viewportName, config = {}) {
         return null;
       }
     }, tags);
+    if (extraRules.length > 0 && ruleRegistry) {
+      const validExtraRules = extraRules.filter((id) => ruleRegistry.all.includes(id));
+      if (validExtraRules.length > 0) {
+        const extraRes = await new AxeBuilder({ page }).withRules(validExtraRules).analyze();
+        for (const v of extraRes.violations) {
+          violationsById.set(v.id, formatViolation(v));
+        }
+        for (const k of ['passes', 'violations', 'incomplete', 'inapplicable']) {
+          for (const r of extraRes[k] || []) {
+            if (r.id) ruleIdsSet.add(r.id);
+          }
+        }
+        for (const id of validExtraRules) {
+          if (!ruleRegistry.eligible.includes(id)) {
+            ruleRegistry.eligible.push(id);
+          }
+        }
+      }
+    }
+    const ids = [...violationsById.values()];
+    const ruleIds = [...ruleIdsSet];
     // DOM sanity: "0 violations" on a route whose controls never mounted is not a pass.
     // Recorded so a clean reading can be told apart from an under-rendered one.
     const rendered = await page.evaluate(() => ({
