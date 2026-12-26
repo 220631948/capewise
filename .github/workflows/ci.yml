@@ -367,7 +367,7 @@ jobs:
             ];
             for (const cmd of required) {
               if (!predeploy.includes(cmd)) {
-                console.error(`firebase.json functions.predeploy is missing required command: ${cmd}`);
+                console.error("firebase.json functions.predeploy is missing required command: " + cmd);
                 process.exit(1);
               }
             }
