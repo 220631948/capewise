@@ -279,12 +279,15 @@ export const geminiService = {
     if (signal?.aborted) return;
 
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 400);
+      const onAbort = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, 400);
       if (signal) {
-        const onAbort = () => {
-          clearTimeout(timer);
-          resolve();
-        };
         if (signal.aborted) {
           onAbort();
         } else {
@@ -335,7 +338,7 @@ export const geminiService = {
             prompt: `User Context & Viewport Stats: ${JSON.stringify(viewportStats)}\n\nUser Question: ${query}`,
             systemInstruction: SYSTEM_INSTRUCTION + " Provide a short, highly analytical response regarding current market trends based ONLY on the viewport stats provided."
           }
-        })
+        }),
       });
 
       if (signal?.aborted) return;
