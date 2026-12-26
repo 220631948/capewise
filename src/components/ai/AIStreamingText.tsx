@@ -36,12 +36,13 @@
  *     Rendered Markdown block + status indicators; `onComplete` callback.
  *
  * CHANGE NOTES:
- *   - 2026-12-25: Added error state and optional onRetry control so early or
- *     mid-stream failures replace the completion footer with an inline error
- *     banner and retry button instead of a blank or falsely completed card.
+ *   - 2026-12-25: Added explicit `streamError` state and `onRetry` prop. Stream
+ *     failures now hide the completion footer, display an inline error alert
+ *     (noting partial output if chunks already arrived), and render a retry
+ *     button. Abandoned generators are closed on unmount/swap.
  *   - Retriggers only when a NEW generator reference is passed; callers
  *     must create a fresh generator to replay a stream.
- *   - Returns null when there is no generator and no accumulated text.
+ *   - Returns null when there is no generator, no accumulated text, and no error.
  *
  * AI AGENT NOTES:
  *   - Keep the unmount guard; leaking setState here causes React warnings.
@@ -52,9 +53,10 @@
 import React, { useState, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { cn } from '@/lib/utils';
-import { Loader2, Sparkles, AlertCircle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
 
-interface AIStreamingTextProps {
+export interface AIStreamingTextProps {
   streamGenerator: AsyncGenerator<string, void, unknown> | null;
   className?: string;
   onComplete?: () => void;
@@ -69,7 +71,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
 }) => {
   const [text, setText] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [streamError, setStreamError] = useState<string | null>(null);
   const onCompleteRef = React.useRef(onComplete);
   onCompleteRef.current = onComplete;
 
@@ -78,12 +80,13 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
 
     const consumeStream = async () => {
       if (!streamGenerator) {
+        setText('');
+        setStreamError(null);
         setIsStreaming(false);
-        setError(null);
         return;
       }
       setText('');
-      setError(null);
+      setStreamError(null);
       setIsStreaming(true);
       let hadError = false;
       try {
@@ -93,14 +96,15 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
           setText((prev) => prev + chunk);
         }
       } catch (e) {
-        if (!isMounted) return;
         hadError = true;
         console.error("Stream error:", e);
-        const message =
-          e instanceof Error && e.message.trim().length > 0
-            ? e.message
-            : 'Unable to complete AI insight stream. Please try again.';
-        setError(message);
+        if (isMounted) {
+          const message =
+            e instanceof Error && e.message.trim()
+              ? e.message.trim()
+              : 'Unable to complete AI synthesis stream.';
+          setStreamError(message);
+        }
       } finally {
         if (isMounted) {
           setIsStreaming(false);
@@ -115,10 +119,11 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
 
     return () => {
       isMounted = false;
+      void streamGenerator?.return?.(undefined as unknown as void);
     };
   }, [streamGenerator]);
 
-  if (!streamGenerator && !text && !error) return null;
+  if (!streamGenerator && !text && !streamError) return null;
 
   return (
     <div className={cn("markdown-body text-sm text-surface-700 leading-relaxed", className)}>
@@ -129,7 +134,9 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
             h2: ({ children, ...props }) => <h3 {...props}>{children}</h3>,
             h3: ({ children, ...props }) => <h3 {...props}>{children}</h3>,
           }}
-        >{text}</ReactMarkdown>
+        >
+          {text}
+        </ReactMarkdown>
       )}
       {isStreaming && (
         <div className="flex items-center gap-2 mt-3 text-primary-500">
@@ -137,29 +144,44 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
           <span className="text-[10px] font-medium tracking-wide uppercase italic">Generating Insight...</span>
         </div>
       )}
-      {!isStreaming && error && (
+      {!isStreaming && streamError && (
         <div
           role="alert"
-          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-state-error/30 bg-state-error/10 px-3 py-2 text-xs text-state-error"
+          data-testid="ai-stream-error"
+          className="mt-3 rounded-lg border border-state-error/30 bg-state-error/10 p-3 space-y-2"
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="break-words">{error}</span>
+          <div className="flex items-start gap-2 text-state-error">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-xs font-semibold">
+                {text
+                  ? 'AI synthesis stream interrupted — partial output shown above.'
+                  : 'AI synthesis failed before output could be generated.'}
+              </p>
+              <p className="text-[11px] text-surface-700 dark:text-surface-300 break-words">
+                {streamError}
+              </p>
+            </div>
           </div>
           {onRetry && (
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={onRetry}
-              className="inline-flex items-center gap-1.5 rounded-md border border-state-error/40 bg-surface-50 dark:bg-surface-900 px-2.5 py-1 text-xs font-semibold text-state-error hover:bg-state-error/10 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] text-xs font-semibold border-state-error/40 text-state-error hover:bg-state-error/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              <RefreshCw className="h-3 w-3" aria-hidden="true" />
-              <span>Retry</span>
-            </button>
+              <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+              Retry synthesis
+            </Button>
           )}
         </div>
       )}
-      {!isStreaming && !error && text && (
-        <div className="mt-3 flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-surface-600">
+      {!isStreaming && !streamError && text && (
+        <div
+          data-testid="ai-stream-complete-footer"
+          className="mt-3 flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-surface-600"
+        >
           <Sparkles className="w-3 h-3" aria-hidden="true" />
           <span>AI-generated insight based on available data</span>
         </div>
