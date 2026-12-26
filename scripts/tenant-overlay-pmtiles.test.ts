@@ -36,8 +36,12 @@ import {
 } from '../src/types/tenantOverlay';
 import {
   buildAndPublishTenantOverlay,
+  createAzureTenantOverlayBlobStore,
+  ERFS_OVERLAY_FIELDS,
   extractTenantOverlayFeatures,
   processPendingTileRecomputeJobs,
+  PROPERTY_DATA_OVERLAY_FIELDS,
+  type AzureStorageBlobModuleLike,
   type FirestoreCollectionLike,
   type FirestoreDbLike,
   type FirestoreDocLike,
@@ -686,4 +690,496 @@ test('6. server.ts mounts tenant overlay and properties fallback routes behind r
 
   // Ensure extractTenantOverlayFeatures rejects invalid tenantId
   assert.rejects(() => extractTenantOverlayFeatures(createInMemoryFirestore().db, '../bad'));
+});
+
+// ---------------------------------------------------------------------------
+// Helpers for projected pagination + WriteBatch Firestore test double
+// ---------------------------------------------------------------------------
+function projectDocData(
+  data: Record<string, unknown>,
+  fields?: readonly string[],
+): Record<string, unknown> {
+  if (!fields || fields.length === 0) return { ...data };
+  const projected: Record<string, unknown> = {};
+  for (const fieldPath of fields) {
+    const parts = fieldPath.split('.');
+    let src: unknown = data;
+    for (const part of parts) {
+      if (src && typeof src === 'object' && part in (src as Record<string, unknown>)) {
+        src = (src as Record<string, unknown>)[part];
+      } else {
+        src = undefined;
+        break;
+      }
+    }
+    if (src === undefined) continue;
+    let dst = projected;
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      const part = parts[i];
+      if (!dst[part] || typeof dst[part] !== 'object') {
+        dst[part] = {};
+      }
+      dst = dst[part] as Record<string, unknown>;
+    }
+    dst[parts[parts.length - 1]] = src;
+  }
+  return projected;
+}
+
+interface PaginatedQueryLogEntry {
+  collection: string;
+  filters: Array<[string, string, unknown]>;
+  selectedFields?: string[];
+  orderByField?: string;
+  startAfterId?: string;
+  limitCount?: number;
+  returnedCount: number;
+}
+
+function createPaginatedBatchFirestore(initial: Record<string, StoredDoc[]> = {}) {
+  const collections = new Map<string, StoredDoc[]>();
+  for (const [name, docs] of Object.entries(initial)) {
+    collections.set(
+      name,
+      docs.map((d) => ({ id: d.id, data: { ...d.data } })),
+    );
+  }
+
+  const queryLog: PaginatedQueryLogEntry[] = [];
+  const batchCommits: Array<{ size: number }> = [];
+  let directRefUpdates = 0;
+  let seq = 1;
+
+  const makeCollection = (collectionName: string): FirestoreCollectionLike => {
+    const getList = () => {
+      let list = collections.get(collectionName);
+      if (!list) {
+        list = [];
+        collections.set(collectionName, list);
+      }
+      return list;
+    };
+
+    const makeQuery = (state: {
+      filters: Array<[string, string, unknown]>;
+      selectedFields?: string[];
+      orderByField?: string;
+      startAfterId?: string;
+      limitCount?: number;
+    }): FirestoreQueryLike => ({
+      where(field, op, value) {
+        return makeQuery({ ...state, filters: [...state.filters, [field, op, value]] });
+      },
+      select(...fields) {
+        return makeQuery({ ...state, selectedFields: [...fields] });
+      },
+      orderBy(field) {
+        return makeQuery({ ...state, orderByField: field });
+      },
+      startAfter(cursor) {
+        const cursorId =
+          typeof cursor === 'object' && cursor !== null && 'id' in cursor
+            ? String((cursor as { id: unknown }).id)
+            : String(cursor);
+        return makeQuery({ ...state, startAfterId: cursorId });
+      },
+      limit(count) {
+        return makeQuery({ ...state, limitCount: count });
+      },
+      async get() {
+        let matched = getList().filter((entry) =>
+          state.filters.every(([field, op, val]) => {
+            if (op === '==') return entry.data[field] === val;
+            return true;
+          }),
+        );
+        if (state.orderByField === '__name__') {
+          matched = [...matched].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        }
+        if (state.startAfterId !== undefined) {
+          matched = matched.filter((entry) => entry.id > state.startAfterId!);
+        }
+        if (typeof state.limitCount === 'number') {
+          matched = matched.slice(0, state.limitCount);
+        }
+        queryLog.push({
+          collection: collectionName,
+          filters: [...state.filters],
+          selectedFields: state.selectedFields ? [...state.selectedFields] : undefined,
+          orderByField: state.orderByField,
+          startAfterId: state.startAfterId,
+          limitCount: state.limitCount,
+          returnedCount: matched.length,
+        });
+        const docs: FirestoreDocLike[] = matched.map((entry) => ({
+          id: entry.id,
+          exists: true,
+          data: () => projectDocData(entry.data, state.selectedFields),
+          ref: {
+            async update(patch: Record<string, unknown>) {
+              directRefUpdates += 1;
+              Object.assign(entry.data, patch);
+            },
+            __entry: entry,
+          } as unknown as NonNullable<FirestoreDocLike['ref']>,
+        }));
+        return {
+          docs,
+          forEach(cb) {
+            docs.forEach(cb);
+          },
+        };
+      },
+    });
+
+    const baseQuery = makeQuery({ filters: [] });
+    return {
+      ...baseQuery,
+      doc(id: string) {
+        return {
+          async get() {
+            const found = getList().find((d) => d.id === id);
+            return {
+              id,
+              exists: Boolean(found),
+              data: () => (found ? { ...found.data } : undefined),
+            };
+          },
+          async set(data: Record<string, unknown>) {
+            const list = getList();
+            const idx = list.findIndex((d) => d.id === id);
+            if (idx >= 0) list[idx] = { id, data: { ...data } };
+            else list.push({ id, data: { ...data } });
+          },
+          async update(patch: Record<string, unknown>) {
+            const found = getList().find((d) => d.id === id);
+            if (found) Object.assign(found.data, patch);
+          },
+        };
+      },
+      async add(data: Record<string, unknown>) {
+        const id = `doc-${seq++}`;
+        getList().push({ id, data: { ...data } });
+        return { id };
+      },
+    };
+  };
+
+  const db: FirestoreDbLike = {
+    collection: (name: string) => makeCollection(name),
+    batch() {
+      const pending: Array<{ ref: NonNullable<FirestoreDocLike['ref']>; patch: Record<string, unknown> }> = [];
+      return {
+        update(ref, data) {
+          pending.push({ ref, patch: { ...data } });
+        },
+        async commit() {
+          batchCommits.push({ size: pending.length });
+          for (const item of pending) {
+            const entry = (item.ref as unknown as { __entry?: StoredDoc }).__entry;
+            if (entry) {
+              Object.assign(entry.data, item.patch);
+            } else {
+              await item.ref.update(item.patch);
+            }
+          }
+        },
+      };
+    },
+  };
+
+  return {
+    db,
+    collections,
+    queryLog,
+    batchCommits,
+    getDirectRefUpdates: () => directRefUpdates,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 7. Projected cursor pagination produces identical GeoJSON + SHA-256 digest
+// ---------------------------------------------------------------------------
+test('7. extractTenantOverlayFeatures paginates with field projection and matches full-snapshot SHA-256', async () => {
+  const propertyDocs: StoredDoc[] = Array.from({ length: 5 }, (_, i) => ({
+    id: `prop-${String(i + 1).padStart(2, '0')}`,
+    data: {
+      tenantId: 'tenant-paginated',
+      erfNumber: `ERF-${100 + i}`,
+      valuation: { estimatedValue: 1_000_000 + i * 250_000, modelBreakdown: 'x'.repeat(200) },
+      risk: { totalScore: 10 + i, heavyMatrix: [1, 2, 3, 4] },
+      forecast: { fiveYearSeries: Array.from({ length: 20 }, () => 123456) },
+      rental: { yieldPct: 7.5 },
+      segmentation: { cluster: 'prime' },
+      propertyType: 'Residential',
+      ...(i % 2 === 0
+        ? { coordinates: CAPE_TOWN_POLYGON }
+        : { location: { lat: -33.9249 - i * 0.001, lng: 18.4241 + i * 0.001 } }),
+    },
+  }));
+  // Add a cross-tenant doc and a Null Island doc to verify isolation & filtering across pages
+  propertyDocs.push(
+    {
+      id: 'prop-99-other',
+      data: { tenantId: 'tenant-other', erfNumber: 'SECRET', coordinates: CAPE_TOWN_POLYGON },
+    },
+    {
+      id: 'prop-00-null',
+      data: { tenantId: 'tenant-paginated', erfNumber: 'NULL', location: { lat: 0, lng: 0 } },
+    },
+  );
+
+  // Exact multiple of pageSize (4 docs, pageSize=2) to verify termination on empty trailing page
+  const erfDocs: StoredDoc[] = Array.from({ length: 4 }, (_, i) => ({
+    id: `erf-${String(i + 1).padStart(2, '0')}`,
+    data: {
+      tenantId: 'tenant-paginated',
+      erfNumber: `C-ERF-${i + 1}`,
+      valuationZar: 2_000_000 + i * 100_000,
+      propertyType: 'Commercial',
+      allotmentArea: 'Green Point',
+      owner: 'Sensitive Owner Name',
+      municipality: 'City of Cape Town',
+      coordinates: CAPE_TOWN_POLYGON,
+    },
+  }));
+
+  const paginated = createPaginatedBatchFirestore({
+    property_data: propertyDocs,
+    erfs: erfDocs,
+  });
+  const unpaginated = createInMemoryFirestore({
+    property_data: propertyDocs,
+    erfs: erfDocs,
+  });
+
+  const paginatedGeoJson = await extractTenantOverlayFeatures(paginated.db, 'tenant-paginated', {
+    pageSize: 2,
+  });
+  const baselineGeoJson = await extractTenantOverlayFeatures(unpaginated.db, 'tenant-paginated');
+
+  // Identical GeoJSON and SHA-256 digest
+  assert.deepEqual(paginatedGeoJson, baselineGeoJson);
+  const paginatedSha = crypto
+    .createHash('sha256')
+    .update(Buffer.from(JSON.stringify(paginatedGeoJson), 'utf8'))
+    .digest('hex');
+  const baselineSha = crypto
+    .createHash('sha256')
+    .update(Buffer.from(JSON.stringify(baselineGeoJson), 'utf8'))
+    .digest('hex');
+  assert.equal(paginatedSha, baselineSha);
+  assert.equal(paginatedGeoJson.features.length, 9);
+
+  // Verify pagination and field projection queries
+  const propQueries = paginated.queryLog.filter((q) => q.collection === 'property_data');
+  const erfQueries = paginated.queryLog.filter((q) => q.collection === 'erfs');
+
+  // 6 tenant-paginated property_data docs (5 valid + 1 Null Island) with pageSize=2 -> 4 pages (2, 2, 2, 0)
+  assert.equal(propQueries.length, 4);
+  assert.deepEqual(
+    propQueries.map((q) => q.returnedCount),
+    [2, 2, 2, 0],
+  );
+  assert.equal(propQueries[0].startAfterId, undefined);
+  assert.equal(propQueries[1].startAfterId, 'prop-01');
+  assert.equal(propQueries[2].startAfterId, 'prop-03');
+  assert.equal(propQueries[3].startAfterId, 'prop-05');
+  for (const q of propQueries) {
+    assert.deepEqual(q.filters, [['tenantId', '==', 'tenant-paginated']]);
+    assert.deepEqual(q.selectedFields, [...PROPERTY_DATA_OVERLAY_FIELDS]);
+    assert.equal(q.orderByField, '__name__');
+    assert.equal(q.limitCount, 2);
+  }
+
+  // 4 tenant-paginated erfs docs with pageSize=2 -> 3 pages (2, 2, 0)
+  assert.equal(erfQueries.length, 3);
+  assert.deepEqual(
+    erfQueries.map((q) => q.returnedCount),
+    [2, 2, 0],
+  );
+  for (const q of erfQueries) {
+    assert.deepEqual(q.filters, [['tenantId', '==', 'tenant-paginated']]);
+    assert.deepEqual(q.selectedFields, [...ERFS_OVERLAY_FIELDS]);
+    assert.equal(q.orderByField, '__name__');
+    assert.equal(q.limitCount, 2);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 8. Bounded concurrency without head-of-line blocking + failure isolation
+// ---------------------------------------------------------------------------
+test('8. processPendingTileRecomputeJobs runs tenants with bounded concurrency, no head-of-line blocking, and failure isolation', async () => {
+  const { db, collections, batchCommits, getDirectRefUpdates } = createPaginatedBatchFirestore({
+    property_data: [
+      { id: 'p-slow', data: { tenantId: 'tenant-slow', coordinates: CAPE_TOWN_POLYGON } },
+      { id: 'p-fast-1', data: { tenantId: 'tenant-fast-1', coordinates: CAPE_TOWN_POLYGON } },
+      { id: 'p-fail', data: { tenantId: 'tenant-fail', coordinates: CAPE_TOWN_POLYGON } },
+      { id: 'p-fast-2', data: { tenantId: 'tenant-fast-2', coordinates: CAPE_TOWN_POLYGON } },
+    ],
+    _jobs: [
+      { id: 'job-invalid-1', data: { type: 'tile_recompute', tenantId: '../bad', status: 'pending' } },
+      { id: 'job-invalid-2', data: { type: 'tile_recompute', tenantId: '', status: 'pending' } },
+      { id: 'job-slow', data: { type: 'tile_recompute', tenantId: 'tenant-slow', status: 'pending' } },
+      { id: 'job-fast-1a', data: { type: 'tile_recompute', tenantId: 'tenant-fast-1', status: 'pending' } },
+      { id: 'job-fast-1b', data: { type: 'tile_recompute', tenantId: 'tenant-fast-1', status: 'pending' } },
+      { id: 'job-fail', data: { type: 'tile_recompute', tenantId: 'tenant-fail', status: 'pending' } },
+      { id: 'job-fast-2', data: { type: 'tile_recompute', tenantId: 'tenant-fast-2', status: 'pending' } },
+    ],
+  });
+
+  let activeUploads = 0;
+  let maxObservedConcurrency = 0;
+  const completionOrder: string[] = [];
+  const errors: string[] = [];
+
+  const result = await processPendingTileRecomputeJobs(
+    {
+      db,
+      blobStore: {
+        async upload(blobPath) {
+          activeUploads += 1;
+          maxObservedConcurrency = Math.max(maxObservedConcurrency, activeUploads);
+          try {
+            if (blobPath.includes('/tenant-slow/')) {
+              await new Promise((r) => setTimeout(r, 80));
+              completionOrder.push('tenant-slow');
+            } else if (blobPath.includes('/tenant-fail/')) {
+              await new Promise((r) => setTimeout(r, 15));
+              throw new Error('simulated blob upload failure');
+            } else if (blobPath.includes('/tenant-fast-1/')) {
+              await new Promise((r) => setTimeout(r, 10));
+              completionOrder.push('tenant-fast-1');
+            } else if (blobPath.includes('/tenant-fast-2/')) {
+              await new Promise((r) => setTimeout(r, 10));
+              completionOrder.push('tenant-fast-2');
+            }
+          } finally {
+            activeUploads -= 1;
+          }
+        },
+      },
+      logger: {
+        info: () => undefined,
+        warn: () => undefined,
+        error: (_msg: unknown, detail?: unknown) => errors.push(String(detail ?? _msg)),
+      },
+    },
+    { maxConcurrentTenants: 2 },
+  );
+
+  // Bounded concurrency cap respected (never exceeded 2, actually reached 2)
+  assert.equal(maxObservedConcurrency, 2);
+
+  // Fast tenants completed before slow tenant finished (no head-of-line blocking)
+  assert.ok(
+    completionOrder.indexOf('tenant-fast-1') < completionOrder.indexOf('tenant-slow'),
+    `expected tenant-fast-1 to finish before tenant-slow, got order: ${completionOrder.join(', ')}`,
+  );
+  assert.ok(
+    completionOrder.indexOf('tenant-fast-2') < completionOrder.indexOf('tenant-slow'),
+    `expected tenant-fast-2 to finish before tenant-slow, got order: ${completionOrder.join(', ')}`,
+  );
+
+  // Failure isolated: 3 tenants succeeded (4 jobs), 1 tenant failed (1 job) + 2 invalid jobs = 3 failed jobs
+  assert.equal(result.completedJobs, 4);
+  assert.equal(result.failedJobs, 3);
+  assert.deepEqual([...result.processedTenants].sort(), ['tenant-fast-1', 'tenant-fast-2', 'tenant-slow']);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /simulated blob upload failure/);
+
+  // All job updates committed via Firestore WriteBatch, zero sequential ref.update() calls
+  assert.equal(getDirectRefUpdates(), 0, 'all job status updates should use db.batch() when available');
+  // 1 batch for 2 invalid jobs + 2 batches per tenant (processing + completed/failed) = 9 batch commits
+  assert.equal(batchCommits.length, 9);
+  assert.equal(batchCommits[0].size, 2, 'invalid jobs must be marked failed in a single batch commit');
+
+  const jobs = collections.get('_jobs') ?? [];
+  const byId = new Map(jobs.map((j) => [j.id, j.data]));
+  assert.equal(byId.get('job-invalid-1')?.status, 'failed');
+  assert.equal(byId.get('job-invalid-2')?.status, 'failed');
+  assert.equal(byId.get('job-fail')?.status, 'failed');
+  assert.equal(byId.get('job-slow')?.status, 'completed');
+  assert.equal(byId.get('job-fast-1a')?.status, 'completed');
+  assert.equal(byId.get('job-fast-1b')?.status, 'completed');
+  assert.equal(byId.get('job-fast-2')?.status, 'completed');
+});
+
+// ---------------------------------------------------------------------------
+// 9. Azure Blob ContainerClient caching and reuse across concurrent & sequential uploads
+// ---------------------------------------------------------------------------
+test('9. createAzureTenantOverlayBlobStore imports SDK and creates ContainerClient once per store instance', async () => {
+  let sdkImportCount = 0;
+  let serviceCreateCount = 0;
+  let containerCreateCount = 0;
+  const uploadedPaths: string[] = [];
+
+  const mockSdk: AzureStorageBlobModuleLike = {
+    BlobServiceClient: {
+      fromConnectionString(_connStr: string) {
+        serviceCreateCount += 1;
+        return {
+          getContainerClient(_container: string) {
+            containerCreateCount += 1;
+            return {
+              getBlockBlobClient(blobPath: string) {
+                return {
+                  async uploadData(_data: Buffer) {
+                    uploadedPaths.push(blobPath);
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+
+  const store = createAzureTenantOverlayBlobStore({
+    connectionString: 'UseDevelopmentStorage=true',
+    container: 'app-uploads',
+    loadSdk: async () => {
+      sdkImportCount += 1;
+      await new Promise((r) => setTimeout(r, 10));
+      return mockSdk;
+    },
+  });
+
+  // 3 concurrent cold-start uploads + 2 subsequent uploads
+  await Promise.all([
+    store.upload('tenants/t1/overlays/properties-v1.geojson', Buffer.from('{}'), 'application/geo+json'),
+    store.upload('tenants/t2/overlays/properties-v1.geojson', Buffer.from('{}'), 'application/geo+json'),
+    store.upload('tenants/t3/overlays/properties-v1.geojson', Buffer.from('{}'), 'application/geo+json'),
+  ]);
+  await store.upload('tenants/t1/overlays/properties-v2.geojson', Buffer.from('{}'), 'application/geo+json');
+  await store.upload('tenants/t2/overlays/properties-v2.geojson', Buffer.from('{}'), 'application/geo+json');
+
+  assert.equal(sdkImportCount, 1, 'SDK should be dynamically imported once per store instance');
+  assert.equal(serviceCreateCount, 1, 'BlobServiceClient should be constructed once per store instance');
+  assert.equal(containerCreateCount, 1, 'ContainerClient should be constructed once per store instance');
+  assert.equal(uploadedPaths.length, 5);
+
+  // Verify cache resets on init failure so subsequent uploads can recover
+  let shouldFail = true;
+  let retryImportCount = 0;
+  const flakyStore = createAzureTenantOverlayBlobStore({
+    connectionString: 'UseDevelopmentStorage=true',
+    container: 'app-uploads',
+    loadSdk: async () => {
+      retryImportCount += 1;
+      if (shouldFail) {
+        shouldFail = false;
+        throw new Error('transient import error');
+      }
+      return mockSdk;
+    },
+  });
+
+  await assert.rejects(
+    () => flakyStore.upload('tenants/t1/overlays/properties-v1.geojson', Buffer.from('{}'), 'application/geo+json'),
+    /transient import error/,
+  );
+  await flakyStore.upload('tenants/t1/overlays/properties-v1.geojson', Buffer.from('{}'), 'application/geo+json');
+  assert.equal(retryImportCount, 2, 'store should recover and retry SDK init after a failed init');
 });
