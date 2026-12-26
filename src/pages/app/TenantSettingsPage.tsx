@@ -52,6 +52,7 @@
  *   - 2026-12-21: Wired Upgrade Workspace button to the self-serve Billing & Plans tab (?tab=billing),
  *     removed fabricated 240MB/1GB GeoJSON Buffer meter, rendered optional tenant.tier only when present,
  *     and preserved personal-to-organization upgrade flow and Invite Team Members CTA.
+ *   - 2026-12-26: Marked fixed bottom action bar with data-fixed-bottom-bar="true" so AppLayout's scroll container applies bottom scroll-padding clearance on non-billing tabs (WCAG 2.2 SC 2.4.11).
  *
  * AI AGENT NOTES:
  *   - validate org name before saving; error surfaced via errorMsg state
@@ -1552,6 +1553,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       {activeTab !== 'billing' && (
       <div
         ref={bottomActionBarRef}
+        data-fixed-bottom-bar="true"
         className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-40 flex justify-between items-center max-w-full"
       >
         <div className="max-w-6xl w-full mx-auto flex justify-between items-center gap-4">

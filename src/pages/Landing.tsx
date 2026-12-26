@@ -25,7 +25,7 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
-import { useReducedMotion } from 'motion/react';
+import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import { ViewportHudShell } from "@/components/ui/ViewportHudShell";
 import { SectionDivider } from "@/components/landing/spatial/SpatialPrimitives";
@@ -148,9 +148,7 @@ export const LandingPage: React.FC = () => {
       'CapeWise maps Cape Town cadastral, zoning and infrastructure layers, computes geodesic buffers and models municipal rates — advisory spatial intelligence for property due diligence.',
   });
 
-  const systemReducedMotion = useReducedMotion();
-  const [reduceMotionOverride, setReduceMotionOverride] = useState<boolean | null>(null);
-  const isReducedMotion = reduceMotionOverride !== null ? reduceMotionOverride : Boolean(systemReducedMotion);
+  const { isMotionReduced: isReducedMotion } = useMotionPreference();
 
   // Cinematic State
   const [timelineProgress, setTimelineProgress] = useState<number>(0);
@@ -310,14 +308,11 @@ export const LandingPage: React.FC = () => {
       </div>
 
       {/* ── 3. Accessibility & Motion Controls ─────────────────────────────── */}
-      <A11yManager
-        activeActLabel={activeActLabel}
-        onToggleMotion={(reduced) => setReduceMotionOverride(reduced)}
-      />
+      <A11yManager activeActLabel={activeActLabel} />
 
       {/* ── 4. Spatial Telemetry & Exploration HUD ──────────────────────────── */}
       {!isReducedMotion && (
-        <ViewportHudShell positioning="fixed" className="z-30">
+        <ViewportHudShell positioning="fixed" className="z-20">
           <InteractionHUD
             currentPose={currentPose}
             activeActLabel={activeActLabel}

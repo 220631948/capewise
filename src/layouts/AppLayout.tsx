@@ -38,6 +38,7 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added scroll-pad-has-bottom-bar on the inner main scroll container so descendant fixed bottom action bars (e.g. TenantSettingsPage) automatically receive bottom scroll-padding clearance via CSS :has().
  *   - 2026-12-24: Budgeted mobile header width below sm: (icon-only 44x44px brand link, tightened px-2/gap-1.5 spacing, shrink-0 mobile menu button and search slot) so all guest and authenticated controls fit within 320px without collapsing the 44x44px OmniSearchPalette trigger.
  *   - 2026-12-21: Consolidated header chrome and banner priority: single CapeWise GIS brand mark per viewport, merged duplicate connectivity pills into one status pill with EPSG:4326 on lg+, coordinated operational banners (offline > profileError > apiError) beneath ImpersonationBanner, and removed continuous animate-pulse/animate-bounce from static chrome.
  *   - 2026-12-21: Guest header CTAs replace the signed-in account dropdown when
@@ -147,6 +148,7 @@ import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
 import { motion, AnimatePresence } from 'motion/react';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { MotionToggle } from '@/components/MotionToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
@@ -532,6 +534,9 @@ export const AppLayout = () => {
               Click to re-check geospatial gateways
             </span>
 
+            {/* Global Reduced-Motion Pause/Resume Toggle */}
+            <MotionToggle />
+
             {/* Global Light/Dark Theme Switcher */}
             <ThemeToggle />
 
@@ -614,7 +619,7 @@ export const AppLayout = () => {
           <div
             ref={mainScrollContainerRef}
             data-scroll-padding-container="true"
-            className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col"
+            className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col scroll-pad-has-bottom-bar"
           >
             <RouteErrorBoundary
               shellName="app-layout"

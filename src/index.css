@@ -72,6 +72,9 @@
  *     exposed via @theme utilities. Removed the blanket !important Radix portal override block so
  *     portals inherit semantic theme tokens cleanly. Semantic tokens are the preferred standard for
  *     new and migrated components; legacy --surface-* tokens remain intact for backward compatibility.
+ *   - 2026-12-26: Added WCAG 2.2 SC 2.4.11 / Technique C43 global scroll-padding CSS custom
+ *     properties (--scroll-padding-top/bottom/sticky-header/project-header/bottom-bar/frozen-cols),
+ *     applied scroll-padding-top/bottom to html, and added reusable scroll-pad-* utilities.
  *
  * AI AGENT NOTES:
  *   - Prefer semantic tokens (bg-canvas/elevated/muted/inverse/primary-fill, text-fg-primary/
@@ -511,9 +514,16 @@
   --hud-mobile-reopen-bottom-with-tip: calc(env(safe-area-inset-bottom, 0px) + 21rem);
 
   /* Static baseline scroll-padding fallbacks (WCAG 2.2 SC 2.4.11 / Technique C43)
-     for first paint before React hydration and environments without ResizeObserver. */
-  --scroll-padding-top-fallback: 5.25rem;
-  --scroll-padding-bottom-fallback: 1rem;
+     for first paint before React hydration and environments without ResizeObserver.
+     Dynamic ResizeObserver measurements via useScrollPaddingOffset write inline
+     --scroll-padding-{top,bottom,left,right} custom properties that override these
+     fallbacks without inheriting document-level offsets into nested scroll containers. */
+  --scroll-padding-top-fallback: calc(env(safe-area-inset-top, 0px) + 5.25rem); /* 84px: clears 65px mobile header + 19px focus-ring buffer */
+  --scroll-padding-bottom-fallback: calc(env(safe-area-inset-bottom, 0px) + 2rem); /* 32px: mobile bottom focus-ring buffer */
+  --scroll-padding-sticky-header: 5rem; /* 80px: clears internal sticky table headers + buffer */
+  --scroll-padding-project-header: 12rem; /* 192px: clears stacked mobile ProjectDetailPage sticky header + tabs */
+  --scroll-padding-bottom-bar: calc(env(safe-area-inset-bottom, 0px) + 6rem); /* 96px: clears fixed bottom action bar + buffer */
+  --scroll-padding-frozen-cols: 13.5rem; /* 216px: clears frozen checkbox (44px) + # (44px) + Erf No. (110px) + buffer */
 
   background-color: var(--color-surface-50);
   color: var(--color-surface-900);
@@ -527,7 +537,9 @@
     --hud-control-stack-clearance: calc(var(--hud-side-inset) + 5.75rem);
     --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
     --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
-    --scroll-padding-top-fallback: 6.25rem;
+    --scroll-padding-top-fallback: calc(env(safe-area-inset-top, 0px) + 6.25rem); /* 100px: clears 81px desktop header + 19px focus-ring buffer */
+    --scroll-padding-bottom-fallback: calc(env(safe-area-inset-bottom, 0px) + 6rem); /* 96px: clears fixed bottom landing HUD + focus-ring buffer */
+    --scroll-padding-project-header: 9.5rem; /* 152px: clears desktop ProjectDetailPage sticky header + tabs */
   }
 }
 
@@ -696,16 +708,38 @@
   text-shadow: 0 0 40px rgba(255,255,255,0.3);
 }
 
+@layer base {
+  [data-scroll-padding-container="true"] {
+    scroll-padding-top: var(--scroll-padding-top, 0px);
+    scroll-padding-bottom: var(--scroll-padding-bottom, 0px);
+    scroll-padding-left: var(--scroll-padding-left, 0px);
+    scroll-padding-right: var(--scroll-padding-right, 0px);
+  }
+}
+
+@utility scroll-pad-sticky-header {
+  scroll-padding-top: var(--scroll-padding-top, var(--scroll-padding-sticky-header));
+}
+
+@utility scroll-pad-project-header {
+  scroll-padding-top: var(--scroll-padding-top, var(--scroll-padding-project-header));
+}
+
+@utility scroll-pad-bottom-bar {
+  scroll-padding-bottom: var(--scroll-padding-bottom, var(--scroll-padding-bottom-bar));
+}
+
+@utility scroll-pad-frozen-cols {
+  scroll-padding-left: var(--scroll-padding-left, var(--scroll-padding-frozen-cols));
+}
+
+.scroll-pad-has-bottom-bar:has([data-fixed-bottom-bar="true"]) {
+  scroll-padding-bottom: var(--scroll-padding-bottom, var(--scroll-padding-bottom-bar));
+}
+
 html {
   scroll-padding-top: var(--scroll-padding-top, var(--scroll-padding-top-fallback));
   scroll-padding-bottom: var(--scroll-padding-bottom, var(--scroll-padding-bottom-fallback));
-}
-
-[data-scroll-padding-container="true"] {
-  scroll-padding-top: var(--scroll-padding-top, 0px);
-  scroll-padding-bottom: var(--scroll-padding-bottom, 0px);
-  scroll-padding-left: var(--scroll-padding-left, 0px);
-  scroll-padding-right: var(--scroll-padding-right, 0px);
 }
 
 body {
@@ -1063,16 +1097,46 @@ body {
     scroll-behavior: auto !important;
   }
 
-  .animate-spin {
-    animation-duration: 1s !important;
-    animation-iteration-count: infinite !important;
-  }
-
+  .animate-ping,
+  .animate-pulse,
+  .animate-bounce,
+  .animate-\[spin_18s_linear_infinite\],
   .spatial-scan-line::after,
   .layer-shimmer,
   .spatial-pulse-beacon::before {
     animation: none !important;
+    animation-play-state: paused !important;
   }
+
+  .animate-spin {
+    animation-duration: 1s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+
+:root[data-reduce-motion="true"] *,
+:root[data-reduce-motion="true"] *::before,
+:root[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+:root[data-reduce-motion="true"] .animate-ping,
+:root[data-reduce-motion="true"] .animate-pulse,
+:root[data-reduce-motion="true"] .animate-bounce,
+:root[data-reduce-motion="true"] .animate-\[spin_18s_linear_infinite\],
+:root[data-reduce-motion="true"] .spatial-scan-line::after,
+:root[data-reduce-motion="true"] .layer-shimmer,
+:root[data-reduce-motion="true"] .spatial-pulse-beacon::before {
+  animation: none !important;
+  animation-play-state: paused !important;
+}
+
+:root[data-reduce-motion="true"] .animate-spin {
+  animation-duration: 1s !important;
+  animation-iteration-count: infinite !important;
 }
 
 /* ============================================================
