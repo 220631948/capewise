@@ -645,7 +645,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               <Button
                 onClick={handleDownload}
                 disabled={isLoading}
-                className="w-full min-h-[44px] disabled:opacity-50"
+                className="w-full min-h-[44px] bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid disabled:opacity-50"
               >
                 {isLoading ? (
                   <Download className="w-4 h-4 mr-2 animate-spin" />

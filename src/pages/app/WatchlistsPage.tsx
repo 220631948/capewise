@@ -502,7 +502,7 @@ export const WatchlistsPage = ({
                </div>
             </div>
             <div className="mt-6 flex gap-3">
-               <Button onClick={() => handleSaveForm()} disabled={!newWatchlist.name.trim() || isSavingWatchlist}>
+               <Button variant="primary" onClick={() => handleSaveForm()} disabled={!newWatchlist.name.trim() || isSavingWatchlist}>
                  {isSavingWatchlist
                    ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Saving...</>
                    : editingWatchlist ? 'Update Watchlist' : 'Save Watchlist'}

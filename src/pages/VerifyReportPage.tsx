@@ -255,7 +255,7 @@ export const VerifyReportPage: React.FC = () => {
             <button
               type="submit"
               disabled={loading || !searchQuery.trim()}
-              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-primary-fill hover:bg-primary-fill-hover disabled:bg-surface-800 disabled:text-surface-400 text-fg-on-primary font-medium text-sm transition-colors shadow-sm cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-state-success-solid hover:bg-state-success-solid/90 disabled:bg-surface-800 disabled:text-surface-400 text-state-success-on-solid font-medium text-sm transition-colors shadow-sm"
             >
               {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Verify Certificate'}
             </button>
@@ -450,12 +450,12 @@ export const VerifyReportPage: React.FC = () => {
                   </p>
                 </div>
                 {fileVerificationStatus === 'match' && (
-                  <Badge variant="success" className="gap-1 px-3 py-1 font-semibold">
+                  <Badge variant="success" emphasis="solid" className="gap-1 px-3 py-1 font-semibold">
                     <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> PDF Verified Intact
                   </Badge>
                 )}
                 {fileVerificationStatus === 'tampered' && (
-                  <Badge variant="destructive" className="gap-1 px-3 py-1 font-semibold">
+                  <Badge variant="destructive" emphasis="solid" className="gap-1 px-3 py-1 font-semibold">
                     <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" /> Byte Mismatch
                   </Badge>
                 )}

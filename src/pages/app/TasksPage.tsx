@@ -287,7 +287,7 @@ const SortableTaskItem = ({
            whileTap={{ scale: 0.9 }}
            whileHover={{ scale: 1.05 }}
            className={cn("mt-1 w-5 h-5 rounded border-2 flex items-center justify-center transition-all shrink-0 cursor-pointer overflow-hidden", 
-             isDone ? "bg-state-success-bg border-state-success-border text-state-success" : "border-surface-300 hover:border-primary-500" )}
+             isDone ? "bg-state-success-solid border-state-success-border text-state-success-on-solid" : "border-surface-300 hover:border-primary-500" )}
         >
           <AnimatePresence initial={false} mode="wait">
             {isDone ? (

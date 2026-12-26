@@ -271,7 +271,7 @@ isGR ? `- **Institution / Care facility / Retirement village**
             <p className="text-xs text-state-success/70 font-medium">Ready to explain the statutory DMS development rights.</p>
             <Button
               onClick={fetchAIZoningExplanation}
-              className="mt-3 font-bold h-8 text-xs"
+              className="mt-3 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid font-bold h-8 text-xs"
             >
               Generate AI Zoning Synthesis
             </Button>

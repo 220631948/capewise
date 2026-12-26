@@ -716,7 +716,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
                       <Button
                         variant="default"
-                        className="w-full flex items-center justify-center gap-2"
+                        className="w-full flex items-center justify-center gap-2 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid"
                         onClick={handleDownloadPdf}
                       >
                         <Download className="w-4 h-4" />

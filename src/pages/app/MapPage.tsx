@@ -7074,29 +7074,24 @@ export const MapPage = () => {
                 initial={{ scale: 0.9, y: -10, opacity: 0 }}
                 animate={{ scale: 1, y: 0, opacity: 1 }}
                 exit={{ scale: 0.9, y: -10, opacity: 0 }}
-                className="bg-elevated rounded-lg shadow-xl pointer-events-auto max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-state-error/20"
+                className="pointer-events-auto max-w-[320px] relative z-[var(--z-drawer,50)]"
               >
                 <InlineAlert
                   variant="error"
-                  icon={<AlertTriangle className="h-5 w-5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />}
-                  className="border-state-error-border"
+                  emphasis="solid"
+                  title={
+                    <span className="block uppercase tracking-wider text-[11px] font-bold">
+                      Critical Utility Buffer Proximity Alert
+                    </span>
+                  }
+                  icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0 mt-0.5" aria-hidden="true" />}
+                  onDismiss={() => setProximityAlert(null)}
+                  dismissLabel="Dismiss alert"
+                  className="backdrop-blur shadow-xl ring-2 ring-state-error/20"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <span className="font-bold text-state-error block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
-                      <p className="leading-normal font-medium text-state-error">
-                        Your drawn shape lies within <span className="font-bold text-state-error">{proximityAlert.distance}m</span> of <span className="font-bold text-state-error decoration-state-error/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setProximityAlert(null)}
-                      className="text-state-error hover:opacity-80 text-base leading-none p-0.5 transition-opacity shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
-                      aria-label="Dismiss alert"
-                    >
-                      &times;
-                    </button>
-                  </div>
+                  <p className="leading-normal font-medium">
+                    Your drawn shape lies within <span className="font-bold">{proximityAlert.distance}m</span> of <span className="font-bold underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
+                  </p>
                 </InlineAlert>
               </motion.div>
             )}

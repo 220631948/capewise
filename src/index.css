@@ -294,18 +294,22 @@
   --color-state-success-bg: var(--state-success-bg);
   --color-state-success-border: var(--state-success-border);
   --color-state-success-solid: var(--state-success-solid);
+  --color-state-success-on-solid: var(--state-success-on-solid);
   --color-state-warning: var(--state-warning);
   --color-state-warning-bg: var(--state-warning-bg);
   --color-state-warning-border: var(--state-warning-border);
   --color-state-warning-solid: var(--state-warning-solid);
+  --color-state-warning-on-solid: var(--state-warning-on-solid);
   --color-state-error: var(--state-error);
   --color-state-error-bg: var(--state-error-bg);
   --color-state-error-border: var(--state-error-border);
   --color-state-error-solid: var(--state-error-solid);
+  --color-state-error-on-solid: var(--state-error-on-solid);
   --color-state-info: var(--state-info);
   --color-state-info-bg: var(--state-info-bg);
   --color-state-info-border: var(--state-info-border);
   --color-state-info-solid: var(--state-info-solid);
+  --color-state-info-on-solid: var(--state-info-on-solid);
   --color-focus-ring: var(--focus-ring);
 
   /* Typography scale — semantic sizes (Tailwind v4 --text-* tokens).
@@ -485,18 +489,22 @@
   --state-success-bg: #f0fdf4;
   --state-success-border: #bbf7d0;
   --state-success-solid: #15803d;
+  --state-success-on-solid: #FFFFFF;
   --state-warning: #9b5e07;
   --state-warning-bg: #fffbeb;
   --state-warning-border: #fde68a;
   --state-warning-solid: #9b5e07;
+  --state-warning-on-solid: #FFFFFF;
   --state-error: #b91c1c;
   --state-error-bg: #fef2f2;
   --state-error-border: #fecaca;
   --state-error-solid: #b91c1c;
+  --state-error-on-solid: #FFFFFF;
   --state-info: #0369a1;
   --state-info-bg: #f0f9ff;
   --state-info-border: #bae6fd;
   --state-info-solid: #0369a1;
+  --state-info-on-solid: #FFFFFF;
   --focus-ring: #006699;
 
   /* Semantic chart tokens (light mode — WCAG 2.2 AA verified on #FFFFFF / #F8FAFC / #F1F5F9) */
@@ -693,18 +701,22 @@
   --state-success-bg: rgba(134, 239, 172, 0.12);
   --state-success-border: rgba(134, 239, 172, 0.28);
   --state-success-solid: #15803d;
+  --state-success-on-solid: #FFFFFF;
   --state-warning: #fde68a;
   --state-warning-bg: rgba(253, 230, 138, 0.12);
   --state-warning-border: rgba(253, 230, 138, 0.28);
   --state-warning-solid: #9b5e07;
+  --state-warning-on-solid: #FFFFFF;
   --state-error: #fca5a5;
   --state-error-bg: rgba(252, 165, 165, 0.12);
   --state-error-border: rgba(252, 165, 165, 0.28);
   --state-error-solid: #b91c1c;
+  --state-error-on-solid: #FFFFFF;
   --state-info: #7dd3fc;
   --state-info-bg: rgba(125, 211, 252, 0.12);
   --state-info-border: rgba(125, 211, 252, 0.28);
   --state-info-solid: #0369a1;
+  --state-info-on-solid: #FFFFFF;
   --focus-ring: #38bdf8;
 
   /* Semantic chart tokens (dark mode — WCAG 2.2 AA verified on #0F172A / #1E293B) */
@@ -924,22 +936,30 @@ body {
      surface-900 #0F172A, #0b1427, #1d1e26), so semantic state text tokens must
      use the verified dark-background AA values (>=4.5:1) rather than the
      light-card literals (#15803d / #9b5e07) which dropped to 3.15-3.66:1. */
+  --state-success-on-solid: #FFFFFF;
+  --state-warning-on-solid: #FFFFFF;
+  --state-error-on-solid: #FFFFFF;
+  --state-info-on-solid: #FFFFFF;
   --color-state-success: #86efac;
   --color-state-success-bg: rgba(134, 239, 172, 0.12);
   --color-state-success-border: rgba(134, 239, 172, 0.28);
   --color-state-success-solid: #15803d;
+  --color-state-success-on-solid: #FFFFFF;
   --color-state-warning: #fde68a;
   --color-state-warning-bg: rgba(253, 230, 138, 0.12);
   --color-state-warning-border: rgba(253, 230, 138, 0.28);
   --color-state-warning-solid: #9b5e07;
+  --color-state-warning-on-solid: #FFFFFF;
   --color-state-error: #fca5a5;
   --color-state-error-bg: rgba(252, 165, 165, 0.12);
   --color-state-error-border: rgba(252, 165, 165, 0.28);
   --color-state-error-solid: #b91c1c;
+  --color-state-error-on-solid: #FFFFFF;
   --color-state-info: #7dd3fc;
   --color-state-info-bg: rgba(125, 211, 252, 0.12);
   --color-state-info-border: rgba(125, 211, 252, 0.28);
   --color-state-info-solid: #0369a1;
+  --color-state-info-on-solid: #FFFFFF;
   --color-focus-ring: #38bdf8;
   /* Semantic role tokens for .public-editorial dark shell.
      Both raw variables and @theme --color-* aliases are pinned here so descendants

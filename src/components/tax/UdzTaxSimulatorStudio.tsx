@@ -60,12 +60,12 @@
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { Badge } from '@/components/ui/Badge';
 import { Table, TableHead } from '@/components/ui/Table';
 import { ErfRecord } from '@/types/spatial';
 import { formatZar } from '@/utils/formatters';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { UdzProjectType, UdzEligibilityResult, UdzAcquisitionMode } from '@/types/tax';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import {
   Building,
@@ -251,7 +251,8 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge
                   variant={eligibility.isEligible ? 'success' : 'warning'}
-                  className="rounded px-2 py-0.5 font-bold uppercase tracking-wider"
+                  emphasis="solid"
+                  className="font-bold uppercase tracking-wider px-2 py-0.5 rounded"
                 >
                   {eligibility.isEligible ? 'Eligible for Section 13quat' : 'Outside UDZ Boundary'}
                 </Badge>

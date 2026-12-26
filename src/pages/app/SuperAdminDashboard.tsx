@@ -119,7 +119,7 @@ export const SuperAdminDashboard: React.FC = () => {
               onClick={() => setShowCreateModal(true)}
               title="Create Tenant Account"
               aria-label="Create Tenant Account"
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary-fill text-[11px] font-bold tracking-wide uppercase text-fg-on-primary hover:bg-primary-fill-hover cursor-pointer transition-colors shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-state-success-solid border border-state-success-border text-[11px] font-bold tracking-wide uppercase text-state-success-on-solid hover:bg-state-success-solid/90 hover:text-state-success-on-solid cursor-pointer transition-colors shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             >
               <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Create Tenant Account</span>

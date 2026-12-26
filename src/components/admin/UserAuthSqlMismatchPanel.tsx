@@ -345,7 +345,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
           <div className="flex items-center gap-2 pt-1">
             <button
               onClick={handleFixMismatches}
-              className="inline-flex items-center gap-1.5 px-3 py-1 bg-state-warning-bg border border-state-warning-border hover:bg-state-warning/20 text-state-warning text-xs font-bold rounded cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1 bg-state-warning-solid hover:opacity-90 text-state-warning-on-solid text-xs font-bold rounded cursor-pointer transition-opacity"
             >
               <Wrench className="w-3.5 h-3.5" />
               <span>Auto-Fix 'usr-3' Mapping Now</span>
