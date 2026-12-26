@@ -47,6 +47,9 @@
  *     instead of 3. `checkAllServices()` itself stays unconditional — a manual refresh must work at any count.
  *     The effect depends on the zero/non-zero **transition** (`hasConsumers`), never on the raw count: depending on
  *     the count re-armed the schedule on every extra consumer mount and measured 2 probes on `/sources` instead of 1.
+ *   - 2026-12-26: Extracted visibility-gated polling into `connectionHealthPollingController.ts` so hidden browser
+ *     tabs pause the 5-minute interval, cancel pending idle/timeout handles, and defer `online` reconnect probes
+ *     until the tab becomes visible. Manual `checkAllServices()` calls remain unconditional and reset the cooldown.
  *
  * AI AGENT NOTES:
  *   - Firestore reachability treats permission-denied as operational.
@@ -59,6 +62,13 @@
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { loadFirebaseModule, loadFirestore } from '@/lib/firebaseLazy';
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
+import {
+  createHealthPollingController,
+  HEALTH_IDLE_FALLBACK_DELAY_MS,
+  HEALTH_IDLE_TIMEOUT_MS,
+  HEALTH_POLL_COOLDOWN_MS,
+  HEALTH_POLL_INTERVAL_MS,
+} from '@/contexts/connectionHealthPollingController';
 
 export type ServiceStatus = 'operational' | 'degraded' | 'offline' | 'checking';
 
@@ -127,6 +137,7 @@ const INITIAL_SERVICES: ServiceHealth[] = [
 export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [services, setServices] = useState<ServiceHealth[]>(INITIAL_SERVICES);
   const isCheckingRef = useRef(false);
+  const lastCheckedAtRef = useRef(0);
   const consumerCountRef = useRef(0);
   // State, not just the ref, so the scheduling effect re-runs when the count leaves zero.
   const [consumerCount, setConsumerCount] = useState(0);
@@ -263,6 +274,7 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
       const updatedServices = await Promise.all(INITIAL_SERVICES.map(checkService));
       setServices(updatedServices);
     } finally {
+      lastCheckedAtRef.current = Date.now();
       isCheckingRef.current = false;
     }
   }, []);
@@ -279,54 +291,27 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
         })),
       );
     };
-    const handleOnline = () => {
-      if (hasConsumers) {
-        void checkAllServices();
-      }
-    };
     window.addEventListener('offline', handleOffline);
-    window.addEventListener('online', handleOnline);
     return () => {
       window.removeEventListener('offline', handleOffline);
-      window.removeEventListener('online', handleOnline);
     };
-  }, [checkAllServices, hasConsumers]);
+  }, []);
 
   useEffect(() => {
     // Nothing on this route reads connection state, so nothing is probed. The effect
     // re-runs when a consumer mounts, which is what arms the check on /sources and /app/*.
     if (!hasConsumers) return;
 
-    // Schedule health checks during idle time after map/route is fully painted
-    const scheduleIdleCheck = () => {
-      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-        return (window as any).requestIdleCallback(() => {
-          checkAllServices();
-        }, { timeout: 8000 });
-      } else {
-        return setTimeout(checkAllServices, 4000);
-      }
-    };
+    const controller = createHealthPollingController({
+      onCheck: checkAllServices,
+      intervalMs: HEALTH_POLL_INTERVAL_MS,
+      cooldownMs: HEALTH_POLL_COOLDOWN_MS,
+      idleTimeoutMs: HEALTH_IDLE_TIMEOUT_MS,
+      fallbackDelayMs: HEALTH_IDLE_FALLBACK_DELAY_MS,
+      lastCheckedAtRef,
+    });
 
-    const timerId = scheduleIdleCheck();
-
-    // Re-check periodically every 5 minutes
-    const interval = setInterval(() => {
-      scheduleIdleCheck();
-    }, 5 * 60 * 1000);
-
-    return () => {
-      if (typeof window !== 'undefined' && 'cancelIdleCallback' in window && typeof timerId === 'number') {
-        try { 
-          (window as any).cancelIdleCallback(timerId); 
-        } catch (e) { 
-          void e; 
-        }
-      } else {
-        clearTimeout(timerId);
-      }
-      clearInterval(interval);
-    };
+    return controller.start();
   }, [checkAllServices, hasConsumers]);
 
   const getServiceStatus = useCallback((id: string) => {
