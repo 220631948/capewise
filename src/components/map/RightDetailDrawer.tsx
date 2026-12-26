@@ -49,7 +49,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, Suspense, lazy } from 'react';
 import { useNavigate } from 'react-router';
 import {
   X,
@@ -76,13 +76,10 @@ import { cn } from '@/lib/utils';
 import { DrawerErrorBoundary } from './DrawerErrorBoundary';
 import type { ParcelRecord } from '@/types/domain';
 import { DataConfidenceTier } from '@/types/confidence';
-import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { useDeals } from '@/hooks/useDeals';
 import { useToast } from '@/components/ui/useToast';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useAnnotations, type Annotation } from '@/hooks/useAnnotations';
-import { AnnotationEditor } from '@/components/annotations/AnnotationEditor';
-import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { useProjects } from '@/hooks/useProjects';
 import { useCompareState } from '@/contexts/CompareContext';
 import { auth } from '@/lib/firebase';
@@ -105,7 +102,6 @@ import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
-import { MultiParcelPortfolioSummary } from '@/components/map/selection/MultiParcelPortfolioSummary';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -115,7 +111,6 @@ import {
 } from '@/components/ui/DropdownMenu';
 import { TabsContent } from '@/components/ui/Tabs';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
-import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import {
   SAMPLE_SEA_POINT_PDF_HREF,
   type DossierProfile,
@@ -132,10 +127,30 @@ import {
   type DrawerTabComponentProps,
   type DrawerTab,
 } from './drawer/types';
-import {
-  SectionalUnitsTab,
-} from '@/components/map/drawer/SectionalUnitsTab';
 import { DrawerTabSection } from './drawer/sections';
+
+const AddDealDialog = lazy(() =>
+  import('@/components/deals/AddDealDialog').then((m) => ({ default: m.AddDealDialog }))
+);
+const AnnotationEditor = lazy(() =>
+  import('@/components/annotations/AnnotationEditor').then((m) => ({ default: m.AnnotationEditor }))
+);
+const AnnotationCard = lazy(() =>
+  import('@/components/annotations/AnnotationCard').then((m) => ({ default: m.AnnotationCard }))
+);
+const MultiParcelPortfolioSummary = lazy(() =>
+  import('@/components/map/selection/MultiParcelPortfolioSummary').then((m) => ({
+    default: m.MultiParcelPortfolioSummary,
+  }))
+);
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
+const SectionalUnitsTab = lazy(() =>
+  import('@/components/map/drawer/SectionalUnitsTab').then((m) => ({ default: m.SectionalUnitsTab }))
+);
 
 export type { RightDetailDrawerTab, CanonicalDrawerTab };
 
@@ -955,25 +970,27 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                       <p className="text-xs text-surface-500 italic">No notes linked to this drawing.</p>
                     ) : (
                       <div className="space-y-2">
-                        {featureAnnotations.map((note) => (
-                          <AnnotationCard
-                            key={note.id}
-                            annotation={note}
-                            onEdit={startEditNote}
-                            onDelete={handleDeleteAnnotation}
-                            onView={(a) => {
-                              window.dispatchEvent(
-                                new CustomEvent('map:center-on-feature', {
-                                  detail: {
-                                    geometry: a.geometry,
-                                    parcelId: a.targetType === 'parcel' ? a.targetId : null,
-                                  },
-                                })
-                              );
-                            }}
-                            projectName={getProjectName(note.projectId) || undefined}
-                          />
-                        ))}
+                        <Suspense fallback={null}>
+                          {featureAnnotations.map((note) => (
+                            <AnnotationCard
+                              key={note.id}
+                              annotation={note}
+                              onEdit={startEditNote}
+                              onDelete={handleDeleteAnnotation}
+                              onView={(a) => {
+                                window.dispatchEvent(
+                                  new CustomEvent('map:center-on-feature', {
+                                    detail: {
+                                      geometry: a.geometry,
+                                      parcelId: a.targetType === 'parcel' ? a.targetId : null,
+                                    },
+                                  })
+                                );
+                              }}
+                              projectName={getProjectName(note.projectId) || undefined}
+                            />
+                          ))}
+                        </Suspense>
                       </div>
                     )}
                 </TabsContent>
@@ -999,7 +1016,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               </TabsContent>
               {hasSectionalScheme && (
                 <TabsContent value="scheme-units" className="mt-0">
-                  <SectionalUnitsTab {...tabContext} />
+                  <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading scheme units...</div>}>
+                    <SectionalUnitsTab {...tabContext} />
+                  </Suspense>
                 </TabsContent>
               )}
               <TabsContent value="deals" className="mt-0">
@@ -1028,88 +1047,94 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           <DialogDescription className="sr-only">
             Create or edit a note attached to the selected parcel.
           </DialogDescription>
-          {feature && (
-            <AnnotationEditor
-              targetType="parcel"
-              targetId={String(feature.id)}
-              initialTitle={editingNote?.title}
-              initialBody={editingNote?.body}
-              initialImageUrl={editingNote?.imageUrl}
-              projectId={editingNote?.projectId ?? null}
-              sourceRefs={editingNote?.sourceRefs}
-              initialGeometry={editingNote?.geometry || feature.geometry}
-              initialStyle={editingNote?.style}
-              onSave={handleSaveNote}
-              onClose={() => {
-                setIsEditingNote(false);
-                setEditingNote(null);
-              }}
-            />
+          {isEditingNote && feature && (
+            <Suspense fallback={null}>
+              <AnnotationEditor
+                targetType="parcel"
+                targetId={String(feature.id)}
+                initialTitle={editingNote?.title}
+                initialBody={editingNote?.body}
+                initialImageUrl={editingNote?.imageUrl}
+                projectId={editingNote?.projectId ?? null}
+                sourceRefs={editingNote?.sourceRefs}
+                initialGeometry={editingNote?.geometry || feature.geometry}
+                initialStyle={editingNote?.style}
+                onSave={handleSaveNote}
+                onClose={() => {
+                  setIsEditingNote(false);
+                  setEditingNote(null);
+                }}
+              />
+            </Suspense>
           )}
         </DialogContent>
       </Dialog>
 
       {/* CRM Add Deal Dialog Modal */}
       {isAddDealOpen && feature && (
-        <AddDealDialog
-          isOpen={isAddDealOpen}
-          onClose={() => setIsAddDealOpen(false)}
-          initialData={{
-            parcelId: String(feature.erfNumber || feature.id),
-            erfNumber: feature.erfNumber ? String(feature.erfNumber) : undefined,
-            projectName: `Acquisition: ERF ${feature.erfNumber || feature.id} ${feature.allotmentArea || ''}`.trim(),
-            address: feature.address || feature.allotmentArea || 'Cape Town Metro',
-            coordinates:
-              feature.center?.lng != null && feature.center?.lat != null
-                ? [feature.center.lng, feature.center.lat]
-                : undefined,
-            value: (feature.lastValuation ?? feature.landValue ?? undefined) as number | undefined,
-            valuationTier:
-              (feature.lastValuation ?? feature.landValue ?? 0) > 0
-                ? DataConfidenceTier.VERIFIED
+        <Suspense fallback={null}>
+          <AddDealDialog
+            isOpen={isAddDealOpen}
+            onClose={() => setIsAddDealOpen(false)}
+            initialData={{
+              parcelId: String(feature.erfNumber || feature.id),
+              erfNumber: feature.erfNumber ? String(feature.erfNumber) : undefined,
+              projectName: `Acquisition: ERF ${feature.erfNumber || feature.id} ${feature.allotmentArea || ''}`.trim(),
+              address: feature.address || feature.allotmentArea || 'Cape Town Metro',
+              coordinates:
+                feature.center?.lng != null && feature.center?.lat != null
+                  ? [feature.center.lng, feature.center.lat]
+                  : undefined,
+              value: (feature.lastValuation ?? feature.landValue ?? undefined) as number | undefined,
+              valuationTier:
+                (feature.lastValuation ?? feature.landValue ?? 0) > 0
+                  ? DataConfidenceTier.VERIFIED
+                  : DataConfidenceTier.UNAVAILABLE,
+              areaSqm: Number(feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0) || undefined,
+              areaTier: (feature.properties as any)?.['SHAPE.STArea()']
+                ? DataConfidenceTier.COMPUTED
+                : feature.areaSqm
+                ? DataConfidenceTier.COMPUTED
                 : DataConfidenceTier.UNAVAILABLE,
-            areaSqm: Number(feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0) || undefined,
-            areaTier: (feature.properties as any)?.['SHAPE.STArea()']
-              ? DataConfidenceTier.COMPUTED
-              : feature.areaSqm
-              ? DataConfidenceTier.COMPUTED
-              : DataConfidenceTier.UNAVAILABLE,
-            zoningEnvelope: {
-              zoningCode: zoningEnvelope.zoningCode,
-              description: String(feature.zoningCategory || zoningEnvelope.zoningCode),
-              floorFactor: zoningEnvelope.floorFactor,
-              maxHeightMeters: zoningEnvelope.maxHeightM,
-              maxCoveragePercent: zoningEnvelope.coveragePct,
-              primaryPermittedUses: [zoningEnvelope.primaryUses],
-              riskTier: feature.zoningFeature ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED,
-            },
-            notes: `Zoning: ${feature.zoning || 'N/A'} • Extent: ${
-              feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0
-            }m²`,
-            stage: 'lead',
-            priority: 'Medium',
-          }}
-        />
+              zoningEnvelope: {
+                zoningCode: zoningEnvelope.zoningCode,
+                description: String(feature.zoningCategory || zoningEnvelope.zoningCode),
+                floorFactor: zoningEnvelope.floorFactor,
+                maxHeightMeters: zoningEnvelope.maxHeightM,
+                maxCoveragePercent: zoningEnvelope.coveragePct,
+                primaryPermittedUses: [zoningEnvelope.primaryUses],
+                riskTier: feature.zoningFeature ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED,
+              },
+              notes: `Zoning: ${feature.zoning || 'N/A'} • Extent: ${
+                feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0
+              }m²`,
+              stage: 'lead',
+              priority: 'Medium',
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Commercial Pay-Per-Dossier Checkout Modal */}
       {isCommercialModalOpen && feature && (
-        <CommercialSnapshotCheckoutModal
-          isOpen={isCommercialModalOpen}
-          onClose={() => setIsCommercialModalOpen(false)}
-          user={auth.currentUser}
-          erfNumber={String(feature.erfNumber || feature.id || '')}
-          suburb={String((feature as any).suburb || feature.allotmentArea || 'Cape Town')}
-          initialProfile={commercialInitialProfile}
-          onComplete={(result) => {
-            setIsCommercialModalOpen(false);
-            toast({
-              title: "Dossier ready",
-              description: `Verification Seal #${result.sealId.slice(0, 8)} issued. Vector PDF download ready.`,
-              variant: "default",
-            });
-          }}
-        />
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={isCommercialModalOpen}
+            onClose={() => setIsCommercialModalOpen(false)}
+            user={auth.currentUser}
+            erfNumber={String(feature.erfNumber || feature.id || '')}
+            suburb={String((feature as any).suburb || feature.allotmentArea || 'Cape Town')}
+            initialProfile={commercialInitialProfile}
+            onComplete={(result) => {
+              setIsCommercialModalOpen(false);
+              toast({
+                title: "Dossier ready",
+                description: `Verification Seal #${result.sealId.slice(0, 8)} issued. Vector PDF download ready.`,
+                variant: "default",
+              });
+            }}
+          />
+        </Suspense>
       )}
   </DrawerShell>
   );
@@ -1172,15 +1197,17 @@ export const RightDetailDrawer = React.memo<RightDetailDrawerProps>((props) => {
             </Button>
           </div>
           <div className="flex-1 overflow-y-auto p-4">
-            <MultiParcelPortfolioSummary
-              selectedParcels={props.selectedParcels}
-              onSelectParcel={props.onSelectSingleParcel}
-              onRemoveParcel={props.onRemoveParcel}
-              onClearAll={props.onClearSelection}
-              onBulkExport={props.onBulkExport}
-              onBulkAddDeal={props.onBulkAddDeal}
-              onLaunchSiteAssembly={props.onAddCurrentFeatureToAssembly}
-            />
+            <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading portfolio summary...</div>}>
+              <MultiParcelPortfolioSummary
+                selectedParcels={props.selectedParcels}
+                onSelectParcel={props.onSelectSingleParcel}
+                onRemoveParcel={props.onRemoveParcel}
+                onClearAll={props.onClearSelection}
+                onBulkExport={props.onBulkExport}
+                onBulkAddDeal={props.onBulkAddDeal}
+                onLaunchSiteAssembly={props.onAddCurrentFeatureToAssembly}
+              />
+            </Suspense>
           </div>
         </div>
       </DrawerErrorBoundary>

@@ -109,6 +109,12 @@ export const UnifiedMapContainer = lazy(() => import("@/components/map/UnifiedMa
 export const LeftDiscoveryRail = lazy(() =>
   import("@/components/map/rail/LeftDiscoveryRail").then((m) => ({ default: m.LeftDiscoveryRail }))
 );
+export const RailBookmarksPanel = lazy(() =>
+  import("@/components/map/rail/RailBookmarksPanel").then((m) => ({ default: m.RailBookmarksPanel }))
+);
+export const RailProjectsPanel = lazy(() =>
+  import("@/components/map/rail/RailProjectsPanel").then((m) => ({ default: m.RailProjectsPanel }))
+);
 
 /**
  * RadiusResultsPanel — legacy buffer results panel.

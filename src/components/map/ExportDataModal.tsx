@@ -87,10 +87,16 @@ import {
   buildDrawingsExportCollection,
   buildParcelExportCollection,
   extractRenderedLayerSnapshots,
+  type QueryableMapLike,
   type RenderedLayerSnapshot,
 } from '@/utils/liveLayerExport';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
+
+export interface ExportMapContext {
+  map: QueryableMapLike | null | undefined;
+  currentZoom?: number;
+}
 
 export interface ExportDataModalProps {
   isOpen: boolean;
@@ -101,6 +107,7 @@ export interface ExportDataModalProps {
   annotations: Annotation[];
   activeLayers: string[];
   extractRenderedLayers?: (activeLayerIds: string[]) => RenderedLayerSnapshot[];
+  getMapContext?: () => ExportMapContext;
 }
 
 export const ExportDataModal: React.FC<ExportDataModalProps> = ({
@@ -112,6 +119,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
   annotations,
   activeLayers,
   extractRenderedLayers,
+  getMapContext,
 }) => {
   const [exportScope, setExportScope] = useState<'drawings' | 'selected-parcel' | 'active-layers'>('drawings');
   const [exportFormat, setExportFormat] = useState<'geojson' | 'kml' | 'csv' | 'dxf'>('geojson');
@@ -127,8 +135,15 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
     if (typeof extractRenderedLayers === 'function') {
       return extractRenderedLayers(activeLayers);
     }
+    if (typeof getMapContext === 'function') {
+      const { map, currentZoom } = getMapContext();
+      return extractRenderedLayerSnapshots(map ?? null, {
+        activeLayerIds: activeLayers,
+        currentZoom,
+      });
+    }
     return extractRenderedLayerSnapshots(null, { activeLayerIds: activeLayers });
-  }, [isOpen, extractRenderedLayers, activeLayers]);
+  }, [isOpen, extractRenderedLayers, getMapContext, activeLayers]);
 
   const parcelPreview = useMemo(
     () => buildParcelExportCollection(selectedFeatures, selectedErf),

@@ -46,9 +46,11 @@
  * ============================================================
  */
 
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { X, PenTool, Ruler, Layers, Sparkles } from "lucide-react";
-import { SpatialCommandBar } from "@/components/ai/SpatialCommandBar";
+const SpatialCommandBar = lazy(() =>
+  import("@/components/ai/SpatialCommandBar").then((m) => ({ default: m.SpatialCommandBar }))
+);
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { cn } from "@/lib/utils";
 
@@ -135,11 +137,13 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
       {/* Spatial Command Bar (AI Natural Language Queries) */}
       {showSpatialBuilder && (
         <div className="w-full max-w-2xl px-2 animate-in fade-in slide-in-from-top-2 duration-200">
-          <SpatialCommandBar
-            onFiltersApplied={onSpatialFiltersApplied}
-            onClose={() => setShowSpatialBuilder(false)}
-            className="w-full shadow-2xl"
-          />
+          <Suspense fallback={null}>
+            <SpatialCommandBar
+              onFiltersApplied={onSpatialFiltersApplied}
+              onClose={() => setShowSpatialBuilder(false)}
+              className="w-full shadow-2xl"
+            />
+          </Suspense>
         </div>
       )}
     </div>
