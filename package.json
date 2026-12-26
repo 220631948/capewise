@@ -14,7 +14,7 @@
     "preview": "vite preview",
     "seed": "tsx scripts/seed.ts",
     "clean": "rm -rf dist",
-    "typecheck": "tsc --noEmit && tsc -p scripts/learning/tsconfig.json --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p scripts/learning/tsconfig.json --noEmit && tsc -p bin/tsconfig.json --noEmit",
     "lint": "eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck",
     "test:health": "tsx --test src/contexts/__tests__/ConnectionHealthContext.test.ts src/server/routes/healthRoute.test.ts",
     "test:spatial": "tsx --test scripts/pbi016.environmental_hazard.test.ts src/components/planning/__tests__/EnvironmentalHazardCard.unit.test.ts src/components/property/__tests__/PropertyOverviewCard.unit.test.ts src/server/routes/cadastreTilesHealthRoute.test.ts src/server/routes/earthEngineRoutes.test.ts",
