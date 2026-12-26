@@ -170,8 +170,8 @@ describe('CollapsibleSidebar guest sign-in prompts', () => {
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={[options.initialPath ?? '/app/map']}>
-          <AuthContext.Provider value={makeAuthValue(null)}>
-            <ProfileContext.Provider value={makeProfileValue()}>
+          <AuthContext value={makeAuthValue(null)}>
+            <ProfileContext value={makeProfileValue()}>
               <WorkspaceProvider>
                 <Routes>
                   <Route
@@ -187,8 +187,8 @@ describe('CollapsibleSidebar guest sign-in prompts', () => {
                   <Route path="/sign-in" element={<SignInProbe />} />
                 </Routes>
               </WorkspaceProvider>
-            </ProfileContext.Provider>
-          </AuthContext.Provider>
+            </ProfileContext>
+          </AuthContext>
         </MemoryRouter>
       );
     });

@@ -208,8 +208,8 @@ describe('AppLayout guest and authenticated header CTAs', () => {
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={[options.initialPath ?? '/app/map']}>
-          <AuthContext.Provider value={makeAuthValue({ user: options.user, isAuthReady: options.isAuthReady })}>
-            <ProfileContext.Provider value={makeProfileValue()}>
+          <AuthContext value={makeAuthValue({ user: options.user, isAuthReady: options.isAuthReady })}>
+            <ProfileContext value={makeProfileValue()}>
               <ThemeProvider>
                 <ImpersonationProvider>
                   <ConnectionHealthProvider>
@@ -225,8 +225,8 @@ describe('AppLayout guest and authenticated header CTAs', () => {
                   </ConnectionHealthProvider>
                 </ImpersonationProvider>
               </ThemeProvider>
-            </ProfileContext.Provider>
-          </AuthContext.Provider>
+            </ProfileContext>
+          </AuthContext>
         </MemoryRouter>
       );
     });

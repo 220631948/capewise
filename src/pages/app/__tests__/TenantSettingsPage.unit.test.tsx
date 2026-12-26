@@ -140,10 +140,10 @@ async function withTenantSettingsDom(
     await act(async () => {
       root.render(
         React.createElement(
-          AuthContext.Provider,
+          AuthContext,
           { value: { user: null, hasPermission: () => true } as any },
           React.createElement(
-            ProfileContext.Provider,
+            ProfileContext,
             { value: profileValue },
             React.createElement(
               MemoryRouter,

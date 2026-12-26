@@ -58,6 +58,9 @@
  *     their named imports via no-restricted-syntax for src/ TS/TSX files.
  *   - 2026-12-25: blocked deprecated React 19 forwardRef (React.forwardRef and
  *     named forwardRef imports from react) via no-restricted-syntax for src/ TS/TSX files.
+ *   - 2026-12-26: blocked deprecated React 19 Context.Provider syntax (JSX, runtime
+ *     member expressions, and typeof qualified names matching /(Context|Ctx)$/) via
+ *     no-restricted-syntax for src/ TS/TSX files.
  *
  * AI AGENT NOTES:
  *   - Keep custom-rules registration intact; do not re-enable no-unused-vars.
@@ -163,6 +166,21 @@ export default defineConfig(
           selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='forwardRef']",
           message:
             'forwardRef is deprecated in React 19. Accept ref as a regular prop on the function component instead.',
+        },
+        {
+          selector: "JSXOpeningElement > JSXMemberExpression[object.name=/(Context|Ctx)$/][property.name='Provider']",
+          message:
+            'Context.Provider is deprecated in React 19. Render <Context value={...}> directly instead.',
+        },
+        {
+          selector: "MemberExpression[object.name=/(Context|Ctx)$/][property.name='Provider']",
+          message:
+            'Context.Provider is deprecated in React 19. Pass the Context object directly (e.g. React.createElement(MyContext, ...)) instead.',
+        },
+        {
+          selector: "TSQualifiedName[left.name=/(Context|Ctx)$/][right.name='Provider']",
+          message:
+            'typeof Context.Provider is deprecated in React 19. Reference typeof Context directly instead.',
         },
       ],
       'custom-rules/no-raw-firestore-writes': 'error',

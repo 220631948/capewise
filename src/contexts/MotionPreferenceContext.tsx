@@ -178,9 +178,9 @@ export function MotionPreferenceProvider({
   );
 
   return (
-    <MotionPreferenceContext.Provider value={value}>
+    <MotionPreferenceContext value={value}>
       {children}
-    </MotionPreferenceContext.Provider>
+    </MotionPreferenceContext>
   );
 }
 

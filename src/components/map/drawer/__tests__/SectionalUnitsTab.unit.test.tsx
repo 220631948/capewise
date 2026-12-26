@@ -79,7 +79,7 @@ const norm = (s: string): string => s.replace(/[\s\u00A0\u202F]+/g, ' ');
 const render = (role: string, feature: ParcelRecord): string =>
   renderToStaticMarkup(
     React.createElement(
-      AuthContext.Provider,
+      AuthContext,
       { value: { role } as any },
       React.createElement(SectionalUnitsTab, { feature } as any),
     ),
@@ -158,7 +158,7 @@ describe('SectionalUnitsTab', () => {
       await act(async () => {
         root.render(
           React.createElement(
-            AuthContext.Provider,
+            AuthContext,
             { value: { role: 'standard_user' } as any },
             React.createElement(SectionalUnitsTab, { feature: featureWithScheme() } as any),
           ),
@@ -236,7 +236,7 @@ describe('SectionalUnitsTab', () => {
       await act(async () => {
         root.render(
           React.createElement(
-            AuthContext.Provider,
+            AuthContext,
             { value: { role: 'tenant_admin' } as any },
             React.createElement(SectionalUnitsTab, { feature: featureA } as any),
           ),
@@ -274,7 +274,7 @@ describe('SectionalUnitsTab', () => {
       await act(async () => {
         root.render(
           React.createElement(
-            AuthContext.Provider,
+            AuthContext,
             { value: { role: 'tenant_admin' } as any },
             React.createElement(SectionalUnitsTab, { feature: featureB } as any),
           ),

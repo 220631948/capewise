@@ -937,9 +937,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }), [user, claims, loading, isProvisioningWorkspace, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, provisionPersonalWorkspace, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
 
   return (
-    <AuthContext.Provider value={value}>
+    <AuthContext value={value}>
       {children}
-    </AuthContext.Provider>
+    </AuthContext>
   );
 };
 

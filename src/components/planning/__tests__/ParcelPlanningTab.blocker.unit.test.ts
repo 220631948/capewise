@@ -10,7 +10,7 @@
  *   - Non-mounting of usePermitwiseJob / AssessmentJobProgressCard and zero
  *     governance leakage in JSX
  *
- * HARNESS: jsdom + MemoryRouter + AuthContext.Provider + createRoot + act.
+ * HARNESS: jsdom + MemoryRouter + AuthContext + createRoot + act.
  * ============================================================
  */
 
@@ -30,7 +30,7 @@ import { ParcelPlanningTab } from '../ParcelPlanningTab';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-type AuthContextValue = NonNullable<React.ComponentProps<typeof AuthContext.Provider>['value']>;
+type AuthContextValue = NonNullable<React.ComponentProps<typeof AuthContext>['value']>;
 
 function makeAuthValue(user: AuthContextValue['user']): AuthContextValue {
   return {
@@ -128,7 +128,7 @@ async function withDom(
         React.createElement(
           MemoryRouter,
           null,
-          React.createElement(AuthContext.Provider, { value: authValue }, element)
+          React.createElement(AuthContext, { value: authValue }, element)
         )
       );
     });

@@ -269,13 +269,13 @@ async function renderMap3DPage(mount: DomHarness['mount']) {
 
   await mount(
     React.createElement(
-      AuthContext.Provider,
+      AuthContext,
       { value: authValue },
       React.createElement(
-        WorkspaceContext.Provider,
+        WorkspaceContext,
         { value: workspaceValue },
         React.createElement(
-          ProfileContext.Provider,
+          ProfileContext,
           { value: profileValue },
           React.createElement(Map3DPage)
         )

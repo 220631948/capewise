@@ -138,9 +138,9 @@ export const OverlayRegistryProvider: React.FC<{ children: ReactNode }> = ({ chi
   }), [activeOverlayId, openOverlay, closeOverlay, toggleOverlay, isOverlayActive, hasLargeOverlayOpen]);
 
   return (
-    <OverlayRegistryContext.Provider value={value}>
+    <OverlayRegistryContext value={value}>
       {children}
-    </OverlayRegistryContext.Provider>
+    </OverlayRegistryContext>
   );
 };
 

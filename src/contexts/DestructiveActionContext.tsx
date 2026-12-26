@@ -404,7 +404,7 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
   );
 
   return (
-    <DestructiveActionContext.Provider value={value}>
+    <DestructiveActionContext value={value}>
       {children}
       <ConfirmDialog
         open={confirmState.open}
@@ -422,7 +422,7 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
         onConfirm={handleConfirm}
         onCancel={confirmState.options?.onCancel}
       />
-    </DestructiveActionContext.Provider>
+    </DestructiveActionContext>
   );
 };
 
