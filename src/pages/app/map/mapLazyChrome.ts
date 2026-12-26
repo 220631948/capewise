@@ -8,7 +8,7 @@
  *   the deferred-chunk inventory is readable in one place.
  *
  * RESPONSIBILITIES:
- *   - One lazy() boundary per deferred map surface (47 components)
+ *   - One lazy() boundary per deferred map surface (49 components)
  *   - deferredMapChrome: the four PERF-005 chrome overlays, exported as the
  *     observable seam for src/pages/app/__tests__/MapPageEagerImports.test.tsx
  *
@@ -18,7 +18,7 @@
  *   MapPage is unchanged.
  *
  * KEY ELEMENTS:
- *   - 47 export const <Name> = lazy(() => import(...))
+ *   - 49 export const <Name> = lazy(() => import(...))
  *   - deferredMapChrome { MapLegend, ParcelHoverTooltip, SpatialDiagnosticsOverlay, MapRightRail }
  *
  * DEPENDENCIES:
@@ -29,6 +29,7 @@
  *   Input: none  Output: React.LazyExoticComponent per surface
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added lazy exports for RailBookmarksPanel and RailProjectsPanel.
  *   - 2026-11-16: Moved out of MapPage.tsx unchanged; each render site keeps its
  *     own local <Suspense> boundary (suspending to the root boundary in App.tsx
  *     would blank the whole map).
@@ -108,6 +109,12 @@ export const ActiveVectorLayer = lazy(() => import("@/components/map/ActiveVecto
 export const UnifiedMapContainer = lazy(() => import("@/components/map/UnifiedMapContainer").then(m => ({ default: m.UnifiedMapContainer })));
 export const LeftDiscoveryRail = lazy(() =>
   import("@/components/map/rail/LeftDiscoveryRail").then((m) => ({ default: m.LeftDiscoveryRail }))
+);
+export const RailBookmarksPanel = lazy(() =>
+  import("@/components/map/rail/RailBookmarksPanel").then((m) => ({ default: m.RailBookmarksPanel }))
+);
+export const RailProjectsPanel = lazy(() =>
+  import("@/components/map/rail/RailProjectsPanel").then((m) => ({ default: m.RailProjectsPanel }))
 );
 
 /**
