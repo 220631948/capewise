@@ -69,6 +69,12 @@
 
 import crypto from 'node:crypto';
 import { PLAN_CATALOG, isPaidPlanTier, type PaidPlanTier } from '../billing/planCatalog.js';
+import {
+  INVALID_REDIRECT_URL_CODE,
+  getCheckoutUrlConfigFromEnv,
+  validateCheckoutNotifyUrl,
+  validateCheckoutRedirectUrl,
+} from '../../server/http/checkoutUrls.ts';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
 
@@ -566,21 +572,42 @@ export class PayFastPaymentProvider implements IPaymentProvider {
   }
 
   async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
+    const checkoutUrlConfig = getCheckoutUrlConfigFromEnv();
+    const validatedReturnUrl = validateCheckoutRedirectUrl(params.returnUrl, checkoutUrlConfig);
+    if (!validatedReturnUrl.ok) {
+      const reason = 'reason' in validatedReturnUrl ? validatedReturnUrl.reason : 'Disallowed returnUrl';
+      throw new Error(`${INVALID_REDIRECT_URL_CODE}: ${reason}`);
+    }
+    const validatedCancelUrl = validateCheckoutRedirectUrl(params.cancelUrl, checkoutUrlConfig);
+    if (!validatedCancelUrl.ok) {
+      const reason = 'reason' in validatedCancelUrl ? validatedCancelUrl.reason : 'Disallowed cancelUrl';
+      throw new Error(`${INVALID_REDIRECT_URL_CODE}: ${reason}`);
+    }
+    let validatedNotifyUrl: string | undefined;
+    if (params.notifyUrl !== undefined) {
+      const notifyCheck = validateCheckoutNotifyUrl(params.notifyUrl, checkoutUrlConfig);
+      if (!notifyCheck.ok) {
+        const reason = 'reason' in notifyCheck ? notifyCheck.reason : 'Disallowed notifyUrl';
+        throw new Error(`INVALID_NOTIFY_URL: ${reason}`);
+      }
+      validatedNotifyUrl = notifyCheck.url;
+    }
+
     const baseUrl = this.config.isSandbox
       ? 'https://sandbox.payfast.co.za/eng/process'
       : 'https://www.payfast.co.za/eng/process';
 
     const sessionId = `pf_${params.reference}`;
-    const returnUrlWithSession = appendReturnSessionId(params.returnUrl, sessionId);
+    const returnUrlWithSession = appendReturnSessionId(validatedReturnUrl.url, sessionId);
     const orderedParams: Record<string, string> = {
       merchant_id: this.config.merchantId,
       merchant_key: this.config.merchantKey,
       return_url: returnUrlWithSession,
-      cancel_url: params.cancelUrl,
+      cancel_url: validatedCancelUrl.url,
     };
 
-    if (params.notifyUrl) {
-      orderedParams.notify_url = params.notifyUrl;
+    if (validatedNotifyUrl) {
+      orderedParams.notify_url = validatedNotifyUrl;
     }
 
     orderedParams.email_address = params.buyerEmail;
