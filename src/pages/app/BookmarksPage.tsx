@@ -50,6 +50,7 @@ import { useCompareState } from '@/contexts/CompareContext';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { getLiveErfRecord } from '@/source_connectors/cctOpenDataClient';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useItemActionIds } from '@/hooks/useActionLabelIds';
 import { buildCameraHandoff, extractValidLngLat } from '@/lib/mapNavigationState';
 
 const buildBookmarkMapLinkState = (mapState: any): { targetCoordinates: [number, number]; targetZoom: number } | undefined => {
@@ -68,6 +69,11 @@ const buildBookmarkMapLinkState = (mapState: any): { targetCoordinates: [number,
 const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: any) => {
    const [liveData, setLiveData] = useState<any>(null);
    const [isUpgrading, setIsUpgrading] = useState(false);
+   const itemIds = useItemActionIds('bookmark');
+   const viewProjectAction = itemIds.action('view-project');
+   const compareAction = itemIds.action('compare');
+   const openParcelAction = itemIds.action('open-parcel');
+   const openMapAction = itemIds.action('open-map');
 
    useEffect(() => {
       // Auto-upgrade check logic
@@ -99,7 +105,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: a
          <div className="flex justify-between items-start">
             <div className="flex items-center gap-2">
                <Bookmark className={`h-4 w-4 shrink-0 ${liveData ? 'text-state-success' : 'text-surface-400'}`} />
-               <h2 className={`font-semibold transition-colors line-clamp-1 text-base ${liveData ? 'text-state-success' : 'text-surface-900'}`} title={bookmark.label}>{bookmark.label}</h2>
+               <h2 id={itemIds.headingId} className={`font-semibold transition-colors line-clamp-1 text-base ${liveData ? 'text-state-success' : 'text-surface-900'}`} title={bookmark.label}>{bookmark.label}</h2>
                {isUpgrading && <RefreshCw className="h-3 w-3 text-surface-400 animate-spin" />}
             </div>
             <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${liveData ? 'bg-state-success-bg text-state-success' : 'text-surface-400 bg-surface-100'}`}>
@@ -113,9 +119,9 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: a
          
          <div className="flex items-center justify-between text-xs font-medium border-t border-surface-100 pt-3 mt-auto">
             {bookmark.projectId ? (
-               <Link to={`/app/projects/${bookmark.projectId}`} className="flex items-center gap-1.5 text-surface-500 hover:text-surface-900 transition-colors">
-                  <FolderKanban className="h-3.5 w-3.5" />
-                  View Project
+               <Link to={`/app/projects/${bookmark.projectId}`} aria-labelledby={viewProjectAction.labelledBy} className="flex items-center gap-1.5 text-surface-500 hover:text-surface-900 transition-colors">
+                  <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span id={viewProjectAction.labelId}>View Project</span>
                </Link>
             ) : (
                <span className="text-surface-400 italic">Unassigned</span>
@@ -127,17 +133,18 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: a
                  size="sm" 
                  className="h-6 text-[10px] px-2"
                  onClick={() => onCompareClick(bookmark)}
+                 aria-labelledby={compareAction.labelledBy}
                >
-                 <Layers className="h-3 w-3 mr-1" />
-                 {isComparing(bookmark.id) ? 'Comparing' : 'Compare'}
+                 <Layers className="h-3 w-3 mr-1" aria-hidden="true" />
+                 <span id={compareAction.labelId}>{isComparing(bookmark.id) ? 'Comparing' : 'Compare'}</span>
                </Button>
                {liveData ? (
-                  <Button asChild size="sm" className="h-6 text-[10px] px-2">
-                     <Link to={`/app/parcel/${liveData.id}`}>Open Parcel</Link>
+                  <Button asChild size="sm" className="h-6 text-[10px] px-2" aria-labelledby={openParcelAction.labelledBy}>
+                     <Link to={`/app/parcel/${liveData.id}`}><span id={openParcelAction.labelId}>Open Parcel</span></Link>
                   </Button>
                ) : (
-                  <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-primary-600 hover:bg-primary-700 text-white">
-                     <Link to={`/app/map`} state={buildBookmarkMapLinkState(bookmark.mapState)}>Open Map</Link>
+                  <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-primary-600 hover:bg-primary-700 text-white" aria-labelledby={openMapAction.labelledBy}>
+                     <Link to={`/app/map`} state={buildBookmarkMapLinkState(bookmark.mapState)}><span id={openMapAction.labelId}>Open Map</span></Link>
                   </Button>
                )}
                <Button

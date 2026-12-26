@@ -107,6 +107,7 @@
 import React, { useState, useEffect, useMemo, useRef, useId } from 'react';
 import { useDeals } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
+import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { downloadBlob } from '@/utils/blobDownload';
 import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
@@ -274,6 +275,7 @@ export default function DealsPage() {
   const [busyStageDealIds, setBusyStageDealIds] = useState<Set<string>>(new Set());
   const busyStageDealIdsRef = useRef<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
+  const dealIds = useActionLabelIds('deal');
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const tableHeaderRef = useRef<HTMLTableSectionElement | null>(null);
   useScrollPaddingOffset({
@@ -1158,6 +1160,11 @@ export default function DealsPage() {
                       const isSelected = selectedDealIds.has(deal.id);
                       const rowPadding = density === 'compact' ? 'py-1.5 px-3' : 'py-3 px-4';
                       const fontSize = density === 'compact' ? 'text-[11px]' : 'text-xs';
+                      const itemIds = dealIds.forItem(deal.id);
+                      const retrySyncAction = itemIds.action('retry-sync');
+                      const mapAction = itemIds.action('map');
+                      const dossierAction = itemIds.action('dossier');
+                      const advanceAction = itemIds.action('advance');
 
                       return (
                         <tr
@@ -1187,7 +1194,7 @@ export default function DealsPage() {
                                 className="flex items-center gap-1.5 text-left font-bold text-surface-700 hover:text-primary-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               >
                                 <GripVertical className="h-3.5 w-3.5 text-surface-600 shrink-0" aria-hidden="true" />
-                                <span>{deal.projectName}</span>
+                                <span id={itemIds.headingId}>{deal.projectName}</span>
                               </button>
                               {pendingDealIds.has(deal.id) && (
                                 <span
@@ -1259,26 +1266,29 @@ export default function DealsPage() {
                                   type="button"
                                   disabled={isSyncingPending}
                                   onClick={() => handleRetrySync(deal.id)}
+                                  aria-labelledby={retrySyncAction.labelledBy}
                                   className="text-[11px] text-state-warning hover:text-state-warning inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1.5 rounded border border-state-warning/30 bg-state-warning/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                   <RefreshCw className={cn('h-3 w-3', isSyncingPending && 'animate-spin')} aria-hidden="true" />
-                                  Retry Sync
+                                  <span id={retrySyncAction.labelId}>Retry Sync</span>
                                 </button>
                               )}
                               <button
                                 type="button"
                                 onClick={() => handleLocateOnMap(deal)}
+                                aria-labelledby={mapAction.labelledBy}
                                 className="text-[11px] text-primary-400 hover:text-primary-300 inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               >
-                                <MapIcon className="h-3 w-3" aria-hidden /> Map
+                                <MapIcon className="h-3 w-3" aria-hidden /> <span id={mapAction.labelId}>Map</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setActiveDossierDeal(deal as any)}
+                                aria-labelledby={dossierAction.labelledBy}
                                 className="text-[11px] text-surface-700 hover:text-surface-700 inline-flex items-center gap-1 font-mono min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                                 title="Open Deal Intelligence Dossier"
                               >
-                                <FileText className="h-3 w-3" aria-hidden /> Dossier
+                                <FileText className="h-3 w-3" aria-hidden /> <span id={dossierAction.labelId}>Dossier</span>
                               </button>
                               {deal.stage !== 'closed' && (
                                 <button
@@ -1286,9 +1296,10 @@ export default function DealsPage() {
                                   disabled={busyStageDealIds.has(deal.id)}
                                   aria-busy={busyStageDealIds.has(deal.id)}
                                   onClick={() => handleUpdateStage(deal.id, deal.stage as DealStage, 'next')}
+                                  aria-labelledby={advanceAction.labelledBy}
                                   className="text-[11px] text-state-success hover:text-state-success font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
-                                  {busyStageDealIds.has(deal.id) ? 'Updating…' : 'Advance →'}
+                                  <span id={advanceAction.labelId}>{busyStageDealIds.has(deal.id) ? 'Updating…' : 'Advance →'}</span>
                                 </button>
                               )}
                             </div>

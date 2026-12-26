@@ -83,6 +83,7 @@ import { useProjectEvidence } from '@/hooks/useProjectEvidence';
 import { useStorage } from '@/hooks/useStorage';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { listStatutoryDossiers } from '@/services/statutoryDossierClient';
 import type { StatutoryDossierRecord } from '@/types/statutoryDossier';
@@ -114,6 +115,9 @@ export const ProjectDetailPage: React.FC = () => {
    const [dossiersError, setDossiersError] = useState<string | null>(null);
    const deleteInFlightRef = useRef(false);
    const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+   const bookmarkIds = useActionLabelIds('project-bookmark');
+   const drawingIds = useActionLabelIds('project-drawing');
+   const annotationIds = useActionLabelIds('project-annotation');
    const scrollContainerRef = useRef<HTMLDivElement | null>(null);
    const stickyHeaderRef = useRef<HTMLDivElement | null>(null);
 
@@ -434,10 +438,13 @@ export const ProjectDetailPage: React.FC = () => {
                            }
                         >
                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              {bookmarks.map(bk => (
+                              {bookmarks.map(bk => {
+                                 const itemIds = bookmarkIds.forItem(bk.id);
+                                 const viewAction = itemIds.action('view');
+                                 return (
                                  <Card key={bk.id} className="p-3 flex flex-col gap-1.5">
                                     <div className="flex items-start justify-between">
-                                       <h3 className="font-semibold text-surface-900 dark:text-surface-100 text-xs line-clamp-1">{bk.label}</h3>
+                                       <h3 id={itemIds.headingId} className="font-semibold text-surface-900 dark:text-surface-100 text-xs line-clamp-1">{bk.label}</h3>
                                        <span className="text-[11px] uppercase font-bold text-surface-400 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded">{bk.type}</span>
                                     </div>
                                     {bk.notes && <p className="text-[11px] text-surface-500 line-clamp-2">{bk.notes}</p>}
@@ -446,10 +453,11 @@ export const ProjectDetailPage: React.FC = () => {
                                        <div className="flex items-center gap-1 text-[10px] font-bold text-state-success bg-state-success-bg px-1.5 py-0.5 rounded">
                                           <BookmarkIcon className="h-3 w-3" /> Saved bookmark
                                        </div>
-                                       <Button variant="ghost" size="sm" className="min-h-[44px] text-xs px-2 text-surface-500 hover:text-surface-900">View</Button>
+                                       <Button variant="ghost" size="sm" className="min-h-[44px] text-xs px-2 text-surface-500 hover:text-surface-900" aria-labelledby={viewAction.labelledBy}><span id={viewAction.labelId}>View</span></Button>
                                     </div>
                                  </Card>
-                              ))}
+                                 );
+                              })}
                            </div>
                         </CollectionStateView>
                      </section>
@@ -479,20 +487,24 @@ export const ProjectDetailPage: React.FC = () => {
                            }
                         >
                            <div className="grid gap-3">
-                              {drawings.map(d => (
+                              {drawings.map(d => {
+                                 const itemIds = drawingIds.forItem(d.id);
+                                 const viewAction = itemIds.action('view');
+                                 return (
                                  <Card key={d.id} className="p-3 flex items-center justify-between hover:border-surface-300 transition-all">
                                     <div className="flex items-center gap-3">
                                        <div className="p-2 bg-surface-50 dark:bg-surface-800 rounded border border-surface-100 dark:border-surface-700">
                                           <Pencil className="h-4 w-4 text-surface-400" />
                                        </div>
                                        <div>
-                                          <h3 className="text-xs font-semibold text-surface-900 dark:text-surface-100">{d.title}</h3>
+                                          <h3 id={itemIds.headingId} className="text-xs font-semibold text-surface-900 dark:text-surface-100">{d.title}</h3>
                                           <p className="text-[10px] text-surface-500 uppercase font-bold tracking-tight">{d.geometryType}</p>
                                        </div>
                                     </div>
-                                    <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase" onClick={() => navigate('/app/map', { state: { focusDrawing: d } })}>View</Button>
+                                    <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase" onClick={() => navigate('/app/map', { state: { focusDrawing: d } })} aria-labelledby={viewAction.labelledBy}><span id={viewAction.labelId}>View</span></Button>
                                  </Card>
-                              ))}
+                                 );
+                              })}
                            </div>
                         </CollectionStateView>
                      </section>
@@ -522,15 +534,19 @@ export const ProjectDetailPage: React.FC = () => {
                            }
                         >
                            <div className="grid gap-3">
-                              {annotations.map(note => (
+                              {annotations.map(note => {
+                                 const itemIds = annotationIds.forItem(note.id);
+                                 const viewAction = itemIds.action('view');
+                                 return (
                                  <Card key={note.id} className="p-3 flex items-center justify-between gap-3">
                                     <div className="min-w-0">
-                                       <h3 className="text-xs font-semibold text-surface-900 dark:text-surface-100 truncate">{note.title}</h3>
+                                       <h3 id={itemIds.headingId} className="text-xs font-semibold text-surface-900 dark:text-surface-100 truncate">{note.title}</h3>
                                        <p className="text-[11px] text-surface-500 line-clamp-2">{note.body}</p>
                                     </div>
-                                    <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase shrink-0" onClick={() => navigate('/app/map', { state: { focusAnnotation: note } })}>View</Button>
+                                    <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase shrink-0" onClick={() => navigate('/app/map', { state: { focusAnnotation: note } })} aria-labelledby={viewAction.labelledBy}><span id={viewAction.labelId}>View</span></Button>
                                  </Card>
-                              ))}
+                                 );
+                              })}
                            </div>
                         </CollectionStateView>
                      </section>

@@ -58,6 +58,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogC
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 
 export const TenantsPage: React.FC = () => {
   useRouteMeta({ title: 'Tenant Directory — CapeWise GIS' });
@@ -81,6 +82,7 @@ export const TenantsPage: React.FC = () => {
   const { isSuperAdmin } = useAuth();
   const { toast } = useToast();
   const [tenantToDelete, setTenantToDelete] = useState<any | null>(null);
+  const tenantIds = useActionLabelIds('tenant');
 
   const fetchTenants = async () => {
     if (!isSuperAdmin()) return;
@@ -295,13 +297,17 @@ export const TenantsPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredTenants.map((tenant) => (
+                filteredTenants.map((tenant) => {
+                  const itemIds = tenantIds.forItem(tenant.id);
+                  const editAction = itemIds.action('edit');
+                  const deleteAction = itemIds.action('delete');
+                  return (
                   <tr key={tenant.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/20 transition-colors">
                     <td className="py-4 px-4 font-semibold text-surface-900 dark:text-surface-300 flex items-center gap-2.5">
                       <div className="w-8 h-8 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-center text-state-success shrink-0">
                         <Building2 className="w-4 h-4" />
                       </div>
-                      <span>{tenant.name}</span>
+                      <span id={itemIds.headingId}>{tenant.name}</span>
                     </td>
                     <td className="py-4 px-4 font-mono text-surface-400 dark:text-surface-500 text-[11px]">
                       {tenant.id}
@@ -328,22 +334,25 @@ export const TenantsPage: React.FC = () => {
                       <div className="flex justify-end gap-2">
                         <button
                           onClick={() => handleEditClick(tenant)}
+                          aria-labelledby={editAction.labelledBy}
                           className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-[10px] font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-white hover:bg-surface-50 dark:hover:bg-surface-800 cursor-pointer transition-colors shadow-xs"
                         >
-                          <Edit2 className="w-3 h-3" />
-                          <span>Edit</span>
+                          <Edit2 className="w-3 h-3" aria-hidden="true" />
+                          <span id={editAction.labelId}>Edit</span>
                         </button>
                         <button
                           onClick={() => handleDeleteTenant(tenant)}
+                          aria-labelledby={deleteAction.labelledBy}
                           className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-state-error-bg hover:bg-state-error/15 dark:hover:bg-state-error-bg text-[10px] font-semibold text-state-error border border-state-error-border cursor-pointer transition-colors"
                         >
-                          <Trash2 className="w-3 h-3" />
-                          <span>Delete</span>
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          <span id={deleteAction.labelId}>Delete</span>
                         </button>
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

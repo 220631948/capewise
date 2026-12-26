@@ -49,6 +49,7 @@ import { getTenantRoles, deleteTenantRole, TenantRole, getTenantUsers } from '@/
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 
 export const TenantRolesPage: React.FC = () => {
   useRouteMeta({ title: 'Roles & Custom Permissions — CapeWise GIS' });
@@ -60,6 +61,7 @@ export const TenantRolesPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const { toast } = useToast();
   const [roleToDelete, setRoleToDelete] = useState<TenantRole | null>(null);
+  const roleIds = useActionLabelIds('tenant-role');
 
   useEffect(() => {
     async function loadRoles() {
@@ -171,7 +173,11 @@ export const TenantRolesPage: React.FC = () => {
         
         {/* Roles Details Column (Gestalt Principles: Common Region) */}
         <div className="lg:col-span-3 space-y-6">
-          {roles.map(role => (
+          {roles.map(role => {
+            const itemIds = roleIds.forItem(role.id);
+            const editAction = itemIds.action('edit');
+            const deleteAction = itemIds.action('delete');
+            return (
             <div 
               key={role.id} 
               className="bg-surface-50 p-6 rounded-2xl border border-surface-200 shadow-xs hover:shadow-md transition-shadow group relative overflow-hidden flex flex-col justify-between"
@@ -187,7 +193,7 @@ export const TenantRolesPage: React.FC = () => {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-lg font-bold text-surface-900 capitalize tracking-tight">{role.name}</h2>
+                      <h2 id={itemIds.headingId} className="text-lg font-bold text-surface-900 capitalize tracking-tight">{role.name}</h2>
                       <span className="text-[10px] uppercase font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-surface-100 text-surface-600 font-mono">
                          {getUserCount(role.id)} assigned
                       </span>
@@ -206,18 +212,20 @@ export const TenantRolesPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => navigate(`/app/roles/${role.id}/edit`)}
+                        aria-labelledby={editAction.labelledBy}
                         className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 font-bold text-xs cursor-pointer border border-primary-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Edit</span>
+                        <span id={editAction.labelId}>Edit</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteRole(role)}
+                        aria-labelledby={deleteAction.labelledBy}
                         className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error font-bold text-xs cursor-pointer border border-state-error-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Delete</span>
+                        <span id={deleteAction.labelId}>Delete</span>
                       </button>
                     </div>
                   )}
@@ -236,7 +244,8 @@ export const TenantRolesPage: React.FC = () => {
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Informational Guidelines Side Column */}

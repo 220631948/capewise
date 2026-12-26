@@ -52,6 +52,7 @@ import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { Link, useNavigate } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 
 export interface SavedMapsPageProps {
   savedMapsHook?: typeof useSavedMaps;
@@ -69,6 +70,7 @@ export const SavedMapsPage = ({
   const [searchQuery, setSearchQuery] = useState('');
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
   const navigate = useNavigate();
+  const savedMapIds = useActionLabelIds('saved-map');
 
   const visibleMaps = savedMaps.filter((m) => !isPendingDelete(`saved-map:${m.id}`));
   const filteredMaps = visibleMaps.filter((m) => m.title.toLowerCase().includes(searchQuery.toLowerCase()));
@@ -152,12 +154,17 @@ export const SavedMapsPage = ({
          }
       >
          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredMaps.map((map) => (
+            {filteredMaps.map((map) => {
+               const itemIds = savedMapIds.forItem(map.id);
+               const viewProjectAction = itemIds.action('view-project');
+               const compareAction = itemIds.action('compare');
+               const openMapAction = itemIds.action('open-map');
+               return (
                <div key={map.id} className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
                   <div className="flex justify-between items-start">
                      <div className="flex items-center gap-2">
                         <LayoutDashboard className="h-4 w-4 text-surface-400 shrink-0" />
-                        <h2 className="font-semibold text-surface-900 group-hover:text-primary-600 transition-colors line-clamp-1 text-base" title={map.title}>{map.title}</h2>
+                        <h2 id={itemIds.headingId} className="font-semibold text-surface-900 group-hover:text-primary-600 transition-colors line-clamp-1 text-base" title={map.title}>{map.title}</h2>
                      </div>
                   </div>
                   
@@ -176,9 +183,9 @@ export const SavedMapsPage = ({
                   
                   <div className="flex items-center justify-between text-xs font-medium border-t border-surface-100 pt-3 mt-auto">
                      {map.projectId ? (
-                        <Link to={`/app/projects/${map.projectId}`} className="flex items-center gap-1.5 text-surface-500 hover:text-surface-900 transition-colors">
-                           <FolderKanban className="h-3.5 w-3.5" />
-                           View Project
+                        <Link to={`/app/projects/${map.projectId}`} aria-labelledby={viewProjectAction.labelledBy} className="flex items-center gap-1.5 text-surface-500 hover:text-surface-900 transition-colors">
+                           <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
+                           <span id={viewProjectAction.labelId}>View Project</span>
                         </Link>
                      ) : (
                         <span className="text-surface-400 italic">Unassigned</span>
@@ -190,9 +197,10 @@ export const SavedMapsPage = ({
                           size="sm" 
                           className="min-h-[44px] text-xs px-2"
                           onClick={() => handleCompareClick(map)}
+                          aria-labelledby={compareAction.labelledBy}
                         >
-                           <Layers className="h-3 w-3 mr-1" />
-                           {isComparing(map.id) ? 'Comparing' : 'Compare'}
+                           <Layers className="h-3 w-3 mr-1" aria-hidden="true" />
+                           <span id={compareAction.labelId}>{isComparing(map.id) ? 'Comparing' : 'Compare'}</span>
                         </Button>
                         <Button 
                            variant="ghost" 
@@ -203,13 +211,14 @@ export const SavedMapsPage = ({
                         >
                            Delete
                         </Button>
-                        <Button asChild size="sm" className="min-h-[44px] text-xs px-4 bg-primary-600 hover:bg-primary-700 text-white">
-                           <Link to={`/app/map`} state={{ savedMapId: map.id }}>Open Map</Link>
+                        <Button asChild size="sm" className="min-h-[44px] text-xs px-4 bg-primary-600 hover:bg-primary-700 text-white" aria-labelledby={openMapAction.labelledBy}>
+                           <Link to={`/app/map`} state={{ savedMapId: map.id }}><span id={openMapAction.labelId}>Open Map</span></Link>
                         </Button>
                      </div>
                   </div>
                </div>
-            ))}
+               );
+            })}
          </div>
       </CollectionStateView>
     </div>

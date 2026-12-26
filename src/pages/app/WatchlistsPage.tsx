@@ -76,6 +76,7 @@ import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '@/utils/capeTownMunicipalSearch';
 import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
@@ -213,6 +214,7 @@ export const WatchlistsPage = ({
   const [newWatchlist, setNewWatchlist] = useState<WatchlistFormState>(EMPTY_WATCHLIST_FORM);
   const [liveSuburbs, setLiveSuburbs] = useState<string[]>([]);
   const navigate = useNavigate();
+  const alertIds = useActionLabelIds('watchlist-alert');
 
   useEffect(() => {
     if (!isCreating) return;
@@ -642,6 +644,8 @@ export const WatchlistsPage = ({
                <div className="space-y-3">
                  {matchLogs.map(log => {
                    const matchedWatchlist = watchlists.find(w => w.id === log.watchlistId);
+                   const itemIds = alertIds.forItem(log.id);
+                   const viewMapAction = itemIds.action('view-map');
                    return (
                      <div key={log.id} className={cn(
                        "p-4 border rounded-lg flex items-center justify-between transition-colors",
@@ -652,11 +656,11 @@ export const WatchlistsPage = ({
                              <div className={cn("h-2 w-2 rounded-full", !log.read ? "bg-state-error" : "bg-surface-300")} />
                              <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
                           </div>
-                          <h3 className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
+                          <h3 id={itemIds.headingId} className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
                            <p className="text-xs text-surface-500 mt-1">Matched on {new Date(log.matchedAt).toLocaleDateString()}</p>
                         </div>
-                        <Button variant="outline" size="sm" onClick={() => handleReadAndGo(log.id, log.erfNumber, log.allotmentArea)} className="gap-2">
-                          <MapPin className="h-4 w-4" /> View Map
+                        <Button variant="outline" size="sm" onClick={() => handleReadAndGo(log.id, log.erfNumber, log.allotmentArea)} className="gap-2" aria-labelledby={viewMapAction.labelledBy}>
+                          <MapPin className="h-4 w-4" aria-hidden="true" /> <span id={viewMapAction.labelId}>View Map</span>
                         </Button>
                        </div>
                     );
