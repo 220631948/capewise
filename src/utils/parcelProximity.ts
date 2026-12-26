@@ -40,6 +40,8 @@
  * ============================================================
  */
 
+import { haversineMeters } from './haversine';
+
 export interface LatLngPoint {
   lat: number;
   lng: number;
@@ -68,8 +70,6 @@ export interface ParcelProximitySummary {
   transit: NearbyProximityMatch | null;
   safety: NearbyProximityMatch | null;
 }
-
-const EARTH_RADIUS_METERS = 6371000;
 
 const TRANSIT_TYPE_PATTERNS = [
   'transit_station',
@@ -103,19 +103,7 @@ export function isValidCoordinate(lat: unknown, lng: unknown): boolean {
  * Computes the great-circle Haversine distance in meters between two points.
  */
 export function haversineDistanceMeters(a: LatLngPoint, b: LatLngPoint): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = toRad(b.lat - a.lat);
-  const dLng = toRad(b.lng - a.lng);
-  const lat1 = toRad(a.lat);
-  const lat2 = toRad(b.lat);
-
-  const sinDLat = Math.sin(dLat / 2);
-  const sinDLng = Math.sin(dLng / 2);
-  const h =
-    sinDLat * sinDLat +
-    Math.cos(lat1) * Math.cos(lat2) * sinDLng * sinDLng;
-
-  return 2 * EARTH_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(h)));
+  return haversineMeters(a.lat, a.lng, b.lat, b.lng);
 }
 
 /**

@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
+ *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
+ *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
+ *     so gatewaySubscriptionToken and previousGatewaySubscriptionToken are never returned to clients.
  *   - 2026-12-25 (order status lookup hardening): removed direct commercial_transactions/{reference}
  *     document lookup from GET /api/commercial/orders/:reference/status and restricted lookups to
  *     validated high-entropy sessionId queries via isValidOrderLookupToken (blocking sequential
@@ -278,6 +282,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     and enforced strict same-principal validation in handleMcpPost (HTTP 403
  *     MCP_SESSION_FORBIDDEN on cross-user, cross-tenant, or mismatched-auth-mode
  *     POSTs) with cleanup on close and initialization errors.
+ *   - 2026-12-26 (Area Summary hardening): Mounted geminiLimiter ahead of
+ *     requireAuth() on POST /api/analytics/area-summary and delegated to
+ *     createAreaSummaryHandler (src/server/routes/areaSummaryRoutes.ts) to
+ *     enforce bbox span caps, BigQuery maximumBytesBilled, and fail-closed
+ *     daily tenant quotas.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -292,7 +301,6 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
-import { resolveTenantAccess } from './src/server/tenantAuthorization.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -380,6 +388,13 @@ import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
 import { createApiCorsOptionsDelegate } from './src/server/corsConfig.ts';
+import {
+  INVALID_REDIRECT_URL_CODE,
+  getCheckoutUrlConfigFromEnv,
+  resolveCheckoutNotifyUrl,
+  resolveOptionalCheckoutRedirectUrl,
+  validateCheckoutRedirectUrl,
+} from './src/server/http/checkoutUrls.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports, used server-side for spatial buffer/intersection/distance APIs.
@@ -453,18 +468,24 @@ import { UrbanObservatoryService } from './src/services/planning/UrbanObservator
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
-import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
+import { createEngine } from './src/agent-core/index.ts';
+import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
-import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
+import {
+  SubscriptionStore,
+  sanitizeSubscriptionForClient,
+} from "./src/services/billing/SubscriptionStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
 import { handleConsentPrerequisiteRequest } from './src/services/permitwise/ConsentPrerequisiteService.ts';
 import {
   SolarSiteService,
   handleCreateSolarSiteRequest,
+  handleListSolarSitesRequest,
   handleGetSolarSiteRequest,
 } from './src/services/solar/SolarSiteService.ts';
+import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
@@ -524,6 +545,13 @@ import {
   type AuthGuardDeps,
 } from './src/server/authGuard.ts';
 import {
+  buildPlacesNearbyCacheKey,
+  createRequireAuthOrMediaSignature,
+  isMapsMediaScope,
+  signMapsMediaToken,
+  type MapsMediaScope,
+} from './src/server/mapsMediaSignature.ts';
+import {
   createForcePasswordResetHandler,
   createImpersonateHandler,
 } from './src/server/routes/adminTargetHandlers.ts';
@@ -578,6 +606,12 @@ import {
   type PropertyNotesRouteDependencies
 } from './src/server/routes/propertyNotesRoutes.ts';
 import {
+  createListStatutoryDossiersHandler,
+  createGetStatutoryDossierHandler,
+  createSaveStatutoryDossierHandler,
+  type StatutoryDossiersRouteDependencies,
+} from './src/server/routes/statutoryDossiersRoutes.ts';
+import {
   createListFieldObservationsHandler,
   createSaveFieldObservationHandler,
   type FieldObservationsRouteDependencies
@@ -593,6 +627,10 @@ import {
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
+import {
+  createRequireAuthorizedTenant,
+  getAuthorizedTenantId,
+} from './src/server/middleware/requireAuthorizedTenant.ts';
 import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
 import {
   createListApiKeysHandler,
@@ -616,6 +654,7 @@ import {
 } from './src/server/routes/earthEngineRoutes.ts';
 import {
   createPlanningDossierHandler,
+  createPermitwiseDossierCompileHandler,
   type PlanningDossierDependencies,
 } from './src/server/routes/planningDossierRoutes.ts';
 import {
@@ -633,10 +672,18 @@ import {
   type BigQueryClientLike,
 } from './src/server/routes/bigqueryAnalyticsRoutes.ts';
 import {
+  createAreaSummaryHandler,
+  type AreaSummaryBigQueryClientLike,
+} from './src/server/routes/areaSummaryRoutes.ts';
+import {
   createEnrichPropertyContextHandler,
   evaluateEnrichmentTenantAccess,
   validatePropertyEnrichmentId,
 } from './src/server/routes/propertyEnrichmentRoutes.ts';
+import {
+  createGetTenantBrandingHandler,
+  createSaveTenantBrandingHandler,
+} from './src/server/routes/tenantBrandingRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
 const impersonateLimiter = rateLimit({
@@ -702,6 +749,13 @@ const adminWriteLimiter = rateLimit({
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
+const tenantBrandingReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
 const registerTenantLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
@@ -720,6 +774,15 @@ const invitePreviewLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 30,
   message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const billingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many billing requests, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -970,6 +1033,9 @@ async function startServer() {
       createRequireAuth(deps, options)(req, res, next);
     };
   };
+
+  const requireMapsMediaAuth = (scope: MapsMediaScope): express.RequestHandler =>
+    createRequireAuthOrMediaSignature(scope, requireAuth());
 
   const getAuditLogService = (): AuditLogService => {
     return new AuditLogService(new FirestoreAuditLogStore(getDb()));
@@ -1691,7 +1757,7 @@ async function startServer() {
   app.use('/api/import', importLimiter, requireAuth());
   app.use(createImportRouter({ getDb, getAdminApp }));
 
-  app.get('/api/streetview/static', mapsLimiter, async (req, res) => {
+  app.get('/api/streetview/static', mapsLimiter, requireMapsMediaAuth('streetview:static'), async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -1736,7 +1802,7 @@ async function startServer() {
 
       const contentType = response.headers.get('content-type');
       if (contentType) res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', 'private, max-age=86400');
       
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
@@ -1753,7 +1819,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.get('/api/map/static-thumbnail', mapsLimiter, createStaticThumbnailHandler());
 
-  app.get('/api/property/streetview-availability', mapsLimiter, async (req, res) => {
+  app.get('/api/property/streetview-availability', mapsLimiter, requireAuth(), async (req, res) => {
     const { lat, lng } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -2124,32 +2190,65 @@ async function startServer() {
     }
   });
 
-  // Tenant-scoped member invitation with seat limit enforcement & automated onboarding email
-  app.post('/api/tenants/invites', adminRequireRole(['tenant_admin', 'owner', 'super_admin']), adminWriteLimiter, async (req, res) => {
-    const db = getDb();
-    if (!db) {
-      return res.status(500).json({ error: 'Database not initialized' });
-    }
+  // Unified Tenant White-Label Branding API (reads/writes /tenants/{tenantId}/settings/branding)
+  const tenantBrandingDeps = { getDb, sanitizeAgentText };
+  app.get(
+    '/api/tenants/branding',
+    tenantBrandingReadLimiter,
+    requireAuth(),
+    createGetTenantBrandingHandler(tenantBrandingDeps)
+  );
+  app.put(
+    '/api/tenants/branding',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    createSaveTenantBrandingHandler(tenantBrandingDeps)
+  );
 
-    const { decodedToken, identity } = (req as AuthedRequest).auth;
+  const requireDbInitialized: express.RequestHandler = (_req, res, next) => {
+    if (!getDb()) {
+      res.status(500).json({ error: 'Database not initialized' });
+      return;
+    }
+    next();
+  };
+
+  const validateInviteEmail: express.RequestHandler = (req, res, next) => {
     const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const requestedRoleRaw = typeof req.body?.role === 'string' ? req.body.role.trim() : 'standard_user';
-
     if (!emailRaw || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
-      return res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
+      res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
+      return;
     }
+    next();
+  };
 
-    const tenantResolution = resolveTenantAccess(identity, req.body?.tenantId, {
-      trimClaimTenant: false,
-      trimRequestedTenant: true,
-    });
-    if (tenantResolution.ok === false) {
-      if (tenantResolution.reason === 'cross_tenant') {
-        return res.status(403).json({ error: 'Cross-tenant invite access denied', code: 'TENANT_MISMATCH' });
+  const requireInviteTenant = createRequireAuthorizedTenant({
+    extractRequestedTenant: (req) => req.body?.tenantId,
+    trimClaimTenant: false,
+    trimRequestedTenant: true,
+    validateRequestedBeforeCrossTenant: false,
+    formatError: (failure) => {
+      if (failure.reason === 'cross_tenant') {
+        return { status: 403, body: { error: 'Cross-tenant invite access denied', code: 'TENANT_MISMATCH' } };
       }
-      return res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
-    }
-    const resolvedTenantId = tenantResolution.tenantId;
+      return { status: 403, body: { error: 'Tenant context required', code: 'TENANT_REQUIRED' } };
+    },
+  });
+
+  // Tenant-scoped member invitation with seat limit enforcement & automated onboarding email
+  app.post(
+    '/api/tenants/invites',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    requireDbInitialized,
+    validateInviteEmail,
+    requireInviteTenant,
+    async (req, res) => {
+      const db = getDb()!;
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
+      const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const requestedRoleRaw = typeof req.body?.role === 'string' ? req.body.role.trim() : 'standard_user';
+      const resolvedTenantId = getAuthorizedTenantId(res);
 
     const normalizedRequestedRole = normalizeRole(requestedRoleRaw);
     if (normalizedRequestedRole === 'super_admin' && !identity.isSuperAdmin) {
@@ -2720,59 +2819,65 @@ async function startServer() {
     return buildPaymentGatewayService(db);
   }
 
-  function resolveMemberBillingTenant(req: AuthedRequest, res: express.Response): string | null {
-    const requestedTenantId =
-      (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
-      (typeof req.query?.tenantId === 'string' && req.query.tenantId.trim()) ||
-      undefined;
-    const resolution = resolveTenantAccess(req.auth?.identity, requestedTenantId, {
-      trimClaimTenant: false,
-      trimRequestedTenant: true,
-    });
-
-    if (resolution.ok === false) {
-      if (resolution.reason === 'cross_tenant') {
-        res.status(403).json({ error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' });
-        return null;
-      }
-      res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
-      return null;
-    }
-
-    return resolution.tenantId;
-  }
-
-  function resolveAuthorizedBillingTenant(req: AuthedRequest, res: express.Response): string | null {
-    const identity = req.auth?.identity;
+  const requireBillingManagementPermission: express.RequestHandler = (req, res, next) => {
+    const authReq = req as AuthedRequest;
+    const identity = authReq.auth?.identity;
     const rawRole = identity?.role ?? null;
-    const tokenPermissions = Array.isArray(req.auth?.decodedToken?.permissions)
-      ? (req.auth.decodedToken.permissions as string[])
+    const tokenPermissions = Array.isArray(authReq.auth?.decodedToken?.permissions)
+      ? (authReq.auth.decodedToken.permissions as string[])
       : undefined;
 
     if (!identity?.isSuperAdmin && !canManageBilling(rawRole, tokenPermissions)) {
       res.status(403).json({ error: 'Billing management permission required', code: 'BILLING_FORBIDDEN' });
-      return null;
+      return;
     }
+    next();
+  };
 
-    return resolveMemberBillingTenant(req, res);
-  }
+  const requireBillingTenant = createRequireAuthorizedTenant({
+    extractRequestedTenant: (req) =>
+      (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
+      (typeof req.query?.tenantId === 'string' && req.query.tenantId.trim()) ||
+      '',
+    trimClaimTenant: false,
+    trimRequestedTenant: true,
+    validateRequestedBeforeCrossTenant: false,
+    formatError: (failure) => {
+      if (failure.reason === 'cross_tenant') {
+        return { status: 403, body: { error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' } };
+      }
+      return { status: 403, body: { error: 'Tenant context required', code: 'TENANT_REQUIRED' } };
+    },
+  });
+
+  const requireSubscriptionCheckoutTenant: express.RequestHandler = (req, res, next) => {
+    if (req.body?.planId === undefined) {
+      next();
+      return;
+    }
+    requireBillingManagementPermission(req, res, () => {
+      requireBillingTenant(req, res, next);
+    });
+  };
 
   // 1. Checkout session initialization (Recurring SaaS subscriptions + Single-parcel dossiers)
-  app.post("/api/billing/create-checkout-session", requireAuth({ structuredErrors: true }), async (req: express.Request, res: express.Response) => {
-    const db = getDb();
-    if (!db) {
-      return res.status(500).json({ error: "Database not initialized" });
-    }
+  app.post(
+    "/api/billing/create-checkout-session",
+    billingLimiter,
+    requireAuth({ structuredErrors: true }),
+    requireDbInitialized,
+    requireSubscriptionCheckoutTenant,
+    async (req: express.Request, res: express.Response) => {
+      const db = getDb()!;
 
-    const body = req.body || {};
-    const authReq = req as AuthedRequest;
-    const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
-    const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || body.buyerEmail || 'buyer@capewise.co.za';
+      const body = req.body || {};
+      const authReq = req as AuthedRequest;
+      const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
+      const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || body.buyerEmail || 'buyer@capewise.co.za';
 
-    // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
-    if (body.planId !== undefined) {
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
+      if (body.planId !== undefined) {
+        const tenantId = getAuthorizedTenantId(res);
 
       if (!isPaidPlanTier(body.planId)) {
         return res.status(400).json({
@@ -2789,16 +2894,32 @@ async function startServer() {
         });
       }
 
-      const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
-        ? req.headers.origin.replace(/\/$/, '')
-        : (process.env.APP_BASE_URL || 'https://capewise.co.za').replace(/\/$/, '');
-      const returnUrl = typeof body.returnUrl === 'string' && body.returnUrl.startsWith('http')
-        ? body.returnUrl
-        : `${originHeader}/app/settings?tab=billing&billing=success`;
-      const cancelUrl = typeof body.cancelUrl === 'string' && body.cancelUrl.startsWith('http')
-        ? body.cancelUrl
-        : `${originHeader}/app/settings?tab=billing&billing=cancelled`;
-      const notifyUrl = process.env.PAYFAST_NOTIFY_URL || `${originHeader}/api/billing/webhook`;
+      const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+      const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
+        body.returnUrl,
+        '/app/settings?tab=billing&billing=success',
+        checkoutUrlConfig,
+      );
+      if (!validatedReturnUrl.ok) {
+        return res.status(400).json({
+          error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+          code: INVALID_REDIRECT_URL_CODE,
+        });
+      }
+      const validatedCancelUrl = resolveOptionalCheckoutRedirectUrl(
+        body.cancelUrl,
+        '/app/settings?tab=billing&billing=cancelled',
+        checkoutUrlConfig,
+      );
+      if (!validatedCancelUrl.ok) {
+        return res.status(400).json({
+          error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+          code: INVALID_REDIRECT_URL_CODE,
+        });
+      }
+      const returnUrl = validatedReturnUrl.url;
+      const cancelUrl = validatedCancelUrl.url;
+      const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
 
       try {
         const paymentService = getPaymentGatewayService(db);
@@ -2843,9 +2964,34 @@ async function startServer() {
       erfNumber = 'Unknown',
       suburb = 'Cape Town',
       sg26,
-      returnUrl = 'https://capewise.co.za/app/map',
-      cancelUrl = 'https://capewise.co.za/app/map',
+      returnUrl: rawReturnUrl,
+      cancelUrl: rawCancelUrl,
     } = body;
+
+    const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+    const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
+      rawReturnUrl,
+      '/app/map',
+      checkoutUrlConfig,
+    );
+    if (!validatedReturnUrl.ok) {
+      return res.status(400).json({
+        error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+        code: INVALID_REDIRECT_URL_CODE,
+      });
+    }
+    const validatedCancelUrl = resolveOptionalCheckoutRedirectUrl(
+      rawCancelUrl,
+      '/app/map',
+      checkoutUrlConfig,
+    );
+    if (!validatedCancelUrl.ok) {
+      return res.status(400).json({
+        error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+        code: INVALID_REDIRECT_URL_CODE,
+      });
+    }
+    const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
 
     try {
       const paymentService = getPaymentGatewayService(db);
@@ -2862,8 +3008,9 @@ async function startServer() {
         buyerEmail,
         uid,
         sg26: sg26 ? String(sg26) : undefined,
-        returnUrl: String(returnUrl),
-        cancelUrl: String(cancelUrl),
+        returnUrl: validatedReturnUrl.url,
+        cancelUrl: validatedCancelUrl.url,
+        notifyUrl,
       });
 
       return res.json({
@@ -3098,14 +3245,15 @@ async function startServer() {
 
   // 5. Query current tenant subscription state, live seat usage, and plan catalog
   // Accessible in read-only mode to all authenticated workspace members for their own tenant.
-  app.get("/api/billing/subscription", requireAuth(), async (req: express.Request, res: express.Response) => {
-    const db = getDb();
-    if (!db) {
-      res.status(500).json({ error: "Database not initialized" });
-      return;
-    }
-    const tenantId = resolveMemberBillingTenant(req as AuthedRequest, res);
-    if (!tenantId) return;
+  app.get(
+    "/api/billing/subscription",
+    billingLimiter,
+    requireAuth(),
+    requireDbInitialized,
+    requireBillingTenant,
+    async (req: express.Request, res: express.Response) => {
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
     try {
       const subStore = new SubscriptionStore({ db });
@@ -3118,20 +3266,8 @@ async function startServer() {
       const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
       const plan = PLAN_CATALOG[planId];
 
-      const sanitizeSubscription = (sub: Record<string, unknown>) => {
-        const {
-          gatewaySubscriptionToken: _gt,
-          previousGatewaySubscriptionToken: _pgt,
-          ...safeFields
-        } = sub;
-        return {
-          ...safeFields,
-          hasGatewayMandate: Boolean(sub.gatewaySubscriptionToken),
-        };
-      };
-
       const subscription = storedSub
-        ? sanitizeSubscription({
+        ? sanitizeSubscriptionForClient({
             ...storedSub,
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
@@ -3172,14 +3308,14 @@ async function startServer() {
   // 6. List tenant-scoped VAT-ready invoices from TransactionLedger (Tenant Admin / Owner only)
   app.get(
     "/api/billing/invoices",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       try {
         const ledger = new TransactionLedger({ db });
@@ -3209,14 +3345,14 @@ async function startServer() {
   // Propagates cancellation to PayFast Subscriptions API before mutating Firestore.
   app.post(
     "/api/billing/subscription/cancel",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       try {
         const subStore = new SubscriptionStore({ db });
@@ -3299,7 +3435,7 @@ async function startServer() {
 
         return res.json({
           success: true,
-          subscription: updated,
+          subscription: sanitizeSubscriptionForClient(updated),
           requiresManualReconciliation,
           message: "Auto-renewal canceled. Your plan remains active until the end of the current billing period.",
         });
@@ -3312,14 +3448,14 @@ async function startServer() {
   // 7b. Resume auto-renewal before currentPeriodEnd (Tenant Admin / Owner only)
   app.post(
     "/api/billing/subscription/resume",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       try {
         const subStore = new SubscriptionStore({ db });
@@ -3408,7 +3544,7 @@ async function startServer() {
 
         return res.json({
           success: true,
-          subscription: updated,
+          subscription: sanitizeSubscriptionForClient(updated),
           message: "Auto-renewal resumed. Your workspace plan will renew automatically at the next billing date.",
         });
       } catch (err) {
@@ -3423,14 +3559,14 @@ async function startServer() {
   // checkout so the prior mandate is canceled on COMPLETE ITN.
   app.post(
     "/api/billing/subscription/change-plan",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       const body = req.body || {};
       if (!isPaidPlanTier(body.planId)) {
@@ -3554,7 +3690,7 @@ async function startServer() {
             success: true,
             mode: 'in_place',
             direction,
-            subscription: updated,
+            subscription: sanitizeSubscriptionForClient(updated),
             message: `Plan ${direction === 'downgrade' ? 'downgraded' : 'upgraded'} to ${targetPlan.name} (R${targetPlan.monthlyPriceZar}/mo).`,
           });
         }
@@ -3568,20 +3704,37 @@ async function startServer() {
           });
         }
 
+        const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+        const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
+          body.returnUrl,
+          '/app/settings?tab=billing&billing=success',
+          checkoutUrlConfig,
+        );
+        if (!validatedReturnUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+        const validatedCancelUrl = resolveOptionalCheckoutRedirectUrl(
+          body.cancelUrl,
+          '/app/settings?tab=billing&billing=cancelled',
+          checkoutUrlConfig,
+        );
+        if (!validatedCancelUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+
         if (existing) {
           await subStore.recordPendingPlanReplacement(tenantId, targetPlan.id, existingToken || null);
         }
 
-        const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
-          ? req.headers.origin.replace(/\/$/, '')
-          : (process.env.APP_BASE_URL || 'https://capewise.co.za').replace(/\/$/, '');
-        const returnUrl = typeof body.returnUrl === 'string' && body.returnUrl.startsWith('http')
-          ? body.returnUrl
-          : `${originHeader}/app/settings?tab=billing&billing=success`;
-        const cancelUrl = typeof body.cancelUrl === 'string' && body.cancelUrl.startsWith('http')
-          ? body.cancelUrl
-          : `${originHeader}/app/settings?tab=billing&billing=cancelled`;
-        const notifyUrl = process.env.PAYFAST_NOTIFY_URL || `${originHeader}/api/billing/webhook`;
+        const returnUrl = validatedReturnUrl.url;
+        const cancelUrl = validatedCancelUrl.url;
+        const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
 
         const session = await paymentService.createSubscriptionCheckoutSession({
           planId: targetPlan.id,
@@ -3636,14 +3789,14 @@ async function startServer() {
   // 8. Customer billing portal metadata (Tenant Admin / Owner only — replaces 503 stub)
   app.post(
     "/api/billing/create-customer-portal",
+    billingLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
-      const db = getDb();
-      if (!db) {
-        return res.status(500).json({ error: "Database not initialized" });
-      }
-      const tenantId = resolveAuthorizedBillingTenant(req as AuthedRequest, res);
-      if (!tenantId) return;
+      const db = getDb()!;
+      const tenantId = getAuthorizedTenantId(res);
 
       try {
         const subStore = new SubscriptionStore({ db });
@@ -3655,7 +3808,7 @@ async function startServer() {
 
         return res.json({
           portalUrl: "/app/settings?tab=billing",
-          subscription,
+          subscription: sanitizeSubscriptionForClient(subscription),
           invoicesCount: invoices.length,
           capabilities: {
             canUpgrade: true,
@@ -3758,6 +3911,28 @@ async function startServer() {
     });
   });
 
+  app.post('/api/maps/media-token', mapsLimiter, requireAuth(), (req, res) => {
+    const uid =
+      (req as AuthedRequest).auth?.decodedToken?.uid ||
+      (req as AuthedRequest).auth?.identity?.uid;
+    if (!uid || typeof uid !== 'string' || !uid.trim()) {
+      return res.status(401).json({ error: 'Authenticated user UID required', code: 'UNAUTHENTICATED' });
+    }
+    const { scope, ttlSeconds } = req.body || {};
+    if (!isMapsMediaScope(scope)) {
+      return res.status(400).json({
+        error: "Invalid media token scope. Expected one of: 'streetview:static', 'maps:tiles', 'maps:places:photo'.",
+      });
+    }
+    const signed = signMapsMediaToken({
+      uid,
+      scope,
+      ttlSeconds: typeof ttlSeconds === 'number' ? ttlSeconds : undefined,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(signed);
+  });
+
   app.post('/api/maps/session', mapsLimiter, requireAuth(), async (req, res) => {
     let { mapType = 'roadmap', language = 'en-US', region = 'ZA', mapId } = req.body || {};
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY || 
@@ -3770,11 +3945,20 @@ async function startServer() {
       });
     }
 
-    const authedTenant = (req as any).auth?.identity?.tenantId || (req as any).auth?.decodedToken?.uid || 'authenticated';
+    const authedUid =
+      (req as AuthedRequest).auth?.decodedToken?.uid ||
+      (req as AuthedRequest).auth?.identity?.uid ||
+      'authenticated';
+    const authedTenant = (req as any).auth?.identity?.tenantId || authedUid;
     const cacheKey = `${authedTenant}_${mapType}_${language}_${region}_${mapId || ''}`;
     const cached = googleMapsSessionCache[cacheKey];
     if (cached && cached.expires > Date.now()) {
-      return res.json({ session: cached.session });
+      const signedTileMedia = signMapsMediaToken({ uid: authedUid, scope: 'maps:tiles' });
+      return res.json({
+        session: cached.session,
+        mediaToken: signedTileMedia.token,
+        mediaTokenExpiresAt: signedTileMedia.expiresAt,
+      });
     }
 
     try {
@@ -3814,14 +3998,19 @@ async function startServer() {
          };
       }
 
-      res.json(data);
+      const signedTileMedia = signMapsMediaToken({ uid: authedUid, scope: 'maps:tiles' });
+      res.json({
+        ...data,
+        mediaToken: signedTileMedia.token,
+        mediaTokenExpiresAt: signedTileMedia.expiresAt,
+      });
     } catch (err) {
       console.warn("Map Session Warning, falling back", err.message);
       res.json({ session: null, fallback: true, message: "Fallback session" });
     }
   });
 
-  app.get('/api/maps/tiles/:session/:z/:x/:y', mapsLimiter, async (req, res) => {
+  app.get('/api/maps/tiles/:session/:z/:x/:y', mapsLimiter, requireMapsMediaAuth('maps:tiles'), async (req, res) => {
     let session: string;
     let z: number;
     let x: number;
@@ -3853,7 +4042,7 @@ async function startServer() {
 
       const contentType = response.headers.get('content-type');
       if (contentType) res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'public, max-age=604800'); // Cache for 7 days
+      res.setHeader('Cache-Control', 'private, max-age=604800'); // Cache for 7 days in browser
       
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
@@ -3863,7 +4052,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/streetview/metadata', mapsLimiter, async (req, res) => {
+  app.get('/api/streetview/metadata', mapsLimiter, requireAuth(), async (req, res) => {
     const { lat, lng, location } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -3895,7 +4084,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/maps/solar', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/solar', mapsLimiter, requireAuth(), async (req, res) => {
      const { lat, lng } = req.body;
      const solarKeyResolution = resolveSolarProviderKey(process.env);
      const apiKey = solarKeyResolution.key;
@@ -3978,7 +4167,7 @@ async function startServer() {
      }
   });
 
-  app.all('/api/maps/elevation', mapsLimiter, async (req, res) => {
+  app.all('/api/maps/elevation', mapsLimiter, requireAuth(), async (req, res) => {
       const rawLat = req.method === 'POST' ? req.body?.lat : req.query?.lat;
       const rawLng = req.method === 'POST' ? req.body?.lng : req.query?.lng;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
@@ -4040,7 +4229,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/placesNearby', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/placesNearby', mapsLimiter, requireAuth(), async (req, res) => {
       const { locationRestriction } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!locationRestriction || !locationRestriction.circle || !locationRestriction.circle.center) {
@@ -4072,7 +4261,7 @@ async function startServer() {
         });
       }
       
-      const cacheKey = `places_nearby_${Buffer.from(JSON.stringify(locationRestriction)).toString('base64').substring(0, 50)}`;
+      const cacheKey = buildPlacesNearbyCacheKey(locationRestriction);
       const db = getDb();
 
       try {
@@ -4125,7 +4314,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/autocomplete', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/autocomplete', mapsLimiter, requireAuth(), async (req, res) => {
       const { input, sessionToken, locationBias } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -4169,7 +4358,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/addressvalidation', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/addressvalidation', mapsLimiter, requireAuth(), async (req, res) => {
       const { addressLines } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       const defaultFormatted = Array.isArray(addressLines) ? addressLines.join(', ') : (addressLines || '');
@@ -4216,7 +4405,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/places', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/places', mapsLimiter, requireAuth(), async (req, res) => {
       const { textQuery, locationBias } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -4241,7 +4430,7 @@ async function startServer() {
       }
   });
 
-  app.get('/api/maps/places/:placeId', mapsLimiter, async (req, res) => {
+  app.get('/api/maps/places/:placeId', mapsLimiter, requireAuth(), async (req, res) => {
       let placeId: string;
       let placeUrl: string;
       try {
@@ -4302,7 +4491,7 @@ async function startServer() {
       }
   });
 
-  app.get('/api/maps/places/photo/:photoName', mapsLimiter, async (req, res) => {
+  app.get('/api/maps/places/photo/:photoName', mapsLimiter, requireMapsMediaAuth('maps:places:photo'), async (req, res) => {
       let photoName: string;
       let maxwidth: number;
       try {
@@ -4328,6 +4517,7 @@ async function startServer() {
 
         const contentType = response.headers.get('content-type');
         if (contentType) res.setHeader('content-type', contentType);
+        res.setHeader('Cache-Control', 'private, max-age=86400');
         
         const buffer = await response.arrayBuffer();
         res.send(Buffer.from(buffer));
@@ -4337,7 +4527,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/routes', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/routes', mapsLimiter, requireAuth(), async (req, res) => {
       const { origin, destination, travelMode = 'DRIVE' } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -4767,222 +4957,13 @@ async function startServer() {
     }
   });
 
-  // --- AGENT STREAMING & IN-MEMORY EVENT RING BUFFER (ADR-0016 / D16) ---
-  interface BufferedAgentEvent {
-    eventId: number;
-    event: AgentStreamEvent;
-    timestamp: number;
-  }
-
-  interface AgentRunSession {
-    runId: string;
-    userId: string;
-    tenantId: string;
-    createdAt: number;
-    events: BufferedAgentEvent[];
-    completed: boolean;
-    finalResult?: unknown;
-    error?: string;
-    listeners: Set<(chunk: string) => void>;
-  }
-
-  const agentRunSessions = new Map<string, AgentRunSession>();
-
-  const pruneAgentSessions = () => {
-    const now = Date.now();
-    for (const [runId, session] of agentRunSessions.entries()) {
-      if (now - session.createdAt > 5 * 60 * 1000) {
-        agentRunSessions.delete(runId);
-      }
-    }
-  };
-
-  app.post('/api/agent/stream', geminiLimiter, requireAuth(), async (req, res) => {
-    const { decodedToken, identity } = (req as AuthedRequest).auth;
-    const verifiedUserId = decodedToken?.uid || 'anonymous';
-    const verifiedTenantId = identity?.tenantId || (decodedToken as any)?.tenantId || 'default';
-
-    try {
-      const body = req.body ?? {};
-      const query = body.query;
-      const requestedRunId = typeof body.runId === 'string' && body.runId.trim().length > 0
-        ? body.runId.trim().slice(0, 128)
-        : undefined;
-
-      const lastEventId = Number(
-        req.headers['last-event-id'] ??
-        req.query.lastEventId ??
-        body.lastEventId ??
-        -1
-      );
-
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache, no-transform',
-        'Connection': 'keep-alive',
-        'X-Accel-Buffering': 'no',
-      });
-      if (typeof (res as any).flushHeaders === 'function') {
-        (res as any).flushHeaders();
-      }
-
-      const sendSseMessage = (eventId: number, event: AgentStreamEvent) => {
-        try {
-          res.write(`id: ${eventId}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
-        } catch {
-          // Client socket write failure
-        }
-      };
-
-      const keepAlive = setInterval(() => {
-        try {
-          res.write(': keep-alive\n\n');
-        } catch {
-          clearInterval(keepAlive);
-        }
-      }, 15000);
-
-      if (requestedRunId && agentRunSessions.has(requestedRunId)) {
-        const session = agentRunSessions.get(requestedRunId)!;
-        if (session.tenantId !== verifiedTenantId || session.userId !== verifiedUserId) {
-          clearInterval(keepAlive);
-          res.write(
-            `event: error\ndata: ${JSON.stringify({ error: 'Forbidden: stream belongs to another user or tenant', code: 'FORBIDDEN' })}\n\n`
-          );
-          return res.end();
-        }
-
-        for (const item of session.events) {
-          if (item.eventId > lastEventId) {
-            sendSseMessage(item.eventId, item.event);
-          }
-        }
-
-        if (session.completed) {
-          clearInterval(keepAlive);
-          return res.end();
-        }
-
-        const listener = (chunk: string) => {
-          try {
-            res.write(chunk);
-          } catch {
-            session.listeners.delete(listener);
-          }
-        };
-
-        session.listeners.add(listener);
-
-        req.on('close', () => {
-          clearInterval(keepAlive);
-          session.listeners.delete(listener);
-        });
-        return;
-      }
-
-      if (!query || typeof query !== 'string' || query.trim().length === 0) {
-        clearInterval(keepAlive);
-        res.write(`event: error\ndata: ${JSON.stringify({ error: 'Query is required', code: 'INVALID_QUERY' })}\n\n`);
-        return res.end();
-      }
-
-      pruneAgentSessions();
-
-      const runId = requestedRunId || crypto.randomUUID();
-      const safeQuery = String(query).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, 2000);
-
-      let safeCenter: [number, number] | undefined;
-      if (body.center && typeof body.center === 'object') {
-        const lng = Number(body.center.lng ?? body.center.longitude);
-        const lat = Number(body.center.lat ?? body.center.latitude);
-        if (Number.isFinite(lng) && Number.isFinite(lat)) {
-          safeCenter = [lng, lat];
-        }
-      }
-
-      const session: AgentRunSession = {
-        runId,
-        userId: verifiedUserId,
-        tenantId: verifiedTenantId,
-        createdAt: Date.now(),
-        events: [],
-        completed: false,
-        listeners: new Set(),
-      };
-      agentRunSessions.set(runId, session);
-
-      let eventSeq = 0;
-
-      const engine = createEngine({
-        fetch: globalThis.fetch.bind(globalThis),
-        now: () => new Date(),
-        newId: () => crypto.randomUUID(),
-      });
-
-      const onStreamEvent = (event: AgentStreamEvent) => {
-        eventSeq += 1;
-        const buffered: BufferedAgentEvent = {
-          eventId: eventSeq,
-          event,
-          timestamp: Date.now(),
-        };
-        session.events.push(buffered);
-
-        const sseFormatted = `id: ${eventSeq}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
-
-        sendSseMessage(eventSeq, event);
-
-        for (const listener of session.listeners) {
-          listener(sseFormatted);
-        }
-      };
-
-      req.on('close', () => {
-        clearInterval(keepAlive);
-      });
-
-      (async () => {
-        try {
-          const run = await engine.run(
-            {
-              query: safeQuery,
-              center: safeCenter,
-              radiusMeters:
-                typeof body.radiusMeters === 'number' && body.radiusMeters > 0
-                  ? body.radiusMeters
-                  : undefined,
-              erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
-              suburb: typeof body.suburb === 'string' ? body.suburb.slice(0, 64) : undefined,
-            },
-            {
-              userId: verifiedUserId,
-              tenantId: verifiedTenantId,
-              sessionId: runId,
-              traceId: crypto.randomUUID(),
-              budgetRemainingCent: 200,
-            },
-            onStreamEvent
-          );
-
-          session.completed = true;
-          session.finalResult = run;
-        } catch (err) {
-          session.completed = true;
-          session.error = err instanceof Error ? err.message : String(err);
-        } finally {
-          clearInterval(keepAlive);
-          try {
-            res.end();
-          } catch {
-            // Socket already closed
-          }
-        }
-      })();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: 'Stream setup failed', code: 'STREAM_ERROR', message });
-    }
+  // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
+  const agentStreamHandlers = createAgentStreamHandlers({
+    createEngine,
   });
+
+  app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);
+  app.post('/api/agent/stream/cancel', geminiLimiter, requireAuth(), agentStreamHandlers.cancelHandler);
 
   // --- OUTBOUND MCP DUAL-TRANSPORT STREAMABLE HTTP ENDPOINT (ADR-0019 / D19 / PBI-012) ---
   const mcpTransports = new Map<string, McpSseSessionRecord<StreamableHTTPServerTransport>>();
@@ -5019,16 +5000,35 @@ async function startServer() {
     }
   });
 
+  const extractMcpApiKeyHeader = (req: express.Request): string | undefined => {
+    const raw = req.headers?.['x-capewise-api-key'];
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  };
+
+  const timingSafeSecretEquals = (provided: string | undefined, expected: string | undefined): boolean => {
+    if (!provided || !expected) return false;
+    const providedBuf = Buffer.from(provided, 'utf8');
+    const expectedBuf = Buffer.from(expected, 'utf8');
+    if (providedBuf.length !== expectedBuf.length) {
+      crypto.timingSafeEqual(expectedBuf, expectedBuf);
+      return false;
+    }
+    return crypto.timingSafeEqual(providedBuf, expectedBuf);
+  };
+
   const authenticateMcp = async (req: express.Request, res: express.Response): Promise<{ authed: boolean; decoded?: unknown }> => {
-    const apiKey = (req.headers['x-capewise-api-key'] || req.query.apiKey) as string | undefined;
+    const apiKey = extractMcpApiKeyHeader(req);
     const authHeader = req.headers.authorization;
 
     // In dev / test environments, accept developer test key
     if (process.env.NODE_ENV !== 'production') {
-      if (apiKey === 'cw-dev-mcp-key-2026') return { authed: true };
+      if (timingSafeSecretEquals(apiKey, 'cw-dev-mcp-key-2026')) return { authed: true };
     }
 
-    if (apiKey && process.env.CAPEWISE_MCP_API_KEY && apiKey === process.env.CAPEWISE_MCP_API_KEY) {
+    const configuredApiKey = process.env.CAPEWISE_MCP_API_KEY?.trim();
+    if (timingSafeSecretEquals(apiKey, configuredApiKey)) {
       return { authed: true };
     }
 
@@ -5230,126 +5230,22 @@ async function startServer() {
     createEarthEngineTileHandler()
   );
 
-  app.post('/api/analytics/area-summary', requireAuth(), async (req, res) => {
-    try {
-      const { bbox } = req.body;
-      if (!Array.isArray(bbox) || bbox.length !== 4) {
-        return res.status(400).json({ error: "Invalid bounding box: Must be an array of 4 coordinates [minLng, minLat, maxLng, maxLat]." });
-      }
+  let bqClient: BigQuery | null = null;
 
-      const [minLng, minLat, maxLng, maxLat] = bbox.map(n => Number(n));
-      if ([minLng, minLat, maxLng, maxLat].some(n => !Number.isFinite(n))) {
-        return res.status(400).json({ error: "Invalid bounding box: Coordinates must be finite numbers." });
-      }
-
-      if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90) {
-        return res.status(400).json({ error: "SpatialBoundaryFailure: Bounding box coordinates out of EPSG:4326 bounds." });
-      }
-
-      if (minLng >= maxLng || minLat >= maxLat) {
-        return res.status(400).json({ error: "Invalid bounding box: minLng must be < maxLng and minLat must be < maxLat." });
-      }
-
-      if (Math.abs((minLng + maxLng) / 2) < 0.0001 && Math.abs((minLat + maxLat) / 2) < 0.0001) {
-        return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island [0,0] coordinates strictly rejected." });
-      }
-
-      // 1. Earth Engine Integration (using REST API for spatial processing if EE library not loaded)
-      // Since this is a server environment without the earth-engine python client, we use the REST API
-      // TRUST: no real EE computation exists yet — never emit invented
-      // measurements. Consumers (RadiusResultsPanel AI summary prompt)
-      // must see explicit unavailability with provenance.
-      const eeApiKey = process.env.GOOGLE_EARTH_ENGINE_API;
-      let terrainStats = {
-        avgElevation: "Unavailable — Earth Engine terrain computation not implemented",
-        maxSlope: "Unavailable — Earth Engine terrain computation not implemented",
-        provenance: "earth-engine-not-implemented"
-      };
-      if (eeApiKey) {
-          // Key present but no EE computePixels flow wired yet; keep honest
-          // unavailability rather than simulating an extraction.
-          terrainStats = {
-            avgElevation: "Unavailable — Earth Engine terrain computation not implemented",
-            maxSlope: "Unavailable — Earth Engine terrain computation not implemented",
-            provenance: "earth-engine-not-implemented"
-          };
-      }
-
-      // 2. BigQuery dataset querying
-      let bqResults = "No BigQuery data connected.";
-      try {
-        if (!bqClient) bqClient = new BigQuery();
-        // A real spatial query using BigQuery GIS functions with parameterized inputs
-        const query = `
-          SELECT count(*) as feature_count, string_agg(type, ', ' LIMIT 5) as types
-          FROM \`bigquery-public-data.geo_openstreetmap.planet_features\`
-          WHERE ST_INTERSECTS(
-            geometry,
-            ST_MAKEPOLYGON(ST_MAKELINE([
-              ST_GEOGPOINT(@minLng, @minLat),
-              ST_GEOGPOINT(@maxLng, @minLat),
-              ST_GEOGPOINT(@maxLng, @maxLat),
-              ST_GEOGPOINT(@minLng, @maxLat),
-              ST_GEOGPOINT(@minLng, @minLat)
-            ]))
-          )
-        `;
-        const [rows] = await bqClient.query({
-          query,
-          params: { minLng, minLat, maxLng, maxLat },
-        });
-        bqResults = `Found ${rows[0]?.feature_count || 0} OpenStreetMap features in this area. Types include: ${rows[0]?.types || 'None'}.`;
-      } catch (err) {
-        if (err.message?.includes('BigQuery API has not been used in project') || err.message?.includes('disabled')) {
-           console.warn("BigQuery skipped: API not enabled.");
-        } else {
-           console.warn("BigQuery skipped or failed:", err.message);
-        }
-      }
-
-      // 3. Integrate @google/genai for natural language summary
-      const genaiKey = process.env.GEMINI_API_KEY;
-      let aiSummary = "";
-      if (genaiKey) {
-        try {
-          const { GoogleGenAI } = await import('@google/genai');
-          const ai = new GoogleGenAI({ apiKey: genaiKey });
-          const prompt = `You are a Senior Geospatial Analyst. Analyze the following data bounds and return a natural language summary of the area's geography and statistics.
-          Bounding Box: [${bbox.join(', ')}]
-          Earth Engine Terrain Stats: ${JSON.stringify(terrainStats)}
-          BigQuery Analysis: ${bqResults}
-          Provide a concise 2-paragraph summary covering infrastructure potential and terrain suitability.`;
-
-          const response = await ai.models.generateContent({
-            model: 'gemini-2.5-flash',
-            contents: prompt
-          });
-          aiSummary = response.text || "Failed to generate AI summary.";
-        } catch (genAiErr) {
-          console.warn("Gemini API error during summary (503/unavailable usually):", genAiErr.message);
-          aiSummary = "AI analysis is currently unavailable (model experiencing high demand or quota exceeded).";
-        }
-      } else {
-        aiSummary = "Gemini API Key missing, AI analysis skipped.";
-      }
-
-      res.json({
-        success: true,
-        summary: aiSummary,
-        data: {
-          bbox,
-          terrainStats,
-          bigquery: bqResults
-        }
-      });
-    } catch (err) {
-      console.error("Pipeline Error:", err);
-      sendSafeError(res, err);
-    }
-  });
+  app.post(
+    '/api/analytics/area-summary',
+    geminiLimiter,
+    requireAuth(),
+    createAreaSummaryHandler({
+      getDb,
+      getBigQueryClient: () => bqClient as unknown as AreaSummaryBigQueryClientLike | null,
+      setBigQueryClient: (client) => {
+        bqClient = client as unknown as BigQuery;
+      },
+    }),
+  );
 
   // Geospatial Analytics via BigQuery (allowlisted parameterized templates only)
-  let bqClient: BigQuery | null = null;
   app.post('/api/analytics/bigquery', geminiLimiter, adminRequireRole(['super_admin', 'tenant_admin']), createBigQueryAnalyticsHandler({
     isAdminInitialized: () => Boolean(getAdminApp()),
     getBigQueryClient: () => bqClient as unknown as BigQueryClientLike | null,
@@ -5954,6 +5850,30 @@ async function startServer() {
   app.get('/api/planning/heritage', planningLimiter, requireAuth(), async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
+
+  // Project-scoped statutory due-diligence dossiers (rezoning, heritage, valuation appeals)
+  const statutoryDossiersDeps: StatutoryDossiersRouteDependencies = {
+    getDb,
+    getAdminApp,
+  };
+  app.get(
+    '/api/projects/:projectId/statutory-dossiers',
+    planningLimiter,
+    requireAuth(),
+    createListStatutoryDossiersHandler(statutoryDossiersDeps)
+  );
+  app.get(
+    '/api/projects/:projectId/statutory-dossiers/:dossierId',
+    planningLimiter,
+    requireAuth(),
+    createGetStatutoryDossierHandler(statutoryDossiersDeps)
+  );
+  app.post(
+    '/api/projects/:projectId/statutory-dossiers',
+    planningLimiter,
+    requireAuth(),
+    createSaveStatutoryDossierHandler(statutoryDossiersDeps)
+  );
 
   // Environmental Flood & Coastal Setback Screener API (PBI-016 / FEAT-SPAT-002)
   app.post('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
@@ -6685,8 +6605,16 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
-  // PBI-046: /app/solar Site Shell, Roof Capture, and Per-Site CRS
+  // Solar Screening & Tenant-Scoped Site Shell, Roof Capture, and Per-Site CRS
   // ---------------------------------------------------------------------------
+  app.get('/api/solar/screening', planningLimiter, async (req, res) => {
+    await handleGetScreeningMetricsRequest(req, res);
+  });
+
+  app.get('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleListSolarSitesRequest(req, res, solarSiteService);
+  });
+
   app.post('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleCreateSolarSiteRequest(req, res, solarSiteService);
   });
@@ -6754,6 +6682,14 @@ async function startServer() {
   app.get('/api/permitwise/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
+
+  // Server-side feasibility dossier compilation (guest-accessible, rate-limited,
+  // strictly validated) so ReportSealEngine / node:crypto never enter browser bundles.
+  app.post(
+    '/api/permitwise/parcels/:sg26/dossier/compile',
+    planningLimiter,
+    createPermitwiseDossierCompileHandler({ planningError })
+  );
 
   // PBI-032: authenticated registration of the client-computed feasibility
   // dossier into the cryptographic seal ledger so /api/reports/verify/:sealId
@@ -7302,23 +7238,36 @@ async function startServer() {
         });
       }
 
+      const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+      const validatedReturnUrl = validateCheckoutRedirectUrl(returnUrl, checkoutUrlConfig);
+      if (!validatedReturnUrl.ok) {
+        return res.status(400).json({
+          error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+          code: INVALID_REDIRECT_URL_CODE,
+        });
+      }
+      const validatedCancelUrl = validateCheckoutRedirectUrl(cancelUrl, checkoutUrlConfig);
+      if (!validatedCancelUrl.ok) {
+        return res.status(400).json({
+          error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+          code: INVALID_REDIRECT_URL_CODE,
+        });
+      }
+
       const gateway = getPaymentGateway();
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
 
-      const host = req.get('host');
-      const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-      const defaultNotifyUrl = host ? `${protocol}://${host}/api/commercial/webhook/payment` : undefined;
-      const notifyUrl = process.env.PAYFAST_NOTIFY_URL || defaultNotifyUrl;
+      const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
       const session = await gateway.createCheckoutSession({
         profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
         erfNumber: String(erfNumber),
         suburb: String(suburb),
         buyerEmail: String(buyerEmail),
-        returnUrl: String(returnUrl),
-        cancelUrl: String(cancelUrl),
+        returnUrl: validatedReturnUrl.url,
+        cancelUrl: validatedCancelUrl.url,
         notifyUrl,
         sg26: sg26 ? String(sg26) : undefined,
       });

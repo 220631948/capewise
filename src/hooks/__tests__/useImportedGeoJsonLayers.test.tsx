@@ -64,6 +64,8 @@ import {
   type ImportedLayerQuerySnapshot,
 } from '../useImportedGeoJsonLayers';
 import { collectAllVectorFeatures } from '../../services/spatialAnalysisBus';
+import { deriveFeatureId } from '../../utils/featureId';
+import { resolveTableIdsToFeatures } from '../../components/map/workspace/tableMapSync';
 
 // Configure minimal jsdom globals for React 19 client rendering in Node.
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>');
@@ -697,3 +699,79 @@ test('switching tenantId or unmounting cancels pending state updates and clears 
   pendingOnUnmount.resolve([makePointFeature('erf-b2')]);
   await Promise.resolve();
 });
+
+test('assigns deterministic layer-scoped IDs to untagged imported features without mutating raw payloads and preserves explicit IDs', async () => {
+  const adapter = new MockImportedGeoJsonAdapter();
+  const rawUntagged = Object.freeze({
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+    properties: Object.freeze({ name: 'Untagged parcel' }),
+  });
+  const rawWithObjectId = Object.freeze({
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [18.43, -33.93] },
+    properties: Object.freeze({ OBJECTID: 777 }),
+  });
+  const rawWithErfNo = Object.freeze({
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [18.44, -33.94] },
+    properties: Object.freeze({ ERF_NO: 'ERF-888' }),
+  });
+
+  adapter.setLayerFeatures('upload-untagged', [rawUntagged, rawWithObjectId, rawWithErfNo]);
+
+  const harness = await mountHarness({
+    tenantId: 'tenant-alpha',
+    enabled: true,
+    adapter,
+  });
+
+  await act(async () => {
+    adapter.emitSnapshot([
+      makeDoc('upload-untagged', {
+        name: 'Uploaded Untagged Layer',
+        status: 'active',
+        featuresReady: true,
+        featuresVersion: 1,
+        featureCount: 3,
+      }),
+    ]);
+  });
+
+  assert.equal(harness.state.importedLayers.length, 1);
+  const features = harness.state.importedLayers[0].geojson.features;
+  assert.equal(features.length, 3);
+
+  // Untagged feature received deterministic layer-scoped ID without mutating raw input
+  assert.equal(features[0].id, 'ingest:upload-untagged:0');
+  assert.equal('id' in rawUntagged, false);
+  assert.notEqual(features[0], rawUntagged);
+
+  // Explicit OBJECTID and ERF_NO features are preserved untouched
+  assert.equal(features[1], rawWithObjectId);
+  assert.equal(features[2], rawWithErfNo);
+
+  // Downstream collectAllVectorFeatures, deriveFeatureId, and resolveTableIdsToFeatures agree
+  const pool = collectAllVectorFeatures({ importedLayers: harness.state.importedLayers });
+  const collectedUntagged = pool.find((f) => f.id === 'ingest:upload-untagged:0');
+  assert.ok(collectedUntagged);
+  assert.equal(deriveFeatureId(collectedUntagged), 'ingest:upload-untagged:0');
+
+  const synced = resolveTableIdsToFeatures(['ingest:upload-untagged:0'], {
+    importedLayers: harness.state.importedLayers,
+  });
+  assert.equal(synced.length, 1);
+  assert.strictEqual(synced[0], collectedUntagged);
+
+  // Direct reconstructGeoJsonFeature fallback when docId is empty
+  const reconstructed = reconstructGeoJsonFeature(
+    '',
+    { type: 'Feature', geometry: { type: 'Point', coordinates: [18.42, -33.92] }, properties: {} },
+    'upload-untagged',
+    5,
+  );
+  assert.equal(reconstructed.id, 'ingest:upload-untagged:5');
+
+  await harness.unmount();
+});
+

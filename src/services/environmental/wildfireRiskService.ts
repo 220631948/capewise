@@ -38,6 +38,7 @@
  */
 
 import { FirmsFireProvider } from '@/services/geospatialProviders/FirmsFireProvider';
+import { haversineKilometersLngLat } from '@/utils/haversine';
 import type {
   EnvironmentalRiskQuery,
   EnvironmentalRiskResult,
@@ -116,17 +117,6 @@ function riskTier(score: number): Exclude<EnvironmentalRiskResult['riskTier'], '
   if (score >= 50) return 'HIGH';
   if (score >= 25) return 'MODERATE';
   return 'LOW';
-}
-
-function haversineKm(from: [number, number], to: [number, number]): number {
-  const earthRadiusKm = 6371.0088;
-  const latitudeDelta = (to[1] - from[1]) * Math.PI / 180;
-  const longitudeDelta = (to[0] - from[0]) * Math.PI / 180;
-  const fromLatitude = from[1] * Math.PI / 180;
-  const toLatitude = to[1] * Math.PI / 180;
-  const a = Math.sin(latitudeDelta / 2) ** 2
-    + Math.cos(fromLatitude) * Math.cos(toLatitude) * Math.sin(longitudeDelta / 2) ** 2;
-  return earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 function parseNumber(value: unknown): number | undefined {
@@ -283,7 +273,7 @@ export async function queryWildfireRisk(
   const historicalSince = now.getTime() - HISTORICAL_WINDOW_YEARS * 365 * 24 * 60 * 60 * 1000;
   const activeHotspots = hotspots.filter((hotspot) => {
     const acquiredAt = Date.parse(hotspot.acquisitionDate);
-    const distance = haversineKm(query.coordinates, hotspot.coordinates);
+    const distance = haversineKilometersLngLat(query.coordinates, hotspot.coordinates);
     return Number.isFinite(acquiredAt)
       && acquiredAt <= now.getTime()
       && acquiredAt >= activeSince
@@ -294,10 +284,10 @@ export async function queryWildfireRisk(
     return Number.isFinite(acquiredAt)
       && acquiredAt <= now.getTime()
       && acquiredAt >= historicalSince
-      && haversineKm(query.coordinates, hotspot.coordinates) <= HISTORICAL_RADIUS_KM;
+      && haversineKilometersLngLat(query.coordinates, hotspot.coordinates) <= HISTORICAL_RADIUS_KM;
   }).length;
   const nearestDistanceKm = activeHotspots.reduce<number | null>((nearest, hotspot) => {
-    const distance = haversineKm(query.coordinates, hotspot.coordinates);
+    const distance = haversineKilometersLngLat(query.coordinates, hotspot.coordinates);
     return nearest === null || distance < nearest ? distance : nearest;
   }, null);
   const score = aggregateWildfireRiskScore(

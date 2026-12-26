@@ -19,7 +19,8 @@
  *   and error normalization across all data modules.
  *
  * KEY ELEMENTS:
- *   - OperationType, FirestoreErrorInfo (types)
+ *   - OperationType, FirestoreErrorInfo, BatchSetOperation (types)
+ *   - FIRESTORE_BATCH_CHUNK_SIZE (450), commitSetBatch (chunked writeBatch helper)
  *   - waitForAuthToBeReady, handleFirestoreError, sanitizeForFirestore
  *   - setDoc, updateDoc, setDocWithRetry, updateDocWithRetry (wrappers)
  *   - deleteDoc, getDoc, getDocs (wrappers with auth guard)
@@ -54,6 +55,10 @@ import {
   deleteDoc as fsDeleteDoc,
   getDoc as fsGetDoc,
   getDocs as fsGetDocs,
+  writeBatch as fsWriteBatch,
+  type Firestore,
+  type WriteBatch,
+  type DocumentData,
   DocumentReference,
   CollectionReference,
   WithFieldValue,
@@ -63,7 +68,6 @@ import {
 /* eslint-enable no-restricted-imports */
 import { sanitizeForFirestore } from './firestoreUtils';
 import { auth } from './firebase';
-import { isAdminEmail } from './adminEmails';
 import { authReadyPromise, ensureAuthInitialized } from '../contexts/AuthContext';
 import { useAppStore } from '@/store/appStore';
 
@@ -116,7 +120,7 @@ export async function waitForAuthToBeReady(timeoutMs = 7000) {
   }
 }
 
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
   const errMsg = error instanceof Error ? error.message : String(error);
   const currentUser = getEffectiveUser();
 
@@ -180,11 +184,6 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(verboseErrorMessage);
 }
 
-// Emulator/local-dev gate mirroring src/lib/firebase.ts's emulator-connect condition.
-const IS_DEV_EMULATOR_MODE =
-  Boolean(import.meta.env) &&
-  import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true';
-
 // S2-005 (2026-10-18 QA): the claims cache is identity-bound. Claims written for one uid
 // must never authorize reads attributed to another account (a stale tenant_admin cache
 // leaked across sign-out previously). Empty object = no usable cache for this identity.
@@ -208,27 +207,6 @@ function getEffectiveTenantId(user: any): string | null {
     effectiveUser.uid
   );
   return claims.tenantId || claims.tenant_id || null;
-}
-
-function checkIsSuperAdmin(user: any): boolean {
-  const effectiveUser = user || getEffectiveUser();
-  if (!effectiveUser) return false;
-  const claims = readCachedClaimsForUid(
-    typeof window !== 'undefined' ? localStorage.getItem('capewise_cached_claims') : null,
-    effectiveUser.uid
-  );
-
-  const isSuperClaim = effectiveUser.superadmin === true || 
-                       effectiveUser.role === 'super_admin' || 
-                       effectiveUser.role === 'superadmin' ||
-                       claims.role === 'super_admin' ||
-                       claims.role === 'superadmin' ||
-                       claims.superadmin === true ||
-                       claims.isSuperAdmin === true;
-  // S2-001: email-derived super-admin is an emulator/local-dev convenience only;
-  // against live backends, custom claims are the only authority (AGENTS.md §6).
-  const emailIsAdmin = IS_DEV_EMULATOR_MODE && (isAdminEmail(effectiveUser.email) || isAdminEmail(claims.email));
-  return isSuperClaim || emailIsAdmin;
 }
 
 export const setDoc = async <T extends import('firebase/firestore').DocumentData>(
@@ -400,6 +378,77 @@ export const getDoc = async <T extends import('firebase/firestore').DocumentData
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, reference.path);
   }
+};
+
+export const FIRESTORE_BATCH_CHUNK_SIZE = 450;
+
+export interface BatchSetOperation<T extends DocumentData = DocumentData> {
+  reference: DocumentReference<T>;
+  data: WithFieldValue<T>;
+  options?: SetOptions;
+}
+
+export interface CommitSetBatchDeps {
+  createBatch?: (firestoreDb: Firestore) => Pick<WriteBatch, 'set' | 'commit'>;
+  waitForAuth?: () => Promise<void>;
+  getUser?: () => any;
+}
+
+export const commitSetBatch = async <T extends DocumentData = DocumentData>(
+  firestoreDb: Firestore,
+  operations: ReadonlyArray<BatchSetOperation<T>>,
+  chunkSize = FIRESTORE_BATCH_CHUNK_SIZE,
+  deps?: CommitSetBatchDeps,
+): Promise<number> => {
+  if (operations.length === 0) {
+    return 0;
+  }
+
+  const effectiveChunkSize = Math.max(1, Math.min(chunkSize, FIRESTORE_BATCH_CHUNK_SIZE));
+  const waitAuth = deps?.waitForAuth ?? waitForAuthToBeReady;
+  const resolveUser = deps?.getUser ?? getEffectiveUser;
+  const createBatch = deps?.createBatch ?? fsWriteBatch;
+
+  await waitAuth();
+  const currentUser = resolveUser();
+  const firstPath = operations[0]?.reference?.path ?? 'batch';
+
+  if (!currentUser) {
+    throw new Error(`[SafeFirestore] Unauthenticated. Blocked batch write to ${firstPath}`);
+  }
+
+  let committedBatches = 0;
+  for (let offset = 0; offset < operations.length; offset += effectiveChunkSize) {
+    const chunk = operations.slice(offset, offset + effectiveChunkSize);
+    const chunkPath = chunk[0]?.reference?.path ?? firstPath;
+    try {
+      const batch = createBatch(firestoreDb);
+      for (const op of chunk) {
+        const sanitizedData = sanitizeForFirestore(op.data);
+        if (op.options) {
+          batch.set(op.reference, sanitizedData as any, op.options);
+        } else {
+          batch.set(op.reference, sanitizedData as any);
+        }
+      }
+      await batch.commit();
+      committedBatches += 1;
+
+      if (typeof window !== 'undefined') {
+        (window as any).lastFirestoreOp = {
+          path: chunkPath,
+          operationType: OperationType.WRITE,
+          status: 'success',
+          error: null,
+          timestamp: new Date().toLocaleTimeString(),
+        };
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, chunkPath);
+    }
+  }
+
+  return committedBatches;
 };
 
 export const getDocs = async <T extends import('firebase/firestore').DocumentData>(

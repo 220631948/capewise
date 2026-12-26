@@ -25,18 +25,17 @@
  *
  * DEPENDENCIES:
  *   - @/types/spatial (ErfRecord)
- *   - @/services/permitwise/FeasibilityDossierService (FeasibilityDossierService, DossierProfile)
+ *   - @/services/permitwise/FeasibilityDossierService (type-only: FeasibilityDossierPayload, DossierProfile)
  *   - @/services/dossierPdfService (buildDossierPdfFromPayload, dynamically imported on PDF download)
  *   - @/lib/firebase (auth)
  *   - @/utils/apiConfig (resolveApiUrl)
  *   - @/components/ui/Button
+ *   - @/components/ui/ErrorState
  *   - lucide-react
  *
  * CHANGE NOTES:
- *   - 2026-12-25: Added generationError state, retryNonce recovery via ErrorState,
- *     DialogDescription failure subtitle, and effect cleanup cancellation guards
- *     so failed generations and rapid profile switches never trap users in a spinner
- *     or display stale dossiers.
+ *   - 2026-12-25: Moved dossier compilation to POST /api/permitwise/parcels/:sg26/dossier/compile
+ *     with AbortController cancellation, stale-dossier clearing on switch, and ErrorState retry UI.
  *   - 2026-12-24: Deferred dossierPdfService import to handleDownloadVectorPdf and
  *     lazy-loaded CommercialSnapshotCheckoutModal via React.lazy + Suspense.
  *   - 2026-11-11 (Priority 1A): Aligned tier labels/prices with DOSSIER_TIERS from
@@ -56,14 +55,15 @@
 
 import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { ErfRecord } from '@/types/spatial';
-import {
-  FeasibilityDossierService,
+import type {
   FeasibilityDossierPayload,
   DossierProfile,
 } from '@/services/permitwise/FeasibilityDossierService';
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
 import { downloadBlob } from '@/utils/blobDownload';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { ErrorState } from '@/components/ui/ErrorState';
@@ -120,7 +120,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [dossier, setDossier] = useState<FeasibilityDossierPayload | null>(null);
   const [isGenerating, setIsGenerating] = useState(true);
   const [generationError, setGenerationError] = useState<string | null>(null);
-  const [retryNonce, setRetryNonce] = useState(0);
+  const [compileAttempt, setCompileAttempt] = useState(0);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [copiedSeal, setCopiedSeal] = useState(false);
@@ -169,11 +169,17 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setSelectedProfile(initialProfile);
   }, [initialProfile, isOpen]);
 
-  // Generate / refresh dossier when parcel, profile, or retry changes
+  // Compile / refresh dossier server-side when parcel, profile, or retry changes
   useEffect(() => {
     if (!isOpen) return;
 
-    let cancelled = false;
+    const controller = new AbortController();
+    const compileParcelId = (
+      feature.propertyId ||
+      (feature as unknown as { sg26Code?: string }).sg26Code ||
+      feature.id ||
+      (feature.erfNumber ? `ERF-${feature.erfNumber}` : 'parcel')
+    ).trim();
 
     setDossier(null);
     setGenerationError(null);
@@ -183,36 +189,65 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setSealError(null);
     setPdfError(null);
 
-    FeasibilityDossierService.generateDossier(feature, {
-      profile: selectedProfile,
-      opportunityScore,
-      departuresCount,
-      hardBlockers,
-    })
-      .then((res) => {
-        if (cancelled) return;
-        setDossier(res);
+    const compileDossier = async () => {
+      try {
+        const resp = await fetch(
+          resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(compileParcelId)}/dossier/compile`),
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              feature,
+              profile: selectedProfile,
+              opportunityScore,
+              departuresCount,
+              hardBlockers,
+            }),
+          }
+        );
+
+        const body = await resp.json().catch(() => null as Record<string, unknown> | null);
+
+        if (!resp.ok) {
+          const message =
+            (body && typeof body.error === 'string' && body.error.trim()) ||
+            `Failed to compile feasibility dossier (HTTP ${resp.status}).`;
+          throw new Error(message);
+        }
+
+        if (
+          !body ||
+          typeof body !== 'object' ||
+          !('property' in body) ||
+          !('legalAndProvenance' in body)
+        ) {
+          throw new Error('Server returned an invalid feasibility dossier payload.');
+        }
+
+        if (controller.signal.aborted) return;
+        setDossier(body as unknown as FeasibilityDossierPayload);
         setIsGenerating(false);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        console.error('Failed to generate feasibility dossier:', err);
+      } catch (err) {
+        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          return;
+        }
+        console.error('Failed to compile feasibility dossier:', err);
         const message =
-          err instanceof Error && err.message.trim().length > 0
+          err instanceof Error && err.message.trim()
             ? err.message
-            : 'Unable to compile the feasibility dossier snapshot. Please try again.';
+            : 'Unable to compile feasibility dossier. Please check your connection and try again.';
         setGenerationError(message);
         setIsGenerating(false);
-      });
+      }
+    };
+
+    void compileDossier();
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [isOpen, feature, selectedProfile, opportunityScore, departuresCount, hardBlockers, retryNonce]);
-
-  const handleRetryGeneration = () => {
-    setRetryNonce((prev) => prev + 1);
-  };
+  }, [isOpen, feature, selectedProfile, opportunityScore, departuresCount, hardBlockers, compileAttempt]);
 
   if (!isOpen) return null;
 
@@ -317,14 +352,23 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       }
 
       // Generate institutional vector PDF binary (dynamically imported to defer pdf-lib)
+      const brandingPromise = fetchActiveTenantBranding();
       const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
-      const pdfBytes = await buildDossierPdfFromPayload(dossier);
+      const resolvedBranding = await brandingPromise;
+      const pdfBytes = await buildDossierPdfFromPayload(dossier, { branding: resolvedBranding });
 
       // Trigger browser download
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const erf = dossier.property.erfNumber || 'Parcel';
       const suburb = dossier.property.suburb.replace(/\s+/g, '-') || 'CapeTown';
-      downloadBlob(blob, `CapeWise-Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`);
+      const filename = buildBrandedFilename(
+        resolvedBranding,
+        `Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`,
+        {
+          defaultFilename: `CapeWise-Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`,
+        }
+      );
+      downloadBlob(blob, filename);
     } catch (err) {
       console.error('Failed to generate vector PDF:', err);
       setPdfError(err instanceof Error ? err.message : 'Vector PDF generation failed.');
@@ -354,10 +398,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 Statutory Feasibility Dossier
               </DialogTitle>
               <DialogDescription className="text-[11px] text-surface-500 font-mono">
-                {generationError
-                  ? 'Snapshot generation failed'
-                  : dossier
+                {dossier
                   ? dossier.dossierId
+                  : generationError
+                  ? 'Compilation failed — retry required'
                   : 'Generating report snapshot…'}
               </DialogDescription>
             </div>
@@ -408,19 +452,19 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             </button>
           </div>
 
-          {generationError ? (
-            <ErrorState
-              title="Failed to compile feasibility dossier"
-              error={generationError}
-              onRetry={handleRetryGeneration}
-            />
-          ) : isGenerating || !dossier ? (
-            <div className="py-12 text-center space-y-3">
+          {isGenerating ? (
+            <div className="py-12 text-center space-y-3" role="status" aria-busy="true">
               <div className="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin mx-auto" />
               <p className="text-xs text-surface-600">
                 Compiling {DOSSIER_TIERS[selectedProfile].shortLabel} records…
               </p>
             </div>
+          ) : generationError || !dossier ? (
+            <ErrorState
+              title="Unable to compile feasibility dossier"
+              error={generationError || 'The feasibility dossier could not be compiled. Please try again.'}
+              onRetry={() => setCompileAttempt((attempt) => attempt + 1)}
+            />
           ) : (
             <>
               {/* Print Watermark Style (ADVISORY PREVIEW when unentitled) */}
@@ -468,7 +512,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       </span>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success text-surface-50 shadow-xs">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-bg border border-state-success-border text-state-success shadow-xs">
                     UNLOCKED
                   </span>
                 </div>
@@ -508,7 +552,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 <div className="p-3.5 rounded-xl bg-surface-100 border border-surface-200 space-y-2">
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-state-success text-surface-50 flex items-center justify-center shrink-0 shadow-xs">
+                      <div className="w-8 h-8 rounded-lg bg-state-success-bg border border-state-success-border text-state-success flex items-center justify-center shrink-0 shadow-xs">
                         <Lock className="w-4 h-4" />
                       </div>
                       <div>
@@ -768,7 +812,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       <p className="text-[10px] text-state-success font-mono">
                         Ledger-registered: <span className="font-bold">{sealInfo.shortCode}</span> · {sealInfo.verificationPath}
                       </p>
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-success-solid text-white">
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-success-bg border border-state-success-border text-state-success">
                         ACTIVE
                       </span>
                     </div>
@@ -863,7 +907,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               variant="outline"
               size="sm"
               onClick={handlePrint}
-              disabled={isGenerating || !dossier}
+              disabled={isGenerating || Boolean(generationError) || !dossier}
               className="min-h-[44px] text-xs flex items-center gap-1.5"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -881,8 +925,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     startCheckout();
                   }
                 }}
-                disabled={isGenerating || !dossier || isCheckingOut}
-                className="min-h-[44px] text-xs flex items-center gap-1.5 bg-state-success hover:bg-state-success/90 text-surface-50 font-bold cursor-pointer"
+                disabled={isGenerating || Boolean(generationError) || !dossier || isCheckingOut}
+                className="min-h-[44px] text-xs flex items-center gap-1.5 font-bold cursor-pointer"
               >
                 {isCheckingOut ? (
                   <>
@@ -906,7 +950,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 variant="primary"
                 size="sm"
                 onClick={handleDownloadVectorPdf}
-                disabled={isGenerating || !dossier || isDownloadingPdf}
+                disabled={isGenerating || Boolean(generationError) || !dossier || isDownloadingPdf}
                 className="min-h-[44px] text-xs flex items-center gap-1.5 bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold cursor-pointer"
               >
                 {isDownloadingPdf ? (

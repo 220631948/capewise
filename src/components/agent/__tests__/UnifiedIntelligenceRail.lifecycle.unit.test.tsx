@@ -337,8 +337,15 @@ describe('UnifiedIntelligenceRail run lifecycle', () => {
     const requests: RecordedRequest[] = [];
     const prevFetch = globalThis.fetch;
 
-    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
       const parsed = JSON.parse(String(init?.body ?? '{}')) as RecordedRequest;
+      if (url === '/api/agent/stream/cancel') {
+        return new Response(JSON.stringify({ ok: true, runId: parsed.runId, status: 'canceled' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       requests.push({ ...parsed, signal: init?.signal ?? undefined });
 
       if (requests.length === 1) {

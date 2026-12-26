@@ -22,9 +22,9 @@
 #   Operator-side scheduler. It deliberately contains NO merge
 #   logic of its own. GitHub Actions already reconciles every
 #   30 minutes (jules-pr-reconcile.yml + auto-merge-jules.yml)
-#   and updates stale branches twice daily with a merge update
-#   (update-jules-prs.yml). This wrapper exists only as a
-#   workstation fallback and as the rebase-strategy path.
+#   and updates stale branches on push to master and every 6 hours
+#   with a merge update (auto-rebase-and-merge.yml). This wrapper
+#   exists only as a workstation fallback and as the rebase-strategy path.
 #
 # KEY ELEMENTS:
 #   - preflight, resolve_authorised_prs, run_inner, print_cron

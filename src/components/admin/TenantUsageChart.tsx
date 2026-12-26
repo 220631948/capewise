@@ -49,6 +49,15 @@ import {
 import { motion } from 'motion/react';
 import { Activity } from 'lucide-react';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_GRID_PROPS,
+  CHART_TOOLTIP_CONTENT_STYLE,
+  CHART_TOOLTIP_CURSOR,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+} from '@/lib/chartTheme';
 
 interface TenantUsageData {
   tenantId: string;
@@ -70,12 +79,12 @@ export const TenantUsageChart: React.FC = () => {
     <motion.div
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
-      className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md space-y-4"
+      className="p-5 rounded-xl bg-surface-50 border border-surface-200 shadow-md space-y-4"
     >
-      <div className="flex items-center gap-2 pb-3 border-b border-surface-200 dark:border-surface-900">
+      <div className="flex items-center gap-2 pb-3 border-b border-surface-200">
         <Activity className="w-5 h-5 text-primary-500" />
         <div>
-           <h2 className="font-semibold text-sm text-surface-900 dark:text-white">Tenant Usage Telemetry</h2>
+           <h2 className="font-semibold text-sm text-surface-900">Tenant Usage Telemetry</h2>
            <p className="text-[10px] text-surface-500">Cross-tenant resource utilization over last 7 days.</p>
         </div>
       </div>
@@ -92,26 +101,27 @@ export const TenantUsageChart: React.FC = () => {
       >
         <ResponsiveContainer width="100%" height={256} minWidth={100} minHeight={200}>
           <BarChart data={data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#3f3f46" opacity={0.3} />
+            <CartesianGrid {...CHART_GRID_PROPS} />
             <XAxis 
               dataKey="tenantId" 
-              tick={{ fontSize: 10, fill: '#71717a' }} 
+              tick={CHART_AXIS_TICK} 
               axisLine={false} 
               tickLine={false} 
             />
             <YAxis 
-              tick={{ fontSize: 10, fill: '#71717a' }} 
+              tick={CHART_AXIS_TICK} 
               axisLine={false} 
               tickLine={false} 
             />
             <Tooltip 
-              cursor={{ fill: 'rgba(255,255,255,0.05)' }} 
-              contentStyle={{ backgroundColor: '#18181b', border: '1px solid #27272a', borderRadius: '8px', fontSize: '11px', color: '#fff' }}
-              itemStyle={{ color: '#fff' }}
+              cursor={CHART_TOOLTIP_CURSOR} 
+              contentStyle={CHART_TOOLTIP_CONTENT_STYLE}
+              itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+              labelStyle={CHART_TOOLTIP_LABEL_STYLE}
             />
             <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
-            <Bar dataKey="apiCalls" name="API Interactions" fill="#4f46e5" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="activeUsers" name="Active Users" fill="#10b981" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="apiCalls" name="API Interactions" fill={CHART_COLORS.series3} radius={[4, 4, 0, 0]} />
+            <Bar dataKey="activeUsers" name="Active Users" fill={CHART_COLORS.series2} radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </AccessibleChartContainer>
