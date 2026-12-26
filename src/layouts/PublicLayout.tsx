@@ -31,6 +31,7 @@
  *     rendered public header/footer with routed child content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added relative z-30 to PublicLayout footer so fixed z-20 landing HUD overlays never obscure focused footer links (WCAG 2.2 SC 2.4.11).
  *   - 2026-12-21: Restored visible compact CapeWise wordmark beside the icon on mobile (<sm) and replaced the two-row wrapped mobile nav strip with a single-row compact header and collapsible 44x44px mobile navigation menu.
  *   - Upgraded header and footer contrast for WCAG 2.2 AA (5.85:1)
  *   - Added direct links to Live Map and Registration
@@ -267,7 +268,7 @@ export const PublicLayout: React.FC = () => {
         </RouteErrorBoundary>
       </main>
       
-      <footer className="border-t border-surface-800 bg-surface-950 py-12 pb-24 md:pb-12">
+      <footer className="relative z-30 border-t border-surface-800 bg-surface-950 py-12 pb-24 md:pb-12">
         <div className="max-w-7xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-8">
           <div className="flex flex-col items-center md:items-start gap-4">
             <div className="flex items-center gap-3">

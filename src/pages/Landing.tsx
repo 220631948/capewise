@@ -307,7 +307,7 @@ export const LandingPage: React.FC = () => {
 
       {/* ── 4. Spatial Telemetry & Exploration HUD ──────────────────────────── */}
       {!isReducedMotion && (
-        <ViewportHudShell positioning="fixed" className="z-30">
+        <ViewportHudShell positioning="fixed" className="z-20">
           <InteractionHUD
             currentPose={currentPose}
             activeActLabel={activeActLabel}
