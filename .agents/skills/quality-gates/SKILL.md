@@ -30,30 +30,51 @@ Run in this order — cheapest and most diagnostic first. Stop and report on the
 failure rather than running the rest to "collect" failures.
 
 ```bash
-# 1. Type-check (whole program, catches what lint misses)
-npx tsc --noEmit
+# 1. Type-check (root + scripts/learning/tsconfig.json)
+npm run typecheck
 
-# 2. Lint src/ only. Quote the glob — zsh fails on an unquoted --include=*.ts
-npx eslint "src/" --quiet
+# 2. Lint (ESLint --max-warnings=1879 across all 8 CI targets + typecheck)
+npm run lint
 
-# 3. Quality regression (CI `validate` job uses this, NOT test:all)
-npm run test:quality
+# 3. UI design tokens + conflict markers + test manifest + reachability + CI parity
+npm run ui:tokens
+npm run qa:conflict-markers
+npm run qa:test-scripts
+npm run qa:reachability
+npm run qa:ci-parity
 
-# 4. Security scan — gitleaks over whole history
+# 4. Discovered test suite (CI runs 4 parallel shards in jobs.tests)
+npm run test:discover
+
+# 5. Security & env-name checks (gitleaks + VITE_ secret names)
 npm run security:scan
+npm run security:env-names
 
-# 5. Governance gate — pass a dir or it no-ops on zero product files
+# 6. Governance & jargon leak gates
 npm run governance:gate -- --dir .
+npm run jargon:gate -- --dir .
 
-# 6. Docs link integrity
+# 7. Docs, citations, specs, mermaid & compliance
 npm run docs:links
-
-# 7. Compliance
+npm run citations:gate
+npm run docs:specs
+npm run docs:mermaid
 npm run compliance:check
+
+# 8. Production & Cloud Functions builds
+npm run build
+npm run qa:lazy-chunks
+npm --prefix functions run build
+
+# 9. GitHub Actions workflow linting (when touching .github/workflows/ or .github/actions/)
+actionlint && zizmor --no-online-audits .github/workflows/ .github/actions/
 ```
 
-`npm run security:gate` and `npm run lint` (`eslint src/ && tsc --noEmit`) are
-acceptable shorthands once steps 1-7 are individually proven green.
+CI enforces five parallel blocking jobs (`lint-typecheck-build`, 4-shard `tests`,
+`security-compliance`, `a11y-audit`, and `functions-build`) aggregated by
+`CI & Security Checks` on `master`. `npm run security:gate` and `npm run lint`
+(ESLint across all eight targets + `npm run typecheck`) are acceptable shorthands
+once the underlying checks are individually proven green.
 
 ## The EPERM False-Glock (KNOWN HAZARD — read twice)
 
@@ -105,10 +126,15 @@ name in governance, docs, or a commit message.
 
 ## One command instead of seven
 
-`npm run gates` already chains `lint` + `test:all` + `security:gate` +
-`compliance:check` + `docs:links` + `docs:specs` + `docs:mermaid` + `governance:gate`.
-It does NOT run `tsc --noEmit` separately (baked into `lint`) and does NOT run
-`security:scan` (gitleaks over history) — add that one by hand.
+`npm run gates` already chains `lint` + `ui:tokens` + `test:all` (`test:discover`) +
+`qa:conflict-markers` + `qa:test-scripts` + `verify-lazy-chunk-boundaries.mjs --if-built` +
+`qa:reachability` + `security:env-names` + `security:gate` + `compliance:check` +
+`docs:links` + `citations:gate` + `docs:specs` + `docs:mermaid` + `governance:gate` +
+`jargon:gate` + `qa:ci-parity` + `npm --prefix functions run build`.
+It does NOT run `npm run typecheck` separately (baked into `lint`), does NOT run
+`security:scan` (gitleaks over history), and omits runner-heavy/browser-dependent
+checks (`a11y-audit` Playwright suite, `actionlint`/`zizmor`) — run those separately
+when relevant.
 
 Use `npm run gates` for the full sweep; use the per-gate list above when you want a
 faster diagnostic loop or a subset matched to the changed surface.

@@ -82,12 +82,13 @@ AI AGENT NOTES:
 ## Gates (run before push/merge)
 
 ```bash
-npx tsc --noEmit
-npx eslint "src/" --quiet
-npm run test:quality      # the real CI-gated regression suite
-npx playwright test        # optional; specs in e2e-verification/
+npm run typecheck
+npm run lint
+npm run test:discover     # CI-gated 4-shard auto-discovered test suite
+npm run gates             # unified local sweep of fast blocking CI checks
+npx playwright test       # optional; specs in e2e-verification/
 bash -n <script> && shellcheck <script>   # for shell scripts
-actionlint && zizmor --no-online-audits .github/workflows/  # for GitHub Actions workflows
+actionlint && zizmor --no-online-audits .github/workflows/ .github/actions/  # for GitHub Actions workflows
 npm run security:scan     # secrets (gitleaks)
 ```
 
@@ -119,8 +120,8 @@ No unscoped `deploy` script exists — only the three namespaced variants above.
 
 ## Git
 
-- Branch-agnostic trunk rule: never commit directly to trunk; resolve it dynamically
-  with `git rev-parse --abbrev-ref origin/HEAD` (CI guards both `master` and `main`).
+- Trunk rule: never commit directly to trunk; CI enforces `master` as the sole trunk
+  branch (resolve dynamically with `git rev-parse --abbrev-ref origin/HEAD` → `origin/master`).
 - Work on `feat/*`, `fix/*`, `chore/*` branches; Conventional Commit titles.
 - Never force-push or `reset --hard` shared history without explicit authorization.
 - Fetch upstream (`git fetch --all --prune`) before creating a branch or worktree;
