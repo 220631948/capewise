@@ -47,6 +47,10 @@
  *     instead of 3. `checkAllServices()` itself stays unconditional — a manual refresh must work at any count.
  *     The effect depends on the zero/non-zero **transition** (`hasConsumers`), never on the raw count: depending on
  *     the count re-armed the schedule on every extra consumer mount and measured 2 probes on `/sources` instead of 1.
+ *   - 2026-12-26: Delegated scheduling, visibility gating, and cross-tab coordination
+ *     to `src/contexts/connectionHealthCoordinator.ts` (`BroadcastChannel` + `localStorage`
+ *     snapshot and 15-second lease) so hidden tabs issue zero automatic probes and open
+ *     visible tabs share one 5-minute probe cycle.
  *
  * AI AGENT NOTES:
  *   - Firestore reachability treats permission-denied as operational.
@@ -59,6 +63,12 @@
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { loadFirebaseModule, loadFirestore } from '@/lib/firebaseLazy';
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
+import {
+  createConnectionHealthCoordinator,
+  mergeHealthSnapshot,
+  type ConnectionHealthCoordinator,
+  type SerializedServiceHealth,
+} from './connectionHealthCoordinator';
 
 export type ServiceStatus = 'operational' | 'degraded' | 'offline' | 'checking';
 
@@ -127,12 +137,21 @@ const INITIAL_SERVICES: ServiceHealth[] = [
 export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [services, setServices] = useState<ServiceHealth[]>(INITIAL_SERVICES);
   const isCheckingRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const coordinatorRef = useRef<ConnectionHealthCoordinator | null>(null);
   const consumerCountRef = useRef(0);
   // State, not just the ref, so the scheduling effect re-runs when the count leaves zero.
   const [consumerCount, setConsumerCount] = useState(0);
   // The effect must react to the zero/non-zero TRANSITION only: depending on the raw count
   // would re-arm (and double-fire) the probe on every additional consumer mount.
   const hasConsumers = consumerCount > 0;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const registerConsumer = useCallback(() => {
     consumerCountRef.current += 1;
@@ -256,16 +275,33 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
     }
   };
 
+  const executeProbe = useCallback(async (): Promise<ServiceHealth[]> => {
+    const updatedServices = await Promise.all(INITIAL_SERVICES.map(checkService));
+    if (isMountedRef.current) {
+      setServices(updatedServices);
+    }
+    return updatedServices;
+  }, []);
+
+  const handleRemoteSnapshot = useCallback((serialized: SerializedServiceHealth[]) => {
+    if (isMountedRef.current) {
+      setServices((prev) => mergeHealthSnapshot(prev, serialized));
+    }
+  }, []);
+
   const checkAllServices = useCallback(async () => {
+    if (coordinatorRef.current) {
+      await coordinatorRef.current.runManualCheck();
+      return;
+    }
     if (isCheckingRef.current) return;
     isCheckingRef.current = true;
     try {
-      const updatedServices = await Promise.all(INITIAL_SERVICES.map(checkService));
-      setServices(updatedServices);
+      await executeProbe();
     } finally {
       isCheckingRef.current = false;
     }
-  }, []);
+  }, [executeProbe]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -280,8 +316,9 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
       );
     };
     const handleOnline = () => {
-      if (hasConsumers) {
-        void checkAllServices();
+      if (!hasConsumers) return;
+      if (coordinatorRef.current) {
+        void coordinatorRef.current.triggerAutomaticCheck();
       }
     };
     window.addEventListener('offline', handleOffline);
@@ -290,44 +327,30 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
-  }, [checkAllServices, hasConsumers]);
+  }, [hasConsumers]);
 
   useEffect(() => {
     // Nothing on this route reads connection state, so nothing is probed. The effect
     // re-runs when a consumer mounts, which is what arms the check on /sources and /app/*.
-    if (!hasConsumers) return;
+    if (!hasConsumers) {
+      coordinatorRef.current = null;
+      return;
+    }
 
-    // Schedule health checks during idle time after map/route is fully painted
-    const scheduleIdleCheck = () => {
-      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-        return (window as any).requestIdleCallback(() => {
-          checkAllServices();
-        }, { timeout: 8000 });
-      } else {
-        return setTimeout(checkAllServices, 4000);
-      }
-    };
-
-    const timerId = scheduleIdleCheck();
-
-    // Re-check periodically every 5 minutes
-    const interval = setInterval(() => {
-      scheduleIdleCheck();
-    }, 5 * 60 * 1000);
+    const coordinator = createConnectionHealthCoordinator({
+      runProbe: executeProbe,
+      onRemoteSnapshot: handleRemoteSnapshot,
+    });
+    coordinatorRef.current = coordinator;
+    const dispose = coordinator.start();
 
     return () => {
-      if (typeof window !== 'undefined' && 'cancelIdleCallback' in window && typeof timerId === 'number') {
-        try { 
-          (window as any).cancelIdleCallback(timerId); 
-        } catch (e) { 
-          void e; 
-        }
-      } else {
-        clearTimeout(timerId);
+      dispose();
+      if (coordinatorRef.current === coordinator) {
+        coordinatorRef.current = null;
       }
-      clearInterval(interval);
     };
-  }, [checkAllServices, hasConsumers]);
+  }, [executeProbe, handleRemoteSnapshot, hasConsumers]);
 
   const getServiceStatus = useCallback((id: string) => {
     return services.find(s => s.id === id)?.status || 'offline';
