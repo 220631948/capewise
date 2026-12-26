@@ -45,6 +45,7 @@ import { Table, TableHead } from '@/components/ui/Table';
 import { useToast } from '@/components/ui/useToast';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, doc, getDoc } from 'firebase/firestore';
+import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import {
   PLAN_CATALOG,
@@ -102,11 +103,8 @@ export function normalizeWorkspaceDoc(id: string, data: Record<string, any>): Wo
   const currentUsers = Number.isFinite(rawCurrentUsers) && rawCurrentUsers >= 0 ? Math.floor(rawCurrentUsers) : 1;
 
   const createdAt =
-    typeof data.createdAt?.toDate === 'function'
-      ? data.createdAt.toDate().toISOString()
-      : typeof data.createdAt === 'string' && data.createdAt
-        ? data.createdAt
-        : '';
+    toFirestoreDate(data.createdAt)?.toISOString() ??
+    (typeof data.createdAt === 'string' && data.createdAt ? data.createdAt : '');
 
   const rawStatus = typeof data.status === 'string' ? data.status.toLowerCase() : 'active';
   const status: WorkspaceRecord['status'] =
