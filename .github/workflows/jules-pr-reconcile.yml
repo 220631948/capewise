@@ -60,6 +60,9 @@
 #   - 2026-12-25: scoped concurrency by event_name and PR number so
 #     burst pull_request events never cancel unrelated PR runs or
 #     active schedule/workflow_dispatch sweeps.
+#   - 2026-12-26: restricted conflict triage and label sync filters to
+#     `master` only ahead of retiring legacy `main`, and surfaced
+#     `delete_branch_on_merge` status in the settings health check.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata and bare Git objects,
@@ -125,11 +128,11 @@ jobs:
             --json number,title,headRefName,baseRefName,mergeable,changedFiles \
             2>/dev/null || echo "[]")
 
-          CONFLICTING_PRS=$(printf '%s\n' "$OPEN_PRS" | jq -c '[.[] | select(.mergeable == "CONFLICTING" and (.baseRefName == "master" or .baseRefName == "main"))]')
+          CONFLICTING_PRS=$(printf '%s\n' "$OPEN_PRS" | jq -c '[.[] | select(.mergeable == "CONFLICTING" and .baseRefName == "master")]')
           CONFLICTING_COUNT=$(printf '%s\n' "$CONFLICTING_PRS" | jq 'length')
 
           if [[ "$CONFLICTING_COUNT" -eq 0 ]]; then
-            echo "No open \`CONFLICTING\` PRs targeting \`master\` or \`main\`." >> "$GITHUB_STEP_SUMMARY"
+            echo "No open \`CONFLICTING\` PRs targeting \`master\`." >> "$GITHUB_STEP_SUMMARY"
             TRIAGE_EOF="EOF_$(openssl rand -hex 16)"
             {
               echo "triage_json<<${TRIAGE_EOF}"
@@ -277,7 +280,7 @@ jobs:
           done < <(printf '%s\n' "$CONFLICTING_PRS" | jq -c '.[]')
 
           {
-            echo "Found $CONFLICTING_COUNT open \`CONFLICTING\` PR(s) targeting \`master\` or \`main\`."
+            echo "Found $CONFLICTING_COUNT open \`CONFLICTING\` PR(s) targeting \`master\`."
             echo ""
             echo "| Wave | PR | Base | Changed Files | Conflicting Files | Hot-File Tags |"
             echo "|------|----|------|---------------|-------------------|---------------|"
@@ -373,7 +376,7 @@ jobs:
             BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
             MERGEABLE=$(printf '%s\n' "$pr" | jq -r '.mergeable')
 
-            if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
+            if [[ "$BASE_REF" != "master" ]]; then
               continue
             fi
 
@@ -590,6 +593,7 @@ jobs:
 
           AUTO_MERGE=$(echo "$REPO_SETTINGS" | jq -r '.allow_auto_merge // "unknown"' 2>/dev/null || echo "unknown")
           SQUASH=$(echo "$REPO_SETTINGS" | jq -r '.allow_squash_merge // "unknown"' 2>/dev/null || echo "unknown")
+          DELETE_BRANCH_ON_MERGE=$(echo "$REPO_SETTINGS" | jq -r 'if .delete_branch_on_merge == null then "unknown" else (.delete_branch_on_merge | tostring) end' 2>/dev/null || echo "unknown")
 
           if [[ "$AUTO_MERGE" == "true" ]]; then
             echo "- ✅ allow_auto_merge: enabled" >> "$GITHUB_STEP_SUMMARY"
@@ -601,6 +605,14 @@ jobs:
             echo "- ✅ allow_squash_merge: enabled" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "- ❌ allow_squash_merge: DISABLED — squash strategy unavailable" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [[ "$DELETE_BRANCH_ON_MERGE" == "true" ]]; then
+            echo "- ✅ delete_branch_on_merge: enabled" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$DELETE_BRANCH_ON_MERGE" == "false" ]]; then
+            echo "- ❌ delete_branch_on_merge: DISABLED — merged branches are not deleted automatically on merge" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- ⚠️ delete_branch_on_merge: unknown — unable to verify repository setting" >> "$GITHUB_STEP_SUMMARY"
           fi
 
           # Check required status check is still in place.

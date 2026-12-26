@@ -6,7 +6,7 @@
 #   update strategy, not rebase) to preserve branch history.
 #
 # RESPONSIBILITIES:
-#   - Detect open, non-draft PRs targeting master or main whose
+#   - Detect open, non-draft PRs targeting master whose
 #     branch is behind the base branch (opt-out model)
 #   - Request a branch update (adds a merge commit from base)
 #   - Does NOT rebase: only Jules-exclusively-owned automation
@@ -41,9 +41,11 @@
 #     required CI checks; falls back to secrets.GITHUB_TOKEN with a
 #     warning when App secrets are unset or minting fails.
 #   - 2026-12-25: switched to opt-out branch syncing — removed the
-#     `auto-merge` label gate, added explicit `isDraft` skip, and
-#     allowed both `master` and `main` base branches while continuing
-#     to skip `do-not-merge`, `manual-review`, and `CONFLICTING` PRs.
+#     `auto-merge` label gate and added explicit `isDraft` skip while
+#     continuing to skip `do-not-merge`, `manual-review`, and
+#     `CONFLICTING` PRs.
+#   - 2026-12-26: restricted base-branch filter to `master` only ahead
+#     of retiring legacy `main`.
 #
 # AI AGENT NOTES:
 #   - Keep `--rebase` flag removed: merge updates are safer
@@ -144,8 +146,8 @@ jobs:
             IS_DRAFT=$(echo "$pr" | jq -r '.isDraft')
             MERGEABLE=$(echo "$pr" | jq -r '.mergeable')
 
-            # Only target master or main PRs
-            if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
+            # Only target master PRs
+            if [[ "$BASE_REF" != "master" ]]; then
               continue
             fi
 
