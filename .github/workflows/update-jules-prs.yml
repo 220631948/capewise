@@ -44,6 +44,11 @@
 #     `auto-merge` label gate, added explicit `isDraft` skip, and
 #     allowed both `master` and `main` base branches while continuing
 #     to skip `do-not-merge`, `manual-review`, and `CONFLICTING` PRs.
+#   - 2026-12-26: expanded prerequisite GitHub App token check and
+#     step-summary remediation notice to clarify that fallback
+#     `workflow_dispatch` recovery via `jules-pr-reconcile.yml` only
+#     runs `ci.yml` and not the other 6 `pull_request` workflows until
+#     `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY` are configured.
 #
 # AI AGENT NOTES:
 #   - Keep `--rebase` flag removed: merge updates are safer
@@ -88,7 +93,23 @@ jobs:
           if [[ -n "$AUTOMATION_APP_ID" && -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; falling back to GITHUB_TOKEN (updated PR branches may not trigger pull_request: synchronize)."
+            if [[ -z "$AUTOMATION_APP_ID" && -z "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
+              MISSING_LIST="AUTOMATION_APP_ID, AUTOMATION_APP_PRIVATE_KEY"
+            elif [[ -z "$AUTOMATION_APP_ID" ]]; then
+              MISSING_LIST="AUTOMATION_APP_ID"
+            else
+              MISSING_LIST="AUTOMATION_APP_PRIVATE_KEY"
+            fi
+            echo "::warning::Missing repository secret(s): ${MISSING_LIST}. Falling back to GITHUB_TOKEN — downstream pull_request workflows will end in action_required. Automated workflow_dispatch recovery via jules-pr-reconcile.yml only runs ci.yml (CI & Security Checks) and NOT the other 6 pull_request workflows (codeql.yml, lighthouse-ci.yml, pr-labeler.yml, pr-title-lint.yml, etc.) until AUTOMATION_APP_ID and AUTOMATION_APP_PRIVATE_KEY are configured."
+            {
+              echo "### ⚠️ Prerequisite Notice: GitHub App Secrets Missing"
+              echo ""
+              echo "- **Missing secret(s):** \`${MISSING_LIST}\`"
+              echo "- **Impact:** Branch updates using \`GITHUB_TOKEN\` cause downstream \`pull_request\` workflows to conclude as \`action_required\` with 0 jobs."
+              echo "- **Temporary recovery limitation:** \`jules-pr-reconcile.yml\` will recover \`CI & Security Checks\` via \`workflow_dispatch\` on \`ci.yml\` within 30 minutes, but this **only runs \`ci.yml\`** and does **not** trigger the other 6 \`pull_request\` workflows (\`codeql.yml\`, \`lighthouse-ci.yml\`, \`pr-labeler.yml\`, \`pr-title-lint.yml\`, etc.)."
+              echo "- **Remediation:** Configure \`AUTOMATION_APP_ID\` and \`AUTOMATION_APP_PRIVATE_KEY\` in repository Actions secrets (GitHub App with \`contents: write\` and \`pull-requests: write\`)."
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
             echo "configured=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -109,7 +130,15 @@ jobs:
           steps.app_token.outputs.token == ''
         shell: bash
         run: |
-          echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (updated PR branches may not trigger pull_request: synchronize)."
+          echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN. Automated workflow_dispatch recovery via jules-pr-reconcile.yml only runs ci.yml (CI & Security Checks) and NOT the other 6 pull_request workflows until AUTOMATION_APP_ID and AUTOMATION_APP_PRIVATE_KEY are validly configured."
+          {
+            echo "### ⚠️ Prerequisite Notice: GitHub App Token Minting Failed"
+            echo ""
+            echo "- **Impact:** Falling back to \`GITHUB_TOKEN\`; branch updates will cause downstream \`pull_request\` workflows to conclude as \`action_required\`."
+            echo "- **Temporary recovery limitation:** \`jules-pr-reconcile.yml\` recovery via \`workflow_dispatch\` **only runs \`ci.yml\`** and does **not** trigger the other 6 \`pull_request\` workflows."
+            echo "- **Remediation:** Verify \`AUTOMATION_APP_ID\`, \`AUTOMATION_APP_PRIVATE_KEY\`, and the GitHub App installation permissions (\`contents: write\`, \`pull-requests: write\`)."
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Fetch open PRs and update stale branches
         shell: bash
