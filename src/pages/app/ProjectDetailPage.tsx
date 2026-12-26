@@ -83,6 +83,8 @@ import { useProjectEvidence } from '@/hooks/useProjectEvidence';
 import { useStorage } from '@/hooks/useStorage';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { listStatutoryDossiers } from '@/services/statutoryDossierClient';
+import type { StatutoryDossierRecord } from '@/types/statutoryDossier';
 
 const verificationUnavailableMessage = 'Verification and reports are unavailable until this project has a matched parcel and persisted verification records. Uploaded files are not verified property evidence.';
 
@@ -122,8 +124,30 @@ export const ProjectDetailPage: React.FC = () => {
    useAppTitleOverride(project?.title?.trim() || null);
    const [isDeleteOpen, setIsDeleteOpen] = useState(false);
    const [isDeleting, setIsDeleting] = useState(false);
+   const [statutoryDossiers, setStatutoryDossiers] = useState<StatutoryDossierRecord[]>([]);
+   const [isLoadingDossiers, setIsLoadingDossiers] = useState(false);
+   const [dossiersError, setDossiersError] = useState<string | null>(null);
    const deleteInFlightRef = useRef(false);
    const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+   const fetchStatutoryDossiers = React.useCallback(async () => {
+      if (!projectId) return;
+      setIsLoadingDossiers(true);
+      setDossiersError(null);
+      try {
+         const records = await listStatutoryDossiers(projectId);
+         setStatutoryDossiers(records);
+      } catch (err: unknown) {
+         const msg = err instanceof Error ? err.message : 'Unable to load statutory dossiers.';
+         setDossiersError(msg);
+      } finally {
+         setIsLoadingDossiers(false);
+      }
+   }, [projectId]);
+
+   useEffect(() => {
+      void fetchStatutoryDossiers();
+   }, [fetchStatutoryDossiers]);
 
    const handleDeleteProject = async () => {
       if (!project || deleteInFlightRef.current) return;
@@ -176,7 +200,7 @@ export const ProjectDetailPage: React.FC = () => {
    if (!project) {
       return (
          <div className="p-8 flex flex-col items-center justify-center h-full text-center">
-            <h2 className="text-xl font-semibold mb-2">Project not found</h2>
+            <h1 className="text-xl font-semibold mb-2">Project not found</h1>
             <Button onClick={() => navigate('/app/projects')} variant="secondary">Go back to projects</Button>
          </div>
       );
@@ -186,7 +210,7 @@ export const ProjectDetailPage: React.FC = () => {
       <Tabs
          value={activeTab}
          onValueChange={(value) => setActiveTab(value as 'overview' | 'evidence' | 'findings' | 'reports')}
-         className="flex flex-col h-full bg-surface-50 dark:bg-surface-900 overflow-y-auto"
+         className="flex flex-col h-full bg-surface-50 dark:bg-surface-900 overflow-y-auto scroll-pad-project-header"
       >
          {/* Detail Header & Navigation */}
          <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 shrink-0 sticky top-0 z-10">
@@ -283,6 +307,77 @@ export const ProjectDetailPage: React.FC = () => {
                      <section>
                         <div className="flex items-center justify-between mb-4">
                            <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                              <FileCheck className="h-5 w-5 text-surface-400" aria-hidden="true" />
+                              Statutory Dossiers ({statutoryDossiers.length})
+                           </h2>
+                           <div className="flex items-center gap-2">
+                              <Button variant="outline" size="sm" className="text-xs" onClick={() => navigate(`/app/planning/wizard?projectId=${encodeURIComponent(project.id)}`)}>
+                                 New Rezoning
+                              </Button>
+                              <Button variant="outline" size="sm" className="text-xs" onClick={() => navigate(`/app/heritage?projectId=${encodeURIComponent(project.id)}`)}>
+                                 Heritage Check
+                              </Button>
+                           </div>
+                        </div>
+
+                        <CollectionStateView
+                           isLoading={isLoadingDossiers}
+                           error={dossiersError}
+                           isEmpty={statutoryDossiers.length === 0}
+                           onRetry={() => { void fetchStatutoryDossiers(); }}
+                           errorTitle="Failed to load statutory dossiers"
+                           loadingFallback={<Skeleton className="h-24 w-full" />}
+                           emptyFallback={
+                              <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
+                                 <p className="text-surface-500 text-xs italic">No rezoning dossiers, heritage screenings, or valuation appeals saved to this project yet.</p>
+                              </div>
+                           }
+                        >
+                           <div className="grid gap-3">
+                              {statutoryDossiers.map((dossier) => {
+                                 const targetRoute =
+                                    dossier.dossierType === 'rezoning'
+                                       ? '/app/planning/wizard'
+                                       : dossier.dossierType === 'heritage'
+                                          ? '/app/heritage'
+                                          : '/app/appeals';
+                                 const reopenUrl = `${targetRoute}?erf=${encodeURIComponent(dossier.erfNumber)}&projectId=${encodeURIComponent(dossier.projectId)}&dossierId=${encodeURIComponent(dossier.id)}`;
+                                 return (
+                                    <Card key={dossier.id} className="p-3 flex items-center justify-between gap-3">
+                                       <div className="min-w-0 space-y-0.5">
+                                          <div className="flex flex-wrap items-center gap-2">
+                                             <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100 truncate">
+                                                {dossier.title}
+                                             </h4>
+                                             <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300">
+                                                {dossier.dossierType.replace('_', ' ')} v{dossier.version}
+                                             </span>
+                                             <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-primary-500/10 text-primary-700 dark:text-primary-300">
+                                                {dossier.provenance?.parcelSource || 'live-cadastre'}
+                                             </span>
+                                          </div>
+                                          <p className="text-[11px] text-surface-500">
+                                             Erf {dossier.erfNumber} · {dossier.suburb} · Updated {dossier.updatedAt?.slice(0, 10)}
+                                          </p>
+                                       </div>
+                                       <Button
+                                          variant="ghost"
+                                          size="sm"
+                                          className="min-h-[44px] text-xs font-bold uppercase shrink-0"
+                                          onClick={() => navigate(reopenUrl)}
+                                       >
+                                          Reopen
+                                       </Button>
+                                    </Card>
+                                 );
+                              })}
+                           </div>
+                        </CollectionStateView>
+                     </section>
+
+                     <section>
+                        <div className="flex items-center justify-between mb-4">
+                           <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
                               <Map className="h-5 w-5 text-surface-400" />
                               Linked Maps
                            </h2>
@@ -305,7 +400,7 @@ export const ProjectDetailPage: React.FC = () => {
                                        <Map className="h-5 w-5 text-surface-400" />
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                       <h4 className="font-medium text-surface-900 dark:text-surface-100 text-xs truncate">Saved Map Reference</h4>
+                                       <h3 className="font-medium text-surface-900 dark:text-surface-100 text-xs truncate">Saved Map Reference</h3>
                                        <p className="text-[11px] text-surface-500 font-mono">{mapId}</p>
                                     </div>
                                     <Button variant="ghost" size="sm" className="text-xs text-surface-400 hover:text-state-error">Unlink</Button>
@@ -344,7 +439,7 @@ export const ProjectDetailPage: React.FC = () => {
                               {bookmarks.map(bk => (
                                  <Card key={bk.id} className="p-3 flex flex-col gap-1.5">
                                     <div className="flex items-start justify-between">
-                                       <h4 className="font-semibold text-surface-900 dark:text-surface-100 text-xs line-clamp-1">{bk.label}</h4>
+                                       <h3 className="font-semibold text-surface-900 dark:text-surface-100 text-xs line-clamp-1">{bk.label}</h3>
                                        <span className="text-[11px] uppercase font-bold text-surface-400 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded">{bk.type}</span>
                                     </div>
                                     {bk.notes && <p className="text-[11px] text-surface-500 line-clamp-2">{bk.notes}</p>}
@@ -400,7 +495,7 @@ export const ProjectDetailPage: React.FC = () => {
                                           <Pencil className="h-4 w-4 text-surface-400" />
                                        </div>
                                        <div>
-                                          <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">{d.title}</h4>
+                                          <h3 className="text-xs font-semibold text-surface-900 dark:text-surface-100">{d.title}</h3>
                                           <p className="text-[10px] text-surface-500 uppercase font-bold tracking-tight">{d.geometryType}</p>
                                        </div>
                                     </div>
@@ -439,7 +534,7 @@ export const ProjectDetailPage: React.FC = () => {
                               {annotations.map(note => (
                                  <Card key={note.id} className="p-3 flex items-center justify-between gap-3">
                                     <div className="min-w-0">
-                                       <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100 truncate">{note.title}</h4>
+                                       <h3 className="text-xs font-semibold text-surface-900 dark:text-surface-100 truncate">{note.title}</h3>
                                        <p className="text-[11px] text-surface-500 line-clamp-2">{note.body}</p>
                                     </div>
                                     <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase shrink-0" onClick={() => navigate('/app/map', { state: { focusAnnotation: note } })}>View</Button>
@@ -538,7 +633,7 @@ export const ProjectDetailPage: React.FC = () => {
                   {/* Right Column: Metadata Sidebar */}
                   <div className="w-full md:w-72 shrink-0 space-y-6">
                      <Card className="p-4 space-y-4 shadow-xs border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-surface-400 mb-2">Workspace Metadata</h3>
+                        <h2 className="text-xs font-bold uppercase tracking-wider text-surface-400 mb-2">Workspace Metadata</h2>
                         <div className="space-y-3 text-xs">
                            <div className="flex flex-col gap-0.5">
                               <span className="text-[10px] font-medium text-surface-500 uppercase tracking-wide">Status</span>
@@ -605,9 +700,9 @@ export const ProjectDetailPage: React.FC = () => {
             <TabsContent value="reports" className="mt-0 space-y-6">
                   <div className="flex items-center justify-between p-4 bg-surface-100 dark:bg-surface-800/60 rounded-xl border border-surface-200 dark:border-surface-700">
                      <div>
-                        <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                        <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
                            <FileCheck className="w-4 h-4 text-primary-500" /> Due Diligence Publication Pipeline
-                        </h3>
+                        </h2>
                         <p className="text-xs text-surface-500 mt-0.5">
                            {verificationUnavailableMessage}
                         </p>
