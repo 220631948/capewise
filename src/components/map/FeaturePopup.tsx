@@ -60,6 +60,12 @@ import { useProfile } from '@/contexts/useProfile';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { formatZarCompact } from '@/utils/formatters';
+import { useAuthenticatedImageUrl } from '@/hooks/useAuthenticatedImageUrl';
+
+const CAROUSEL_FALLBACK_URL =
+  'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop';
+const MODAL_FALLBACK_URL =
+  'https://placehold.co/1024x768/090d16/10b981?text=Street+View+Panorama+Unavailable+At+Coordinates';
 
 const FEATURE_POPUP_COMPACT_OPTIONS = {
   millionDecimals: 2,
@@ -139,11 +145,23 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
     {
       title: 'Property Structure Record',
       category: 'Metadata Image',
-      url: 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop',
+      url: CAROUSEL_FALLBACK_URL,
       heading: 0,
       pitch: 0
     }
   ];
+
+  const activePhotoUrl = propertyPhotos[carouselIndex]?.url ?? null;
+  const { objectUrl: activeCarouselObjectUrl } = useAuthenticatedImageUrl(activePhotoUrl, {
+    fallbackUrl: CAROUSEL_FALLBACK_URL,
+  });
+
+  const modalStreetViewUrl = showStreetViewModal
+    ? `/api/streetview/static?lat=${popupInfo.lngLat[1]}&lng=${popupInfo.lngLat[0]}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`
+    : null;
+  const { objectUrl: modalStreetViewObjectUrl } = useAuthenticatedImageUrl(modalStreetViewUrl, {
+    fallbackUrl: MODAL_FALLBACK_URL,
+  });
   
   let osint: any = null;
   if (typeof popupInfo.feature.properties?._osint === 'string') {
@@ -465,14 +483,16 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     setShowStreetViewModal(true);
                   }}
                 >
-                  <img
-                    src={propertyPhotos[carouselIndex].url}
-                    alt={propertyPhotos[carouselIndex].title}
-                    className="w-full h-full object-cover transition-opacity duration-300"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop';
-                    }}
-                  />
+                  {activeCarouselObjectUrl && (
+                    <img
+                      src={activeCarouselObjectUrl}
+                      alt={propertyPhotos[carouselIndex].title}
+                      className="w-full h-full object-cover transition-opacity duration-300"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = CAROUSEL_FALLBACK_URL;
+                      }}
+                    />
+                  )}
                 </button>
 
                 {/* Left Arrow */}
@@ -504,7 +524,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 </button>
 
                 {/* Image Overlay Label & Fullscreen Hint */}
-                <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
+                <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
                   <span className="text-xs font-semibold text-surface-100 truncate">
                     {propertyPhotos[carouselIndex].title}
                   </span>
@@ -733,14 +753,16 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
 
             {/* Street View Image Display */}
             <div className="relative aspect-video w-full bg-surface-900 overflow-hidden flex items-center justify-center">
-              <img 
-                src={`/api/streetview/static?lat=${popupInfo.lngLat[1]}&lng=${popupInfo.lngLat[0]}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`}
-                alt={`Street View for ERF ${erfNo}`}
-                className="w-full h-full object-cover"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = 'https://placehold.co/1024x768/090d16/10b981?text=Street+View+Panorama+Unavailable+At+Coordinates';
-                }}
-              />
+              {modalStreetViewObjectUrl && (
+                <img 
+                  src={modalStreetViewObjectUrl}
+                  alt={`Street View for ERF ${erfNo}`}
+                  className="w-full h-full object-cover"
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).src = MODAL_FALLBACK_URL;
+                  }}
+                />
+              )}
 
               {/* Orientation HUD Badge */}
               <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg tabular-nums">

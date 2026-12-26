@@ -291,7 +291,7 @@ export const TenantUsersPage: React.FC = () => {
             </div>
           </div>
           
-          <div className="bg-gradient-to-br from-primary-900 to-surface-900 text-white p-5 rounded-2xl shadow-md space-y-3">
+          <div className="bg-linear-to-br from-primary-900 to-surface-900 text-white p-5 rounded-2xl shadow-md space-y-3">
             <Compass className="w-6 h-6 text-primary-300" />
             <h3 className="text-xs font-bold uppercase tracking-wider text-primary-200">Regulatory Security</h3>
             <p className="text-[11px] text-primary-100 leading-relaxed">

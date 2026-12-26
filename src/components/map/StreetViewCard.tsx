@@ -63,6 +63,8 @@ import { Loader2, Camera, MapPin, Maximize2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { useAuthenticatedImageUrl } from '@/hooks/useAuthenticatedImageUrl';
 
 interface StreetViewCardProps {
   lat: number;
@@ -90,7 +92,23 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
   const [expanded, setExpanded] = useState(false);
 
+  const { objectUrl: previewObjectUrl, error: previewImageError } = useAuthenticatedImageUrl(
+    available ? src : null,
+  );
+  const { objectUrl: expandedObjectUrl } = useAuthenticatedImageUrl(
+    expanded && src ? `${src}&size=1024x768` : null,
+    { fallbackUrl: previewObjectUrl },
+  );
+
   useEffect(() => {
+    if (previewImageError) {
+      setAvailable(false);
+      setLoading(false);
+    }
+  }, [previewImageError]);
+
+  useEffect(() => {
+    let cancelled = false;
     const checkAvailability = async () => {
       // Validate coordinates (EPSG:4326 & Null-Island guard)
       if (
@@ -101,6 +119,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         Math.abs(lng) > 180
       ) {
         setAvailable(false);
+        setSrc(null);
         setLoading(false);
         return;
       }
@@ -108,25 +127,33 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`/api/property/streetview-availability?lat=${lat}&lng=${lng}`);
+        const res = await fetchWithAuthRetry(`/api/property/streetview-availability?lat=${lat}&lng=${lng}`);
+        if (cancelled) return;
         if (!res.ok) throw new Error('Availability check failed');
         const data = await res.json();
+        if (cancelled) return;
         
         if (data.available) {
           setAvailable(true);
           setSrc(`/api/streetview/static?lat=${lat}&lng=${lng}&heading=${heading}&pitch=${pitch}&fov=${fov}${propertyId ? `&propertyId=${propertyId}` : ''}`);
         } else {
           setAvailable(false);
+          setSrc(null);
           setLoading(false);
         }
       } catch (err: any) {
+        if (cancelled) return;
         setAvailable(false);
+        setSrc(null);
         setError(err.message);
         setLoading(false);
       }
     };
 
     checkAvailability();
+    return () => {
+      cancelled = true;
+    };
   }, [lat, lng, heading, pitch, fov, propertyId]);
 
   const handleImageLoad = () => {
@@ -168,10 +195,10 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           <h4 className="text-sm font-bold text-surface-900 mb-1">Street View Unavailable</h4>
           <p className="text-xs text-surface-500">No panoramic data collected for this exact coordinate.</p>
         </div>
-      ) : available && src ? (
+      ) : available && previewObjectUrl ? (
         <>
           <img 
-            src={src} 
+            src={previewObjectUrl} 
             alt="Street View" 
             className={cn("w-full h-full object-cover transition-transform duration-700", loading ? "opacity-0" : "opacity-100")}
             onLoad={handleImageLoad}
@@ -180,7 +207,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           <button
             type="button"
             aria-label="Expand Street View preview"
-            className="absolute inset-0 bg-gradient-to-t from-surface-900/85 via-surface-900/30 to-transparent reveal-on-hover-or-focus flex items-end p-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+            className="absolute inset-0 bg-linear-to-t from-surface-900/85 via-surface-900/30 to-transparent reveal-on-hover-or-focus flex items-end p-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
             onClick={() => setExpanded(true)}
           >
              <span className="flex items-center justify-between w-full">
@@ -255,9 +282,9 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
         {/* Img Body */}
         <div className="aspect-video relative bg-surface-900 flex items-center justify-center overflow-hidden rounded-xl border border-surface-200/50 dark:border-surface-800">
-          {src && (
+          {(expandedObjectUrl || previewObjectUrl) && (
             <img 
-              src={`${src}&size=1024x768`} // Upgrade size for maximum detail
+              src={expandedObjectUrl || previewObjectUrl || undefined}
               alt="Expanded Street View" 
               className="w-full h-full object-contain"
             />

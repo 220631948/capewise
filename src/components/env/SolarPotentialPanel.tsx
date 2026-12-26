@@ -44,6 +44,7 @@
 import React, { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Sun, Battery, Zap } from 'lucide-react';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
 interface SolarPotentialPanelProps {
   center: { lat: number; lng: number };
@@ -81,7 +82,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
           setUnavailable('Invalid location: Null-Island coordinates rejected.');
           return;
         }
-        const res = await fetch('/api/maps/solar', {
+        const res = await fetchWithAuthRetry('/api/maps/solar', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(center)
@@ -170,7 +171,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
   const mwhPerYear = (roofArea * 0.2 * 1500) / 1000;
 
   return (
-    <Card className="p-4 bg-gradient-to-br from-state-warning/10 to-state-warning/5 border border-state-warning/20 shadow-sm">
+    <Card className="p-4 bg-linear-to-br from-state-warning/10 to-state-warning/5 border border-state-warning/20 shadow-sm">
       <div className="flex items-center justify-between mb-3">
          <div className="flex items-center gap-2 text-state-warning">
            <Sun className="h-4 w-4 text-state-warning" />
