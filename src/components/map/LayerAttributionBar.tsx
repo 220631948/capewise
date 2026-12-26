@@ -217,17 +217,19 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     {provConfig.label}
                   </span>
                 </button>
-                <button
+                <IconButton
                   type="button"
+                  size="compact"
+                  variant="ghost"
+                  icon={X}
+                  iconClassName="w-3 h-3"
                   onClick={() => {
                     onRemoveLayer(layer.id);
                   }}
-                  className="p-0.5 rounded hover:bg-surface-700/80 text-surface-400 hover:text-state-error transition-colors ml-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="rounded hover:bg-surface-700/80 text-surface-400 hover:text-state-error ml-0.5"
                   title={`Remove ${layer.title} layer`}
-                  aria-label={`Remove ${layer.title} layer`}
-                >
-                  <X className="w-3 h-3" aria-hidden="true" />
-                </button>
+                  label={`Remove ${layer.title} layer`}
+                />
               </div>
             );
           })}
