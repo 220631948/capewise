@@ -86,10 +86,16 @@ test('PBI-012: authenticateMcp enforces header-only API keys and timing-safe com
     'extractMcpApiKeyHeader must read the API key strictly from the x-capewise-api-key header'
   );
 
+  assert.doesNotMatch(
+    mcpAuthBlock,
+    /crypto\.createHash\(/,
+    'MCP API key comparison must not use fast hashes on secrets (CodeQL js/insufficient-password-hash)'
+  );
+
   assert.match(
     mcpAuthBlock,
-    /crypto\.createHash\('sha256'\)/,
-    'MCP API key comparison must hash secrets with SHA-256 before timingSafeEqual'
+    /Buffer\.from\(provided,\s*'utf8'\)/,
+    'MCP API key comparison must compare UTF-8 buffers with a byte-length guard before timingSafeEqual'
   );
 
   assert.match(

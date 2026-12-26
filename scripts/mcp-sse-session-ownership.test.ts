@@ -284,9 +284,13 @@ function createTestMcpApp(opts: { failIdentityResolution?: boolean } = {}) {
 
   const timingSafeSecretEquals = (provided: string | undefined, expected: string | undefined): boolean => {
     if (!provided || !expected) return false;
-    const providedDigest = crypto.createHash('sha256').update(provided, 'utf8').digest();
-    const expectedDigest = crypto.createHash('sha256').update(expected, 'utf8').digest();
-    return crypto.timingSafeEqual(providedDigest, expectedDigest);
+    const providedBuf = Buffer.from(provided, 'utf8');
+    const expectedBuf = Buffer.from(expected, 'utf8');
+    if (providedBuf.length !== expectedBuf.length) {
+      crypto.timingSafeEqual(expectedBuf, expectedBuf);
+      return false;
+    }
+    return crypto.timingSafeEqual(providedBuf, expectedBuf);
   };
 
   const authenticateMcp = async (
