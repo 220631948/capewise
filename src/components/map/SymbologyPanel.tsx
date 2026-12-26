@@ -46,7 +46,7 @@
  *   - Integrates with ActiveVectorLayer rendering
  * ============================================================
  *   - 2026-11-29 (symbology loop): classification is now persisted into the config as `breaks` for both graduated renderers, so Jenks/quantile/equal-interval/geometric/standard-deviation reach the map. The preview alone was a dead end because the renderer needs the boundaries to build a step expression.
- *   - 2026-12-26: Offloaded classification to a dedicated Web Worker via `useClassificationWorker` with debounced slider dispatches, split visual-only style updates from classification updates, and eliminated stale `localConfig` closures.
+ *   - 2026-12-26: Offloaded classification to a dedicated Web Worker via `useClassificationWorker` with debounced slider dispatches, split visual-only graduated-colour controls (`handleGraduatedVisualChange`) from classification controls (`handleClassificationChange` / `handleGraduatedSymbolsClassificationChange`), exported pure state transition helpers, and eliminated stale `localConfig` closures.
  */
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -66,7 +66,7 @@ import {
 import { Label } from '@/components/ui/Label';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { Switch } from '@/components/ui/Switch';
-import {
+import classificationService, {
   ClassificationMethod,
   formatBreakLabel,
   type ClassificationResult,
@@ -276,11 +276,27 @@ const FieldRow = ({ label, description, children, className = '' }: { label: str
   </div>
 );
 
-function defaultGraduatedColoursConfig(
-  field: string
-): NonNullable<LayerSymbologyConfig['graduatedColoursConfig']> {
+export type GraduatedColoursConfig = NonNullable<LayerSymbologyConfig['graduatedColoursConfig']>;
+export type GraduatedSymbolsConfig = NonNullable<LayerSymbologyConfig['graduatedSymbolsConfig']>;
+export type GraduatedVisualUpdates = Partial<
+  Pick<
+    GraduatedColoursConfig,
+    'colourScheme' | 'reverseColours' | 'fillOpacity' | 'outlineOpacity' | 'outlineWidth' | 'outlineColour' | 'unitLabel'
+  >
+>;
+export type GraduatedClassificationUpdates = Partial<
+  Pick<GraduatedColoursConfig, 'field' | 'method' | 'classCount' | 'manualBreaks'>
+>;
+export type GraduatedSymbolsClassificationUpdates = Partial<
+  Pick<GraduatedSymbolsConfig, 'field' | 'method' | 'classCount'>
+>;
+
+function mergeGraduatedColoursConfig(
+  currentConfig: LayerSymbologyConfig,
+  updates: Partial<GraduatedColoursConfig>
+): GraduatedColoursConfig {
   return {
-    field,
+    field: currentConfig.valueField,
     method: ClassificationMethod.NATURAL_BREAKS,
     classCount: 5,
     colourScheme: 'CapeWiseBlues',
@@ -290,14 +306,17 @@ function defaultGraduatedColoursConfig(
     outlineWidth: 1,
     outlineColour: '#ffffff',
     unitLabel: '',
+    ...currentConfig.graduatedColoursConfig,
+    ...updates,
   };
 }
 
-function defaultGraduatedSymbolsConfig(
-  field: string
-): NonNullable<LayerSymbologyConfig['graduatedSymbolsConfig']> {
+function mergeGraduatedSymbolsConfig(
+  currentConfig: LayerSymbologyConfig,
+  updates: Partial<GraduatedSymbolsConfig>
+): GraduatedSymbolsConfig {
   return {
-    field,
+    field: currentConfig.valueField,
     method: ClassificationMethod.NATURAL_BREAKS,
     classCount: 5,
     baseSize: 4,
@@ -305,9 +324,136 @@ function defaultGraduatedSymbolsConfig(
     symbol: 'circle',
     colourScheme: 'CapeWiseBlues',
     reverseColours: false,
+    ...currentConfig.graduatedSymbolsConfig,
+    ...updates,
   };
 }
 
+function classifyGraduatedColours(
+  mergedConfig: GraduatedColoursConfig,
+  sampleValues: (number | null | undefined)[]
+): { graduatedColoursConfig: GraduatedColoursConfig; preview: ClassificationResult | null } {
+  if (sampleValues.length === 0) {
+    return { graduatedColoursConfig: mergedConfig, preview: null };
+  }
+
+  const result = classificationService.calculateBreaks(
+    sampleValues,
+    mergedConfig.method,
+    mergedConfig.classCount,
+    mergedConfig.manualBreaks ? { breaks: mergedConfig.manualBreaks } : undefined
+  );
+
+  const manual = mergedConfig.manualBreaks;
+  if (manual && manual.length > 0) {
+    return { graduatedColoursConfig: mergedConfig, preview: result };
+  }
+  if (
+    mergedConfig.breaks &&
+    mergedConfig.breaks.length === result.breaks.length &&
+    mergedConfig.breaks.every((b, i) => b === result.breaks[i])
+  ) {
+    return { graduatedColoursConfig: mergedConfig, preview: result };
+  }
+  return {
+    graduatedColoursConfig: { ...mergedConfig, breaks: result.breaks },
+    preview: result,
+  };
+}
+
+function classifyGraduatedSymbols(
+  mergedConfig: GraduatedSymbolsConfig,
+  sampleValues: (number | null | undefined)[]
+): GraduatedSymbolsConfig {
+  if (sampleValues.length === 0) return mergedConfig;
+
+  const result = classificationService.calculateBreaks(
+    sampleValues,
+    mergedConfig.method,
+    mergedConfig.classCount
+  );
+  if (
+    mergedConfig.breaks &&
+    mergedConfig.breaks.length === result.breaks.length &&
+    mergedConfig.breaks.every((b, i) => b === result.breaks[i])
+  ) {
+    return mergedConfig;
+  }
+  return { ...mergedConfig, breaks: result.breaks };
+}
+
+/**
+ * Pure transition for visual-only graduated-colours edits.
+ * Never invokes classificationService.calculateBreaks.
+ */
+export function applyGraduatedVisualUpdate(
+  currentConfig: LayerSymbologyConfig,
+  updates: GraduatedVisualUpdates
+): LayerSymbologyConfig {
+  return {
+    ...currentConfig,
+    graduatedColoursConfig: mergeGraduatedColoursConfig(currentConfig, updates),
+  };
+}
+
+/**
+ * Pure transition for graduated-colours classification edits.
+ * Computes breaks directly from the newly merged config (never a stale closure).
+ */
+export function applyGraduatedClassificationUpdate(
+  currentConfig: LayerSymbologyConfig,
+  updates: GraduatedClassificationUpdates,
+  sampleValues: (number | null | undefined)[]
+): { config: LayerSymbologyConfig; preview: ClassificationResult | null } {
+  const merged = mergeGraduatedColoursConfig(currentConfig, updates);
+  const { graduatedColoursConfig, preview } = classifyGraduatedColours(merged, sampleValues);
+  return {
+    config: { ...currentConfig, graduatedColoursConfig },
+    preview,
+  };
+}
+
+/**
+ * Pure transition for graduated-symbols classification edits.
+ * Computes breaks directly from the newly merged config (never a stale closure).
+ */
+export function applyGraduatedSymbolsClassificationUpdate(
+  currentConfig: LayerSymbologyConfig,
+  updates: GraduatedSymbolsClassificationUpdates,
+  sampleValues: (number | null | undefined)[]
+): LayerSymbologyConfig {
+  const merged = mergeGraduatedSymbolsConfig(currentConfig, updates);
+  const graduatedSymbolsConfig = classifyGraduatedSymbols(merged, sampleValues);
+  return { ...currentConfig, graduatedSymbolsConfig };
+}
+
+/**
+ * Pure transition for field changes across renderers.
+ * Passes newly merged configs into break calculation without clobbering valueField.
+ */
+export function applyFieldChangeUpdate(
+  currentConfig: LayerSymbologyConfig,
+  activeTab: RendererType,
+  field: string,
+  sampleValues: (number | null | undefined)[]
+): { config: LayerSymbologyConfig; preview: ClassificationResult | null } {
+  const nextConfig: LayerSymbologyConfig = { ...currentConfig, valueField: field };
+  let preview: ClassificationResult | null = null;
+
+  if (currentConfig.graduatedColoursConfig || activeTab === 'graduated_colours') {
+    const mergedColours = mergeGraduatedColoursConfig(nextConfig, { field });
+    const classified = classifyGraduatedColours(mergedColours, sampleValues);
+    nextConfig.graduatedColoursConfig = classified.graduatedColoursConfig;
+    preview = classified.preview;
+  }
+
+  if (currentConfig.graduatedSymbolsConfig || activeTab === 'graduated_symbols') {
+    const mergedSymbols = mergeGraduatedSymbolsConfig(nextConfig, { field });
+    nextConfig.graduatedSymbolsConfig = classifyGraduatedSymbols(mergedSymbols, sampleValues);
+  }
+
+  return { config: nextConfig, preview };
+}
 // ------------------------------------------------------------
 // Main Component
 // ------------------------------------------------------------
@@ -367,7 +513,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
   // class boundaries into the latest config once complete.
   const scheduleGraduatedColoursClassification = useCallback(
     (
-      gradConfig: NonNullable<LayerSymbologyConfig['graduatedColoursConfig']>,
+      gradConfig: GraduatedColoursConfig,
       field: string,
       options?: { immediate?: boolean }
     ) => {
@@ -420,7 +566,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
   // Graduated symbols classify on their own field; same async worker + persistence rule.
   const scheduleGraduatedSymbolsClassification = useCallback(
     (
-      symConfig: NonNullable<LayerSymbologyConfig['graduatedSymbolsConfig']>,
+      symConfig: GraduatedSymbolsConfig,
       field: string,
       options?: { immediate?: boolean }
     ) => {
@@ -500,15 +646,9 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
 
   // Visual-only graduated colours changes update state & map paint immediately
   // without dispatching work to the classification worker.
-  const handleVisualStyleChange = useCallback(
-    (updates: Partial<NonNullable<LayerSymbologyConfig['graduatedColoursConfig']>>) => {
-      commitConfig((prev) => ({
-        ...prev,
-        graduatedColoursConfig: {
-          ...(prev.graduatedColoursConfig ?? defaultGraduatedColoursConfig(prev.valueField)),
-          ...updates,
-        },
-      }));
+  const handleGraduatedVisualChange = useCallback(
+    (updates: GraduatedVisualUpdates) => {
+      commitConfig((prev) => applyGraduatedVisualUpdate(prev, updates));
     },
     [commitConfig]
   );
@@ -516,15 +656,12 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
   // Handle classification changes (method, classCount, manualBreaks)
   const handleClassificationChange = useCallback(
     (
-      updates: Partial<NonNullable<LayerSymbologyConfig['graduatedColoursConfig']>>,
+      updates: GraduatedClassificationUpdates,
       options?: { immediate?: boolean }
     ) => {
       const nextConfig = commitConfig((prev) => ({
         ...prev,
-        graduatedColoursConfig: {
-          ...(prev.graduatedColoursConfig ?? defaultGraduatedColoursConfig(prev.valueField)),
-          ...updates,
-        },
+        graduatedColoursConfig: mergeGraduatedColoursConfig(prev, updates),
       }));
 
       if (sampleValues.length > 0 && nextConfig.graduatedColoursConfig) {
@@ -541,15 +678,12 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
   // Handle graduated symbols classification changes (method, classCount)
   const handleGraduatedSymbolsClassificationChange = useCallback(
     (
-      updates: Partial<NonNullable<LayerSymbologyConfig['graduatedSymbolsConfig']>>,
+      updates: GraduatedSymbolsClassificationUpdates,
       options?: { immediate?: boolean }
     ) => {
       const nextConfig = commitConfig((prev) => ({
         ...prev,
-        graduatedSymbolsConfig: {
-          ...(prev.graduatedSymbolsConfig ?? defaultGraduatedSymbolsConfig(prev.valueField)),
-          ...updates,
-        },
+        graduatedSymbolsConfig: mergeGraduatedSymbolsConfig(prev, updates),
       }));
 
       if (sampleValues.length > 0 && nextConfig.graduatedSymbolsConfig) {
@@ -653,7 +787,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
 
         <Section title="Colour Scheme" description="Sequential palette for quantitative data">
           <FieldRow label="Scheme">
-            <SelectField value={localConfig.graduatedColoursConfig?.colourScheme || 'CapeWiseBlues'} onValueChange={v => handleVisualStyleChange({ colourScheme: v })}>
+            <SelectField value={localConfig.graduatedColoursConfig?.colourScheme || 'CapeWiseBlues'} onValueChange={v => handleGraduatedVisualChange({ colourScheme: v })}>
               {listColourSchemes(ColourSchemeType.SEQUENTIAL).map(s => (
                 <SelectItem key={s.name} value={s.name}>{s.name}</SelectItem>
               ))}
@@ -667,7 +801,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
           </FieldRow>
           <div className="flex items-center gap-2">
             <label className="flex items-center gap-1.5 text-xs text-surface-600 dark:text-surface-400 cursor-pointer">
-              <input type="checkbox" checked={localConfig.graduatedColoursConfig?.reverseColours} onChange={e => handleVisualStyleChange({ reverseColours: e.target.checked })} className="h-3 w-3" />
+              <input type="checkbox" checked={localConfig.graduatedColoursConfig?.reverseColours} onChange={e => handleGraduatedVisualChange({ reverseColours: e.target.checked })} className="h-3 w-3" />
               <span>Reverse</span>
             </label>
           </div>
@@ -680,7 +814,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
               min={0}
               max={1}
               step={0.05}
-              onValueChange={v => handleVisualStyleChange({ fillOpacity: v[0] })}
+              onValueChange={v => handleGraduatedVisualChange({ fillOpacity: v[0] })}
               className="w-64"
             />
             <span className="text-sm font-mono text-surface-600 dark:text-surface-400 w-8 text-right">
@@ -694,13 +828,13 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
                 min={0}
                 max={3}
                 step={0.5}
-                onValueChange={v => handleVisualStyleChange({ outlineWidth: v[0] })}
+                onValueChange={v => handleGraduatedVisualChange({ outlineWidth: v[0] })}
                 className="w-40"
               />
               <span className="text-sm font-mono w-8 text-right">
                 {(localConfig.graduatedColoursConfig?.outlineWidth ?? 1).toFixed(1)}
               </span>
-              <input type="color" value={localConfig.graduatedColoursConfig?.outlineColour || '#ffffff'} onChange={e => handleVisualStyleChange({ outlineColour: e.target.value })} className="w-6 h-6 rounded border-0" />
+              <input type="color" value={localConfig.graduatedColoursConfig?.outlineColour || '#ffffff'} onChange={e => handleGraduatedVisualChange({ outlineColour: e.target.value })} className="w-6 h-6 rounded border-0" />
             </div>
           </FieldRow>
         </Section>
