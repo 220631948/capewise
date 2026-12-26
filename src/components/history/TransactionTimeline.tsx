@@ -149,12 +149,12 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
       >
         <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1} initialDimension={{ width: 320, height: 192 }}>
           <LineChart data={data} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-default)" />
             <XAxis 
               dataKey="date" 
               axisLine={false} 
               tickLine={false} 
-              tick={{ fontSize: 10, fill: '#6B7280' }} 
+              tick={{ fontSize: 10, fill: 'var(--fg-secondary)' }} 
               padding={{ left: 10, right: 10 }}
             />
             <YAxis 
@@ -165,14 +165,14 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
             <Line 
               type="monotone" 
               dataKey="price" 
-              stroke="#059669" 
+              stroke="var(--state-success)" 
               strokeWidth={2} 
-              dot={{ r: 4, strokeWidth: 2, fill: '#fff' }} 
-              activeDot={{ r: 6, fill: '#059669', stroke: '#fff', strokeWidth: 2 }} 
+              dot={{ r: 4, strokeWidth: 2, fill: 'var(--bg-elevated)' }} 
+              activeDot={{ r: 6, fill: 'var(--state-success)', stroke: 'var(--bg-elevated)', strokeWidth: 2 }} 
               isAnimationActive={false}
             />
             {anomalies.map((anomaly, i) => (
-              <ReferenceLine key={i} x={anomaly.date} stroke="#e11d48" strokeDasharray="3 3" />
+              <ReferenceLine key={i} x={anomaly.date} stroke="var(--state-error)" strokeDasharray="3 3" />
             ))}
           </LineChart>
         </ResponsiveContainer>
