@@ -349,6 +349,8 @@ import {
    ActiveVectorLayer,
    UnifiedMapContainer,
    LeftDiscoveryRail,
+   RailBookmarksPanel,
+   RailProjectsPanel,
  } from "./map/mapLazyChrome";
  export { deferredMapChrome } from "./map/mapLazyChrome";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
@@ -369,8 +371,6 @@ import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { useAnnotations, type Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps, type SavedMap } from "@/hooks/useSavedMaps";
-import { RailBookmarksPanel } from "@/components/map/rail/RailBookmarksPanel";
-import { RailProjectsPanel } from "@/components/map/rail/RailProjectsPanel";
 import { extractBookmarkTarget, extractGeometryAnchor } from "@/components/map/rail/savedWorkGeometry";
 import { getLiveErfRecord, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
 
@@ -384,7 +384,7 @@ import { ParcelHoverHighlightLayer } from "@/components/map/ParcelHoverHighlight
 import { exceedsCameraDriftThreshold, reconcileCameraViewState } from "./map/cameraDriftGuard";
 import { useScenarioEngine } from "@/hooks/useScenarioEngine";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
-import { useCompareState } from "@/contexts/CompareContext";
+import { MAX_COMPARE_ITEMS, useCompareState } from "@/contexts/CompareContext";
 import { useDestructiveAction } from "@/contexts/DestructiveActionContext";
 import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
 import { mergeParcelGeometries } from "@/services/siteAssemblyService";
@@ -410,7 +410,10 @@ import {
 const MAP_VIEWPORT_STYLE: React.CSSProperties = { width: "100%", height: "100%" };
 
 import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
-import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import {
+  useOverlayRegistry,
+  forwardHudExclusiveExpandWindowEvent,
+} from "@/store/overlayRegistryStore";
 import { GuestMapTip } from "@/components/map/GuestMapTip";
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
@@ -484,8 +487,7 @@ import {
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
-import type { QueryableMapLike } from "@/utils/liveLayerExport";
-import { extractRenderedLayerSnapshots } from "@/utils/liveLayerExport";
+import type { ExportMapContext } from "@/components/map/ExportDataModal";
 import { useSpatialSelection } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
 import {
@@ -1006,6 +1008,15 @@ export const MapPage = () => {
     setMapViewportRetryCount((count) => count + 1);
   }, [setMapViewportLoadError, setMapViewportRetryCount]);
 
+  // Single typed window bridge forwarding external capewise:hud:exclusive-expand
+  // CustomEvents (e.g. QA exclusivity probes) into useOverlayRegistry.
+  useEffect(() => {
+    window.addEventListener('capewise:hud:exclusive-expand', forwardHudExclusiveExpandWindowEvent);
+    return () => {
+      window.removeEventListener('capewise:hud:exclusive-expand', forwardHudExclusiveExpandWindowEvent);
+    };
+  }, []);
+
   useEffect(() => {
     const handler = (e: any) => {
       if (e.detail?.selectedParcel) {
@@ -1017,8 +1028,8 @@ export const MapPage = () => {
       setIsSuitabilityStudioOpen(true);
       useOverlayRegistry.getState().setActiveMajorOverlay('suitability-studio');
       // Yield: opening the studio collapses transient HUDs (FAB submenu,
-      // controller, legend, minimap) via the exclusive-expand bus.
-      window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'suitability-studio' } }));
+      // controller, legend, minimap) via the overlay registry exclusivity state.
+      useOverlayRegistry.getState().requestHudExclusiveExpand('suitability-studio');
     };
     window.addEventListener('capewise:open-suitability-studio', handler as EventListener);
     return () => window.removeEventListener('capewise:open-suitability-studio', handler as EventListener);
@@ -1690,17 +1701,21 @@ export const MapPage = () => {
     );
   }, [debouncedUrlSyncSnapshot, setSearchParams]);
 
-  const handleShareMapLink = useCallback(async () => {
+  const getMapShareUrl = useCallback(() => {
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const pathname = typeof window !== 'undefined' ? window.location.pathname : '/app/map';
     const currentView = viewStateRef.current;
-    const shareUrl = buildMapShareUrl(origin, pathname, searchParams, {
+    return buildMapShareUrl(origin, pathname, searchParams, {
       lat: currentView.latitude,
       lng: currentView.longitude,
       zoom: currentView.zoom,
       activeLayers,
       baseMap: baseMap as string,
     });
+  }, [searchParams, activeLayers, baseMap]);
+
+  const handleShareMapLink = useCallback(async (): Promise<boolean> => {
+    const shareUrl = getMapShareUrl();
     try {
       if (!navigator?.clipboard?.writeText) {
         throw new Error('Clipboard API unavailable');
@@ -1711,14 +1726,16 @@ export const MapPage = () => {
         description: 'Share this URL to open the current viewport and active layers.',
         variant: 'success',
       });
+      return true;
     } catch {
       toast({
         title: 'Could not copy map link',
         description: shareUrl,
         variant: 'destructive',
       });
+      return false;
     }
-  }, [searchParams, activeLayers, baseMap, toast]);
+  }, [getMapShareUrl, toast]);
 
   // Responsive Layout Mutual Exclusivity: On <1280px viewports, auto-collapse panels
   useEffect(() => {
@@ -3115,7 +3132,7 @@ export const MapPage = () => {
         })();
       }
       if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
-        sm.compareTrayIds.slice(0, 4).forEach(cid => {
+        sm.compareTrayIds.slice(0, MAX_COMPARE_ITEMS).forEach(cid => {
           if (!compareItemsRef.current.find(ci => ci.id === cid)) {
             addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
           }
@@ -3354,13 +3371,13 @@ export const MapPage = () => {
     // Mount guard: ignore async setState results if the component unmounts while a query is in flight.
     let cancelled = false;
     const resolved = stateA;
-
+    if (!resolved) return;
 
     if (resolved.showBuffer) {
       setShowBuffer(true);
     }
 
-    if (resolved.activateLayers.length > 0) {
+    if (Array.isArray(resolved.activateLayers) && resolved.activateLayers.length > 0) {
       setActiveLayers((prev) => Array.from(new Set([...prev, ...resolved.activateLayers])));
     }
 
@@ -3516,7 +3533,7 @@ export const MapPage = () => {
             })();
           }
           if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
-            sm.compareTrayIds.slice(0, 4).forEach(cid => {
+            sm.compareTrayIds.slice(0, MAX_COMPARE_ITEMS).forEach(cid => {
               if (!compareItemsRef.current.find(ci => ci.id === cid)) {
                 addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
               }
@@ -4700,7 +4717,7 @@ export const MapPage = () => {
       setShowMarketChat(false);
       setRightRailTab("agent");
       setActiveMajorOverlay('gis-agent');
-      window.dispatchEvent(new CustomEvent("capewise:hud:exclusive-expand", { detail: { source: "gis-agent" } }));
+      useOverlayRegistry.getState().requestHudExclusiveExpand('gis-agent');
     } else if (useOverlayRegistry.getState().activeMajorOverlay === 'gis-agent') {
       setActiveMajorOverlay('none');
     }
@@ -4827,13 +4844,10 @@ export const MapPage = () => {
       .filter((p: Record<string, unknown>) => Object.keys(p).length > 2);
   }, []);
 
-  const handleExtractRenderedLayers = useCallback((layerIds: string[]) => {
-    const map = mapRef.current?.getMap() as unknown as QueryableMapLike | undefined;
+  const handleGetExportMapContext = useCallback((): ExportMapContext => {
+    const map = mapRef.current?.getMap() as unknown as ExportMapContext['map'];
     const currentZoom = mapRef.current?.getZoom();
-    return extractRenderedLayerSnapshots(map, {
-      activeLayerIds: layerIds,
-      currentZoom,
-    });
+    return { map, currentZoom };
   }, []);
 
   const {
@@ -4878,9 +4892,9 @@ export const MapPage = () => {
           </div>
           
           <div className="space-y-2">
-            <h2 className="text-xl font-bold tracking-tight text-surface-900 font-display">
+            <h1 className="text-xl font-bold tracking-tight text-surface-900 font-display">
               SuperAdmin Map Barrier Mode
-            </h2>
+            </h1>
             <p className="text-xs text-surface-500 uppercase tracking-widest font-mono font-bold">
               System Invariant Enforced
             </p>
@@ -4935,44 +4949,48 @@ export const MapPage = () => {
               </div>
             }
             bookmarksContent={
-              <RailBookmarksPanel
-                bookmarks={activeBookmarks}
-                savedMaps={activeSavedMaps}
-                isLoadingBookmarks={isLoadingBookmarks}
-                isLoadingSavedMaps={isLoadingSavedMaps}
-                bookmarksError={bookmarksError}
-                savedMapsError={savedMapsError}
-                onAddBookmark={() => setBookmarkDialogOpen(true)}
-                onFocusBookmark={handleFocusBookmark}
-                onRenameBookmark={handleRenameBookmark}
-                onDeleteBookmark={handleDeleteBookmark}
-                onRestoreSavedMap={(sm) => restoreSavedMap(sm, { announce: true })}
-                onRenameSavedMap={handleRenameSavedMap}
-                onDeleteSavedMap={handleDeleteSavedMap}
-                onRetryBookmarks={fetchBookmarks}
-                onRetrySavedMaps={fetchSavedMaps}
-              />
+              <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading bookmarks...</div>}>
+                <RailBookmarksPanel
+                  bookmarks={activeBookmarks}
+                  savedMaps={activeSavedMaps}
+                  isLoadingBookmarks={isLoadingBookmarks}
+                  isLoadingSavedMaps={isLoadingSavedMaps}
+                  bookmarksError={bookmarksError}
+                  savedMapsError={savedMapsError}
+                  onAddBookmark={() => setBookmarkDialogOpen(true)}
+                  onFocusBookmark={handleFocusBookmark}
+                  onRenameBookmark={handleRenameBookmark}
+                  onDeleteBookmark={handleDeleteBookmark}
+                  onRestoreSavedMap={(sm) => restoreSavedMap(sm, { announce: true })}
+                  onRenameSavedMap={handleRenameSavedMap}
+                  onDeleteSavedMap={handleDeleteSavedMap}
+                  onRetryBookmarks={fetchBookmarks}
+                  onRetrySavedMaps={fetchSavedMaps}
+                />
+              </Suspense>
             }
             projectsContent={
-              <RailProjectsPanel
-                drawings={activeDrawings}
-                annotations={activeAnnotations}
-                isLoadingDrawings={isLoadingDrawings}
-                isLoadingAnnotations={isLoadingAnnotations}
-                drawingsError={drawingsError}
-                annotationsError={annotationsError}
-                onFocusDrawing={handleFocusDrawing}
-                onDeleteDrawing={handleDeleteRailDrawing}
-                onFocusAnnotation={handleFocusAnnotation}
-                onDeleteAnnotation={handleDeleteAnnotation}
-                onRetryDrawings={fetchDrawings}
-                onRetryAnnotations={fetchAnnotations}
-                selectedDrawingId={selectedDrawingId}
-                drawingAnnotations={drawingAnnotations}
-                editingNote={editingNote}
-                onEditAnnotation={handleEditDrawingAnnotation}
-                onOpenAnnotationEditor={handleOpenAnnotationEditor}
-              />
+              <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading projects...</div>}>
+                <RailProjectsPanel
+                  drawings={activeDrawings}
+                  annotations={activeAnnotations}
+                  isLoadingDrawings={isLoadingDrawings}
+                  isLoadingAnnotations={isLoadingAnnotations}
+                  drawingsError={drawingsError}
+                  annotationsError={annotationsError}
+                  onFocusDrawing={handleFocusDrawing}
+                  onDeleteDrawing={handleDeleteRailDrawing}
+                  onFocusAnnotation={handleFocusAnnotation}
+                  onDeleteAnnotation={handleDeleteAnnotation}
+                  onRetryDrawings={fetchDrawings}
+                  onRetryAnnotations={fetchAnnotations}
+                  selectedDrawingId={selectedDrawingId}
+                  drawingAnnotations={drawingAnnotations}
+                  editingNote={editingNote}
+                  onEditAnnotation={handleEditDrawingAnnotation}
+                  onOpenAnnotationEditor={handleOpenAnnotationEditor}
+                />
+              </Suspense>
             }
             layerPanelContent={
               <MapWorkspacePanels
@@ -6691,7 +6709,7 @@ export const MapPage = () => {
                   drawings={drawings}
                   annotations={annotations}
                   activeLayers={activeLayers}
-                  extractRenderedLayers={handleExtractRenderedLayers}
+                  getMapContext={handleGetExportMapContext}
                 />
               </Suspense>
             )}
@@ -7056,22 +7074,30 @@ export const MapPage = () => {
                 initial={{ scale: 0.9, y: -10, opacity: 0 }}
                 animate={{ scale: 1, y: 0, opacity: 1 }}
                 exit={{ scale: 0.9, y: -10, opacity: 0 }}
-                className="bg-state-error/95 backdrop-blur border border-state-error-border shadow-xl rounded-lg p-3 text-xs text-state-error pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-state-error/20"
+                className="bg-elevated rounded-lg shadow-xl pointer-events-auto max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-state-error/20"
               >
-                <AlertTriangle className="h-5 w-5 text-state-error shrink-0 mt-0.5" />
-                <div className="flex-1 min-w-0 pr-4">
-                  <span className="font-bold text-state-error block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
-                  <p className="leading-normal font-medium text-state-error">
-                    Your drawn shape lies within <span className="font-bold text-state-error">{proximityAlert.distance}m</span> of <span className="font-bold text-state-error decoration-state-error/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
-                  </p>
-                </div>
-                <button 
-                  onClick={() => setProximityAlert(null)}
-                  className="text-state-error hover:text-state-error text-base leading-none p-0.5 transition-colors shrink-0"
-                  aria-label="Dismiss alert"
+                <InlineAlert
+                  variant="error"
+                  icon={<AlertTriangle className="h-5 w-5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />}
+                  className="border-state-error-border"
                 >
-                  &times;
-                </button>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 min-w-0">
+                      <span className="font-bold text-state-error block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
+                      <p className="leading-normal font-medium text-state-error">
+                        Your drawn shape lies within <span className="font-bold text-state-error">{proximityAlert.distance}m</span> of <span className="font-bold text-state-error decoration-state-error/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setProximityAlert(null)}
+                      className="text-state-error hover:opacity-80 text-base leading-none p-0.5 transition-opacity shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+                      aria-label="Dismiss alert"
+                    >
+                      &times;
+                    </button>
+                  </div>
+                </InlineAlert>
               </motion.div>
             )}
           </AnimatePresence>
@@ -7264,7 +7290,11 @@ export const MapPage = () => {
       {showCollaborationPanel && (
         <div className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 shadow-2xl rounded-2xl border border-surface-200">
           <Suspense fallback={null}>
-            <CollaborationPanel onClose={() => setShowCollaborationPanel(false)} />
+            <CollaborationPanel
+              onClose={() => setShowCollaborationPanel(false)}
+              getShareUrl={getMapShareUrl}
+              onShareMapLink={handleShareMapLink}
+            />
           </Suspense>
         </div>
       )}

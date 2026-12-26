@@ -63,6 +63,8 @@ import { Loader2, Camera, MapPin, Maximize2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { appendMediaToken, getMapsMediaToken } from '@/utils/mapsMediaAuth';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
 interface StreetViewCardProps {
   lat: number;
@@ -91,6 +93,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     const checkAvailability = async () => {
       // Validate coordinates (EPSG:4326 & Null-Island guard)
       if (
@@ -101,6 +104,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         Math.abs(lng) > 180
       ) {
         setAvailable(false);
+        setSrc(null);
         setLoading(false);
         return;
       }
@@ -108,25 +112,40 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`/api/property/streetview-availability?lat=${lat}&lng=${lng}`);
+        const res = await fetchWithAuthRetry(`/api/property/streetview-availability?lat=${lat}&lng=${lng}`);
+        if (cancelled) return;
         if (!res.ok) throw new Error('Availability check failed');
         const data = await res.json();
+        if (cancelled) return;
         
         if (data.available) {
+          const mediaToken = await getMapsMediaToken('streetview:static');
+          if (!mediaToken) {
+            setAvailable(false);
+            setLoading(false);
+            return;
+          }
           setAvailable(true);
-          setSrc(`/api/streetview/static?lat=${lat}&lng=${lng}&heading=${heading}&pitch=${pitch}&fov=${fov}${propertyId ? `&propertyId=${propertyId}` : ''}`);
+          const baseUrl = `/api/streetview/static?lat=${lat}&lng=${lng}&heading=${heading}&pitch=${pitch}&fov=${fov}${propertyId ? `&propertyId=${propertyId}` : ''}`;
+          setSrc(appendMediaToken(baseUrl, mediaToken));
         } else {
           setAvailable(false);
+          setSrc(null);
           setLoading(false);
         }
       } catch (err: any) {
+        if (cancelled) return;
         setAvailable(false);
+        setSrc(null);
         setError(err.message);
         setLoading(false);
       }
     };
 
     checkAvailability();
+    return () => {
+      cancelled = true;
+    };
   }, [lat, lng, heading, pitch, fov, propertyId]);
 
   const handleImageLoad = () => {
@@ -257,7 +276,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         <div className="aspect-video relative bg-surface-900 flex items-center justify-center overflow-hidden rounded-xl border border-surface-200/50 dark:border-surface-800">
           {src && (
             <img 
-              src={`${src}&size=1024x768`} // Upgrade size for maximum detail
+              src={`${src}&size=1024x768`}
               alt="Expanded Street View" 
               className="w-full h-full object-contain"
             />

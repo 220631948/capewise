@@ -43,6 +43,8 @@
  *   - Google Keep API requires Workspace enterprise scopes.
  *   - Phase C (Task 1): fetchDbData attaches the Firebase ID token (Bearer)
  *     to GET /api/db/* reads (requireAuth + RequesterScope server-side).
+ *   - 2026-12-26: Delegated Google Meet space provisioning to shared
+ *     src/services/googleMeetService.ts helper.
  *
  * AI AGENT NOTES:
  *   - The property ID used for relational lookups is
@@ -52,6 +54,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePropertyAttachments } from '@/hooks/usePropertyAttachments';
+import { createGoogleMeetSpace } from '@/services/googleMeetService';
 import { 
   FileSpreadsheet, 
   FileText, 
@@ -1114,22 +1117,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         setActionError(prev => ({ ...prev, meet: null }));
 
     try {
-      const res = await fetch('https://meet.googleapis.com/v2/spaces', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({}),
-      });
-
-      if (!res.ok) {
-        throw new Error(`Google Meet creation response: ${res.statusText}`);
-      }
-
-      const data = await res.json();
-      const url = data.meetingUri || `https://meet.google.com/${data.meetingCode || 'room'}`;
-      const code = data.meetingCode || data.name?.split('/')?.[1] || 'Room';
+      const { meetingUri: url, meetingCode: code } = await createGoogleMeetSpace(googleAccessToken);
 
       setCreatedMeet({ url, code });
       
@@ -1804,7 +1792,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 <p className="font-bold">Virtual Workspace Room Created</p>
                 <div className="flex items-center justify-between gap-2 p-1.5 bg-surface-50 border border-state-success/25 rounded-lg">
                   <span className="font-mono text-[10px] text-surface-900 select-all font-bold">{createdMeet?.code}</span>
-                  <a href={createdMeet?.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-xs text-surface-50 bg-state-success hover:bg-state-success/90 px-2.5 py-1 rounded-md transition-all active:scale-95 shadow-sm">
+                  <a href={createdMeet?.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-xs text-fg-on-primary bg-primary-fill hover:bg-primary-fill-hover px-2.5 py-1 rounded-md transition-all active:scale-95 shadow-sm">
                     Join Call <ExternalLink className="w-2.5 h-2.5" />
                   </a>
                 </div>

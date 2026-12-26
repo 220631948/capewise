@@ -9,7 +9,7 @@
 # RESPONSIBILITIES:
 #   - Detect dependabot actor + master base branch
 #   - Skip PRs carrying `do-not-merge` or `manual-review` labels
-#   - Detect semver patch/minor from PR title
+#   - Detect semver patch/minor via dependabot/fetch-metadata
 #   - Enable --auto squash merge with explicit --repo (no checkout)
 #
 # ARCHITECTURE ROLE:
@@ -20,7 +20,7 @@
 #   - jobs.automerge (actor + base + label + semver gates + gh pr merge --auto)
 #
 # DEPENDENCIES:
-#   - gh CLI and jq (preinstalled on ubuntu-latest runners)
+#   - dependabot/fetch-metadata@v3.1.0, gh CLI, and jq
 #
 # DATA FLOW:
 #   Input:
@@ -29,8 +29,8 @@
 #     Auto-merge enabled flag, or skip log line
 #
 # CHANGE NOTES:
-#   - Group-update titles ("with N updates") carry no versions and
-#     are skipped by construction
+#   - Uses dependabot/fetch-metadata so single and grouped patch/minor
+#     updates are handled structurally instead of parsing PR titles
 #   - Uses pull_request (not pull_request_target): branches are in-repo
 #   - Passes --repo to gh pr merge so no git checkout is required
 #
@@ -97,11 +97,17 @@ jobs:
         run: |
           echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (downstream push workflows may not trigger)."
 
+      - name: Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: "${{ secrets.GITHUB_TOKEN }}"
+
       - name: Enable auto-merge for patch/minor only
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
@@ -127,22 +133,20 @@ jobs:
             exit 0
           fi
 
-          shopt -s nocasematch
-          if [[ "$PR_TITLE" =~ bump\ .*\ from\ ([0-9]+)\.([0-9]+)\.[0-9]+.*\ to\ ([0-9]+)\.([0-9]+)\.[0-9]+ ]]; then
-            from_major="${BASH_REMATCH[1]}"
-            from_minor="${BASH_REMATCH[2]}"
-            to_major="${BASH_REMATCH[3]}"
-            to_minor="${BASH_REMATCH[4]}"
-            if [[ "$from_major" == "$to_major" ]]; then
-              echo "Patch/minor bot update ($from_major.$from_minor -> $to_major.$to_minor); enabling auto-merge."
+          case "$UPDATE_TYPE" in
+            "version-update:semver-patch"|"version-update:semver-minor")
+              echo "Patch/minor Dependabot update ($UPDATE_TYPE); enabling auto-merge."
               gh pr merge "$PR_NUMBER" \
                 --repo "${{ github.repository }}" \
                 --auto \
                 --squash \
                 --match-head-commit "$HEAD_SHA"
               exit 0
-            fi
-            echo "Major bump detected; leaving for human review."
-          else
-            echo "No single-package version range in title; leaving for human review."
-          fi
+              ;;
+            "version-update:semver-major")
+              echo "Major Dependabot update ($UPDATE_TYPE); leaving for human review."
+              ;;
+            *)
+              echo "Unsupported or unknown Dependabot update type '$UPDATE_TYPE'; leaving for human review."
+              ;;
+          esac
