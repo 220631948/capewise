@@ -64,6 +64,8 @@ import {
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
 import { downloadBlob } from '@/utils/blobDownload';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { ErrorState } from '@/components/ui/ErrorState';
@@ -317,14 +319,24 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       }
 
       // Generate institutional vector PDF binary (dynamically imported to defer pdf-lib)
-      const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
-      const pdfBytes = await buildDossierPdfFromPayload(dossier);
+      const [{ buildDossierPdfFromPayload }, resolvedBranding] = await Promise.all([
+        import('@/services/dossierPdfService'),
+        fetchActiveTenantBranding(),
+      ]);
+      const pdfBytes = await buildDossierPdfFromPayload(dossier, { branding: resolvedBranding });
 
       // Trigger browser download
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const erf = dossier.property.erfNumber || 'Parcel';
       const suburb = dossier.property.suburb.replace(/\s+/g, '-') || 'CapeTown';
-      downloadBlob(blob, `CapeWise-Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`);
+      const filename = buildBrandedFilename(
+        resolvedBranding,
+        `Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`,
+        {
+          defaultFilename: `CapeWise-Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`,
+        }
+      );
+      downloadBlob(blob, filename);
     } catch (err) {
       console.error('Failed to generate vector PDF:', err);
       setPdfError(err instanceof Error ? err.message : 'Vector PDF generation failed.');

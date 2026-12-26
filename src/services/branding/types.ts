@@ -11,7 +11,9 @@ export interface TenantBrandingConfig {
   agencyName: string;
   primaryColorHex: string; // e.g. '#0284c7' or agency corporate hex
   secondaryColorHex?: string;
+  themeAccent?: string;
   logoUrl?: string;
+  whiteLabeling?: boolean;
   customDisclaimer?: string;
   contactEmail?: string;
   contactPhone?: string;
@@ -24,4 +26,34 @@ export interface BrandingResolvedColors {
   r: number;
   g: number;
   b: number;
+}
+
+export interface BrandingResolutionInput {
+  agencyName?: string | null;
+  primaryColorHex?: string | null;
+  secondaryColorHex?: string | null;
+  themeAccent?: string | null;
+  logoUrl?: string | null;
+  whiteLabeling?: boolean | null;
+  customDisclaimer?: string | null;
+  contactEmail?: string | null;
+  contactPhone?: string | null;
+  websiteUrl?: string | null;
+  /** Optional pre-fetched PNG bytes for deterministic PDF embedding. */
+  logoPngBytes?: Uint8Array | null;
+}
+
+export interface ResolvedPdfBranding {
+  isWhiteLabeled: boolean;
+  displayName: string;
+  displayNameUpper: string;
+  badgeText: string;
+  primaryColorHex: string;
+  primaryRgb: BrandingResolvedColors;
+  primaryDarkRgb: BrandingResolvedColors;
+  secondaryColorHex: string;
+  logoUrl?: string;
+  logoPngBytes?: Uint8Array | null;
+  customDisclaimer?: string;
+  filenamePrefix: string;
 }

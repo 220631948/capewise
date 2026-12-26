@@ -50,6 +50,16 @@
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { formatZar } from './formatters';
 import { downloadBlob } from './blobDownload';
+import {
+  buildBrandedFilename,
+  embedBrandingLogoInPdf,
+  resolvePdfBranding,
+} from '@/services/branding/pdfBrandingAdapter';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import type {
+  BrandingResolutionInput,
+  ResolvedPdfBranding,
+} from '@/services/branding/types';
 
 export interface PropertyPDFData {
   erfNumber: string;
@@ -60,6 +70,7 @@ export interface PropertyPDFData {
   areaSqm?: number | null;
   layerName?: string;
   properties?: Record<string, any>;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
 export type PdfValuationState =
@@ -98,9 +109,19 @@ export function buildIllustrativeTrajectory(
   }));
 }
 
-export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<void> {
+export async function buildPropertyPDFReportBytes(
+  data: PropertyPDFData
+): Promise<{ pdfBytes: Uint8Array; filename: string; branding: ResolvedPdfBranding }> {
   const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const resolvedBranding =
+    data.branding !== undefined
+      ? resolvePdfBranding(data.branding)
+      : await fetchActiveTenantBranding();
+
   const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(`${resolvedBranding.displayName} - ERF ${data.erfNumber} Property Report`);
+  pdfDoc.setAuthor(resolvedBranding.displayName);
+
   const page = pdfDoc.addPage([595.28, 841.89]); // A4 dimensions in points (72 dpi)
   const { width, height } = page.getSize();
 
@@ -109,8 +130,12 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
   const fontHelveticaBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const fontCourier = await pdfDoc.embedFont(StandardFonts.Courier);
 
-  // Palette definition
-  const colorPrimary = rgb(0.02, 0.45, 0.35); // CoCT Emerald
+  // Palette definition derived from resolved tenant branding
+  const colorPrimary = rgb(
+    resolvedBranding.primaryRgb.r,
+    resolvedBranding.primaryRgb.g,
+    resolvedBranding.primaryRgb.b
+  );
   const colorSecondary = rgb(0.12, 0.16, 0.23); // Slate 900
   const colorTextDark = rgb(0.1, 0.1, 0.1);
   const colorTextMuted = rgb(0.4, 0.45, 0.5);
@@ -129,8 +154,23 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
     color: colorPrimary,
   });
 
-  page.drawText('CAPEWISE GIS URBAN PROPERTY INTELLIGENCE', {
-    x: margin,
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 36,
+    maxHeight: 36,
+  });
+  let headerTextX = margin;
+  if (embeddedLogo) {
+    page.drawImage(embeddedLogo.image, {
+      x: margin,
+      y: height - 30 - embeddedLogo.height / 2,
+      width: embeddedLogo.width,
+      height: embeddedLogo.height,
+    });
+    headerTextX = margin + embeddedLogo.width + 12;
+  }
+
+  page.drawText(resolvedBranding.displayNameUpper, {
+    x: headerTextX,
     y: height - 35,
     size: 14,
     font: fontHelveticaBold,
@@ -138,11 +178,11 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
   });
 
   page.drawText('STATUTORY VALUATION & PROPERTY DOSSIER', {
-    x: margin,
+    x: headerTextX,
     y: height - 50,
     size: 8,
     font: fontHelvetica,
-    color: rgb(0.8, 0.95, 0.9),
+    color: rgb(0.88, 0.95, 1),
   });
 
   const currentDate = new Date().toLocaleDateString('en-ZA', {
@@ -520,13 +560,23 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
 
   // 7. Disclaimer & Watermark Footer
   page.drawLine({
-    start: { x: margin, y: 40 },
-    end: { x: width - margin, y: 40 },
+    start: { x: margin, y: 48 },
+    end: { x: width - margin, y: 48 },
     thickness: 0.5,
     color: colorBorder,
   });
 
-  page.drawText('CapeWise GIS Platform — City of Cape Town Urban Property Intelligence Record', {
+  if (resolvedBranding.customDisclaimer) {
+    page.drawText(resolvedBranding.customDisclaimer.slice(0, 110), {
+      x: margin,
+      y: 36,
+      size: 6.5,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    });
+  }
+
+  page.drawText(`${resolvedBranding.displayName} — City of Cape Town Statutory Property Record`, {
     x: margin,
     y: 25,
     size: 7.5,
@@ -542,8 +592,17 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
     color: colorTextMuted,
   });
 
-  // Download PDF
   const pdfBytes = await pdfDoc.save();
+  const filename = buildBrandedFilename(
+    resolvedBranding,
+    `ERF_${data.erfNumber}_Property_Report.pdf`,
+    { defaultFilename: `CapeWise_ERF_${data.erfNumber}_Property_Report.pdf` }
+  );
+  return { pdfBytes, filename, branding: resolvedBranding };
+}
+
+export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<void> {
+  const { pdfBytes, filename } = await buildPropertyPDFReportBytes(data);
   const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-  downloadBlob(blob, `CapeWise_ERF_${data.erfNumber}_Property_Report.pdf`);
+  downloadBlob(blob, filename);
 }

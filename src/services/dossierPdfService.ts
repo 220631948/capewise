@@ -48,6 +48,14 @@
 import type { PDFPage, PDFFont, RGB } from 'pdf-lib';
 import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
+import {
+  embedBrandingLogoInPdf,
+  resolvePdfBranding,
+} from '@/services/branding/pdfBrandingAdapter';
+import type {
+  BrandingResolutionInput,
+  ResolvedPdfBranding,
+} from '@/services/branding/types';
 
 export interface DossierPdfReportOptions {
   erfNumber: string;
@@ -61,11 +69,13 @@ export interface DossierPdfReportOptions {
   floodRiskTier?: string | null;
   notes?: string;
   generatedBy?: string;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
 export interface DossierPdfOptions {
   mapSnapshotBase64?: string;
   notes?: string;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
 export const DOSSIER_STATUTORY_DISCLAIMER =
@@ -87,11 +97,15 @@ interface DossierPalette {
   successGreenText: RGB;
 }
 
-// Theme Palette (CapeWise Canonical Design Tokens)
-function createDossierPalette(rgb: RgbFactory): DossierPalette {
+// Theme Palette (Resolved Tenant Branding or CapeWise Canonical Design Tokens)
+function createDossierPalette(rgb: RgbFactory, branding: ResolvedPdfBranding): DossierPalette {
   return {
-    primaryColor: rgb(0.05, 0.60, 0.85), // Primary Blue #0e98d9
-    primaryDark: rgb(0.03, 0.40, 0.60),
+    primaryColor: branding.isWhiteLabeled
+      ? rgb(branding.primaryRgb.r, branding.primaryRgb.g, branding.primaryRgb.b)
+      : rgb(0.05, 0.60, 0.85), // Primary Blue #0e98d9
+    primaryDark: branding.isWhiteLabeled
+      ? rgb(branding.primaryDarkRgb.r, branding.primaryDarkRgb.g, branding.primaryDarkRgb.b)
+      : rgb(0.03, 0.40, 0.60),
     surfaceLight: rgb(0.96, 0.97, 0.98), // Surface 50
     textDark: rgb(0.10, 0.14, 0.18),
     textMuted: rgb(0.42, 0.46, 0.52),
@@ -170,7 +184,8 @@ export async function buildDossierPdfFromPayload(
   options?: DossierPdfOptions
 ): Promise<Uint8Array> {
   const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
-  const palette = createDossierPalette(rgb);
+  const resolvedBranding = resolvePdfBranding(options?.branding ?? null);
+  const palette = createDossierPalette(rgb, resolvedBranding);
   const {
     primaryColor,
     primaryDark,
@@ -188,9 +203,10 @@ export async function buildDossierPdfFromPayload(
   const isProfileA = payload.dossierProfile === 'TIER_1_FACTUAL';
   const pdfDoc = await PDFDocument.create();
 
-  const titlePrefix = isProfileA ? 'CapeWise Factual Snapshot' : 'CapeWise Feasibility Dossier';
+  const brandName = resolvedBranding.isWhiteLabeled ? resolvedBranding.displayName : 'CapeWise';
+  const titlePrefix = isProfileA ? `${brandName} Factual Snapshot` : `${brandName} Feasibility Dossier`;
   pdfDoc.setTitle(`${titlePrefix} - Erf ${payload.property.erfNumber} ${payload.property.suburb}`);
-  pdfDoc.setAuthor('CapeWise Spatial Intelligence Engine');
+  pdfDoc.setAuthor(resolvedBranding.isWhiteLabeled ? resolvedBranding.displayName : 'CapeWise Spatial Intelligence Engine');
   pdfDoc.setSubject(`Property Intelligence Report: Erf ${payload.property.erfNumber} [${payload.legalAndProvenance.shortCode}]`);
   pdfDoc.setCreationDate(new Date(payload.generatedAt));
 
@@ -214,20 +230,40 @@ export async function buildDossierPdfFromPayload(
     color: primaryColor,
   });
 
-  page1.drawText('CAPEWISE PROPERTY INTELLIGENCE', {
-    x: 36,
-    y: pageHeight - 32,
-    size: 15,
-    font: fontBold,
-    color: rgb(1, 1, 1),
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 40,
+    maxHeight: 40,
   });
+  let headerTextX = 36;
+  if (embeddedLogo) {
+    page1.drawImage(embeddedLogo.image, {
+      x: 36,
+      y: pageHeight - 35 - embeddedLogo.height / 2,
+      width: embeddedLogo.width,
+      height: embeddedLogo.height,
+    });
+    headerTextX = 36 + embeddedLogo.width + 12;
+  }
+
+  page1.drawText(
+    resolvedBranding.isWhiteLabeled
+      ? resolvedBranding.displayNameUpper
+      : 'CAPEWISE PROPERTY INTELLIGENCE',
+    {
+      x: headerTextX,
+      y: pageHeight - 32,
+      size: 15,
+      font: fontBold,
+      color: rgb(1, 1, 1),
+    }
+  );
 
   const subtitle = isProfileA
     ? 'VERIFIED PROPERTY & ZONING FACTUAL SNAPSHOT (SCHEDULE 3 DMS 2015)'
     : 'DEVELOPMENT MANAGEMENT SCHEME FEASIBILITY & ZONING DOSSIER';
 
   page1.drawText(subtitle, {
-    x: 36,
+    x: headerTextX,
     y: pageHeight - 48,
     size: 8.5,
     font: fontRegular,
@@ -879,6 +915,15 @@ export async function buildDossierPdfFromPayload(
   const totalPages = pdfDoc.getPageCount();
   for (let i = 0; i < totalPages; i++) {
     const page = pdfDoc.getPage(i);
+    if (resolvedBranding.customDisclaimer && i === totalPages - 1) {
+      page.drawText(resolvedBranding.customDisclaimer.slice(0, 120), {
+        x: 36,
+        y: 52,
+        size: 6.5,
+        font: fontRegular,
+        color: textMuted,
+      });
+    }
     drawPageFooter(page, fontRegular, fontBold, payload, i, totalPages, palette);
   }
 
@@ -897,6 +942,7 @@ export async function buildDossierPdfDocument(
     zoningCode = 'SR1',
     extentM2 = 540,
     municipalValuationZar = 0,
+    branding,
   } = options;
 
   const payload = await FeasibilityDossierService.generateDossier(
@@ -912,5 +958,5 @@ export async function buildDossierPdfDocument(
     { profile: 'TIER_1_FACTUAL' }
   );
 
-  return await buildDossierPdfFromPayload(payload);
+  return await buildDossierPdfFromPayload(payload, branding !== undefined ? { branding } : undefined);
 }

@@ -78,6 +78,8 @@ import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
 import { buildDossierPdfDocument } from '@/services/dossierPdfService';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { GoogleStreetView } from '@/components/map/GoogleStreetView';
 import { GoogleNearbyPlaces } from '@/components/map/GoogleNearbyPlaces';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
@@ -306,6 +308,7 @@ export const ParcelDetailPage = ({
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
 
+      const resolvedBranding = await fetchActiveTenantBranding();
       const pdfBytes = await buildDossierPdfDocument({
         erfNumber,
         suburb,
@@ -314,10 +317,20 @@ export const ParcelDetailPage = ({
         extentM2: parcelData?.properties?.SHAPE_Area ?? null,
         municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
         marketEstimateZar: valuation?.estimatedValue ?? null,
+        branding: resolvedBranding,
       });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-      downloadBlob(blob, `capewise-feasibility-dossier-erf-${erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
+      const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const filename = buildBrandedFilename(
+        resolvedBranding,
+        `feasibility-dossier-erf-${safeErf}.pdf`,
+        {
+          defaultFilename: `capewise-feasibility-dossier-erf-${safeErf}.pdf`,
+          lowercase: true,
+        }
+      );
+      downloadBlob(blob, filename);
 
       toast({
         title: 'Feasibility Dossier Downloaded',
