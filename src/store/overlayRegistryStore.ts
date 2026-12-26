@@ -44,13 +44,36 @@
  *     showSpatialBuilder promoted into the store with INV-01/02/05-coherent
  *     transitions; Escape hierarchy now closes builder (search layer) and
  *     paired buffer/measure/draw tool layers deterministically.
+ *   - 2026-12-26: Centralized map HUD exclusivity state (HudExclusiveExpandSource,
+ *     lastExclusiveExpand, requestHudExclusiveExpand, forwardHudExclusiveExpandWindowEvent,
+ *     and useHudExclusiveExpandSubscription) so components subscribe to the store
+ *     instead of registering duplicated window event listeners.
  *
  * AI AGENT NOTES:
  *   - Never bypass invariants by writing raw z-index hacks.
  *   - When adding a new map surface, classify it under a canonical category and zone.
  * ============================================================
  */
+import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
+
+export const HUD_EXCLUSIVE_EXPAND_EVENT = 'capewise:hud:exclusive-expand' as const;
+
+export type HudExclusiveExpandSource =
+  | 'time-series'
+  | 'map-legend'
+  | 'diagnostics-overlay'
+  | 'draw-toolbar'
+  | 'suitability-studio'
+  | 'gis-agent'
+  | 'market-chat'
+  | 'map-controller'
+  | 'fab-menu';
+
+export interface HudExclusiveExpandRecord {
+  source: string;
+  seq: number;
+}
 
 export type MajorOverlayId =
   | 'right-drawer'
@@ -130,6 +153,10 @@ interface OverlayRegistryStore {
   setLegendExpanded: (expanded: boolean | ((prev: boolean) => boolean)) => void;
   isMiniMapOpen: boolean;
   setMiniMapOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+
+  // HUD exclusive-expand coordination
+  lastExclusiveExpand: HudExclusiveExpandRecord | null;
+  requestHudExclusiveExpand: (source: HudExclusiveExpandSource | string) => void;
 
   // Mobile sheet suppression (<1024px)
   isMobileSheetOpen: boolean;
@@ -271,6 +298,18 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
       isMiniMapOpen: typeof action === 'function' ? action(state.isMiniMapOpen) : action,
     })),
 
+  lastExclusiveExpand: null,
+  requestHudExclusiveExpand: (source) => {
+    const normalizedSource = source.trim();
+    if (!normalizedSource) return;
+    set((state) => ({
+      lastExclusiveExpand: {
+        source: normalizedSource,
+        seq: (state.lastExclusiveExpand?.seq ?? 0) + 1,
+      },
+    }));
+  },
+
   isMobileSheetOpen: false,
   setMobileSheetOpen: (open) => set({ isMobileSheetOpen: open }),
 
@@ -350,3 +389,42 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
       activeSearch: 'closed',
     }),
 }));
+
+export function extractHudExclusiveExpandSource(event: Event): string | null {
+  if (!('detail' in event)) return null;
+  const detail = (event as CustomEvent<unknown>).detail;
+  if (!detail || typeof detail !== 'object' || !('source' in detail)) return null;
+  const source = (detail as { source?: unknown }).source;
+  if (typeof source !== 'string') return null;
+  const trimmed = source.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export function forwardHudExclusiveExpandWindowEvent(event: Event): void {
+  const source = extractHudExclusiveExpandSource(event);
+  if (source) {
+    useOverlayRegistry.getState().requestHudExclusiveExpand(source);
+  }
+}
+
+export function useHudExclusiveExpandSubscription(
+  onExclusiveExpand: (source: string) => void,
+): void {
+  const callbackRef = useRef(onExclusiveExpand);
+  const lastSeenSeqRef = useRef<number>(
+    useOverlayRegistry.getState().lastExclusiveExpand?.seq ?? 0,
+  );
+
+  useEffect(() => {
+    callbackRef.current = onExclusiveExpand;
+  }, [onExclusiveExpand]);
+
+  useEffect(() => {
+    return useOverlayRegistry.subscribe((state) => {
+      const next = state.lastExclusiveExpand;
+      if (!next || next.seq <= lastSeenSeqRef.current) return;
+      lastSeenSeqRef.current = next.seq;
+      callbackRef.current(next.source);
+    });
+  }, []);
+}
