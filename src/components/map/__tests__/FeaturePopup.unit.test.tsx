@@ -93,6 +93,9 @@ function setupDom(): DomEnv {
     requestAnimationFrame: g.requestAnimationFrame,
     cancelAnimationFrame: g.cancelAnimationFrame,
     IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
+    fetch: globalThis.fetch,
+    createObjectURL: URL.createObjectURL,
+    revokeObjectURL: URL.revokeObjectURL,
   };
 
   g.window = dom.window;
@@ -112,6 +115,10 @@ function setupDom(): DomEnv {
   g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
   g.cancelAnimationFrame = (id: number) => clearTimeout(id);
   g.IS_REACT_ACT_ENVIRONMENT = true;
+
+  let blobCounter = 0;
+  URL.createObjectURL = () => `blob:feature-popup-test-${++blobCounter}`;
+  URL.revokeObjectURL = () => {};
 
   return {
     dom,
@@ -134,6 +141,9 @@ function setupDom(): DomEnv {
       g.requestAnimationFrame = prev.requestAnimationFrame;
       g.cancelAnimationFrame = prev.cancelAnimationFrame;
       g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
+      globalThis.fetch = prev.fetch;
+      URL.createObjectURL = prev.createObjectURL;
+      URL.revokeObjectURL = prev.revokeObjectURL;
       dom.window.close();
     },
   };
@@ -159,8 +169,16 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     properties?: Record<string, unknown>;
     lngLat?: [number, number];
     generatePdfReport?: (data: PropertyPDFData) => Promise<void>;
+    fetchImpl?: typeof fetch;
   } = {}) {
     env = setupDom();
+    globalThis.fetch =
+      options.fetchImpl ??
+      ((async () =>
+        new Response(new Blob(['png-bytes'], { type: 'image/png' }), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        })) as typeof fetch);
     const [{ createRoot }, { FeaturePopupContent }] = await Promise.all([
       import('react-dom/client'),
       import('../FeaturePopup'),
@@ -192,6 +210,9 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
           generatePdfReport={options.generatePdfReport}
         />,
       );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
     });
 
     return env.container;
@@ -308,7 +329,16 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
   });
 
   it('renders local Street View Unavailable state and hides Street View badge when carousel image fails to load', async () => {
-    const container = await mountPopup();
+    const fetchedUrls: string[] = [];
+    const container = await mountPopup({
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        fetchedUrls.push(typeof input === 'string' ? input : input.toString());
+        return new Response(new Blob(['png-bytes'], { type: 'image/png' }), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }) as typeof fetch,
+    });
 
     // Verify 4 POV slides (no 5th Unsplash stock photo slide)
     assert.ok(container.textContent?.includes('Property Media & Photos (1/4)'));
@@ -316,10 +346,11 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
       container.querySelector('[data-testid="feature-popup-streetview-badge"]'),
       'should show Street View POV badge before error',
     );
+    assert.ok(fetchedUrls.some((url) => url.includes('/api/streetview/static')));
 
     const img = container.querySelector('img') as HTMLImageElement | null;
     assert.ok(img, 'should render Street View img');
-    assert.ok(img.src.includes('/api/streetview/static'));
+    assert.ok(img.src.startsWith('blob:feature-popup-test-'));
 
     await act(async () => {
       img.dispatchEvent(new env!.dom.window.Event('error'));
@@ -338,7 +369,16 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
   });
 
   it('renders local Street View Unavailable state and hides orientation HUD badge when modal image fails to load', async () => {
-    const container = await mountPopup();
+    const fetchedUrls: string[] = [];
+    const container = await mountPopup({
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        fetchedUrls.push(typeof input === 'string' ? input : input.toString());
+        return new Response(new Blob(['png-bytes'], { type: 'image/png' }), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }) as typeof fetch,
+    });
 
     const showStreetViewBtn = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Show Street View'),
@@ -348,12 +388,17 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     await act(async () => {
       showStreetViewBtn.click();
     });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    });
+
+    assert.ok(fetchedUrls.some((url) => url.includes('size=1024x768')));
 
     const modalImg = env!.dom.window.document.querySelector(
       'img[alt="Street View for ERF 12345"]',
     ) as HTMLImageElement | null;
     assert.ok(modalImg, 'should render Street View modal image');
-    assert.ok(modalImg.src.includes('/api/streetview/static'));
+    assert.ok(modalImg.src.startsWith('blob:feature-popup-test-'));
     assert.ok(
       env!.dom.window.document.querySelector('[data-testid="feature-popup-modal-orientation-badge"]'),
       'should show orientation badge before error',

@@ -43,6 +43,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import { Camera } from 'lucide-react';
+import { useAuthenticatedImageUrl } from '@/hooks/useAuthenticatedImageUrl';
 
 export interface GoogleStreetViewProps {
   location: { lat: number; lng: number };
@@ -63,19 +64,20 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
     Math.abs(location.lng) > 180 ||
     (Math.abs(location.lat) < 0.0001 && Math.abs(location.lng) < 0.0001);
 
-  const imageUrl = isInvalid
+  const staticUrl = isInvalid
     ? null
     : `/api/streetview/static?lat=${location.lat}&lng=${location.lng}&size=600x400`;
 
+  const { objectUrl, error: authImageError } = useAuthenticatedImageUrl(staticUrl);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const hasError = Boolean(imageUrl && failedUrl === imageUrl);
+  const hasError = Boolean(authImageError) || Boolean(staticUrl && failedUrl === staticUrl);
   const isUnavailable = isInvalid || hasError;
 
   useEffect(() => {
     onAvailabilityChange?.(!isUnavailable);
   }, [isUnavailable, onAvailabilityChange]);
 
-  if (isUnavailable || !imageUrl) {
+  if (isUnavailable || !staticUrl) {
     return (
       <div
         data-testid="google-street-view-unavailable"
@@ -98,21 +100,25 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
 
   return (
     <div className={`relative bg-surface-100 dark:bg-surface-800 rounded-xl overflow-hidden border border-surface-200/70 dark:border-surface-700/60 shadow-md ${className || ''}`}>
-      <img
-        src={imageUrl}
-        onError={() => {
-          setFailedUrl(imageUrl);
-        }}
-        alt="Street View / Property Context"
-        referrerPolicy="no-referrer"
-        className="absolute inset-0 w-full h-full object-cover"
-      />
-      <div
-        data-testid="google-street-view-badge"
-        className="absolute bottom-2 right-2 bg-surface-900/85 dark:bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[9px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm"
-      >
-        Street View
-      </div>
+      {objectUrl && (
+        <>
+          <img
+            src={objectUrl}
+            onError={() => {
+              setFailedUrl(staticUrl);
+            }}
+            alt="Street View / Property Context"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+          <div
+            data-testid="google-street-view-badge"
+            className="absolute bottom-2 right-2 bg-surface-900/85 dark:bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[9px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm"
+          >
+            Street View
+          </div>
+        </>
+      )}
     </div>
   );
 };

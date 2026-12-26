@@ -80,6 +80,9 @@ function setupDom(): DomEnv {
     Node: g.Node,
     Event: g.Event,
     IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
+    fetch: globalThis.fetch,
+    createObjectURL: URL.createObjectURL,
+    revokeObjectURL: URL.revokeObjectURL,
   };
 
   g.window = dom.window;
@@ -88,6 +91,10 @@ function setupDom(): DomEnv {
   g.Node = dom.window.Node;
   g.Event = dom.window.Event;
   g.IS_REACT_ACT_ENVIRONMENT = true;
+
+  let blobCounter = 0;
+  URL.createObjectURL = () => `blob:google-street-view-test-${++blobCounter}`;
+  URL.revokeObjectURL = () => {};
 
   return {
     dom,
@@ -99,6 +106,9 @@ function setupDom(): DomEnv {
       g.Node = prev.Node;
       g.Event = prev.Event;
       g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
+      globalThis.fetch = prev.fetch;
+      URL.createObjectURL = prev.createObjectURL;
+      URL.revokeObjectURL = prev.revokeObjectURL;
       dom.window.close();
     },
   };
@@ -119,8 +129,18 @@ describe('GoogleStreetView', () => {
     }
   });
 
-  async function mount(element: React.ReactElement) {
+  async function mount(
+    element: React.ReactElement,
+    fetchImpl?: typeof fetch,
+  ) {
     env = setupDom();
+    globalThis.fetch =
+      fetchImpl ??
+      ((async () =>
+        new Response(new Blob(['png-bytes'], { type: 'image/png' }), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        })) as typeof fetch);
     const { createRoot } = await import('react-dom/client');
     const root = createRoot(env.container);
     unmountRoot = async () => {
@@ -131,21 +151,35 @@ describe('GoogleStreetView', () => {
     await act(async () => {
       root.render(element);
     });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    });
     return env.container;
   }
 
-  it('renders /api/streetview/static and switches to Street View Unavailable without badge on image error', async () => {
+  it('fetches /api/streetview/static via authenticated blob URL and switches to Street View Unavailable without badge on image error', async () => {
     const availabilityEvents: boolean[] = [];
+    const fetchedUrls: string[] = [];
     const container = await mount(
       <GoogleStreetView
         location={{ lat: -33.9249, lng: 18.4241 }}
         onAvailabilityChange={(available) => availabilityEvents.push(available)}
       />,
+      (async (input: RequestInfo | URL) => {
+        fetchedUrls.push(typeof input === 'string' ? input : input.toString());
+        return new Response(new Blob(['png-bytes'], { type: 'image/png' }), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }) as typeof fetch,
     );
+
+    assert.equal(fetchedUrls.length, 1);
+    assert.ok(fetchedUrls[0].includes('/api/streetview/static?lat=-33.9249&lng=18.4241'));
 
     const img = container.querySelector('img') as HTMLImageElement | null;
     assert.ok(img, 'should render Street View img for valid coordinates');
-    assert.ok(img.src.includes('/api/streetview/static?lat=-33.9249&lng=18.4241'));
+    assert.ok(img.src.startsWith('blob:google-street-view-test-'));
     assert.ok(
       container.querySelector('[data-testid="google-street-view-badge"]'),
       'should display Street View badge before error',
@@ -164,6 +198,25 @@ describe('GoogleStreetView', () => {
     );
     const unavailable = container.querySelector('[data-testid="google-street-view-unavailable"]');
     assert.ok(unavailable, 'should render local Street View Unavailable placeholder');
+    assert.ok(unavailable.textContent?.includes('Street View Unavailable'));
+    assert.deepEqual(findBlockedFallbackHosts(container.innerHTML), []);
+    assert.equal(availabilityEvents.at(-1), false);
+  });
+
+  it('switches to Street View Unavailable without badge when authenticated Street View fetch returns HTTP error', async () => {
+    const availabilityEvents: boolean[] = [];
+    const container = await mount(
+      <GoogleStreetView
+        location={{ lat: -33.9249, lng: 18.4241 }}
+        onAvailabilityChange={(available) => availabilityEvents.push(available)}
+      />,
+      (async () => new Response(null, { status: 404 })) as typeof fetch,
+    );
+
+    assert.equal(container.querySelector('img'), null);
+    assert.equal(container.querySelector('[data-testid="google-street-view-badge"]'), null);
+    const unavailable = container.querySelector('[data-testid="google-street-view-unavailable"]');
+    assert.ok(unavailable, 'should render local Street View Unavailable placeholder on HTTP failure');
     assert.ok(unavailable.textContent?.includes('Street View Unavailable'));
     assert.deepEqual(findBlockedFallbackHosts(container.innerHTML), []);
     assert.equal(availabilityEvents.at(-1), false);

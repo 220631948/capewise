@@ -61,6 +61,7 @@ import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { formatZarCompact } from '@/utils/formatters';
 import type { PropertyPDFData } from '@/utils/pdfGenerator';
+import { useAuthenticatedImageUrl } from '@/hooks/useAuthenticatedImageUrl';
 
 const FEATURE_POPUP_COMPACT_OPTIONS = {
   millionDecimals: 2,
@@ -199,9 +200,18 @@ export const FeaturePopupContent: React.FC<Omit<FeaturePopupProps, 'onClose'>> =
   ];
 
   const activePhoto = propertyPhotos[carouselIndex] ?? propertyPhotos[0];
-  const isCarouselStreetViewUnavailable = !hasValidCoords || Boolean(failedCarouselUrls[activePhoto.url]);
+  const { objectUrl: activeCarouselObjectUrl, error: carouselImageError } = useAuthenticatedImageUrl(
+    hasValidCoords ? activePhoto.url : null,
+  );
+  const isCarouselStreetViewUnavailable =
+    !hasValidCoords || Boolean(carouselImageError) || Boolean(failedCarouselUrls[activePhoto.url]);
+
   const modalImageUrl = `/api/streetview/static?lat=${lat}&lng=${lng}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`;
-  const isModalStreetViewUnavailable = !hasValidCoords || Boolean(failedModalUrls[modalImageUrl]);
+  const { objectUrl: modalStreetViewObjectUrl, error: modalImageError } = useAuthenticatedImageUrl(
+    showStreetViewModal && hasValidCoords ? modalImageUrl : null,
+  );
+  const isModalStreetViewUnavailable =
+    !hasValidCoords || Boolean(modalImageError) || Boolean(failedModalUrls[modalImageUrl]);
   
   let osint: any = null;
   if (typeof popupInfo.feature.properties?._osint === 'string') {
@@ -542,14 +552,16 @@ export const FeaturePopupContent: React.FC<Omit<FeaturePopupProps, 'onClose'>> =
                       setShowStreetViewModal(true);
                     }}
                   >
-                    <img
-                      src={activePhoto.url}
-                      alt={activePhoto.title}
-                      className="w-full h-full object-cover transition-opacity duration-300"
-                      onError={() => {
-                        setFailedCarouselUrls((prev) => ({ ...prev, [activePhoto.url]: true }));
-                      }}
-                    />
+                    {activeCarouselObjectUrl && (
+                      <img
+                        src={activeCarouselObjectUrl}
+                        alt={activePhoto.title}
+                        className="w-full h-full object-cover transition-opacity duration-300"
+                        onError={() => {
+                          setFailedCarouselUrls((prev) => ({ ...prev, [activePhoto.url]: true }));
+                        }}
+                      />
+                    )}
                   </button>
                 )}
 
@@ -840,14 +852,16 @@ export const FeaturePopupContent: React.FC<Omit<FeaturePopupProps, 'onClose'>> =
                 </div>
               ) : (
                 <>
-                  <img 
-                    src={modalImageUrl}
-                    alt={`Street View for ERF ${erfNo}`}
-                    className="w-full h-full object-cover"
-                    onError={() => {
-                      setFailedModalUrls((prev) => ({ ...prev, [modalImageUrl]: true }));
-                    }}
-                  />
+                  {modalStreetViewObjectUrl && (
+                    <img 
+                      src={modalStreetViewObjectUrl}
+                      alt={`Street View for ERF ${erfNo}`}
+                      className="w-full h-full object-cover"
+                      onError={() => {
+                        setFailedModalUrls((prev) => ({ ...prev, [modalImageUrl]: true }));
+                      }}
+                    />
+                  )}
 
                   {/* Orientation HUD Badge */}
                   <div
