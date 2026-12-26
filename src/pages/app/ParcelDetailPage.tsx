@@ -23,15 +23,14 @@
  *   - getLiveErfRecordById live cadastre fetch
  *   - calculatePropertyValuation integration
  *   - usePriceForecast / useMarketSegments / usePropertyRisk hooks
- *   - PropertyPDFReport + useReactToPrint
+ *   - Lazy-loaded secondary tab panels, dialogs, dossier PDF export, and ParcelPrintReportController
  *
  * DEPENDENCIES:
  *   - @/source_connectors/cctOpenDataClient
  *   - @/services/valuationService
- *   - @/components/property/*, @/components/risk/PropertyRiskPanel,
- *     @/components/ai/InsightPanel, @/components/charts/PriceForecastChart
+ *   - @/components/risk/PropertyRiskPanel, @/components/ai/InsightPanel
  *   - @/contexts/CompareContext
- *   - react-to-print
+ *   - Lazy-loaded secondary panels, dialogs, @/services/dossierPdfService, and @/components/report/ParcelPrintReportController
  *
  * DATA FLOW:
  *   Input:
@@ -40,6 +39,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Lazy-loaded all 14 secondary-tab, dialog, dossier PDF, and print
+ *     report modules on demand so initial /app/parcel/:parcelId visits only download
+ *     summary-tab code; extracted ParcelPrintReportController for on-demand printing.
  *   - 2026-12-24: Passed active parcel coordinates, area, zoning, suburb,
  *     erfNumber, parcelId, and municipalValuationZar into ComparableSalesPanel
  *     so ParcelDetailPage uses the shared cadastre-backed comparable engine.
@@ -67,9 +69,9 @@
  *     live cct-open-data response shape
  * ============================================================
  */
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { useParams, Link, useNavigate } from 'react-router';
-import { Map as MapIcon, ChevronRight, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Scale, Loader2 } from 'lucide-react';
+import { Map as MapIcon, ChevronRight, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Scale, Loader2, FileStack } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import { useToast } from '@/components/ui/useToast';
 import { downloadBlob } from '@/utils/blobDownload';
@@ -77,33 +79,96 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
-import { buildDossierPdfDocument } from '@/services/dossierPdfService';
-import { GoogleStreetView } from '@/components/map/GoogleStreetView';
-import { GoogleNearbyPlaces } from '@/components/map/GoogleNearbyPlaces';
-import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
-import { LinkToProjectDialog, type LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
+import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
 import { useCompareState } from '@/contexts/CompareContext';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { extractNearestProximity, isValidCoordinate, type ParcelProximitySummary } from '@/utils/parcelProximity';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
-import { PriceForecastChart } from '@/components/charts/PriceForecastChart';
 import { PropertyRiskPanel, formatRiskSubScoreDisplay } from '@/components/risk/PropertyRiskPanel';
 import { InsightPanel } from '@/components/ai/InsightPanel';
 import { usePriceForecast } from '@/hooks/usePriceForecast';
 import { useMarketSegments } from '@/hooks/useMarketSegments';
 import { usePropertyRisk } from '@/hooks/usePropertyRisk';
-import { PropertyWorkspacePanel } from '@/components/workspace/PropertyWorkspacePanel';
-import { useReactToPrint } from 'react-to-print';
-import { PropertyPDFReport } from '@/components/report/PropertyPDFReport';
-import { FileStack } from 'lucide-react';
-import { RatesServicesScorecard } from '@/components/property/RatesServicesScorecard';
 import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
-import { ComparableSalesPanel } from '@/components/property/ComparableSalesPanel';
-import { AIZoningPanel } from '@/components/property/AIZoningPanel';
-import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLPanel';
-import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+
+const AIZoningPanel = lazy(() =>
+  import('@/components/property/AIZoningPanel').then((m) => ({ default: m.AIZoningPanel }))
+);
+const PriceForecastChart = lazy(() =>
+  import('@/components/charts/PriceForecastChart').then((m) => ({ default: m.PriceForecastChart }))
+);
+const RatesServicesScorecard = lazy(() =>
+  import('@/components/property/RatesServicesScorecard').then((m) => ({ default: m.RatesServicesScorecard }))
+);
+const ComparableSalesPanel = lazy(() =>
+  import('@/components/property/ComparableSalesPanel').then((m) => ({ default: m.ComparableSalesPanel }))
+);
+const FutureValuationMLPanel = lazy(() =>
+  import('@/components/property/FutureValuationMLPanel').then((m) => ({ default: m.FutureValuationMLPanel }))
+);
+const GoogleStreetView = lazy(() =>
+  import('@/components/map/GoogleStreetView').then((m) => ({ default: m.GoogleStreetView }))
+);
+const GoogleNearbyPlaces = lazy(() =>
+  import('@/components/map/GoogleNearbyPlaces').then((m) => ({ default: m.GoogleNearbyPlaces }))
+);
+const UdzTaxSimulatorStudio = lazy(() =>
+  import('@/components/tax/UdzTaxSimulatorStudio').then((m) => ({ default: m.UdzTaxSimulatorStudio }))
+);
+const PropertyWorkspacePanel = lazy(() =>
+  import('@/components/workspace/PropertyWorkspacePanel').then((m) => ({ default: m.PropertyWorkspacePanel }))
+);
+const AddBookmarkDialog = lazy(() =>
+  import('@/components/map/AddBookmarkDialog').then((m) => ({ default: m.AddBookmarkDialog }))
+);
+const LinkToProjectDialog = lazy(() =>
+  import('@/components/workspace/LinkToProjectDialog').then((m) => ({ default: m.LinkToProjectDialog }))
+);
+const ParcelPrintReportController = lazy(() =>
+  import('@/components/report/ParcelPrintReportController').then((m) => ({
+    default: m.ParcelPrintReportController,
+  }))
+);
+
+const TabPanelSkeleton: React.FC<{ heightClass?: string }> = ({ heightClass = 'h-64' }) => (
+  <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-4 shadow-sm">
+    <Skeleton className="h-5 w-1/3" />
+    <Skeleton className={cn('w-full', heightClass)} />
+  </div>
+);
+
+interface PrintReportErrorBoundaryProps {
+  onError: (error: Error) => void;
+  children: React.ReactNode;
+}
+
+interface PrintReportErrorBoundaryState {
+  hasError: boolean;
+}
+
+class PrintReportErrorBoundary extends React.Component<
+  PrintReportErrorBoundaryProps,
+  PrintReportErrorBoundaryState
+> {
+  state: PrintReportErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): PrintReportErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error): void {
+    this.props.onError(error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return null;
+    }
+    return this.props.children;
+  }
+}
 
 export interface ParcelDetailPageProps {
   fetchParcelById?: typeof getLiveErfRecordById;
@@ -121,6 +186,8 @@ export const ParcelDetailPage = ({
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
   const [linkDialogNavigateOnCreate, setLinkDialogNavigateOnCreate] = useState(false);
   const [isDownloadingDossier, setIsDownloadingDossier] = useState(false);
+  const [printRequestId, setPrintRequestId] = useState(0);
+  const [isPreparingPrint, setIsPreparingPrint] = useState(false);
   const [proximity, setProximity] = useState<ParcelProximitySummary>({ transit: null, safety: null });
   const [isLoadingProximity, setIsLoadingProximity] = useState(false);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
@@ -146,10 +213,27 @@ export const ParcelDetailPage = ({
   });
   useAppTitleOverride(parcelTitleOverride);
 
-  const reportRef = React.useRef<HTMLDivElement>(null);
-  const handlePrint = useReactToPrint({
-    contentRef: reportRef,
-  });
+  const handleExportPdfDossier = () => {
+    if (isParcelActionDisabled || isPreparingPrint) return;
+    setIsPreparingPrint(true);
+    setPrintRequestId((prev) => prev + 1);
+  };
+
+  const handlePrintError = (err: Error) => {
+    setIsPreparingPrint(false);
+    setPrintRequestId(0);
+    toast({
+      title: 'PDF Export Failed',
+      description: err.message || 'Unable to prepare printable PDF dossier.',
+      variant: 'destructive',
+    });
+  };
+
+  useEffect(() => {
+    // Reset any pending print state when navigating to a different parcel
+    setIsPreparingPrint(false);
+    setPrintRequestId(0);
+  }, [parcelId]);
 
   useEffect(() => {
     // Guard: a rapid route change resolves this fetch after unmount (DEFECT-M2-002).
@@ -306,6 +390,7 @@ export const ParcelDetailPage = ({
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
 
+      const { buildDossierPdfDocument } = await import('@/services/dossierPdfService');
       const pdfBytes = await buildDossierPdfDocument({
         erfNumber,
         suburb,
@@ -466,11 +551,16 @@ export const ParcelDetailPage = ({
                 <Button 
                   variant="outline" 
                   size="sm" 
-                  onClick={() => handlePrint()}
+                  onClick={handleExportPdfDossier}
+                  disabled={isPreparingPrint}
                   className="border-state-success-border bg-state-success-bg text-state-success hover:bg-state-success/15 font-semibold"
                 >
-                  <FileStack className="w-4 h-4 mr-2 text-state-success" />
-                  Export PDF Dossier
+                  {isPreparingPrint ? (
+                    <Loader2 className="w-4 h-4 mr-2 text-state-success animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FileStack className="w-4 h-4 mr-2 text-state-success" />
+                  )}
+                  {isPreparingPrint ? 'Preparing PDF...' : 'Export PDF Dossier'}
                 </Button>
               )}
               <Button 
@@ -744,12 +834,14 @@ export const ParcelDetailPage = ({
               </div>
             </div>
 
-            <AIZoningPanel
-              zoningCode={parcelData?.zoning || 'N/A'}
-              zoningCategory={parcelData?.zoningCategory || 'N/A'}
-              municipality={parcelData?.allotmentArea || 'Cape Town'}
-              parcelData={parcelData}
-            />
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-48" />}>
+              <AIZoningPanel
+                zoningCode={parcelData?.zoning || 'N/A'}
+                zoningCategory={parcelData?.zoningCategory || 'N/A'}
+                municipality={parcelData?.allotmentArea || 'Cape Town'}
+                parcelData={parcelData}
+              />
+            </Suspense>
           </TabsContent>
           <TabsContent value="risk" className="mt-0 space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -848,10 +940,12 @@ export const ParcelDetailPage = ({
               <div className="pt-6 border-t border-surface-100">
                 <h4 className="text-sm font-bold text-surface-900 uppercase mb-4">Value Trajectory & Forecast</h4>
                 <div className="bg-surface-50 p-6 rounded-lg border border-surface-200">
-                  <PriceForecastChart 
-                    currentValue={valuation?.estimatedValue || 0} 
-                    growthRate={priceForecast?.growthRate || 0.05} 
-                  />
+                  <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+                    <PriceForecastChart 
+                      currentValue={valuation?.estimatedValue || 0} 
+                      growthRate={priceForecast?.growthRate || 0.05} 
+                    />
+                  </Suspense>
                   <p className="text-xs text-surface-500 mt-4 leading-relaxed italic">
                     * Automated projections incorporate historical cycle momentum and current market velocity.
                   </p>
@@ -862,7 +956,9 @@ export const ParcelDetailPage = ({
               <div className="pt-6 border-t border-surface-100 space-y-4">
                 <h4 className="text-sm font-bold text-surface-900 uppercase">CoCT Rates & Basic Service Charges</h4>
                 <div className="p-6 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
-                  <RatesServicesScorecard />
+                  <Suspense fallback={<Skeleton className="h-48 w-full" />}>
+                    <RatesServicesScorecard />
+                  </Suspense>
                 </div>
               </div>
 
@@ -870,37 +966,52 @@ export const ParcelDetailPage = ({
               <div className="pt-6 border-t border-surface-100 space-y-4">
                 <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis</h4>
                 <div className="p-1 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-sm">
-                  <ComparableSalesPanel
-                    parcelId={parcelData?.id ? String(parcelData.id) : parcelId}
-                    erfNumber={parcelData?.erfNumber ? String(parcelData.erfNumber) : undefined}
-                    parcelCoordinates={
-                      parcelData?.center &&
-                      typeof parcelData.center.lng === 'number' &&
-                      typeof parcelData.center.lat === 'number'
-                        ? [parcelData.center.lng, parcelData.center.lat]
-                        : Array.isArray(parcelData?.center) && parcelData.center.length >= 2
-                          ? [parcelData.center[0], parcelData.center[1]]
-                          : typeof parcelData?.centroidLng === 'number' &&
-                              typeof parcelData?.centroidLat === 'number'
-                            ? [parcelData.centroidLng, parcelData.centroidLat]
+                  <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+                    <ComparableSalesPanel
+                      parcelId={parcelData?.id ? String(parcelData.id) : parcelId}
+                      erfNumber={parcelData?.erfNumber ? String(parcelData.erfNumber) : undefined}
+                      parcelCoordinates={
+                        parcelData?.center &&
+                        typeof parcelData.center.lng === 'number' &&
+                        typeof parcelData.center.lat === 'number'
+                          ? [parcelData.center.lng, parcelData.center.lat]
+                          : Array.isArray(parcelData?.center) && parcelData.center.length >= 2
+                            ? [parcelData.center[0], parcelData.center[1]]
+                            : typeof parcelData?.centroidLng === 'number' &&
+                                typeof parcelData?.centroidLat === 'number'
+                              ? [parcelData.centroidLng, parcelData.centroidLat]
+                              : undefined
+                      }
+                      parcelAreaSqm={
+                        typeof parcelData?.properties?.SHAPE_Area === 'number'
+                          ? parcelData.properties.SHAPE_Area
+                          : typeof parcelData?.areaSqm === 'number'
+                            ? parcelData.areaSqm
                             : undefined
-                    }
-                    parcelAreaSqm={
-                      typeof parcelData?.properties?.SHAPE_Area === 'number'
-                        ? parcelData.properties.SHAPE_Area
-                        : typeof parcelData?.areaSqm === 'number'
-                          ? parcelData.areaSqm
-                          : undefined
-                    }
-                    zoning={parcelData?.zoning}
-                    suburb={parcelData?.allotmentArea || parcelData?.suburb}
-                    municipalValuationZar={officialRollValue ?? null}
-                  />
+                      }
+                      zoning={parcelData?.zoning}
+                      suburb={parcelData?.allotmentArea || parcelData?.suburb}
+                      municipalValuationZar={officialRollValue ?? null}
+                    />
+                  </Suspense>
                 </div>
               </div>
 
               {/* Machine Learning Future Valuation Engine Panel */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-64" />}>
+                  <FutureValuationMLPanel
+                    parcelData={parcelData}
+                    currentValuation={valuation?.estimatedValue ?? officialRollValue ?? undefined}
+                    zoning={parcelData?.zoning}
+                    suburb={parcelData?.allotmentArea}
+                    areaSqm={parcelData?.properties?.SHAPE_Area}
+                  />
+                </Suspense>
+              </div>
+          </TabsContent>
+          <TabsContent value="future_ml" className="mt-0 space-y-6">
+              <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
                 <FutureValuationMLPanel
                   parcelData={parcelData}
                   currentValuation={valuation?.estimatedValue ?? officialRollValue ?? undefined}
@@ -908,16 +1019,7 @@ export const ParcelDetailPage = ({
                   suburb={parcelData?.allotmentArea}
                   areaSqm={parcelData?.properties?.SHAPE_Area}
                 />
-              </div>
-          </TabsContent>
-          <TabsContent value="future_ml" className="mt-0 space-y-6">
-              <FutureValuationMLPanel
-                parcelData={parcelData}
-                currentValuation={valuation?.estimatedValue ?? officialRollValue ?? undefined}
-                zoning={parcelData?.zoning}
-                suburb={parcelData?.allotmentArea}
-                areaSqm={parcelData?.properties?.SHAPE_Area}
-              />
+              </Suspense>
           </TabsContent>
           <TabsContent value="context" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-8 shadow-sm">
                 <div>
@@ -933,10 +1035,12 @@ export const ParcelDetailPage = ({
                          Street Level Context
                        </h3>
                        <div className="aspect-video bg-surface-100 rounded-xl overflow-hidden border border-surface-200 shadow-inner relative group">
-                          <GoogleStreetView 
-                             location={parcelData.center} 
-                             className="w-full h-full"
-                          />
+                          <Suspense fallback={<Skeleton className="w-full h-full" />}>
+                            <GoogleStreetView 
+                               location={parcelData.center} 
+                               className="w-full h-full"
+                            />
+                          </Suspense>
                           <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-white text-[11px] px-2 py-0.5 rounded pointer-events-none">
                              Google Street View™
                           </div>
@@ -1007,7 +1111,9 @@ export const ParcelDetailPage = ({
                     </h3>
                     <div className="mt-1 text-sm text-surface-900 text-center">
                        {parcelData?.center && (
-                         <GoogleNearbyPlaces location={parcelData.center} />
+                         <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+                           <GoogleNearbyPlaces location={parcelData.center} />
+                         </Suspense>
                        )}
                     </div>
                   </div>
@@ -1030,62 +1136,78 @@ export const ParcelDetailPage = ({
               />
           </TabsContent>
           <TabsContent value="tax_udz" className="mt-0 space-y-6 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-800 p-6 shadow-sm">
-              <UdzTaxSimulatorStudio
-                feature={parcelData}
-                coord={
-                  parcelData?.center
-                    ? [parcelData.center.lng, parcelData.center.lat]
-                    : parcelData?.centroidLng && parcelData?.centroidLat
-                    ? [parcelData.centroidLng, parcelData.centroidLat]
-                    : undefined
-                }
-                onNavigateMapZone={() => navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })}
-              />
+              <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                <UdzTaxSimulatorStudio
+                  feature={parcelData}
+                  coord={
+                    parcelData?.center
+                      ? [parcelData.center.lng, parcelData.center.lat]
+                      : parcelData?.centroidLng && parcelData?.centroidLat
+                      ? [parcelData.centroidLng, parcelData.centroidLat]
+                      : undefined
+                  }
+                  onNavigateMapZone={() => navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })}
+                />
+              </Suspense>
           </TabsContent>
           <TabsContent value="workspace" className="mt-0 space-y-6 bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm">
-              <PropertyWorkspacePanel 
-                parcel={parcelData} 
-                valuation={valuation}
-                risk={propertyRisk}
-              />
+              <Suspense fallback={<TabPanelSkeleton heightClass="h-72" />}>
+                <PropertyWorkspacePanel 
+                  parcel={parcelData} 
+                  valuation={valuation}
+                  risk={propertyRisk}
+                />
+              </Suspense>
           </TabsContent>
           </>
           )}
         </div>
       </div>
 
-      <AddBookmarkDialog 
-        isOpen={bookmarkDialogOpen} 
-        onClose={() => setBookmarkDialogOpen(false)} 
-        currentFeatureId={parcelId || ''}
-      />
-
-      <LinkToProjectDialog
-        isOpen={linkDialogOpen}
-        onClose={() => setLinkDialogOpen(false)}
-        entityId={parcelId || parcelData?.id || ''}
-        entityLabel={parcelData?.erfNumber ? `ERF ${parcelData.erfNumber}` : `Parcel ${parcelId || ''}`}
-        entityType="feature"
-        entitySuburb={parcelData?.allotmentArea || undefined}
-        entityAddress={parcelData?.address || undefined}
-        defaultProjectTitle={
-          parcelData?.erfNumber
-            ? `ERF ${parcelData.erfNumber}${parcelData?.allotmentArea ? ` — ${parcelData.allotmentArea}` : ''}`
-            : ''
-        }
-        initialMode={linkDialogMode}
-        navigateOnCreate={linkDialogNavigateOnCreate}
-      />
-
-      {parcelData && (
-        <div className="hidden">
-          <PropertyPDFReport 
-            ref={reportRef}
-            properties={{ ...parcelData, ...parcelData.properties }}
-            lngLat={[parcelData.center?.lng || 18.423, parcelData.center?.lat || -33.918]}
-            layerId="parcels"
+      {bookmarkDialogOpen && (
+        <Suspense fallback={null}>
+          <AddBookmarkDialog 
+            isOpen={bookmarkDialogOpen} 
+            onClose={() => setBookmarkDialogOpen(false)} 
+            currentFeatureId={parcelId || ''}
           />
-        </div>
+        </Suspense>
+      )}
+
+      {linkDialogOpen && (
+        <Suspense fallback={null}>
+          <LinkToProjectDialog
+            isOpen={linkDialogOpen}
+            onClose={() => setLinkDialogOpen(false)}
+            entityId={parcelId || parcelData?.id || ''}
+            entityLabel={parcelData?.erfNumber ? `ERF ${parcelData.erfNumber}` : `Parcel ${parcelId || ''}`}
+            entityType="feature"
+            entitySuburb={parcelData?.allotmentArea || undefined}
+            entityAddress={parcelData?.address || undefined}
+            defaultProjectTitle={
+              parcelData?.erfNumber
+                ? `ERF ${parcelData.erfNumber}${parcelData?.allotmentArea ? ` — ${parcelData.allotmentArea}` : ''}`
+                : ''
+            }
+            initialMode={linkDialogMode}
+            navigateOnCreate={linkDialogNavigateOnCreate}
+          />
+        </Suspense>
+      )}
+
+      {parcelData && printRequestId > 0 && (
+        <PrintReportErrorBoundary key={printRequestId} onError={handlePrintError}>
+          <Suspense fallback={null}>
+            <ParcelPrintReportController
+              requestId={printRequestId}
+              properties={{ ...parcelData, ...parcelData.properties }}
+              lngLat={[parcelData.center?.lng || 18.423, parcelData.center?.lat || -33.918]}
+              layerId="parcels"
+              onPrintComplete={() => setIsPreparingPrint(false)}
+              onPrintError={handlePrintError}
+            />
+          </Suspense>
+        </PrintReportErrorBoundary>
       )}
     </Tabs>
   );

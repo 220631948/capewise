@@ -11,6 +11,7 @@
  *   - Test compare state integration (addToCompare, removeFromCompare, isComparing)
  *   - Test tab identifiers and structure ('summary', 'zoning', 'tax_udz', 'risk', 'market', 'future_ml', 'context', 'provenance', 'workspace')
  *   - Test risk color band classification
+ *   - Verify ParcelDetailPage.tsx contains no static imports for the 14 deferred secondary-tab, dialog, and PDF export modules
  *
  * ARCHITECTURE ROLE:
  *   Automated quality & unit test ensuring stability and P0 trust invariants for ParcelDetailPage.
@@ -18,6 +19,8 @@
  */
 
 import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 import { calculatePropertyValuation } from '@/services/valuationService.ts';
 
 console.log('--- Running ParcelDetailPage Unit & Invariant Tests ---');
@@ -291,6 +294,72 @@ async function runTests() {
     assert.strictEqual(riskBandColor('Unknown'), 'bg-surface-50 text-surface-700 border-surface-200');
 
     console.log('PASS: Risk band color styling utility mapping');
+  }
+
+  // Test 7: Static Contract — No Static Value Imports for the 14 Deferred Modules
+  {
+    const parcelDetailPath = path.join(process.cwd(), 'src/pages/app/ParcelDetailPage.tsx');
+    const source = fs.readFileSync(parcelDetailPath, 'utf8');
+
+    const staticValueImportLines = source
+      .split('\n')
+      .filter((line) => /^\s*import\s+(?!type\b)/.test(line));
+
+    const deferredModuleSpecifiers = [
+      '@/services/dossierPdfService',
+      '@/components/map/GoogleStreetView',
+      '@/components/map/GoogleNearbyPlaces',
+      '@/components/map/AddBookmarkDialog',
+      '@/components/workspace/LinkToProjectDialog',
+      '@/components/charts/PriceForecastChart',
+      '@/components/workspace/PropertyWorkspacePanel',
+      'react-to-print',
+      '@/components/report/PropertyPDFReport',
+      '@/components/property/RatesServicesScorecard',
+      '@/components/property/ComparableSalesPanel',
+      '@/components/property/AIZoningPanel',
+      '@/components/property/FutureValuationMLPanel',
+      '@/components/tax/UdzTaxSimulatorStudio',
+    ];
+
+    assert.strictEqual(deferredModuleSpecifiers.length, 14);
+
+    for (const specifier of deferredModuleSpecifiers) {
+      const escaped = specifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const staticImportRe = new RegExp(`from\\s+['"]${escaped}['"]`);
+      const offendingLine = staticValueImportLines.find((line) => staticImportRe.test(line));
+      assert.strictEqual(
+        offendingLine,
+        undefined,
+        `ParcelDetailPage.tsx must not statically import "${specifier}" (found: ${offendingLine})`
+      );
+    }
+
+    // LinkProjectMode should remain a type-only import
+    assert.ok(
+      /^\s*import\s+type\s+\{\s*LinkProjectMode\s*\}\s+from\s+['"]@\/components\/workspace\/LinkToProjectDialog['"]/m.test(
+        source
+      ),
+      'Expected LinkProjectMode to be imported as type-only'
+    );
+
+    // Dossier PDF service should be dynamically imported on demand
+    assert.ok(
+      source.includes("import('@/services/dossierPdfService')"),
+      'Expected dossierPdfService to be dynamically imported inside handleDownloadFeasibilityDossier'
+    );
+
+    // Print report controller should be lazy-loaded and mounted conditionally
+    assert.ok(
+      source.includes("import('@/components/report/ParcelPrintReportController')"),
+      'Expected ParcelPrintReportController to be lazy-loaded on demand'
+    );
+    assert.ok(
+      !source.includes('<PropertyPDFReport'),
+      'ParcelDetailPage.tsx must not mount PropertyPDFReport directly'
+    );
+
+    console.log('PASS: Static contract — 14 deferred modules excluded from ParcelDetailPage static imports');
   }
 
   console.log('All ParcelDetailPage unit tests passed successfully.');
