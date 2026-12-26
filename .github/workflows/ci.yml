@@ -62,6 +62,8 @@
 #     into security-compliance to block newly orphaned non-UI and UI modules.
 #   - 2026-12-25: retired legacy main branch from push/pull_request triggers; master is
 #     the sole trunk branch.
+#   - 2026-12-26: added fail-closed CI gate parity check (npm run qa:ci-parity) to
+#     security-compliance to prevent drift between ci.yml, package.json gates, and live docs.
 #   - 2026-12-26: extended workflow_dispatch with optional reason input and explicit
 #     per-ref concurrency grouping so targeted PR CI recovery dispatches prevent
 #     duplicate concurrent runs on the same PR branch without cancelling master runs.
@@ -112,7 +114,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -142,7 +144,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -166,7 +168,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -217,6 +219,12 @@ jobs:
       # documented bounded allowlists.
       - name: Verify module reachability
         run: npm run qa:reachability
+
+      # CI gate parity & obsolete-command hygiene: ensures every blocking CI gate is
+      # mirrored in package.json `gates` and AGENTS.md, and blocks retired commands
+      # or legacy branch references across live instruction surfaces and templates.
+      - name: Verify CI gate and documentation parity
+        run: npm run qa:ci-parity
 
       - name: Verify VITE_ secret names
         run: npm run security:env-names
@@ -271,7 +279,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -315,7 +323,7 @@ jobs:
 
       - name: Upload per-route axe diagnostic JSON artifacts
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: a11y-audit-diagnostics
           path: a11y-audit-out/
@@ -335,7 +343,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
