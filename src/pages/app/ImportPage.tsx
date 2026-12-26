@@ -42,6 +42,8 @@
  *   Output: polled job progress -> persisted tenant layer + enriched CSV export
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Use accessible <Table> with aria-labelledby and <TableHead>
+ *     in the GIS feature preview table to satisfy require-accessible-table.
  *   - 2026-12-24: Pass encoded resultLayerId via `?importLayer=` in View on Map
  *     link so MapPage activates imported_geojson and fits bounds to the layer.
  *   - 2026-12-21: Upgraded to full bulk address/erf CSV import workflow with
@@ -1229,19 +1231,19 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
                 {gisPreview.previewRows.length > 0 && (
                   <div className="space-y-2">
-                    <h3 className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                    <h3 id="import-gis-preview-heading" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
                       Feature Preview (first {gisPreview.previewRows.length} of {gisPreview.validFeatureCount.toLocaleString()} valid features)
                     </h3>
                     <div className="overflow-x-auto max-h-56 border border-surface-200 rounded bg-surface-50 text-xs">
-                      <table className="w-full text-left">
+                      <Table disableWrapper aria-labelledby="import-gis-preview-heading" className="w-full text-left text-xs">
                         <thead>
                           <tr className="border-b border-surface-300 bg-surface-100">
-                            <th className="px-2.5 py-1.5 font-medium text-surface-600">#</th>
-                            <th className="px-2.5 py-1.5 font-medium text-surface-600">Geometry</th>
+                            <TableHead className="h-auto px-2.5 py-1.5 font-medium text-surface-600">#</TableHead>
+                            <TableHead className="h-auto px-2.5 py-1.5 font-medium text-surface-600">Geometry</TableHead>
                             {gisPreview.headers.slice(0, 6).map((h) => (
-                              <th key={h} className="px-2.5 py-1.5 font-medium text-surface-600">
+                              <TableHead key={h} className="h-auto px-2.5 py-1.5 font-medium text-surface-600">
                                 {h}
-                              </th>
+                              </TableHead>
                             ))}
                           </tr>
                         </thead>
@@ -1260,7 +1262,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </Table>
                     </div>
                   </div>
                 )}
