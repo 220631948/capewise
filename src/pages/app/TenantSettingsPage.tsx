@@ -94,6 +94,7 @@ import {
   Users
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { Switch } from '@/components/ui/Switch';
@@ -1369,16 +1370,16 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                                 >
                                   {copiedKeyId === key.id ? <Check className="w-3.5 h-3.5 text-state-success" /> : <Copy className="w-3.5 h-3.5" />}
                                 </button>
-                                <button
-                                  type="button"
+                                <ToggleButton
+                                  variant="unstyled"
+                                  pressed={Boolean(key.isVisible)}
                                   onClick={() => toggleKeyVisibility(key.id)}
                                   aria-label={key.isVisible ? `Hide API Key ${key.name}` : `Reveal API Key ${key.name}`}
-                                  aria-pressed={Boolean(key.isVisible)}
                                   className="text-surface-400 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer"
                                   title={key.isVisible ? "Hide API Key" : "Reveal API Key"}
                                 >
                                   {key.isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                                </button>
+                                </ToggleButton>
                               </div>
                             </>
                           ) : (
@@ -1431,9 +1432,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                         { id: 'emerald', name: 'Bio Emerald', class: 'bg-state-success-solid border-state-success-border' },
                         { id: 'slate', name: 'Raw Slate', class: 'bg-surface-800 border-surface-200' }
                       ].map((preset) => (
-                        <button
+                        <ToggleButton
                           key={preset.id}
-                          type="button"
+                          variant="unstyled"
+                          pressed={themeAccent === preset.id}
                           onClick={() => setThemeAccent(preset.id)}
                           className={`
                             p-3 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition duration-150 hover:bg-surface-50 hover:bg-surface-50
@@ -1442,7 +1444,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                         >
                           <div className={`w-5 h-5 rounded-full ${preset.class}`} />
                           <span className="text-[10px] font-bold text-surface-800 leading-relaxed truncate max-w-full">{preset.name}</span>
-                        </button>
+                        </ToggleButton>
                       ))}
                     </div>
                   </div>

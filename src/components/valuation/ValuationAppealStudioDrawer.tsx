@@ -73,6 +73,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { useToast } from '@/components/ui/useToast';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
@@ -620,8 +621,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       Statutory Form Category (MPRA Section 49 / 50)
                     </span>
                     <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
+                      <ToggleButton
+                        variant="unstyled"
+                        pressed={formType === 'FORM_A_RESIDENTIAL'}
                         onClick={() => setFormType('FORM_A_RESIDENTIAL')}
                         className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
                           formType === 'FORM_A_RESIDENTIAL'
@@ -630,9 +632,10 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         }`}
                       >
                         Form A: Residential
-                      </button>
-                      <button
-                        type="button"
+                      </ToggleButton>
+                      <ToggleButton
+                        variant="unstyled"
+                        pressed={formType === 'FORM_B_COMMERCIAL'}
                         onClick={() => setFormType('FORM_B_COMMERCIAL')}
                         className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
                           formType === 'FORM_B_COMMERCIAL'
@@ -641,7 +644,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         }`}
                       >
                         Form B: Commercial
-                      </button>
+                      </ToggleButton>
                     </div>
                   </div>
 

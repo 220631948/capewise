@@ -70,6 +70,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { 
   ResponsiveContainer, 
@@ -580,8 +581,10 @@ export const FeatureVerificationPage: React.FC = () => {
                     {PERMISSION_BITS.map(p => {
                       const isSelected = selectedBits.includes(p.value);
                       return (
-                        <button
+                        <ToggleButton
                           key={p.bit}
+                          variant="unstyled"
+                          pressed={isSelected}
                           onClick={() => toggleBit(p.value)}
                           className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-50 border-primary-400 shadow-sm' : 'hover:bg-surface-50 border-surface-200'}`}
                         >
@@ -594,7 +597,7 @@ export const FeatureVerificationPage: React.FC = () => {
                           <span className="text-[9px] text-surface-600 leading-tight block mt-1 line-clamp-1">
                             {p.desc}
                           </span>
-                        </button>
+                        </ToggleButton>
                       );
                     })}
                   </div>
@@ -817,18 +820,22 @@ export const FeatureVerificationPage: React.FC = () => {
                   </div>
                   
                   <div className="flex bg-surface-900 text-white rounded-lg p-0.5 border border-primary-500/10 shrink-0">
-                    <button 
+                    <ToggleButton
+                      variant="unstyled"
+                      pressed={analyticMode === 'precinct'}
                       onClick={() => setAnalyticMode('precinct')}
                       className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'precinct' ? 'bg-primary-600 text-white' : 'text-surface-400 hover:text-white'}`}
                     >
                       Precinct Valuation
-                    </button>
-                    <button 
+                    </ToggleButton>
+                    <ToggleButton
+                      variant="unstyled"
+                      pressed={analyticMode === 'commercial'}
                       onClick={() => setAnalyticMode('commercial')}
                       className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'commercial' ? 'bg-primary-600 text-white' : 'text-surface-400 hover:text-white'}`}
                     >
                       Commercial Logs
-                    </button>
+                    </ToggleButton>
                   </div>
                 </div>
 

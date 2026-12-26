@@ -47,6 +47,7 @@
 import React, { useMemo } from 'react';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
 import { PropertySpatialContextCard } from '@/components/map/PropertySpatialContextCard';
 import { EnvironmentalHazardCard } from '@/components/planning/EnvironmentalHazardCard';
@@ -193,7 +194,8 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2 pt-1">
-            <Button
+            <ToggleButton
+              pressed={Boolean(showBuffer)}
               variant={showBuffer ? "secondary" : "primary"}
               size="sm"
               className="flex-1 min-h-[44px] text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
@@ -210,7 +212,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
                   Scan 500m Catchment
                 </>
               )}
-            </Button>
+            </ToggleButton>
 
             {showBuffer && onSaveBufferToDrawings && (
               <Button

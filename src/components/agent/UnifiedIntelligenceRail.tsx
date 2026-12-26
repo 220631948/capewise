@@ -84,6 +84,8 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { DisclosureButton } from '@/components/ui/DisclosureButton';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { Badge } from '@/components/ui/Badge';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { cn } from '@/lib/utils';
@@ -664,11 +666,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         {/* Execution Plan & Live Steps */}
         {steps.length > 0 && (
           <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
-            <button
-              type="button"
+            <DisclosureButton
+              expanded={expandedSections.steps}
+              controlsId="intelligence-rail-steps-panel"
               onClick={() => toggleSection('steps')}
-              aria-expanded={expandedSections.steps}
-              aria-controls="intelligence-rail-steps-panel"
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
               <div className="flex items-center gap-2">
@@ -677,7 +678,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 {isRunning && <Loader2 className="w-3.5 h-3.5 animate-spin text-primary-500" />}
               </div>
               {expandedSections.steps ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
+            </DisclosureButton>
 
             {expandedSections.steps && (
               <div id="intelligence-rail-steps-panel" className="divide-y divide-surface-200/60">
@@ -719,11 +720,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         {/* Evidence & Provenance Block */}
         {evidenceList.length > 0 && (
           <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
-            <button
-              type="button"
+            <DisclosureButton
+              expanded={expandedSections.evidence}
+              controlsId="intelligence-rail-evidence-panel"
               onClick={() => toggleSection('evidence')}
-              aria-expanded={expandedSections.evidence}
-              aria-controls="intelligence-rail-evidence-panel"
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
               <div className="flex items-center gap-2">
@@ -731,7 +731,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 <span>Captured Evidence ({evidenceList.length})</span>
               </div>
               {expandedSections.evidence ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
+            </DisclosureButton>
 
             {expandedSections.evidence && (
               <div id="intelligence-rail-evidence-panel" className="divide-y divide-surface-200/60">
@@ -811,11 +811,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         {/* Final Synthesized Answer */}
         {finalAnswer && (
           <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
-            <button
-              type="button"
+            <DisclosureButton
+              expanded={expandedSections.answer}
+              controlsId="intelligence-rail-answer-panel"
               onClick={() => toggleSection('answer')}
-              aria-expanded={expandedSections.answer}
-              aria-controls="intelligence-rail-answer-panel"
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
               <div className="flex items-center gap-2">
@@ -823,7 +822,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 <span>Synthesized Spatial Insight</span>
               </div>
               {expandedSections.answer ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
+            </DisclosureButton>
 
             {expandedSections.answer && (
               <div id="intelligence-rail-answer-panel" className="p-3.5 text-surface-800 leading-relaxed whitespace-pre-line text-xs font-sans">
@@ -854,7 +853,8 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       {/* Footer / Scratchpad Controls */}
       <div className="p-3 border-t border-surface-200 shrink-0 bg-surface-100/50 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <Button
+          <ToggleButton
+            pressed={isScratchpadVisible}
             size="sm"
             variant="ghost"
             onClick={toggleScratchpadVisibility}
@@ -864,7 +864,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           >
             {isScratchpadVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
             <span>Overlay ({scratchpadFeatures.features.length})</span>
-          </Button>
+          </ToggleButton>
 
           <Button
             size="sm"

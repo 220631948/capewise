@@ -52,6 +52,7 @@ import { Minimize2, Maximize2, Compass, AlertTriangle, RefreshCw } from 'lucide-
 import { cn } from '@/lib/utils';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import { AccessibleResizeHandle, ResizePresetMenu } from '@/components/ui/AccessibleResizeHandle';
+import { DisclosureButton } from '@/components/ui/DisclosureButton';
 
 const MIN_MINIMAP_WIDTH = 160;
 const MAX_MINIMAP_WIDTH = 400;
@@ -359,14 +360,14 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
               className="text-surface-500 hover:text-surface-900 dark:hover:text-surface-100"
             />
           )}
-          <button 
-            type="button"
+          <DisclosureButton
+            expanded={isOpen}
             onClick={() => setIsOpen(!isOpen)}
             aria-label={isOpen ? "Minimize mini-map" : "Maximize mini-map"}
             className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 hover:bg-surface-100 dark:hover:bg-surface-800 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
           >
             {isOpen ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
-          </button>
+          </DisclosureButton>
         </div>
       </div>
 

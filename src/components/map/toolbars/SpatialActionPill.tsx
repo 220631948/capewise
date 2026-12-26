@@ -79,6 +79,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import type { SelectionMode } from '@/hooks/useSpatialSelection';
 
 export interface SpatialActionPillProps {
@@ -246,8 +247,9 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               transition={{ duration: 0.15 }}
               className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[190px] rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/95 dark:bg-surface-900/95 p-1.5 shadow-xl backdrop-blur-md"
             >
-              <button
-                type="button"
+              <ToggleButton
+                variant="unstyled"
+                pressed={selectionMode === 'single'}
                 onClick={() => {
                   onSelectionModeChange('single');
                   setSelectMenuOpen(false);
@@ -264,9 +266,10 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                   <span>Single Select</span>
                   <span className="text-[10px] text-surface-500 font-medium">Click single parcel</span>
                 </div>
-              </button>
-              <button
-                type="button"
+              </ToggleButton>
+              <ToggleButton
+                variant="unstyled"
+                pressed={selectionMode === 'multi'}
                 onClick={() => {
                   onSelectionModeChange('multi');
                   setSelectMenuOpen(false);
@@ -283,9 +286,10 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                   <span>Multi Select</span>
                   <span className="text-[10px] text-surface-500 font-medium">Ctrl/Cmd + click to add</span>
                 </div>
-              </button>
-              <button
-                type="button"
+              </ToggleButton>
+              <ToggleButton
+                variant="unstyled"
+                pressed={selectionMode === 'box'}
                 onClick={() => {
                   onSelectionModeChange('box');
                   setSelectMenuOpen(false);
@@ -302,9 +306,10 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                   <span>Box / Rectangle</span>
                   <span className="text-[10px] text-surface-500 font-medium">Drag bounding box</span>
                 </div>
-              </button>
-              <button
-                type="button"
+              </ToggleButton>
+              <ToggleButton
+                variant="unstyled"
+                pressed={selectionMode === 'lasso'}
                 onClick={() => {
                   onSelectionModeChange('lasso');
                   setSelectMenuOpen(false);
@@ -321,7 +326,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                   <span>Lasso / Polygon</span>
                   <span className="text-[10px] text-surface-500 font-medium">Draw freeform boundary</span>
                 </div>
-              </button>
+              </ToggleButton>
               {onSelectByCircle && (
                 <button
                   type="button"
@@ -450,8 +455,9 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 transition={{ duration: 0.15 }}
                 className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[180px] rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/95 dark:bg-surface-900/95 p-1.5 shadow-xl backdrop-blur-md"
               >
-                <button
-                  type="button"
+                <ToggleButton
+                  variant="unstyled"
+                  pressed={drawMode === 'point'}
                   onClick={() => {
                     onDrawModeChange('point');
                     setDrawMenuOpen(false);
@@ -465,9 +471,10 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 >
                   <CircleDot className="w-4 h-4 shrink-0 text-primary-500" />
                   <span>Point Marker</span>
-                </button>
-                <button
-                  type="button"
+                </ToggleButton>
+                <ToggleButton
+                  variant="unstyled"
+                  pressed={drawMode === 'line'}
                   onClick={() => {
                     onDrawModeChange('line');
                     setDrawMenuOpen(false);
@@ -481,9 +488,10 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 >
                   <PenTool className="w-4 h-4 shrink-0 text-primary-500" />
                   <span>Line / Pathway</span>
-                </button>
-                <button
-                  type="button"
+                </ToggleButton>
+                <ToggleButton
+                  variant="unstyled"
+                  pressed={drawMode === 'polygon'}
                   onClick={() => {
                     onDrawModeChange('polygon');
                     setDrawMenuOpen(false);
@@ -497,9 +505,10 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 >
                   <Hexagon className="w-4 h-4 shrink-0 text-primary-500" />
                   <span>Polygon Parcel</span>
-                </button>
-                <button
-                  type="button"
+                </ToggleButton>
+                <ToggleButton
+                  variant="unstyled"
+                  pressed={drawMode === 'square' || drawMode === 'rectangle'}
                   onClick={() => {
                     onDrawModeChange('square');
                     setDrawMenuOpen(false);
@@ -513,7 +522,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 >
                   <Square className="w-4 h-4 shrink-0 text-primary-500" />
                   <span>Rectangle</span>
-                </button>
+                </ToggleButton>
               </motion.div>
             )}
           </AnimatePresence>

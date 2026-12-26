@@ -116,6 +116,7 @@ import {
 } from 'react-resizable-panels';
 import { cn } from '@/lib/utils';
 import { ChevronRight, Layers, X } from 'lucide-react';
+import { DisclosureButton } from '@/components/ui/DisclosureButton';
 import { ResizePresetMenu } from '@/components/ui';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
@@ -1002,14 +1003,14 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
                   Property Intelligence
                 </span>
-                <button
-                  type="button"
+                <DisclosureButton
+                  expanded={Boolean(isLayerOpen)}
                   onClick={onToggleLayer}
                   className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   aria-label="Close layers"
                 >
                   <X className="w-5 h-5" />
-                </button>
+                </DisclosureButton>
               </div>
               <div className="flex-1 overflow-y-auto overscroll-contain">
                 {layerPanelContent}
@@ -1098,15 +1099,15 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               </button>
             )}
             {!leftPanelContent && !isLayerOpen && onToggleLayer && (
-              <button
-                type="button"
+              <DisclosureButton
+                expanded={Boolean(isLayerOpen)}
                 onClick={onToggleLayer}
                 className="pointer-events-auto flex items-center gap-1.5 min-h-[44px] px-3 rounded-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-lg text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 aria-label="Open layer panel"
               >
                 <ChevronRight className="w-4 h-4" />
                 Layer
-              </button>
+              </DisclosureButton>
             )}
           </div>
         )}
@@ -1529,8 +1530,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               )}
 
               {sidebarCollapsed && (
-                <button
-                  type="button"
+                <DisclosureButton
+                  expanded={!sidebarCollapsed}
                   onClick={() => {
                     expandPanel(activeSidebarRef.current, '20%');
                     setSidebarCollapsed(false);
@@ -1542,12 +1543,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                   aria-label="Expand Navigation Sidebar"
                 >
                   <ChevronRight className="w-4 h-4 text-primary-400" />
-                </button>
+                </DisclosureButton>
               )}
 
               {layerCollapsed && (
-                <button
-                  type="button"
+                <DisclosureButton
+                  expanded={!layerCollapsed}
                   onClick={() => {
                     expandPanel(activeLayerPanelRef.current, '18%');
                     setLayerCollapsed(false);
@@ -1562,7 +1563,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                   aria-label="Expand Property Intelligence Panel"
                 >
                   <Layers className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-                </button>
+                </DisclosureButton>
               )}
             </div>
           </Panel>

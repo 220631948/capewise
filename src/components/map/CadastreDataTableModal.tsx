@@ -95,6 +95,7 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { formatExportToastSummary } from '@/utils/displayCopy';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Table, TableHead, SortableTableHead } from '@/components/ui/Table';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { ReorderControls } from '@/components/ui/ReorderControls';
 import {
   X,
@@ -889,7 +890,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               )}
             </div>
             <button type="button" onClick={()=> setShowPerColumnFilters(v=>!v)} aria-pressed={showPerColumnFilters} aria-label="Toggle per-column filters" className={cn('inline-flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', showPerColumnFilters? 'bg-primary-600 text-white border-primary-500':'bg-surface-800 hover:bg-surface-700 text-surface-300 border-surface-700')}><Filter className="h-4 w-4" aria-hidden /></button>
-            <button type="button" onClick={()=>setIsFullScreen(!isFullScreen)} aria-label={isFullScreen? "Exit Fullscreen":"Enter Fullscreen"} className="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white transition-colors border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px]">{isFullScreen ? <Minimize2 className="h-4 w-4" aria-hidden /> : <Maximize2 className="h-4 w-4" aria-hidden />}</button>
+            <ToggleButton variant="unstyled" pressed={isFullScreen} onClick={()=>setIsFullScreen(!isFullScreen)} aria-label={isFullScreen? "Exit Fullscreen":"Enter Fullscreen"} className="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white transition-colors border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px]">{isFullScreen ? <Minimize2 className="h-4 w-4" aria-hidden /> : <Maximize2 className="h-4 w-4" aria-hidden />}</ToggleButton>
             <button type="button" onClick={onClose} aria-label="Close Spreadsheet Modal" className="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white transition-colors border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px]"><X className="h-4 w-4" aria-hidden /></button>
           </div>
         </div>
@@ -904,7 +905,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               </div>
               <div className="hidden lg:flex items-center gap-1 bg-surface-900 p-1 rounded-xl border border-surface-800 text-xs shrink-0">
                 {[{id:'ALL',label:'All'},{id:'RESIDENTIAL',label:'Residential (SR/GR)'},{id:'BUSINESS',label:'Business (GB/MU)'},{id:'OPEN_SPACE',label:'Open Space'},{id:'UTILITY',label:'Utility'}].map(cat=>(
-                  <button key={cat.id} type="button" onClick={()=>setSelectedZoningCategory(cat.id)} className={cn('min-h-[44px] px-2.5 py-1 rounded-lg font-medium transition-[color,background-color,border-color,opacity,transform] text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', selectedZoningCategory===cat.id? 'bg-primary-600 text-white font-bold shadow-xs':'text-surface-400 hover:text-surface-200')}>{cat.label}</button>
+                  <ToggleButton key={cat.id} variant="unstyled" pressed={selectedZoningCategory===cat.id} onClick={()=>setSelectedZoningCategory(cat.id)} className={cn('min-h-[44px] px-2.5 py-1 rounded-lg font-medium transition-[color,background-color,border-color,opacity,transform] text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', selectedZoningCategory===cat.id? 'bg-primary-600 text-white font-bold shadow-xs':'text-surface-400 hover:text-surface-200')}>{cat.label}</ToggleButton>
                 ))}
               </div>
             </div>
@@ -971,9 +972,9 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                 <thead ref={tableHeaderRef} className="sticky top-0 z-[var(--z-tool-strip,30)] bg-surface-900 text-surface-300 border-b border-surface-800 text-[11px] font-mono uppercase tracking-wider select-none shadow-sm">
                   <tr>
                     <TableHead ref={selectColRef} className="h-auto py-3 px-2 w-8 text-center sticky left-0 z-[var(--z-tool-strip,30)] bg-surface-900 text-inherit border-r border-surface-800">
-                      <button type="button" onClick={handleToggleSelectAll} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded min-h-[44px] min-w-[44px]" title={sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id))?"Deselect All":"Select All"} aria-label="Toggle select all parcels">
+                      <ToggleButton variant="unstyled" pressed={sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id))} onClick={handleToggleSelectAll} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded min-h-[44px] min-w-[44px]" title={sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id))?"Deselect All":"Select All"} aria-label="Toggle select all parcels">
                         {sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id)) ? <CheckSquare className="h-4 w-4 text-primary-400" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}
-                      </button>
+                      </ToggleButton>
                     </TableHead>
                     <TableHead ref={indexColRef} className="h-auto py-3 px-2 w-8 text-center sticky left-[44px] z-[var(--z-tool-strip,30)] bg-surface-900 text-inherit border-r border-surface-800 shadow-[2px_0_4px_rgba(0,0,0,0.2)]">#</TableHead>
                     <SortableContext items={orderedVisibleColumns} strategy={horizontalListSortingStrategy}>

@@ -36,6 +36,8 @@
  *     ConnectionDashboard.tsx.
  *   - 2026-12-24: Deleted zero-caller primitives (MapFlythrough, ObservedChartContainer,
  *     ScrollScene, progress) from disk and removed their notes from this barrel.
+ *   - 2026-12-26: Added DisclosureButton and ToggleButton primitives for WCAG 2.2
+ *     SC 4.1.2 programmatic aria-expanded and aria-pressed state exposure.
  *
  * AI AGENT NOTES:
  *   - Add standard UI components here; heavy 3D modules and source-connected widgets (DataStatusBanner, ConnectionDashboard) must be imported directly
@@ -45,6 +47,8 @@
  */
 export { SkeletonBlock } from './SkeletonBlock';
 export { Button } from './Button';
+export { DisclosureButton, type DisclosureButtonProps } from './DisclosureButton';
+export { ToggleButton, type ToggleButtonProps, type ToggleButtonVariant } from './ToggleButton';
 export { Card, CardHeader, CardFooter, CardTitle, CardDescription, CardContent } from './Card';
 export { Input } from './Input';
 export { Dialog, DialogTrigger, DialogPortal, DialogClose, DialogOverlay, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription } from './Dialog';

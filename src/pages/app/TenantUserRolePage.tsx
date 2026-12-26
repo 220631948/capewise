@@ -45,6 +45,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { Shield, ArrowLeft, User, Check, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { useProfile } from '@/contexts/useProfile';
 import { canManageTeamMembers, normalizeRole } from '@/lib/roles';
 import { getTenantUsers, getTenantRoles, updateMemberRole, TenantRole } from '@/lib/tenancy';
@@ -188,8 +189,10 @@ export const TenantUserRolePage: React.FC = () => {
             </div>
             <div className="p-4 space-y-2 max-h-[500px] overflow-y-auto">
               {roles.map(role => (
-                <button
+                <ToggleButton
                   key={role.id}
+                  variant="unstyled"
+                  pressed={selectedRole === role.id}
                   onClick={() => setSelectedRole(role.id)}
                   className={`
                     w-full text-left p-3 rounded-lg border transition-all
@@ -203,7 +206,7 @@ export const TenantUserRolePage: React.FC = () => {
                     {(selectedRole === role.id) && <Check className="w-4 h-4 text-primary-600" />}
                   </div>
                   <p className={`text-xs mt-1 ${selectedRole === role.id ? 'text-primary-700' : 'text-surface-500'}`}>{role.description}</p>
-                </button>
+                </ToggleButton>
               ))}
             </div>
           </div>

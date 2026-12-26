@@ -63,6 +63,7 @@
 
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router';
+import { DisclosureButton } from '@/components/ui/DisclosureButton';
 import { 
   Layers, 
   SlidersHorizontal, 
@@ -354,8 +355,9 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
 
         {/* Bottom: Collapse Toggle & Tenant Switcher */}
         <div className="flex flex-col items-center gap-1 w-full">
-          <button
-            type="button"
+          <DisclosureButton
+            expanded={isExpanded}
+            controlsId="left-discovery-rail-drawer"
             onClick={() => {
               if (externalOnToggleExpanded) {
                 externalOnToggleExpanded();
@@ -365,12 +367,10 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             }}
             title={isExpanded ? 'Collapse Panel' : 'Expand Panel'}
             aria-label={isExpanded ? 'Collapse Discovery Panel' : 'Expand Discovery Panel'}
-            aria-expanded={isExpanded}
-            aria-controls="left-discovery-rail-drawer"
             className="flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
           >
             {isExpanded ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
-          </button>
+          </DisclosureButton>
         </div>
       </div>
 

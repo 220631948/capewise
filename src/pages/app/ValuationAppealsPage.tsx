@@ -80,6 +80,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { useToast } from '@/components/ui/useToast';
 import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
 import { useObjectorParticularsForm } from '@/components/valuation/useObjectorParticularsForm';
@@ -603,9 +604,10 @@ export const ValuationAppealsPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Quick Select Representative Parcels">
               <span className="text-xs text-surface-600 mr-1">Quick Select:</span>
               {QUICK_PARCELS.map((p) => (
-                <button
+                <ToggleButton
                   key={p.erf}
-                  type="button"
+                  variant="unstyled"
+                  pressed={activeParcel.erfNumber === p.erf}
                   onClick={() => handleSelectErf(p.erf)}
                   className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[36px] ${
                     activeParcel.erfNumber === p.erf
@@ -614,7 +616,7 @@ export const ValuationAppealsPage: React.FC = () => {
                   }`}
                 >
                   {p.label}
-                </button>
+                </ToggleButton>
               ))}
             </div>
           </div>
@@ -973,8 +975,9 @@ export const ValuationAppealsPage: React.FC = () => {
                     Select Statutory Form Category
                   </span>
                   <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
+                    <ToggleButton
+                      variant="unstyled"
+                      pressed={formType === 'FORM_A_RESIDENTIAL'}
                       onClick={() => setFormType('FORM_A_RESIDENTIAL')}
                       className={`rounded-xl border p-2.5 text-left text-xs font-medium transition-colors ${
                         formType === 'FORM_A_RESIDENTIAL'
@@ -983,9 +986,10 @@ export const ValuationAppealsPage: React.FC = () => {
                       }`}
                     >
                       Form A: Residential
-                    </button>
-                    <button
-                      type="button"
+                    </ToggleButton>
+                    <ToggleButton
+                      variant="unstyled"
+                      pressed={formType === 'FORM_B_COMMERCIAL'}
                       onClick={() => setFormType('FORM_B_COMMERCIAL')}
                       className={`rounded-xl border p-2.5 text-left text-xs font-medium transition-colors ${
                         formType === 'FORM_B_COMMERCIAL'
@@ -994,7 +998,7 @@ export const ValuationAppealsPage: React.FC = () => {
                       }`}
                     >
                       Form B: Commercial
-                    </button>
+                    </ToggleButton>
                   </div>
                 </div>
 

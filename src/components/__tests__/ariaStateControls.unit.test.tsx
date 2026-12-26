@@ -408,45 +408,45 @@ describe('In-place ARIA state attributes (WCAG 2.2 SC 4.1.2)', () => {
     const read = (relPath: string) => readFileSync(resolve(process.cwd(), relPath), 'utf8');
 
     const layerPanel = read('src/components/map/LayerPanel.tsx');
-    assert(layerPanel.includes('aria-expanded={!collapsedSections.activeLayers}'));
-    assert(layerPanel.includes('aria-controls="layer-panel-section-active-layers"'));
-    assert(layerPanel.includes('aria-expanded={!collapsedSections.municipalityFilter}'));
-    assert(layerPanel.includes('aria-controls="layer-panel-section-municipality-filter"'));
-    assert(layerPanel.includes('aria-expanded={!collapsedSections.basemaps}'));
-    assert(layerPanel.includes('aria-controls="layer-panel-section-basemaps"'));
+    assert(layerPanel.includes('expanded={!collapsedSections.activeLayers}'));
+    assert(layerPanel.includes('controlsId="layer-panel-section-active-layers"'));
+    assert(layerPanel.includes('expanded={!collapsedSections.municipalityFilter}'));
+    assert(layerPanel.includes('controlsId="layer-panel-section-municipality-filter"'));
+    assert(layerPanel.includes('expanded={!collapsedSections.basemaps}'));
+    assert(layerPanel.includes('controlsId="layer-panel-section-basemaps"'));
     assert(layerPanel.includes('aria-expanded={isOpen}'));
     assert(layerPanel.includes('aria-controls="layer-panel-body"'));
-    assert(layerPanel.includes('aria-checked={showProjectPulse}'));
-    assert(layerPanel.includes('aria-checked={showSuburbChoropleth}'));
-    assert(layerPanel.includes('aria-pressed={Boolean(isActive)}'));
+    assert(layerPanel.includes('checked={showProjectPulse}'));
+    assert(layerPanel.includes('checked={showSuburbChoropleth}'));
+    assert(layerPanel.includes('pressed={Boolean(isActive)}'));
     assert(layerPanel.includes('aria-pressed={isActive}'));
-    assert(layerPanel.includes("aria-pressed={baseMap === 'roadmap'}"));
-    assert(layerPanel.includes("aria-pressed={baseMap === 'terrain'}"));
-    assert(layerPanel.includes("aria-pressed={baseMap === 'hybrid'}"));
-    assert(layerPanel.includes("aria-pressed={baseMap === 'satellite'}"));
-    assert(layerPanel.includes('aria-pressed={mapTheme === t.id}'));
+    assert(layerPanel.includes("pressed={baseMap === 'roadmap'}"));
+    assert(layerPanel.includes("pressed={baseMap === 'terrain'}"));
+    assert(layerPanel.includes("pressed={baseMap === 'hybrid'}"));
+    assert(layerPanel.includes("pressed={baseMap === 'satellite'}"));
+    assert(layerPanel.includes('pressed={mapTheme === t.id}'));
 
     const leftRail = read('src/components/map/rail/LeftDiscoveryRail.tsx');
-    assert(leftRail.includes('aria-expanded={isExpanded}'));
-    assert(leftRail.includes('aria-controls="left-discovery-rail-drawer"'));
+    assert(leftRail.includes('expanded={isExpanded}'));
+    assert(leftRail.includes('controlsId="left-discovery-rail-drawer"'));
     assert(leftRail.includes('id="left-discovery-rail-drawer"'));
 
     const omniSearch = read('src/components/search/OmniSearchPalette.tsx');
     for (const mode of ['all', 'pages', 'address', 'places', 'ai', 'layers']) {
       assert(
-        omniSearch.includes(`aria-pressed={filterMode === '${mode}'}`),
-        `Expected OmniSearchPalette to bind aria-pressed for mode '${mode}'`
+        omniSearch.includes(`pressed={filterMode === '${mode}'}`),
+        `Expected OmniSearchPalette to bind ToggleButton pressed state for mode '${mode}'`
       );
     }
 
     const dealsPage = read('src/pages/app/DealsPage.tsx');
-    assert(dealsPage.includes("aria-pressed={selectedStageFilter === 'ALL'}"));
-    assert(dealsPage.includes('aria-pressed={selectedStageFilter === stg.id}'));
+    assert(dealsPage.includes("pressed={selectedStageFilter === 'ALL'}"));
+    assert(dealsPage.includes('pressed={selectedStageFilter === stg.id}'));
 
     const watchlistsPage = read('src/pages/app/WatchlistsPage.tsx');
-    assert(watchlistsPage.includes('aria-pressed={Boolean(wl.alertsEnabled)}'));
+    assert(watchlistsPage.includes('pressed={Boolean(wl.alertsEnabled)}'));
 
     const tenantSettingsPage = read('src/pages/app/TenantSettingsPage.tsx');
-    assert(tenantSettingsPage.includes('aria-pressed={Boolean(key.isVisible)}'));
+    assert(tenantSettingsPage.includes('pressed={Boolean(key.isVisible)}'));
   });
 });

@@ -89,6 +89,7 @@ import { NavigationControl, GeolocateControl, FullscreenControl, ScaleControl } 
 import { Loader2, AlertTriangle, Layers, RefreshCw, Compass, Crosshair, Maximize2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { getLayer } from '@/registry/mapLayerRegistry';
 
 // ============================================================
@@ -161,7 +162,8 @@ export const MapCanvasInlineControls: React.FC<{
   onResetNorth?: () => void;
   onLocate?: () => void;
   onToggleFullscreen?: () => void;
-}> = ({ mapRef, bearing = 0, pitch = 0, onResetNorth, onLocate, onToggleFullscreen }) => {
+  isFullscreen?: boolean;
+}> = ({ mapRef, bearing = 0, pitch = 0, onResetNorth, onLocate, onToggleFullscreen, isFullscreen = false }) => {
   const handleZoom = useCallback(
     (delta: number) => {
       const m = mapRef.current?.getMap?.() ?? mapRef.current;
@@ -217,14 +219,16 @@ export const MapCanvasInlineControls: React.FC<{
         </button>
       )}
       {onToggleFullscreen && (
-        <button
+        <ToggleButton
+          variant="unstyled"
+          pressed={isFullscreen}
           onClick={onToggleFullscreen}
           aria-label="Toggle fullscreen"
           title="Toggle fullscreen"
           className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
         >
           <Maximize2 className="h-4 w-4" />
-        </button>
+        </ToggleButton>
       )}
     </div>
   );

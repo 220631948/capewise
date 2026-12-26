@@ -40,6 +40,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Loader2, MapPin, Star, Bus, GraduationCap, Hospital, ShoppingBag, Utensils, Info } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { cn } from '@/lib/utils';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
@@ -150,7 +151,9 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2">
-        <button 
+        <ToggleButton
+          variant="unstyled"
+          pressed={!selectedCategory}
           onClick={() => setSelectedCategory(null)}
           className={cn(
             "px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border",
@@ -158,10 +161,12 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
           )}
         >
           All ({places.length})
-        </button>
+        </ToggleButton>
         {categories.map(([key, cat]) => (
-          <button 
+          <ToggleButton
             key={key}
+            variant="unstyled"
+            pressed={selectedCategory === key}
             onClick={() => setSelectedCategory(key)}
             className={cn(
                "px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border flex items-center gap-1.5",
@@ -170,7 +175,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
           >
             <cat.icon className={cn("h-3 w-3", selectedCategory === key ? "text-white" : cat.color)} />
             {cat.label} ({cat.count})
-          </button>
+          </ToggleButton>
         ))}
       </div>
 

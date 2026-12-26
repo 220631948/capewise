@@ -73,6 +73,7 @@ import {
 } from '../../services/neighborhoodProfile';
 import { AccessibilitySummary } from './AccessibilitySummary';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { AmenityCategoryCard } from './AmenityCategory';
 import { PropertyStreetViewFrame } from '../map/PropertyStreetViewFrame';
 
@@ -274,10 +275,10 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
           <span className="text-xs font-medium text-surface-600 dark:text-surface-300 shrink-0">Radius:</span>
           <div className="grid grid-cols-3 gap-2 flex-1">
             {ALLOWED_RADII.map(rad => (
-              <button
+              <ToggleButton
                 key={rad}
-                type="button"
-                aria-pressed={selectedRadius === rad}
+                variant="unstyled"
+                pressed={selectedRadius === rad}
                 onClick={() => setSelectedRadius(rad)}
                 className={`py-1.5 text-xs font-semibold rounded-lg border transition-all ${
                   selectedRadius === rad
@@ -286,7 +287,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 }`}
               >
                 {rad >= 1000 ? `${rad / 1000} km` : `${rad} m`}
-              </button>
+              </ToggleButton>
             ))}
           </div>
         </div>
@@ -372,9 +373,9 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
 
             {/* Category Filter Chips */}
             <div className="flex flex-wrap gap-1.5 pt-1">
-              <button
-                type="button"
-                aria-pressed={selectedCategoryFilter === 'all'}
+              <ToggleButton
+                variant="unstyled"
+                pressed={selectedCategoryFilter === 'all'}
                 onClick={() => setSelectedCategoryFilter('all')}
                 className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                   selectedCategoryFilter === 'all'
@@ -383,12 +384,12 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 }`}
               >
                 All Categories ({profileResult.totalAmenitiesCount})
-              </button>
+              </ToggleButton>
               {profileResult.categories.map(cat => (
-                <button
+                <ToggleButton
                   key={cat.category}
-                  type="button"
-                  aria-pressed={selectedCategoryFilter === cat.category}
+                  variant="unstyled"
+                  pressed={selectedCategoryFilter === cat.category}
                   onClick={() => setSelectedCategoryFilter(cat.category)}
                   className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                     selectedCategoryFilter === cat.category
@@ -397,7 +398,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                   }`}
                 >
                   {cat.label} ({cat.count})
-                </button>
+                </ToggleButton>
               ))}
             </div>
           </div>

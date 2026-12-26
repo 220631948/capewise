@@ -68,6 +68,7 @@ import type { DealRecord, DealStage } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/useToast';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
@@ -628,8 +629,9 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                             : 'bg-surface-900/80 border-surface-700/80 text-surface-200'
                         )}
                       >
-                        <button
-                          type="button"
+                        <ToggleButton
+                          variant="unstyled"
+                          pressed={isVerified}
                           onClick={() => handleToggleChecklistItem(item.id)}
                           className="mt-0.5 text-surface-400 hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded"
                           aria-label={`Toggle ${item.title}`}
@@ -639,7 +641,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                           ) : (
                             <Square className="w-4 h-4 text-surface-500" />
                           )}
-                        </button>
+                        </ToggleButton>
 
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap mb-0.5">

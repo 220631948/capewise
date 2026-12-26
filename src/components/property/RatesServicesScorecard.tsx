@@ -59,6 +59,7 @@ import {
   Calculator
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { formatZar } from '@/utils/formatters';
 import { useSiteReport } from '@/hooks/useSiteReport';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
@@ -243,8 +244,10 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
         
         <div className="flex items-center gap-1 self-stretch sm:self-auto bg-surface-900/60 p-0.5 border border-surface-800 rounded-lg">
           {['2024', '2025', '2026'].map((yr) => (
-            <button
+            <ToggleButton
               key={yr}
+              variant="unstyled"
+              pressed={selectedYear === yr}
               onClick={() => setSelectedYear(yr)}
               className={cn(
                 "flex-1 sm:flex-initial px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
@@ -254,7 +257,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               )}
             >
               FY{yr}
-            </button>
+            </ToggleButton>
           ))}
         </div>
       </div>

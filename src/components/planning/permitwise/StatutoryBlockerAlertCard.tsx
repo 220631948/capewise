@@ -60,6 +60,7 @@ import {
   AssessmentVerdict,
   BlockerEvidenceStatus,
 } from '@/services/permitwise/StatutoryHardBlockerService';
+import { DisclosureButton } from '@/components/ui/DisclosureButton';
 
 export const STATUTORY_BLOCKER_ADVISORY_DISCLAIMER =
   'Statutory blocker and gate findings are advisory and derived from available City of Cape Town and provincial spatial GIS records. Final statutory approval remains subject to the City of Cape Town Municipal Planning Tribunal (MPT) and competent authorities.';
@@ -195,14 +196,15 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
 
         {/* Expand/Collapse Toggle */}
         {(activeFindings.length > 0 || statutoryNotices.length > 0) && (
-          <button
-            type="button"
+          <DisclosureButton
+            expanded={expanded}
+            controlsId="statutory-blocker-findings"
             onClick={() => setExpanded(!expanded)}
             className="p-1 rounded text-surface-600 dark:text-surface-400 hover:bg-surface-200/50 dark:hover:bg-surface-700/50 transition-colors"
             aria-label={expanded ? 'Collapse findings' : 'Expand findings'}
           >
             {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
+          </DisclosureButton>
         )}
       </div>
 
@@ -223,7 +225,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
 
       {/* Detailed Findings & Notices (Collapsible) */}
       {expanded && (
-        <div className="space-y-3 pt-2 border-t border-current/15">
+        <div id="statutory-blocker-findings" className="space-y-3 pt-2 border-t border-current/15">
           {/* Active Findings List */}
           {activeFindings.length > 0 && (
             <div className="space-y-2">

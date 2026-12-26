@@ -47,6 +47,7 @@ import { useProjects } from '@/hooks/useProjects';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { AnnotationEditor } from '@/components/annotations/AnnotationEditor';
 import { EmptyState, Skeleton, Button, CollectionStateView, Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { MessageSquare, Search, Map as MapIcon } from 'lucide-react';
@@ -156,8 +157,10 @@ export const AnnotationsPage = () => {
         </div>
         <div className="flex items-center gap-1.5 p-1 bg-surface-100 rounded-xl border border-surface-200 overflow-x-auto max-w-full scrollbar-none">
           {['all', 'drawing', 'map', 'saved-map'].map((type) => (
-            <button
+            <ToggleButton
               key={type}
+              variant="unstyled"
+              pressed={filterType === type}
               onClick={() => setFilterType(type)}
               className={cn(
                 "px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap",
@@ -167,7 +170,7 @@ export const AnnotationsPage = () => {
               )}
             >
               {type.replace('-', ' ')}
-            </button>
+            </ToggleButton>
           ))}
         </div>
       </div>

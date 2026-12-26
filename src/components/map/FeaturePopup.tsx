@@ -52,6 +52,7 @@
  * ============================================================
  */
 import React, { useState, useMemo, lazy, Suspense } from 'react';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { Popup } from "react-map-gl/maplibre";
 import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
@@ -774,8 +775,10 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     { label: 'South (180°)', heading: 180 },
                     { label: 'West (270°)', heading: 270 }
                   ].map(dir => (
-                    <button
+                    <ToggleButton
                       key={dir.heading}
+                      variant="unstyled"
+                      pressed={svHeading === dir.heading}
                       onClick={() => setSvHeading(dir.heading)}
                       className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                         svHeading === dir.heading
@@ -784,7 +787,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                       }`}
                     >
                       {dir.label}
-                    </button>
+                    </ToggleButton>
                   ))}
                 </div>
               </div>
@@ -798,8 +801,10 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     { label: 'Horizon (0°)', pitch: 0 },
                     { label: 'Upper (+20°)', pitch: 20 }
                   ].map(p => (
-                    <button
+                    <ToggleButton
                       key={p.pitch}
+                      variant="unstyled"
+                      pressed={svPitch === p.pitch}
                       onClick={() => setSvPitch(p.pitch)}
                       className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                         svPitch === p.pitch
@@ -808,7 +813,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                       }`}
                     >
                       {p.label}
-                    </button>
+                    </ToggleButton>
                   ))}
                 </div>
               </div>

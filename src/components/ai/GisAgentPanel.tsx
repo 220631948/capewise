@@ -61,6 +61,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Bot, Play, Loader2, FileText, CheckCircle2, Sparkles, MapPin, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { IconButton } from '@/components/ui/IconButton';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
@@ -377,8 +378,10 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
         <div className="flex items-center justify-between">
           <div className="flex gap-1">
             {[1, 2, 3].map(p => (
-              <button
+              <ToggleButton
                 key={p}
+                variant="unstyled"
+                pressed={phase === p}
                 onClick={() => setPhase(p)}
                 className={cn(
                   "min-h-[44px] min-w-[44px] rounded flex items-center justify-center text-xs font-bold border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
@@ -386,7 +389,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
                 )}
               >
                 P{p}
-              </button>
+              </ToggleButton>
             ))}
           </div>
           <Button size="sm" onClick={runAgent} disabled={!query.trim() || isProcessing} className="gap-2">

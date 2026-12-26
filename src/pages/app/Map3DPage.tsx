@@ -73,6 +73,7 @@ import { useProfile } from '@/contexts/useProfile';
 import { SpatialDiagnosticsOverlay } from '@/components/map/SpatialDiagnosticsOverlay';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { ViewportHudShell, ViewportHudSlot, ViewportHudBottomSheet } from '@/components/ui/ViewportHudShell';
+import { ToggleButton } from '@/components/ui/ToggleButton';
 import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 
 export interface Viewpoint {
@@ -602,8 +603,9 @@ export const Map3DPage: React.FC = () => {
                 <Compass className="h-4 w-4 rotate-45" aria-hidden="true" />
               </button>
               <div className="h-px bg-surface-200 dark:bg-surface-300 my-0.5" aria-hidden="true" />
-              <button
-                type="button"
+              <ToggleButton
+                variant="unstyled"
+                pressed={isMapFullscreen}
                 onClick={() => setIsMapFullscreen(!isMapFullscreen)}
                 title={isMapFullscreen ? "Exit Fullscreen Immersive Viewport" : "Enter Fullscreen Immersive Viewport"}
                 aria-label={isMapFullscreen ? "Exit Fullscreen Immersive Viewport" : "Enter Fullscreen Immersive Viewport"}
@@ -616,7 +618,7 @@ export const Map3DPage: React.FC = () => {
                 ) : (
                   <Maximize2 className="h-4 w-4" aria-hidden="true" />
                 )}
-              </button>
+              </ToggleButton>
             </div>
 
             {/* HUD Telemetry Stats - Gated for developers */}
