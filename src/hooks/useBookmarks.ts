@@ -16,33 +16,35 @@
  *   Data-access hook backing bookmark UI, respecting multi-tenant isolation.
  *
  * KEY ELEMENTS:
- *   - Bookmark interface
- *   - useBookmarks(projectId?)
- *   - createBookmark / updateBookmark / deleteBookmark / fetchBookmarks
+ *   - Bookmark, UseBookmarksOptions, NewBookmarkInput interfaces/types
+ *   - useBookmarks(projectId?, options?)
+ *   - createBookmark / createBookmarksBatch / updateBookmark / deleteBookmark / fetchBookmarks
  *
  * DEPENDENCIES:
  *   - firebase/firestore
- *   - @/lib/safeFirestore (setDoc, updateDoc)
+ *   - @/lib/safeFirestore (setDoc, updateDoc, commitSetBatch)
  *   - @/lib/firebase (db), @/contexts/AuthContext
  *   - @/lib/firestoreUtils (sanitizeForFirestore)
  *   - @/hooks/useTenantFirestoreCollection
  *
  * DATA FLOW:
  *   Input:
- *     projectId?, authenticated user tenant context
+ *     projectId?, options?, authenticated user tenant context
  *   Output:
  *     bookmarks list + CRUD operations writing to the `bookmarks` collection
  *
  * CHANGE NOTES:
  *   - Subscriptions use useTenantFirestoreCollection (backed by useSafeFirestoreListener)
  *   - Keeps optimistic CRUD updates and rollback semantics local to this hook
+ *   - Added createBookmarksBatch and optional enabled flag; removed post-mutation
+ *     fetchBookmarks() scans in favor of live listener reconciliation.
  *
  * AI AGENT NOTES:
  *   - Bookmark can embed a serialized mapState for restoring viewports.
  * ============================================================
  */
 import { doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';
+import { setDoc, updateDoc, commitSetBatch } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
@@ -74,8 +76,15 @@ export interface Bookmark {
   };
 }
 
-export function useBookmarks(projectId?: string) {
+export interface UseBookmarksOptions {
+  enabled?: boolean;
+}
+
+export type NewBookmarkInput = Omit<Bookmark, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt'>;
+
+export function useBookmarks(projectId?: string, options?: UseBookmarksOptions) {
   const { user } = useAuth();
+  const enabled = options?.enabled ?? true;
   const {
     items: bookmarks,
     setItems: setBookmarks,
@@ -87,9 +96,10 @@ export function useBookmarks(projectId?: string) {
     listenerPrefix: 'bookmarks',
     errorFallback: 'Failed to load bookmarks.',
     filters: [{ field: 'projectId', value: projectId }],
+    enabled,
   });
 
-  const createBookmark = async (newBookmark: Omit<Bookmark, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt'>): Promise<string> => {
+  const createBookmark = async (newBookmark: NewBookmarkInput): Promise<string> => {
     if (!user) throw new Error("Must be logged in.");
     const id = crypto.randomUUID();
     const optimisticBookmark: Bookmark = {
@@ -114,11 +124,57 @@ export function useBookmarks(projectId?: string) {
         updatedAt: serverTimestamp(),
       });
       await setDoc(doc(db, 'bookmarks', id), bookmarkToSave);
-      await fetchBookmarks(); // reconcile with server state
       return id;
     } catch (err) {
       // Rollback: remove the optimistic entry.
       setBookmarks(prev => prev.filter(b => b.id !== id));
+      throw err;
+    }
+  };
+
+  const createBookmarksBatch = async (newBookmarks: ReadonlyArray<NewBookmarkInput>): Promise<string[]> => {
+    if (!user) throw new Error("Must be logged in.");
+    if (newBookmarks.length === 0) return [];
+
+    const tenantId = user.tenantId || user.uid;
+    const prepared = newBookmarks.map((newBookmark) => {
+      const id = crypto.randomUUID();
+      const timestamp = serverTimestamp();
+      const record: Bookmark = {
+        ...newBookmark,
+        id,
+        ownerUid: user.uid,
+        tenantId,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      } as Bookmark;
+      return {
+        id,
+        record,
+        operation: {
+          reference: doc(db, 'bookmarks', id),
+          data: record,
+        },
+      };
+    });
+
+    const createdIds = prepared.map((entry) => entry.id);
+
+    if (enabled) {
+      setBookmarks(prev => [...prepared.map((entry) => entry.record), ...prev]);
+    }
+
+    try {
+      await commitSetBatch(
+        db,
+        prepared.map((entry) => entry.operation),
+      );
+      return createdIds;
+    } catch (err) {
+      if (enabled) {
+        const createdIdSet = new Set<string>(createdIds);
+        setBookmarks(prev => prev.filter(b => !createdIdSet.has(b.id)));
+      }
       throw err;
     }
   };
@@ -132,7 +188,6 @@ export function useBookmarks(projectId?: string) {
 
     try {
       await updateDoc(doc(db, 'bookmarks', id), { ...updates, updatedAt: serverTimestamp() });
-      await fetchBookmarks();
     } catch (err) {
       // Rollback: restore previous snapshot.
       if (prevData) setBookmarks(prev => prev.map(b => b.id === id ? prevData : b));
@@ -150,7 +205,6 @@ export function useBookmarks(projectId?: string) {
 
     try {
       await deleteDoc(doc(db, 'bookmarks', id));
-      await fetchBookmarks();
     } catch (err) {
       // Rollback: restore removed entry.
       if (removed) setBookmarks([...prev, removed]);
@@ -158,5 +212,5 @@ export function useBookmarks(projectId?: string) {
     }
   };
 
-  return { bookmarks, isLoading, error, fetchBookmarks, createBookmark, updateBookmark, deleteBookmark };
+  return { bookmarks, isLoading, error, fetchBookmarks, createBookmark, createBookmarksBatch, updateBookmark, deleteBookmark };
 }

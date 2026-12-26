@@ -475,8 +475,10 @@ import { handleConsentPrerequisiteRequest } from './src/services/permitwise/Cons
 import {
   SolarSiteService,
   handleCreateSolarSiteRequest,
+  handleListSolarSitesRequest,
   handleGetSolarSiteRequest,
 } from './src/services/solar/SolarSiteService.ts';
+import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
@@ -645,6 +647,7 @@ import {
 } from './src/server/routes/earthEngineRoutes.ts';
 import {
   createPlanningDossierHandler,
+  createPermitwiseDossierCompileHandler,
   type PlanningDossierDependencies,
 } from './src/server/routes/planningDossierRoutes.ts';
 import {
@@ -670,6 +673,10 @@ import {
   evaluateEnrichmentTenantAccess,
   validatePropertyEnrichmentId,
 } from './src/server/routes/propertyEnrichmentRoutes.ts';
+import {
+  createGetTenantBrandingHandler,
+  createSaveTenantBrandingHandler,
+} from './src/server/routes/tenantBrandingRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
 const impersonateLimiter = rateLimit({
@@ -732,6 +739,13 @@ const adminWriteLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const tenantBrandingReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -2168,6 +2182,21 @@ async function startServer() {
       return sendSafeError(res, err, { message: 'Internal failure revoking invite' });
     }
   });
+
+  // Unified Tenant White-Label Branding API (reads/writes /tenants/{tenantId}/settings/branding)
+  const tenantBrandingDeps = { getDb, sanitizeAgentText };
+  app.get(
+    '/api/tenants/branding',
+    tenantBrandingReadLimiter,
+    requireAuth(),
+    createGetTenantBrandingHandler(tenantBrandingDeps)
+  );
+  app.put(
+    '/api/tenants/branding',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    createSaveTenantBrandingHandler(tenantBrandingDeps)
+  );
 
   const requireDbInitialized: express.RequestHandler = (_req, res, next) => {
     if (!getDb()) {
@@ -6491,8 +6520,16 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
-  // PBI-046: /app/solar Site Shell, Roof Capture, and Per-Site CRS
+  // Solar Screening & Tenant-Scoped Site Shell, Roof Capture, and Per-Site CRS
   // ---------------------------------------------------------------------------
+  app.get('/api/solar/screening', planningLimiter, async (req, res) => {
+    await handleGetScreeningMetricsRequest(req, res);
+  });
+
+  app.get('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleListSolarSitesRequest(req, res, solarSiteService);
+  });
+
   app.post('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleCreateSolarSiteRequest(req, res, solarSiteService);
   });
@@ -6560,6 +6597,14 @@ async function startServer() {
   app.get('/api/permitwise/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
+
+  // Server-side feasibility dossier compilation (guest-accessible, rate-limited,
+  // strictly validated) so ReportSealEngine / node:crypto never enter browser bundles.
+  app.post(
+    '/api/permitwise/parcels/:sg26/dossier/compile',
+    planningLimiter,
+    createPermitwiseDossierCompileHandler({ planningError })
+  );
 
   // PBI-032: authenticated registration of the client-computed feasibility
   // dossier into the cryptographic seal ledger so /api/reports/verify/:sealId

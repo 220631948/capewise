@@ -309,6 +309,7 @@ import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspens
 import { useLocation, useNavigate } from "react-router";
 import { recordMapActivity } from "@/components/map/RecentActivityUtils";
 import { InlineAlert } from "@/components/ui/InlineAlert";
+import { IconButton } from "@/components/ui/IconButton";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
 
 import {
@@ -1701,17 +1702,21 @@ export const MapPage = () => {
     );
   }, [debouncedUrlSyncSnapshot, setSearchParams]);
 
-  const handleShareMapLink = useCallback(async () => {
+  const getMapShareUrl = useCallback(() => {
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const pathname = typeof window !== 'undefined' ? window.location.pathname : '/app/map';
     const currentView = viewStateRef.current;
-    const shareUrl = buildMapShareUrl(origin, pathname, searchParams, {
+    return buildMapShareUrl(origin, pathname, searchParams, {
       lat: currentView.latitude,
       lng: currentView.longitude,
       zoom: currentView.zoom,
       activeLayers,
       baseMap: baseMap as string,
     });
+  }, [searchParams, activeLayers, baseMap]);
+
+  const handleShareMapLink = useCallback(async (): Promise<boolean> => {
+    const shareUrl = getMapShareUrl();
     try {
       if (!navigator?.clipboard?.writeText) {
         throw new Error('Clipboard API unavailable');
@@ -1722,14 +1727,16 @@ export const MapPage = () => {
         description: 'Share this URL to open the current viewport and active layers.',
         variant: 'success',
       });
+      return true;
     } catch {
       toast({
         title: 'Could not copy map link',
         description: shareUrl,
         variant: 'destructive',
       });
+      return false;
     }
-  }, [searchParams, activeLayers, baseMap, toast]);
+  }, [getMapShareUrl, toast]);
 
   // Responsive Layout Mutual Exclusivity: On <1280px viewports, auto-collapse panels
   useEffect(() => {
@@ -7082,14 +7089,15 @@ export const MapPage = () => {
                         Your drawn shape lies within <span className="font-bold text-state-error">{proximityAlert.distance}m</span> of <span className="font-bold text-state-error decoration-state-error/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
                       </p>
                     </div>
-                    <button
+                    <IconButton
                       type="button"
+                      size="compact"
+                      variant="ghost"
+                      icon={X}
                       onClick={() => setProximityAlert(null)}
-                      className="text-state-error hover:opacity-80 text-base leading-none p-0.5 transition-opacity shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
-                      aria-label="Dismiss alert"
-                    >
-                      &times;
-                    </button>
+                      className="text-state-error hover:text-state-error hover:bg-state-error/10"
+                      label="Dismiss alert"
+                    />
                   </div>
                 </InlineAlert>
               </motion.div>
@@ -7284,7 +7292,11 @@ export const MapPage = () => {
       {showCollaborationPanel && (
         <div className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 shadow-2xl rounded-2xl border border-surface-200">
           <Suspense fallback={null}>
-            <CollaborationPanel onClose={() => setShowCollaborationPanel(false)} />
+            <CollaborationPanel
+              onClose={() => setShowCollaborationPanel(false)}
+              getShareUrl={getMapShareUrl}
+              onShareMapLink={handleShareMapLink}
+            />
           </Suspense>
         </div>
       )}
