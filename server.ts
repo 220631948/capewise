@@ -636,6 +636,12 @@ import {
   type GeminiRouteDependencies,
 } from './src/server/routes/geminiRoutes.ts';
 import {
+  enforceTenantQuotaGate,
+  recordTenantQuotaUsage,
+  generateContentViaGateway,
+} from './src/server/ai/geminiGateway.ts';
+import { scrubObject } from './src/server/middleware/llmPayloadScrubber.ts';
+import {
   createEarthEngineStatusHandler,
   createEarthEngineCatalogHandler,
   createEarthEngineTileHandler,
@@ -1685,11 +1691,16 @@ async function startServer() {
     getDb,
     getAdminApp,
     getAdminAuth,
+    getSubscription: async (tenantId: string) => {
+      const db = getDb();
+      if (!db) return null;
+      return new SubscriptionStore({ db }).getSubscription(tenantId);
+    },
   };
 
   app.post('/api/gemini', geminiLimiter, createGeminiHandler(geminiRouteDeps));
 
-  app.post('/api/spatial-analyze', requireAuth(), createSpatialAnalyzeHandler(geminiRouteDeps));
+  app.post('/api/spatial-analyze', geminiLimiter, requireAuth(), createSpatialAnalyzeHandler(geminiRouteDeps));
 
   // Google Maps Platform Proxies limits
   const mapsLimiter = rateLimit({
@@ -4630,12 +4641,19 @@ async function startServer() {
     return res.json(COCT_UDZ_GEOJSON);
   });
 
-  app.post('/api/gisAgent', mapsLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/gisAgent', geminiLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
+
+    if (req.body && typeof req.body === 'object') {
+      try {
+        scrubObject(req.body);
+      } catch {
+        return res.status(500).json({ error: 'Payload could not be sanitised; request rejected.' });
+      }
+    }
 
     const { decodedToken, identity } = (req as AuthedRequest).auth;
-    const { query, phase } = req.body;
+    const { query, phase } = req.body ?? {};
     if (!query || typeof query !== 'string' || query.trim().length === 0) {
       return res.status(400).json({ error: 'Query is required as a non-empty string', code: 'INVALID_QUERY' });
     }
@@ -4646,6 +4664,14 @@ async function startServer() {
     const safeUserId = decodedToken.uid;
     const safeTenantId = identity.tenantId || decodedToken.tenantId || decodedToken.uid;
     const safePhase = String(typeof phase === 'string' ? phase : 'analysis').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, 64);
+
+    const quotaGate = await enforceTenantQuotaGate(db, safeTenantId);
+    if (!quotaGate.allowed) {
+      return res.status(quotaGate.status).json(quotaGate.body);
+    }
+    if (!db) {
+      return res.status(503).json({ error: 'Tenant quota service unavailable', code: 'TENANT_QUOTA_UNAVAILABLE' });
+    }
     
     const reportRef = db.collection('gis_reports').doc();
     await reportRef.set({
@@ -4667,15 +4693,7 @@ async function startServer() {
          const apiKey = process.env.GEMINI_API_KEY;
          if (!apiKey) throw new Error("Gemini API key missing");
          
-         const { GoogleGenAI, Type } = await import("@google/genai");
-         const ai = new GoogleGenAI({
-           apiKey,
-           httpOptions: {
-             headers: {
-               'User-Agent': 'aistudio-build',
-             }
-           }
-         });
+         const { Type } = await import("@google/genai");
          
           const systemPrompt = `
             You are an advanced GIS Agent specialized in analyzing Cape Town urban planning, real estate, and spatial datasets.
@@ -4692,7 +4710,8 @@ async function startServer() {
            Provide your detailed findings, reports, and recommendations in the 'insights' field as a clean, professionally formatted Markdown document.
          `;
          
-         const response = await ai.models.generateContent({
+         const response = await generateContentViaGateway({
+           apiKey,
            model: "gemini-3.5-flash",
            contents: systemPrompt,
            config: {
@@ -4734,13 +4753,23 @@ async function startServer() {
              }
            }
          });
+
+         const quotaRecorded = await recordTenantQuotaUsage(db, safeTenantId, quotaGate.quotaKey);
+         if (!quotaRecorded) {
+           console.error('[QUOTA] tenant quota increment failed for /api/gisAgent (fail closed):', quotaGate.quotaKey);
+           await reportRef.update({
+             status: 'error',
+             error: 'Tenant quota could not be recorded',
+           });
+           return;
+         }
          
          const dataText = response.text || "{}";
          let parsedData: Record<string, unknown> = {};
          try {
             parsedData = JSON.parse(dataText.trim());
-         } catch (e) {
-            console.error("Failed to parse Gemini GIS response JSON", e);
+         } catch {
+            console.error("Failed to parse Gemini GIS response JSON");
             parsedData = {
               insights: dataText,
               actionType: 'none'
@@ -4757,10 +4786,10 @@ async function startServer() {
             suggestedLayers: parsedData.suggestedLayers || [],
             completedAt: FieldValue.serverTimestamp()
          });
-       } catch (err) {
+       } catch (err: any) {
          await reportRef.update({
             status: 'error',
-            error: err.message
+            error: err instanceof Error ? err.message.slice(0, 500) : 'GIS analysis failed'
          });
        }
     })();

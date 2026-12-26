@@ -26,6 +26,85 @@ export interface EntitlementOptions {
   enforceQuota?: boolean;
 }
 
+export const PRO_PLAN_TIERS: ReadonlySet<string> = new Set(['pro', 'team', 'enterprise']);
+
+export function isProPlanTier(plan: unknown): plan is PlanTier {
+  return typeof plan === 'string' && PRO_PLAN_TIERS.has(plan);
+}
+
+export interface AdvancedAiEntitlementInput {
+  decodedToken?: Record<string, unknown> | null;
+  identity?: {
+    role?: string | null;
+    isSuperAdmin?: boolean;
+    tenantId?: string | null;
+  } | null;
+  tenantId?: string | null;
+  getSubscription?: (tenantId: string) => Promise<SubscriptionRecord | null>;
+}
+
+export interface AdvancedAiEntitlementResult {
+  allowed: boolean;
+  status?: 403 | 503;
+  code?: string;
+  error?: string;
+}
+
+/**
+ * Evaluate whether a verified caller is entitled to use advanced AI flags
+ * (`enableThinking` / `enableSearch`). Mirrors `createRequireEntitlement`:
+ *   1. Admin roles (`super_admin`, `tenant_admin`, or `isSuperAdmin`) are allowed.
+ *   2. Verified token custom claim `plan` in `pro | team | enterprise` is allowed.
+ *   3. Otherwise falls back to `getSubscription(tenantId)` for active paid tiers.
+ *   4. Unentitled callers are rejected with HTTP 403; store errors fail closed with 503.
+ */
+export async function checkAdvancedAiEntitlement(
+  input: AdvancedAiEntitlementInput,
+): Promise<AdvancedAiEntitlementResult> {
+  const role = input.identity?.role ?? (typeof input.decodedToken?.role === 'string' ? input.decodedToken.role : null);
+  const isSuperAdmin =
+    input.identity?.isSuperAdmin === true ||
+    input.decodedToken?.isSuperAdmin === true ||
+    input.decodedToken?.superAdmin === true;
+
+  if (isSuperAdmin || role === 'super_admin' || role === 'tenant_admin') {
+    return { allowed: true };
+  }
+
+  const tokenPlan = input.decodedToken?.plan;
+  if (isProPlanTier(tokenPlan)) {
+    return { allowed: true };
+  }
+
+  const tenantId =
+    input.tenantId ??
+    input.identity?.tenantId ??
+    (typeof input.decodedToken?.tenantId === 'string' ? input.decodedToken.tenantId : null);
+
+  if (tenantId && input.getSubscription) {
+    try {
+      const subscription = await input.getSubscription(tenantId);
+      if (subscription && subscription.status === 'active' && isProPlanTier(subscription.planId)) {
+        return { allowed: true };
+      }
+    } catch {
+      return {
+        allowed: false,
+        status: 503,
+        code: 'ENTITLEMENT_UNAVAILABLE',
+        error: 'Unable to verify commercial entitlement; service unavailable.',
+      };
+    }
+  }
+
+  return {
+    allowed: false,
+    status: 403,
+    code: 'FEATURE_ENTITLEMENT_REQUIRED',
+    error: 'Advanced AI features (thinking/search) require a Pro, Team, or Enterprise plan or admin role.',
+  };
+}
+
 export function createRequireEntitlement(
   deps: EntitlementDeps,
   featureKey: string,

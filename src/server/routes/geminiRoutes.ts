@@ -62,7 +62,7 @@
 
 import type { RequestHandler } from 'express';
 import crypto from 'crypto';
-import type { Auth } from 'firebase-admin/auth';
+import type { Auth, DecodedIdToken } from 'firebase-admin/auth';
 import { App } from 'firebase-admin/app';
 import { FieldValue, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
@@ -74,6 +74,18 @@ import {
   recordTenantQuotaCall,
   QUOTA_RESPONSES,
 } from '../quota/tenantQuotaGuard.ts';
+import { checkAdvancedAiEntitlement } from '../requireEntitlement.ts';
+import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
+import type { SubscriptionRecord } from '../../services/billing/types.js';
+import type { AuthedRequest } from '../authGuard.ts';
+import {
+  validateClientModel,
+  validateSystemInstruction,
+  validateActiveLayerIds,
+  enforceTenantQuotaGate,
+  recordTenantQuotaUsage,
+  generateContentViaGateway,
+} from '../ai/geminiGateway.ts';
 
 export interface GeminiRouteDependencies {
   adminAuth?: Auth | null;
@@ -81,6 +93,7 @@ export interface GeminiRouteDependencies {
   getAdminApp?: () => App | null;
   adminApp?: App | null;
   getDb?: () => Firestore | null;
+  getSubscription?: (tenantId: string) => Promise<SubscriptionRecord | null>;
 }
 
 const AREA_SUMMARY_CLASS_TTL_MS: Record<string, number> = {
@@ -132,17 +145,31 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     // The prompt itself was previously uncapped for chat/insights, unlike
     // message above. Real chat clients send `prompt`, not `message`, so this
     // branch must not be consumed by the chat check above.
+    let validatedClientModel = 'gemini-2.5-flash';
+    let validatedSystemInstruction: string | null = null;
     if (action === 'chat' || action === 'insights') {
       if (payload?.prompt !== undefined &&
           (typeof payload.prompt !== 'string' || payload.prompt.length > 8000)) {
         return res.status(400).json({ error: 'Prompt must be a string <= 8000 chars.' });
       }
+      const modelCheck = validateClientModel(payload?.model);
+      if (!modelCheck.ok) {
+        return res.status(400).json({ error: modelCheck.error });
+      }
+      validatedClientModel = modelCheck.value ?? 'gemini-2.5-flash';
+
+      const sysInstCheck = validateSystemInstruction(payload?.systemInstruction);
+      if (!sysInstCheck.ok) {
+        return res.status(400).json({ error: sysInstCheck.error });
+      }
+      validatedSystemInstruction = sysInstCheck.value ?? null;
     }
 
     // TD-1 (Resolved 2026-09-14): ID-gate expensive chat/insights actions —
     // mirror the areaSummary token-gate pattern. Runs AFTER input validation
     // above and BEFORE any model call below. parseQuery stays public
     // (cheap model + limiter + validation).
+    let chatDecodedToken: DecodedIdToken | null = null;
     if (action === 'chat' || action === 'insights') {
       const idToken = req.headers.authorization?.split('Bearer ')[1];
       if (!idToken) {
@@ -150,9 +177,33 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
       }
       try {
         if (!adminAuth) throw new Error('Firebase Admin Auth not initialized');
-        await adminAuth.verifyIdToken(idToken);
+        chatDecodedToken = await adminAuth.verifyIdToken(idToken);
       } catch {
         return res.status(401).json({ error: 'Invalid or expired ID token.' });
+      }
+
+      if (payload?.enableThinking || payload?.enableSearch) {
+        const entitlementTenantId =
+          (typeof chatDecodedToken?.tenantId === 'string' && chatDecodedToken.tenantId.trim().length > 0
+            ? chatDecodedToken.tenantId.trim()
+            : chatDecodedToken?.uid) ?? null;
+        const dbForEntitlement = resolveDb();
+        const getSubscription =
+          deps.getSubscription ??
+          (dbForEntitlement
+            ? (tId: string) => new SubscriptionStore({ db: dbForEntitlement }).getSubscription(tId)
+            : undefined);
+        const entitlement = await checkAdvancedAiEntitlement({
+          decodedToken: chatDecodedToken as Record<string, unknown>,
+          tenantId: entitlementTenantId,
+          getSubscription,
+        });
+        if (!entitlement.allowed) {
+          return res.status(entitlement.status).json({
+            error: entitlement.error,
+            code: entitlement.code,
+          });
+        }
       }
     }
     
@@ -177,18 +228,9 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     }
 
     try {
-      const { GoogleGenAI } = await import("@google/genai");
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          }
-        }
-      });
-
       if (action === 'parseQuery') {
-        const result = await ai.models.generateContent({
+        const result = await generateContentViaGateway({
+          apiKey,
           model: "gemini-3-flash-preview",
           contents: `Parse the following search query into spatial mapping filters JSON: "${payload.query}"
           
@@ -204,33 +246,55 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           Return ONLY the JSON object.`,
           config: {
             responseMimeType: "application/json",
-          }
+          },
+          defaultMaxOutputTokens: 1024,
         });
         return res.json({ text: result.text });
       } else if (action === 'chat' || action === 'insights') {
-        const config: any = {
-          systemInstruction: payload.systemInstruction,
-        };
-        
-        let targetModel = payload.model || "gemini-2.5-flash";
-        
+        const tenantId =
+          (typeof chatDecodedToken?.tenantId === 'string' && chatDecodedToken.tenantId.trim().length > 0
+            ? chatDecodedToken.tenantId.trim()
+            : chatDecodedToken?.uid) ?? '';
+        const quotaDb = resolveDb();
+        const quotaGate = await enforceTenantQuotaGate(quotaDb, tenantId);
+        if (!quotaGate.allowed) {
+          return res.status(quotaGate.status).json(quotaGate.body);
+        }
+
+        const config: Record<string, unknown> = {};
+        if (validatedSystemInstruction !== null) {
+          config.systemInstruction = validatedSystemInstruction;
+        }
+
+        let targetModel = validatedClientModel;
+
         if (payload.enableSearch) {
           targetModel = "gemini-3.5-flash";
           config.tools = [{ googleSearch: {} }];
         }
-        
+
         if (payload.enableThinking) {
           targetModel = "gemini-3.1-pro-preview";
           config.thinkingConfig = { thinkingBudgetTokens: 1024, thinkingLevel: "HIGH" };
-          // Disable maxOutputTokens when using thinking
-          delete config.maxOutputTokens;
         }
 
-        const result = await ai.models.generateContent({
+        const result = await generateContentViaGateway({
+          apiKey,
           model: targetModel,
-          contents: payload.prompt,
+          contents: payload.prompt ?? payload.message,
           config,
+          thinkingEnabled: Boolean(payload.enableThinking),
         });
+
+        const quotaRecorded = await recordTenantQuotaUsage(quotaDb, tenantId, quotaGate.quotaKey);
+        if (!quotaRecorded) {
+          console.error('[QUOTA] tenant quota increment failed (fail closed):', quotaGate.quotaKey);
+          return sendSafeError(res, new Error('tenant quota could not be recorded'), {
+            status: 503,
+            code: QUOTA_RESPONSES.recordFailed.code,
+            message: QUOTA_RESPONSES.recordFailed.error,
+          });
+        }
 
         return res.json({ text: result.text });
       } else if (action === 'areaSummary') {
@@ -310,8 +374,6 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const today = new Date().toISOString().split('T')[0];
         const quotaKey = `${tenantId}_${today}`;
         if (!quotaDb) {
-          // Firestore unavailable is indistinguishable from an unreadable
-          // counter, so the gate cannot open. Fail closed.
           console.error('[QUOTA] Firestore unavailable at quota gate (fail closed)');
           return res.status(503).json(QUOTA_RESPONSES.lookupUnavailable);
         }
@@ -325,8 +387,6 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
             return res.status(429).json(QUOTA_RESPONSES.exceeded(quota.used, quota.limit));
           }
         } catch (err) {
-          // checkTenantQuota absorbs read errors itself; a throw here means a
-          // bug, not a Firestore fault. Fail closed regardless.
           console.error('[QUOTA] unexpected quota-gate error (fail closed):', err);
           return res.status(503).json(QUOTA_RESPONSES.lookupUnavailable);
         }
@@ -573,9 +633,8 @@ Return JSON only.`;
         // Citation validator with one retry
         let validated: any = null;
         for (let attempt = 0; attempt < 2; attempt++) {
-          const { GoogleGenAI } = await import("@google/genai");
-          const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
-          const summary = await ai.models.generateContent({
+          const summary = await generateContentViaGateway({
+            apiKey,
             model: "gemini-3-flash-preview",
             contents: attempt === 1 ? `${prompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION. Every evidenceTable.sourceId MUST match an id in the packet's evidence array. Fix and retry.` : prompt,
             config: { responseMimeType: "application/json", temperature: 0.2 },
@@ -706,10 +765,19 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
   const resolveAdminReady = () =>
     (deps.getAdminApp ? deps.getAdminApp() : null) ??
     (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
+  const resolveDb = () => (deps.getDb ? deps.getDb() : null);
   return async (req, res) => {
     if (!resolveAdminReady()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
-    const { boundingBox, activeLayerIds = [], userPrompt } = req.body;
+    if (req.body && typeof req.body === 'object') {
+      try {
+        scrubObject(req.body);
+      } catch {
+        return res.status(500).json({ error: 'Payload could not be sanitised; request rejected.' });
+      }
+    }
+
+    const { boundingBox, activeLayerIds = [], userPrompt } = req.body ?? {};
     const apiKey = process.env.GEMINI_API_KEY;
     
     if (!apiKey) {
@@ -732,21 +800,35 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
       return res.status(400).json({ error: "Invalid payload: boundingBox must be an array of numbers" });
     }
 
-    if (activeLayerIds && (!Array.isArray(activeLayerIds) || activeLayerIds.some(s => typeof s !== 'string'))) {
-      return res.status(400).json({ error: "Invalid payload: activeLayerIds must be an array of strings" });
+    const layerCheck = validateActiveLayerIds(activeLayerIds);
+    if (!layerCheck.ok) {
+      return res.status(400).json({ error: layerCheck.error });
+    }
+    const validatedLayerIds = layerCheck.value;
+
+    const authCtx = (req as Partial<AuthedRequest>).auth;
+    const tenantId =
+      (typeof authCtx?.identity?.tenantId === 'string' && authCtx.identity.tenantId.trim().length > 0
+        ? authCtx.identity.tenantId.trim()
+        : null) ??
+      (typeof authCtx?.decodedToken?.tenantId === 'string' && authCtx.decodedToken.tenantId.trim().length > 0
+        ? authCtx.decodedToken.tenantId.trim()
+        : null) ??
+      authCtx?.identity?.uid ??
+      authCtx?.decodedToken?.uid ??
+      null;
+
+    if (!tenantId) {
+      return res.status(401).json({ error: 'Unauthorized: Missing authenticated tenant context.' });
+    }
+
+    const quotaDb = resolveDb();
+    const quotaGate = await enforceTenantQuotaGate(quotaDb, tenantId);
+    if (!quotaGate.allowed) {
+      return res.status(quotaGate.status).json(quotaGate.body);
     }
 
     try {
-      const { GoogleGenAI } = await import("@google/genai");
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build-spatial',
-          }
-        }
-      });
-
       // Context construction for the AI
       let spatialContext = "No specific viewport bounding box was provided.";
       if (boundingBox && boundingBox.length === 4) {
@@ -757,8 +839,8 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
 Approximate viewport center coordinates: Latitude ${centerLat.toFixed(5)}, Longitude ${centerLng.toFixed(5)}. This corresponds to a real-world location within the Cape Town metropolitan area or Western Cape region.`;
       }
 
-      const layersContext = activeLayerIds.length > 0 
-        ? `The user currently has these GIS layer IDs enabled: ${activeLayerIds.join(', ')}.`
+      const layersContext = validatedLayerIds.length > 0 
+        ? `The user currently has these GIS layer IDs enabled: ${validatedLayerIds.join(', ')}.`
         : "No active GIS layers are currently enabled.";
 
       const promptMessage = `
@@ -787,19 +869,31 @@ Your answers MUST adhere to the following rules:
 4. Recommend concrete technical or next-logical next checks (e.g., consulting the official City of Cape Town Zoning Map Viewer, requesting a Zoning Scheme Certificate, evaluating sub-surface soil conditions for slope stability, checking municipal service connection capacity, or filing physical Section 137 clearances).
 5. Structure your output with highly scannable Markdown headings, bullet points, and brief tables where appropriate to summarize zoning limits or potential overlay restrictions.`;
 
-      const response = await ai.models.generateContent({
+      const response = await generateContentViaGateway({
+        apiKey,
         model: "gemini-2.5-flash", // Using high-performance gemini-2.5-flash for real-time synthesis
         contents: promptMessage,
         config: {
           systemInstruction,
           temperature: 0.2, // Keep it precise and less creative
-        }
+        },
+        userAgent: 'aistudio-build-spatial',
       });
+
+      const quotaRecorded = await recordTenantQuotaUsage(quotaDb, tenantId, quotaGate.quotaKey);
+      if (!quotaRecorded) {
+        console.error('[QUOTA] tenant quota increment failed (fail closed):', quotaGate.quotaKey);
+        return sendSafeError(res, new Error('tenant quota could not be recorded'), {
+          status: 503,
+          code: QUOTA_RESPONSES.recordFailed.code,
+          message: QUOTA_RESPONSES.recordFailed.error,
+        });
+      }
 
       const text = response.text || "Failed to generate spatial analysis text.";
       res.json({ analysis: text, timestamp: new Date().toISOString() });
     } catch (err: any) {
-      console.error('Spatial Analyze error:', err);
+      console.error('Spatial Analyze error:', err instanceof Error ? err.message : 'unknown error');
       sendSafeError(res, err, { message: "Failed to synthesize geospatial text analysis" });
     }
   };
