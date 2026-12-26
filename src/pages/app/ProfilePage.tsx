@@ -73,7 +73,14 @@ import {
   Trash2,
   CheckCircle2,
   AlertTriangle,
+  Mail,
+  Clock,
 } from 'lucide-react';
+import {
+  getSupportCategoryLabel,
+  getSupportStatusLabel,
+  type SupportTicketSummary,
+} from '@/lib/supportTickets';
 import { VERIFIED_SOURCES } from '@/hooks/useSourceCatalog';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -107,7 +114,76 @@ export const ProfilePage = () => {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isSubmittingDeletion, setIsSubmittingDeletion] = useState(false);
   const [deletionTicketId, setDeletionTicketId] = useState<string | null>(null);
+  const [deletionReceiptSent, setDeletionReceiptSent] = useState<boolean | null>(null);
   const [deletionError, setDeletionError] = useState('');
+  const [supportTickets, setSupportTickets] = useState<SupportTicketSummary[]>([]);
+  const [ticketsLoading, setTicketsLoading] = useState(false);
+  const [ticketsError, setTicketsError] = useState('');
+
+  useEffect(() => {
+    if (!user || typeof user.getIdToken !== 'function') {
+      setSupportTickets([]);
+      setTicketsLoading(false);
+      setTicketsError('');
+      return;
+    }
+
+    let cancelled = false;
+    setTicketsLoading(true);
+    setTicketsError('');
+
+    const loadSupportTickets = async () => {
+      try {
+        const token = await user.getIdToken();
+        if (!token || cancelled) {
+          if (!cancelled) setTicketsLoading(false);
+          return;
+        }
+        const response = await fetch('/api/support/tickets', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (cancelled) return;
+        if (!response.ok) {
+          throw new Error(payload?.error || 'Could not load recent support requests.');
+        }
+        setSupportTickets(Array.isArray(payload?.tickets) ? payload.tickets : []);
+      } catch (err: any) {
+        if (!cancelled) {
+          setTicketsError(
+            err?.message === 'Failed to fetch'
+              ? 'Could not reach the server to load your support requests.'
+              : err?.message || 'Could not load recent support requests.',
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setTicketsLoading(false);
+        }
+      }
+    };
+
+    void loadSupportTickets();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const latestDeletionTicket =
+    supportTickets.find((ticket) => ticket.category === 'account_deletion') ?? null;
+  const activeDeletionTicketId = deletionTicketId || latestDeletionTicket?.referenceId || null;
+  const activeDeletionStatus = latestDeletionTicket
+    ? getSupportStatusLabel(latestDeletionTicket.status)
+    : 'Open';
+  const activeDeletionReceiptSent =
+    deletionTicketId !== null
+      ? deletionReceiptSent
+      : latestDeletionTicket
+        ? latestDeletionTicket.receiptSent
+        : null;
 
   const handleConfirmAccountDeletion = async () => {
     const accountEmail = user?.email?.trim();
@@ -151,7 +227,24 @@ export const ProfilePage = () => {
         throw new Error(payload?.error || 'Could not submit account deletion request.');
       }
 
-      setDeletionTicketId(String(payload.referenceId || payload.id || ''));
+      const newRefId = String(payload.referenceId || payload.id || '');
+      const didSendReceipt = Boolean(payload.receiptSent);
+      setDeletionTicketId(newRefId);
+      setDeletionReceiptSent(didSendReceipt);
+      if (newRefId) {
+        const createdTicket: SupportTicketSummary = {
+          id: newRefId,
+          referenceId: newRefId,
+          category: 'account_deletion',
+          status: 'open',
+          erfNumber: null,
+          suburb: null,
+          source: 'profile_settings',
+          receiptSent: didSendReceipt,
+          createdAt: new Date().toISOString(),
+        };
+        setSupportTickets((prev) => [createdTicket, ...prev.filter((item) => item.id !== newRefId)]);
+      }
       setIsDeleteDialogOpen(false);
     } catch (err: any) {
       setDeletionError(
@@ -737,20 +830,34 @@ export const ProfilePage = () => {
             for full details.
           </p>
 
-          {deletionTicketId && (
+          {activeDeletionTicketId && (
             <div
               role="status"
+              data-testid="profile-deletion-banner"
               className="flex items-start gap-2.5 rounded-lg border border-state-success/40 bg-surface-100 p-4 text-sm text-surface-900"
             >
               <CheckCircle2 className="h-5 w-5 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="space-y-1">
-                <p className="font-semibold">Account deletion request recorded</p>
+              <div className="space-y-1 flex-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-semibold">Account deletion request recorded</p>
+                  <Badge variant="outline" className="text-xs">
+                    {activeDeletionStatus}
+                  </Badge>
+                </div>
                 <p className="text-surface-700">
                   Reference ID:{' '}
-                  <span className="font-mono font-semibold text-primary-600 dark:text-primary-400">
-                    {deletionTicketId}
+                  <span className="font-mono font-semibold text-primary-600 dark:text-primary-400 break-all">
+                    {activeDeletionTicketId}
                   </span>
                 </p>
+                {activeDeletionReceiptSent !== null && (
+                  <p className="text-xs text-surface-600 flex items-center gap-1.5">
+                    <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {activeDeletionReceiptSent
+                      ? 'Confirmation email sent to your account email address.'
+                      : 'Request queued; save your reference ID for your records.'}
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -764,6 +871,60 @@ export const ProfilePage = () => {
               <span>{deletionError}</span>
             </div>
           )}
+
+          {ticketsLoading ? (
+            <p className="text-xs text-surface-600">Loading recent support requests…</p>
+          ) : ticketsError ? (
+            <p role="alert" className="text-xs text-state-error">
+              {ticketsError}
+            </p>
+          ) : supportTickets.length > 0 ? (
+            <div className="space-y-2 pt-1">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-surface-600">
+                Recent support &amp; data requests
+              </h4>
+              <ul className="space-y-2" data-testid="profile-support-history">
+                {supportTickets.slice(0, 5).map((ticket) => {
+                  const formattedDate = ticket.createdAt
+                    ? new Date(ticket.createdAt).toLocaleDateString('en-ZA', {
+                        year: 'numeric',
+                        month: 'short',
+                        day: 'numeric',
+                      })
+                    : null;
+                  return (
+                    <li
+                      key={ticket.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200 bg-surface-100 px-3 py-2.5 text-xs text-surface-800"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-semibold text-primary-600 dark:text-primary-400 break-all">
+                            {ticket.referenceId}
+                          </span>
+                          <span className="font-medium text-surface-900">
+                            {getSupportCategoryLabel(ticket.category)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-surface-600">
+                          {formattedDate && (
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="h-3 w-3" aria-hidden="true" />
+                              {formattedDate}
+                            </span>
+                          )}
+                          <span>{ticket.receiptSent ? 'Email receipt sent' : 'Queued'}</span>
+                        </div>
+                      </div>
+                      <Badge variant="outline" className="text-xs shrink-0">
+                        {getSupportStatusLabel(ticket.status)}
+                      </Badge>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link

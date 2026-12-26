@@ -52,12 +52,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import {
   SUPPORT_CATEGORY_OPTIONS,
+  getSupportCategoryLabel,
+  getSupportStatusLabel,
   isValidSupportEmail,
   parseSupportSearchParams,
   type SupportTicketCategory,
+  type SupportTicketSummary,
 } from '@/lib/supportTickets';
 import {
   HelpCircle,
@@ -67,6 +71,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   Send,
+  Mail,
+  Clock,
+  RefreshCw,
 } from 'lucide-react';
 
 type FAQ = {
@@ -86,26 +93,93 @@ export const SupportPage: React.FC = () => {
       'Submit a support, parcel data, account deletion, or POPIA/PAIA enquiry, and browse answers to common CapeWise questions.',
   });
 
+  const optionalAuth = useOptionalAuth();
+  const activeUser = optionalAuth?.user ?? auth?.currentUser ?? null;
+
   const [searchParams] = useSearchParams();
   const initialPrefill = parseSupportSearchParams(searchParams);
 
-  const [email, setEmail] = useState<string>(() => auth?.currentUser?.email || '');
+  const [email, setEmail] = useState<string>(() => activeUser?.email || '');
   const [category, setCategory] = useState<SupportTicketCategory>(initialPrefill.category);
   const [erfNumber, setErfNumber] = useState<string>(initialPrefill.erfNumber);
   const [suburb, setSuburb] = useState<string>(initialPrefill.suburb);
   const [message, setMessage] = useState<string>('');
   const [status, setStatus] = useState<SubmitStatus>('idle');
   const [referenceId, setReferenceId] = useState<string>('');
+  const [receiptSent, setReceiptSent] = useState<boolean | null>(null);
+  const [submittedEmail, setSubmittedEmail] = useState<string>('');
   const [submittedCategory, setSubmittedCategory] = useState<SupportTicketCategory>(
     initialPrefill.category,
   );
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; message?: string }>({});
   const [openFaqs, setOpenFaqs] = useState<Record<number, boolean>>({});
+  const [tickets, setTickets] = useState<SupportTicketSummary[]>([]);
+  const [ticketsLoading, setTicketsLoading] = useState<boolean>(false);
+  const [ticketsError, setTicketsError] = useState<string>('');
+  const [ticketsRefreshKey, setTicketsRefreshKey] = useState<number>(0);
 
   const formRef = useRef<HTMLFormElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
   const messageInputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (activeUser?.email) {
+      setEmail((prev) => (prev.trim() ? prev : activeUser.email || ''));
+    }
+  }, [activeUser?.email]);
+
+  useEffect(() => {
+    if (!activeUser || typeof activeUser.getIdToken !== 'function') {
+      setTickets([]);
+      setTicketsLoading(false);
+      setTicketsError('');
+      return;
+    }
+
+    let cancelled = false;
+    setTicketsLoading(true);
+    setTicketsError('');
+
+    const loadTickets = async () => {
+      try {
+        const token = await activeUser.getIdToken();
+        if (!token || cancelled) {
+          if (!cancelled) setTicketsLoading(false);
+          return;
+        }
+        const response = await fetch('/api/support/tickets', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (cancelled) return;
+        if (!response.ok) {
+          throw new Error(payload?.error || 'Could not load your recent support requests.');
+        }
+        setTickets(Array.isArray(payload?.tickets) ? payload.tickets : []);
+      } catch (err: any) {
+        if (!cancelled) {
+          setTicketsError(
+            err?.message === 'Failed to fetch'
+              ? 'Could not reach the server to load your support history.'
+              : err?.message || 'Could not load your recent support requests.',
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setTicketsLoading(false);
+        }
+      }
+    };
+
+    void loadTickets();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUser, ticketsRefreshKey]);
 
   useEffect(() => {
     const parsed = parseSupportSearchParams(searchParams);
@@ -284,9 +358,9 @@ export const SupportPage: React.FC = () => {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (auth?.currentUser && typeof auth.currentUser.getIdToken === 'function') {
+      if (activeUser && typeof activeUser.getIdToken === 'function') {
         try {
-          const token = await auth.currentUser.getIdToken();
+          const token = await activeUser.getIdToken();
           if (token) {
             headers.Authorization = `Bearer ${token}`;
           }
@@ -313,10 +387,29 @@ export const SupportPage: React.FC = () => {
         throw new Error(payload?.error || 'We could not record your support request.');
       }
 
-      setReferenceId(String(payload.referenceId || payload.id || ''));
+      const newRefId = String(payload.referenceId || payload.id || '');
+      const didSendReceipt = Boolean(payload.receiptSent);
+      setReferenceId(newRefId);
+      setReceiptSent(didSendReceipt);
+      setSubmittedEmail(trimmedEmail);
       setSubmittedCategory(category);
       setStatus('success');
       setMessage('');
+
+      if (activeUser && newRefId) {
+        const createdTicket: SupportTicketSummary = {
+          id: newRefId,
+          referenceId: newRefId,
+          category,
+          status: 'open',
+          erfNumber: erfNumber.trim() || null,
+          suburb: suburb.trim() || null,
+          source: 'support_page',
+          receiptSent: didSendReceipt,
+          createdAt: new Date().toISOString(),
+        };
+        setTickets((prev) => [createdTicket, ...prev.filter((item) => item.id !== newRefId)]);
+      }
     } catch (err: any) {
       setStatus('error');
       setErrorMessage(
@@ -400,6 +493,17 @@ export const SupportPage: React.FC = () => {
                 Your <span className="font-medium text-surface-100">{submittedCategoryLabel}</span>{' '}
                 request has been logged. Keep the reference ID below for your records.
               </p>
+              <div
+                data-testid="support-receipt-status"
+                className="flex items-start gap-2 rounded-md border border-surface-700 bg-surface-900/70 px-4 py-3 text-sm text-surface-200"
+              >
+                <Mail className="w-4 h-4 mt-0.5 shrink-0 text-primary-400" aria-hidden="true" />
+                <span>
+                  {receiptSent
+                    ? `A confirmation email with your reference ID has been sent to ${submittedEmail}.`
+                    : 'Your request is saved in our queue. Email receipt delivery is currently unavailable, so please save the reference ID below.'}
+                </span>
+              </div>
               <div className="rounded-md border border-surface-700 bg-surface-900 px-4 py-3">
                 <span className="block text-xs font-mono uppercase tracking-wider text-surface-300">
                   Ticket reference ID
@@ -417,6 +521,7 @@ export const SupportPage: React.FC = () => {
                   onClick={() => {
                     setStatus('idle');
                     setReferenceId('');
+                    setReceiptSent(null);
                     setErrorMessage('');
                   }}
                   className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-primary-500 px-4 text-sm font-semibold text-surface-950 hover:bg-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
@@ -611,6 +716,109 @@ export const SupportPage: React.FC = () => {
             </form>
           )}
         </section>
+
+        {/* Signed-in user's recent support ticket history */}
+        {activeUser && (
+          <section
+            aria-labelledby="support-history-heading"
+            className="bg-surface-900 border border-surface-800 rounded-xl p-6 sm:p-8 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-1">
+                <h2 id="support-history-heading" className="text-xl font-bold text-surface-50">
+                  Your recent support requests
+                </h2>
+                <p className="text-sm text-surface-300">
+                  Requests submitted while signed in remain listed here with their reference IDs and current status.
+                </p>
+              </div>
+              {!ticketsLoading && (
+                <button
+                  type="button"
+                  onClick={() => setTicketsRefreshKey((prev) => prev + 1)}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-surface-700 px-3 text-xs font-semibold text-surface-200 hover:text-surface-50 hover:border-surface-600 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  Refresh
+                </button>
+              )}
+            </div>
+
+            {ticketsLoading ? (
+              <p className="text-sm text-surface-300">Loading your recent support requests…</p>
+            ) : ticketsError ? (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-state-error/60 bg-surface-950/60 p-3 text-sm text-state-error"
+              >
+                <span className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  {ticketsError}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTicketsRefreshKey((prev) => prev + 1)}
+                  className="inline-flex min-h-[44px] items-center rounded-md border border-surface-700 px-3 text-xs font-semibold text-surface-100 hover:border-surface-500 cursor-pointer"
+                >
+                  Try again
+                </button>
+              </div>
+            ) : tickets.length === 0 ? (
+              <p className="text-sm text-surface-300">
+                You have not submitted any support requests while signed in yet.
+              </p>
+            ) : (
+              <ul className="space-y-3" data-testid="support-ticket-history">
+                {tickets.map((ticket) => {
+                  const formattedDate = ticket.createdAt
+                    ? new Date(ticket.createdAt).toLocaleDateString('en-ZA', {
+                        year: 'numeric',
+                        month: 'short',
+                        day: 'numeric',
+                      })
+                    : null;
+                  const parcelParts = [
+                    ticket.erfNumber ? `Erf ${ticket.erfNumber}` : null,
+                    ticket.suburb || null,
+                  ].filter(Boolean);
+
+                  return (
+                    <li
+                      key={ticket.id}
+                      data-testid="support-history-item"
+                      className="rounded-lg border border-surface-800 bg-surface-950/60 p-4 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono text-sm font-semibold text-primary-400 break-all">
+                          {ticket.referenceId}
+                        </span>
+                        <span className="inline-flex items-center rounded-full border border-surface-700 bg-surface-900 px-2.5 py-0.5 text-xs font-semibold text-surface-100">
+                          {getSupportStatusLabel(ticket.status)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-surface-300">
+                        <span className="font-medium text-surface-200">
+                          {getSupportCategoryLabel(ticket.category)}
+                        </span>
+                        {parcelParts.length > 0 && <span>{parcelParts.join(' · ')}</span>}
+                        {formattedDate && (
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                            {formattedDate}
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-1">
+                          <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+                          {ticket.receiptSent ? 'Email receipt sent' : 'Queued'}
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
 
         {/* Interactive FAQ Disclosures */}
         <section className="space-y-3" aria-labelledby="faq-heading">
