@@ -147,6 +147,7 @@ import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
 import { motion, AnimatePresence } from 'motion/react';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { MotionToggle } from '@/components/MotionToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
@@ -528,6 +529,9 @@ export const AppLayout = () => {
             <span id={connectivityDescId} className="sr-only">
               Click to re-check geospatial gateways
             </span>
+
+            {/* Global Reduced-Motion Pause/Resume Toggle */}
+            <MotionToggle />
 
             {/* Global Light/Dark Theme Switcher */}
             <ThemeToggle />
