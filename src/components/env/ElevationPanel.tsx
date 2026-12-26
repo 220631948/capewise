@@ -38,6 +38,7 @@
 import React, { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Mountain, AlertCircle } from 'lucide-react';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
 interface ElevationPanelProps {
   center: { lat: number; lng: number };
@@ -55,7 +56,7 @@ export const ElevationPanel: React.FC<ElevationPanelProps> = ({ center }) => {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch('/api/maps/elevation', {
+        const res = await fetchWithAuthRetry('/api/maps/elevation', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(center)

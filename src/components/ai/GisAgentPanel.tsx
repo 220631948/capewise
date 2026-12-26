@@ -48,8 +48,8 @@
  *   - 2026-09-04 UI/UX: phase steppers + overlay CTA meet 44px; status
  *     badges/meta/action copy minimum 11px.
  *   - 2026-12-25: Verified HTTP response status in runAgent with inline error
- *     feedback, stabilized polling interval across report updates, and added
- *     bounded polling timeout and consecutive error limits.
+ *     recovery guidance, stabilized polling interval across report updates,
+ *     and added bounded polling timeout and consecutive error limits.
  *
  * AI AGENT NOTES:
  *   - Guard on `actionType`/`coordinates` before dispatching events;
@@ -78,9 +78,14 @@ export interface GisAgentPanelProps {
   onClose?: () => void;
   pollIntervalMs?: number;
   pollTimeoutMs?: number;
+  maxPollDurationMs?: number;
   maxPollErrors?: number;
   fetchReportStatus?: (reportKey: string) => Promise<Partial<GisReport> | null>;
 }
+
+export const GIS_AGENT_POLL_INTERVAL_MS = DEFAULT_GIS_POLL_INTERVAL_MS;
+export const GIS_AGENT_MAX_POLL_DURATION_MS = DEFAULT_GIS_POLL_TIMEOUT_MS;
+export const GIS_AGENT_MAX_POLL_FAILURES = DEFAULT_GIS_MAX_POLL_ERRORS;
 
 interface GisReport {
   id: string;
@@ -120,9 +125,11 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
   onClose,
   pollIntervalMs = DEFAULT_GIS_POLL_INTERVAL_MS,
   pollTimeoutMs = DEFAULT_GIS_POLL_TIMEOUT_MS,
+  maxPollDurationMs,
   maxPollErrors = DEFAULT_GIS_MAX_POLL_ERRORS,
   fetchReportStatus = defaultFetchReportStatus,
 }) => {
+  const effectivePollTimeoutMs = maxPollDurationMs ?? pollTimeoutMs;
   const { profile } = useProfile();
   const [query, setQuery] = useState('');
   const [phase, setPhase] = useState(1);
@@ -173,17 +180,20 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
       }
 
       if (!response.ok) {
-        const serverMsg =
+        const detail =
           (typeof data?.error === 'string' && data.error) ||
           (typeof data?.message === 'string' && data.message) ||
-          `GIS agent request failed (HTTP ${response.status}).`;
-        setSubmitError(serverMsg);
+          response.statusText ||
+          'Request rejected';
+        setSubmitError(
+          `Failed to start GIS agent (${response.status}): ${detail}. Please retry or refine your query.`
+        );
         return;
       }
 
       const reportKey = typeof data?.reportId === 'string' ? data.reportId : '';
       if (!reportKey) {
-        setSubmitError('GIS agent did not return a report identifier.');
+        setSubmitError('GIS agent did not return a report identifier. Please retry your request.');
         return;
       }
 
@@ -202,9 +212,11 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
       ]);
       setQuery('');
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Unable to submit GIS agent request.';
-      setSubmitError(msg);
       console.error('Agent execution failed', e);
+      const message = e instanceof Error ? e.message : 'Unable to submit GIS agent request.';
+      setSubmitError(
+        `Unable to reach the GIS agent service (${message}). Check your connection and retry.`
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -267,7 +279,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
             };
             pollMetaRef.current.set(r.id, meta);
 
-            if (now - meta.startedAt >= pollTimeoutMs) {
+            if (now - meta.startedAt >= effectivePollTimeoutMs) {
               pollMetaRef.current.delete(r.id);
               updates.set(r.id, {
                 status: 'error',
@@ -286,7 +298,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
                   pollMetaRef.current.delete(r.id);
                 }
                 updates.set(r.id, data);
-              } else if (Date.now() - meta.startedAt >= pollTimeoutMs) {
+              } else if (Date.now() - meta.startedAt >= effectivePollTimeoutMs) {
                 pollMetaRef.current.delete(r.id);
                 updates.set(r.id, {
                   status: 'error',
@@ -332,7 +344,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
       cancelled = true;
       clearInterval(interval);
     };
-  }, [hasPendingReports, pollIntervalMs, pollTimeoutMs, maxPollErrors]);
+  }, [hasPendingReports, pollIntervalMs, effectivePollTimeoutMs, maxPollErrors]);
 
   return (
     <div className={cn("flex flex-col h-full bg-surface-50 border-l border-surface-200 z-30 shadow-2xl", className)}>

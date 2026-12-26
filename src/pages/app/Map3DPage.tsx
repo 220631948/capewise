@@ -74,6 +74,7 @@ import { SpatialDiagnosticsOverlay } from '@/components/map/SpatialDiagnosticsOv
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { ViewportHudShell, ViewportHudSlot, ViewportHudBottomSheet } from '@/components/ui/ViewportHudShell';
 import { ToggleButton } from '@/components/ui/ToggleButton';
+import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 
 export interface Viewpoint {
   name: string;
@@ -97,13 +98,8 @@ export function zoomToRangeMeters(zoom: number): number {
   return Math.round(BASE_RANGE_METERS * Math.pow(2, BASE_ZOOM - zoom));
 }
 
-function getTransitionDuration(defaultMs: number): number {
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      return 0;
-    }
-  }
-  return defaultMs;
+function getTransitionDuration(defaultMs: number, isMotionReduced: boolean): number {
+  return isMotionReduced ? 0 : defaultMs;
 }
 
 export const CAPE_TOWN_VIEWPOINTS: Viewpoint[] = [
@@ -164,6 +160,7 @@ export const Map3DPage: React.FC = () => {
   const { activeProject } = useWorkspace();
   const [webglAvailable] = useState(() => isWebGL2Available());
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
+  const { isMotionReduced } = useMotionPreference();
   const { isSuperAdmin, browseMode, setBrowseMode } = useProfile();
 
   const mapRef = useRef<MapRef | null>(null);
@@ -314,7 +311,7 @@ export const Map3DPage: React.FC = () => {
       zoom: vp.zoom,
       pitch: vp.tilt,
       bearing: vp.heading,
-      duration: getTransitionDuration(FLY_TO_DURATION_MS),
+      duration: getTransitionDuration(FLY_TO_DURATION_MS, isMotionReduced),
     });
     setCamera({
       center: { lat: vp.lat, lng: vp.lng },
@@ -332,7 +329,7 @@ export const Map3DPage: React.FC = () => {
     const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, currentZoom + delta));
     mapRef.current?.easeTo({
       zoom: nextZoom,
-      duration: getTransitionDuration(EASE_TO_DURATION_MS),
+      duration: getTransitionDuration(EASE_TO_DURATION_MS, isMotionReduced),
     });
     setCamera(prev => ({
       ...prev,
@@ -346,7 +343,7 @@ export const Map3DPage: React.FC = () => {
     const nextBearing = currentBearing + angle;
     mapRef.current?.easeTo({
       bearing: nextBearing,
-      duration: getTransitionDuration(EASE_TO_DURATION_MS),
+      duration: getTransitionDuration(EASE_TO_DURATION_MS, isMotionReduced),
     });
     setCamera(prev => ({
       ...prev,
