@@ -2,70 +2,57 @@
  * ============================================================
  * FILE: src/pages/app/__tests__/SuburbIndexPage.unit.test.tsx
  * PURPOSE:
- *   Unit test suite for SuburbIndexPage and SuburbTermsOfUseBanner
- *   covering terms-of-use persistence, synchronous first-render
- *   initialization, cancel navigation, Escape dismissal, gated
- *   /api/suburbs fetching, and localStorage error resilience.
+ *   Unit test suite for SuburbIndexPage and SuburbTermsOfUseBanner verifying
+ *   non-blocking table rendering, inline banner dismissal persistence under
+ *   `suburb-terms-acknowledged`, compact attribution footer visibility,
+ *   synchronous initial state without layout shift, safe fallback when
+ *   localStorage throws, and removal of legacy dead terms code.
  *
  * RESPONSIBILITIES:
- *   - Verify returning users with suburb-terms-acknowledged bypass the modal
- *   - Verify first-time users see the modal and /api/suburbs is not fetched
- *   - Verify accepting writes suburb-terms-acknowledged and unlocks SuburbTable
- *   - Verify clicking Not now navigates back or falls back to /app/map
- *   - Verify pressing Escape closes the modal and navigates away
- *   - Verify localStorage read/write exceptions fail safely
+ *   - Verify SuburbTable renders immediately on /app/suburbs and /app/suburbs?search=<suburb>
+ *     without any AlertDialog modal
+ *   - Verify inline banner discloses CoCT Open Data Portal, GV2025 roll, as-is disclaimer,
+ *     and CoCT Open Data Terms of Use link
+ *   - Verify clicking Dismiss hides the banner and persists `suburb-terms-acknowledged`
+ *   - Verify returning visits read `suburb-terms-acknowledged` synchronously and keep banner hidden
+ *   - Verify compact attribution footer stays visible before and after banner dismissal
+ *   - Verify safe fallback when localStorage.getItem / setItem throw errors
+ *   - Verify no legacy `suburb-dashboard-acknowledged` or `#data-status-banner` references remain
  *
  * ARCHITECTURE ROLE:
- *   Automated unit test protecting /app/suburbs terms-of-use gating UX.
+ *   Automated unit test protecting SuburbIndexPage provenance UX and accessibility.
  *
  * KEY ELEMENTS:
- *   - JSDOM + MemoryRouter + React 19 createRoot/act harness
- *   - SuburbIndexPage, SUBURB_TERMS_ACKNOWLEDGED_KEY
+ *   - jsdom + MemoryRouter + React 19 createRoot + act test harness
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, jsdom, react, react-dom/client, react-router
+ *   - node:test, node:assert/strict, node:fs, node:path, jsdom, react, react-dom/client, react-router
  *   - @/pages/app/SuburbIndexPage, @/components/suburb
  *
- * DATA FLOW:
- *   Input: localStorage state, MemoryRouter history, mocked fetch, DOM events
- *   Output: Verified DOM state, route transitions, localStorage payload, fetch calls
- *
  * CHANGE NOTES:
- *   - 2026-12-25: Initial unit test suite for unified terms storage key and cancel navigation.
- *
- * AI AGENT NOTES:
- *   - Self-contained test harness; mocks global fetch and localStorage without network calls.
+ *   - 2026-12-25: Initial test suite for inline provenance banner & unconditional table render.
  * ============================================================
  */
 
-import { register } from 'node:module';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import React, { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import fs from 'node:fs';
+import path from 'node:path';
+import { registerHooks } from 'node:module';
 import { JSDOM } from 'jsdom';
 
-// Stub CSS module imports (e.g. maplibre-gl/dist/maplibre-gl.css via suburb barrel) under Node ESM.
-const CSS_STUB_LOADER =
-  'data:text/javascript,' +
-  encodeURIComponent(
-    'export async function load(url, context, nextLoad) {' +
-      '  if (url.endsWith(".css")) {' +
-      '    return { format: "module", shortCircuit: true, source: "export default {};" };' +
-      '  }' +
-      '  return nextLoad(url, context);' +
-      '}',
-  );
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith('.css')) {
+      return { format: 'module', shortCircuit: true, source: 'export default {};' };
+    }
+    return nextLoad(url, context);
+  },
+});
 
-register(CSS_STUB_LOADER);
+const ROOT = process.cwd();
 
-const [{ SuburbIndexPage }, { SUBURB_TERMS_ACKNOWLEDGED_KEY }] = await Promise.all([
-  import('../SuburbIndexPage'),
-  import('@/components/suburb'),
-]);
-
-const SAMPLE_RESPONSE = {
+const MOCK_SUBURBS_RESPONSE = {
   suburbs: [
     {
       suburb: 'Camps Bay',
@@ -75,36 +62,61 @@ const SAMPLE_RESPONSE = {
       valueChangePct: 12.5,
       provenanceBadge: 'CCT Open Data Portal — municipal valuation roll GV2025',
     },
+    {
+      suburb: 'Sea Point',
+      medianValueZar: 12000000,
+      zarPerSqm: 28000,
+      propertyCount: 40,
+      valueChangePct: 10.1,
+      provenanceBadge: 'CCT Open Data Portal — municipal valuation roll GV2025',
+    },
   ],
-  total: 1,
+  total: 2,
   totalPages: 1,
 };
 
-function LocationDisplay() {
-  const location = useLocation();
-  return <div data-testid="current-route">{location.pathname + location.search}</div>;
-}
-
-interface TestHarness {
-  dom: JSDOM;
+interface DomHarness {
   doc: Document;
-  fetchCalls: string[];
-  mount: (initialEntries?: string[]) => Promise<void>;
+  win: JSDOM['window'];
+  mountPage: (initialEntry?: string) => Promise<void>;
   unmount: () => Promise<void>;
-  getCurrentRoute: () => string;
-  findButtonByText: (label: string) => HTMLButtonElement | null;
   click: (el: Element | null) => Promise<void>;
-  pressEscape: () => Promise<void>;
-  flush: () => Promise<void>;
 }
 
 async function withDom(
-  fn: (h: TestHarness) => Promise<void>,
-  options?: { storage?: Storage },
+  fn: (h: DomHarness) => Promise<void>,
+  options?: { throwingStorage?: boolean; initialStorage?: Record<string, string> },
 ): Promise<void> {
-  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/app/suburbs',
   });
+
+  if (options?.initialStorage) {
+    for (const [key, value] of Object.entries(options.initialStorage)) {
+      dom.window.localStorage.setItem(key, value);
+    }
+  }
+
+  const throwingStorage = {
+    get length() {
+      return 0;
+    },
+    clear() {
+      throw new Error('Storage disabled');
+    },
+    getItem() {
+      throw new Error('Storage read blocked');
+    },
+    key() {
+      throw new Error('Storage disabled');
+    },
+    removeItem() {
+      throw new Error('Storage disabled');
+    },
+    setItem() {
+      throw new Error('Storage write blocked');
+    },
+  } as unknown as Storage;
 
   const g = globalThis as Record<string, unknown>;
   const prev = {
@@ -120,18 +132,14 @@ async function withDom(
     CustomEvent: g.CustomEvent,
     MouseEvent: g.MouseEvent,
     KeyboardEvent: g.KeyboardEvent,
-    PointerEvent: g.PointerEvent,
     MutationObserver: g.MutationObserver,
     localStorage: g.localStorage,
     fetch: g.fetch,
-    IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
+    actEnv: g.IS_REACT_ACT_ENVIRONMENT,
     getComputedStyle: g.getComputedStyle,
     requestAnimationFrame: g.requestAnimationFrame,
     cancelAnimationFrame: g.cancelAnimationFrame,
-    ResizeObserver: g.ResizeObserver,
   };
-
-  const fetchCalls: string[] = [];
 
   g.window = dom.window;
   g.document = dom.window.document;
@@ -145,111 +153,89 @@ async function withDom(
   g.CustomEvent = dom.window.CustomEvent;
   g.MouseEvent = dom.window.MouseEvent;
   g.KeyboardEvent = dom.window.KeyboardEvent;
-  g.PointerEvent = dom.window.MouseEvent;
   g.MutationObserver = dom.window.MutationObserver;
-  g.localStorage = options?.storage ?? dom.window.localStorage;
+  g.localStorage = options?.throwingStorage ? throwingStorage : dom.window.localStorage;
   g.IS_REACT_ACT_ENVIRONMENT = true;
   g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
-  g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
-  g.cancelAnimationFrame = (id: number) => clearTimeout(id);
-  g.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-  g.fetch = async (input: RequestInfo | URL) => {
-    const url = typeof input === 'string' ? input : input.toString();
-    fetchCalls.push(url);
-    return new Response(JSON.stringify(SAMPLE_RESPONSE), {
+  const raf = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number;
+  const caf = (id: number) => clearTimeout(id);
+  dom.window.requestAnimationFrame = raf;
+  dom.window.cancelAnimationFrame = caf;
+  g.requestAnimationFrame = raf;
+  g.cancelAnimationFrame = caf;
+
+  g.fetch = async (input: string | URL) => {
+    const url = String(input);
+    const parsed = new URL(url, 'http://localhost');
+    const search = (parsed.searchParams.get('search') ?? '').trim().toLowerCase();
+    const suburbs = search
+      ? MOCK_SUBURBS_RESPONSE.suburbs.filter((s) => s.suburb.toLowerCase().includes(search))
+      : MOCK_SUBURBS_RESPONSE.suburbs;
+    return {
+      ok: true,
       status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    });
+      json: async () => ({
+        suburbs,
+        total: suburbs.length,
+        totalPages: 1,
+      }),
+    } as Response;
   };
 
-  let root: Root | null = null;
-  const container = dom.window.document.getElementById('root')!;
+  const ReactMod = await import('react');
+  const { act } = ReactMod;
+  const { createRoot } = await import('react-dom/client');
+  const { MemoryRouter, Route, Routes } = await import('react-router');
+  const { SuburbIndexPage } = await import('@/pages/app/SuburbIndexPage');
 
-  const flush = async () => {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    });
-  };
+  const container = dom.window.document.getElementById('app')!;
+  let root = createRoot(container);
 
-  const harness: TestHarness = {
-    dom,
+  const h: DomHarness = {
     doc: dom.window.document,
-    fetchCalls,
-    async mount(initialEntries = ['/app/suburbs']) {
+    win: dom.window,
+    mountPage: async (initialEntry = '/app/suburbs') => {
+      await act(async () => {
+        root.render(
+          ReactMod.createElement(
+            MemoryRouter,
+            { initialEntries: [initialEntry] },
+            ReactMod.createElement(
+              Routes,
+              null,
+              ReactMod.createElement(Route, {
+                path: '/app/suburbs',
+                element: ReactMod.createElement(SuburbIndexPage),
+              }),
+            ),
+          ),
+        );
+      });
+      // Flush async fetch microtasks
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    },
+    unmount: async () => {
+      await act(async () => {
+        root.unmount();
+      });
       root = createRoot(container);
+    },
+    click: async (el) => {
+      assert.ok(el, 'Expected element to exist before clicking');
       await act(async () => {
-        root!.render(
-          <MemoryRouter initialEntries={initialEntries}>
-            <LocationDisplay />
-            <Routes>
-              <Route path="/app/suburbs" element={<SuburbIndexPage />} />
-              <Route path="/app/map" element={<div data-testid="map-page">Map Workspace</div>} />
-              <Route
-                path="/app/parcels/:id"
-                element={<div data-testid="parcel-page">Parcel Detail</div>}
-              />
-              <Route
-                path="/app/areas/:slug"
-                element={<div data-testid="area-page">Area Detail</div>}
-              />
-            </Routes>
-          </MemoryRouter>,
-        );
+        (el as HTMLElement).click();
       });
-      await flush();
     },
-    async unmount() {
-      if (root) {
-        await act(async () => {
-          root!.unmount();
-        });
-        root = null;
-      }
-    },
-    getCurrentRoute() {
-      return dom.window.document.querySelector('[data-testid="current-route"]')?.textContent ?? '';
-    },
-    findButtonByText(label: string) {
-      const buttons = Array.from<HTMLButtonElement>(
-        dom.window.document.querySelectorAll('button'),
-      );
-      return buttons.find((btn) => btn.textContent?.trim() === label) ?? null;
-    },
-    async click(el: Element | null) {
-      assert.ok(el, 'Expected clickable element to exist');
-      await act(async () => {
-        el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
-      });
-      await flush();
-    },
-    async pressEscape() {
-      await act(async () => {
-        const target =
-          dom.window.document.querySelector('[role="alertdialog"]') ??
-          dom.window.document.activeElement ??
-          dom.window.document.body;
-        target.dispatchEvent(
-          new dom.window.KeyboardEvent('keydown', {
-            key: 'Escape',
-            code: 'Escape',
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-      });
-      await flush();
-    },
-    flush,
   };
 
   try {
-    await fn(harness);
+    await fn(h);
   } finally {
-    await harness.unmount();
+    await act(async () => {
+      root.unmount();
+    });
     g.window = prev.window;
     g.document = prev.document;
     g.HTMLElement = prev.HTMLElement;
@@ -262,136 +248,137 @@ async function withDom(
     g.CustomEvent = prev.CustomEvent;
     g.MouseEvent = prev.MouseEvent;
     g.KeyboardEvent = prev.KeyboardEvent;
-    g.PointerEvent = prev.PointerEvent;
     g.MutationObserver = prev.MutationObserver;
     g.localStorage = prev.localStorage;
     g.fetch = prev.fetch;
-    g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
+    g.IS_REACT_ACT_ENVIRONMENT = prev.actEnv;
     g.getComputedStyle = prev.getComputedStyle;
     g.requestAnimationFrame = prev.requestAnimationFrame;
     g.cancelAnimationFrame = prev.cancelAnimationFrame;
-    g.ResizeObserver = prev.ResizeObserver;
     dom.window.close();
   }
 }
 
-describe('SuburbIndexPage terms-of-use gate', () => {
-  it('renders SuburbTable immediately for returning users with suburb-terms-acknowledged', async () => {
-    await withDom(async (h) => {
-      localStorage.setItem(
-        SUBURB_TERMS_ACKNOWLEDGED_KEY,
-        JSON.stringify({ acknowledged: true, acknowledgedAt: '2026-12-20T10:00:00.000Z' }),
+describe('SuburbIndexPage inline provenance banner', () => {
+  it('renders SuburbTable immediately without a blocking AlertDialog on /app/suburbs and /app/suburbs?search=<suburb>', async () => {
+    await withDom(async ({ doc, mountPage, unmount }) => {
+      await mountPage('/app/suburbs');
+
+      assert.equal(doc.querySelector('[role="alertdialog"]'), null, 'Must not render blocking AlertDialog');
+      assert.ok(doc.body.textContent?.includes('Camps Bay'), 'SuburbTable must render immediately');
+      assert.ok(doc.body.textContent?.includes('Sea Point'), 'SuburbTable must render all rows');
+
+      const banner = doc.querySelector('section[aria-label="Data Provenance & Terms of Use"]');
+      assert.ok(banner, 'Inline provenance banner should be visible on first visit');
+      assert.ok(banner.textContent?.includes('General Valuation 2025 (GV2025)'));
+      assert.ok(banner.textContent?.includes('as-is'));
+      assert.ok(
+        banner.querySelector('a[href*="Valuations_Suburbs_for_2022_and_2025"]'),
+        'Banner must link to CoCT Open Data Portal',
+      );
+      assert.ok(
+        banner.querySelector('a[href="https://www.capetown.gov.za/General/Terms-of-use-open-data"]'),
+        'Banner must link to CoCT Open Data Terms of Use',
       );
 
-      await h.mount(['/app/suburbs?search=Camps%20Bay']);
+      // Verify WCAG AA dismiss button attributes
+      const dismissBtn = banner.querySelector(
+        'button[aria-label="Dismiss data provenance and terms notice"]',
+      );
+      assert.ok(dismissBtn, 'Dismiss button must have accessible aria-label');
+      assert.equal(dismissBtn.getAttribute('type'), 'button');
+      assert.ok(dismissBtn.className.includes('min-h-[44px]'), 'Dismiss button must meet 44px touch target');
+      assert.ok(dismissBtn.className.includes('focus-visible:ring-focus-ring'), 'Dismiss button must have visible focus ring');
 
-      assert.equal(h.doc.querySelector('[role="alertdialog"]'), null, 'Modal must not render for returning users');
-      assert.equal(h.doc.getElementById('data-status-banner'), null, 'Empty #data-status-banner must not exist');
-      assert.ok(h.doc.body.textContent?.includes('Camps Bay'), 'SuburbTable should display fetched suburb');
-      assert.equal(h.fetchCalls.length, 1, 'Expected one /api/suburbs fetch');
-      assert.ok(h.fetchCalls[0].includes('search=Camps+Bay'), 'Expected search query parameter forwarded');
+      // Re-mount with ?search=Camps%20Bay
+      await unmount();
+      await mountPage('/app/suburbs?search=Camps%20Bay');
+      assert.equal(doc.querySelector('[role="alertdialog"]'), null);
+      assert.ok(doc.body.textContent?.includes('Camps Bay'));
+      assert.ok(!doc.body.textContent?.includes('Sea Point'));
     });
   });
 
-  it('gates /api/suburbs until first-time user accepts and persists suburb-terms-acknowledged', async () => {
-    await withDom(async (h) => {
-      await h.mount(['/app/suburbs']);
+  it('dismisses the banner, persists suburb-terms-acknowledged, and keeps banner hidden on return visits while preserving compact attribution', async () => {
+    await withDom(async ({ doc, win, mountPage, unmount, click }) => {
+      await mountPage('/app/suburbs');
 
-      assert.ok(h.doc.querySelector('[role="alertdialog"]'), 'Terms modal should be open on first visit');
-      assert.equal(h.fetchCalls.length, 0, '/api/suburbs must not be called while gated');
+      const dismissBtn = doc.querySelector(
+        'button[aria-label="Dismiss data provenance and terms notice"]',
+      );
+      assert.ok(dismissBtn, 'Expected dismiss button on first visit');
 
-      const acceptBtn = h.findButtonByText('I understand & accept');
-      await h.click(acceptBtn);
+      await click(dismissBtn);
 
-      assert.equal(h.doc.querySelector('[role="alertdialog"]'), null, 'Modal should close after accept');
-      assert.equal(h.getCurrentRoute(), '/app/suburbs', 'Accepting must stay on /app/suburbs');
-      assert.equal(h.fetchCalls.length, 1, '/api/suburbs should be fetched after accept');
-      assert.ok(h.doc.body.textContent?.includes('Camps Bay'), 'SuburbTable should render after accept');
+      assert.equal(
+        doc.querySelector('section[aria-label="Data Provenance & Terms of Use"]'),
+        null,
+        'Banner must hide immediately on dismiss',
+      );
 
-      const stored = localStorage.getItem(SUBURB_TERMS_ACKNOWLEDGED_KEY);
-      assert.ok(stored, 'Expected suburb-terms-acknowledged to be persisted');
-      const parsed = JSON.parse(stored) as { acknowledged: boolean; acknowledgedAt: string };
+      const storedRaw = win.localStorage.getItem('suburb-terms-acknowledged');
+      assert.ok(storedRaw, 'Dismissal must persist under suburb-terms-acknowledged');
+      const parsed = JSON.parse(storedRaw);
       assert.equal(parsed.acknowledged, true);
       assert.equal(typeof parsed.acknowledgedAt, 'string');
-      assert.ok(parsed.acknowledgedAt.length > 0);
+
+      // Compact attribution footer remains visible after dismissal
+      const footer = doc.querySelector('footer[aria-label="Data provenance attribution"]');
+      assert.ok(footer, 'Compact attribution footer must remain visible after dismissal');
+      assert.ok(
+        footer.querySelector('a[href="https://www.capetown.gov.za/General/Terms-of-use-open-data"]'),
+        'Footer must link to City of Cape Town Open Data Terms of Use',
+      );
+
+      // Simulate reload / return visit — banner stays hidden synchronously
+      await unmount();
+      await mountPage('/app/suburbs');
+      assert.equal(
+        doc.querySelector('section[aria-label="Data Provenance & Terms of Use"]'),
+        null,
+        'Returning visit must keep banner hidden',
+      );
+      assert.ok(doc.body.textContent?.includes('Camps Bay'), 'Table still renders on return visit');
+      assert.ok(
+        doc.querySelector('footer[aria-label="Data provenance attribution"]'),
+        'Compact attribution footer stays visible on return visit',
+      );
     });
   });
 
-  it('navigates back to the previous route when clicking Not now with prior history', async () => {
-    await withDom(async (h) => {
-      await h.mount(['/app/parcels/123', '/app/suburbs']);
-
-      assert.ok(h.doc.querySelector('[role="alertdialog"]'), 'Terms modal should be open');
-      const cancelBtn = h.findButtonByText('Not now');
-      await h.click(cancelBtn);
-
-      assert.equal(h.doc.querySelector('[role="alertdialog"]'), null, 'Modal should close on Not now');
-      assert.equal(h.getCurrentRoute(), '/app/parcels/123', 'Should navigate back to previous route');
-      assert.equal(h.fetchCalls.length, 0, '/api/suburbs must not be called when declined');
-    });
-  });
-
-  it('falls back to /app/map when clicking Not now without prior history', async () => {
-    await withDom(async (h) => {
-      await h.mount(['/app/suburbs']);
-
-      const cancelBtn = h.findButtonByText('Not now');
-      await h.click(cancelBtn);
-
-      assert.equal(h.doc.querySelector('[role="alertdialog"]'), null, 'Modal should close on Not now');
-      assert.equal(h.getCurrentRoute(), '/app/map', 'Should fall back to /app/map');
-      assert.equal(h.fetchCalls.length, 0, '/api/suburbs must not be called when declined');
-    });
-  });
-
-  it('closes the modal and navigates away when pressing Escape', async () => {
-    await withDom(async (h) => {
-      await h.mount(['/app/areas/camps-bay', '/app/suburbs']);
-
-      assert.ok(h.doc.querySelector('[role="alertdialog"]'), 'Terms modal should be open');
-      await h.pressEscape();
-
-      assert.equal(h.doc.querySelector('[role="alertdialog"]'), null, 'Modal should close on Escape');
-      assert.equal(h.getCurrentRoute(), '/app/areas/camps-bay', 'Should navigate back on Escape');
-      assert.equal(h.fetchCalls.length, 0, '/api/suburbs must not be called when dismissed');
-    });
-  });
-
-  it('handles localStorage read and write errors gracefully without crashing', async () => {
-    const throwingStorage: Storage = {
-      length: 0,
-      clear() {
-        throw new Error('Storage unavailable');
-      },
-      getItem() {
-        throw new Error('Storage read blocked');
-      },
-      key() {
-        return null;
-      },
-      removeItem() {
-        throw new Error('Storage unavailable');
-      },
-      setItem() {
-        throw new Error('Storage write blocked');
-      },
-    };
-
+  it('falls back safely without crashing when localStorage throws on read and write', async () => {
     await withDom(
-      async (h) => {
-        await h.mount(['/app/suburbs']);
+      async ({ doc, mountPage, click }) => {
+        await mountPage('/app/suburbs');
 
-        assert.ok(h.doc.querySelector('[role="alertdialog"]'), 'Modal should still render when read throws');
-        assert.equal(h.fetchCalls.length, 0, '/api/suburbs must stay gated when read throws');
+        assert.ok(doc.body.textContent?.includes('Camps Bay'), 'Table renders when localStorage throws');
+        const banner = doc.querySelector('section[aria-label="Data Provenance & Terms of Use"]');
+        assert.ok(banner, 'Banner renders safely when localStorage.getItem throws');
 
-        const acceptBtn = h.findButtonByText('I understand & accept');
-        await h.click(acceptBtn);
+        const dismissBtn = banner.querySelector(
+          'button[aria-label="Dismiss data provenance and terms notice"]',
+        );
+        await click(dismissBtn);
 
-        assert.equal(h.doc.querySelector('[role="alertdialog"]'), null, 'Modal should close even if setItem throws');
-        assert.equal(h.fetchCalls.length, 1, '/api/suburbs should load for the session after accept');
-        assert.ok(h.doc.body.textContent?.includes('Camps Bay'), 'SuburbTable should render even if setItem throws');
+        assert.equal(
+          doc.querySelector('section[aria-label="Data Provenance & Terms of Use"]'),
+          null,
+          'Banner still dismisses in UI state when localStorage.setItem throws',
+        );
+        assert.ok(
+          doc.querySelector('footer[aria-label="Data provenance attribution"]'),
+          'Compact attribution footer remains visible when localStorage throws',
+        );
       },
-      { storage: throwingStorage },
+      { throwingStorage: true },
     );
+  });
+
+  it('removes legacy unwritten storage key, dead terms handlers, and empty data-status-banner from SuburbIndexPage', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/pages/app/SuburbIndexPage.tsx'), 'utf8');
+    assert.equal(src.includes('suburb-dashboard-acknowledged'), false);
+    assert.equal(src.includes('isTermsAcknowledged'), false);
+    assert.equal(src.includes('handleTermsAccept'), false);
+    assert.equal(src.includes('data-status-banner'), false);
   });
 });
