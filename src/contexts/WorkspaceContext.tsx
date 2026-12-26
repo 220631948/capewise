@@ -264,9 +264,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }), [activeProject, handleSetActive, projectsLoading, exportProjectGeoJSON, activeTenantId, setActiveTenantId, updateProject]);
 
   return (
-    <WorkspaceContext.Provider value={value}>
+    <WorkspaceContext value={value}>
       {children}
-    </WorkspaceContext.Provider>
+    </WorkspaceContext>
   );
 }
 

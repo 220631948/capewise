@@ -47,9 +47,9 @@ const TooltipProviderPresenceContext = React.createContext(false);
 export const TooltipProvider: React.FC<
   React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Provider>
 > = ({ children, ...props }) => (
-  <TooltipProviderPresenceContext.Provider value={true}>
+  <TooltipProviderPresenceContext value={true}>
     <TooltipPrimitive.Provider {...props}>{children}</TooltipPrimitive.Provider>
-  </TooltipProviderPresenceContext.Provider>
+  </TooltipProviderPresenceContext>
 );
 
 export const Tooltip: React.FC<

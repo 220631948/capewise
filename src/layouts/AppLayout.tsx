@@ -114,7 +114,7 @@
  *     navigation. The hook no-ops while a dialog is mounted, so the Cmd/Ctrl+K palette keeps
  *     focus when it opens (it does not change pathname) and active dialogs are unbroken.
  *   - 2026-12-21: Added useAppRouteTitle() above the !isAuthReady early return, wrapped the
- *     shell in AppTitleContext.Provider, and rendered a visually hidden aria-live="polite"
+ *     shell in AppTitleContext, and rendered a visually hidden aria-live="polite"
  *     route announcer so all /app/* routes satisfy WCAG 2.2 SC 2.4.2.
  *
  * AI AGENT NOTES:
@@ -302,7 +302,7 @@ export const AppLayout = () => {
   });
 
   return (
-    <AppTitleContext.Provider value={titleContextValue}>
+    <AppTitleContext value={titleContextValue}>
     <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-primary-500/20 selection:text-primary-700 dark:selection:text-primary-300 transition-colors duration-200">
 
       {/* Route-change polite live region (WCAG 2.2 SC 2.4.2 / SPA announcement) */}
@@ -633,6 +633,6 @@ export const AppLayout = () => {
       </div>
 
     </div>
-    </AppTitleContext.Provider>
+    </AppTitleContext>
   );
 };
