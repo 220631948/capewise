@@ -50,10 +50,13 @@ npm run security:env-names
 npm run qa:conflict-markers
 npm run qa:test-scripts
 npm run qa:reachability
+npm run qa:ci-parity
 npm run governance:gate -- --dir .
 npm run jargon:gate -- --dir .
 npm run docs:links
 npm run citations:gate
+npm run docs:specs
+npm run docs:mermaid
 npm run compliance:check
 
 # 6. Cloud Functions build
@@ -120,8 +123,8 @@ name in governance, docs, or a commit message.
 `test:all` (`test:discover`) + `qa:conflict-markers` + `qa:test-scripts` +
 `verify-lazy-chunk-boundaries.mjs --if-built` + `qa:reachability` + `security:env-names` +
 `security:gate` + `compliance:check` + `docs:links` + `citations:gate` + `docs:specs` +
-`docs:mermaid` + `governance:gate` + `jargon:gate` + `npm --prefix functions run build`.
-It does NOT run `security:scan` (gitleaks over history) or `actionlint`/`zizmor` — add those by hand.
+`docs:mermaid` + `governance:gate` + `jargon:gate` + `qa:ci-parity` + `npm --prefix functions run build`.
+It does NOT run `security:scan` (gitleaks over history), `a11y-audit` (Playwright), or `actionlint`/`zizmor` — add those by hand.
 
 Use `npm run gates` for the full sweep; use the per-gate list above when you want a
 faster diagnostic loop or a subset matched to the changed surface.
