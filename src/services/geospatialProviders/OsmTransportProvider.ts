@@ -54,6 +54,7 @@ import type {
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
+import { haversineMeters } from '@/utils/haversine';
 
 export interface TransitAmenityRecord {
   id: string;
@@ -270,7 +271,7 @@ export class OsmTransportProvider implements GeospatialDataProvider {
         return data.elements.map((el: any) => {
           const elLon = el.lon;
           const elLat = el.lat;
-          const dist = Math.round(this.haversineMeters(lat, lon, elLat, elLon));
+          const dist = Math.round(haversineMeters(lat, lon, elLat, elLon));
 
           let kind: TransitAmenityRecord['type'] = 'bus_stop';
           if (el.tags?.railway === 'station' || el.tags?.railway === 'halt') kind = 'train_station';
@@ -293,17 +294,5 @@ export class OsmTransportProvider implements GeospatialDataProvider {
     }
 
     return [];
-  }
-
-  private haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
-    const R = 6371000;
-    const dLat = (lat2 - lat1) * (Math.PI / 180);
-    const dLon = (lon2 - lon1) * (Math.PI / 180);
-    const a =
-      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
-      Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
   }
 }

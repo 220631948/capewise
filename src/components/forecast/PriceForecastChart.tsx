@@ -110,10 +110,10 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
     >
       <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1} initialDimension={{ width: 320, height: 128 }}>
         <LineChart data={uniqueData} margin={{ top: 10, right: 10, left: 10, bottom: 5 }}>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-default)" />
           <XAxis 
             dataKey="year" 
-            tick={{ fontSize: 10, fill: '#64748b' }} 
+            tick={{ fontSize: 10, fill: 'var(--fg-secondary)' }} 
             axisLine={false} 
             tickLine={false}
             type="number"
@@ -122,7 +122,7 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
           />
           <YAxis 
             tickFormatter={(val) => formatZarCompact(val, FORECAST_AXIS_COMPACT_OPTIONS)} 
-            tick={{ fontSize: 10, fill: '#64748b' }} 
+            tick={{ fontSize: 10, fill: 'var(--fg-secondary)' }} 
             axisLine={false} 
             tickLine={false} 
             width={45}
@@ -130,11 +130,12 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
           <Tooltip 
             formatter={(value: number) => formatZar(value)}
             labelFormatter={(label) => `Year: ${label}`}
-            contentStyle={{ fontSize: '11px', borderRadius: '4px', border: '1px solid #e2e8f0' }}
+            contentStyle={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--fg-primary)', fontSize: '11px', borderRadius: '4px', border: '1px solid var(--border-default)' }}
+            labelStyle={{ color: 'var(--fg-secondary)' }}
           />
-          <ReferenceLine x={currentYear} stroke="#94a3b8" strokeDasharray="3 3" label={{ position: 'top', value: 'Now', fill: '#94a3b8', fontSize: 10 }} />
-          <Line type="monotone" dataKey="Historical" stroke="#0ea5e9" strokeWidth={2} dot={{ r: 3, fill: '#0ea5e9' }} activeDot={{ r: 5 }} isAnimationActive={false} />
-          <Line type="monotone" dataKey="Forecast" stroke="#10b981" strokeWidth={2} strokeDasharray="5 5" dot={{ r: 3, fill: '#10b981' }} activeDot={{ r: 5 }} isAnimationActive={false} />
+          <ReferenceLine x={currentYear} stroke="var(--fg-secondary)" strokeDasharray="3 3" label={{ position: 'top', value: 'Now', fill: 'var(--fg-secondary)', fontSize: 10 }} />
+          <Line type="monotone" dataKey="Historical" stroke="var(--color-primary-500)" strokeWidth={2} dot={{ r: 3, fill: 'var(--color-primary-500)' }} activeDot={{ r: 5 }} isAnimationActive={false} />
+          <Line type="monotone" dataKey="Forecast" stroke="var(--state-success)" strokeWidth={2} strokeDasharray="5 5" dot={{ r: 3, fill: 'var(--state-success)' }} activeDot={{ r: 5 }} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </AccessibleChartContainer>
