@@ -365,3 +365,40 @@ test('GET /api/tenant/telemetry fails closed with 500 when Firebase Admin is una
     },
   );
 });
+
+test('PATCH /api/onboarding/state rejects prototype-pollution step names and strips forbidden metadata keys', async () => {
+  const { fakeDb } = makeFakeDb();
+  const deps: TenantTelemetryRouteDependencies = {
+    getDb: () => fakeDb,
+    getAdminApp: () => ({}) as any,
+    now: () => new Date('2026-12-26T10:00:00.000Z'),
+  };
+
+  await withServer(
+    deps,
+    { uid: 'user-sec', role: 'standard_user', isSuperAdmin: false, tenantId: 'tenant-a' },
+    async (baseUrl) => {
+      for (const badStep of ['__proto__', 'constructor', 'prototype', 'toString']) {
+        const res = await realFetch(`${baseUrl}/api/onboarding/state`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ step: badStep }),
+        });
+        assert.equal(res.status, 400, `Expected 400 for step=${badStep}`);
+      }
+
+      const metaRes = await realFetch(`${baseUrl}/api/onboarding/state`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"step":"parcel_inspected","metadata":{"__proto__":"polluted","constructor":"polluted","prototype":"polluted","erf":"12345"}}',
+      });
+      assert.equal(metaRes.status, 200);
+      const body = await metaRes.json();
+      assert.equal(body.steps.parcel_inspected.completed, true);
+      assert.deepEqual(body.steps.parcel_inspected.metadata, { erf: '12345' });
+      assert.equal(Object.prototype.hasOwnProperty.call(body.steps.parcel_inspected.metadata, 'constructor'), false);
+      assert.equal(Object.prototype.hasOwnProperty.call(body.steps.parcel_inspected.metadata, 'prototype'), false);
+    },
+  );
+});
+

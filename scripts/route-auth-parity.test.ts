@@ -210,6 +210,29 @@ test('SEC-008: POST /api/maps/session must not use VITE_GOOGLE_MAPS_* client key
   );
 });
 
+test('Tenant telemetry and onboarding routes must be rate-limited before requireAuth()', () => {
+  const rateLimitedTelemetryRoutes = [
+    { method: 'get', path: '/api/tenant/telemetry' },
+    { method: 'get', path: '/api/onboarding/state' },
+    { method: 'patch', path: '/api/onboarding/state' },
+  ];
+
+  for (const ep of rateLimitedTelemetryRoutes) {
+    const middlewareChain = extractRouteRegistration(ep.method, ep.path);
+    assert.ok(middlewareChain !== null, `Route ${ep.method.toUpperCase()} ${ep.path} must exist in server.ts`);
+    const limiterIdx = middlewareChain.indexOf('tenantTelemetryLimiter');
+    const authIdx = middlewareChain.indexOf('requireAuth(');
+    assert.ok(
+      limiterIdx !== -1,
+      `${ep.method.toUpperCase()} ${ep.path} must be guarded by tenantTelemetryLimiter. Got: ${middlewareChain.trim()}`,
+    );
+    assert.ok(
+      authIdx !== -1 && limiterIdx < authIdx,
+      `${ep.method.toUpperCase()} ${ep.path} must apply tenantTelemetryLimiter before requireAuth(). Got: ${middlewareChain.trim()}`,
+    );
+  }
+});
+
 test('PBI-015: Administrative scheme ingestion must require adminRequireRole', () => {
   const middlewareChain = extractRouteRegistration('post', '/api/schemes/ingest');
   assert.ok(middlewareChain !== null, 'Route POST /api/schemes/ingest must exist in server.ts');

@@ -478,11 +478,18 @@ export function createUpdateOnboardingStateHandler(
       ? (body.metadata as Record<string, unknown>)
       : undefined;
 
-    const cleanMeta: Record<string, string> = {};
+    const FORBIDDEN_META_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+    const cleanMetaEntries: Array<[string, string]> = [];
     if (rawMeta) {
       for (const [k, v] of Object.entries(rawMeta).slice(0, 10)) {
-        if (typeof v === 'string' && k.length <= 40 && v.length <= 160) {
-          cleanMeta[k] = v;
+        if (
+          typeof v === 'string' &&
+          k.length > 0 &&
+          k.length <= 40 &&
+          v.length <= 160 &&
+          !FORBIDDEN_META_KEYS.has(k)
+        ) {
+          cleanMetaEntries.push([k, v]);
         }
       }
     }
@@ -498,17 +505,27 @@ export function createUpdateOnboardingStateHandler(
       );
 
       if (typeof stepInput === 'string') {
-        const key = stepInput as OnboardingStepKey;
-        const prev = state.steps[key];
-        state.steps[key] = {
+        const buildStepUpdate = (prev: OnboardingState['steps'][OnboardingStepKey]) => ({
           completed: true,
           completedAt: prev.completedAt ?? nowIso,
-          ...(Object.keys(cleanMeta).length > 0
-            ? { metadata: { ...(prev.metadata ?? {}), ...cleanMeta } }
+          ...(cleanMetaEntries.length > 0
+            ? { metadata: Object.fromEntries([...Object.entries(prev.metadata ?? {}), ...cleanMetaEntries]) }
             : prev.metadata
               ? { metadata: prev.metadata }
               : {}),
-        };
+        });
+
+        switch (stepInput) {
+          case 'project_created':
+            state.steps.project_created = buildStepUpdate(state.steps.project_created);
+            break;
+          case 'parcel_inspected':
+            state.steps.parcel_inspected = buildStepUpdate(state.steps.parcel_inspected);
+            break;
+          case 'bookmark_or_watchlist_saved':
+            state.steps.bookmark_or_watchlist_saved = buildStepUpdate(state.steps.bookmark_or_watchlist_saved);
+            break;
+        }
       }
 
       if (starterTemplate) {

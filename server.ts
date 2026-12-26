@@ -742,6 +742,19 @@ const pmtilesDescriptorLimiter = rateLimit({
   }
 });
 
+// Authenticated tenant telemetry and onboarding state endpoints.
+// Bounds per-IP burst traffic ahead of Firebase token verification and
+// Firestore aggregation reads/writes while staying generous for normal UI usage.
+const tenantTelemetryLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 60,
+  message: { error: "Too many telemetry or onboarding requests, try again later.", code: "RATE_LIMITED" },
+  validate: {
+    trustProxy: false,
+    forwardedHeader: false
+  }
+});
+
 let firebaseConfig: FirebaseAdminConfig | null = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
 
@@ -5550,9 +5563,9 @@ async function startServer() {
     getDb,
     getAdminApp,
   };
-  app.get('/api/tenant/telemetry', requireAuth(), createTenantTelemetryHandler(tenantTelemetryDeps));
-  app.get('/api/onboarding/state', requireAuth(), createGetOnboardingStateHandler(tenantTelemetryDeps));
-  app.patch('/api/onboarding/state', requireAuth(), createUpdateOnboardingStateHandler(tenantTelemetryDeps));
+  app.get('/api/tenant/telemetry', tenantTelemetryLimiter, requireAuth(), createTenantTelemetryHandler(tenantTelemetryDeps));
+  app.get('/api/onboarding/state', tenantTelemetryLimiter, requireAuth(), createGetOnboardingStateHandler(tenantTelemetryDeps));
+  app.patch('/api/onboarding/state', tenantTelemetryLimiter, requireAuth(), createUpdateOnboardingStateHandler(tenantTelemetryDeps));
 
   // Tenant-scoped API key lifecycle management (tenants/{tenantId}/api_keys is client-denied in firestore.rules)
   const apiKeysDeps: ApiKeysRouteDependencies = {
