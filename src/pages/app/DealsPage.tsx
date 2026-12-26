@@ -118,6 +118,7 @@ import { SortableTableHead } from '@/components/ui/Table';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
+import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
 import { runDirectStageUpdate } from '@/components/deals/dealStageMutation';
@@ -1252,6 +1253,7 @@ export default function DealsPage() {
                                 >
                                   <RefreshCw className={cn('h-3 w-3', isSyncingPending && 'animate-spin')} aria-hidden="true" />
                                   Retry Sync
+                                  <ActionItemContext itemName={deal.projectName} />
                                 </button>
                               )}
                               <button
@@ -1259,7 +1261,8 @@ export default function DealsPage() {
                                 onClick={() => handleLocateOnMap(deal)}
                                 className="text-[11px] text-primary-400 hover:text-primary-300 inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               >
-                                <MapIcon className="h-3 w-3" aria-hidden /> Map
+                                <MapIcon className="h-3 w-3" aria-hidden="true" /> Map
+                                <ActionItemContext itemName={deal.projectName} />
                               </button>
                               <button
                                 type="button"
@@ -1267,7 +1270,8 @@ export default function DealsPage() {
                                 className="text-[11px] text-surface-700 hover:text-surface-700 inline-flex items-center gap-1 font-mono min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                                 title="Open Deal Intelligence Dossier"
                               >
-                                <FileText className="h-3 w-3" aria-hidden /> Dossier
+                                <FileText className="h-3 w-3" aria-hidden="true" /> Dossier
+                                <ActionItemContext itemName={deal.projectName} />
                               </button>
                               {deal.stage !== 'closed' && (
                                 <button
@@ -1278,6 +1282,7 @@ export default function DealsPage() {
                                   className="text-[11px] text-state-success hover:text-state-success font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                   {busyStageDealIds.has(deal.id) ? 'Updating…' : 'Advance →'}
+                                  <ActionItemContext itemName={deal.projectName} />
                                 </button>
                               )}
                             </div>

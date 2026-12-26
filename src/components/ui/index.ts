@@ -46,6 +46,7 @@
  * ============================================================
  */
 export { SkeletonBlock } from './SkeletonBlock';
+export { ActionItemContext, formatItemActionLabel, type ActionItemContextProps } from './ActionItemContext';
 export { Button } from './Button';
 export { DisclosureButton, type DisclosureButtonProps } from './DisclosureButton';
 export { ToggleButton, type ToggleButtonProps, type ToggleButtonVariant } from './ToggleButton';
