@@ -1175,6 +1175,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               </span>
               <button
                 type="button"
+                aria-pressed={filterMode === 'all'}
                 onClick={() => {
                   setFilterMode('all');
                   setSelectedIndex(0);
@@ -1191,6 +1192,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               </button>
               <button
                 type="button"
+                aria-pressed={filterMode === 'pages'}
                 onClick={() => {
                   setFilterMode('pages');
                   setSelectedIndex(0);
@@ -1206,6 +1208,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 <span>Pages</span>
               </button>
               <button
+                type="button"
+                aria-pressed={filterMode === 'address'}
                 onClick={() => setFilterMode('address')}
                 className={cn(
                   "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
@@ -1218,6 +1222,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 <span>Address / Erf Number</span>
               </button>
               <button
+                type="button"
+                aria-pressed={filterMode === 'places'}
                 onClick={() => setFilterMode('places')}
                 className={cn(
                   "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
@@ -1230,6 +1236,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 <span>Places (Google)</span>
               </button>
               <button
+                type="button"
+                aria-pressed={filterMode === 'ai'}
                 onClick={() => setFilterMode('ai')}
                 className={cn(
                   "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
@@ -1241,6 +1249,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 <span>AI spatial query</span>
               </button>
               <button
+                type="button"
+                aria-pressed={filterMode === 'layers'}
                 onClick={() => setFilterMode('layers')}
                 className={cn(
                   "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",

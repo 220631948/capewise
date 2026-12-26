@@ -1359,6 +1359,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                                   type="button"
                                   onClick={() => toggleKeyVisibility(key.id)}
                                   aria-label={key.isVisible ? `Hide API Key ${key.name}` : `Reveal API Key ${key.name}`}
+                                  aria-pressed={Boolean(key.isVisible)}
                                   className="text-surface-400 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer"
                                   title={key.isVisible ? "Hide API Key" : "Reveal API Key"}
                                 >
