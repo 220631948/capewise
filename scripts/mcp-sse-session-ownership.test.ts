@@ -275,14 +275,32 @@ function createTestMcpApp(opts: { failIdentityResolution?: boolean } = {}) {
     return undefined;
   };
 
+  const extractApiKeyHeader = (req: express.Request): string | undefined => {
+    const raw = req.headers?.['x-capewise-api-key'];
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  };
+
+  const timingSafeSecretEquals = (provided: string | undefined, expected: string | undefined): boolean => {
+    if (!provided || !expected) return false;
+    const providedBuf = Buffer.from(provided, 'utf8');
+    const expectedBuf = Buffer.from(expected, 'utf8');
+    if (providedBuf.length !== expectedBuf.length) {
+      crypto.timingSafeEqual(expectedBuf, expectedBuf);
+      return false;
+    }
+    return crypto.timingSafeEqual(providedBuf, expectedBuf);
+  };
+
   const authenticateMcp = async (
     req: express.Request,
     res: express.Response
   ): Promise<{ authed: boolean; decoded?: TestUser }> => {
-    const apiKey = (req.headers['x-capewise-api-key'] || req.query.apiKey) as string | undefined;
+    const apiKey = extractApiKeyHeader(req);
     const authHeader = req.headers.authorization;
 
-    if (apiKey === TEST_API_KEY) {
+    if (timingSafeSecretEquals(apiKey, TEST_API_KEY)) {
       return { authed: true };
     }
 
@@ -634,6 +652,58 @@ describe('MCP Streamable HTTP session ownership integration', () => {
         body: JSON.stringify(TOOL_CALL_PAYLOAD),
       });
       assert.equal(apiKeyRes.status, 200);
+    } finally {
+      for (const rec of mcpTransports.values()) {
+        await rec.transport.close().catch(() => {});
+      }
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  test('Query-string ?apiKey= is rejected with HTTP 401 UNAUTHORIZED_MCP while X-CapeWise-API-Key header succeeds', async () => {
+    const { app, mcpTransports } = createTestMcpApp();
+    const { server, baseUrl } = await startEphemeralServer(app);
+
+    try {
+      // POST /api/mcp?apiKey=<valid> -> must be 401 UNAUTHORIZED_MCP
+      const queryPostRes = await fetch(`${baseUrl}/api/mcp?apiKey=${encodeURIComponent(TEST_API_KEY)}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify(INIT_PAYLOAD),
+      });
+      assert.equal(queryPostRes.status, 401);
+      assert.equal((await queryPostRes.json()).code, 'UNAUTHORIZED_MCP');
+
+      // GET and DELETE /api/mcp?apiKey=<valid> -> must be 401 UNAUTHORIZED_MCP
+      for (const method of ['GET', 'DELETE'] as const) {
+        const querySessionRes = await fetch(`${baseUrl}/api/mcp?apiKey=${encodeURIComponent(TEST_API_KEY)}`, {
+          method,
+        });
+        assert.equal(querySessionRes.status, 401, `${method} /api/mcp?apiKey= must be rejected with 401`);
+        assert.equal((await querySessionRes.json()).code, 'UNAUTHORIZED_MCP');
+      }
+
+      // Mismatched-length X-CapeWise-API-Key header -> must be 401 UNAUTHORIZED_MCP (no RangeError)
+      const wrongLenRes = await fetch(`${baseUrl}/api/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          'x-capewise-api-key': 'short',
+        },
+        body: JSON.stringify(INIT_PAYLOAD),
+      });
+      assert.equal(wrongLenRes.status, 401);
+      assert.equal((await wrongLenRes.json()).code, 'UNAUTHORIZED_MCP');
+
+      // Valid X-CapeWise-API-Key header -> succeeds with 200 and session ID
+      const { sessionId } = await initializeMcpSession(baseUrl, {
+        'x-capewise-api-key': TEST_API_KEY,
+      });
+      assert.ok(sessionId.length > 0);
     } finally {
       for (const rec of mcpTransports.values()) {
         await rec.transport.close().catch(() => {});

@@ -66,3 +66,41 @@ test('PBI-012: authenticateMcp strictly guards MCP endpoints with rate limiting'
     'authenticateMcp must return 401 with UNAUTHORIZED_MCP on missing/invalid credentials'
   );
 });
+
+test('PBI-012: authenticateMcp enforces header-only API keys and timing-safe comparison', () => {
+  const mcpAuthBlockMatch = serverContent.match(
+    /const extractMcpApiKeyHeader[\s\S]*?const authenticateMcp[\s\S]*?return \{ authed: false \};\s*\};/
+  );
+  assert.ok(mcpAuthBlockMatch, 'server.ts must define extractMcpApiKeyHeader, timingSafeSecretEquals, and authenticateMcp');
+  const mcpAuthBlock = mcpAuthBlockMatch[0];
+
+  assert.doesNotMatch(
+    mcpAuthBlock,
+    /req\.query\.apiKey|req\.query/,
+    'authenticateMcp must not read API keys from URL query strings (CWE-598)'
+  );
+
+  assert.match(
+    mcpAuthBlock,
+    /req\.headers\?\.\['x-capewise-api-key'\]/,
+    'extractMcpApiKeyHeader must read the API key strictly from the x-capewise-api-key header'
+  );
+
+  assert.doesNotMatch(
+    mcpAuthBlock,
+    /crypto\.createHash\(/,
+    'MCP API key comparison must not use fast hashes on secrets (CodeQL js/insufficient-password-hash)'
+  );
+
+  assert.match(
+    mcpAuthBlock,
+    /Buffer\.from\(provided,\s*'utf8'\)/,
+    'MCP API key comparison must compare UTF-8 buffers with a byte-length guard before timingSafeEqual'
+  );
+
+  assert.match(
+    mcpAuthBlock,
+    /crypto\.timingSafeEqual\(/,
+    'MCP API key comparison must use crypto.timingSafeEqual (CWE-208)'
+  );
+});

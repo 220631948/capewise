@@ -4822,16 +4822,35 @@ async function startServer() {
     }
   });
 
+  const extractMcpApiKeyHeader = (req: express.Request): string | undefined => {
+    const raw = req.headers?.['x-capewise-api-key'];
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  };
+
+  const timingSafeSecretEquals = (provided: string | undefined, expected: string | undefined): boolean => {
+    if (!provided || !expected) return false;
+    const providedBuf = Buffer.from(provided, 'utf8');
+    const expectedBuf = Buffer.from(expected, 'utf8');
+    if (providedBuf.length !== expectedBuf.length) {
+      crypto.timingSafeEqual(expectedBuf, expectedBuf);
+      return false;
+    }
+    return crypto.timingSafeEqual(providedBuf, expectedBuf);
+  };
+
   const authenticateMcp = async (req: express.Request, res: express.Response): Promise<{ authed: boolean; decoded?: unknown }> => {
-    const apiKey = (req.headers['x-capewise-api-key'] || req.query.apiKey) as string | undefined;
+    const apiKey = extractMcpApiKeyHeader(req);
     const authHeader = req.headers.authorization;
 
     // In dev / test environments, accept developer test key
     if (process.env.NODE_ENV !== 'production') {
-      if (apiKey === 'cw-dev-mcp-key-2026') return { authed: true };
+      if (timingSafeSecretEquals(apiKey, 'cw-dev-mcp-key-2026')) return { authed: true };
     }
 
-    if (apiKey && process.env.CAPEWISE_MCP_API_KEY && apiKey === process.env.CAPEWISE_MCP_API_KEY) {
+    const configuredApiKey = process.env.CAPEWISE_MCP_API_KEY?.trim();
+    if (timingSafeSecretEquals(apiKey, configuredApiKey)) {
       return { authed: true };
     }
 
