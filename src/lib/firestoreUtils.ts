@@ -7,8 +7,9 @@
  *     so payloads can be written to Firestore without schema errors.
  *   - getFirestoreTimestampMillis: normalizes Firestore Timestamp-like values
  *     into epoch milliseconds (0 fallback).
- *   - getFirestoreTimestampMillisOrNull: normalizes Firestore Timestamp-like
- *     values into epoch milliseconds or null (with optional string parsing).
+ *   - getFirestoreTimestampMillisOrNull / toFirestoreTimestampMillis: normalize
+ *     Firestore Timestamp-like values into epoch milliseconds or null (with
+ *     optional string parsing via parseStrings or allowString).
  *   - toFirestoreDate: converts Firestore Timestamp-like values into a valid
  *     Date or null.
  *   - compareByUpdatedAtDesc / compareByCreatedAtDesc: descending comparators
@@ -33,7 +34,7 @@
  *   - sanitizeForFirestore (exported generic function)
  *   - HasUpdatedAt / HasCreatedAt (exported interfaces)
  *   - FirestoreTimestampLike / FirestoreTimestampParseOptions (exported interfaces)
- *   - getFirestoreTimestampMillisOrNull / getFirestoreTimestampMillis (exported pure functions)
+ *   - getFirestoreTimestampMillisOrNull / toFirestoreTimestampMillis / getFirestoreTimestampMillis (exported pure functions)
  *   - toFirestoreDate (exported pure function)
  *   - compareByUpdatedAtDesc / compareByCreatedAtDesc (exported pure comparators)
  *   - getFirestoreTimestampCacheKey (exported pure function)
@@ -52,7 +53,8 @@
  * CHANGE NOTES:
  *   - Replaced the previous leading comment block with this header
  *   - Added pure getFirestoreTimestampMillis and compareByUpdatedAtDesc helpers
- *   - Expanded FirestoreTimestampLike and added nullable millis/Date converters,
+ *   - Expanded FirestoreTimestampLike and added nullable millis/Date converters
+ *     (supporting both getFirestoreTimestampMillisOrNull and toFirestoreTimestampMillis),
  *     compareByCreatedAtDesc, and getFirestoreTimestampCacheKey while preserving
  *     zero static imports and existing getFirestoreTimestampMillis semantics
  *
@@ -105,6 +107,8 @@ export interface FirestoreTimestampLike {
 export interface FirestoreTimestampParseOptions {
   /** When true, parses date strings via Date.parse(). Defaults to false. */
   parseStrings?: boolean;
+  /** Alias for parseStrings preserved for backward compatibility. */
+  allowString?: boolean;
 }
 
 export function getFirestoreTimestampMillisOrNull(
@@ -118,7 +122,7 @@ export function getFirestoreTimestampMillisOrNull(
   }
 
   if (typeof value === 'string') {
-    if (!options?.parseStrings) return null;
+    if (!options?.parseStrings && !options?.allowString) return null;
     const parsed = Date.parse(value);
     return Number.isFinite(parsed) ? parsed : null;
   }
@@ -142,24 +146,30 @@ export function getFirestoreTimestampMillisOrNull(
       }
       return null;
     }
-    const seconds =
-      typeof ts.seconds === 'number' && Number.isFinite(ts.seconds)
-        ? ts.seconds
-        : typeof ts._seconds === 'number' && Number.isFinite(ts._seconds)
-          ? ts._seconds
-          : null;
-    if (seconds !== null) {
+    if (typeof ts.seconds === 'number' && Number.isFinite(ts.seconds)) {
       const nanos =
         typeof ts.nanoseconds === 'number' && Number.isFinite(ts.nanoseconds)
           ? ts.nanoseconds
-          : typeof ts._nanoseconds === 'number' && Number.isFinite(ts._nanoseconds)
-            ? ts._nanoseconds
-            : 0;
-      return seconds * 1000 + Math.floor(nanos / 1_000_000);
+          : 0;
+      return ts.seconds * 1000 + Math.floor(nanos / 1_000_000);
+    }
+    if (typeof ts._seconds === 'number' && Number.isFinite(ts._seconds)) {
+      const nanos =
+        typeof ts._nanoseconds === 'number' && Number.isFinite(ts._nanoseconds)
+          ? ts._nanoseconds
+          : 0;
+      return ts._seconds * 1000 + Math.floor(nanos / 1_000_000);
     }
   }
 
   return null;
+}
+
+export function toFirestoreTimestampMillis(
+  value: unknown,
+  options?: FirestoreTimestampParseOptions,
+): number | null {
+  return getFirestoreTimestampMillisOrNull(value, options);
 }
 
 export function getFirestoreTimestampMillis(value: unknown): number {
@@ -204,20 +214,19 @@ export function getFirestoreTimestampCacheKey(value: unknown): string | null {
       const ms = ts.toMillis();
       return typeof ms === 'number' && Number.isFinite(ms) ? String(ms) : null;
     }
-    const seconds =
-      typeof ts.seconds === 'number' && Number.isFinite(ts.seconds)
-        ? ts.seconds
-        : typeof ts._seconds === 'number' && Number.isFinite(ts._seconds)
-          ? ts._seconds
-          : null;
-    if (seconds !== null) {
+    if (typeof ts.seconds === 'number' && Number.isFinite(ts.seconds)) {
       const nanos =
         typeof ts.nanoseconds === 'number' && Number.isFinite(ts.nanoseconds)
           ? ts.nanoseconds
-          : typeof ts._nanoseconds === 'number' && Number.isFinite(ts._nanoseconds)
-            ? ts._nanoseconds
-            : 0;
-      return `${seconds}.${nanos}`;
+          : 0;
+      return `${ts.seconds}.${nanos}`;
+    }
+    if (typeof ts._seconds === 'number' && Number.isFinite(ts._seconds)) {
+      const nanos =
+        typeof ts._nanoseconds === 'number' && Number.isFinite(ts._nanoseconds)
+          ? ts._nanoseconds
+          : 0;
+      return `${ts._seconds}.${nanos}`;
     }
     if (typeof ts.toDate === 'function') {
       const date = ts.toDate();
@@ -225,6 +234,7 @@ export function getFirestoreTimestampCacheKey(value: unknown): string | null {
         const ms = date.getTime();
         return Number.isFinite(ms) ? String(ms) : null;
       }
+      return null;
     }
   }
 
