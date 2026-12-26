@@ -20,6 +20,7 @@
  *   - CompareProvider, useCompareState
  *   - MAX_COMPARE_ITEMS (exported tray cap; the single source of the "4")
  *   - COMPARE_STORAGE_KEY, loadPersistedCompareItems, persistCompareItems, clearPersistedCompareItems
+ *   - stripLargeGeometryFields (exported localStorage payload sanitizer)
  *   - CompareItem / CompareItemType types (exported)
  *
  * DEPENDENCIES:
@@ -35,13 +36,45 @@
  *   - Compare list is capped at 4 items.
  *   - Persisted under versioned key `capewise_compare_items_v1` with schema validation
  *     and logout cleanup via `clearPersistedCompareItems()`.
+ *   - Keeps geometry-field stripping local (zero non-React imports) so global
+ *     mounting never pulls Turf/SpatialComputationService into eager landing chunks.
  *
  * AI AGENT NOTES:
  *   - Storage reads/writes are guarded for SSR, private mode, and quota errors.
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback, useMemo, ReactNode } from 'react';
-import { stripLargeGeometryFields } from '@/utils/compareParcelData';
+
+const LARGE_GEOMETRY_KEYS = new Set([
+  'geometry',
+  'parcelFeature',
+  'zoningFeature',
+  'geojson',
+  'feature',
+]);
+
+/**
+ * Removes bulky polygon geometry and GeoJSON feature wrappers from a compare
+ * item's `data` object before writing to `localStorage`.
+ */
+export function stripLargeGeometryFields(
+  data: unknown
+): Record<string, unknown> | undefined {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return undefined;
+  }
+  const source = data as Record<string, unknown>;
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(source)) {
+    if (LARGE_GEOMETRY_KEYS.has(key)) continue;
+    if (key === 'liveData' && val && typeof val === 'object' && !Array.isArray(val)) {
+      cleaned[key] = stripLargeGeometryFields(val);
+      continue;
+    }
+    cleaned[key] = val;
+  }
+  return cleaned;
+}
 
 export type CompareItemType = 'parcel' | 'area' | 'saved-map' | 'bookmark';
 

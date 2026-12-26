@@ -15,12 +15,12 @@
  *     with full normalized parcel attributes and statutory rates.
  *
  * ARCHITECTURE ROLE:
- *   Pure shared domain helper consumed by CompareContext, ComparePage,
+ *   Pure shared domain helper consumed by ComparePage,
  *   LiveCompareColumn, AIComparisonSummary, and ParcelDetailPage.
  *
  * KEY ELEMENTS:
  *   - NormalizedCompareParcelData, CompareScenarioScoreRow
- *   - normalizeCompareParcelRecord, stripLargeGeometryFields
+ *   - normalizeCompareParcelRecord
  *   - needsParcelHydration, stripCompareParcelPrefix
  *   - resolveCompareDmsRules
  *   - escapeCsvCell, buildCompareCsv
@@ -95,14 +95,6 @@ export interface CompareScenarioScoreRow {
   missing: string[];
 }
 
-const LARGE_GEOMETRY_KEYS = new Set([
-  'geometry',
-  'parcelFeature',
-  'zoningFeature',
-  'geojson',
-  'feature',
-]);
-
 const DMS_CODE_PATTERN =
   /\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|LB[12]|CO[12]|OS[1-3]|AG|RU|TR[12]|UT|RI)\b/i;
 
@@ -172,29 +164,6 @@ function normalizeProvenance(raw: unknown): CompareProvenanceSummary | null {
     summary.confidence = p.confidence;
   }
   return Object.keys(summary).length > 0 ? summary : null;
-}
-
-/**
- * Removes bulky polygon geometry and GeoJSON feature wrappers from a compare
- * item's `data` object before writing to `localStorage`.
- */
-export function stripLargeGeometryFields(
-  data: unknown
-): Record<string, unknown> | undefined {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    return undefined;
-  }
-  const source = data as Record<string, unknown>;
-  const cleaned: Record<string, unknown> = {};
-  for (const [key, val] of Object.entries(source)) {
-    if (LARGE_GEOMETRY_KEYS.has(key)) continue;
-    if (key === 'liveData' && val && typeof val === 'object' && !Array.isArray(val)) {
-      cleaned[key] = stripLargeGeometryFields(val);
-      continue;
-    }
-    cleaned[key] = val;
-  }
-  return cleaned;
 }
 
 /**
