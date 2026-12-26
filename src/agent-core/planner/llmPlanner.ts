@@ -36,6 +36,7 @@
  *     computation; the tool returns scene metadata and band asset URLs only.
  *   - 2026-12-06: Synced SYSTEM_PROMPT with all 19 tools in REGISTERED_TOOL_NAMES
  *     and fixed schema parameter names (polygonJson, query, items, etc.).
+ *   - 2026-12-25: Added optional AbortSignal parameter to cancel planning early.
  *
  * AI AGENT NOTES:
  *   - Always validate output with validateDagPlan before returning.
@@ -101,8 +102,15 @@ PLANNING RULES:
 
 export async function planWithLlm(
   request: RunRequest,
-  apiKey?: string
+  apiKey?: string,
+  signal?: AbortSignal
 ): Promise<AgentPlan | null> {
+  if (signal?.aborted) {
+    const abortErr = new Error('Agent planning aborted');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
+
   const resolvedKey =
     apiKey ||
     (typeof process !== 'undefined' && process.env ? process.env.GEMINI_API_KEY : undefined);
@@ -113,6 +121,11 @@ export async function planWithLlm(
 
   try {
     const { GoogleGenAI, Type } = await import('@google/genai');
+    if (signal?.aborted) {
+      const abortErr = new Error('Agent planning aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
     const ai = new GoogleGenAI({
       apiKey: resolvedKey,
       httpOptions: {
@@ -133,6 +146,7 @@ export async function planWithLlm(
       model: 'gemini-3-flash-preview',
       contents: prompt,
       config: {
+        abortSignal: signal,
         systemInstruction: LLM_PLANNER_SYSTEM_PROMPT,
         responseMimeType: 'application/json',
         responseSchema: {
@@ -187,7 +201,10 @@ export async function planWithLlm(
     }
 
     return validation.plan;
-  } catch {
+  } catch (err) {
+    if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+      throw err;
+    }
     return null;
   }
 }
