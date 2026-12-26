@@ -217,13 +217,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
             <form onSubmit={handleCreate} className="space-y-4 text-xs">
               <div>
-                <label className="block text-surface-700 font-medium mb-1">
+                <label htmlFor="dashboard-new-project-title" className="block text-surface-700 font-medium mb-1">
                   Project Title
                 </label>
                 <input 
+                  id="dashboard-new-project-title"
                   type="text" 
                   required
-                  autoFocus
                   value={newTitle}
                   onChange={(e) => {
                     setNewTitle(e.target.value);

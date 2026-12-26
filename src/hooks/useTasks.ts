@@ -91,7 +91,7 @@ export function useTasks() {
     setIsLoading(true);
     setError(null);
     try {
-      const tenantScope = (user as any).tenantId || user.uid;
+      const tenantScope = (user as { tenantId?: string }).tenantId || user.uid;
       const tenantQuery = query(
         collection(db, 'tasks'),
         where('tenantId', '==', tenantScope)
@@ -120,9 +120,9 @@ export function useTasks() {
       }
 
       setTasks(Array.from(merged.values()));
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to fetch tasks:', err);
-      setError(err?.message || 'Failed to load tasks.');
+      setError(err instanceof Error ? err.message : 'Failed to load tasks.');
     } finally {
       setIsLoading(false);
     }
@@ -164,7 +164,7 @@ export function useTasks() {
     const newTask: Task = {
       id,
       ownerUid: user.uid,
-      tenantId: (user as any).tenantId || user.uid,
+      tenantId: (user as { tenantId?: string }).tenantId || user.uid,
       title,
       description: description || '',
       status: 'todo',

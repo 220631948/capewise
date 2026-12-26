@@ -71,7 +71,18 @@ const PROJECT_SAMPLE_LIMIT = 50;
 const ATTENTION_ITEMS_LIMIT = 6;
 const MAX_STARTER_TEMPLATES = 20;
 
+interface FirestoreDocLike {
+  id: string;
+  data?: () => Record<string, unknown> | undefined;
+}
+
+interface CountableQueryLike {
+  count?: () => { get: () => Promise<{ data?: () => { count?: number } | undefined }> };
+  get: () => Promise<{ size?: number; docs?: FirestoreDocLike[] }>;
+}
+
 export interface TenantTelemetryRouteDependencies {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   getDb: () => any;
   getAdminApp: () => App | null;
   now?: () => Date;
@@ -144,7 +155,7 @@ export function extractErfNumber(data: Record<string, unknown>): string | undefi
   return match ? match[1] : undefined;
 }
 
-async function countQuery(q: any): Promise<number> {
+async function countQuery(q: CountableQueryLike): Promise<number> {
   if (typeof q.count === 'function') {
     const aggSnap = await q.count().get();
     const countVal = typeof aggSnap?.data === 'function' ? aggSnap.data()?.count : undefined;
@@ -175,7 +186,10 @@ function normalizeOnboardingDoc(
     return base;
   }
 
-  const rawSteps = (raw.steps && typeof raw.steps === 'object' ? raw.steps : {}) as Record<string, any>;
+  const rawSteps = (raw.steps && typeof raw.steps === 'object' ? raw.steps : {}) as Record<
+    string,
+    { completed?: unknown; completedAt?: unknown; metadata?: Record<string, string> } | undefined
+  >;
   for (const key of ONBOARDING_STEP_KEYS) {
     const entry = rawSteps[key];
     if (entry && typeof entry === 'object' && entry.completed === true) {
@@ -283,7 +297,7 @@ export function createTenantTelemetryHandler(
       ]);
 
       const sampledProjects: Array<{ id: string; data: Record<string, unknown> }> = Array.isArray(projectSampleSnap?.docs)
-        ? projectSampleSnap.docs.map((d: any) => ({ id: d.id, data: (d.data?.() || {}) as Record<string, unknown> }))
+        ? projectSampleSnap.docs.map((d: FirestoreDocLike) => ({ id: d.id, data: (d.data?.() || {}) as Record<string, unknown> }))
         : [];
 
       let verifiedProjectsCount = 0;
@@ -305,7 +319,7 @@ export function createTenantTelemetryHandler(
       const attentionItems: TenantAttentionItem[] = [];
 
       const openTaskDocs: Array<{ id: string; data: Record<string, unknown> }> = Array.isArray(openTaskSampleSnap?.docs)
-        ? openTaskSampleSnap.docs.map((d: any) => ({ id: d.id, data: (d.data?.() || {}) as Record<string, unknown> }))
+        ? openTaskSampleSnap.docs.map((d: FirestoreDocLike) => ({ id: d.id, data: (d.data?.() || {}) as Record<string, unknown> }))
         : [];
 
       // Prioritize high > medium > low open tasks

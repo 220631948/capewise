@@ -68,8 +68,17 @@ export interface TenantDashboardStats {
   activeTasks: number;
 }
 
+export interface TenantMemberRecord {
+  id: string;
+  uid?: string;
+  fullName?: string;
+  email?: string;
+  role?: string;
+  [key: string]: unknown;
+}
+
 export interface TenantDashboardSnapshot {
-  users: any[];
+  users: TenantMemberRecord[];
   stats: TenantDashboardStats;
 }
 
@@ -151,7 +160,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
     isLoading: isTelemetryLoading,
     refresh: refreshTelemetry,
   } = resolvedUseTelemetry();
-  const [users, setUsers] = useState<any[]>([]);
+  const [users, setUsers] = useState<TenantMemberRecord[]>([]);
   const [stats, setStats] = useState<TenantDashboardStats>({
     memberCount: 0,
     projectCount: 0,
@@ -181,11 +190,12 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
         description: `Synced ${snapshot.stats.memberCount} team members and live workspace counts.`,
         variant: 'default',
       });
-    } catch (e: any) {
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : String(e);
       console.warn('Failed to fetch tenant specifics from Firestore:', e);
       toast({
         title: 'Load Error',
-        description: `Error fetching tenant workspace data: ${e.message}`,
+        description: `Error fetching tenant workspace data: ${message}`,
         variant: 'destructive',
       });
       setUsers([]);
@@ -214,10 +224,11 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
       await impersonateUser(targetUid);
       // Switch to General map View to browse on behalf of the user
       navigate('/app/map');
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
       toast({
         title: "Impersonation Error",
-        description: "Could not start impersonation session: " + err.message,
+        description: "Could not start impersonation session: " + message,
         variant: "destructive"
       });
     } finally {
