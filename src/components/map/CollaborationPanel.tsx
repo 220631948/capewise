@@ -1285,7 +1285,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                       href={meetSpace.meetingUri}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex-1 min-h-[44px] flex items-center justify-center gap-2 bg-state-success-solid hover:bg-state-success-solid/90 text-surface-50 px-4 py-2 rounded-lg font-semibold text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="flex-1 min-h-[44px] flex items-center justify-center gap-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary px-4 py-2 rounded-lg font-semibold text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       <ExternalLink className="w-4 h-4" aria-hidden="true" />
                       Join Meet
