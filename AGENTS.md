@@ -20,7 +20,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
 - `npm run typecheck` — `tsc --noEmit && tsc -p scripts/learning/tsconfig.json --noEmit` (covers `src/`, `server.ts`, `bin/`, and strict `scripts/learning/`)
 - `npm run lint` — `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`
-- `npm run test:discover` — auto-discovered CI-safe test suite (`scripts/qa/run-discovered-tests.mjs`; supports `--list` and `--shard=<index>/<total>`, used by the 4-leg CI `tests` matrix)
+- `npm run test:discover` — auto-discovered CI-safe test suite (`scripts/qa/run-discovered-tests.mjs`; supports `--list` and `--shard=<index>/<total>`, splits `ENV_EXCLUDED_TESTS` vs `QUARANTINED_TESTS` with a ratchet cap enforced by `scripts/qa/run-discovered-tests.test.mjs`, and emits a quarantined suite banner to `$GITHUB_STEP_SUMMARY` on unsharded/shard-1 CI runs; used by the 4-leg CI `tests` matrix)
 - `npm run test:all` — delegates to `npm run test:discover` (used by `npm run gates` and `.github/workflows/deploy-production.yml`)
 - `npm run test:quality`, `npm run test:authz`, `npm run test:domain`, `npm run test:unit` — focused manual test lanes (validated by `npm run qa:test-scripts`)
 - `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
