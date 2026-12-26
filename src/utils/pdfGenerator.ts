@@ -17,10 +17,13 @@
  * KEY ELEMENTS:
  *   - PropertyPDFData interface
  *   - generatePropertyPDFReport()
+ *   - buildComparisonDossierPdfBytes()
+ *   - generateComparisonDossierPDF()
  *
  * DEPENDENCIES:
  *   - pdf-lib (PDFDocument, rgb, StandardFonts)
  *   - getZoningDetails from '@/utils/zoningLookup'
+ *   - ComparisonDossier types from '@/services/comparisonDossierService'
  *   - backend endpoints /api/streetview/static and /api/map/static-thumbnail (EPSG:4326 bbox)
  *
  * DATA FLOW:
@@ -48,6 +51,11 @@
  * ============================================================
  */
 import { getZoningDetails } from '@/utils/zoningLookup';
+import type { ComparisonDossier, ComparisonDossierEntry } from '@/services/comparisonDossierService';
+import {
+  COCT_DMS_2015_STATUTORY_DISCLAIMER,
+  getComparisonExportFilename,
+} from '@/services/comparisonDossierService';
 import { formatZar } from './formatters';
 import { downloadBlob } from './blobDownload';
 
@@ -546,4 +554,448 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
   const pdfBytes = await pdfDoc.save();
   const blob = new Blob([pdfBytes], { type: 'application/pdf' });
   downloadBlob(blob, `CapeWise_ERF_${data.erfNumber}_Property_Report.pdf`);
+}
+
+// ---------------------------------------------------------------------------
+// Multi-Parcel Comparison Underwriting Dossier PDF (A4 Landscape, max 4 parcels)
+// ---------------------------------------------------------------------------
+
+function sanitizePdfText(input: string): string {
+  return input
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u2022/g, '*')
+    .replace(/\u00B2/g, '2')
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function wrapTextToLines(text: string, maxCharsPerLine: number, maxLines: number): string[] {
+  const clean = sanitizePdfText(text);
+  if (!clean) return ['Not available'];
+  const words = clean.split(' ');
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (candidate.length <= maxCharsPerLine) {
+      current = candidate;
+    } else {
+      if (current) {
+        lines.push(current);
+        if (lines.length >= maxLines) break;
+      }
+      current = word.length > maxCharsPerLine ? `${word.slice(0, maxCharsPerLine - 3)}...` : word;
+    }
+  }
+  if (current && lines.length < maxLines) {
+    lines.push(current);
+  }
+  if (lines.length === maxLines && words.join(' ').length > lines.join(' ').length) {
+    const last = lines[maxLines - 1];
+    lines[maxLines - 1] =
+      last.length > maxCharsPerLine - 3
+        ? `${last.slice(0, Math.max(1, maxCharsPerLine - 3))}...`
+        : `${last}...`;
+  }
+  return lines.length > 0 ? lines : ['Not available'];
+}
+
+function formatDossierDevelopmentControls(entry: ComparisonDossierEntry): string {
+  const rules = entry.dmsRules;
+  if (!rules) return 'Not available';
+  const parts: string[] = [];
+  if (rules.maxFloorFactor !== null) parts.push(`FAR ${rules.maxFloorFactor}`);
+  if (rules.maxCoveragePct !== null) parts.push(`Cov ${rules.maxCoveragePct}%`);
+  if (rules.maxHeightM !== null) parts.push(`H ${rules.maxHeightM}m`);
+  return parts.length > 0 ? parts.join(' | ') : 'Not specified in DMS schedule';
+}
+
+/**
+ * Builds a multi-parcel A4 landscape underwriting dossier PDF as raw bytes.
+ * Bounded to the first 4 parcels in `dossier.entries`.
+ */
+export async function buildComparisonDossierPdfBytes(
+  dossier: ComparisonDossier
+): Promise<Uint8Array> {
+  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const pdfDoc = await PDFDocument.create();
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
+
+  // A4 Landscape: 841.89 x 595.28 pt
+  const pageWidth = 841.89;
+  const pageHeight = 595.28;
+  const margin = 32;
+  const contentWidth = pageWidth - margin * 2;
+
+  const colorBrand = rgb(0.055, 0.596, 0.851); // CapeWise primary-500 (#0e98d9)
+  const colorHeaderBg = rgb(0.08, 0.14, 0.22);
+  const colorTextDark = rgb(0.1, 0.12, 0.15);
+  const colorTextMuted = rgb(0.4, 0.44, 0.5);
+  const colorRowAlt = rgb(0.96, 0.97, 0.99);
+  const colorBorder = rgb(0.84, 0.87, 0.91);
+  const colorNoticeBg = rgb(0.95, 0.97, 1.0);
+
+  const entries = dossier.entries.slice(0, 4);
+  const scoreById = new Map(dossier.scores.map((s) => [s.id, s]));
+
+  const page1 = pdfDoc.addPage([pageWidth, pageHeight]);
+
+  const drawHeader = (page: typeof page1, subtitle: string) => {
+    page.drawRectangle({
+      x: 0,
+      y: pageHeight - 54,
+      width: pageWidth,
+      height: 54,
+      color: colorHeaderBg,
+    });
+    page.drawRectangle({
+      x: 0,
+      y: pageHeight - 57,
+      width: pageWidth,
+      height: 3,
+      color: colorBrand,
+    });
+    page.drawText('CAPEWISE GIS - MULTI-PARCEL UNDERWRITING DOSSIER', {
+      x: margin,
+      y: pageHeight - 28,
+      size: 13,
+      font: fontBold,
+      color: rgb(1, 1, 1),
+    });
+    page.drawText(sanitizePdfText(subtitle), {
+      x: margin,
+      y: pageHeight - 44,
+      size: 8.5,
+      font: fontRegular,
+      color: rgb(0.8, 0.88, 0.95),
+    });
+    page.drawText(
+      sanitizePdfText(`Generated: ${dossier.generatedAt.slice(0, 19).replace('T', ' ')} UTC | Schema v${dossier.schemaVersion}`),
+      {
+        x: pageWidth - margin - 265,
+        y: pageHeight - 36,
+        size: 8,
+        font: fontMono,
+        color: rgb(0.9, 0.95, 1),
+      }
+    );
+  };
+
+  const drawFooter = (page: typeof page1, pageNum: number, totalPages: number) => {
+    const provenanceSources = Array.from(
+      new Set(entries.map((e) => `${e.provenance.sourceName} (${e.provenance.verificationStatus})`))
+    ).join('; ');
+    page.drawLine({
+      start: { x: margin, y: 34 },
+      end: { x: pageWidth - margin, y: 34 },
+      thickness: 0.5,
+      color: colorBorder,
+    });
+    page.drawText(
+      sanitizePdfText(`Sources: ${provenanceSources || 'City of Cape Town Open Data'} | CoCT DMS 2015 Indicative Schedule`),
+      {
+        x: margin,
+        y: 20,
+        size: 7,
+        font: fontRegular,
+        color: colorTextMuted,
+      }
+    );
+    page.drawText(`Page ${pageNum} of ${totalPages}`, {
+      x: pageWidth - margin - 52,
+      y: 20,
+      size: 7.5,
+      font: fontBold,
+      color: colorTextMuted,
+    });
+  };
+
+  // --- PAGE 1: Scenario Ranking Summary + Side-by-Side Attribute Matrix ---
+  drawHeader(
+    page1,
+    `Comparing ${entries.length} parcel${entries.length === 1 ? '' : 's'} | Weights: Extent ${dossier.weights.extent}, Affordability ${dossier.weights.affordability}, Evidence ${dossier.weights.evidence}`
+  );
+
+  let cursorY = pageHeight - 74;
+
+  // Scenario Ranking Summary Banner
+  page1.drawText('1. SCENARIO WEIGHTING & RANKING SUMMARY', {
+    x: margin,
+    y: cursorY,
+    size: 10,
+    font: fontBold,
+    color: colorHeaderBg,
+  });
+  cursorY -= 14;
+
+  const summaryBoxHeight = Math.max(46, 22 + Math.max(1, dossier.scores.length) * 13);
+  page1.drawRectangle({
+    x: margin,
+    y: cursorY - summaryBoxHeight,
+    width: contentWidth,
+    height: summaryBoxHeight,
+    color: colorRowAlt,
+    borderColor: colorBorder,
+    borderWidth: 0.75,
+  });
+
+  if (dossier.scores.length > 0) {
+    let scoreY = cursorY - 14;
+    for (const s of dossier.scores) {
+      const line = `#${s.rank} ${s.label} - Total: ${s.total !== null ? `${s.total}/100` : 'Insufficient data'} (Extent: ${s.extent ?? 'N/A'}, Affordability: ${s.affordability ?? 'N/A'}, Evidence: ${s.evidence ?? 'N/A'}${s.missing.length > 0 ? `, Missing: ${s.missing.join(', ')}` : ''})`;
+      page1.drawText(sanitizePdfText(line).slice(0, 138), {
+        x: margin + 10,
+        y: scoreY,
+        size: 8,
+        font: s.rank === 1 ? fontBold : fontMono,
+        color: s.rank === 1 ? colorHeaderBg : colorTextDark,
+      });
+      scoreY -= 13;
+    }
+  } else {
+    page1.drawText('Add at least 2 parcels with extent or valuation data to produce a deterministic ranking.', {
+      x: margin + 10,
+      y: cursorY - 22,
+      size: 8.5,
+      font: fontRegular,
+      color: colorTextMuted,
+    });
+  }
+
+  cursorY -= summaryBoxHeight + 16;
+
+  // Side-by-Side Parcel Attribute Matrix
+  page1.drawText('2. SIDE-BY-SIDE PARCEL ATTRIBUTE & DMS 2015 MATRIX', {
+    x: margin,
+    y: cursorY,
+    size: 10,
+    font: fontBold,
+    color: colorHeaderBg,
+  });
+  cursorY -= 12;
+
+  const labelColWidth = 135;
+  const colCount = Math.max(1, entries.length);
+  const dataColWidth = (contentWidth - labelColWidth) / colCount;
+  const maxCharsPerCell = Math.max(18, Math.floor((dataColWidth - 12) / 4.4));
+
+  // Table header row
+  const headerRowHeight = 24;
+  page1.drawRectangle({
+    x: margin,
+    y: cursorY - headerRowHeight,
+    width: contentWidth,
+    height: headerRowHeight,
+    color: colorHeaderBg,
+  });
+  page1.drawText('ATTRIBUTE', {
+    x: margin + 6,
+    y: cursorY - 15,
+    size: 8,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
+  entries.forEach((entry, idx) => {
+    const colX = margin + labelColWidth + idx * dataColWidth;
+    const score = scoreById.get(entry.id);
+    const colTitle = `${score ? `#${score.rank} ` : ''}${entry.title}`;
+    page1.drawText(sanitizePdfText(colTitle).slice(0, maxCharsPerCell), {
+      x: colX + 6,
+      y: cursorY - 15,
+      size: 8,
+      font: fontBold,
+      color: rgb(1, 1, 1),
+    });
+  });
+  cursorY -= headerRowHeight;
+
+  const matrixRows: Array<{ label: string; getValue: (e: ComparisonDossierEntry) => string; maxLines?: number }> = [
+    { label: 'Erf Number', getValue: (e) => e.erfNumber ?? 'Not available' },
+    {
+      label: 'Address / Suburb',
+      getValue: (e) => [e.address, e.suburb || e.allotmentArea].filter(Boolean).join(', ') || 'Not available',
+      maxLines: 2,
+    },
+    {
+      label: 'Extent (m2)',
+      getValue: (e) => (e.extentM2 !== null ? `${Math.round(e.extentM2).toLocaleString('en-ZA')} m2` : 'Not available'),
+    },
+    {
+      label: 'Official Valuation',
+      getValue: (e) => (e.valuationZar !== null ? formatZar(e.valuationZar) : 'Not available'),
+    },
+    {
+      label: 'Monthly Rates (CoCT)',
+      getValue: (e) => (e.monthlyRatesZar !== null ? `${formatZar(e.monthlyRatesZar)} / mo` : 'Not available'),
+    },
+    {
+      label: 'Total Utility + Rates',
+      getValue: (e) =>
+        e.totalMonthlyUtilityEstimateZar !== null
+          ? `${formatZar(e.totalMonthlyUtilityEstimateZar)} / mo`
+          : 'Not available',
+    },
+    {
+      label: 'Base Zone & Category',
+      getValue: (e) =>
+        [e.zoningCode, e.zoningCategory].filter(Boolean).join(' - ') || e.zoningName || 'Not available',
+      maxLines: 2,
+    },
+    {
+      label: 'DMS 2015 Primary Uses',
+      getValue: (e) =>
+        e.dmsRules && e.dmsRules.primaryUses.length > 0
+          ? e.dmsRules.primaryUses.slice(0, 5).join(', ')
+          : 'Not available',
+      maxLines: 2,
+    },
+    {
+      label: 'DMS 2015 Consent Uses',
+      getValue: (e) =>
+        e.dmsRules && e.dmsRules.consentUses.length > 0
+          ? e.dmsRules.consentUses.slice(0, 5).join(', ')
+          : 'None listed',
+      maxLines: 2,
+    },
+    {
+      label: 'Development Controls',
+      getValue: formatDossierDevelopmentControls,
+      maxLines: 2,
+    },
+    {
+      label: 'Coordinates (EPSG:4326)',
+      getValue: (e) =>
+        e.center ? `[${e.center.lng.toFixed(5)}, ${e.center.lat.toFixed(5)}]` : 'Not available',
+    },
+    {
+      label: 'Source & Verification',
+      getValue: (e) =>
+        `${e.provenance.sourceName} (${e.provenance.verificationStatus}) @ ${e.provenance.retrievedAt.slice(0, 10)}`,
+      maxLines: 2,
+    },
+  ];
+
+  let activePage = page1;
+  const pages: Array<typeof page1> = [page1];
+
+  for (let rowIdx = 0; rowIdx < matrixRows.length; rowIdx++) {
+    const row = matrixRows[rowIdx];
+    const maxLines = row.maxLines ?? 1;
+    const cellLines = entries.map((e) => wrapTextToLines(row.getValue(e), maxCharsPerCell, maxLines));
+    const lineCount = Math.max(1, ...cellLines.map((l) => l.length));
+    const rowHeight = Math.max(18, lineCount * 10 + 8);
+
+    // Overflow to page 2 if we would collide with the statutory notice + footer
+    if (cursorY - rowHeight < 92) {
+      activePage = pdfDoc.addPage([pageWidth, pageHeight]);
+      pages.push(activePage);
+      drawHeader(activePage, 'Multi-Parcel Attribute Matrix (Continued)');
+      cursorY = pageHeight - 74;
+    }
+
+    if (rowIdx % 2 === 1) {
+      activePage.drawRectangle({
+        x: margin,
+        y: cursorY - rowHeight,
+        width: contentWidth,
+        height: rowHeight,
+        color: colorRowAlt,
+      });
+    }
+
+    activePage.drawRectangle({
+      x: margin,
+      y: cursorY - rowHeight,
+      width: contentWidth,
+      height: rowHeight,
+      borderColor: colorBorder,
+      borderWidth: 0.4,
+    });
+
+    activePage.drawText(sanitizePdfText(row.label), {
+      x: margin + 6,
+      y: cursorY - 12,
+      size: 7.5,
+      font: fontBold,
+      color: colorTextDark,
+    });
+
+    entries.forEach((_, colIdx) => {
+      const colX = margin + labelColWidth + colIdx * dataColWidth;
+      const lines = cellLines[colIdx];
+      lines.forEach((line, lineIdx) => {
+        activePage.drawText(line, {
+          x: colX + 6,
+          y: cursorY - 12 - lineIdx * 10,
+          size: 7.5,
+          font: fontRegular,
+          color: line === 'Not available' ? colorTextMuted : colorTextDark,
+        });
+      });
+    });
+
+    cursorY -= rowHeight;
+  }
+
+  // Statutory Notice box on the final page
+  const noticeText = dossier.statutoryDisclaimer || COCT_DMS_2015_STATUTORY_DISCLAIMER;
+  const noticeLines = wrapTextToLines(noticeText, 130, 3);
+  const noticeHeight = noticeLines.length * 10 + 18;
+  if (cursorY - noticeHeight < 44) {
+    activePage = pdfDoc.addPage([pageWidth, pageHeight]);
+    pages.push(activePage);
+    drawHeader(activePage, 'Statutory Notice & Data Provenance');
+    cursorY = pageHeight - 74;
+  } else {
+    cursorY -= 10;
+  }
+
+  activePage.drawRectangle({
+    x: margin,
+    y: cursorY - noticeHeight,
+    width: contentWidth,
+    height: noticeHeight,
+    color: colorNoticeBg,
+    borderColor: colorBrand,
+    borderWidth: 0.75,
+  });
+  activePage.drawText('STATUTORY NOTICE (CoCT DMS 2015)', {
+    x: margin + 8,
+    y: cursorY - 11,
+    size: 7.5,
+    font: fontBold,
+    color: colorHeaderBg,
+  });
+  noticeLines.forEach((line, idx) => {
+    activePage.drawText(line, {
+      x: margin + 8,
+      y: cursorY - 22 - idx * 10,
+      size: 7,
+      font: fontRegular,
+      color: colorTextDark,
+    });
+  });
+
+  pages.forEach((p, idx) => drawFooter(p, idx + 1, pages.length));
+
+  return pdfDoc.save();
+}
+
+/**
+ * Generates and downloads a multi-parcel PDF underwriting dossier.
+ */
+export async function generateComparisonDossierPDF(
+  dossier: ComparisonDossier
+): Promise<string> {
+  const pdfBytes = await buildComparisonDossierPdfBytes(dossier);
+  const filename = getComparisonExportFilename('pdf', dossier.generatedAt.slice(0, 10));
+  const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+  downloadBlob(blob, filename);
+  return filename;
 }

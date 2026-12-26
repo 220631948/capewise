@@ -83,6 +83,7 @@ import { GoogleNearbyPlaces } from '@/components/map/GoogleNearbyPlaces';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
 import { LinkToProjectDialog, type LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
 import { useCompareState } from '@/contexts/CompareContext';
+import { stripGeometryForStorage } from '@/services/comparisonDossierService';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { extractNearestProximity, isValidCoordinate, type ParcelProximitySummary } from '@/utils/parcelProximity';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
@@ -345,6 +346,7 @@ export const ParcelDetailPage = ({
         type: 'parcel',
         title: parcelData?.erfNumber ? `ERF ${parcelData.erfNumber}` : `Parcel ${parcelId}`,
         projectId: null,
+        ...(parcelData ? { data: stripGeometryForStorage(parcelData) } : {}),
       });
     }
   };
