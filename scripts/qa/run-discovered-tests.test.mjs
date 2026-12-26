@@ -11,41 +11,71 @@
  * RESPONSIBILITIES:
  *   - Assert discovery output is deterministic and lexicographically sorted
  *   - Assert every excluded test carries a non-empty documented reason
+ *   - Lock ENV_EXCLUDED_TESTS to the 3 environment-blocked suites
+ *   - Enforce the quarantine ratchet (QUARANTINED_TESTS.size <= MAX_QUARANTINED_TESTS)
+ *   - Assert ENV_EXCLUDED_TESTS and QUARANTINED_TESTS are disjoint and exist on disk
  *   - Assert all tests in existing CI/route suites are covered by discovery
  *   - Assert environment-bound tests (Stripe E2E, GDAL survey) are excluded
  *   - Assert shard parsing fails closed on invalid arguments
  *   - Assert shards are disjoint, their union equals discoverTestFiles(), and
  *     ISOLATED_TIMING_TESTS runs on shard 1 only
+ *   - Assert quarantine Markdown summary formatting and step-summary file appending
  *
  * ARCHITECTURE ROLE:
  *   Auto-discovered by `npm run test:discover` itself; imports only pure
  *   discovery helpers (never recursively executes the full test suite).
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:fs, node:path, node:url
+ *   - node:test, node:assert/strict, node:fs, node:os, node:path, node:url
  *   - ./run-discovered-tests.mjs
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Created alongside run-discovered-tests.mjs.
  *   - 2026-12-25: Added unit tests for `--shard=<index>/<total>` parsing and
  *     deterministic shard partitioning (`parseShardArg`, `selectShardFiles`).
+ *   - 2026-12-26: Added strict quarantine ratchet (`MAX_QUARANTINED_TESTS = 13`),
+ *     locked `ENV_EXCLUDED_TESTS`, disjointness/on-disk checks, and unit tests
+ *     for `formatQuarantineSummaryMarkdown` and `appendStepSummary`.
  * ============================================================
  */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  appendStepSummary,
   discoverTestFiles,
+  ENV_EXCLUDED_TESTS,
   EXCLUDED_TESTS,
+  formatQuarantineSummaryMarkdown,
   ISOLATED_TIMING_TESTS,
   parseShardArg,
+  QUARANTINED_TESTS,
   selectShardFiles,
 } from './run-discovered-tests.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/**
+ * Ratchet ceiling for quarantined CI-safe test suites.
+ * Never increase this constant; whenever a quarantined suite is fixed and
+ * promoted back into blocking CI, remove it from `QUARANTINED_TESTS` and
+ * decrement `MAX_QUARANTINED_TESTS` in the same PR.
+ */
+const MAX_QUARANTINED_TESTS = 13;
+
+/**
+ * Locked set of environment-blocked suites that cannot run on stateless GitHub
+ * Actions runners. Any change to this list requires explicit review.
+ */
+const EXPECTED_ENV_EXCLUDED_TESTS = [
+  'scripts/e2e/stripe-checkout-roundtrip.test.ts',
+  'scripts/fetchWithAuthRetry.test.ts',
+  'scripts/field/test_survey_pipeline.test.ts',
+].sort();
 
 test('discoverTestFiles returns a deterministic, lexicographically sorted list', () => {
   const first = discoverTestFiles(REPO_ROOT);
@@ -213,4 +243,109 @@ test('selectShardFiles returns all files when shard is null and rejects invalid 
   assert.throws(() => selectShardFiles(included, { index: 0, total: 4 }), Error);
   assert.throws(() => selectShardFiles(included, { index: 5, total: 4 }), Error);
   assert.throws(() => selectShardFiles(included, { index: 1, total: 0 }), Error);
+});
+
+test('ENV_EXCLUDED_TESTS is locked to the 3 environment-blocked suites and QUARANTINED_TESTS obeys the ratchet', () => {
+  assert.deepStrictEqual(
+    [...ENV_EXCLUDED_TESTS.keys()].sort(),
+    EXPECTED_ENV_EXCLUDED_TESTS,
+    'ENV_EXCLUDED_TESTS must stay locked to the 3 environment-blocked suites',
+  );
+
+  assert.ok(
+    QUARANTINED_TESTS.size <= MAX_QUARANTINED_TESTS,
+    `Quarantine ratchet exceeded: QUARANTINED_TESTS.size (${QUARANTINED_TESTS.size}) > MAX_QUARANTINED_TESTS (${MAX_QUARANTINED_TESTS}). Fix the failing suite instead of expanding quarantine.`,
+  );
+
+  for (const [file, reason] of ENV_EXCLUDED_TESTS.entries()) {
+    assert.equal(typeof file, 'string');
+    assert.equal(typeof reason, 'string');
+    assert.ok(reason.trim().length >= 20, `ENV_EXCLUDED_TESTS reason for ${file} is too brief`);
+    assert.ok(
+      existsSync(resolve(REPO_ROOT, file)),
+      `ENV_EXCLUDED_TESTS entry does not exist on disk: ${file}`,
+    );
+    assert.ok(
+      !QUARANTINED_TESTS.has(file),
+      `Suite "${file}" must not be duplicated between ENV_EXCLUDED_TESTS and QUARANTINED_TESTS`,
+    );
+  }
+
+  for (const [file, reason] of QUARANTINED_TESTS.entries()) {
+    assert.equal(typeof file, 'string');
+    assert.equal(typeof reason, 'string');
+    assert.ok(reason.trim().length >= 20, `QUARANTINED_TESTS reason for ${file} is too brief`);
+    assert.ok(
+      existsSync(resolve(REPO_ROOT, file)),
+      `QUARANTINED_TESTS entry does not exist on disk: ${file}`,
+    );
+  }
+
+  assert.equal(
+    EXCLUDED_TESTS.size,
+    ENV_EXCLUDED_TESTS.size + QUARANTINED_TESTS.size,
+    'EXCLUDED_TESTS must be the disjoint union of ENV_EXCLUDED_TESTS and QUARANTINED_TESTS',
+  );
+
+  const { included, excluded, envExcluded, quarantined } = discoverTestFiles(REPO_ROOT);
+  const includedSet = new Set(included);
+
+  assert.deepStrictEqual(
+    envExcluded.map((e) => e.file),
+    EXPECTED_ENV_EXCLUDED_TESTS,
+    'discoverTestFiles().envExcluded must match ENV_EXCLUDED_TESTS',
+  );
+  assert.deepStrictEqual(
+    quarantined.map((e) => e.file),
+    [...QUARANTINED_TESTS.keys()].sort(),
+    'discoverTestFiles().quarantined must match QUARANTINED_TESTS',
+  );
+  assert.equal(
+    excluded.length,
+    envExcluded.length + quarantined.length,
+    'discoverTestFiles().excluded must equal envExcluded + quarantined',
+  );
+
+  for (const { file } of [...envExcluded, ...quarantined]) {
+    assert.ok(!includedSet.has(file), `Excluded/quarantined suite ${file} must not appear in included`);
+  }
+});
+
+test('formatQuarantineSummaryMarkdown highlights promotion candidates and appendStepSummary writes to file', () => {
+  const markdown = formatQuarantineSummaryMarkdown([
+    {
+      file: 'scripts/failing.test.ts',
+      passed: false,
+      exitCode: 1,
+      durationMs: 1250,
+    },
+    {
+      file: 'scripts/repaired.test.ts',
+      passed: true,
+      exitCode: 0,
+      durationMs: 420,
+    },
+  ]);
+
+  assert.match(markdown, /\*\*Total quarantined\*\*: 2/);
+  assert.match(markdown, /\*\*Passed \(promotion candidates\)\*\*: 1/);
+  assert.match(markdown, /\*\*Failing\*\*: 1/);
+  assert.match(markdown, /`scripts\/failing\.test\.ts` \| FAIL \(exit 1\) \| 1\.3s \| Remains quarantined/);
+  assert.match(markdown, /`scripts\/repaired\.test\.ts` \| PASS \| 0\.4s \| \*\*Promotion candidate\*\*/);
+  assert.match(markdown, /### Promotion Candidates/);
+  assert.match(markdown, /- `scripts\/repaired\.test\.ts`/);
+
+  assert.equal(appendStepSummary(markdown, ''), false);
+  assert.equal(appendStepSummary(markdown, undefined), false);
+
+  const tempDir = mkdtempSync(join(tmpdir(), 'capewise-quarantine-summary-'));
+  try {
+    const summaryPath = join(tempDir, 'summary.md');
+    assert.equal(appendStepSummary(markdown, summaryPath), true);
+    const written = readFileSync(summaryPath, 'utf8');
+    assert.ok(written.includes('## Quarantined Test Suites (Non-Blocking)'));
+    assert.ok(written.includes('scripts/repaired.test.ts'));
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
 });

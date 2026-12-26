@@ -10,29 +10,36 @@
  *
  * RESPONSIBILITIES:
  *   - Enumerate tracked test files deterministically via `git ls-files`
- *   - Enforce an explicit, documented exclusion list for environment-bound
- *     or pre-existing incompatible suites
+ *   - Enforce explicit, documented lists separating environment-bound suites
+ *     (`ENV_EXCLUDED_TESTS`) from failing CI-safe suites (`QUARANTINED_TESTS`)
  *   - Execute all discovered CI-safe tests with `tsx --test` and fail closed
  *     on any non-zero exit code, signal, or spawn error
- *   - Support `--list` to inspect discovered and excluded files without running
+ *   - Support `--list` to inspect discovered, environment-excluded, and quarantined files
  *   - Support `--shard=<index>/<total>` for deterministic CI matrix sharding
+ *   - Support `--quarantined` to run quarantined suites individually, highlight
+ *     promotion candidates, and append a Markdown status table to `$GITHUB_STEP_SUMMARY`
  *
  * ARCHITECTURE ROLE:
  *   Invoked by `npm run test:discover` locally and by `jobs.tests` in
- *   `.github/workflows/ci.yml` (4-leg parallel shard matrix). Replaces
- *   hand-maintained test lists in CI so newly added test files cannot
+ *   `.github/workflows/ci.yml` (4-leg parallel shard matrix), and by
+ *   `npm run test:quarantine` / `jobs.tests-quarantine` (non-blocking).
+ *   Replaces hand-maintained test lists in CI so newly added test files cannot
  *   silently bypass merge gates.
  *
  * KEY ELEMENTS:
  *   - DISCOVERY_PATTERNS: tracked `src/**\/*.test.{ts,tsx}` and `scripts/**\/*.test.{ts,mjs}`
  *   - LEGACY_INCLUDED_TESTS: 4 CI-safe `scripts/test-*.ts` suites from `test:quality`
- *   - EXCLUDED_TESTS: Map<path, reason> for suites that cannot run in stateless CI
+ *   - ENV_EXCLUDED_TESTS: Map<path, reason> for suites blocked by stateless CI environment
+ *   - QUARANTINED_TESTS: Map<path, reason> for failing CI-safe suites tracked under a ratchet
+ *   - EXCLUDED_TESTS: combined Map<path, reason> of ENV_EXCLUDED_TESTS + QUARANTINED_TESTS
  *   - ISOLATED_TIMING_TESTS: Set<path> of microbenchmark suites executed in a
  *     dedicated sequential phase after the parallel batch (shard 1 only when sharded)
  *     to prevent CPU contention flakes
- *   - discoverTestFiles(): exported helper for unit verification
+ *   - discoverTestFiles(): exported helper returning `{ included, excluded, envExcluded, quarantined }`
  *   - parseShardArg(): exported `--shard=<index>/<total>` parser (fails closed)
  *   - selectShardFiles(): exported deterministic shard partitioner
+ *   - formatQuarantineSummaryMarkdown(): pure Markdown summary table formatter
+ *   - appendStepSummary(): safe `$GITHUB_STEP_SUMMARY` file appender (no shell interpolation)
  *
  * DEPENDENCIES:
  *   - node:child_process, node:fs, node:path, node:url (no third-party deps)
@@ -40,8 +47,8 @@
  *   - local tsx binary (`node_modules/.bin/tsx`)
  *
  * DATA FLOW:
- *   Input:  git index (`git ls-files`) + EXCLUDED_TESTS + CLI flags (`--list`, `--shard=<index>/<total>`)
- *   Output: TAP test output from `tsx --test`; exit 0 iff all selected suites pass
+ *   Input:  git index (`git ls-files`) + ENV_EXCLUDED_TESTS + QUARANTINED_TESTS + CLI flags (`--list`, `--shard=<index>/<total>`, `--quarantined`)
+ *   Output: TAP test output from `tsx --test`; optional `$GITHUB_STEP_SUMMARY` Markdown table; exit 0 iff all selected suites pass
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Created to eliminate manual test registration drift in CI.
@@ -52,10 +59,15 @@
  *     `selectShardFiles`) for 4-leg parallel CI execution, keeping `ISOLATED_TIMING_TESTS`
  *     isolated on shard 1 only, and documented 12 pre-existing failing unwired suites on
  *     master in `EXCLUDED_TESTS` for dedicated follow-up remediation.
+ *   - 2026-12-26: Split `EXCLUDED_TESTS` into `ENV_EXCLUDED_TESTS` (3 environment-blocked
+ *     suites) and `QUARANTINED_TESTS` (13 failing CI-safe suites) and added `--quarantined`
+ *     mode with per-suite reporting, promotion-candidate highlighting, and `$GITHUB_STEP_SUMMARY`
+ *     Markdown output.
  *
  * AI AGENT NOTES:
- *   - Never add a test to EXCLUDED_TESTS without a concrete, verifiable reason
- *     explaining why it cannot run in stateless CI.
+ *   - Never add a test to ENV_EXCLUDED_TESTS or QUARANTINED_TESTS without a concrete,
+ *     verifiable reason; `scripts/qa/run-discovered-tests.test.mjs` enforces a strict
+ *     quarantine ratchet (`MAX_QUARANTINED_TESTS`) and locks `ENV_EXCLUDED_TESTS`.
  *   - Lighthouse/browser scripts (`scripts/qa/test-lh-dev.mjs`,
  *     `scripts/test-lh-profile.mjs`, `scripts/qa/test-phase-b-collapsed.mjs`,
  *     `scripts/test-browser-fetch.ts`), `scripts/archive/*`, and Playwright
@@ -66,7 +78,7 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -86,8 +98,9 @@ export const LEGACY_INCLUDED_TESTS = [
 ];
 
 /**
- * Explicit, commented exclusion list for tracked `*.test.{ts,tsx,mjs}` files
- * that cannot run in stateless GitHub Actions CI runners.
+ * Explicit, locked exclusion list for tracked `*.test.{ts,tsx,mjs}` files
+ * that cannot run in stateless GitHub Actions CI runners due to external
+ * infrastructure or loader constraints.
  *
  * Note: Environment-bound browser/Lighthouse scripts (`scripts/qa/test-lh-dev.mjs`,
  * `scripts/test-lh-profile.mjs`, `scripts/qa/test-phase-b-collapsed.mjs`,
@@ -95,7 +108,7 @@ export const LEGACY_INCLUDED_TESTS = [
  * Firestore emulator rules (`npm run test:rules`), and `scripts/archive/*` are
  * outside the `*.test.{ts,tsx,mjs}` pattern and therefore never matched.
  */
-export const EXCLUDED_TESTS = new Map([
+export const ENV_EXCLUDED_TESTS = new Map([
   [
     'scripts/e2e/stripe-checkout-roundtrip.test.ts',
     'Live E2E test requiring STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, PAYMENT_HMAC_SECRET, and a running local server (http://localhost:5173).',
@@ -108,6 +121,18 @@ export const EXCLUDED_TESTS = new Map([
     'scripts/fetchWithAuthRetry.test.ts',
     'Requires Node --experimental-test-module-mocks and currently fails under tsx ESM loader because mock.module(\'@/lib/firebase\') is not intercepted.',
   ],
+]);
+
+/**
+ * Ratcheted quarantine list for tracked CI-safe `*.test.{ts,tsx,mjs}` suites
+ * with pre-existing failures on master. Executed in non-blocking CI via
+ * `npm run test:quarantine` (`jobs.tests-quarantine`).
+ *
+ * Promotion workflow: when a suite passes under `npm run test:quarantine`,
+ * remove it from this map and decrement `MAX_QUARANTINED_TESTS` in
+ * `scripts/qa/run-discovered-tests.test.mjs`.
+ */
+export const QUARANTINED_TESTS = new Map([
   [
     'scripts/pbi-vq007-error-redaction.test.ts',
     'Pre-existing failure on master (flags 6 raw `error: err.message` lines in server.ts and earthEngineRoutes.ts); tracked for dedicated error-redaction remediation rather than weakening security assertions.',
@@ -163,6 +188,15 @@ export const EXCLUDED_TESTS = new Map([
 ]);
 
 /**
+ * Combined exclusion map preserving backwards compatibility for consumers that
+ * inspect all suites omitted from blocking `npm run test:discover` runs.
+ */
+export const EXCLUDED_TESTS = new Map([
+  ...ENV_EXCLUDED_TESTS.entries(),
+  ...QUARANTINED_TESTS.entries(),
+]);
+
+/**
  * Microbenchmark suites that assert strict wall-clock latency budgets (e.g. <5ms
  * on 10,000 parcels). They remain fully included in `discoverTestFiles()` and
  * run fail-closed on every `npm run test:discover`, but execute in a dedicated
@@ -201,18 +235,26 @@ export function discoverTestFiles(repoRoot = REPO_ROOT) {
     }
   }
 
+  const envExcluded = [];
+  const quarantined = [];
   const excluded = [];
   const included = [];
 
   for (const file of [...matched].sort()) {
-    if (EXCLUDED_TESTS.has(file)) {
-      excluded.push({ file, reason: EXCLUDED_TESTS.get(file) });
+    if (ENV_EXCLUDED_TESTS.has(file)) {
+      const entry = { file, reason: ENV_EXCLUDED_TESTS.get(file), category: 'env' };
+      envExcluded.push(entry);
+      excluded.push(entry);
+    } else if (QUARANTINED_TESTS.has(file)) {
+      const entry = { file, reason: QUARANTINED_TESTS.get(file), category: 'quarantined' };
+      quarantined.push(entry);
+      excluded.push(entry);
     } else {
       included.push(file);
     }
   }
 
-  return { included, excluded };
+  return { included, excluded, envExcluded, quarantined };
 }
 
 const SHARD_SPEC_RE = /^([1-9]\d*)\/([1-9]\d*)$/;
@@ -341,9 +383,145 @@ function runTsxTestBatch(tsxBin, files, extraArgs = []) {
   return result.status ?? 1;
 }
 
+function escapeMarkdownCell(value) {
+  return String(value ?? '')
+    .replace(/\r?\n/g, ' ')
+    .replace(/\|/g, '\\|');
+}
+
+function formatDurationMs(durationMs) {
+  if (!Number.isFinite(durationMs) || durationMs < 0) {
+    return '0.0s';
+  }
+  return `${(durationMs / 1000).toFixed(1)}s`;
+}
+
+/**
+ * Format per-suite quarantined execution results into a Markdown summary table
+ * suitable for `$GITHUB_STEP_SUMMARY`. Passing suites are explicitly flagged
+ * as promotion candidates so maintainers remove them from `QUARANTINED_TESTS`
+ * and decrement `MAX_QUARANTINED_TESTS`.
+ */
+export function formatQuarantineSummaryMarkdown(results) {
+  const passed = results.filter((r) => r.passed);
+  const failed = results.filter((r) => !r.passed);
+
+  const lines = [
+    '## Quarantined Test Suites (Non-Blocking)',
+    '',
+    `- **Total quarantined**: ${results.length}`,
+    `- **Passed (promotion candidates)**: ${passed.length}`,
+    `- **Failing**: ${failed.length}`,
+    '',
+    '| Suite | Status | Duration | Action |',
+    '| --- | --- | --- | --- |',
+  ];
+
+  for (const result of results) {
+    const suiteCell = `\`${escapeMarkdownCell(result.file).replace(/`/g, '\\`')}\``;
+    const statusCell = result.passed
+      ? 'PASS'
+      : `FAIL (exit ${Number.isInteger(result.exitCode) ? result.exitCode : 1})`;
+    const durationCell = formatDurationMs(result.durationMs);
+    const actionCell = result.passed
+      ? '**Promotion candidate** — remove from `QUARANTINED_TESTS` and decrement `MAX_QUARANTINED_TESTS`'
+      : 'Remains quarantined';
+    lines.push(`| ${suiteCell} | ${statusCell} | ${durationCell} | ${actionCell} |`);
+  }
+
+  if (passed.length > 0) {
+    lines.push('');
+    lines.push('### Promotion Candidates');
+    lines.push(
+      'The following quarantined suite(s) passed and are ready to be promoted back into blocking CI (`remove from QUARANTINED_TESTS` and decrement `MAX_QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.test.mjs`):',
+    );
+    lines.push('');
+    for (const result of passed) {
+      lines.push(`- \`${escapeMarkdownCell(result.file).replace(/`/g, '\\`')}\``);
+    }
+  }
+
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Append Markdown content directly to `$GITHUB_STEP_SUMMARY` using Node.js fs
+ * APIs (never shell interpolation). Returns `true` when written, `false` when
+ * no summary path is configured.
+ */
+export function appendStepSummary(markdown, summaryPath = process.env.GITHUB_STEP_SUMMARY) {
+  if (typeof summaryPath !== 'string' || summaryPath.trim().length === 0) {
+    return false;
+  }
+  appendFileSync(summaryPath, `${markdown.trimEnd()}\n\n`, 'utf8');
+  return true;
+}
+
+function runQuarantinedSuites(listOnly) {
+  const entries = [...QUARANTINED_TESTS.entries()].sort(([a], [b]) => a.localeCompare(b));
+
+  console.log(`[test:quarantine] Found ${entries.length} quarantined test suite(s).`);
+
+  if (listOnly) {
+    for (const [file, reason] of entries) {
+      console.log(`  - ${file}: ${reason}`);
+    }
+    process.exit(0);
+  }
+
+  const tsxBin = resolveTsxBin(REPO_ROOT);
+  const results = [];
+
+  for (const [file, reason] of entries) {
+    console.log(`\n[test:quarantine] Running ${file}`);
+    const startedAt = Date.now();
+    const exitCode = runTsxTestBatch(tsxBin, [file]);
+    const durationMs = Date.now() - startedAt;
+    results.push({
+      file,
+      reason,
+      passed: exitCode === 0,
+      exitCode,
+      durationMs,
+    });
+  }
+
+  const passed = results.filter((r) => r.passed);
+  const failed = results.filter((r) => !r.passed);
+
+  console.log('\n[test:quarantine] Summary:');
+  console.log(
+    `[test:quarantine] Total: ${results.length} | Passed (promotion candidates): ${passed.length} | Failing: ${failed.length}`,
+  );
+  for (const result of results) {
+    const statusLabel = result.passed ? 'PASS (PROMOTE)' : `FAIL (exit ${result.exitCode})`;
+    console.log(
+      `  [${statusLabel}] ${result.file} (${formatDurationMs(result.durationMs)})`,
+    );
+  }
+
+  if (passed.length > 0) {
+    console.log('\n[test:quarantine] Promotion candidates detected:');
+    for (const result of passed) {
+      console.log(
+        `  * ${result.file} — remove from QUARANTINED_TESTS and decrement MAX_QUARANTINED_TESTS in scripts/qa/run-discovered-tests.test.mjs`,
+      );
+    }
+  }
+
+  const markdown = formatQuarantineSummaryMarkdown(results);
+  const wroteSummary = appendStepSummary(markdown);
+  if (wroteSummary) {
+    console.log('[test:quarantine] Appended Markdown status table to $GITHUB_STEP_SUMMARY.');
+  }
+
+  process.exit(failed.length === 0 ? 0 : 1);
+}
+
 function main() {
   const args = process.argv.slice(2);
   const listOnly = args.includes('--list');
+  const quarantinedMode = args.includes('--quarantined');
 
   let shard;
   try {
@@ -353,15 +531,31 @@ function main() {
     process.exit(1);
   }
 
-  const { included, excluded } = discoverTestFiles(REPO_ROOT);
+  if (quarantinedMode) {
+    if (shard) {
+      console.error('[test:quarantine] FAIL: --quarantined cannot be combined with --shard.');
+      process.exit(1);
+    }
+    runQuarantinedSuites(listOnly);
+    return;
+  }
+
+  const { included, excluded, envExcluded, quarantined } = discoverTestFiles(REPO_ROOT);
 
   console.log(
-    `[test:discover] Discovered ${included.length} CI-safe test file(s); excluded ${excluded.length} file(s).`,
+    `[test:discover] Discovered ${included.length} CI-safe test file(s); ${envExcluded.length} environment-excluded, ${quarantined.length} quarantined (${excluded.length} total excluded).`,
   );
 
-  if (excluded.length > 0) {
-    console.log('[test:discover] Excluded files:');
-    for (const { file, reason } of excluded) {
+  if (envExcluded.length > 0) {
+    console.log(`[test:discover] Environment-excluded files (${envExcluded.length}):`);
+    for (const { file, reason } of envExcluded) {
+      console.log(`  - ${file}: ${reason}`);
+    }
+  }
+
+  if (quarantined.length > 0) {
+    console.log(`[test:discover] Quarantined files (${quarantined.length}):`);
+    for (const { file, reason } of quarantined) {
       console.log(`  - ${file}: ${reason}`);
     }
   }

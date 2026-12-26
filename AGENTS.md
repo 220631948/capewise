@@ -20,7 +20,8 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
 - `npm run typecheck` — `tsc --noEmit && tsc -p scripts/learning/tsconfig.json --noEmit` (covers `src/`, `server.ts`, `bin/`, and strict `scripts/learning/`)
 - `npm run lint` — `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`
-- `npm run test:discover` — auto-discovered CI-safe test suite (`scripts/qa/run-discovered-tests.mjs`; supports `--list` and `--shard=<index>/<total>`, used by the 4-leg CI `tests` matrix)
+- `npm run test:discover` — auto-discovered CI-safe test suite (`scripts/qa/run-discovered-tests.mjs`; supports `--list`, `--shard=<index>/<total>`, and `--quarantined`, used by the 4-leg CI `tests` matrix)
+- `npm run test:quarantine` — runs all suites in `QUARANTINED_TESTS` (`scripts/qa/run-discovered-tests.mjs --quarantined`), prints per-suite pass/fail status, flags passing suites as promotion candidates, and appends a Markdown status table to `$GITHUB_STEP_SUMMARY` when set (non-blocking CI `tests-quarantine` job). Promotion workflow: fix a quarantined suite locally, confirm it passes via `npm run test:quarantine`, remove it from `QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.mjs`, and decrement `MAX_QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.test.mjs`.
 - `npm run test:all` — delegates to `npm run test:discover` (used by `npm run gates` and `.github/workflows/deploy-production.yml`)
 - `npm run test:quality`, `npm run test:authz`, `npm run test:domain`, `npm run test:unit` — focused manual test lanes (validated by `npm run qa:test-scripts`)
 - `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
