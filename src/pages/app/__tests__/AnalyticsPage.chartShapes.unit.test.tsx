@@ -108,25 +108,25 @@ describe('AnalyticsPage Recharts shape renderers', () => {
     assert.ok(svgHtml.includes('fill="#10B981"'), 'Rectangle should render SVG path with payload color fill');
   });
 
-  it('renderSubAreaPriceBarShape highlights index 0 in emerald and subsequent bars in primary blue', () => {
+  it('renderSubAreaPriceBarShape highlights index 0 with var(--state-success) and subsequent bars with var(--color-primary-500)', () => {
     const baseProps = {
       x: 16,
       y: 40,
       width: 28,
       height: 110,
       radius: [6, 6, 0, 0],
-      fill: '#0e98d9',
+      fill: 'var(--color-primary-500)',
       isActive: false,
     };
 
     const first = renderSubAreaPriceBarShape({ ...baseProps, index: 0 } as unknown as BarShapeProps);
     assert.equal(first.type, Rectangle);
-    assert.equal(first.props.fill, '#10B981');
+    assert.equal(first.props.fill, 'var(--state-success)');
     assert.deepEqual(first.props.radius, [6, 6, 0, 0]);
 
     const second = renderSubAreaPriceBarShape({ ...baseProps, index: 1 } as unknown as BarShapeProps);
     assert.equal(second.type, Rectangle);
-    assert.equal(second.props.fill, '#0e98d9');
+    assert.equal(second.props.fill, 'var(--color-primary-500)');
 
     const svgHtml = renderToStaticMarkup(
       <svg>
@@ -134,7 +134,7 @@ describe('AnalyticsPage Recharts shape renderers', () => {
         {second}
       </svg>,
     );
-    assert.ok(svgHtml.includes('fill="#10B981"'), 'Sub-area bar index 0 should render fill="#10B981"');
-    assert.ok(svgHtml.includes('fill="#0e98d9"'), 'Sub-area bar index > 0 should render fill="#0e98d9"');
+    assert.ok(svgHtml.includes('fill="var(--state-success)"'), 'Sub-area bar index 0 should render fill="var(--state-success)"');
+    assert.ok(svgHtml.includes('fill="var(--color-primary-500)"'), 'Sub-area bar index > 0 should render fill="var(--color-primary-500)"');
   });
 });
