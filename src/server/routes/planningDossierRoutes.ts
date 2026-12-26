@@ -39,6 +39,9 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-25: Added createPermitwiseDossierCompileHandler for
+ *     POST /api/permitwise/parcels/:sg26/dossier/compile so feasibility dossier
+ *     compilation and SHA-256 sealing run exclusively server-side under Node.js.
  *   - 2026-12-24: Widened PlanningDossierDependencies.verificationLedger to
  *     VerificationLedgerWritable so both DossierVerificationLedger and Map
  *     callers/tests remain compatible without changing runtime behavior.
@@ -58,10 +61,24 @@ import type { RequestHandler } from 'express';
 import crypto from 'crypto';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from '../../services/planning/HousingSuitabilityService.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
-import { TenantBrandingStore } from '../../services/branding/TenantBrandingStore.ts';
+import { resolveServerTenantBranding } from '../../services/branding/enterpriseEligibility.ts';
+import {
+  buildBrandedFilename,
+  embedBrandingLogoInPdf,
+} from '../../services/branding/pdfBrandingAdapter.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
+import {
+  FeasibilityDossierService,
+  type DossierProfile,
+} from '../../services/permitwise/FeasibilityDossierService.ts';
+import {
+  isNullIsland,
+  isWithinWgs84Bounds,
+  NULL_ISLAND_EPSILON_EXACT,
+} from '../../utils/coordinateGuards.ts';
+import type { ErfRecord } from '../../types/spatial.ts';
 import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
 
 export interface PlanningDossierDependencies {
@@ -153,13 +170,14 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
       const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
 
-      // Fetch Tenant White-Label Branding (PBI-017)
-      const brandingStore = new TenantBrandingStore({ db: getDb() as any });
-      const brandingResult = await brandingStore.getBranding(tenantId);
-      const tenantBranding = brandingResult.config;
-      const brandColors = TenantBrandingStore.hexToRgbRatio(tenantBranding.primaryColorHex);
-      const primary = rgb(brandColors.r, brandColors.g, brandColors.b);
-      const agencyDisplayName = tenantBranding.agencyName || 'CAPEWISE URBAN PROPERTY INTELLIGENCE';
+      // Fetch Tenant White-Label Branding with Enterprise tier enforcement
+      const resolvedBranding = await resolveServerTenantBranding(getDb(), tenantId);
+      const primary = rgb(
+        resolvedBranding.primaryRgb.r,
+        resolvedBranding.primaryRgb.g,
+        resolvedBranding.primaryRgb.b
+      );
+      const agencyDisplayName = resolvedBranding.displayName;
 
       const surface900 = rgb(0.06, 0.09, 0.16);
       const surface500 = rgb(0.39, 0.45, 0.55);
@@ -174,8 +192,22 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       // Header Banner
       page.drawRectangle({ x: 0, y: 842 - 56, width: 595, height: 56, color: primary });
-      drawText(agencyDisplayName.toUpperCase(), margin, 842 - 24, 13, rgb(1, 1, 1), fontBold);
-      drawText('CRYPTOGRAPHIC DUE DILIGENCE DOSSIER & STATUTORY PLANNING ASSESSMENT', margin, 842 - 40, 7.5, rgb(0.9, 0.96, 1), fontBold);
+      const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+        maxWidth: 34,
+        maxHeight: 34,
+      });
+      let headerTextX = margin;
+      if (embeddedLogo) {
+        page.drawImage(embeddedLogo.image, {
+          x: margin,
+          y: 842 - 28 - embeddedLogo.height / 2,
+          width: embeddedLogo.width,
+          height: embeddedLogo.height,
+        });
+        headerTextX = margin + embeddedLogo.width + 10;
+      }
+      drawText(agencyDisplayName.toUpperCase(), headerTextX, 842 - 24, 13, rgb(1, 1, 1), fontBold);
+      drawText('CRYPTOGRAPHIC DUE DILIGENCE DOSSIER & STATUTORY PLANNING ASSESSMENT', headerTextX, 842 - 40, 7.5, rgb(0.9, 0.96, 1), fontBold);
 
       let cursorY = 842 - 76;
 
@@ -245,10 +277,13 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
       cursorY -= 14;
 
-      const disclaimer = tenantBranding.customDisclaimer || 'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect City of Cape Town sliding statutory tariff bands. This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
-      drawText(disclaimer.slice(0, 110), margin, cursorY, 5.5, surface500);
-      drawText(disclaimer.slice(110, 220), margin, cursorY - 8, 5.5, surface500);
-      drawText(disclaimer.slice(220), margin, cursorY - 16, 5.5, surface500);
+      const statutoryDisclaimer = 'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect City of Cape Town sliding statutory tariff bands. This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
+      drawText(statutoryDisclaimer.slice(0, 110), margin, cursorY, 5.5, surface500);
+      drawText(statutoryDisclaimer.slice(110, 220), margin, cursorY - 8, 5.5, surface500);
+      drawText(statutoryDisclaimer.slice(220), margin, cursorY - 16, 5.5, surface500);
+      if (resolvedBranding.customDisclaimer) {
+        drawText(resolvedBranding.customDisclaimer.slice(0, 110), margin, cursorY - 26, 5.5, surface900);
+      }
 
       // Footer with Non-Negotiable Cryptographic Seal Attestation Badge
       page.drawRectangle({ x: 0, y: 0, width: 595, height: 26, color: surface900 });
@@ -256,7 +291,14 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       const pdfBytes = await pdfDoc.save();
       const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
-      const filename = `capewise_dossier_erf_${erfNumber}_${Date.now()}.pdf`;
+      const filename = buildBrandedFilename(
+        resolvedBranding,
+        `dossier_erf_${erfNumber}_${Date.now()}.pdf`,
+        {
+          defaultFilename: `capewise_dossier_erf_${erfNumber}_${Date.now()}.pdf`,
+          lowercase: true,
+        }
+      );
 
       // Record in persistent Firestore /report_seals and deduct entitlement quota
       const db = getDb();
@@ -320,6 +362,217 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         suitabilityScore: score,
         pdfBase64
       });
+    } catch (err: any) {
+      planningError(res, err);
+    }
+  };
+}
+
+export interface PermitwiseDossierCompileDependencies {
+  planningError: (res: any, err: any) => void;
+}
+
+const VALID_DOSSIER_PROFILES = new Set<DossierProfile>(['TIER_1_FACTUAL', 'TIER_2_FEASIBILITY']);
+const VALID_SG26_PATTERN = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+function sanitizeOptionalString(value: unknown, maxLen: number): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string' && typeof value !== 'number') return undefined;
+  const trimmed = String(value).trim();
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, maxLen);
+}
+
+export function createPermitwiseDossierCompileHandler(
+  deps: PermitwiseDossierCompileDependencies
+): RequestHandler {
+  const { planningError } = deps;
+
+  return async (req, res) => {
+    try {
+      const sg26 = String(req.params.sg26 || '').trim();
+      if (!sg26 || !VALID_SG26_PATTERN.test(sg26)) {
+        return res.status(400).json({
+          error: 'A valid parcel identifier is required in the route path.',
+          code: 'INVALID_SG26',
+        });
+      }
+
+      const raw = req.body;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return res.status(400).json({
+          error: 'A JSON request body with parcel feature data is required.',
+          code: 'INVALID_REQUEST_BODY',
+        });
+      }
+
+      const rawFeature = raw.feature;
+      if (!rawFeature || typeof rawFeature !== 'object' || Array.isArray(rawFeature)) {
+        return res.status(400).json({
+          error: 'A parcel feature object is required under feature.',
+          code: 'INVALID_FEATURE',
+        });
+      }
+
+      const rawProfile = raw.profile ?? 'TIER_2_FEASIBILITY';
+      if (typeof rawProfile !== 'string' || !VALID_DOSSIER_PROFILES.has(rawProfile as DossierProfile)) {
+        return res.status(400).json({
+          error: 'Dossier profile must be TIER_1_FACTUAL or TIER_2_FEASIBILITY.',
+          code: 'INVALID_PROFILE',
+        });
+      }
+      const profile = rawProfile as DossierProfile;
+
+      const declaredSg26 = sanitizeOptionalString(rawFeature.sg26Code, 64);
+      if (declaredSg26 && declaredSg26.toUpperCase() !== sg26.toUpperCase()) {
+        return res.status(400).json({
+          error: 'Feature SG26 code does not match the parcel route.',
+          code: 'SG26_MISMATCH',
+        });
+      }
+
+      // Validate optional coordinates (EPSG:4326 bounds + Null Island rejection)
+      let validatedCenter: { lng: number; lat: number } | undefined;
+      if (rawFeature.center !== undefined && rawFeature.center !== null) {
+        if (typeof rawFeature.center !== 'object' || Array.isArray(rawFeature.center)) {
+          return res.status(400).json({
+            error: 'Feature center must be an object with finite lng and lat coordinates.',
+            code: 'INVALID_COORDINATES',
+          });
+        }
+        const lng = Number(rawFeature.center.lng);
+        const lat = Number(rawFeature.center.lat);
+        if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+          return res.status(400).json({
+            error: 'Feature center must contain finite lng and lat coordinates.',
+            code: 'INVALID_COORDINATES',
+          });
+        }
+        if (isNullIsland(lng, lat, NULL_ISLAND_EPSILON_EXACT)) {
+          return res.status(400).json({
+            error: 'Spatial operations cannot be anchored on Null Island [0,0].',
+            code: 'NULL_ISLAND',
+          });
+        }
+        if (!isWithinWgs84Bounds(lng, lat)) {
+          return res.status(400).json({
+            error: 'Feature center coordinates must lie within WGS84 bounds.',
+            code: 'INVALID_COORDINATES',
+          });
+        }
+        validatedCenter = { lng, lat };
+      }
+
+      // Validate optional numeric parcel fields
+      let areaSqm: number | undefined;
+      if (rawFeature.areaSqm !== undefined && rawFeature.areaSqm !== null && rawFeature.areaSqm !== '') {
+        const parsedArea = Number(rawFeature.areaSqm);
+        if (!Number.isFinite(parsedArea) || parsedArea < 0 || parsedArea > 50_000_000) {
+          return res.status(400).json({
+            error: 'Feature areaSqm must be a finite number between 0 and 50,000,000.',
+            code: 'INVALID_AREA',
+          });
+        }
+        areaSqm = parsedArea;
+      }
+
+      let lastValuation: number | undefined;
+      if (rawFeature.lastValuation !== undefined && rawFeature.lastValuation !== null && rawFeature.lastValuation !== '') {
+        const parsedValuation = Number(rawFeature.lastValuation);
+        if (!Number.isFinite(parsedValuation) || parsedValuation < 0 || parsedValuation > 50_000_000_000) {
+          return res.status(400).json({
+            error: 'Feature lastValuation must be a finite non-negative number.',
+            code: 'INVALID_VALUATION',
+          });
+        }
+        lastValuation = parsedValuation;
+      }
+
+      let opportunityScore: number | undefined;
+      if (raw.opportunityScore !== undefined && raw.opportunityScore !== null) {
+        const parsedScore = Number(raw.opportunityScore);
+        if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > 100) {
+          return res.status(400).json({
+            error: 'opportunityScore must be a finite number between 0 and 100.',
+            code: 'INVALID_OPPORTUNITY_SCORE',
+          });
+        }
+        opportunityScore = parsedScore;
+      }
+
+      let departuresCount: number | undefined;
+      if (raw.departuresCount !== undefined && raw.departuresCount !== null) {
+        const parsedDepartures = Number(raw.departuresCount);
+        if (!Number.isInteger(parsedDepartures) || parsedDepartures < 0 || parsedDepartures > 1000) {
+          return res.status(400).json({
+            error: 'departuresCount must be an integer between 0 and 1000.',
+            code: 'INVALID_DEPARTURES_COUNT',
+          });
+        }
+        departuresCount = parsedDepartures;
+      }
+
+      let hardBlockers: string[] | undefined;
+      if (raw.hardBlockers !== undefined && raw.hardBlockers !== null) {
+        if (!Array.isArray(raw.hardBlockers) || raw.hardBlockers.length > 50) {
+          return res.status(400).json({
+            error: 'hardBlockers must be an array of up to 50 strings.',
+            code: 'INVALID_HARD_BLOCKERS',
+          });
+        }
+        hardBlockers = [];
+        for (const item of raw.hardBlockers) {
+          if (typeof item !== 'string') {
+            return res.status(400).json({
+              error: 'hardBlockers entries must be strings.',
+              code: 'INVALID_HARD_BLOCKERS',
+            });
+          }
+          const cleaned = item.trim().slice(0, 200);
+          if (cleaned) hardBlockers.push(cleaned);
+        }
+      }
+
+      // Extract only safe numeric fallback fields from rawFeature.properties
+      let safeProperties: Record<string, unknown> | undefined;
+      if (rawFeature.properties && typeof rawFeature.properties === 'object' && !Array.isArray(rawFeature.properties)) {
+        const extracted: Record<string, unknown> = {};
+        const shapeArea = Number((rawFeature.properties as Record<string, unknown>)['SHAPE.STArea()']);
+        if (Number.isFinite(shapeArea) && shapeArea > 0 && shapeArea <= 50_000_000) {
+          extracted['SHAPE.STArea()'] = shapeArea;
+        }
+        const currentValuationZar = Number((rawFeature.properties as Record<string, unknown>).currentValuationZar);
+        if (Number.isFinite(currentValuationZar) && currentValuationZar >= 0 && currentValuationZar <= 50_000_000_000) {
+          extracted.currentValuationZar = currentValuationZar;
+        }
+        if (Object.keys(extracted).length > 0) {
+          safeProperties = extracted;
+        }
+      }
+
+      const sanitizedFeature: ErfRecord & { sg26Code?: string } = {
+        id: sanitizeOptionalString(rawFeature.id, 128) || sg26,
+        propertyId: sanitizeOptionalString(rawFeature.propertyId, 128),
+        sg26Code: declaredSg26 || sanitizeOptionalString(rawFeature.propertyId, 64) || sg26,
+        erfNumber: sanitizeOptionalString(rawFeature.erfNumber, 64),
+        suburb: sanitizeOptionalString(rawFeature.suburb, 120),
+        allotmentArea: sanitizeOptionalString(rawFeature.allotmentArea, 120),
+        address: sanitizeOptionalString(rawFeature.address, 240),
+        zoning: sanitizeOptionalString(rawFeature.zoning, 64),
+        areaSqm,
+        lastValuation,
+        center: validatedCenter,
+        properties: safeProperties as ErfRecord['properties'],
+      };
+
+      const payload = await FeasibilityDossierService.generateDossier(sanitizedFeature, {
+        profile,
+        opportunityScore,
+        departuresCount,
+        hardBlockers,
+      });
+
+      return res.json(payload);
     } catch (err: any) {
       planningError(res, err);
     }
