@@ -14,6 +14,9 @@
  *     invalidation
  *   - Reproduce and verify fixes for both cross-tenant cache poisoning
  *     scenarios (properties tiles and imported layer tiles)
+ *   - Verify single-flight coalescing (20 parallel cold requests -> 1 Firestore
+ *     read + 1 geojson-vt build), short-TTL negative caching, transient DB error
+ *     recovery, and async provincial cadastre seed loading deduplication
  * ============================================================
  */
 
@@ -28,6 +31,12 @@ import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import {
   TILE_CACHE_TTL_MS,
+  TILE_CACHE_NEGATIVE_TTL_MS,
+  TILE_CACHE_MISSING_SENTINEL,
+  isMissingTileCacheEntry,
+  getLayerTileInvalidationGeneration,
+  runSingleFlightTileLoad,
+  createAsyncGeoJsonSeedLoader,
   buildTileCacheScope,
   buildPropertiesTileCacheKey,
   buildLayerTileCacheKey,
@@ -442,5 +451,379 @@ describe('server.ts tile cache wiring contract', () => {
       serverSource.includes('invalidateLayerTileCache(tileCache, ['),
       'provincial cadastre background hydration must invalidate all scoped layer cache keys',
     );
+    assert.ok(
+      serverSource.includes('runSingleFlightTileLoad('),
+      'server.ts must coalesce concurrent cold layer tile misses via runSingleFlightTileLoad',
+    );
+    assert.ok(
+      serverSource.includes('TILE_CACHE_MISSING_SENTINEL') &&
+        serverSource.includes('TILE_CACHE_NEGATIVE_TTL_MS'),
+      'server.ts must negative-cache missing layers with TILE_CACHE_MISSING_SENTINEL and TILE_CACHE_NEGATIVE_TTL_MS',
+    );
+
+    const cadastreStart = serverSource.indexOf('const provincialCadastreLoader =');
+    const cadastreEnd = serverSource.indexOf('// Background hydration from authoritative live WCG', cadastreStart);
+    assert.ok(cadastreStart !== -1 && cadastreEnd > cadastreStart, 'provincialCadastreLoader block must exist');
+    const cadastreBlock = serverSource.slice(cadastreStart, cadastreEnd);
+    assert.ok(
+      cadastreBlock.includes('fs.promises.readFile'),
+      'getProvincialCadastreGeoJson must use fs.promises.readFile',
+    );
+    assert.ok(
+      !cadastreBlock.includes('fs.existsSync') && !cadastreBlock.includes('fs.readFileSync'),
+      'getProvincialCadastreGeoJson must not call synchronous fs.existsSync or fs.readFileSync',
+    );
+  });
+});
+
+describe('single-flight coalescing, negative caching, and async seed loading', () => {
+  let server: http.Server | null = null;
+
+  afterEach(async () => {
+    if (server) {
+      await new Promise<void>((resolve) => server!.close(() => resolve()));
+      server = null;
+    }
+  });
+
+  type LoadOutcome =
+    | { status: 'ok'; tileIndex: InstanceType<typeof geojsonvt> }
+    | { status: 'forbidden' }
+    | { status: 'missing' };
+
+  async function startCoalescedLayerTileServer(options?: {
+    negativeTtlMs?: number;
+    firestoreDelayMs?: number;
+    failNextFirestoreReads?: number;
+  }) {
+    const app = express();
+    const tileCache: Record<string, any> = {};
+    const inFlightLayerTileLoads = new Map<string, Promise<LoadOutcome>>();
+    const negativeTtlMs = options?.negativeTtlMs ?? TILE_CACHE_NEGATIVE_TTL_MS;
+    const firestoreDelayMs = options?.firestoreDelayMs ?? 15;
+    let remainingFailures = options?.failNextFirestoreReads ?? 0;
+
+    let firestoreGetCount = 0;
+    let geojsonvtBuildCount = 0;
+
+    const importedLayers: Record<string, { tenantId: string; geojson: GeoJSON.FeatureCollection }> = {
+      contours: {
+        tenantId: '',
+        geojson: {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+              properties: { label: 'CONTOUR-100M' },
+            },
+          ],
+        },
+      },
+      'tenant-beta-private-layer': {
+        tenantId: 'tenant-beta',
+        geojson: {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+              properties: { label: 'CANARY-LAYER-TENANT-BETA' },
+            },
+          ],
+        },
+      },
+    };
+
+    const mockDb = {
+      collection(_name: string) {
+        return {
+          doc(layerId: string) {
+            return {
+              async get() {
+                firestoreGetCount += 1;
+                if (firestoreDelayMs > 0) {
+                  await new Promise((r) => setTimeout(r, firestoreDelayMs));
+                }
+                if (remainingFailures > 0) {
+                  remainingFailures -= 1;
+                  throw new Error('TRANSIENT_FIRESTORE_UNAVAILABLE');
+                }
+                const found = importedLayers[layerId];
+                return {
+                  exists: Boolean(found),
+                  data: () => found,
+                };
+              },
+            };
+          },
+        };
+      },
+    };
+
+    app.use((req: any, _res, next) => {
+      const role = String(req.headers['x-test-role'] || 'viewer');
+      const tenantHeader = req.headers['x-test-tenant'];
+      const tenantId = typeof tenantHeader === 'string' && tenantHeader.length > 0 ? tenantHeader : null;
+      req.auth = {
+        identity: {
+          role,
+          tenantId,
+          isSuperAdmin: role === 'super_admin',
+        },
+      };
+      next();
+    });
+
+    app.get('/api/tiles/:layerId/:z/:x/:y.pbf', async (req: any, res) => {
+      const { layerId, z, x, y } = req.params as Record<string, string>;
+      const { identity } = req.auth;
+      const callerTenant = identity.tenantId || null;
+      const isSuper = identity.isSuperAdmin;
+
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('Content-Type', 'application/x-protobuf');
+
+      const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);
+
+      try {
+        const cachedEntry = tileCache[cacheKey];
+        if (isMissingTileCacheEntry(cachedEntry)) {
+          return res.status(204).end();
+        }
+
+        let resolvedTileIndex = cachedEntry;
+        if (!resolvedTileIndex) {
+          const loadResult = await runSingleFlightTileLoad(
+            inFlightLayerTileLoads,
+            cacheKey,
+            async (): Promise<LoadOutcome> => {
+              const recheckedEntry = tileCache[cacheKey];
+              if (isMissingTileCacheEntry(recheckedEntry)) {
+                return { status: 'missing' };
+              }
+              if (recheckedEntry) {
+                return { status: 'ok', tileIndex: recheckedEntry };
+              }
+
+              const loadGeneration = getLayerTileInvalidationGeneration(tileCache, layerId);
+              let geojson: unknown = null;
+              let firestoreLookupFailed = false;
+              try {
+                const doc = await mockDb.collection('imported_geojson').doc(layerId).get();
+                if (doc.exists) {
+                  const data = doc.data();
+                  if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {
+                    return { status: 'forbidden' };
+                  }
+                  geojson = data?.geojson;
+                }
+              } catch {
+                firestoreLookupFailed = true;
+              }
+
+              if (!geojson) {
+                if (!firestoreLookupFailed && getLayerTileInvalidationGeneration(tileCache, layerId) === loadGeneration) {
+                  setTileCacheEntry(tileCache, cacheKey, TILE_CACHE_MISSING_SENTINEL, negativeTtlMs);
+                }
+                return { status: 'missing' };
+              }
+
+              geojsonvtBuildCount += 1;
+              const tileIndex = new geojsonvt(geojson as GeoJSON.FeatureCollection, { maxZoom: 20, indexMaxZoom: 7 });
+              if (getLayerTileInvalidationGeneration(tileCache, layerId) === loadGeneration) {
+                setTileCacheEntry(tileCache, cacheKey, tileIndex);
+              }
+              return { status: 'ok', tileIndex };
+            },
+          );
+
+          if (loadResult.status === 'forbidden') {
+            return res.status(403).json({
+              error: 'Forbidden: Tenant mismatch for imported layer',
+              code: 'TENANT_MISMATCH',
+            });
+          }
+          if (loadResult.status === 'missing') {
+            return res.status(204).end();
+          }
+          resolvedTileIndex = loadResult.tileIndex;
+        }
+
+        const tile = resolvedTileIndex.getTile(Number(z), Number(x), Number(y));
+        if (!tile) {
+          return res.status(204).end();
+        }
+        const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));
+        return res.send(pbfBuffer);
+      } catch {
+        return res.status(500).send('Tile generation failed');
+      }
+    });
+
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = server!.address();
+    assert.ok(addr && typeof addr !== 'string');
+
+    return {
+      port: addr.port,
+      tileCache,
+      inFlightLayerTileLoads,
+      getMetrics: () => ({ firestoreGetCount, geojsonvtBuildCount }),
+    };
+  }
+
+  it('coalesces 20 parallel cold tile requests into 1 Firestore read and 1 geojson-vt index build', async () => {
+    const ctx = await startCoalescedLayerTileServer({ firestoreDelayMs: 25 });
+
+    const requests = Array.from({ length: 20 }, () =>
+      httpGet(ctx.port, '/api/tiles/contours/0/0/0.pbf', {
+        'x-test-role': 'viewer',
+        'x-test-tenant': 'tenant-alpha',
+      }),
+    );
+
+    const responses = await Promise.all(requests);
+    for (const res of responses) {
+      assert.equal(res.status, 200);
+      assert.equal(res.headers['content-type'], 'application/x-protobuf');
+      assert.equal(res.headers['cache-control'], 'private, max-age=300');
+      assert.ok(res.body.toString('latin1').includes('CONTOUR-100M'));
+    }
+
+    const metrics = ctx.getMetrics();
+    assert.equal(metrics.firestoreGetCount, 1, '20 parallel cold requests must execute exactly 1 Firestore read');
+    assert.equal(metrics.geojsonvtBuildCount, 1, '20 parallel cold requests must build geojson-vt index exactly once');
+    assert.equal(ctx.inFlightLayerTileLoads.size, 0, 'in-flight promise map must be cleaned up in finally');
+  });
+
+  it('caches unpopulated layers with a short negative TTL so repeated 204 requests skip Firestore', async () => {
+    const ctx = await startCoalescedLayerTileServer({ negativeTtlMs: 80, firestoreDelayMs: 5 });
+
+    const first = await httpGet(ctx.port, '/api/tiles/unpopulated-layer/0/0/0.pbf', {
+      'x-test-role': 'viewer',
+      'x-test-tenant': 'tenant-alpha',
+    });
+    assert.equal(first.status, 204);
+    assert.equal(ctx.getMetrics().firestoreGetCount, 1);
+
+    const second = await httpGet(ctx.port, '/api/tiles/unpopulated-layer/0/0/0.pbf', {
+      'x-test-role': 'viewer',
+      'x-test-tenant': 'tenant-alpha',
+    });
+    assert.equal(second.status, 204);
+    assert.equal(ctx.getMetrics().firestoreGetCount, 1, 'second request within negative TTL must hit negative cache');
+
+    // Invalidation clears negative cache entries cleanly
+    const removed = invalidateLayerTileCache(ctx.tileCache, ['unpopulated-layer'], ctx.inFlightLayerTileLoads);
+    assert.equal(removed, 1, 'invalidateLayerTileCache must clear negative cache entries');
+
+    const third = await httpGet(ctx.port, '/api/tiles/unpopulated-layer/0/0/0.pbf', {
+      'x-test-role': 'viewer',
+      'x-test-tenant': 'tenant-alpha',
+    });
+    assert.equal(third.status, 204);
+    assert.equal(ctx.getMetrics().firestoreGetCount, 2, 'request after invalidation must query Firestore again');
+
+    // After negative TTL expires, Firestore is queried again
+    await new Promise((r) => setTimeout(r, 100));
+    const fourth = await httpGet(ctx.port, '/api/tiles/unpopulated-layer/0/0/0.pbf', {
+      'x-test-role': 'viewer',
+      'x-test-tenant': 'tenant-alpha',
+    });
+    assert.equal(fourth.status, 204);
+    assert.equal(ctx.getMetrics().firestoreGetCount, 3, 'request after negative TTL expiry must re-query Firestore');
+  });
+
+  it('does not negative-cache transient Firestore errors so subsequent requests recover', async () => {
+    const ctx = await startCoalescedLayerTileServer({
+      negativeTtlMs: 60_000,
+      firestoreDelayMs: 5,
+      failNextFirestoreReads: 1,
+    });
+
+    const first = await httpGet(ctx.port, '/api/tiles/contours/0/0/0.pbf', {
+      'x-test-role': 'viewer',
+      'x-test-tenant': 'tenant-alpha',
+    });
+    assert.equal(first.status, 204);
+    assert.equal(ctx.getMetrics().firestoreGetCount, 1);
+
+    const second = await httpGet(ctx.port, '/api/tiles/contours/0/0/0.pbf', {
+      'x-test-role': 'viewer',
+      'x-test-tenant': 'tenant-alpha',
+    });
+    assert.equal(second.status, 200);
+    assert.ok(second.body.toString('latin1').includes('CONTOUR-100M'));
+    assert.equal(ctx.getMetrics().firestoreGetCount, 2, 'subsequent request must retry Firestore after transient error');
+  });
+
+  it('keeps tenant isolation intact: 403 TENANT_MISMATCH for one tenant never blocks owning tenant or super_admin', async () => {
+    const ctx = await startCoalescedLayerTileServer({ firestoreDelayMs: 15 });
+
+    const [alphaRes, betaRes, superRes] = await Promise.all([
+      httpGet(ctx.port, '/api/tiles/tenant-beta-private-layer/0/0/0.pbf', {
+        'x-test-role': 'viewer',
+        'x-test-tenant': 'tenant-alpha',
+      }),
+      httpGet(ctx.port, '/api/tiles/tenant-beta-private-layer/0/0/0.pbf', {
+        'x-test-role': 'viewer',
+        'x-test-tenant': 'tenant-beta',
+      }),
+      httpGet(ctx.port, '/api/tiles/tenant-beta-private-layer/0/0/0.pbf', {
+        'x-test-role': 'super_admin',
+      }),
+    ]);
+
+    assert.equal(alphaRes.status, 403);
+    assert.equal(JSON.parse(alphaRes.body.toString('utf8')).code, 'TENANT_MISMATCH');
+    assert.equal(betaRes.status, 200);
+    assert.ok(betaRes.body.toString('latin1').includes('CANARY-LAYER-TENANT-BETA'));
+    assert.equal(superRes.status, 200);
+    assert.ok(superRes.body.toString('latin1').includes('CANARY-LAYER-TENANT-BETA'));
+
+    // Verify 403 did not poison tenant-alpha into a cached 204 or 200
+    const alphaRetry = await httpGet(ctx.port, '/api/tiles/tenant-beta-private-layer/0/0/0.pbf', {
+      'x-test-role': 'viewer',
+      'x-test-tenant': 'tenant-alpha',
+    });
+    assert.equal(alphaRetry.status, 403);
+    assert.equal(JSON.parse(alphaRetry.body.toString('utf8')).code, 'TENANT_MISMATCH');
+  });
+
+  it('loads wcg_provincial_cadastre_seed.json asynchronously and parses once across 20 concurrent cold calls', async () => {
+    const seedPath = path.join(repoRoot, 'src/data/wcg_provincial_cadastre_seed.json');
+    let readFileCount = 0;
+    let parseCount = 0;
+
+    const loader = createAsyncGeoJsonSeedLoader({
+      seedPath,
+      readFile: async (filePath) => {
+        readFileCount += 1;
+        return fs.promises.readFile(filePath, 'utf8');
+      },
+      parseJson: (raw) => {
+        parseCount += 1;
+        return JSON.parse(raw);
+      },
+    });
+
+    const results = await Promise.all(Array.from({ length: 20 }, () => loader.get()));
+    assert.equal(readFileCount, 1, 'concurrent cold seed calls must invoke fs.promises.readFile once');
+    assert.equal(parseCount, 1, 'concurrent cold seed calls must invoke JSON.parse once');
+
+    const first = results[0] as { type?: string; features?: unknown[] };
+    assert.equal(first.type, 'FeatureCollection');
+    assert.ok(Array.isArray(first.features) && first.features.length > 0);
+    for (const result of results) {
+      assert.strictEqual(result, first, 'all concurrent callers must receive the same parsed GeoJSON object');
+    }
+
+    // Live hydration overrides cached seed data
+    const liveData = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { PROVENANCE: 'LIVE' } }] };
+    loader.setLiveData(liveData);
+    assert.strictEqual(await loader.get(), liveData);
   });
 });
