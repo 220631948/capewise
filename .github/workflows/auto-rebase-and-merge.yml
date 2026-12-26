@@ -13,9 +13,13 @@
 #   - On `pull_request` targeting `master` (and during sweeps):
 #     enable native GitHub squash auto-merge (`gh pr merge --auto
 #     --squash`) on qualifying PRs when not already enabled
-#   - Skip draft PRs, conflicting/dirty PRs, cross-repository
-#     fork PRs, and PRs carrying opt-out labels (`do-not-merge`,
-#     `manual-review`, `no-automerge`)
+#   - Skip branch updates and auto-merge for draft PRs,
+#     conflicting/dirty PRs, cross-repository fork PRs, and PRs
+#     carrying branch-sync opt-out labels (`do-not-merge`,
+#     `no-autoupdate`)
+#   - Skip auto-merge (while still keeping branches synced during
+#     sweeps) for PRs carrying auto-merge opt-out labels
+#     (`do-not-merge`, `manual-review`, `no-automerge`)
 #   - Isolate per-PR update/merge errors so one failing PR never
 #     aborts processing the remaining PRs
 #
@@ -64,6 +68,13 @@
 #     automated branch updates and merges trigger downstream
 #     `pull_request: synchronize` and `push` workflows, with graceful
 #     fallback to `secrets.GITHUB_TOKEN`.
+#   - 2026-12-26: decoupled branch-sync opt-out (`do-not-merge`,
+#     `no-autoupdate`) from auto-merge opt-out (`do-not-merge`,
+#     `manual-review`, `no-automerge`) so conflict-free
+#     `manual-review` and `no-automerge` PRs stay synced with
+#     `master` without enabling auto-merge; updated step summary to
+#     distinguish branch-update results from auto-merge skips; and
+#     retired duplicate `.github/workflows/update-jules-prs.yml`.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -194,6 +205,7 @@ jobs:
           UPDATED_COUNT=0
           UP_TO_DATE_COUNT=0
           AUTOMERGE_ENABLED_COUNT=0
+          AUTOMERGE_SKIPPED_COUNT=0
           SKIPPED_COUNT=0
           ERROR_COUNT=0
 
@@ -227,11 +239,16 @@ jobs:
               continue
             fi
 
-            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "no-automerge")' > /dev/null; then
-              echo "PR #$PR_NUM: skipping due to opt-out label."
-              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (opt-out label) | Skipped (opt-out label) |" >> "$GITHUB_STEP_SUMMARY"
+            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "no-autoupdate")' > /dev/null; then
+              echo "PR #$PR_NUM: skipping branch update and auto-merge due to opt-out label (do-not-merge / no-autoupdate)."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (do-not-merge / no-autoupdate) | Skipped (do-not-merge / no-autoupdate) |" >> "$GITHUB_STEP_SUMMARY"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
               continue
+            fi
+
+            SKIP_AUTOMERGE="false"
+            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "no-automerge")' > /dev/null; then
+              SKIP_AUTOMERGE="true"
             fi
 
             if [[ "$IS_CROSS_REPO" != "false" ]]; then
@@ -275,9 +292,11 @@ jobs:
                   UPDATED_COUNT=$((UPDATED_COUNT + 1))
                   BRANCH_UPDATED="true"
                   # Refresh head SHA after update so auto-merge matches the new head commit
-                  REFRESHED_SHA=$(gh pr view "$PR_NUM" --repo "$REPO" --json headRefOid --jq '.headRefOid' 2>/dev/null || true)
-                  if [[ -n "$REFRESHED_SHA" ]]; then
-                    CURRENT_HEAD_SHA="$REFRESHED_SHA"
+                  if [[ "$SKIP_AUTOMERGE" != "true" ]]; then
+                    REFRESHED_SHA=$(gh pr view "$PR_NUM" --repo "$REPO" --json headRefOid --jq '.headRefOid' 2>/dev/null || true)
+                    if [[ -n "$REFRESHED_SHA" ]]; then
+                      CURRENT_HEAD_SHA="$REFRESHED_SHA"
+                    fi
                   fi
                   sleep 2
                 fi
@@ -290,7 +309,11 @@ jobs:
             fi
 
             AUTOMERGE_STATUS="Already enabled"
-            if [[ "$UPDATE_FAILED" == "true" ]]; then
+            if [[ "$SKIP_AUTOMERGE" == "true" ]]; then
+              echo "PR #$PR_NUM: skipping auto-merge due to opt-out label (do-not-merge / manual-review / no-automerge)."
+              AUTOMERGE_STATUS="Skipped (manual-review / opt-out)"
+              AUTOMERGE_SKIPPED_COUNT=$((AUTOMERGE_SKIPPED_COUNT + 1))
+            elif [[ "$UPDATE_FAILED" == "true" ]]; then
               AUTOMERGE_STATUS="Skipped (branch update failed)"
             elif [[ "$HAS_AUTOMERGE" != "true" ]]; then
               MERGE_EXIT=0
@@ -325,7 +348,8 @@ jobs:
             echo "- Branches updated: $UPDATED_COUNT"
             echo "- Already up-to-date: $UP_TO_DATE_COUNT"
             echo "- Auto-merge newly enabled: $AUTOMERGE_ENABLED_COUNT"
-            echo "- Skipped (draft / fork / opt-out / conflict): $SKIPPED_COUNT"
+            echo "- Auto-merge skipped (manual-review / opt-out): $AUTOMERGE_SKIPPED_COUNT"
+            echo "- Branch updates skipped (draft / fork / opt-out / conflict): $SKIPPED_COUNT"
             echo "- Per-PR update errors: $ERROR_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
