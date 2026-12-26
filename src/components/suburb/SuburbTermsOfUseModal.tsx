@@ -2,178 +2,155 @@
  * ============================================================
  * FILE: src/components/suburb/SuburbTermsOfUseModal.tsx
  * PURPOSE:
- *   Modal dialog presented on first visit to the Suburb Comparison Dashboard,
- *   informing users of data provenance and usage terms for City of Cape Town
- *   Open Data Portal content.
+ *   Inline dismissible provenance and terms-of-use notice banner displayed
+ *   above the Suburb Comparison Dashboard on first visit, disclosing City of
+ *   Cape Town Open Data Portal source attribution and GV2025 roll terms.
  *
  * RESPONSIBILITIES:
- *   - Present terms of use modal on first visit (localStorage-gated)
- *   - Disclose data provenance (CoCT Open Data Portal, GV2025 valuation roll)
- *   - Require explicit user acknowledgement before dashboard access
- *   - Persist acknowledgement in localStorage (single display per device)
+ *   - Render non-blocking inline provenance notice banner using surface-* and primary-* tokens
+ *   - Disclose data provenance (CoCT Open Data Portal, GV2025 roll, as-is disclaimer, Terms of Use link)
+ *   - Persist and read dismissal state safely under `suburb-terms-acknowledged` in localStorage
+ *   - Provide a WCAG AA dismiss button (visible focus ring, accessible label, 44px min touch target)
  *
  * ARCHITECTURE ROLE:
- *   UI gate component consumed by SuburbIndexPage.
- *   Complements SuburbAcknowledgementBanner (which covers statutory/valuation
- *   provenance) with full terms-of-use coverage.
+ *   Inline notice banner consumed by SuburbIndexPage.
+ *   Replaces the legacy blocking AlertDialog modal gate.
  *
  * KEY ELEMENTS:
- *   - SUBURB_TERMS_ACKNOWLEDGED_KEY shared localStorage key constant
- *   - SuburbTermsOfUseBanner component
- *   - Props: isOpen, onAcknowledge, onCancel
+ *   - SuburbTermsOfUseBanner component (named & default export)
+ *   - SuburbTermsOfUseBannerProps interface
+ *   - SUBURB_TERMS_STORAGE_KEY, COCT_OPEN_DATA_PORTAL_URL, COCT_OPEN_DATA_TERMS_URL
+ *   - readSuburbTermsAcknowledged, writeSuburbTermsAcknowledged helpers
  *
  * DEPENDENCIES:
  *   - react
- *   - @/components/ui (AlertDialog, Button)
- *   - lucide-react (Info, ExternalLink)
+ *   - lucide-react (Info, X)
  *
  * CHANGE NOTES:
- *   - 2026-12-25: Exported shared SUBURB_TERMS_ACKNOWLEDGED_KEY constant, wrapped
- *     localStorage writes in try/catch, and wired onCancel through AlertDialog
- *     onOpenChange and AlertDialogCancel onClick.
+ *   - 2026-12-25: Replaced blocking AlertDialog modal with an inline dismissible
+ *     provenance banner and safe try/catch localStorage helpers under a single key
+ *     (`suburb-terms-acknowledged`).
  *   - 2026-11-11: Initial creation per design doc docs/designs/suburb-comparison-dashboard.md
  *
  * AI AGENT NOTES:
- *   - Full-page modal (blocks dashboard until acknowledged)
- *   - Persists acknowledgement in localStorage (single display per device)
- *   - References CoCT Open Data Terms of Use URL
- *   - Uses design tokens (surface-*, primary-*, state-*, focus-ring)
- *   - WCAG AA: visible focus ring, min 44px touch target, accessible dialog
+ *   - Non-blocking inline notice (never hides SuburbTable)
+ *   - Reads/writes `suburb-terms-acknowledged` with try/catch protection
+ *   - Uses design tokens (surface-*, primary-*, focus-ring) only
+ *   - WCAG AA: visible focus ring, min 44px touch target, accessible button label
  * ============================================================
  */
 
-import * as React from "react";
-import { Info } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogFooter,
-} from "@/components/ui/AlertDialog";
+import * as React from 'react';
+import { Info, X } from 'lucide-react';
 
-export const SUBURB_TERMS_ACKNOWLEDGED_KEY = "suburb-terms-acknowledged";
+export const SUBURB_TERMS_STORAGE_KEY = 'suburb-terms-acknowledged';
+export const COCT_OPEN_DATA_PORTAL_URL =
+  'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Valuations_Suburbs_for_2022_and_2025/FeatureServer';
+export const COCT_OPEN_DATA_TERMS_URL =
+  'https://www.capetown.gov.za/General/Terms-of-use-open-data';
+
+export function readSuburbTermsAcknowledged(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    const stored = localStorage.getItem(SUBURB_TERMS_STORAGE_KEY);
+    if (!stored) return false;
+    const parsed: unknown = JSON.parse(stored);
+    return (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      (parsed as { acknowledged?: unknown }).acknowledged === true
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function writeSuburbTermsAcknowledged(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(
+      SUBURB_TERMS_STORAGE_KEY,
+      JSON.stringify({ acknowledged: true, acknowledgedAt: new Date().toISOString() }),
+    );
+  } catch {
+    // Ignore storage quota or restricted-storage errors
+  }
+}
 
 export interface SuburbTermsOfUseBannerProps {
-  isOpen: boolean;
-  onAcknowledge: () => void;
-  onCancel?: () => void;
+  isOpen?: boolean;
+  onDismiss?: () => void;
+  onAcknowledge?: () => void;
 }
 
 export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
-  isOpen,
+  isOpen = true,
+  onDismiss,
   onAcknowledge,
-  onCancel,
 }) => {
-  const handledActionRef = React.useRef<"accept" | "cancel" | null>(null);
+  if (!isOpen) return null;
 
-  React.useEffect(() => {
-    if (isOpen) {
-      handledActionRef.current = null;
-    }
-  }, [isOpen]);
-
-  const handleAccept = () => {
-    handledActionRef.current = "accept";
-    try {
-      localStorage.setItem(
-        SUBURB_TERMS_ACKNOWLEDGED_KEY,
-        JSON.stringify({ acknowledged: true, acknowledgedAt: new Date().toISOString() }),
-      );
-    } catch {
-      // Ignore storage errors (e.g. private browsing) and still unlock this session.
-    }
-    onAcknowledge();
-  };
-
-  const handleCancel = () => {
-    if (handledActionRef.current !== null) return;
-    handledActionRef.current = "cancel";
-    onCancel?.();
-  };
-
-  const handleOpenChange = (open: boolean) => {
-    if (!open) {
-      handleCancel();
-    } else {
-      handledActionRef.current = null;
-    }
+  const handleDismiss = () => {
+    writeSuburbTermsAcknowledged();
+    onDismiss?.();
+    onAcknowledge?.();
   };
 
   return (
-    <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Data Provenance &amp; Terms of Use</AlertDialogTitle>
-        </AlertDialogHeader>
-        <AlertDialogDescription asChild>
-          <div className="flex flex-col gap-4 text-sm text-surface-700 dark:text-surface-300">
-            <p>
-              CapeWise displays property valuation data sourced from the{" "}
+    <section
+      aria-label="Data Provenance & Terms of Use"
+      className="rounded-xl border border-primary-200 dark:border-primary-800 bg-surface-100 dark:bg-surface-900 p-4 sm:p-5 text-sm text-surface-700 dark:text-surface-300 shadow-xs"
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex items-start gap-3 min-w-0">
+          <Info
+            className="h-5 w-5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <div className="space-y-2 min-w-0">
+            <h2 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+              Data Provenance &amp; Terms of Use
+            </h2>
+            <p className="leading-relaxed">
+              CapeWise displays property valuation data sourced from the{' '}
               <a
-                href="https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Valuations_Suburbs_for_2022_and_2025/FeatureServer"
+                href={COCT_OPEN_DATA_PORTAL_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-primary-600 dark:text-primary-400 underline hover:text-primary-500 dark:hover:text-primary-400"
+                className="text-primary-600 dark:text-primary-400 underline hover:text-primary-500 dark:hover:text-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 rounded"
               >
                 City of Cape Town Open Data Portal
               </a>
               . All statistics are derived from the official General Valuation 2025 (GV2025)
               roll published by the City of Cape Town.
             </p>
-            <div className="bg-surface-50 dark:bg-surface-800 rounded-lg p-4 space-y-3 text-sm text-surface-600 dark:text-surface-400">
-              <div className="flex items-start gap-3">
-                <Info className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" />
-                <span>
-                  Data is provided "as-is" without warranty of any kind. The City of Cape Town
-                  does not guarantee the accuracy or completeness of the data, and CapeWise
-                  does not independently verify each parcel record.
-                </span>
-              </div>
-              <div className="flex items-start gap-3">
-                <Info className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" />
-                <span>
-                  Data is updated according to the municipal valuation roll publication schedule.
-                  Values reflect the most recent published roll and may not reflect current
-                  market conditions or recent transactions.
-                </span>
-              </div>
-              <div className="flex items-start gap-3">
-                <Info className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" />
-                <span>
-                  CapeWise is not the custodian of this data. Please refer to the original source
-                  for official property records and statutory valuation purposes.
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <span className="text-surface-500 dark:text-surface-400">
-                  View full terms:
-                </span>{" "}
-                <a
-                  href="https://www.capetown.gov.za/General/Terms-of-use-open-data"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary-600 dark:text-primary-400 underline hover:text-primary-500 dark:hover:text-primary-400 text-sm"
-                >
-                  City of Cape Town Open Data Terms of Use
-                </a>
-              </div>
-            </div>
+            <p className="text-xs text-surface-600 dark:text-surface-400 leading-relaxed">
+              Data is provided &ldquo;as-is&rdquo; without warranty of any kind. The City of Cape
+              Town does not guarantee the accuracy or completeness of the data, and CapeWise is not
+              the custodian of official municipal valuation records. Values reflect the published
+              roll schedule rather than current market transactions.{' '}
+              <a
+                href={COCT_OPEN_DATA_TERMS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary-600 dark:text-primary-400 underline hover:text-primary-500 dark:hover:text-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 rounded whitespace-nowrap"
+              >
+                City of Cape Town Open Data Terms of Use
+              </a>
+            </p>
           </div>
-        </AlertDialogDescription>
-        <AlertDialogFooter>
-          <AlertDialogCancel onClick={handleCancel}>
-            Not now
-          </AlertDialogCancel>
-          <AlertDialogAction onClick={handleAccept}>
-            I understand &amp; accept
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+        </div>
+        <button
+          type="button"
+          onClick={handleDismiss}
+          aria-label="Dismiss data provenance and terms notice"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-xs font-medium text-surface-700 dark:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+        >
+          <span>Dismiss</span>
+          <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+        </button>
+      </div>
+    </section>
   );
 };
 
