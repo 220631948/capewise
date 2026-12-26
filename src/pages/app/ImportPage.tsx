@@ -213,7 +213,7 @@ export const ImportPage = ({
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const { projects, createProject } = useProjects();
-  const { createBookmark } = useBookmarks();
+  const { createBookmarksBatch } = useBookmarks(undefined, { enabled: false });
   const { createWatchlist } = useWatchlists();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -741,14 +741,13 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         );
       }
 
-      let savedCount = 0;
-      for (const item of matchedRows) {
+      const bookmarksToCreate = matchedRows.map((item) => {
         const label = item.erfNumber
           ? `Erf ${item.erfNumber}${item.suburb ? ` — ${item.suburb}` : ''}`
           : item.address || `Imported Parcel #${item.row}`;
-        await createBookmark({
+        return {
           label,
-          type: 'feature',
+          type: 'feature' as const,
           projectId: targetProjectId,
           featureRef: {
             erfNumber: item.erfNumber ?? null,
@@ -767,13 +766,14 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             retrievedAt: item.retrievedAt,
             crs: 'EPSG:4326',
           },
-        });
-        savedCount += 1;
-      }
+        };
+      });
+
+      const createdIds = await createBookmarksBatch(bookmarksToCreate);
 
       toast({
         title: 'Parcels saved to project',
-        description: `Saved ${savedCount} matched parcel bookmark(s) to the selected project.`,
+        description: `Saved ${createdIds.length} matched parcel bookmark(s) to the selected project.`,
       });
       setShowSaveProjectPanel(false);
     } catch (err: unknown) {

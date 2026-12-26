@@ -37,6 +37,7 @@
  * CHANGE NOTES:
  *   - Uses useTenantFirestoreCollection (backed by useSafeFirestoreListener)
  *   - Removed blanket eslint-disable directive and remediated hook/lint violations
+ *   - Removed post-mutation fetchAnnotations() scans in favor of live listener sync
  *
  * AI AGENT NOTES:
  *   - Keeps useCallback CRUD handlers and sanitizeForFirestore on create/update local.
@@ -117,9 +118,8 @@ export function useAnnotations(projectId?: string, targetId?: string) {
     
      
     await setDoc(doc(db, 'annotations', id), sanitizeForFirestore(newAnnotation));
-    await fetchAnnotations();
     return id;
-  }, [user, fetchAnnotations]);
+  }, [user]);
 
   const updateAnnotation = useCallback(async (id: string, updates: Partial<Annotation>) => {
     if (!user) return;
@@ -128,14 +128,12 @@ export function useAnnotations(projectId?: string, targetId?: string) {
       ...updates,
       updatedAt: serverTimestamp()
     }));
-    await fetchAnnotations();
-  }, [user, fetchAnnotations]);
+  }, [user]);
 
   const deleteAnnotation = useCallback(async (id: string) => {
     if (!user) return;
     await deleteDoc(doc(db, 'annotations', id));
-    await fetchAnnotations();
-  }, [user, fetchAnnotations]);
+  }, [user]);
 
   return { annotations, isLoading, error, fetchAnnotations, createAnnotation, updateAnnotation, deleteAnnotation };
 }
