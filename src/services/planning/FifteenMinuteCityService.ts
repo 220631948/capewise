@@ -53,6 +53,7 @@
 import { FifteenMinuteCityProfile, DestinationCategory, TravelMode, DestinationPoint, AccessibilityIsochroneBand } from '@/types/planning';
 import { Wgs84Coord } from '@/types/spatial';
 import { DatasetAdapterService } from './DatasetAdapterService';
+import { haversineMeters } from '@/utils/haversine';
 
 export class FifteenMinuteCityService {
   /**
@@ -77,7 +78,7 @@ export class FifteenMinuteCityService {
       const pLng = f.coordinates[0];
       const pLat = f.coordinates[1];
       // Haversine distance in meters
-      const distanceM = this.haversineDistance(lat, lng, pLat, pLng);
+      const distanceM = haversineMeters(lat, lng, pLat, pLng);
       const walkTimeMin = Math.max(1, Math.round(distanceM / 75)); // 4.5 km/h
 
       return {
@@ -218,20 +219,5 @@ export class FifteenMinuteCityService {
       type: 'FeatureCollection',
       features
     };
-  }
-
-  /**
-   * Haversine formula in meters between two lat/lng points.
-   */
-  private static haversineDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
-    const R = 6371000; // Radius of the Earth in meters
-    const dLat = ((lat2 - lat1) * Math.PI) / 180;
-    const dLon = ((lon2 - lon1) * Math.PI) / 180;
-    const a =
-      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
   }
 }

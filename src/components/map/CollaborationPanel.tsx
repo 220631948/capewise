@@ -403,7 +403,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                   href={meetingUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 inline-flex min-h-[44px] items-center justify-center gap-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white px-4 py-2 rounded-lg font-semibold text-sm transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
+                  className="flex-1 inline-flex min-h-[44px] items-center justify-center gap-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary px-4 py-2 rounded-lg font-semibold text-sm transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
                 >
                   <ExternalLink className="w-4 h-4" aria-hidden="true" />
                   Join Now

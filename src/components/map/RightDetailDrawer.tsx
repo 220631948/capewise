@@ -101,6 +101,7 @@ import { useTransactionAnomalies } from '@/hooks/useTransactionAnomalies';
 import { useMarketSegments } from '@/hooks/useMarketSegments';
 import { usePriceForecast } from '@/hooks/usePriceForecast';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
@@ -335,7 +336,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     enabled: hasValidCenter,
     deps: [centerLat, centerLng],
     fetcher: async (signal) => {
-      const res = await fetch(`/api/maps/elevation?lat=${centerLat}&lng=${centerLng}`, { signal });
+      const res = await fetchWithAuthRetry(`/api/maps/elevation?lat=${centerLat}&lng=${centerLng}`, { signal });
       if (!res.ok) return null;
       const data = await res.json();
       const value = data?.results?.[0]?.elevation;
@@ -750,7 +751,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   setCommercialInitialProfile('TIER_1_FACTUAL');
                   setIsCommercialModalOpen(true);
                 }}
-                className="min-h-[44px] min-w-0 max-w-full text-xs bg-state-success hover:bg-state-success/90 text-surface-50 font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="min-h-[44px] min-w-0 max-w-full text-xs font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 title="Get statutory property feasibility dossier and cryptographic verification seal"
               >
                 <FileStack className="h-3.5 w-3.5 shrink-0" />
