@@ -52,19 +52,13 @@ import { Building2, Search, Plus, Mail, RefreshCw, Edit2, Trash2 } from 'lucide-
 import { db } from '@/lib/firebase';
 import { collection, getDocs, serverTimestamp, doc, deleteDoc as firestoreDeleteDoc } from 'firebase/firestore';
 import { addDoc, updateDoc as firestoreUpdateDoc } from '@/lib/safeFirestore';
+import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { useAuth } from '@/contexts/AuthContext';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/Dialog';
+import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-
-function formatTenantDate(val: any): string {
-  if (!val) return 'N/A';
-  if (typeof val.toDate === 'function') return val.toDate().toLocaleDateString();
-  if (typeof val.seconds === 'number') return new Date(val.seconds * 1000).toLocaleDateString();
-  const d = new Date(val);
-  return isNaN(d.getTime()) ? 'N/A' : d.toLocaleDateString();
-}
 
 export const TenantsPage: React.FC = () => {
   useRouteMeta({ title: 'Tenant Directory — CapeWise GIS' });
@@ -249,7 +243,7 @@ export const TenantsPage: React.FC = () => {
           
           <button
             onClick={() => setShowModal(true)}
-            className="flex items-center gap-1.5 px-4 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
+            className="flex items-center gap-1.5 px-4 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary text-xs font-semibold rounded-lg cursor-pointer transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>Add Organization</span>
@@ -329,7 +323,7 @@ export const TenantsPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-4 px-4 text-right transform-none text-[11px] font-mono text-surface-400 dark:text-surface-500">
-                      {formatTenantDate(tenant.createdAt)}
+                      {toFirestoreDate(tenant.createdAt, { allowString: true })?.toLocaleDateString() ?? 'N/A'}
                     </td>
                     <td className="py-4 px-4 text-right">
                       <div className="flex justify-end gap-2">
@@ -337,15 +331,17 @@ export const TenantsPage: React.FC = () => {
                           onClick={() => handleEditClick(tenant)}
                           className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-[10px] font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-white hover:bg-surface-50 dark:hover:bg-surface-800 cursor-pointer transition-colors shadow-xs"
                         >
-                          <Edit2 className="w-3 h-3" />
+                          <Edit2 className="w-3 h-3" aria-hidden="true" />
                           <span>Edit</span>
+                          <ActionItemContext itemName={tenant.name} />
                         </button>
                         <button
                           onClick={() => handleDeleteTenant(tenant)}
                           className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-state-error-bg hover:bg-state-error/15 dark:hover:bg-state-error-bg text-[10px] font-semibold text-state-error border border-state-error-border cursor-pointer transition-colors"
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
                           <span>Delete</span>
+                          <ActionItemContext itemName={tenant.name} />
                         </button>
                       </div>
                     </td>
@@ -431,7 +427,7 @@ export const TenantsPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white rounded-lg font-bold cursor-pointer disabled:opacity-40"
+                className="px-4 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg font-bold cursor-pointer disabled:opacity-40"
               >
                 {saving ? 'Creating...' : 'Register Organization'}
               </button>
@@ -515,7 +511,7 @@ export const TenantsPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={updating}
-                className="px-4 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white rounded-lg font-bold cursor-pointer disabled:opacity-40"
+                className="px-4 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg font-bold cursor-pointer disabled:opacity-40"
               >
                 {updating ? 'Saving...' : 'Save Workspace'}
               </button>

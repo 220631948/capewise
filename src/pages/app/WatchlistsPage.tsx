@@ -502,7 +502,7 @@ export const WatchlistsPage = ({
                </div>
             </div>
             <div className="mt-6 flex gap-3">
-               <Button onClick={() => handleSaveForm()} disabled={!newWatchlist.name.trim() || isSavingWatchlist} className="bg-state-error-solid hover:bg-state-error-solid/90">
+               <Button onClick={() => handleSaveForm()} disabled={!newWatchlist.name.trim() || isSavingWatchlist}>
                  {isSavingWatchlist
                    ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Saving...</>
                    : editingWatchlist ? 'Update Watchlist' : 'Save Watchlist'}
@@ -578,6 +578,7 @@ export const WatchlistsPage = ({
                            type="button"
                            onClick={() => handleToggleAlerts(wl)}
                            aria-label={wl.alertsEnabled ? `Disable alerts for ${wl.name}` : `Enable alerts for ${wl.name}`}
+                           aria-pressed={Boolean(wl.alertsEnabled)}
                            className="p-1 text-surface-400 hover:text-state-error transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                          >
                            {wl.alertsEnabled ? <Bell className="h-4 w-4 text-state-error" /> : <Bell className="h-4 w-4" />}
@@ -654,8 +655,14 @@ export const WatchlistsPage = ({
                           <h3 className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
                            <p className="text-xs text-surface-500 mt-1">Matched on {new Date(log.matchedAt).toLocaleDateString()}</p>
                         </div>
-                        <Button variant="outline" size="sm" onClick={() => handleReadAndGo(log.id, log.erfNumber, log.allotmentArea)} className="gap-2">
-                          <MapPin className="h-4 w-4" /> View Map
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleReadAndGo(log.id, log.erfNumber, log.allotmentArea)}
+                          className="gap-2"
+                          itemContext={`ERF ${log.erfNumber} in ${log.allotmentArea}`}
+                        >
+                          <MapPin className="h-4 w-4" aria-hidden="true" /> View Map
                         </Button>
                        </div>
                     );

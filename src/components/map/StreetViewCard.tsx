@@ -63,8 +63,8 @@ import { Loader2, Camera, MapPin, Maximize2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { appendMediaToken, getMapsMediaToken } from '@/utils/mapsMediaAuth';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
-import { useAuthenticatedImageUrl } from '@/hooks/useAuthenticatedImageUrl';
 
 interface StreetViewCardProps {
   lat: number;
@@ -91,21 +91,6 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const [expanded, setExpanded] = useState(false);
-
-  const { objectUrl: previewObjectUrl, error: previewImageError } = useAuthenticatedImageUrl(
-    available ? src : null,
-  );
-  const { objectUrl: expandedObjectUrl } = useAuthenticatedImageUrl(
-    expanded && src ? `${src}&size=1024x768` : null,
-    { fallbackUrl: previewObjectUrl },
-  );
-
-  useEffect(() => {
-    if (previewImageError) {
-      setAvailable(false);
-      setLoading(false);
-    }
-  }, [previewImageError]);
 
   useEffect(() => {
     let cancelled = false;
@@ -134,8 +119,15 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         if (cancelled) return;
         
         if (data.available) {
+          const mediaToken = await getMapsMediaToken('streetview:static');
+          if (!mediaToken) {
+            setAvailable(false);
+            setLoading(false);
+            return;
+          }
           setAvailable(true);
-          setSrc(`/api/streetview/static?lat=${lat}&lng=${lng}&heading=${heading}&pitch=${pitch}&fov=${fov}${propertyId ? `&propertyId=${propertyId}` : ''}`);
+          const baseUrl = `/api/streetview/static?lat=${lat}&lng=${lng}&heading=${heading}&pitch=${pitch}&fov=${fov}${propertyId ? `&propertyId=${propertyId}` : ''}`;
+          setSrc(appendMediaToken(baseUrl, mediaToken));
         } else {
           setAvailable(false);
           setSrc(null);
@@ -195,10 +187,10 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           <h4 className="text-sm font-bold text-surface-900 mb-1">Street View Unavailable</h4>
           <p className="text-xs text-surface-500">No panoramic data collected for this exact coordinate.</p>
         </div>
-      ) : available && previewObjectUrl ? (
+      ) : available && src ? (
         <>
           <img 
-            src={previewObjectUrl} 
+            src={src} 
             alt="Street View" 
             className={cn("w-full h-full object-cover transition-transform duration-700", loading ? "opacity-0" : "opacity-100")}
             onLoad={handleImageLoad}
@@ -282,9 +274,9 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
         {/* Img Body */}
         <div className="aspect-video relative bg-surface-900 flex items-center justify-center overflow-hidden rounded-xl border border-surface-200/50 dark:border-surface-800">
-          {(expandedObjectUrl || previewObjectUrl) && (
+          {src && (
             <img 
-              src={expandedObjectUrl || previewObjectUrl || undefined}
+              src={`${src}&size=1024x768`}
               alt="Expanded Street View" 
               className="w-full h-full object-contain"
             />

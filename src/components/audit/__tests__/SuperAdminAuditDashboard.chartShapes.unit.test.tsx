@@ -34,6 +34,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Rectangle, type BarShapeProps } from 'recharts';
 import { renderAuditEventBarShape } from '@/components/audit/SuperAdminAuditDashboard';
+import { CHART_COLORS } from '@/lib/chartTheme';
 
 const DASHBOARD_PATH = path.resolve(process.cwd(), 'src/components/audit/SuperAdminAuditDashboard.tsx');
 
@@ -46,7 +47,7 @@ describe('SuperAdminAuditDashboard Recharts shape renderer', () => {
     assert.ok(!/<Cell\b/.test(source), 'SuperAdminAuditDashboard.tsx must not render <Cell> elements');
   });
 
-  it('colors delete and quota events with var(--state-error) and other events with var(--color-zoning-industrial)', () => {
+  it('colors delete and quota events with series5 and other events with series3', () => {
     const baseProps = {
       x: 12,
       y: 24,
@@ -62,20 +63,20 @@ describe('SuperAdminAuditDashboard Recharts shape renderer', () => {
       payload: { name: 'user delete', count: 3 },
     } as unknown as BarShapeProps);
     assert.equal(deleteBar.type, Rectangle);
-    assert.equal(deleteBar.props.fill, 'var(--state-error)');
+    assert.equal(deleteBar.props.fill, CHART_COLORS.series5);
     assert.deepEqual(deleteBar.props.radius, [4, 4, 0, 0]);
 
     const quotaBar = renderAuditEventBarShape({
       ...baseProps,
       payload: { name: 'quota exceeded', count: 5 },
     } as unknown as BarShapeProps);
-    assert.equal(quotaBar.props.fill, 'var(--state-error)');
+    assert.equal(quotaBar.props.fill, CHART_COLORS.series5);
 
     const standardBar = renderAuditEventBarShape({
       ...baseProps,
       payload: { name: 'impersonation start', count: 2 },
     } as unknown as BarShapeProps);
-    assert.equal(standardBar.props.fill, 'var(--color-zoning-industrial)');
+    assert.equal(standardBar.props.fill, CHART_COLORS.series3);
 
     const svgHtml = renderToStaticMarkup(
       <svg>
@@ -83,11 +84,11 @@ describe('SuperAdminAuditDashboard Recharts shape renderer', () => {
         {standardBar}
       </svg>,
     );
-    assert.ok(svgHtml.includes('fill="var(--state-error)"'), 'Audit delete bar should render fill="var(--state-error)"');
-    assert.ok(svgHtml.includes('fill="var(--color-zoning-industrial)"'), 'Audit standard bar should render fill="var(--color-zoning-industrial)"');
+    assert.ok(svgHtml.includes(`fill="${CHART_COLORS.series5}"`), 'Audit delete bar should render series5 token');
+    assert.ok(svgHtml.includes(`fill="${CHART_COLORS.series3}"`), 'Audit standard bar should render series3 token');
   });
 
-  it('safely falls back to var(--color-zoning-industrial) when payload or payload.name is missing or non-string', () => {
+  it('safely falls back to series3 when payload or payload.name is missing or non-string', () => {
     const baseProps = {
       x: 0,
       y: 0,
@@ -100,15 +101,15 @@ describe('SuperAdminAuditDashboard Recharts shape renderer', () => {
 
     assert.equal(
       renderAuditEventBarShape(baseProps as unknown as BarShapeProps).props.fill,
-      'var(--color-zoning-industrial)',
+      CHART_COLORS.series3,
     );
     assert.equal(
       renderAuditEventBarShape({ ...baseProps, payload: { name: null } } as unknown as BarShapeProps).props.fill,
-      'var(--color-zoning-industrial)',
+      CHART_COLORS.series3,
     );
     assert.equal(
       renderAuditEventBarShape({ ...baseProps, payload: { name: 42 } } as unknown as BarShapeProps).props.fill,
-      'var(--color-zoning-industrial)',
+      CHART_COLORS.series3,
     );
   });
 });
