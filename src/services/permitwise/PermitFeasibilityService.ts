@@ -53,8 +53,13 @@ import {
   type DmsZoneRules,
   type DmsUseEntry,
 } from './dms2015RulesMatrix';
-import { isValidSg26, normalizeSg26 } from './sg26';
+import { isValidSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
+import {
+  getPermitwiseSg26Locals,
+  sendMissingParcelFacts,
+  type PermitwiseSg26ParcelLocals,
+} from './permitwiseSg26ParcelMiddleware';
 
 export { isValidSg26 };
 
@@ -152,7 +157,6 @@ import type { Auth } from 'firebase-admin/auth';
 export interface FeasibilityRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
   adminAuth?: Auth | null;
-  parcelsStore?: any[];
 }
 
 /**
@@ -166,24 +170,17 @@ export async function handleZoningFeasibilityRequest(
     auth?: { decodedToken?: { uid?: unknown }; identity?: unknown };
   },
   res: {
+    locals?: { permitwise?: PermitwiseSg26ParcelLocals; [key: string]: unknown };
     status: (code: number) => any;
     json: (body: any) => any;
   },
   deps?: FeasibilityRouteDeps
 ): Promise<void> {
   try {
-    const rawSg26 = req.params.sg26 || '';
-    if (!isValidSg26(rawSg26)) {
-      res.status(400).json({
-        success: false,
-        error:
-          'Invalid SG26 cadastral key. Expected 18-26 alphanumeric characters (e.g. C01600070000102900000).',
-        code: 'INVALID_SG26_CODE',
-      });
-      return;
-    }
+    const permitwise = getPermitwiseSg26Locals(res);
+    if (!permitwise) return;
 
-    const cleanSg26 = normalizeSg26(rawSg26);
+    const cleanSg26 = permitwise.sg26;
 
     // Check authentication (optional guest-fallback mode)
     const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
@@ -194,7 +191,7 @@ export async function handleZoningFeasibilityRequest(
     if (!auth.ok) return;
     const isAuthenticated = auth.authenticated;
 
-    // Resolve parcel details from store if available.
+    // Resolve parcel details from middleware-preloaded parcel record if available.
     // An absent zoning code is never defaulted to a real DMS zone: fabricating a
     // statutory zone would mint rights that the municipal scheme map may not grant.
     const queryZoning = ((req.query?.zoning as string) || '').trim();
@@ -204,29 +201,18 @@ export async function handleZoningFeasibilityRequest(
     let allotmentArea: string | undefined;
     let erfAreaSqm: number | undefined;
 
-    if (deps?.parcelsStore && Array.isArray(deps.parcelsStore)) {
-      const match = deps.parcelsStore.find(
-        (p: any) =>
-          p.id === cleanSg26 ||
-          p.sg26Code === cleanSg26 ||
-          cleanSg26.includes(String(p.erfNumber))
-      );
-      if (match) {
-        if (!zoningCode) {
-          zoningCode = match.zoning || match.zoningCategory || zoningCode;
-        }
-        erfNumber = match.erfNumber ? Number(match.erfNumber) : undefined;
-        allotmentArea = match.suburb || match.allotmentArea;
-        erfAreaSqm = match.areaSqm ? Number(match.areaSqm) : undefined;
+    const match = permitwise.parcel as any;
+    if (match) {
+      if (!zoningCode) {
+        zoningCode = match.zoning || match.zoningCategory || zoningCode;
       }
+      erfNumber = match.erfNumber ? Number(match.erfNumber) : undefined;
+      allotmentArea = match.suburb || match.allotmentArea;
+      erfAreaSqm = match.areaSqm ? Number(match.areaSqm) : undefined;
     }
 
     if (!zoningCode || !zoningCode.trim()) {
-      res.status(400).json({
-        success: false,
-        code: 'MISSING_PARCEL_FACTS',
-        error: `Zoning code for parcel "${cleanSg26}" is not available. Supply a zoning code explicitly, or select a parcel indexed with a DMS zoning code.`,
-      });
+      sendMissingParcelFacts(res, cleanSg26);
       return;
     }
 

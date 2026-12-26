@@ -65,8 +65,13 @@
 
 import { DMS_2015_RULES_MATRIX } from './dms2015RulesMatrix';
 import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
-import { isValidSg26 as isCanonicalSg26, normalizeSg26 } from './sg26';
+import { isValidSg26 as isCanonicalSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
+import {
+  getPermitwiseSg26Locals,
+  sendMissingParcelFacts,
+  type PermitwiseSg26ParcelLocals,
+} from './permitwiseSg26ParcelMiddleware';
 
 /**
  * Validates South African cadastre SG26 identifiers and WCGP demo fixture IDs.
@@ -853,29 +858,23 @@ export async function handleOpportunityEvaluationRequest(
     auth?: { decodedToken?: { uid?: unknown }; identity?: unknown };
   },
   res: {
+    locals?: { permitwise?: PermitwiseSg26ParcelLocals; [key: string]: unknown };
     status: (code: number) => any;
     json: (body: any) => any;
   },
   deps?: {
     verifyToken?: (token: string) => Promise<{ uid?: string; [key: string]: any } | null>;
     adminAuth?: import('firebase-admin/auth').Auth | null;
-    parcelsStore?: any[];
     // A store may only claim AUTHORITATIVE_CADASTRE by declaring it. An undeclared store
     // is badged DEMO_FIXTURE_CADASTRE, so a synthetic fixture can never mint an
     // authoritative statutory verdict by omission.
     parcelsStoreProvenance?: OpportunityEvidenceStatus;
   }
 ): Promise<void> {
-  const rawSg26 = req.params?.sg26 || '';
-  if (!isValidSg26(rawSg26)) {
-    res.status(400).json({
-      success: false,
-      code: 'INVALID_SG26',
-      error: `Invalid 26-character SG code: "${rawSg26}". Must match standard South African Surveyor-General cadastre formatting.`,
-    });
-    return;
-  }
-  const cleanSg26 = normalizeSg26(rawSg26);
+  const permitwise = getPermitwiseSg26Locals(res);
+  if (!permitwise) return;
+
+  const cleanSg26 = permitwise.sg26;
 
   // Fail-closed Bearer authentication guard
   const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
@@ -899,91 +898,83 @@ export async function handleOpportunityEvaluationRequest(
   // from rather than being asserted regardless of them.
   let evidenceProvenance: OpportunityEvidenceStatus = 'USER_SUPPLIED_UNVERIFIED';
 
-  // Dual-mode resolution: Check parcelsStore if siteAreaSqm or baseZoningCode is omitted
+  // Dual-mode resolution: Consume middleware-preloaded parcel if siteAreaSqm or baseZoningCode is omitted
   const siteAreaSqmWasAbsent = siteAreaSqm === undefined;
   const baseZoningWasAbsent = baseZoningCode === undefined;
   if (siteAreaSqm === undefined || baseZoningCode === undefined) {
-    if (deps?.parcelsStore && Array.isArray(deps.parcelsStore)) {
-      const match = deps.parcelsStore.find(
-        (p: any) =>
-          p.id?.toUpperCase() === cleanSg26 ||
-          p.sg26Code?.toUpperCase() === cleanSg26 ||
-          p.sg26?.toUpperCase() === cleanSg26 ||
-          p.properties?.SG26?.toUpperCase() === cleanSg26
-      );
-      if (match) {
-        const props = match.properties || match;
-        if (siteAreaSqm === undefined) {
-          siteAreaSqm =
-            props.extentM2 !== undefined
-              ? Number(props.extentM2)
-              : props.areaSqm !== undefined
-                ? Number(props.areaSqm)
-                : props.siteAreaSqm !== undefined
-                  ? Number(props.siteAreaSqm)
-                  : undefined;
-        }
-        if (baseZoningCode === undefined) {
-          baseZoningCode = props.zoningCode || props.zoning || props.zoningCategory || props.baseZoningCode;
-        }
-        const areaFromStore = siteAreaSqmWasAbsent;
-        const zoningFromStore = baseZoningWasAbsent;
-        // Badge only facts the store actually supplied, and only when the store is
-        // their sole source. If the caller provided either scoring fact, the result
-        // stays caller-attributed rather than being relabelled as store-derived —
-        // the mirror image of claiming authority it cannot support.
-        if (areaFromStore && zoningFromStore) {
-          evidenceProvenance =
-            deps?.parcelsStoreProvenance === 'AUTHORITATIVE_CADASTRE'
-              ? 'AUTHORITATIVE_CADASTRE'
-              : 'DEMO_FIXTURE_CADASTRE';
-        }
-        const spatial: Record<string, any> = {};
-        if (props.isHeritage !== undefined || props.isHeritageGrade1Or2 !== undefined) {
-          spatial.isHeritageProtected = Boolean(props.isHeritage ?? props.isHeritageGrade1Or2);
-        }
-        if (props.heritageGrade !== undefined) spatial.heritageGrade = String(props.heritageGrade);
-        if (
-          props.isCoastalSetbackZone !== undefined ||
-          props.isCoastalSetback !== undefined ||
-          props.isCoastalHazardZone !== undefined
-        ) {
-          spatial.isCoastalSetbackZone = Boolean(
-            props.isCoastalSetbackZone ?? props.isCoastalSetback ?? props.isCoastalHazardZone
-          );
-        }
-        if (props.isFloodLineHazard !== undefined || props.isFloodline100Yr !== undefined) {
-          spatial.isFloodLineHazard = Boolean(props.isFloodLineHazard ?? props.isFloodline100Yr);
-        }
-        if (props.hasRoadReservation !== undefined || props.hasRoadReserveRestriction !== undefined) {
-          spatial.hasRoadReserveRestriction = Boolean(
-            props.hasRoadReservation ?? props.hasRoadReserveRestriction
-          );
-        }
-        if (props.hasCriticalInfrastructureMoratorium !== undefined) {
-          spatial.hasCriticalInfrastructureMoratorium = Boolean(props.hasCriticalInfrastructureMoratorium);
-        }
-        if (props.hasSewerMoratorium !== undefined) {
-          spatial.hasSewerMoratorium = Boolean(props.hasSewerMoratorium);
-        }
-        const callerContext = body.spatialContext;
-        if (callerContext === undefined || (callerContext && typeof callerContext === 'object' && !Array.isArray(callerContext))) {
-          mergedSpatialContext =
-            Object.keys(spatial).length > 0 || callerContext
-              ? { ...callerContext, ...spatial }
-              : undefined;
-        }
+    const match = permitwise.parcel as any;
+    if (match) {
+      const props = match.properties || match;
+      if (siteAreaSqm === undefined) {
+        siteAreaSqm =
+          props.extentM2 !== undefined
+            ? Number(props.extentM2)
+            : props.areaSqm !== undefined
+              ? Number(props.areaSqm)
+              : props.siteAreaSqm !== undefined
+                ? Number(props.siteAreaSqm)
+                : undefined;
+      }
+      if (baseZoningCode === undefined) {
+        baseZoningCode = props.zoningCode || props.zoning || props.zoningCategory || props.baseZoningCode;
+      }
+      const areaFromStore = siteAreaSqmWasAbsent;
+      const zoningFromStore = baseZoningWasAbsent;
+      // Badge only facts the store actually supplied, and only when the store is
+      // their sole source. If the caller provided either scoring fact, the result
+      // stays caller-attributed rather than being relabelled as store-derived —
+      // the mirror image of claiming authority it cannot support.
+      if (areaFromStore && zoningFromStore) {
+        evidenceProvenance =
+          deps?.parcelsStoreProvenance === 'AUTHORITATIVE_CADASTRE'
+            ? 'AUTHORITATIVE_CADASTRE'
+            : 'DEMO_FIXTURE_CADASTRE';
+      }
+      const spatial: Record<string, any> = {};
+      if (props.isHeritage !== undefined || props.isHeritageGrade1Or2 !== undefined) {
+        spatial.isHeritageProtected = Boolean(props.isHeritage ?? props.isHeritageGrade1Or2);
+      }
+      if (props.heritageGrade !== undefined) spatial.heritageGrade = String(props.heritageGrade);
+      if (
+        props.isCoastalSetbackZone !== undefined ||
+        props.isCoastalSetback !== undefined ||
+        props.isCoastalHazardZone !== undefined
+      ) {
+        spatial.isCoastalSetbackZone = Boolean(
+          props.isCoastalSetbackZone ?? props.isCoastalSetback ?? props.isCoastalHazardZone
+        );
+      }
+      if (props.isFloodLineHazard !== undefined || props.isFloodline100Yr !== undefined) {
+        spatial.isFloodLineHazard = Boolean(props.isFloodLineHazard ?? props.isFloodline100Yr);
+      }
+      if (props.hasRoadReservation !== undefined || props.hasRoadReserveRestriction !== undefined) {
+        spatial.hasRoadReserveRestriction = Boolean(
+          props.hasRoadReservation ?? props.hasRoadReserveRestriction
+        );
+      }
+      if (props.hasCriticalInfrastructureMoratorium !== undefined) {
+        spatial.hasCriticalInfrastructureMoratorium = Boolean(props.hasCriticalInfrastructureMoratorium);
+      }
+      if (props.hasSewerMoratorium !== undefined) {
+        spatial.hasSewerMoratorium = Boolean(props.hasSewerMoratorium);
+      }
+      const callerContext = body.spatialContext;
+      if (callerContext === undefined || (callerContext && typeof callerContext === 'object' && !Array.isArray(callerContext))) {
+        mergedSpatialContext =
+          Object.keys(spatial).length > 0 || callerContext
+            ? { ...callerContext, ...spatial }
+            : undefined;
       }
     }
   }
 
   // If still missing siteAreaSqm or baseZoningCode, reject with MISSING_PARCEL_FACTS
   if (siteAreaSqm === undefined || baseZoningCode === undefined) {
-    res.status(400).json({
-      success: false,
-      code: 'MISSING_PARCEL_FACTS',
-      error: `Parcel "${cleanSg26}" has no available area and zoning. siteAreaSqm and baseZoningCode must be provided by caller.`,
-    });
+    sendMissingParcelFacts(
+      res,
+      cleanSg26,
+      `Parcel "${cleanSg26}" has no available area and zoning. siteAreaSqm and baseZoningCode must be provided by caller.`
+    );
     return;
   }
 

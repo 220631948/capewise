@@ -33,7 +33,62 @@ import {
   handleConsentPrerequisiteRequest,
   extractScaleFromQuery,
   type ConsentPrerequisiteResult,
+  type PrerequisiteRouteDeps,
 } from '../src/services/permitwise/ConsentPrerequisiteService';
+import { resolvePermitwiseRouteAuth } from '../src/services/permitwise/permitwiseRouteAuth';
+import { createPermitwiseSg26ParcelMiddleware } from '../src/services/permitwise/permitwiseSg26ParcelMiddleware';
+
+async function invokeConsentPrerequisiteRoute(
+  req: any,
+  res: any,
+  deps?: PrerequisiteRouteDeps & { parcelsStore?: any[] }
+): Promise<void> {
+  if (process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED !== 'true') {
+    res.status(503).json({
+      error: 'PermitWise prerequisite engine is disabled',
+      code: 'FEATURE_DISABLED',
+    });
+    return;
+  }
+
+  const { parcelsStore, ...handlerDeps } = deps ?? {};
+  const auth = await resolvePermitwiseRouteAuth(req, res, deps ? handlerDeps : undefined, {
+    mode: 'required',
+    includeSuccessField: false,
+    responses: {
+      missingToken: { error: 'Authentication required. Missing Bearer token.' },
+      unconfiguredProvider: {
+        status: 401,
+        code: 'UNAUTHENTICATED',
+        error: 'Authentication provider unconfigured',
+      },
+    },
+  });
+  if (!auth.ok) return;
+
+  const authedReq = {
+    ...req,
+    auth: {
+      ...(req.auth || {}),
+      decodedToken: { uid: auth.uid },
+    },
+  };
+
+  let proceeded = false;
+  const middleware = createPermitwiseSg26ParcelMiddleware({
+    includeSuccessField: false,
+    invalidSg26Code: 'INVALID_SG26_CODE',
+    invalidSg26Error: 'SG26 code must be 26 alphanumeric characters',
+    parcelsStore,
+    parcelMatchMode: 'caseInsensitiveCore',
+  });
+  middleware(authedReq, res, () => {
+    proceeded = true;
+  });
+  if (proceeded) {
+    await handleConsentPrerequisiteRequest(authedReq, res, deps ? handlerDeps : undefined);
+  }
+}
 import {
   InMemoryDmsScheduleRepository,
 } from '../src/services/permitwise/DmsScheduleRepository';
@@ -311,7 +366,7 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
       await t.test('9.1: FLAG_OFF yields 503 FEATURE_DISABLED', async () => {
         process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED = 'false';
         const { res, getStatusCode, getBody } = createMockRes();
-        await handleConsentPrerequisiteRequest(
+        await invokeConsentPrerequisiteRoute(
           {
             params: { sg26: VALID_SG26 },
             headers: { authorization: 'Bearer valid-token' },
@@ -329,7 +384,7 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
       // 9.2: NO_AUTH -> 401 UNAUTHENTICATED
       await t.test('9.2: NO_AUTH yields 401 UNAUTHENTICATED', async () => {
         const { res, getStatusCode, getBody } = createMockRes();
-        await handleConsentPrerequisiteRequest(
+        await invokeConsentPrerequisiteRoute(
           {
             params: { sg26: VALID_SG26 },
             headers: {},
@@ -344,7 +399,7 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
       // 9.3: INVALID_SG26 -> 400 INVALID_SG26_CODE
       await t.test('9.3: INVALID_SG26 yields 400 INVALID_SG26_CODE', async () => {
         const { res, getStatusCode, getBody } = createMockRes();
-        await handleConsentPrerequisiteRequest(
+        await invokeConsentPrerequisiteRoute(
           {
             params: { sg26: 'INVALID_SHORT' },
             headers: { authorization: 'Bearer valid-token' },
@@ -360,7 +415,7 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
       // 9.4: MISSING_CONCEPT -> 400 MISSING_CONCEPT
       await t.test('9.4: MISSING_CONCEPT yields 400 MISSING_CONCEPT', async () => {
         const { res, getStatusCode, getBody } = createMockRes();
-        await handleConsentPrerequisiteRequest(
+        await invokeConsentPrerequisiteRoute(
           {
             params: { sg26: VALID_SG26 },
             headers: { authorization: 'Bearer valid-token' },
@@ -376,7 +431,7 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
       // 9.5: INVALID_SCALE -> 400 INVALID_SCALE
       await t.test('9.5: INVALID_SCALE yields 400 INVALID_SCALE', async () => {
         const { res, getStatusCode, getBody } = createMockRes();
-        await handleConsentPrerequisiteRequest(
+        await invokeConsentPrerequisiteRoute(
           {
             params: { sg26: VALID_SG26 },
             headers: { authorization: 'Bearer valid-token' },
@@ -392,7 +447,7 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
       // 9.6: CORRELATION_ID -> preserved and echoed from x-trace-id
       await t.test('9.6: CORRELATION_ID echoed from x-trace-id header', async () => {
         const { res, getStatusCode, getBody } = createMockRes();
-        await handleConsentPrerequisiteRequest(
+        await invokeConsentPrerequisiteRoute(
           {
             params: { sg26: VALID_SG26 },
             headers: {
@@ -621,7 +676,7 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
       };
 
       // No authorization header present
-      await handleConsentPrerequisiteRequest(
+      await invokeConsentPrerequisiteRoute(
         {
           params: { sg26: VALID_SG26 },
           headers: {},
