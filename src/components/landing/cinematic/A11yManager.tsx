@@ -22,15 +22,17 @@
  * CHANGE NOTES:
  *   - 2026-10-28: Separated skip link positioning from top-right motion toggle (WCAG 2.4.1)
  *     to prevent bounding-box collision detection.
+ *   - 2026-12-26: Lowered ViewportHudShell stacking from z-30 to z-20 so PublicLayout's z-30 footer
+ *     and focused footer links on / are never obscured by fixed landing overlays (WCAG 2.2 SC 2.4.11).
  *   - 2026-12-21: Offset motion toggle below sticky header and mobile navigation row on <md viewports
  *     so it never overlaps the mobile CATALOG link.
  * ============================================================
  */
 
-import React, { useState } from 'react';
-import { useReducedMotion } from 'motion/react';
+import React from 'react';
 import { Eye, EyeOff, FastForward } from 'lucide-react';
 import { ViewportHudShell, ViewportHudSlot } from '@/components/ui/ViewportHudShell';
+import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 
 export interface A11yManagerProps {
   activeActLabel?: string;
@@ -43,14 +45,11 @@ export const A11yManager: React.FC<A11yManagerProps> = ({
   onToggleMotion,
   className = '',
 }) => {
-  const systemReducedMotion = useReducedMotion();
-  const [manualOverride, setManualOverride] = useState<boolean | null>(null);
-
-  const isMotionReduced = manualOverride !== null ? manualOverride : Boolean(systemReducedMotion);
+  const { isMotionReduced, setMotionReduced } = useMotionPreference();
 
   const toggleMotion = () => {
     const next = !isMotionReduced;
-    setManualOverride(next);
+    setMotionReduced(next);
     onToggleMotion?.(next);
   };
 
@@ -76,7 +75,7 @@ export const A11yManager: React.FC<A11yManagerProps> = ({
       </a>
 
       {/* ── Motion Control Toggle ─────────────────────────────────── */}
-      <ViewportHudShell positioning="fixed" className="z-30">
+      <ViewportHudShell positioning="fixed" className="z-20">
         <ViewportHudSlot
           zone="top-right"
           dataOverlayId="landing-motion-toggle"
