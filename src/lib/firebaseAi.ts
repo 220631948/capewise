@@ -17,7 +17,7 @@
  *   Spatial Command Bar across the CapeWise application.
  *
  * KEY ELEMENTS:
- *   - firebaseAiInstance, callViaFirebaseAi, callViaProxy
+ *   - firebaseAi
  *   - FirebaseAiOptions, FirebaseAiResponse, AIProvider
  *   - validateFirebaseAiConnection
  *
@@ -448,45 +448,6 @@ export const firebaseAi = new FirebaseAiLogic({
   defaultModel,
   onDeviceFallbackEnabled: true,
 });
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Convenience helpers
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * PATH A — Generate via Firebase AI Logic SDK (on-device preferred).
- * Use this for features that benefit from Gemini Nano or zero API-key exposure.
- */
-export async function callViaFirebaseAi(
-  prompt: string,
-  systemInstruction?: string,
-  model?: string,
-): Promise<string> {
-  return firebaseAi.generateContent(prompt, { provider: 'firebase-ai', systemInstruction, model });
-}
-
-/**
- * PATH B — Generate via server proxy (/api/gemini).
- * Use this for features that need server-side secrets or guaranteed cloud model.
- */
-export async function callViaProxy(
-  prompt: string,
-  systemInstruction?: string,
-  model?: string,
-): Promise<string> {
-  return firebaseAi.generateContent(prompt, { provider: 'proxy', systemInstruction, model });
-}
-
-/**
- * Backwards-compatible alias — routes through firebase-ai path by default.
- * Existing callers that use `callGemini25Flash` continue to work.
- */
-export async function callGemini25Flash(
-  prompt: string,
-  systemInstruction?: string,
-): Promise<string> {
-  return callViaFirebaseAi(prompt, systemInstruction, 'gemini-2.5-flash');
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Boot-time connectivity validation (unchanged from original)

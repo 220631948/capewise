@@ -50,7 +50,10 @@ import Map, { Source, Layer } from 'react-map-gl/maplibre';
 import '@/utils/maplibreConfig';
 import { Minimize2, Maximize2, Compass, AlertTriangle, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import {
+  useOverlayRegistry,
+  useHudExclusiveExpandSubscription,
+} from '@/store/overlayRegistryStore';
 import { AccessibleResizeHandle, ResizePresetMenu } from '@/components/ui/AccessibleResizeHandle';
 import { DisclosureButton } from '@/components/ui/DisclosureButton';
 
@@ -149,17 +152,11 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   const [isResizing, setIsResizing] = useState(false);
   const resizeRef = useRef<{ pointerId: number; target: HTMLDivElement | null; startX: number; startY: number; startW: number; startH: number } | null>(null);
 
-  useEffect(() => {
-    const handleExclusive = (e: any) => {
-      if (e.detail?.source && (e.detail.source === 'map-controller' || e.detail.source === 'fab-menu' || e.detail.source === 'time-series')) {
-        setIsOpen(false);
-      }
-    };
-    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
-    return () => {
-      window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
-    };
-  }, [setIsOpen]);
+  useHudExclusiveExpandSubscription((source) => {
+    if (source === 'map-controller' || source === 'fab-menu' || source === 'time-series') {
+      setIsOpen(false);
+    }
+  });
 
   // Compute a locked, zoomed-out zoom state for spatial context
   const miniZoom = useMemo(() => {
