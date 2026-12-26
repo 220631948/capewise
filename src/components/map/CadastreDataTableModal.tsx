@@ -96,6 +96,7 @@ import { formatExportToastSummary } from '@/utils/displayCopy';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { SortableTableHead } from '@/components/ui/Table';
 import { ReorderControls } from '@/components/ui/ReorderControls';
+import { Checkbox } from '@/components/ui/Checkbox';
 import {
   X,
   Download,
@@ -844,13 +845,19 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                               onMovePrev={() => handleMoveColumn(colKey, -1, false)}
                               onMoveNext={() => handleMoveColumn(colKey, 1, false)}
                             >
-                              <label className="flex items-center justify-between gap-2 w-full cursor-pointer flex-1">
-                                <span className="flex items-center gap-2 text-xs font-medium text-surface-200">
-                                  <input type="checkbox" checked={columnVisibility[colKey]} onChange={()=>setColumnVisibility(v=>({...v,[colKey]:!v[colKey]}))} className="h-3.5 w-3.5 rounded border-surface-600 bg-surface-800 text-primary-600 focus:ring-primary-500" />
-                                  {def.label}
-                                </span>
+                              <div className="flex items-center justify-between gap-2 w-full flex-1">
+                                <div className="flex items-center gap-2 text-xs font-medium text-surface-200">
+                                  <Checkbox
+                                    id={`cadastre-col-${colKey}`}
+                                    checked={columnVisibility[colKey]}
+                                    onCheckedChange={(checked) => setColumnVisibility(v => ({ ...v, [colKey]: checked === true }))}
+                                  />
+                                  <label htmlFor={`cadastre-col-${colKey}`} className="cursor-pointer select-none">
+                                    {def.label}
+                                  </label>
+                                </div>
                                 <span className="text-[11px] font-mono text-surface-500">{def.width}</span>
-                              </label>
+                              </div>
                             </SortableHeaderCell>
                           );
                         })}

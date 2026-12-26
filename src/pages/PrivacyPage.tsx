@@ -68,7 +68,7 @@ export const PrivacyPage: React.FC = () => {
       <nav className="mb-8 flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider">
         <Link
           to="/"
-          className="inline-flex items-center gap-1 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="inline-flex min-h-6 items-center gap-1 py-1 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <LinkIcon className="w-3 h-3" /> Home
         </Link>

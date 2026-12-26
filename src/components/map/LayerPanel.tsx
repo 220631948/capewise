@@ -98,6 +98,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
+import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/utils";
 import { AddLayerDialog } from "./AddLayerDialog";
 import { useToast } from "@/components/ui/useToast";
@@ -880,24 +881,23 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                    <SortableContext items={Array.from(new Set(activeLayers))} strategy={verticalListSortingStrategy}>
                      <div className="space-y-1">
-                        <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 border border-primary-100 rounded-lg">
-                           <div className="flex items-center gap-2">
-                              <div className="w-2 h-2 rounded-full bg-primary-500 animate-ping" />
-                              <span className="text-[10px] font-bold text-primary-700 uppercase tracking-tight">Spatial Project Pulse</span>
+                        <div className="flex items-center justify-between gap-2 p-2 mb-1 bg-primary-50 border border-primary-100 rounded-lg">
+                           <div className="flex items-center gap-2 min-w-0">
+                              <div className="w-2 h-2 rounded-full bg-primary-500 animate-ping shrink-0" />
+                              <label htmlFor="layer-panel-project-pulse" className="text-[10px] font-bold text-primary-700 uppercase tracking-tight cursor-pointer">Spatial Project Pulse</label>
                            </div>
-                           <button
-                             onClick={() => setShowProjectPulse(!showProjectPulse)}
+                           <Switch
+                             id="layer-panel-project-pulse"
+                             checked={showProjectPulse}
+                             onCheckedChange={setShowProjectPulse}
                              aria-label="Toggle Spatial Project Pulse"
-                             className={cn("w-8 h-4 rounded-full flex items-center px-0.5 transition-colors", showProjectPulse ? "bg-primary-500" : "bg-surface-300")}
-                           >
-                             <div className={cn("w-3 h-3 rounded-full bg-surface-50 shadow-sm transition-transform", showProjectPulse ? "translate-x-4" : "translate-x-0")} />
-                           </button>
+                           />
                         </div>
-                        <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 dark:bg-primary-950 border border-primary-100 dark:border-primary-800 rounded-lg">
+                        <div className="flex items-center justify-between gap-2 p-2 mb-1 bg-primary-50 dark:bg-primary-950 border border-primary-100 dark:border-primary-800 rounded-lg">
                            <div className="flex flex-col gap-0.5 min-w-0">
-                              <span className="text-[10px] font-bold text-primary-700 dark:text-primary-300 uppercase tracking-tight">
+                              <label htmlFor="layer-panel-suburb-choropleth" className="text-[10px] font-bold text-primary-700 dark:text-primary-300 uppercase tracking-tight cursor-pointer">
                                 Suburb Valuation Choropleth
-                              </span>
+                              </label>
                               <span className={cn(
                                 "text-[11px] leading-tight",
                                 suburbChoroplethError
@@ -911,13 +911,12 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                                     : 'GV2025 municipal roll - indicative'}
                               </span>
                            </div>
-                           <button
-                             onClick={() => setShowSuburbChoropleth(!showSuburbChoropleth)}
+                           <Switch
+                             id="layer-panel-suburb-choropleth"
+                             checked={showSuburbChoropleth}
+                             onCheckedChange={setShowSuburbChoropleth}
                              aria-label="Toggle Suburb Valuation Choropleth"
-                             className={cn("w-8 h-4 rounded-full flex items-center px-0.5 transition-colors shrink-0", showSuburbChoropleth ? "bg-primary-500" : "bg-surface-300")}
-                           >
-                             <div className={cn("w-3 h-3 rounded-full bg-surface-50 shadow-sm transition-transform", showSuburbChoropleth ? "translate-x-4" : "translate-x-0")} />
-                           </button>
+                           />
                         </div>
                        {Array.from(new Set(activeLayers)).map((id, idx, arr) => {
                          const layerInfo = getLayerInfo(id);
@@ -1048,30 +1047,24 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                    </button>
                  </div>
                  
-                 <div className="mt-3 grid grid-cols-2 gap-2 px-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-surface-700">Terrain Hillshade</span>
-                      <button
-                        role="switch"
-                        aria-checked={showHillshade}
+                 <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2 px-1">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <label htmlFor="layer-panel-terrain-hillshade" className="text-xs font-semibold text-surface-700 cursor-pointer truncate">Terrain Hillshade</label>
+                      <Switch
+                        id="layer-panel-terrain-hillshade"
+                        checked={showHillshade}
+                        onCheckedChange={setShowHillshade}
                         aria-label="Terrain hillshade"
-                        onClick={() => setShowHillshade(!showHillshade)}
-                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", showHillshade ? "bg-primary-500" : "bg-surface-300")}
-                      >
-                        <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", showHillshade ? "translate-x-4" : "translate-x-0")} />
-                      </button>
+                      />
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-surface-700 font-medium">3D Mode</span>
-                      <button
-                        role="switch"
-                        aria-checked={is3DMap}
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <label htmlFor="layer-panel-3d-mode" className="text-xs font-semibold text-surface-700 font-medium cursor-pointer truncate">3D Mode</label>
+                      <Switch
+                        id="layer-panel-3d-mode"
+                        checked={is3DMap}
+                        onCheckedChange={setIs3DMap}
                         aria-label="3D map mode"
-                        onClick={() => setIs3DMap(!is3DMap)}
-                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", is3DMap ? "bg-primary-500" : "bg-surface-300")}
-                      >
-                        <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", is3DMap ? "translate-x-4" : "translate-x-0")} />
-                      </button>
+                      />
                     </div>
                  </div>
                  
@@ -1098,17 +1091,16 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                  </div>
                  
                  <div className="mt-4 flex flex-col px-1 pt-3 border-t border-surface-200">
-                    <div className="flex items-center justify-between pointer-events-auto">
-                      <span className="text-xs font-semibold text-surface-700 flex items-center gap-1.5"><Globe className="h-3.5 w-3.5 text-primary-500" /> Historical Imagery (EE)</span>
-                      <button
-                        role="switch"
-                        aria-checked={historicalYear !== null}
+                    <div className="flex items-center justify-between gap-2 pointer-events-auto">
+                      <label htmlFor="layer-panel-historical-imagery" className="text-xs font-semibold text-surface-700 flex items-center gap-1.5 cursor-pointer min-w-0">
+                        <Globe className="h-3.5 w-3.5 text-primary-500 shrink-0" /> Historical Imagery (EE)
+                      </label>
+                      <Switch
+                        id="layer-panel-historical-imagery"
+                        checked={historicalYear !== null}
+                        onCheckedChange={(checked) => setHistoricalYear(checked ? 2020 : null)}
                         aria-label="Historical imagery"
-                        onClick={() => setHistoricalYear(historicalYear ? null : 2020)}
-                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", historicalYear ? "bg-primary-500" : "bg-surface-300")}
-                      >
-                        <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", historicalYear ? "translate-x-4" : "translate-x-0")} />
-                      </button>
+                      />
                     </div>
                     {historicalYear && (
                       <div className="mt-3 text-xs">

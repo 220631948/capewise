@@ -59,6 +59,7 @@ import { Select, SelectItem } from '@/components/ui/select';
 import { Label } from '@/components/ui/Label';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { Switch } from '@/components/ui/Switch';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { ClassificationMethod, calculateBreaks, formatBreakLabel } from '@/services/classificationService';
 import { getSchemeColours, listColourSchemes, ColourSchemeType } from '@/services/colourSchemeService';
 const Slider = ({ value, min, max, step, onValueChange, className }: any) => (
@@ -362,11 +363,15 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
           <div className="space-y-2 max-h-64 overflow-y-auto">
             {(localConfig.uniqueValueConfig?.categories || []).map((cat, i) => (
               <div key={i} className="flex items-center gap-2 p-2 bg-surface-50 dark:bg-surface-800/50 rounded-lg">
-                <input type="checkbox" checked={cat.visible} onChange={e => {
-                  const cats = [...(localConfig.uniqueValueConfig?.categories || [])];
-                  cats[i] = { ...cats[i], visible: e.target.checked };
-                  updateConfig({ uniqueValueConfig: { ...localConfig.uniqueValueConfig, categories: cats } });
-                }} className="h-4 w-4" />
+                <Checkbox
+                  checked={cat.visible}
+                  onCheckedChange={checked => {
+                    const cats = [...(localConfig.uniqueValueConfig?.categories || [])];
+                    cats[i] = { ...cats[i], visible: checked === true };
+                    updateConfig({ uniqueValueConfig: { ...localConfig.uniqueValueConfig, categories: cats } });
+                  }}
+                  aria-label={`Toggle category ${cat.label || i + 1}`}
+                />
                 <input type="color" value={cat.colour} onChange={e => {
                   const cats = [...(localConfig.uniqueValueConfig?.categories || [])];
                   cats[i] = { ...cats[i], colour: e.target.value };
@@ -436,9 +441,13 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
             </Select>
           </FieldRow>
           <div className="flex items-center gap-2">
-            <label className="flex items-center gap-1.5 text-xs text-surface-600 dark:text-surface-400 cursor-pointer">
-              <input type="checkbox" checked={localConfig.graduatedColoursConfig?.reverseColours} onChange={e => handleClassificationChange({ reverseColours: e.target.checked })} className="h-3 w-3" />
-              <span>Reverse</span>
+            <Checkbox
+              id="symbology-reverse-colours"
+              checked={Boolean(localConfig.graduatedColoursConfig?.reverseColours)}
+              onCheckedChange={checked => handleClassificationChange({ reverseColours: checked === true })}
+            />
+            <label htmlFor="symbology-reverse-colours" className="text-xs text-surface-600 dark:text-surface-400 cursor-pointer">
+              Reverse
             </label>
           </div>
         </Section>
