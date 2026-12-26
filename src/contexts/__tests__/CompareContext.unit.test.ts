@@ -224,4 +224,95 @@ describe('CompareContext persistence & logout cleanup', () => {
       assert.strictEqual(api!.compareItems.length, 0);
     });
   });
+
+  it('strips raw GeoJSON geometries on persistCompareItems and hydrates stubs into dossierEntries', async () => {
+    await withDom(async ({ dom, mount }) => {
+      const samplePolygon = {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [18.42, -33.92],
+            [18.421, -33.92],
+            [18.421, -33.921],
+            [18.42, -33.921],
+            [18.42, -33.92],
+          ],
+        ],
+      };
+
+      // Direct persistCompareItems must strip geometry payloads
+      persistCompareItems([
+        makeParcel('801', {
+          data: {
+            erfNumber: '801',
+            extentM2: 500,
+            geometry: samplePolygon,
+            parcelFeature: { type: 'Feature', geometry: samplePolygon },
+          },
+        }),
+      ]);
+      const rawStored = dom.window.localStorage.getItem(COMPARE_STORAGE_KEY);
+      assert.ok(rawStored);
+      assert.strictEqual(rawStored!.includes('Polygon'), false, 'localStorage must not persist raw GeoJSON geometry');
+
+      // Clear and verify CompareProvider hydrates parcel stubs via ComparisonDossier pipeline
+      dom.window.localStorage.removeItem(COMPARE_STORAGE_KEY);
+      let api: ReturnType<typeof useCompareState> | null = null;
+      const Consumer = () => {
+        api = useCompareState();
+        return React.createElement('div', null, String(api.compareItems.length));
+      };
+
+      const mockFetcher = async (id: string) => ({
+        id: `wcgp-${id}`,
+        erfNumber: id,
+        suburb: 'Sea Point',
+        municipality: 'City of Cape Town',
+        center: { lng: 18.385, lat: -33.918 },
+        zoning: 'General Residential 4 (GR4)',
+        zoningCategory: 'Residential',
+        marketValuation: 6_200_000,
+        extentM2: 710,
+        geometry: samplePolygon,
+        provenance: {
+          sourceId: 'cct-cadastre',
+          sourceName: 'City of Cape Town Open Data',
+          retrievalTimestamp: '2026-12-26T10:00:00.000Z',
+          verificationStatus: 'verified-source-record',
+        },
+      });
+
+      await mount(
+        React.createElement(
+          CompareProvider,
+          { fetcher: mockFetcher, autoHydrate: true },
+          React.createElement(Consumer)
+        )
+      );
+
+      await act(async () => {
+        api!.addToCompare(makeParcel('cct-901'));
+      });
+      // Wait a microtask tick for async hydration effect to settle
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+
+      const hydrated = api!.dossierEntries['cct-901'];
+      assert.ok(hydrated, 'CompareProvider must hydrate stub into dossierEntries');
+      assert.strictEqual(hydrated.erfNumber, '901');
+      assert.strictEqual(hydrated.extentM2, 710);
+      assert.strictEqual(hydrated.valuationZar, 6_200_000);
+      assert.ok(hydrated.monthlyRatesZar !== null && hydrated.monthlyRatesZar > 0);
+      assert.strictEqual(hydrated.zoningCode, 'GR4');
+      assert.ok(hydrated.geometry?.type === 'Polygon', 'in-memory dossierEntry preserves polygon geometry');
+
+      const storedAfterHydration = dom.window.localStorage.getItem(COMPARE_STORAGE_KEY) ?? '';
+      assert.strictEqual(
+        storedAfterHydration.includes('Polygon'),
+        false,
+        'hydrated localStorage payload must exclude raw polygon geometry'
+      );
+    });
+  });
 });
