@@ -29,6 +29,7 @@
  * DEPENDENCIES:
  *   - React
  *   - ./parcelImageryAndValuation
+ *   - @/hooks/useAuthenticatedImageUrl
  *   - lucide-react (Camera, Loader2, Map as MapIcon)
  *
  * DATA FLOW:
@@ -51,6 +52,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Camera, Loader2, Map as MapIcon } from 'lucide-react';
+import { useAuthenticatedImageUrl } from '@/hooks/useAuthenticatedImageUrl';
 import {
   buildCadastralThumbnailUrl,
   DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
@@ -92,6 +94,13 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
   const onStreetViewLoadedChangeRef = React.useRef(onStreetViewLoadedChange);
   onStreetViewLoadedChangeRef.current = onStreetViewLoadedChange;
 
+  const streetViewStaticUrl =
+    coordsValid && mode === 'streetview'
+      ? `/api/streetview/static?lat=${lat}&lng=${lng}&size=600x400`
+      : null;
+  const { objectUrl: streetViewObjectUrl, error: streetViewImageError } =
+    useAuthenticatedImageUrl(streetViewStaticUrl);
+
   useEffect(() => {
     setStreetViewLoaded(false);
     onStreetViewLoadedChangeRef.current?.(false);
@@ -124,6 +133,14 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
       onStreetViewLoadedChangeRef.current?.(false);
     };
   }, [coordsValid, lng, lat, cadastralThumbUrl, timeoutMs, fetchFn]);
+
+  useEffect(() => {
+    if (mode === 'streetview' && streetViewImageError) {
+      setStreetViewLoaded(false);
+      onStreetViewLoadedChangeRef.current?.(false);
+      setMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
+    }
+  }, [mode, streetViewImageError, cadastralThumbUrl]);
 
   if (!coordsValid || mode === 'unavailable') {
     return (
@@ -185,21 +202,30 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
       data-testid="imagery-streetview"
       className={`relative bg-surface-100 dark:bg-surface-800 rounded-xl overflow-hidden border border-surface-200/70 dark:border-surface-700/60 shadow-md ${className || ''}`}
     >
-      <img
-        src={`/api/streetview/static?lat=${lat}&lng=${lng}&size=600x400`}
-        onLoad={() => {
-          setStreetViewLoaded(true);
-          onStreetViewLoadedChangeRef.current?.(true);
-        }}
-        onError={() => {
-          setStreetViewLoaded(false);
-          onStreetViewLoadedChangeRef.current?.(false);
-          setMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
-        }}
-        alt={label ? `Street View — ${label}` : 'Street View'}
-        referrerPolicy="no-referrer"
-        className="absolute inset-0 w-full h-full object-cover"
-      />
+      {streetViewObjectUrl ? (
+        <img
+          src={streetViewObjectUrl}
+          onLoad={() => {
+            setStreetViewLoaded(true);
+            onStreetViewLoadedChangeRef.current?.(true);
+          }}
+          onError={() => {
+            setStreetViewLoaded(false);
+            onStreetViewLoadedChangeRef.current?.(false);
+            setMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
+          }}
+          alt={label ? `Street View — ${label}` : 'Street View'}
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover"
+        />
+      ) : (
+        <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
+          <Loader2 className="w-5 h-5 text-primary-500 animate-spin mb-1" aria-hidden="true" />
+          <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+            Loading Street View...
+          </span>
+        </div>
+      )}
       {streetViewLoaded && (
         <div className="absolute bottom-2 right-2 bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
           Street View

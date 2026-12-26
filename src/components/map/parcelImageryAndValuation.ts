@@ -28,6 +28,7 @@
  *
  * DEPENDENCIES:
  *   - @/utils/coordinateGuards (isValidLngLat, NULL_ISLAND_EPSILON_1E4)
+ *   - @/utils/apiConfig (fetchWithAuthRetry)
  *   - @/source_connectors/cctOpenDataClient (getLiveErfRecordById)
  *
  * DATA FLOW:
@@ -51,6 +52,7 @@ import {
   isValidLngLat,
   NULL_ISLAND_EPSILON_1E4,
 } from '@/utils/coordinateGuards';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 
 export const DEFAULT_POPUP_LOOKUP_TIMEOUT_MS = 3000;
@@ -374,7 +376,7 @@ export function buildCadastralThumbnailUrl(
 export interface ProbeStreetViewAvailabilityOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
-  fetchFn?: typeof fetch;
+  fetchFn?: (input: string, init?: RequestInit) => Promise<Response>;
 }
 
 /**
@@ -390,7 +392,7 @@ export async function probeStreetViewAvailability(
     return { status: 'invalid-coords' };
   }
 
-  const { signal, timeoutMs = DEFAULT_POPUP_LOOKUP_TIMEOUT_MS, fetchFn = globalThis.fetch } = options;
+  const { signal, timeoutMs = DEFAULT_POPUP_LOOKUP_TIMEOUT_MS, fetchFn = fetchWithAuthRetry } = options;
 
   if (signal?.aborted) {
     return { status: 'aborted' };

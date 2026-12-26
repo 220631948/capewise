@@ -65,6 +65,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { formatZarCompact } from '@/utils/formatters';
+import { useAuthenticatedImageUrl } from '@/hooks/useAuthenticatedImageUrl';
 import type { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import type { PropertyPDFData } from '@/utils/pdfGenerator';
 import {
@@ -294,6 +295,24 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
   );
 
   const activeSlide = streetViewSlides[carouselIndex] ?? streetViewSlides[0];
+
+  const activeStreetViewUrl =
+    imageryMode === 'streetview' && coordsValid ? (activeSlide?.url ?? null) : null;
+  const { objectUrl: activeCarouselObjectUrl, error: activeCarouselError } =
+    useAuthenticatedImageUrl(activeStreetViewUrl);
+
+  const modalStreetViewUrl =
+    showStreetViewModal && imageryMode === 'streetview' && coordsValid
+      ? `/api/streetview/static?lat=${lat}&lng=${lng}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`
+      : null;
+  const { objectUrl: modalStreetViewObjectUrl, error: modalStreetViewError } =
+    useAuthenticatedImageUrl(modalStreetViewUrl);
+
+  useEffect(() => {
+    if (imageryMode === 'streetview' && (activeCarouselError || (showStreetViewModal && modalStreetViewError))) {
+      setImageryMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
+    }
+  }, [imageryMode, activeCarouselError, showStreetViewModal, modalStreetViewError, cadastralThumbUrl]);
 
   // Environmental low-lying stormwater catchment check
   const isLowLyingCatchment = isCapeFlatsLowLyingCatchment(
@@ -700,14 +719,21 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                         setShowStreetViewModal(true);
                       }}
                     >
-                      <img
-                        src={activeSlide.url}
-                        alt={activeSlide.title}
-                        className="w-full h-full object-cover transition-opacity duration-300"
-                        onError={() => {
-                          setImageryMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
-                        }}
-                      />
+                      {activeCarouselObjectUrl ? (
+                        <img
+                          src={activeCarouselObjectUrl}
+                          alt={activeSlide.title}
+                          className="w-full h-full object-cover transition-opacity duration-300"
+                          onError={() => {
+                            setImageryMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
+                          }}
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-surface-500">
+                          <Loader2 className="w-5 h-5 animate-spin text-primary-500" aria-hidden="true" />
+                          <span className="text-[10px] font-bold uppercase tracking-wider">Loading Street View...</span>
+                        </div>
+                      )}
                     </button>
 
                     {/* Left Arrow */}
@@ -999,14 +1025,23 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
             <div className="relative aspect-video w-full bg-surface-900 overflow-hidden flex items-center justify-center">
               {imageryMode === 'streetview' && coordsValid ? (
                 <>
-                  <img
-                    src={`/api/streetview/static?lat=${lat}&lng=${lng}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`}
-                    alt={`Street View for ERF ${erfNo}`}
-                    className="w-full h-full object-cover"
-                    onError={() => {
-                      setImageryMode(cadastralModalUrl ? 'cadastral' : 'unavailable');
-                    }}
-                  />
+                  {modalStreetViewObjectUrl ? (
+                    <img
+                      src={modalStreetViewObjectUrl}
+                      alt={`Street View for ERF ${erfNo}`}
+                      className="w-full h-full object-cover"
+                      onError={() => {
+                        setImageryMode(cadastralModalUrl ? 'cadastral' : 'unavailable');
+                      }}
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center p-6 text-center text-surface-300">
+                      <Loader2 className="w-6 h-6 animate-spin text-primary-400 mb-2" aria-hidden="true" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-surface-300">
+                        Loading Street View...
+                      </span>
+                    </div>
+                  )}
                   {/* Orientation HUD Badge */}
                   <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg tabular-nums">
                     <Compass className="w-3.5 h-3.5 text-primary-400" />

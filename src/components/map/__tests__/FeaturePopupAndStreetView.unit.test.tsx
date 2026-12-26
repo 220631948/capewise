@@ -535,49 +535,75 @@ describe('GoogleStreetView fallback chain & attribution coordination', () => {
 
   it('shows Street View attribution ONLY after genuine Street View image loads, and falls back to Cadastral Aerial Context on error', async () => {
     const attributionEvents: boolean[] = [];
+    const prevFetch = globalThis.fetch;
+    const prevCreateObjectURL = URL.createObjectURL;
+    const prevRevokeObjectURL = URL.revokeObjectURL;
+    const fetchedImageUrls: string[] = [];
+    const revokedUrls: string[] = [];
 
-    const container = await mountStreetView({
-      location: { lat: -33.9249, lng: 18.4241 },
-      label: 'ERF 4040',
-      onStreetViewLoadedChange: (loaded) => attributionEvents.push(loaded),
-      fetchFn: (async () => makeJsonResponse({ available: true })) as typeof fetch,
-    });
+    URL.createObjectURL = () => 'blob:streetview-test-1';
+    URL.revokeObjectURL = (handle: string) => {
+      revokedUrls.push(handle);
+    };
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      fetchedImageUrls.push(typeof input === 'string' ? input : input.toString());
+      return new Response(new Blob(['jpeg-bytes'], { type: 'image/jpeg' }), {
+        status: 200,
+        headers: { 'Content-Type': 'image/jpeg' },
+      });
+    }) as typeof fetch;
 
-    await flushMicrotasks();
+    try {
+      const container = await mountStreetView({
+        location: { lat: -33.9249, lng: 18.4241 },
+        label: 'ERF 4040',
+        onStreetViewLoadedChange: (loaded) => attributionEvents.push(loaded),
+        fetchFn: (async () => makeJsonResponse({ available: true })) as typeof fetch,
+      });
 
-    const svImg = container.querySelector('img') as HTMLImageElement | null;
-    assert.ok(svImg);
-    assert.ok(svImg.getAttribute('src')?.startsWith('/api/streetview/static?'));
-    assert.equal(
-      attributionEvents[attributionEvents.length - 1],
-      false,
-      'attribution must remain false until Street View image actually loads',
-    );
+      await flushMicrotasks();
 
-    // Fire load -> attribution becomes true and Street View badge appears
-    await act(async () => {
-      svImg.dispatchEvent(new env!.dom.window.Event('load'));
-    });
-    assert.equal(attributionEvents[attributionEvents.length - 1], true);
-    assert.ok(container.textContent?.includes('Street View'));
+      const svImg = container.querySelector('img') as HTMLImageElement | null;
+      assert.ok(svImg);
+      assert.equal(fetchedImageUrls.length, 1);
+      assert.ok(fetchedImageUrls[0].startsWith('/api/streetview/static?'));
+      assert.equal(svImg.getAttribute('src'), 'blob:streetview-test-1');
+      assert.equal(
+        attributionEvents[attributionEvents.length - 1],
+        false,
+        'attribution must remain false until Street View image actually loads',
+      );
 
-    // Fire error -> attribution resets to false and transitions to Cadastral Aerial Context
-    await act(async () => {
-      svImg.dispatchEvent(new env!.dom.window.Event('error'));
-    });
-    assert.equal(attributionEvents[attributionEvents.length - 1], false);
-    assert.ok(container.querySelector('[data-testid="imagery-cadastral"]'));
-    assert.ok(container.textContent?.includes('Cadastral Aerial Context'));
-    assert.ok(!container.textContent?.includes('Street View'));
+      // Fire load -> attribution becomes true and Street View badge appears
+      await act(async () => {
+        svImg.dispatchEvent(new env!.dom.window.Event('load'));
+      });
+      assert.equal(attributionEvents[attributionEvents.length - 1], true);
+      assert.ok(container.textContent?.includes('Street View'));
 
-    // Fire error on cadastral thumbnail -> local Imagery Unavailable
-    const thumbImg = container.querySelector('img') as HTMLImageElement | null;
-    assert.ok(thumbImg?.getAttribute('src')?.startsWith('/api/map/static-thumbnail?'));
-    await act(async () => {
-      thumbImg!.dispatchEvent(new env!.dom.window.Event('error'));
-    });
-    assert.ok(container.querySelector('[data-testid="imagery-unavailable"]'));
-    assert.ok(container.textContent?.includes('Imagery Unavailable'));
+      // Fire error -> attribution resets to false and transitions to Cadastral Aerial Context
+      await act(async () => {
+        svImg.dispatchEvent(new env!.dom.window.Event('error'));
+      });
+      assert.equal(attributionEvents[attributionEvents.length - 1], false);
+      assert.ok(container.querySelector('[data-testid="imagery-cadastral"]'));
+      assert.ok(container.textContent?.includes('Cadastral Aerial Context'));
+      assert.ok(!container.textContent?.includes('Street View'));
+      assert.deepEqual(revokedUrls, ['blob:streetview-test-1']);
+
+      // Fire error on cadastral thumbnail -> local Imagery Unavailable
+      const thumbImg = container.querySelector('img') as HTMLImageElement | null;
+      assert.ok(thumbImg?.getAttribute('src')?.startsWith('/api/map/static-thumbnail?'));
+      await act(async () => {
+        thumbImg!.dispatchEvent(new env!.dom.window.Event('error'));
+      });
+      assert.ok(container.querySelector('[data-testid="imagery-unavailable"]'));
+      assert.ok(container.textContent?.includes('Imagery Unavailable'));
+    } finally {
+      globalThis.fetch = prevFetch;
+      URL.createObjectURL = prevCreateObjectURL;
+      URL.revokeObjectURL = prevRevokeObjectURL;
+    }
   });
 
   it('rejects Null-Island [0,0] coordinates without issuing any network requests', async () => {
