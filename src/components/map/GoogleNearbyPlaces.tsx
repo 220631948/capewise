@@ -41,6 +41,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { Loader2, MapPin, Star, Bus, GraduationCap, Hospital, ShoppingBag, Utensils, Info } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { cn } from '@/lib/utils';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
 interface GoogleNearbyPlacesProps {
   location: { lat: number; lng: number };
@@ -58,7 +59,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
     const fetchPlaces = async () => {
       setIsLoading(true);
       try {
-        const response = await fetch('/api/maps/placesNearby', {
+        const response = await fetchWithAuthRetry('/api/maps/placesNearby', {
            method: 'POST',
            headers: { 'Content-Type': 'application/json' },
            body: JSON.stringify({
