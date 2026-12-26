@@ -47,6 +47,11 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added WAI-ARIA 1.2 combobox attributes (role="combobox",
+ *     aria-autocomplete="list", aria-expanded, aria-controls, clamped
+ *     aria-activedescendant), listbox/group/option semantics, aria-pressed on
+ *     all 6 search mode chips and voice toggle, and a persistent polite
+ *     role="status" live region for WCAG 2.2 SC 4.1.2 and SC 4.1.3.
  *   - 2026-12-25: Added Suburbs & Areas profile search results and per-hit Area Profile
  *     navigation to /app/areas/:slug alongside existing /app/map focus behavior.
  *   - 2026-12-24: Made the search trigger compact below sm: (44x44px minimum target
@@ -98,6 +103,7 @@
 import React, { useState, useEffect, useRef, useId, useCallback, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import type { ParcelRecord } from '@/types/domain';
 import {
   Search,
@@ -150,7 +156,10 @@ export type FilterMode = 'all' | 'pages' | 'address' | 'places' | 'ai' | 'layers
 
 const ALGOLIA_INDEX_NAME = PROPERTIES_INDEX;
 
-const SpeechRecognition = typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
+const getSpeechRecognitionCtor = (): (new () => any) | null =>
+  typeof window !== 'undefined'
+    ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition || null)
+    : null;
 
 interface OmniSearchPaletteProps {
   onSelectResult?: (result: any) => void;
@@ -183,13 +192,20 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const [aiError, setAiError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isListening, setIsListening] = useState(false);
+  const [voiceStatusAnnouncement, setVoiceStatusAnnouncement] = useState('');
 
   const navigate = useNavigate();
   const location = useLocation();
   const inputRef = useRef<HTMLInputElement>(null);
   const paletteRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
+  const wasListeningRef = useRef(false);
   const searchInputId = useId();
+  const listboxId = `${searchInputId}-listbox`;
+  const pagesGroupLabelId = `${searchInputId}-group-pages`;
+  const suburbsGroupLabelId = `${searchInputId}-group-suburbs`;
+  const parcelsGroupLabelId = `${searchInputId}-group-parcels`;
+  const speechRecognitionCtor = getSpeechRecognitionCtor();
   const { toast } = useToast();
   const { user, claims } = useAuth();
   const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
@@ -304,7 +320,24 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   // Reset selection index when query changes to prevent out-of-bounds pointer
   useEffect(() => {
     setSelectedIndex(0);
+    setVoiceStatusAnnouncement('');
   }, [query]);
+
+  // Announce voice listening state transitions in the polite status region
+  useEffect(() => {
+    if (!isOpen) {
+      wasListeningRef.current = false;
+      setVoiceStatusAnnouncement('');
+      return;
+    }
+    if (isListening) {
+      wasListeningRef.current = true;
+      setVoiceStatusAnnouncement('Listening for voice search.');
+    } else if (wasListeningRef.current) {
+      wasListeningRef.current = false;
+      setVoiceStatusAnnouncement('Voice search stopped.');
+    }
+  }, [isListening, isOpen]);
 
   // Role-filtered workspace page matches from the unified route manifest
   const matchingPages = useMemo<AppRouteManifestEntry[]>(() => {
@@ -568,7 +601,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     const timer = window.setTimeout(async () => {
       setIsGoogleSearching(true);
       try {
-        const response = await fetch('/api/maps/autocomplete', {
+        const response = await fetchWithAuthRetry('/api/maps/autocomplete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -813,7 +846,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     // Google Place needs detail fetch
     if (hit._isGooglePlace && hit._placePrediction) {
       try {
-        const res = await fetch(`/api/maps/places/${hit._placePrediction.placeId}`);
+        const res = await fetchWithAuthRetry(`/api/maps/places/${hit._placePrediction.placeId}`);
         if (res.ok) {
           const details = await res.json();
           const loc = details.location || details.geometry?.location || details?.places?.[0]?.location;
@@ -904,14 +937,15 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
   // Voice Search via Web Speech API
   const toggleVoiceListening = () => {
-    if (!SpeechRecognition) return;
+    const SpeechRecognitionCtor = getSpeechRecognitionCtor();
+    if (!SpeechRecognitionCtor) return;
     if (isListening) {
       recognitionRef.current?.stop();
       setIsListening(false);
       return;
     }
     try {
-      const recognition = new SpeechRecognition();
+      const recognition = new SpeechRecognitionCtor();
       recognition.lang = 'en-ZA';
       recognition.continuous = false;
       recognition.interimResults = false;
@@ -1024,6 +1058,101 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
   const totalSearching = isSearching || isGoogleSearching;
 
+  const showPagesSection =
+    (filterMode === 'pages' || filterMode === 'all') && matchingPages.length > 0;
+  const showSuburbsSection =
+    (filterMode === 'all' || filterMode === 'address') && matchingSuburbs.length > 0;
+  const showParcelsSection =
+    (filterMode === 'address' || filterMode === 'places' || filterMode === 'all') &&
+    combinedAddressResults.length > 0;
+
+  const visiblePagesCount = showPagesSection ? matchingPages.length : 0;
+  const visibleSuburbsCount = showSuburbsSection ? matchingSuburbs.length : 0;
+
+  const selectableOptionIds = useMemo(() => {
+    if (filterMode === 'ai' || filterMode === 'layers') return [];
+    const ids: string[] = [];
+    if (showPagesSection) {
+      for (let i = 0; i < matchingPages.length; i += 1) {
+        ids.push(`${searchInputId}-option-page-${i}`);
+      }
+    }
+    if (showSuburbsSection) {
+      for (let i = 0; i < matchingSuburbs.length; i += 1) {
+        ids.push(`${searchInputId}-option-suburb-${i}`);
+      }
+    }
+    if (showParcelsSection) {
+      for (let i = 0; i < combinedAddressResults.length; i += 1) {
+        ids.push(`${searchInputId}-option-parcel-${i}`);
+      }
+    }
+    return ids;
+  }, [
+    filterMode,
+    showPagesSection,
+    showSuburbsSection,
+    showParcelsSection,
+    matchingPages.length,
+    matchingSuburbs.length,
+    combinedAddressResults.length,
+    searchInputId,
+  ]);
+
+  const hasSelectableOptions = selectableOptionIds.length > 0;
+  const effectiveSelectedIndex = hasSelectableOptions
+    ? Math.min(Math.max(selectedIndex, 0), selectableOptionIds.length - 1)
+    : -1;
+  const activeOptionId =
+    effectiveSelectedIndex >= 0 ? selectableOptionIds[effectiveSelectedIndex] : undefined;
+
+  // Clamp selectedIndex when the combined selectable option count changes
+  useEffect(() => {
+    if (selectableOptionIds.length === 0) {
+      if (selectedIndex !== 0) setSelectedIndex(0);
+    } else if (selectedIndex >= selectableOptionIds.length) {
+      setSelectedIndex(selectableOptionIds.length - 1);
+    }
+  }, [selectableOptionIds.length, selectedIndex]);
+
+  const trimmedQuery = query.trim();
+  const hasEmptySearchState = Boolean(
+    trimmedQuery &&
+      !totalSearching &&
+      !isAiProcessing &&
+      filterMode !== 'ai' &&
+      matchingPages.length === 0 &&
+      matchingSuburbs.length === 0 &&
+      combinedAddressResults.length === 0 &&
+      matchingLayers.length === 0,
+  );
+
+  const liveStatusMessage = useMemo(() => {
+    if (isListening) return 'Listening for voice search.';
+    if (isAiProcessing) return 'Processing AI spatial query.';
+    if (totalSearching) return 'Searching results.';
+    if (hasEmptySearchState) return `No results found for "${trimmedQuery}".`;
+    if (filterMode === 'layers' && matchingLayers.length > 0) {
+      return `${matchingLayers.length} map ${matchingLayers.length === 1 ? 'layer' : 'layers'} available.`;
+    }
+    if (hasSelectableOptions) {
+      const count = selectableOptionIds.length;
+      return `${count} ${count === 1 ? 'result' : 'results'} available.`;
+    }
+    return voiceStatusAnnouncement;
+  }, [
+    isListening,
+    isAiProcessing,
+    totalSearching,
+    hasEmptySearchState,
+    trimmedQuery,
+    filterMode,
+    matchingLayers.length,
+    hasSelectableOptions,
+    selectableOptionIds.length,
+    voiceStatusAnnouncement,
+  ]);
+
   return (
     <>
       {/* 1. Primary Search Trigger Input (Docked in Header / Toolbar) */}
@@ -1077,46 +1206,53 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 ref={inputRef}
                 id={searchInputId}
                 type="text"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={hasSelectableOptions}
+                aria-controls={listboxId}
+                aria-activedescendant={activeOptionId}
                 value={query}
                 aria-label="Search address, erf, AI spatial query, or layers"
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
-                  const visibleSuburbCount =
-                    filterMode === 'all' || filterMode === 'address' ? matchingSuburbs.length : 0;
-                  const totalSelectable =
-                    filterMode === 'pages'
-                      ? matchingPages.length
-                      : filterMode === 'layers'
-                      ? matchingLayers.length
-                      : matchingPages.length + visibleSuburbCount + combinedAddressResults.length;
+                  const activeIdx = effectiveSelectedIndex >= 0 ? effectiveSelectedIndex : 0;
                   if (e.key === 'Enter') {
                     if (filterMode === 'ai') {
                       handleExecuteAiQuery();
                     } else if (filterMode === 'pages' && matchingPages.length > 0) {
-                      handleSelectPage(matchingPages[selectedIndex] || matchingPages[0]);
-                    } else if (matchingPages.length > 0 && selectedIndex < matchingPages.length) {
-                      handleSelectPage(matchingPages[selectedIndex]);
+                      handleSelectPage(matchingPages[activeIdx] || matchingPages[0]);
+                    } else if (visiblePagesCount > 0 && activeIdx < visiblePagesCount) {
+                      handleSelectPage(matchingPages[activeIdx]);
                     } else if (
-                      visibleSuburbCount > 0 &&
-                      selectedIndex >= matchingPages.length &&
-                      selectedIndex < matchingPages.length + visibleSuburbCount
+                      visibleSuburbsCount > 0 &&
+                      activeIdx >= visiblePagesCount &&
+                      activeIdx < visiblePagesCount + visibleSuburbsCount
                     ) {
-                      const suburbIdx = selectedIndex - matchingPages.length;
+                      const suburbIdx = activeIdx - visiblePagesCount;
                       const chosen = matchingSuburbs[suburbIdx] || matchingSuburbs[0];
                       if (chosen) handleOpenAreaProfile(chosen.suburb);
-                    } else if (combinedAddressResults.length > 0) {
-                      const parcelIdx = Math.max(0, selectedIndex - matchingPages.length - visibleSuburbCount);
+                    } else if (showParcelsSection && combinedAddressResults.length > 0) {
+                      const parcelIdx = Math.max(0, activeIdx - visiblePagesCount - visibleSuburbsCount);
                       handleSelectHit(combinedAddressResults[parcelIdx] || combinedAddressResults[0]);
                     } else if (results.length > 0) {
-                      handleSelectHit(results[selectedIndex] || results[0]);
+                      handleSelectHit(results[activeIdx] || results[0]);
                     }
                   } else if (e.key === 'ArrowDown') {
                     e.preventDefault();
-                    setSelectedIndex(prev => (prev + 1) % (totalSelectable || matchingLayers.length || 1));
+                    if (hasSelectableOptions) {
+                      setSelectedIndex((prev) => (prev + 1) % selectableOptionIds.length);
+                    } else if (filterMode === 'layers' && matchingLayers.length > 0) {
+                      setSelectedIndex((prev) => (prev + 1) % matchingLayers.length);
+                    }
                   } else if (e.key === 'ArrowUp') {
                     e.preventDefault();
-                    const count = totalSelectable || matchingLayers.length || 1;
-                    setSelectedIndex(prev => (prev - 1 + count) % count);
+                    if (hasSelectableOptions) {
+                      const count = selectableOptionIds.length;
+                      setSelectedIndex((prev) => (prev - 1 + count) % count);
+                    } else if (filterMode === 'layers' && matchingLayers.length > 0) {
+                      const count = matchingLayers.length;
+                      setSelectedIndex((prev) => (prev - 1 + count) % count);
+                    }
                   }
                 }}
                 placeholder={
@@ -1135,19 +1271,22 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 className="flex-1 bg-transparent border-none outline-none text-sm sm:text-base text-surface-900 placeholder-surface-400 font-medium"
               />
               {totalSearching || isAiProcessing ? (
-                <Loader2 className="w-4 h-4 text-primary-500 animate-spin shrink-0" />
+                <Loader2 className="w-4 h-4 text-primary-500 animate-spin shrink-0" aria-hidden="true" />
               ) : query ? (
                 <button
+                  type="button"
                   onClick={() => setQuery('')}
                   className="p-1 text-surface-400 hover:text-surface-600 rounded-md transition-colors"
                   aria-label="Clear query"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               ) : null}
-              {SpeechRecognition && (
+              {speechRecognitionCtor && (
                 <button
+                  type="button"
                   onClick={toggleVoiceListening}
+                  aria-pressed={isListening}
                   className={cn(
                     "p-1.5 rounded-lg border transition-all cursor-pointer",
                     isListening
@@ -1157,10 +1296,11 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   title={isListening ? "Stop voice search" : "Voice search (en-ZA)"}
                   aria-label="Voice search"
                 >
-                  {isListening ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
+                  {isListening ? <Mic className="w-4 h-4" aria-hidden="true" /> : <MicOff className="w-4 h-4" aria-hidden="true" />}
                 </button>
               )}
               <button
+                type="button"
                 onClick={() => setIsOpen(false)}
                 className="px-2 py-1 text-xs font-semibold text-surface-400 hover:text-surface-700 rounded-lg hover:bg-surface-100 transition-colors"
               >
@@ -1169,7 +1309,11 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
             </div>
 
             {/* Quick Filter Chips — single Cmd+K listener, places mode integrated */}
-            <div className="px-3 sm:px-4 py-2 border-b border-surface-200 bg-surface-100/40 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
+            <div
+              role="group"
+              aria-label="Search mode"
+              className="px-3 sm:px-4 py-2 border-b border-surface-200 bg-surface-100/40 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar"
+            >
               <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest mr-1 shrink-0">
                 Mode:
               </span>
@@ -1187,7 +1331,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
-                <Compass className="w-3 h-3" />
+                <Compass className="w-3 h-3" aria-hidden="true" />
                 <span>All</span>
               </button>
               <button
@@ -1204,43 +1348,52 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
-                <Navigation className="w-3 h-3" />
+                <Navigation className="w-3 h-3" aria-hidden="true" />
                 <span>Pages</span>
               </button>
               <button
                 type="button"
                 aria-pressed={filterMode === 'address'}
-                onClick={() => setFilterMode('address')}
+                onClick={() => {
+                  setFilterMode('address');
+                  setSelectedIndex(0);
+                }}
                 className={cn(
-                  "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
+                  "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
                   filterMode === 'address'
                     ? "bg-primary-600 text-white shadow-xs"
                     : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
-                <MapPin className="w-3 h-3 text-state-error" />
+                <MapPin className="w-3 h-3 text-state-error" aria-hidden="true" />
                 <span>Address / Erf Number</span>
               </button>
               <button
                 type="button"
                 aria-pressed={filterMode === 'places'}
-                onClick={() => setFilterMode('places')}
+                onClick={() => {
+                  setFilterMode('places');
+                  setSelectedIndex(0);
+                }}
                 className={cn(
-                  "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
+                  "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
                   filterMode === 'places'
                     ? "bg-primary-600 text-white shadow-xs"
                     : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
-                <Search className="w-3 h-3 text-primary-400" />
+                <Search className="w-3 h-3 text-primary-400" aria-hidden="true" />
                 <span>Places (Google)</span>
               </button>
               <button
                 type="button"
                 aria-pressed={filterMode === 'ai'}
-                onClick={() => setFilterMode('ai')}
+                onClick={() => {
+                  setFilterMode('ai');
+                  setSelectedIndex(0);
+                }}
                 className={cn(
-                  "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
+                  "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
                   filterMode === 'ai'
                     ? "bg-primary-600 text-white shadow-xs"
                     : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
@@ -1251,21 +1404,35 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               <button
                 type="button"
                 aria-pressed={filterMode === 'layers'}
-                onClick={() => setFilterMode('layers')}
+                onClick={() => {
+                  setFilterMode('layers');
+                  setSelectedIndex(0);
+                }}
                 className={cn(
-                  "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
+                  "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
                   filterMode === 'layers'
                     ? "bg-primary-600 text-white shadow-xs"
                     : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
-                <Layers className="w-3 h-3 text-state-success" />
+                <Layers className="w-3 h-3 text-state-success" aria-hidden="true" />
                 <span>Layer & Styler Filter</span>
               </button>
             </div>
 
             {/* Results Body */}
             <div className="flex-1 overflow-y-auto p-2 sm:p-3 divide-y divide-surface-100 dark:divide-surface-800/40">
+              {/* Programmatic listbox owning selectable option IDs across Pages, Suburbs, and Parcels while keeping secondary action buttons outside role="listbox" and role="option" */}
+              {hasSelectableOptions && (
+                <div
+                  id={listboxId}
+                  role="listbox"
+                  aria-label="Search results"
+                  aria-owns={selectableOptionIds.join(' ')}
+                  className="sr-only"
+                />
+              )}
+
               {/* AI Query Mode View */}
               {filterMode === 'ai' && (
                 <div className="space-y-3 p-2">
@@ -1315,19 +1482,26 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               )}
 
               {/* Workspace Pages Mode / All Mode Page Results */}
-              {(filterMode === 'pages' || (filterMode === 'all' && matchingPages.length > 0)) && matchingPages.length > 0 && (
-                <div className="space-y-1 p-2">
-                  <span className="text-[11px] font-bold text-surface-500 uppercase tracking-wider flex items-center gap-1.5 pb-1">
-                    <Navigation className="w-3.5 h-3.5 text-primary-500" />
+              {showPagesSection && (
+                <div role="group" aria-labelledby={pagesGroupLabelId} className="space-y-1 p-2">
+                  <span
+                    id={pagesGroupLabelId}
+                    className="text-[11px] font-bold text-surface-500 uppercase tracking-wider flex items-center gap-1.5 pb-1"
+                  >
+                    <Navigation className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
                     Workspace Pages ({matchingPages.length})
                   </span>
                   {matchingPages.map((page, idx) => {
                     const PageIcon = page.icon;
-                    const isSelected = selectedIndex === idx;
+                    const isSelected = effectiveSelectedIndex === idx;
+                    const optionId = `${searchInputId}-option-page-${idx}`;
                     return (
                       <button
                         key={page.fullPath}
+                        id={optionId}
                         type="button"
+                        role="option"
+                        aria-selected={isSelected}
                         onClick={() => handleSelectPage(page)}
                         onMouseEnter={() => setSelectedIndex(idx)}
                         className={cn(
@@ -1420,15 +1594,19 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               )}
 
               {/* Suburb & Area Profiles — direct /app/areas/:slug navigation alongside map focus */}
-              {(filterMode === 'all' || filterMode === 'address') && matchingSuburbs.length > 0 && (
-                <div className="space-y-1 p-2">
-                  <span className="text-[11px] font-bold text-surface-500 uppercase tracking-wider flex items-center gap-1.5 pb-1">
+              {showSuburbsSection && (
+                <div role="group" aria-labelledby={suburbsGroupLabelId} className="space-y-1 p-2">
+                  <span
+                    id={suburbsGroupLabelId}
+                    className="text-[11px] font-bold text-surface-500 uppercase tracking-wider flex items-center gap-1.5 pb-1"
+                  >
                     <MapPinned className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
                     Suburbs &amp; Areas ({matchingSuburbs.length})
                   </span>
                   {matchingSuburbs.map((suburbItem, idx) => {
-                    const rowIndex = matchingPages.length + idx;
-                    const isSelected = selectedIndex === rowIndex;
+                    const rowIndex = visiblePagesCount + idx;
+                    const isSelected = effectiveSelectedIndex === rowIndex;
+                    const optionId = `${searchInputId}-option-suburb-${idx}`;
                     return (
                       <div
                         key={suburbItem.suburb}
@@ -1439,7 +1617,10 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                         )}
                       >
                         <button
+                          id={optionId}
                           type="button"
+                          role="option"
+                          aria-selected={isSelected}
                           onClick={() => handleOpenAreaProfile(suburbItem.suburb)}
                           className="flex flex-1 items-center justify-between gap-3 min-w-0 min-h-[44px] px-2 py-1.5 rounded-lg text-left cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
@@ -1484,10 +1665,13 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               )}
 
               {/* Address / Erf + Places Parcel Hits — unified Algolia → Google → Erf */}
-              {(filterMode === 'address' || filterMode === 'places' || filterMode === 'all') && combinedAddressResults.length > 0 && (
-                <div className="space-y-1 p-2">
-                  <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5 pb-1">
-                    <MapPin className="w-3.5 h-3.5 text-primary-500" />
+              {showParcelsSection && (
+                <div role="group" aria-labelledby={parcelsGroupLabelId} className="space-y-1 p-2">
+                  <span
+                    id={parcelsGroupLabelId}
+                    className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5 pb-1"
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
                     {filterMode === 'places' ? `Google Places (${googleResults.length})` : `Parcels & Places (${combinedAddressResults.length})`}
                   </span>
                   {combinedAddressResults.map((hit, idx) => {
@@ -1498,10 +1682,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     const profileSuburb = extractSuburbLabelFromHit(hit);
                     const areaFormatted = extractAreaSqm(hit);
                     const confidenceTier = extractConfidenceTier(hit);
-                    const rowIndex =
-                      matchingPages.length +
-                      (filterMode === 'all' || filterMode === 'address' ? matchingSuburbs.length : 0) +
-                      idx;
+                    const rowIndex = visiblePagesCount + visibleSuburbsCount + idx;
+                    const isSelected = effectiveSelectedIndex === rowIndex;
+                    const optionId = `${searchInputId}-option-parcel-${idx}`;
 
                     return (
                       <div
@@ -1509,11 +1692,14 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                         onMouseEnter={() => setSelectedIndex(rowIndex)}
                         className={cn(
                           "flex w-full items-center justify-between gap-2 p-1.5 rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/40 border border-transparent hover:border-primary-200 dark:hover:border-primary-800 transition-all",
-                          selectedIndex === rowIndex && "bg-primary-50/70 dark:bg-primary-950/30 border-primary-300 dark:border-primary-800"
+                          isSelected && "bg-primary-50/70 dark:bg-primary-950/30 border-primary-300 dark:border-primary-800"
                         )}
                       >
                         <button
+                          id={optionId}
                           type="button"
+                          role="option"
+                          aria-selected={isSelected}
                           onClick={() => handleSelectHit(hit)}
                           className="flex flex-1 items-center justify-between min-w-0 min-h-[44px] p-1.5 rounded-lg cursor-pointer group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
@@ -1691,6 +1877,16 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   )}
                 </div>
               )}
+            </div>
+
+            {/* Persistent polite status region for WCAG 2.2 SC 4.1.3 */}
+            <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className="sr-only"
+            >
+              {liveStatusMessage}
             </div>
 
             {/* Footer Status & Navigation Help */}
