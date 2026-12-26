@@ -134,7 +134,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: a
                  {isComparing(bookmark.id) ? 'Comparing' : 'Compare'}
                </Button>
                {liveData ? (
-                  <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white" itemContext={bookmark.label}>
+                  <Button asChild size="sm" className="h-6 text-[10px] px-2" itemContext={bookmark.label}>
                      <Link to={`/app/parcel/${liveData.id}`}>Open Parcel</Link>
                   </Button>
                ) : (
