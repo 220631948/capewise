@@ -34,7 +34,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-11-12: Created for Phase 3 Cartography (Parts B.7-B.11)
- *   - Jenks implementation adapted from https://github.com/simogeo/geostats
+ *   - 2026-12-26: Replaced quadratic Jenks DP with O(k * m log m) Divide-and-Conquer
+ *     Fisher-Jenks over weighted unique value runs and eliminated O(n^2) low-cardinality
+ *     stdDev and redundant Set/sort passes.
  *   - All algorithms deterministic (no Math.random)
  * ============================================================
  */
@@ -71,18 +73,70 @@ export interface ManualBreaksOptions {
 // ------------------------------------------------------------
 // Helper: normalize input data
 // ------------------------------------------------------------
-function prepareData(values: (number | null | undefined)[]): { clean: number[]; nullCount: number } {
-  const clean = values
-    .filter((v): v is number => typeof v === 'number' && isFinite(v))
-    .sort((a, b) => a - b);
-  const nullCount = values.length - clean.length;
+function prepareData(values: (number | null | undefined)[]): { clean: Float64Array; nullCount: number } {
+  const len = values.length;
+  const buf = new Float64Array(len);
+  let count = 0;
+  for (let i = 0; i < len; i++) {
+    const v = values[i];
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      buf[count++] = v;
+    }
+  }
+  const clean = count === len ? buf : buf.subarray(0, count);
+  clean.sort();
+  const nullCount = len - count;
   return { clean, nullCount };
+}
+
+// ------------------------------------------------------------
+// Helper: collapse sorted values into weighted unique runs
+// ------------------------------------------------------------
+function collapseSortedRuns(sortedData: Float64Array): {
+  uniqueSorted: number[];
+  runWeights: number[];
+} {
+  const n = sortedData.length;
+  const uniqueSorted: number[] = [sortedData[0]];
+  const runWeights: number[] = [1];
+  let lastVal = sortedData[0];
+  let lastIdx = 0;
+  for (let i = 1; i < n; i++) {
+    const v = sortedData[i];
+    if (v === lastVal) {
+      runWeights[lastIdx]++;
+    } else {
+      uniqueSorted.push(v);
+      runWeights.push(1);
+      lastVal = v;
+      lastIdx++;
+    }
+  }
+  return { uniqueSorted, runWeights };
+}
+
+// ------------------------------------------------------------
+// Helper: linear O(n) mean and population standard deviation
+// ------------------------------------------------------------
+function computeMeanAndStdDev(data: ArrayLike<number>): { mean: number; stdDev: number } {
+  const n = data.length;
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    sum += data[i];
+  }
+  const mean = sum / n;
+  let sqDiffSum = 0;
+  for (let i = 0; i < n; i++) {
+    const diff = data[i] - mean;
+    sqDiffSum += diff * diff;
+  }
+  return { mean, stdDev: Math.sqrt(sqDiffSum / n) };
 }
 
 // ------------------------------------------------------------
 // Equal Interval
 // ------------------------------------------------------------
-function equalInterval(data: number[], classCount: number): number[] {
+function equalInterval(data: ArrayLike<number>, classCount: number): number[] {
   if (data.length === 0 || classCount <= 0) return [];
   const min = data[0];
   const max = data[data.length - 1];
@@ -94,9 +148,9 @@ function equalInterval(data: number[], classCount: number): number[] {
 // ------------------------------------------------------------
 // Quantile
 // ------------------------------------------------------------
-function quantile(data: number[], classCount: number): number[] {
+function quantile(data: ArrayLike<number>, classCount: number): number[] {
   if (data.length === 0 || classCount <= 0) return [];
-  if (classCount >= data.length) return [...data];
+  if (classCount >= data.length) return Array.from(data);
   const breaks: number[] = [];
   for (let i = 1; i <= classCount; i++) {
     const idx = Math.min(Math.floor((i / classCount) * data.length), data.length - 1);
@@ -112,12 +166,13 @@ function quantile(data: number[], classCount: number): number[] {
 // ------------------------------------------------------------
 // Standard Deviation
 // ------------------------------------------------------------
-function standardDeviation(data: number[], classCount: number): number[] {
+function standardDeviation(
+  data: ArrayLike<number>,
+  classCount: number,
+  precomputed?: { mean: number; stdDev: number }
+): number[] {
   if (data.length === 0 || classCount <= 0) return [];
-  const n = data.length;
-  const mean = data.reduce((a, b) => a + b, 0) / n;
-  const variance = data.reduce((sum, v) => sum + (v - mean) ** 2, 0) / n;
-  const stdDev = Math.sqrt(variance);
+  const { mean, stdDev } = precomputed ?? computeMeanAndStdDev(data);
 
   if (stdDev === 0) return Array(classCount).fill(data[0]);
 
@@ -144,7 +199,7 @@ function standardDeviation(data: number[], classCount: number): number[] {
 // ------------------------------------------------------------
 // Geometric Interval
 // ------------------------------------------------------------
-function geometricInterval(data: number[], classCount: number): number[] {
+function geometricInterval(data: ArrayLike<number>, classCount: number): number[] {
   if (data.length === 0 || classCount <= 0) return [];
   const min = data[0];
   const max = data[data.length - 1];
@@ -165,78 +220,100 @@ function geometricInterval(data: number[], classCount: number): number[] {
 }
 
 // ------------------------------------------------------------
-// Jenks Natural Breaks
+// Jenks Natural Breaks — Exact Divide-and-Conquer Fisher-Jenks
+// O(k * m log m) over m unique sorted value runs
 // ------------------------------------------------------------
-function jenksNaturalBreaks(data: number[], classCount: number): number[] {
-  if (data.length === 0 || classCount <= 0) return [];
-  if (classCount >= data.length) return [...data].sort((a, b) => a - b);
-  if (classCount === 1) return [data[data.length - 1]];
+function jenksNaturalBreaksFromRuns(
+  uniqueSorted: number[],
+  runWeights: number[],
+  classCount: number
+): number[] {
+  const m = uniqueSorted.length;
+  if (m === 0 || classCount <= 0) return [];
+  if (classCount >= m) return [...uniqueSorted];
+  if (classCount === 1) return [uniqueSorted[m - 1]];
 
-  const n = data.length;
   const k = classCount;
 
-  // Initialize matrices
-  const mat1 = Array.from({ length: n + 1 }, () => Array(k + 1).fill(0));
-  const mat2 = Array.from({ length: n + 1 }, () => Array(k + 1).fill(0));
+  // Shift values by the minimum for numerical stability in squared-sum prefix arrays.
+  const offset = uniqueSorted[0];
+  const prefixW = new Float64Array(m + 1);
+  const prefixS1 = new Float64Array(m + 1);
+  const prefixS2 = new Float64Array(m + 1);
 
-  // Initialize first column
-  for (let i = 1; i <= n; i++) {
-    mat1[i][1] = 1;
-    mat2[i][1] = 0;
+  for (let i = 0; i < m; i++) {
+    const w = runWeights[i];
+    const x = uniqueSorted[i] - offset;
+    const wx = w * x;
+    prefixW[i + 1] = prefixW[i] + w;
+    prefixS1[i + 1] = prefixS1[i] + wx;
+    prefixS2[i + 1] = prefixS2[i] + wx * x;
   }
 
-  for (let j = 2; j <= k; j++) {
-    mat1[1][j] = 0;
-    mat2[1][j] = Infinity;
-    let v = 0.0;
-    for (let l = 2; l <= n; l++) {
-      const val = data[l - 1];
-      let s1 = 0.0;
-      let s2 = 0.0;
-      let w = 0.0;
-      let i4: number;
+  let dpPrev = new Float64Array(m);
+  let dpCurr = new Float64Array(m);
+  // backtrack[(c - 1) * m + j] stores the ending run index p of class (c - 1)
+  // when partitioning runs 0..j into c classes (for c in 2..k).
+  const backtrack = new Int32Array(k * m);
 
-      for (let m = 1; m <= l; m++) {
-        i4 = l - m + 1;
-        const val = data[i4 - 1];
-        w++;
-        s2 += val * val;
-        s1 += val;
-        const w2 = w * w;
-        const v2 = s2 - (s1 * s1) / w;
+  for (let j = 0; j < m; j++) {
+    const w = prefixW[j + 1];
+    const s1 = prefixS1[j + 1];
+    const cost = prefixS2[j + 1] - (s1 * s1) / w;
+    dpPrev[j] = cost > 0 ? cost : 0;
+  }
 
-        const i3 = i4 - 1;
-        if (i4 !== 1) {
-          const v3 = mat2[i3][1] + v2;
-          if (v3 < mat2[l][j]) {
-            mat1[l][j] = i4;
-            mat2[l][j] = v3;
-          }
-        }
-        v = v2;
+  let rowOffset = 0;
+  const solve = (jLow: number, jHigh: number, pLow: number, pHigh: number): void => {
+    if (jLow > jHigh) return;
+    const jMid = (jLow + jHigh) >> 1;
+    const pEnd = pHigh < jMid - 1 ? pHigh : jMid - 1;
+    const rW = prefixW[jMid + 1];
+    const rS1 = prefixS1[jMid + 1];
+    const rS2 = prefixS2[jMid + 1];
+
+    let bestCost = Infinity;
+    let bestP = pLow;
+
+    for (let p = pLow; p <= pEnd; p++) {
+      const idx = p + 1;
+      const w = rW - prefixW[idx];
+      const s1 = rS1 - prefixS1[idx];
+      const segCost = rS2 - prefixS2[idx] - (s1 * s1) / w;
+      const candidate = dpPrev[p] + (segCost > 0 ? segCost : 0);
+      if (candidate < bestCost) {
+        bestCost = candidate;
+        bestP = p;
       }
-      mat1[l][j] = 1;
-      mat2[l][j] = v;
     }
+
+    dpCurr[jMid] = bestCost;
+    backtrack[rowOffset + jMid] = bestP;
+
+    if (jLow < jMid) {
+      solve(jLow, jMid - 1, pLow, bestP);
+    }
+    if (jMid < jHigh) {
+      solve(jMid + 1, jHigh, bestP, pHigh);
+    }
+  };
+
+  for (let c = 2; c <= k; c++) {
+    rowOffset = (c - 1) * m;
+    solve(c - 1, m - 1, c - 2, m - 2);
+    const tmp = dpPrev;
+    dpPrev = dpCurr;
+    dpCurr = tmp;
   }
 
-  // Backtrack to find class breaks
-  const breaks: number[] = [];
-  let kIdx = n;
-  const classLimits = Array(k + 1).fill(0);
-  classLimits[k] = data[n - 1];
-  let countNum = k;
-
-  while (countNum >= 2) {
-    const id = mat1[kIdx][countNum];
-    classLimits[countNum - 1] = data[id - 2];
-    kIdx = id - 1;
-    countNum--;
-  }
-
-  // Return upper bounds of each class
-  for (let i = 1; i <= k; i++) {
-    breaks.push(classLimits[i]);
+  // Backtrack to obtain upper bounds of each class in ascending order.
+  const breaks = new Array<number>(k);
+  breaks[k - 1] = uniqueSorted[m - 1];
+  let currEnd = m - 1;
+  for (let c = k; c >= 2; c--) {
+    const prevEnd = backtrack[(c - 1) * m + currEnd];
+    breaks[c - 2] = uniqueSorted[prevEnd];
+    currEnd = prevEnd;
   }
 
   return breaks;
@@ -245,14 +322,11 @@ function jenksNaturalBreaks(data: number[], classCount: number): number[] {
 // ------------------------------------------------------------
 // Manual Breaks
 // ------------------------------------------------------------
-function manualBreaks(data: number[], options: ManualBreaksOptions): number[] {
+function manualBreaks(_data: ArrayLike<number>, options: ManualBreaksOptions): number[] {
   const { breaks } = options;
   if (!breaks || breaks.length === 0) return [];
   // Validate: must be sorted, within data range
   const sorted = [...breaks].sort((a, b) => a - b);
-  if (sorted.some((v, i) => i > 0 && sorted[i] < sorted[i - 1])) {
-    // Not sorted — we'll sort it
-  }
   return sorted;
 }
 
@@ -284,18 +358,20 @@ export function calculateBreaks(
     };
   }
 
-  const uniqueValues = new Set(clean).size;
+  const { uniqueSorted, runWeights } = collapseSortedRuns(clean);
+  const uniqueValues = uniqueSorted.length;
+
   if (uniqueValues <= classCount) {
     // Fewer unique values than classes — return unique values as breaks
-    const uniqueSorted = Array.from(new Set(clean)).sort((a, b) => a - b);
+    const { mean, stdDev } = computeMeanAndStdDev(clean);
     return {
       method,
       classCount: uniqueSorted.length,
       breaks: uniqueSorted,
       min: clean[0],
       max: clean[clean.length - 1],
-      mean: clean.reduce((a, b) => a + b, 0) / clean.length,
-      stdDev: Math.sqrt(clean.reduce((sum, v) => sum + (v - clean.reduce((a, b) => a + b, 0) / clean.length) ** 2, 0) / clean.length),
+      mean,
+      stdDev,
       metadata: {
         dataCount: clean.length,
         uniqueValues,
@@ -311,7 +387,7 @@ export function calculateBreaks(
 
   switch (method) {
     case ClassificationMethod.NATURAL_BREAKS:
-      breaks = jenksNaturalBreaks(clean, classCount);
+      breaks = jenksNaturalBreaksFromRuns(uniqueSorted, runWeights, classCount);
       break;
     case ClassificationMethod.QUANTILE:
       breaks = quantile(clean, classCount);
@@ -324,10 +400,10 @@ export function calculateBreaks(
       break;
     case ClassificationMethod.STANDARD_DEVIATION:
       {
-        mean = clean.reduce((a, b) => a + b, 0) / clean.length;
-        const variance = clean.reduce((sum, v) => sum + (v - mean) ** 2, 0) / clean.length;
-        stdDev = Math.sqrt(variance);
-        breaks = standardDeviation(clean, classCount);
+        const stats = computeMeanAndStdDev(clean);
+        mean = stats.mean;
+        stdDev = stats.stdDev;
+        breaks = standardDeviation(clean, classCount, stats);
       }
       break;
     case ClassificationMethod.MANUAL:
@@ -342,7 +418,7 @@ export function calculateBreaks(
           stdDev,
           metadata: {
             dataCount: clean.length,
-            uniqueValues: new Set(clean).size,
+            uniqueValues,
             nullCount,
             warning: 'Manual method requires breaks option',
           },
@@ -372,7 +448,7 @@ export function calculateBreaks(
     stdDev,
     metadata: {
       dataCount: clean.length,
-      uniqueValues: new Set(clean).size,
+      uniqueValues,
       nullCount,
     },
   };
