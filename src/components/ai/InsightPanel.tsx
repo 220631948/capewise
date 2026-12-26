@@ -62,6 +62,7 @@ import { Button } from '@/components/ui/Button';
 import type { ParcelRecord } from '@/types/domain';
 import { geminiService } from '@/services/geminiService';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { AIStreamingText } from './AIStreamingText';
 import { AiProviderBadge } from './AiProviderBadge';
 import type { AiProvider } from '@/lib/firebaseAi';
@@ -145,7 +146,7 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
         const centerPayload = { lat: centerLat, lng: centerLng };
         const safeFetch = async (url: string, body: unknown) => {
           try {
-            return await fetch(url, {
+            return await fetchWithAuthRetry(url, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(body),

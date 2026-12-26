@@ -47,6 +47,8 @@
  *   - 2026-09-06: V0 sequential loop with deterministic planner.
  *   - 2026-09-07: Added AgentStreamCallback support for live SSE streaming,
  *     step duration tracking, and Dual-Mode Hybrid Planner integration.
+ *   - 2026-12-25: Propagated ctx.signal AbortSignal through planning and step
+ *     execution to stop in-flight work and suppress events after cancellation.
  *
  * AI AGENT NOTES:
  *   - The $step input resolver must fail fast on missing references.
@@ -80,20 +82,42 @@ export class AgentEngine {
     this.deps = deps;
   }
 
+  private throwIfAborted(signal?: AbortSignal): void {
+    if (signal?.aborted) {
+      const abortErr = new Error('Agent run aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+  }
+
+  private isAbortError(err: unknown, signal?: AbortSignal): boolean {
+    return Boolean(
+      signal?.aborted ||
+      (err instanceof Error && err.name === 'AbortError')
+    );
+  }
+
   async run(
     request: RunRequest,
     ctx: AgentToolContext,
     onEvent?: AgentStreamCallback
   ): Promise<AgentRunResult> {
+    this.throwIfAborted(ctx.signal);
+
     const traceId = ctx.traceId || `${this.deps.newId()}`;
     const runId = ctx.sessionId ? `${ctx.sessionId}-${traceId.slice(0, 8)}` : traceId;
 
     let planned;
     try {
-      planned = await planHybrid(request);
-    } catch {
+      planned = await planHybrid(request, undefined, ctx.signal);
+    } catch (planErr) {
+      if (this.isAbortError(planErr, ctx.signal)) {
+        throw planErr;
+      }
       planned = planSync(request);
     }
+
+    this.throwIfAborted(ctx.signal);
 
     const stepResults: AgentStepResult[] = [];
     const collectedEvidence: EvidenceItem[] = [];
@@ -110,6 +134,8 @@ export class AgentEngine {
 
     try {
       for (const step of planned.steps.slice(0, MAX_STEPS)) {
+        this.throwIfAborted(ctx.signal);
+
         const toolName = step.toolName;
         let ok = false;
         let error: string | undefined;
@@ -144,10 +170,12 @@ export class AgentEngine {
             handlerInput,
             { ...ctx, traceId }
           );
+          this.throwIfAborted(ctx.signal);
           ok = true;
           governor.commit(reservation.reservedCent);
 
           for (const item of result.evidence ?? []) {
+            this.throwIfAborted(ctx.signal);
             if (!collectedEvidence.find((e) => e.id === item.id)) {
               collectedEvidence.push(item);
               await onEvent?.({
@@ -160,9 +188,14 @@ export class AgentEngine {
             }
           }
         } catch (err) {
+          if (this.isAbortError(err, ctx.signal)) {
+            throw err;
+          }
           error = err instanceof Error ? err.message : String(err);
           badges.push('partial');
         }
+
+        this.throwIfAborted(ctx.signal);
 
         const durationMs = Date.now() - startTime;
         stepResults.push({ stepId: step.stepId, toolName, ok, error, result });
@@ -185,6 +218,8 @@ export class AgentEngine {
           break;
         }
       }
+
+      this.throwIfAborted(ctx.signal);
 
       if (planned.steps.length > MAX_STEPS) {
         badges.push('partial');
@@ -212,6 +247,9 @@ export class AgentEngine {
 
       return runResult;
     } catch (loopErr) {
+      if (this.isAbortError(loopErr, ctx.signal)) {
+        throw loopErr;
+      }
       const message = loopErr instanceof Error ? loopErr.message : String(loopErr);
       await onEvent?.({
         type: 'error',
