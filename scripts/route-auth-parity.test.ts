@@ -241,4 +241,75 @@ test('AST duplicate-route guard detects duplicate static app.<method> registrati
   ]);
 });
 
+function findRouteMiddlewareArgs(
+  sourceText: string,
+  method: string,
+  routePath: string,
+  fileName = 'server.ts',
+): string[] | null {
+  const sourceFile = ts.createSourceFile(
+    fileName,
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  let matchedArgs: string[] | null = null;
+
+  const visit = (node: ts.Node): void => {
+    if (matchedArgs) return;
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'app' &&
+      node.expression.name.text.toLowerCase() === method.toLowerCase() &&
+      node.arguments.length >= 2
+    ) {
+      const firstArg = node.arguments[0];
+      if (
+        (ts.isStringLiteral(firstArg) || ts.isNoSubstitutionTemplateLiteral(firstArg)) &&
+        firstArg.text === routePath
+      ) {
+        matchedArgs = node.arguments.slice(1).map((arg) => arg.getText(sourceFile).trim());
+        return;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return matchedArgs;
+}
+
+test('Admin workspace mutation routes must apply adminWriteLimiter before adminRequireRole (CodeQL js/missing-rate-limiting)', () => {
+  const adminWorkspaceRoutes = [
+    { method: 'patch', path: '/api/admin/workspaces/:tenantId/seats' },
+    { method: 'post', path: '/api/admin/workspaces/switch' },
+  ];
+
+  for (const route of adminWorkspaceRoutes) {
+    const args = findRouteMiddlewareArgs(serverContent, route.method, route.path);
+    assert.ok(
+      args !== null,
+      `Route ${route.method.toUpperCase()} ${route.path} must exist in server.ts`,
+    );
+    const limiterIdx = args.findIndex((arg) => arg === 'adminWriteLimiter');
+    const authIdx = args.findIndex((arg) => arg.startsWith('adminRequireRole('));
+    assert.ok(
+      limiterIdx !== -1,
+      `Route ${route.method.toUpperCase()} ${route.path} must apply adminWriteLimiter. Got: ${args.join(', ')}`,
+    );
+    assert.ok(
+      authIdx !== -1,
+      `Route ${route.method.toUpperCase()} ${route.path} must apply adminRequireRole(). Got: ${args.join(', ')}`,
+    );
+    assert.ok(
+      limiterIdx < authIdx,
+      `Route ${route.method.toUpperCase()} ${route.path} must run adminWriteLimiter before adminRequireRole() so authorization is rate-limited. Got order: ${args.join(' -> ')}`,
+    );
+  }
+});
+
+
 

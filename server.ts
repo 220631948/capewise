@@ -5702,14 +5702,14 @@ async function startServer() {
   app.get('/api/workspaces', requireAuth(), createWorkspacesHandler({ getDb }));
   app.patch(
     '/api/admin/workspaces/:tenantId/seats',
-    adminRequireRole(['super_admin']),
     adminWriteLimiter,
+    adminRequireRole(['super_admin']),
     createUpdateWorkspaceSeatsHandler({ getDb, getAuditLogService }),
   );
   app.post(
     '/api/admin/workspaces/switch',
-    adminRequireRole(['super_admin']),
     adminWriteLimiter,
+    adminRequireRole(['super_admin']),
     createSwitchWorkspaceHandler({ getDb, getAdminAuth, getAuditLogService }),
   );
 
