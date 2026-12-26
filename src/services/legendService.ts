@@ -122,20 +122,6 @@ function interpolateColourFromStops(stops: [number, string][], stop: number): st
     }
     return stops[stops.length - 1][1];
   }
-
-  function hexToRgb(hex: string): { r: number; g: number; b: number } {
-    const clean = hex.replace('#', '');
-    const bigint = parseInt(clean, 16);
-    return {
-      r: (bigint >> 16) & 255,
-      g: (bigint >> 8) & 255,
-      b: bigint & 255,
-    };
-  }
-
-  function rgbToHex(r: number, g: number, b: number): string {
-    return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
-  }
 }
 
 export class LegendService {
