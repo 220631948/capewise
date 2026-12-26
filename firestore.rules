@@ -618,6 +618,11 @@ service cloud.firestore {
       allow read, write: if false; // Server-only via Admin SDK
     }
 
+    // ─── Support Tickets (server Admin SDK only) ──────────────────────
+    match /support_tickets/{ticketId} {
+      allow read, write: if false; // Server-only via Admin SDK (/api/support/tickets)
+    }
+
     // ─── Diagnostics ─────────────────────────────────────────────────
     match /diagnostics/{docId} {
       allow read: if isSuperAdmin();

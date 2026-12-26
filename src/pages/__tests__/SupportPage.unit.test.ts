@@ -236,6 +236,69 @@ describe('SupportPage interactive & accessibility suite', () => {
       const refEl = container.querySelector('[data-testid="support-ticket-reference"]');
       assert.ok(refEl, 'confirmation card must render ticket reference element');
       assert.strictEqual(refEl.textContent?.trim(), 'TKT-2026-ABC123');
+
+      const receiptEl = container.querySelector('[data-testid="support-receipt-status"]');
+      assert.ok(receiptEl, 'confirmation card must render receipt status');
+      assert.ok(
+        receiptEl.textContent?.includes('saved in our queue'),
+        'must show queue fallback copy when receiptSent is false',
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      cleanup();
+    }
+  });
+
+  it('displays email receipt confirmation when POST /api/support/tickets returns receiptSent=true', async () => {
+    const { container, root, cleanup } = await setupDom();
+
+    globalThis.fetch = (async (_input: any, init?: any) => {
+      const parsed = JSON.parse(String(init?.body || '{}'));
+      return new Response(
+        JSON.stringify({
+          success: true,
+          id: 'TKT-2026-EMAIL1',
+          referenceId: 'TKT-2026-EMAIL1',
+          category: parsed.category,
+          receiptSent: true,
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/support'] },
+            React.createElement(SupportPage),
+          ),
+        );
+      });
+
+      const emailInput = container.querySelector('#support-email') as HTMLInputElement;
+      const messageInput = container.querySelector('#support-message') as HTMLTextAreaElement;
+      const form = container.querySelector('#support-form') as HTMLFormElement;
+
+      await act(async () => {
+        setNativeValue(emailInput, 'analyst@example.com');
+        setNativeValue(messageInput, 'Please confirm my request by email.');
+      });
+
+      await act(async () => {
+        form.dispatchEvent(new container.ownerDocument.defaultView!.Event('submit', { bubbles: true, cancelable: true }));
+      });
+
+      const receiptEl = container.querySelector('[data-testid="support-receipt-status"]');
+      assert.ok(receiptEl, 'confirmation card must render receipt status');
+      assert.ok(
+        receiptEl.textContent?.includes('confirmation email') &&
+          receiptEl.textContent?.includes('analyst@example.com'),
+        'must confirm email receipt delivery when receiptSent is true',
+      );
     } finally {
       await act(async () => {
         root.unmount();

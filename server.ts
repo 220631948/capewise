@@ -521,6 +521,7 @@ import {
   RecoveryEmailRateLimiter,
   UNIFORM_RECOVERY_RESPONSE_MESSAGE,
 } from './src/services/commercial/CommercialRecoveryEmailService.ts';
+import { SupportReceiptEmailService } from './src/services/support/SupportReceiptEmailService.ts';
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
@@ -5628,14 +5629,108 @@ async function startServer() {
       }
 
       const ref = await db.collection('support_tickets').add(ticket);
+
+      let receiptSent = false;
+      try {
+        const receiptService = new SupportReceiptEmailService({ db });
+        const receiptResult = await receiptService.sendReceiptEmail({
+          referenceId: ref.id,
+          toEmail: email,
+          category,
+          erfNumber,
+          suburb,
+          source,
+        });
+        receiptSent = receiptResult.dispatched;
+        await ref
+          .set(
+            {
+              receiptSent,
+              receiptChannel: receiptResult.channel,
+            },
+            { merge: true },
+          )
+          .catch(() => {});
+      } catch {
+        receiptSent = false;
+      }
+
       // PII discipline: log the ticket ID and category only, never email addresses or message bodies.
-      console.log(`[SUPPORT] ticket recorded id=${ref.id} category=${category} source=${source}`);
+      // Strip CR/LF from user-provided source to prevent log injection.
+      const safeLogSource = source.replace(/[\r\n]/g, ' ');
+      console.log(
+        `[SUPPORT] ticket recorded id=${ref.id} category=${category} source=${safeLogSource} receiptSent=${receiptSent}`,
+      );
 
       res.status(201).json({
         success: true,
         id: ref.id,
         referenceId: ref.id,
         category,
+        receiptSent,
+      });
+    } catch (err) {
+      planningError(res, err);
+    }
+  });
+
+  app.get('/api/support/tickets', supportLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const uid = (req as AuthedRequest).auth.decodedToken.uid;
+      if (!uid) {
+        return res.status(401).json({
+          success: false,
+          error: 'Authentication required to view support ticket history.',
+          code: 'UNAUTHENTICATED',
+        });
+      }
+
+      const db = getDb();
+      if (!db) {
+        const e: Error & { status?: number; code?: string } = new Error(
+          'Support ticket history is temporarily unavailable.',
+        );
+        e.status = 503;
+        e.code = 'SUPPORT_STORE_UNAVAILABLE';
+        throw e;
+      }
+
+      // Security: scope strictly to the verified Firebase token UID; never query by unverified email.
+      const snapshot = await db
+        .collection('support_tickets')
+        .where('uid', '==', uid)
+        .orderBy('createdAt', 'desc')
+        .limit(25)
+        .get();
+
+      const tickets = snapshot.docs.map((docSnap) => {
+        const data = docSnap.data() || {};
+        const rawCreatedAt = data.createdAt;
+        let createdAt: string | null = null;
+        if (rawCreatedAt && typeof rawCreatedAt.toDate === 'function') {
+          createdAt = rawCreatedAt.toDate().toISOString();
+        } else if (rawCreatedAt instanceof Date) {
+          createdAt = rawCreatedAt.toISOString();
+        } else if (typeof rawCreatedAt === 'string') {
+          createdAt = rawCreatedAt;
+        }
+
+        return {
+          id: docSnap.id,
+          referenceId: docSnap.id,
+          category: typeof data.category === 'string' ? data.category : 'general_question',
+          status: typeof data.status === 'string' ? data.status : 'open',
+          erfNumber: typeof data.erfNumber === 'string' && data.erfNumber ? data.erfNumber : null,
+          suburb: typeof data.suburb === 'string' && data.suburb ? data.suburb : null,
+          source: typeof data.source === 'string' ? data.source : 'support_page',
+          receiptSent: Boolean(data.receiptSent),
+          createdAt,
+        };
+      });
+
+      res.json({
+        success: true,
+        tickets,
       });
     } catch (err) {
       planningError(res, err);

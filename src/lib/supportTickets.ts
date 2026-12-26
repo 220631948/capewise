@@ -78,6 +78,49 @@ export const SUPPORT_CATEGORY_OPTIONS: readonly SupportCategoryOption[] = [
   },
 ] as const;
 
+export const SUPPORT_TICKET_STATUSES = [
+  'open',
+  'in_progress',
+  'resolved',
+  'closed',
+] as const;
+
+export type SupportTicketStatus = (typeof SUPPORT_TICKET_STATUSES)[number];
+
+export interface SupportTicketSummary {
+  id: string;
+  referenceId: string;
+  category: SupportTicketCategory;
+  status: string;
+  erfNumber: string | null;
+  suburb: string | null;
+  source: string;
+  receiptSent: boolean;
+  createdAt: string | null;
+}
+
+export function getSupportCategoryLabel(category: string): string {
+  return (
+    SUPPORT_CATEGORY_OPTIONS.find((opt) => opt.value === category)?.label ??
+    'Support request'
+  );
+}
+
+export function getSupportStatusLabel(status: string): string {
+  switch (status.trim().toLowerCase()) {
+    case 'open':
+      return 'Open';
+    case 'in_progress':
+      return 'In progress';
+    case 'resolved':
+      return 'Resolved';
+    case 'closed':
+      return 'Closed';
+    default:
+      return 'Open';
+  }
+}
+
 export const SUPPORT_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export function sanitizeSupportText(value: unknown, maxLength: number): string {

@@ -23,6 +23,8 @@ import path from 'node:path';
 import {
   SUPPORT_TICKET_CATEGORIES,
   buildSupportUrl,
+  getSupportCategoryLabel,
+  getSupportStatusLabel,
   isValidSupportEmail,
   parseSupportSearchParams,
   sanitizeSupportText,
@@ -133,11 +135,77 @@ describe('supportTickets shared validation and URL helpers', () => {
 
     const logLines = block.split('\n').filter((line) => line.includes('console.log'));
     assert.ok(logLines.length > 0, 'must log ticket creation');
-    for (const line of logLines) {
-      assert.ok(line.includes('ref.id'), 'log line must record ticket id');
-      assert.ok(line.includes('category'), 'log line must record category');
-      assert.ok(!line.includes('email'), 'log line must not include user email');
-      assert.ok(!line.includes('message'), 'log line must not include message body');
+    // Join multiline console.log statements within the route block to inspect the full call
+    const logCalls = block.match(/console\.log\([\s\S]*?\);/g) ?? [];
+    assert.ok(logCalls.length > 0, 'must contain console.log call');
+    for (const call of logCalls) {
+      assert.ok(call.includes('ref.id'), 'log call must record ticket id');
+      assert.ok(call.includes('category'), 'log call must record category');
+      assert.ok(!call.includes('email'), 'log call must not include user email');
+      assert.ok(!call.includes('message'), 'log call must not include message body');
     }
+    assert.ok(block.includes('SupportReceiptEmailService'), 'POST /api/support/tickets must dispatch receipt email');
+    assert.ok(block.includes('receiptSent'), 'POST /api/support/tickets must return receiptSent');
+  });
+
+  it('server.ts GET /api/support/tickets requires auth, rate limits, and queries strictly by verified uid', () => {
+    const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    const match = serverSource.match(
+      /app\.get\(\s*['"]\/api\/support\/tickets['"][\s\S]*?(?=app\.(?:get|post|put|delete|use)|$)/,
+    );
+    assert.ok(match, 'GET /api/support/tickets handler must exist in server.ts');
+    const block = match[0];
+
+    const headerLine = block.split('\n')[0];
+    assert.ok(headerLine.includes('supportLimiter'), 'GET /api/support/tickets must use supportLimiter');
+    assert.ok(
+      headerLine.includes('requireAuth({ structuredErrors: true })'),
+      'GET /api/support/tickets must require authentication with structuredErrors',
+    );
+    assert.ok(
+      block.includes(".where('uid', '==', uid)"),
+      'GET /api/support/tickets must scope queries strictly to verified uid',
+    );
+    assert.ok(
+      block.includes(".orderBy('createdAt', 'desc')"),
+      'GET /api/support/tickets must order tickets by createdAt descending',
+    );
+    assert.ok(
+      !block.includes(".where('email'"),
+      'GET /api/support/tickets must never query by unverified email',
+    );
+  });
+
+  it('firestore.rules denies direct client reads/writes on support_tickets and firestore.indexes.json defines uid/createdAt index', () => {
+    const rulesSource = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+    const ruleMatch = rulesSource.match(/match\s+\/support_tickets\/\{ticketId\}\s*\{([\s\S]*?)\}/);
+    assert.ok(ruleMatch, 'firestore.rules must explicitly match /support_tickets/{ticketId}');
+    assert.ok(
+      ruleMatch[1].includes('allow read, write: if false;'),
+      'support_tickets must deny direct client reads and writes',
+    );
+
+    const indexesJson = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'firestore.indexes.json'), 'utf8'),
+    );
+    const supportIndex = (indexesJson.indexes || []).find(
+      (idx: any) => idx.collectionGroup === 'support_tickets',
+    );
+    assert.ok(supportIndex, 'firestore.indexes.json must define a composite index for support_tickets');
+    assert.deepStrictEqual(supportIndex.fields, [
+      { fieldPath: 'uid', order: 'ASCENDING' },
+      { fieldPath: 'createdAt', order: 'DESCENDING' },
+    ]);
+  });
+
+  it('formats category and status labels consistently', () => {
+    assert.strictEqual(getSupportCategoryLabel('parcel_data_issue'), 'Parcel data issue');
+    assert.strictEqual(getSupportCategoryLabel('account_deletion'), 'Account deletion');
+    assert.strictEqual(getSupportCategoryLabel('unknown'), 'Support request');
+
+    assert.strictEqual(getSupportStatusLabel('open'), 'Open');
+    assert.strictEqual(getSupportStatusLabel('in_progress'), 'In progress');
+    assert.strictEqual(getSupportStatusLabel('resolved'), 'Resolved');
+    assert.strictEqual(getSupportStatusLabel('closed'), 'Closed');
   });
 });
