@@ -60,6 +60,12 @@ import { useProfile } from '@/contexts/useProfile';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { formatZarCompact } from '@/utils/formatters';
+import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
+
+const CAROUSEL_FALLBACK_URL =
+  'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop';
+const MODAL_FALLBACK_URL =
+  'https://placehold.co/1024x768/090d16/10b981?text=Street+View+Panorama+Unavailable+At+Coordinates';
 
 const FEATURE_POPUP_COMPACT_OPTIONS = {
   millionDecimals: 2,
@@ -98,6 +104,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
   onFindSimilar
 }) => {
   const { profile } = useProfile();
+  const { token: streetViewMediaToken } = useMapsMediaToken('streetview:static');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [showStreetViewModal, setShowStreetViewModal] = useState(false);
   const [svHeading, setSvHeading] = useState(0);
@@ -107,44 +114,50 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
   const lat = popupInfo.lngLat[1];
   const lng = popupInfo.lngLat[0];
 
+  const buildSignedStreetViewUrl = (svLat: number, svLng: number, heading: number, pitch: number, size: string): string =>
+    appendMediaToken(
+      `/api/streetview/static?lat=${svLat}&lng=${svLng}&heading=${heading}&pitch=${pitch}&fov=90&size=${size}`,
+      streetViewMediaToken,
+    );
+
   const propertyPhotos = [
     {
       title: 'Front Ground POV (0°)',
       category: 'Street View POV',
-      url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=0&pitch=0&fov=90&size=600x400`,
+      url: buildSignedStreetViewUrl(lat, lng, 0, 0, '600x400'),
       heading: 0,
       pitch: 0
     },
     {
       title: 'East Facing POV (90°)',
       category: 'Street View POV',
-      url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=90&pitch=0&fov=90&size=600x400`,
+      url: buildSignedStreetViewUrl(lat, lng, 90, 0, '600x400'),
       heading: 90,
       pitch: 0
     },
     {
       title: 'South Facing POV (180°)',
       category: 'Street View POV',
-      url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=180&pitch=0&fov=90&size=600x400`,
+      url: buildSignedStreetViewUrl(lat, lng, 180, 0, '600x400'),
       heading: 180,
       pitch: 0
     },
     {
       title: 'West Facing POV (270°)',
       category: 'Street View POV',
-      url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=270&pitch=0&fov=90&size=600x400`,
+      url: buildSignedStreetViewUrl(lat, lng, 270, 0, '600x400'),
       heading: 270,
       pitch: 0
     },
     {
       title: 'Property Structure Record',
       category: 'Metadata Image',
-      url: 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop',
+      url: CAROUSEL_FALLBACK_URL,
       heading: 0,
       pitch: 0
     }
   ];
-  
+
   let osint: any = null;
   if (typeof popupInfo.feature.properties?._osint === 'string') {
     try { osint = JSON.parse(popupInfo.feature.properties._osint); } catch { /* Ignore malformed JSON override */ }
@@ -470,7 +483,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     alt={propertyPhotos[carouselIndex].title}
                     className="w-full h-full object-cover transition-opacity duration-300"
                     onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop';
+                      (e.target as HTMLImageElement).src = CAROUSEL_FALLBACK_URL;
                     }}
                   />
                 </button>
@@ -734,11 +747,11 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
             {/* Street View Image Display */}
             <div className="relative aspect-video w-full bg-surface-900 overflow-hidden flex items-center justify-center">
               <img 
-                src={`/api/streetview/static?lat=${popupInfo.lngLat[1]}&lng=${popupInfo.lngLat[0]}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`}
+                src={buildSignedStreetViewUrl(popupInfo.lngLat[1], popupInfo.lngLat[0], svHeading, svPitch, '1024x768')}
                 alt={`Street View for ERF ${erfNo}`}
                 className="w-full h-full object-cover"
                 onError={(e) => {
-                  (e.target as HTMLImageElement).src = 'https://placehold.co/1024x768/090d16/10b981?text=Street+View+Panorama+Unavailable+At+Coordinates';
+                  (e.target as HTMLImageElement).src = MODAL_FALLBACK_URL;
                 }}
               />
 

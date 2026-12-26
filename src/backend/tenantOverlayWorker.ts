@@ -9,13 +9,16 @@
  *   Blob Storage paths, and records credential-free manifests in Firestore.
  *
  * RESPONSIBILITIES:
- *   - Query Firestore with strict tenantId filters (never full scans)
+ *   - Query Firestore with strict tenantId filters, field projection, and
+ *     cursor pagination (never full-document unbounded scans)
  *   - Validate [lng, lat] EPSG:4326 bounds and reject [0, 0] Null Island
  *   - Build deterministic GeoJSON overlay artifacts with SHA-256 digests
  *   - Upload artifacts to tenants/{tenantId}/overlays/properties-{version}.geojson
+ *     using a cached Azure Blob ContainerClient
  *   - Persist credential-free TenantOverlayManifest under
  *     tenants/{tenantId}/tile_artifacts/properties_overlay
- *   - Poll and deduplicate `_jobs` `tile_recompute` queue entries
+ *   - Poll, deduplicate, and process `_jobs` `tile_recompute` queue entries
+ *     with bounded tenant concurrency and batched Firestore status writes
  *
  * ARCHITECTURE ROLE:
  *   Decouples tenant property updates from map-rendering request paths so
@@ -77,8 +80,16 @@ export interface FirestoreSnapshotLike {
 
 export interface FirestoreQueryLike {
   where: (field: string, op: string, value: unknown) => FirestoreQueryLike;
+  select?: (...fields: string[]) => FirestoreQueryLike;
+  orderBy?: (field: string, directionStr?: 'asc' | 'desc') => FirestoreQueryLike;
+  startAfter?: (...fieldValues: unknown[]) => FirestoreQueryLike;
   limit: (count: number) => FirestoreQueryLike;
   get: () => Promise<FirestoreSnapshotLike>;
+}
+
+export interface FirestoreWriteBatchLike {
+  update: (ref: NonNullable<FirestoreDocLike['ref']>, data: Record<string, unknown>) => unknown;
+  commit: () => Promise<unknown>;
 }
 
 export interface FirestoreDocRefLike {
@@ -94,6 +105,7 @@ export interface FirestoreCollectionLike extends FirestoreQueryLike {
 
 export interface FirestoreDbLike {
   collection: (path: string) => FirestoreCollectionLike;
+  batch?: () => FirestoreWriteBatchLike;
 }
 
 export interface TenantOverlayBlobStore {
@@ -105,7 +117,61 @@ export interface TenantOverlayWorkerDeps {
   blobStore: TenantOverlayBlobStore;
   now?: () => Date;
   logger?: Pick<Console, 'info' | 'warn' | 'error'>;
+  pageSize?: number;
 }
+
+export interface ExtractTenantOverlayOptions {
+  pageSize?: number;
+}
+
+export interface ProcessJobsOptions {
+  maxJobs?: number;
+  maxConcurrentTenants?: number;
+}
+
+export interface AzureStorageBlobModuleLike {
+  BlobServiceClient: {
+    fromConnectionString: (connectionString: string) => {
+      getContainerClient: (container: string) => {
+        getBlockBlobClient: (blobPath: string) => {
+          uploadData: (
+            data: Buffer,
+            options?: {
+              blobHTTPHeaders?: {
+                blobContentType?: string;
+                blobCacheControl?: string;
+              };
+            },
+          ) => Promise<unknown>;
+        };
+      };
+    };
+  };
+}
+
+export const DEFAULT_OVERLAY_PAGE_SIZE = 500;
+export const DEFAULT_MAX_CONCURRENT_TENANTS = 3;
+const MAX_CONCURRENT_TENANTS_CAP = 10;
+const FIRESTORE_BATCH_LIMIT = 500;
+
+export const PROPERTY_DATA_OVERLAY_FIELDS = [
+  'tenantId',
+  'erfNumber',
+  'valuation.estimatedValue',
+  'risk.totalScore',
+  'propertyType',
+  'coordinates',
+  'location',
+] as const;
+
+export const ERFS_OVERLAY_FIELDS = [
+  'tenantId',
+  'erfNumber',
+  'valuationZar',
+  'propertyType',
+  'allotmentArea',
+  'coordinates',
+] as const;
 
 export interface TenantOverlayBuildResult {
   manifest: TenantOverlayManifest;
@@ -148,97 +214,165 @@ function toDocs(snap: FirestoreSnapshotLike): FirestoreDocLike[] {
   return collected;
 }
 
+async function forEachTenantCollectionDoc(
+  db: FirestoreDbLike,
+  collectionName: string,
+  tenantId: string,
+  selectFields: readonly string[],
+  pageSize: number,
+  onDoc: (doc: FirestoreDocLike) => void,
+): Promise<void> {
+  let baseQuery = db.collection(collectionName).where('tenantId', '==', tenantId);
+  if (typeof baseQuery.select === 'function') {
+    baseQuery = baseQuery.select(...selectFields);
+  }
+
+  const supportsCursorPagination =
+    typeof baseQuery.orderBy === 'function' && typeof baseQuery.startAfter === 'function';
+
+  if (!supportsCursorPagination) {
+    const snap = await baseQuery.get();
+    for (const doc of toDocs(snap)) {
+      onDoc(doc);
+    }
+    return;
+  }
+
+  const orderedQuery = baseQuery.orderBy!('__name__');
+  let cursor: FirestoreDocLike | undefined;
+
+  while (true) {
+    let pageQuery = orderedQuery;
+    if (cursor !== undefined) {
+      pageQuery = pageQuery.startAfter!(cursor);
+    }
+    const snap = await pageQuery.limit(pageSize).get();
+    const docs = toDocs(snap);
+
+    for (const doc of docs) {
+      onDoc(doc);
+    }
+
+    if (docs.length < pageSize) {
+      break;
+    }
+
+    const lastDoc = docs[docs.length - 1];
+    if (!lastDoc || (cursor !== undefined && lastDoc.id === cursor.id)) {
+      break;
+    }
+    cursor = lastDoc;
+  }
+}
+
 /**
  * Extract tenant-scoped property_data and erfs features from Firestore.
- * Uses server-side `where('tenantId', '==', tenantId)` filters and double-checks
- * every document's tenantId before emitting EPSG:4326 GeoJSON features.
+ * Uses server-side `where('tenantId', '==', tenantId)` filters, field projection,
+ * and cursor pagination ordered by document ID when supported by the client,
+ * double-checking every document's tenantId before emitting EPSG:4326 GeoJSON features.
  */
 export async function extractTenantOverlayFeatures(
   db: FirestoreDbLike,
   tenantId: string,
+  options: ExtractTenantOverlayOptions = {},
 ): Promise<GeoJSON.FeatureCollection> {
   if (!isValidTenantId(tenantId)) {
     throw new Error('Invalid tenantId.');
   }
 
-  const [propertySnap, erfsSnap] = await Promise.all([
-    db.collection('property_data').where('tenantId', '==', tenantId).get(),
-    db.collection('erfs').where('tenantId', '==', tenantId).get(),
-  ]);
+  const rawPageSize = options.pageSize ?? DEFAULT_OVERLAY_PAGE_SIZE;
+  const pageSize =
+    Number.isFinite(rawPageSize) && rawPageSize >= 1
+      ? Math.floor(rawPageSize)
+      : DEFAULT_OVERLAY_PAGE_SIZE;
 
   const features: GeoJSON.Feature[] = [];
   const seenKeys = new Set<string>();
 
-  for (const doc of toDocs(propertySnap)) {
-    const data = doc.data();
-    if (!data || data.tenantId !== tenantId) continue;
-    const dedupeKey = `property_data:${doc.id}`;
-    if (seenKeys.has(dedupeKey)) continue;
+  await forEachTenantCollectionDoc(
+    db,
+    'property_data',
+    tenantId,
+    PROPERTY_DATA_OVERLAY_FIELDS,
+    pageSize,
+    (doc) => {
+      const data = doc.data();
+      if (!data || data.tenantId !== tenantId) return;
+      const dedupeKey = `property_data:${doc.id}`;
+      if (seenKeys.has(dedupeKey)) return;
 
-    const valuationObj = data.valuation as Record<string, unknown> | undefined;
-    const riskObj = data.risk as Record<string, unknown> | undefined;
-    const baseProps = {
-      id: doc.id,
-      sourceCollection: 'property_data',
-      erfNumber: typeof data.erfNumber === 'string' ? data.erfNumber : '',
-      valuation: typeof valuationObj?.estimatedValue === 'number' ? valuationObj.estimatedValue : 0,
-      riskScore: typeof riskObj?.totalScore === 'number' ? riskObj.totalScore : 0,
-      propertyType: typeof data.propertyType === 'string' ? data.propertyType : '',
-      tenantId,
-    };
+      const valuationObj = data.valuation as Record<string, unknown> | undefined;
+      const riskObj = data.risk as Record<string, unknown> | undefined;
+      const baseProps = {
+        id: doc.id,
+        sourceCollection: 'property_data',
+        erfNumber: typeof data.erfNumber === 'string' ? data.erfNumber : '',
+        valuation: typeof valuationObj?.estimatedValue === 'number' ? valuationObj.estimatedValue : 0,
+        riskScore: typeof riskObj?.totalScore === 'number' ? riskObj.totalScore : 0,
+        propertyType: typeof data.propertyType === 'string' ? data.propertyType : '',
+        tenantId,
+      };
 
-    if (isValidPolygonCoordinates(data.coordinates)) {
-      seenKeys.add(dedupeKey);
-      features.push({
-        type: 'Feature',
-        geometry: {
-          type: 'Polygon',
-          coordinates: data.coordinates,
-        },
-        properties: baseProps,
-      });
-    } else {
-      const loc = data.location as Record<string, unknown> | undefined;
-      if (loc && isValidLonLatPosition([loc.lng, loc.lat])) {
+      if (isValidPolygonCoordinates(data.coordinates)) {
         seenKeys.add(dedupeKey);
         features.push({
           type: 'Feature',
           geometry: {
-            type: 'Point',
-            coordinates: [loc.lng as number, loc.lat as number],
+            type: 'Polygon',
+            coordinates: data.coordinates,
           },
           properties: baseProps,
         });
+      } else {
+        const loc = data.location as Record<string, unknown> | undefined;
+        if (loc && isValidLonLatPosition([loc.lng, loc.lat])) {
+          seenKeys.add(dedupeKey);
+          features.push({
+            type: 'Feature',
+            geometry: {
+              type: 'Point',
+              coordinates: [loc.lng as number, loc.lat as number],
+            },
+            properties: baseProps,
+          });
+        }
       }
-    }
-  }
+    },
+  );
 
-  for (const doc of toDocs(erfsSnap)) {
-    const data = doc.data();
-    if (!data || data.tenantId !== tenantId) continue;
-    const dedupeKey = `erfs:${doc.id}`;
-    if (seenKeys.has(dedupeKey)) continue;
+  await forEachTenantCollectionDoc(
+    db,
+    'erfs',
+    tenantId,
+    ERFS_OVERLAY_FIELDS,
+    pageSize,
+    (doc) => {
+      const data = doc.data();
+      if (!data || data.tenantId !== tenantId) return;
+      const dedupeKey = `erfs:${doc.id}`;
+      if (seenKeys.has(dedupeKey)) return;
 
-    if (isValidPolygonCoordinates(data.coordinates)) {
-      seenKeys.add(dedupeKey);
-      features.push({
-        type: 'Feature',
-        geometry: {
-          type: 'Polygon',
-          coordinates: data.coordinates,
-        },
-        properties: {
-          id: doc.id,
-          sourceCollection: 'erfs',
-          erfNumber: typeof data.erfNumber === 'string' ? data.erfNumber : '',
-          valuation: typeof data.valuationZar === 'number' ? data.valuationZar : 0,
-          propertyType: typeof data.propertyType === 'string' ? data.propertyType : '',
-          suburb: typeof data.allotmentArea === 'string' ? data.allotmentArea : '',
-          tenantId,
-        },
-      });
-    }
-  }
+      if (isValidPolygonCoordinates(data.coordinates)) {
+        seenKeys.add(dedupeKey);
+        features.push({
+          type: 'Feature',
+          geometry: {
+            type: 'Polygon',
+            coordinates: data.coordinates,
+          },
+          properties: {
+            id: doc.id,
+            sourceCollection: 'erfs',
+            erfNumber: typeof data.erfNumber === 'string' ? data.erfNumber : '',
+            valuation: typeof data.valuationZar === 'number' ? data.valuationZar : 0,
+            propertyType: typeof data.propertyType === 'string' ? data.propertyType : '',
+            suburb: typeof data.allotmentArea === 'string' ? data.allotmentArea : '',
+            tenantId,
+          },
+        });
+      }
+    },
+  );
 
   // Deterministic feature ordering by id for reproducible SHA-256 digests
   features.sort((a, b) => {
@@ -267,7 +401,9 @@ export async function buildAndPublishTenantOverlay(
 
   const now = deps.now ? deps.now() : new Date();
   const builtAt = now.toISOString();
-  const geojson = await extractTenantOverlayFeatures(deps.db, tenantId);
+  const geojson = await extractTenantOverlayFeatures(deps.db, tenantId, {
+    pageSize: deps.pageSize,
+  });
   const serialized = JSON.stringify(geojson);
   const payload = Buffer.from(serialized, 'utf8');
   const sha256 = crypto.createHash('sha256').update(payload).digest('hex');
@@ -323,15 +459,45 @@ export async function enqueueTileRecomputeJob(
   return { jobId: ref.id, tenantId };
 }
 
+async function commitJobUpdates(
+  db: FirestoreDbLike,
+  updates: Array<{ doc: FirestoreDocLike; patch: Record<string, unknown> }>,
+): Promise<void> {
+  const validUpdates = updates.filter((entry) => Boolean(entry.doc.ref));
+  if (validUpdates.length === 0) return;
+
+  if (typeof db.batch === 'function') {
+    for (let i = 0; i < validUpdates.length; i += FIRESTORE_BATCH_LIMIT) {
+      const chunk = validUpdates.slice(i, i + FIRESTORE_BATCH_LIMIT);
+      const batch = db.batch();
+      for (const entry of chunk) {
+        batch.update(entry.doc.ref!, entry.patch);
+      }
+      await batch.commit();
+    }
+    return;
+  }
+
+  await Promise.all(
+    validUpdates.map((entry) => entry.doc.ref!.update(entry.patch)),
+  );
+}
+
 /**
  * Poll pending `_jobs` entries of type `tile_recompute`, deduplicate by tenantId,
- * rebuild and publish each tenant's static overlay artifact, and update job states.
+ * rebuild and publish each tenant's static overlay artifact with bounded concurrency,
+ * and update job states using batched Firestore writes when available.
  */
 export async function processPendingTileRecomputeJobs(
   deps: TenantOverlayWorkerDeps,
-  options: { maxJobs?: number } = {},
+  options: ProcessJobsOptions = {},
 ): Promise<ProcessJobsResult> {
   const maxJobs = options.maxJobs ?? 25;
+  const rawConcurrency = options.maxConcurrentTenants ?? DEFAULT_MAX_CONCURRENT_TENANTS;
+  const maxConcurrentTenants =
+    Number.isFinite(rawConcurrency) && rawConcurrency >= 1
+      ? Math.min(MAX_CONCURRENT_TENANTS_CAP, Math.floor(rawConcurrency))
+      : DEFAULT_MAX_CONCURRENT_TENANTS;
   const logger = deps.logger ?? console;
   const snap = await deps.db
     .collection('_jobs')
@@ -365,39 +531,53 @@ export async function processPendingTileRecomputeJobs(
   let failedJobs = 0;
   const processedTenants: string[] = [];
 
-  for (const invalidDoc of invalidJobs) {
-    failedJobs += 1;
-    await invalidDoc.ref?.update({
-      status: 'failed',
-      error: 'Invalid or missing tenantId on tile_recompute job.',
-      updatedAt: (deps.now ? deps.now() : new Date()).toISOString(),
-    });
+  if (invalidJobs.length > 0) {
+    failedJobs += invalidJobs.length;
+    const failedAt = (deps.now ? deps.now() : new Date()).toISOString();
+    await commitJobUpdates(
+      deps.db,
+      invalidJobs.map((invalidDoc) => ({
+        doc: invalidDoc,
+        patch: {
+          status: 'failed',
+          error: 'Invalid or missing tenantId on tile_recompute job.',
+          updatedAt: failedAt,
+        },
+      })),
+    );
   }
 
-  for (const [tenantId, tenantJobs] of jobsByTenant.entries()) {
-    const startedAt = (deps.now ? deps.now() : new Date()).toISOString();
-    await Promise.all(
-      tenantJobs.map((job) =>
-        job.ref?.update({
-          status: 'processing',
-          updatedAt: startedAt,
-        }),
-      ),
-    );
-
+  const processTenantJobs = async (
+    tenantId: string,
+    tenantJobs: FirestoreDocLike[],
+  ): Promise<void> => {
     try {
+      const startedAt = (deps.now ? deps.now() : new Date()).toISOString();
+      await commitJobUpdates(
+        deps.db,
+        tenantJobs.map((job) => ({
+          doc: job,
+          patch: {
+            status: 'processing',
+            updatedAt: startedAt,
+          },
+        })),
+      );
+
       const { manifest } = await buildAndPublishTenantOverlay(deps, tenantId);
       const completedAt = (deps.now ? deps.now() : new Date()).toISOString();
-      await Promise.all(
-        tenantJobs.map((job) =>
-          job.ref?.update({
+      await commitJobUpdates(
+        deps.db,
+        tenantJobs.map((job) => ({
+          doc: job,
+          patch: {
             status: 'completed',
             version: manifest.version,
             artifactPath: manifest.blobPath,
             updatedAt: completedAt,
             completedAt,
-          }),
-        ),
+          },
+        })),
       );
       processedTenants.push(tenantId);
       completedJobs += tenantJobs.length;
@@ -405,34 +585,84 @@ export async function processPendingTileRecomputeJobs(
       const message = err instanceof Error ? err.message : 'Tenant overlay build failed.';
       logger.error(`[TenantOverlayWorker] Failed for tenant ${tenantId}:`, message);
       const failedAt = (deps.now ? deps.now() : new Date()).toISOString();
-      await Promise.all(
-        tenantJobs.map((job) =>
-          job.ref?.update({
-            status: 'failed',
-            error: message,
-            updatedAt: failedAt,
-          }),
-        ),
-      );
+      try {
+        await commitJobUpdates(
+          deps.db,
+          tenantJobs.map((job) => ({
+            doc: job,
+            patch: {
+              status: 'failed',
+              error: message,
+              updatedAt: failedAt,
+            },
+          })),
+        );
+      } catch (updateErr: unknown) {
+        const updateMsg = updateErr instanceof Error ? updateErr.message : String(updateErr);
+        logger.warn(
+          `[TenantOverlayWorker] Failed to mark jobs failed for tenant ${tenantId}:`,
+          updateMsg,
+        );
+      }
       failedJobs += tenantJobs.length;
     }
-  }
+  };
+
+  const tenantEntries = Array.from(jobsByTenant.entries());
+  const workerCount = Math.min(maxConcurrentTenants, tenantEntries.length);
+  let nextIndex = 0;
+
+  const runWorker = async (): Promise<void> => {
+    while (true) {
+      const currentIndex = nextIndex;
+      nextIndex += 1;
+      if (currentIndex >= tenantEntries.length) {
+        return;
+      }
+      const [tenantId, tenantJobs] = tenantEntries[currentIndex];
+      await processTenantJobs(tenantId, tenantJobs);
+    }
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
 
   return { processedTenants, completedJobs, failedJobs };
 }
 
 /**
  * Create an Azure Blob Storage uploader backed by AZURE_STORAGE_CONNECTION_STRING.
+ * Imports `@azure/storage-blob` and constructs the BlobServiceClient and
+ * ContainerClient once per store instance and reuses them across uploads.
  */
 export function createAzureTenantOverlayBlobStore(config: {
   connectionString: string;
   container: string;
+  loadSdk?: () => Promise<AzureStorageBlobModuleLike>;
 }): TenantOverlayBlobStore {
+  type ContainerClientLike = ReturnType<
+    ReturnType<AzureStorageBlobModuleLike['BlobServiceClient']['fromConnectionString']>['getContainerClient']
+  >;
+  let containerClientPromise: Promise<ContainerClientLike> | null = null;
+
+  const getContainerClient = (): Promise<ContainerClientLike> => {
+    if (!containerClientPromise) {
+      const loadSdk = config.loadSdk ?? (() => import('@azure/storage-blob'));
+      containerClientPromise = loadSdk()
+        .then((sdk) => {
+          const service = sdk.BlobServiceClient.fromConnectionString(config.connectionString);
+          return service.getContainerClient(config.container);
+        })
+        .catch((err: unknown) => {
+          containerClientPromise = null;
+          throw err;
+        });
+    }
+    return containerClientPromise;
+  };
+
   return {
     async upload(blobPath: string, payload: Buffer, contentType: string): Promise<void> {
-      const sdk = await import('@azure/storage-blob');
-      const service = sdk.BlobServiceClient.fromConnectionString(config.connectionString);
-      const containerClient = service.getContainerClient(config.container);
+      const containerClient = await getContainerClient();
       const blockBlobClient = containerClient.getBlockBlobClient(blobPath);
       await blockBlobClient.uploadData(payload, {
         blobHTTPHeaders: {
@@ -450,7 +680,12 @@ export function createAzureTenantOverlayBlobStore(config: {
  */
 export function startTenantOverlayWorker(
   deps: TenantOverlayWorkerDeps,
-  options: { intervalMs?: number; enabled?: boolean } = {},
+  options: {
+    intervalMs?: number;
+    enabled?: boolean;
+    maxJobs?: number;
+    maxConcurrentTenants?: number;
+  } = {},
 ): { stop: () => void } {
   const enabled = options.enabled ?? process.env.TENANT_OVERLAY_WORKER_ENABLED !== 'false';
   if (!enabled) {
@@ -465,7 +700,10 @@ export function startTenantOverlayWorker(
     if (running) return;
     running = true;
     try {
-      await processPendingTileRecomputeJobs(deps);
+      await processPendingTileRecomputeJobs(deps, {
+        maxJobs: options.maxJobs,
+        maxConcurrentTenants: options.maxConcurrentTenants,
+      });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       logger.warn('[TenantOverlayWorker] Poll cycle failed:', message);

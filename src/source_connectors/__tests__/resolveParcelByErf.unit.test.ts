@@ -43,7 +43,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  parseParcelFeature,
+  CADASTRE_PARCELS_STORE_PROVENANCE,
   resolveParcelByErf,
 } from '@/source_connectors/cctOpenDataClient';
 import {
@@ -54,7 +54,7 @@ import { calculateStatutoryBulk } from '@/services/ZoningEnvelopeMassingService'
 
 const REPO_ROOT = path.resolve(process.cwd());
 
-describe('resolveParcelByErf & parseParcelFeature', () => {
+describe('resolveParcelByErf & statutory parcel resolution', () => {
   it('parses a live ArcGIS PARCEL_OUT_FIELDS feature with verified provenance and null valuation', async () => {
     const liveCollection = {
       type: 'FeatureCollection',
@@ -94,12 +94,12 @@ describe('resolveParcelByErf & parseParcelFeature', () => {
     };
 
     const resolved = await resolveParcelByErf('1423', {
+      tier2Store: [],
       searchFn: async () => liveCollection,
     });
 
     assert.ok(resolved, 'Expected live ArcGIS feature to resolve');
-    assert.equal(resolved.id, 'wcgp-987654');
-    assert.equal(resolved.objectId, 987654);
+    assert.equal(resolved.parcelId, 'cct-987654');
     assert.equal(resolved.erfNumber, '1423');
     assert.equal(resolved.sg26Code, 'C0160007000142300000');
     assert.equal(resolved.suburb, 'BO-KAAP');
@@ -107,54 +107,63 @@ describe('resolveParcelByErf & parseParcelFeature', () => {
     assert.equal(resolved.zoningCode, 'SR1');
     assert.equal(resolved.zoningDescription, 'Single Residential 1 (SR1)');
     assert.equal(resolved.extentM2, 313);
-    assert.equal(resolved.valuationZar, null, 'Live ArcGIS FeatureServer has no valuation fields');
-    assert.equal(resolved.wardName, 'Ward 77');
+    assert.equal(
+      resolved.municipalValuationZar,
+      null,
+      'Live ArcGIS FeatureServer has no valuation fields',
+    );
     assert.ok(resolved.center, 'Expected valid WGS84 centroid');
     assert.ok(resolved.center.lng > 18.4 && resolved.center.lng < 18.5);
     assert.ok(resolved.center.lat < -33.9 && resolved.center.lat > -34.0);
-    assert.equal(resolved.provenance.sourceId, 'cct-property-featureserver');
-    assert.equal(resolved.provenance.verificationStatus, 'verified-source-record');
+    assert.equal(resolved.provenance, 'live-cadastre');
+    assert.equal(resolved.isDemoFixture, false);
   });
 
-  it('parses a Tier-2 fixture feature via searchCCTParcels with demo provenance', async () => {
-    const resolved = await resolveParcelByErf('1029');
+  it('parses a Tier-2 fixture feature with explicit DEMO_FIXTURE_CADASTRE provenance', async () => {
+    const resolved = await resolveParcelByErf('1029', {
+      searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
+    });
     assert.ok(resolved, 'Expected Tier-2 fixture Erf 1029 to resolve');
     assert.equal(resolved.erfNumber, '1029');
     assert.equal(resolved.suburb, 'Cafda Village, Retreat');
     assert.equal(resolved.zoningCode, 'SR1');
     assert.equal(resolved.extentM2, 495);
-    assert.equal(resolved.valuationZar, 1450000);
-    assert.equal(resolved.provenance.sourceId, 'synthetic-fixture-tier2');
-    assert.equal(resolved.provenance.verificationStatus, 'demo-unverified');
+    assert.equal(resolved.municipalValuationZar, 1450000);
+    assert.equal(resolved.provenance, CADASTRE_PARCELS_STORE_PROVENANCE);
+    assert.equal(resolved.isDemoFixture, true);
   });
 
   it('returns null for empty input or empty FeatureCollection', async () => {
     assert.equal(await resolveParcelByErf('   '), null);
     const empty = await resolveParcelByErf('99999999', {
+      tier2Store: [],
       searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
     });
     assert.equal(empty, null);
   });
 
-  it('rejects Null Island [0, 0] geometry centroids safely', () => {
-    const parsed = parseParcelFeature(
-      {
-        type: 'Feature',
-        id: 777,
-        geometry: { type: 'Point', coordinates: [0, 0] },
-        properties: {
-          OBJECTID: 777,
-          PRTY_NMBR: '777',
-          OFC_SBRB_NAME: 'SEA POINT',
-          ZONING: 'GR4',
-          Shape__Area: 420,
-        },
-      },
-      '777',
-    );
-    assert.ok(parsed);
-    assert.equal(parsed.center, null, 'Null Island [0,0] must be rejected');
-    assert.equal(parsed.zoningCode, 'GR4');
+  it('rejects Null Island [0, 0] geometry centroids safely', async () => {
+    const resolved = await resolveParcelByErf('777', {
+      tier2Store: [],
+      searchFn: async () => ({
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            id: 777,
+            geometry: { type: 'Point', coordinates: [0, 0] },
+            properties: {
+              OBJECTID: 777,
+              PRTY_NMBR: '777',
+              OFC_SBRB_NAME: 'SEA POINT',
+              ZONING: 'GR4',
+              Shape__Area: 420,
+            },
+          },
+        ],
+      }),
+    });
+    assert.equal(resolved, null, 'Null Island [0,0] must be rejected');
   });
 });
 
@@ -162,6 +171,7 @@ describe('Statutory tool honesty & export contracts', () => {
   it('compiles a complete plain-text rezoning & departure summary without project-save claims', () => {
     const wizardState: WizardState = {
       erfNumber: '2415',
+      parcelId: 'erf-2415',
       suburb: 'Claremont',
       extentM2: 650,
       currentZoning: 'SR1',
@@ -172,6 +182,8 @@ describe('Statutory tool honesty & export contracts', () => {
       proposedParkingBays: 4,
       streetSetbackMeters: 3.5,
       commonBoundarySetbackMeters: 1.5,
+      coordinates: [18.465, -33.981],
+      parcelProvenance: 'live-cadastre',
       splumaAlignment: {
         spatialJustice: 'Infill near transit.',
         sustainability: 'Reduces sprawl.',
@@ -193,7 +205,7 @@ describe('Statutory tool honesty & export contracts', () => {
     assert.ok(!text.includes('stored in project'));
   });
 
-  it('removes fake save toast in RezoningWizard and fabricated lineage in HeritagePage', () => {
+  it('enforces shared parcel resolution, live heritage screening, and honest persistence across statutory pages', () => {
     const wizardSrc = fs.readFileSync(
       path.join(REPO_ROOT, 'src/pages/planning/RezoningWizard.tsx'),
       'utf8',
@@ -207,23 +219,22 @@ describe('Statutory tool honesty & export contracts', () => {
       'utf8',
     );
 
-    // RezoningWizard uses resolveParcelByErf and has no fake save toast
-    assert.ok(wizardSrc.includes('resolveParcelByErf'));
-    assert.equal(wizardSrc.includes('Rezoning Dossier Saved'), false);
+    // RezoningWizard uses shared useResolvedStatutoryParcel, real persistence, and vector PDF export (no fake toast)
+    assert.ok(wizardSrc.includes('useResolvedStatutoryParcel'));
+    assert.ok(wizardSrc.includes('saveStatutoryDossier'));
+    assert.ok(wizardSrc.includes('buildStatutorySummaryPdf'));
     assert.equal(wizardSrc.includes('Application parameters stored in project'), false);
-    assert.ok(wizardSrc.includes('Copy Motivation Brief'));
-    assert.ok(wizardSrc.includes('Download Summary (.txt)'));
 
-    // HeritagePage awaits resolveParcelByErf and contains zero fabricated lineage metadata
-    assert.ok(heritageSrc.includes('await resolveParcelByErf('));
+    // HeritagePage uses shared useResolvedStatutoryParcel + live HPOZ screening with zero fabricated lineage metadata
+    assert.ok(heritageSrc.includes('useResolvedStatutoryParcel'));
+    assert.ok(heritageSrc.includes('fetchLiveHeritageScreening'));
     assert.equal(heritageSrc.includes('cct-ehm-cadastre-overlay-2025'), false);
     assert.equal(heritageSrc.includes('cct-hpoz-gazetted-2019'), false);
     assert.equal(heritageSrc.includes('verifiedAt'), false);
-    assert.ok(heritageSrc.includes('Advisory Pre-Screen (Static Rules)'));
 
-    // ValuationAppealsPage uses resolveParcelByErf and prompts for missing roll valuation
-    assert.ok(appealsSrc.includes('await resolveParcelByErf('));
+    // ValuationAppealsPage uses shared useResolvedStatutoryParcel and never fabricates missing roll valuation
+    assert.ok(appealsSrc.includes('useResolvedStatutoryParcel'));
     assert.equal(appealsSrc.includes('results && results.length > 0'), false);
-    assert.ok(appealsSrc.includes('GV2025 Roll Valuation (ZAR)'));
+    assert.ok(appealsSrc.includes('municipalValuationZar'));
   });
 });

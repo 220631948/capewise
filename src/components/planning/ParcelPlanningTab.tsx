@@ -61,6 +61,9 @@
  *   - 2026-12-24: Lazy-loaded FeasibilityDossierExportModal via React.lazy + Suspense
  *     and gated rendering behind isExportModalOpen so PlanningTab does not eagerly pull
  *     dossier export or PDF chunks.
+ *   - 2026-12-26: Lazy-loaded non-default PermitWise sub-tabs (DepartureDeltaSimulator,
+ *     OpportunityScoreCard, Planning3DMassingView) via React.lazy + Suspense with
+ *     SkeletonBlock fallback so initial PlanningTab open only loads PermitRightsMatrixView.
  *   - 2026-12-11: Mounted StatutoryBlockerSection (StatutoryBlockerAlertCard) wired to
  *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
  *
@@ -75,15 +78,13 @@ import { ErfRecord } from '@/types/spatial';
 import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { ParcelPotentialProfile } from '@/types/planning';
 import { Button } from '@/components/ui/Button';
+import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DevelopmentRightsCard } from './DevelopmentRightsCard';
 import { DevelopmentPrecedentSection } from './DevelopmentPrecedentSection';
 import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
-import { DepartureDeltaSimulator } from './permitwise/DepartureDeltaSimulator';
-import { OpportunityScoreCard } from './permitwise/OpportunityScoreCard';
-import { Planning3DMassingView } from './permitwise/Planning3DMassingView';
 import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import {
@@ -96,10 +97,41 @@ import {
   FileText
 } from 'lucide-react';
 
+const DepartureDeltaSimulator = lazy(() =>
+  import('./permitwise/DepartureDeltaSimulator').then((m) => ({
+    default: m.DepartureDeltaSimulator,
+  }))
+);
+
+const OpportunityScoreCard = lazy(() =>
+  import('./permitwise/OpportunityScoreCard').then((m) => ({
+    default: m.OpportunityScoreCard,
+  }))
+);
+
+const Planning3DMassingView = lazy(() =>
+  import('./permitwise/Planning3DMassingView').then((m) => ({
+    default: m.Planning3DMassingView,
+  }))
+);
+
 const FeasibilityDossierExportModal = lazy(() =>
   import('./permitwise/FeasibilityDossierExportModal').then((m) => ({
     default: m.FeasibilityDossierExportModal,
   }))
+);
+
+const SubViewLoadingFallback: React.FC = () => (
+  <div
+    className="flex flex-col gap-3"
+    role="status"
+    aria-busy="true"
+    aria-label="Loading planning view"
+  >
+    <SkeletonBlock className="h-16 w-full rounded-lg" />
+    <SkeletonBlock className="h-28 w-full rounded-lg" />
+    <SkeletonBlock className="h-14 w-2/3 rounded-lg" />
+  </div>
 );
 
 export interface ParcelPlanningTabProps {
@@ -303,21 +335,27 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 
         {/* Sub-View 2: Departure Deltas (Section 42 Simulator) */}
         <TabsContent value="departure_deltas" className="mt-0">
-          <DepartureDeltaSimulator parcel={feature} />
+          <Suspense fallback={<SubViewLoadingFallback />}>
+            <DepartureDeltaSimulator parcel={feature} />
+          </Suspense>
         </TabsContent>
 
         {/* Sub-View 3: Opportunity Matrix (PBI-028 / FEAT-PERM-003) */}
         <TabsContent value="opportunity_matrix" className="mt-0">
-          <OpportunityScoreCard parcel={feature} />
+          <Suspense fallback={<SubViewLoadingFallback />}>
+            <OpportunityScoreCard parcel={feature} />
+          </Suspense>
         </TabsContent>
 
         {/* Sub-View 4: 3D Massing Building Envelope (PBI-029 / FEAT-PLAN-001) */}
         <TabsContent value="massing_3d" className="mt-0">
-          <Planning3DMassingView
-            feature={feature}
-            onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
-            onNavigateToDossier={() => setIsExportModalOpen(true)}
-          />
+          <Suspense fallback={<SubViewLoadingFallback />}>
+            <Planning3DMassingView
+              feature={feature}
+              onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
+              onNavigateToDossier={() => setIsExportModalOpen(true)}
+            />
+          </Suspense>
         </TabsContent>
 
         {/* Sub-View 5: Feasibility Dossier */}

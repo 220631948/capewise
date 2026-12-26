@@ -42,10 +42,12 @@
  *     13quat studio); L18 raised the 9px sub-chrome text (sunset badge, comparison
  *     zoning chips) to 11px; L17 narrowed the sub-pill transition-all to
  *     transition-colors.
+ *   - 2026-12-26: Wrapped Visual Variance Analysis BarChart in AccessibleChartContainer with dynamic summary (omitting tableData since the comparison table precedes it).
  * ============================================================
  */
 
 import React, { useState, Suspense, useMemo } from 'react';
+import { Table, TableHead } from '@/components/ui/Table';
 import {
   Building2,
   BookOpen,
@@ -67,6 +69,7 @@ import {
   Legend
 } from 'recharts';
 import { Button } from '@/components/ui/Button';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
@@ -499,19 +502,19 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           ) : (
             <div className="space-y-4">
             <div className="space-y-2">
-            <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
+            <h4 id="side-by-side-property-audit-heading" className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
               Side-By-Side Property Audit
             </h4>
             <div className="border border-surface-200/80 dark:border-surface-800 rounded-xl overflow-hidden shadow-xs bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs">
-              <table className="w-full text-left border-collapse text-xs">
+              <Table disableWrapper aria-labelledby="side-by-side-property-audit-heading" className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-surface-100/60 dark:bg-surface-800/60 border-b border-surface-200/80 dark:border-surface-800 text-surface-500 font-semibold uppercase tracking-wider text-[10px] font-mono">
-                    <th className="p-2.5">Attribute</th>
-                    <th className="p-2.5 text-primary-600 dark:text-primary-400 bg-primary-500/10">
+                    <TableHead className="h-auto p-2.5 font-semibold text-inherit">Attribute</TableHead>
+                    <TableHead className="h-auto p-2.5 font-semibold text-primary-600 dark:text-primary-400 bg-primary-500/10">
                       {currentKey}
-                    </th>
-                    <th className="p-2.5 text-surface-700 dark:text-surface-300">{compKey}</th>
-                    <th className="p-2.5 text-right">Variance</th>
+                    </TableHead>
+                    <TableHead className="h-auto p-2.5 font-semibold text-surface-700 dark:text-surface-300">{compKey}</TableHead>
+                    <TableHead className="h-auto p-2.5 font-semibold text-inherit text-right">Variance</TableHead>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-800 font-medium text-surface-700 dark:text-surface-300">
@@ -584,7 +587,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                     </td>
                   </tr>
                 </tbody>
-              </table>
+              </Table>
             </div>
           </div>
 
@@ -594,26 +597,31 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               Visual Variance Analysis
             </h4>
             <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs border border-surface-200/80 dark:border-surface-800 rounded-xl p-3 relative h-[220px] w-full shadow-xs">
-              <ResponsiveContainer width="100%" height={196} minHeight={180} minWidth={1} initialDimension={{ width: 320, height: 196 }}>
-                <BarChart data={compareChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--surface-300)" opacity={0.25} />
-                  <XAxis dataKey="metric" tick={{ fontSize: 10, fill: 'var(--surface-500)', fontWeight: 'bold' }} />
-                  <YAxis tick={{ fontSize: 9, fill: 'var(--surface-500)' }} />
-                  <RechartsTooltip
-                    contentStyle={{
-                      background: 'var(--surface-900)',
-                      border: '1px solid var(--surface-700)',
-                      borderRadius: '8px',
-                      color: 'var(--surface-50)',
-                      fontSize: '11px',
-                      fontFamily: 'monospace',
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '10px', paddingTop: '5px' }} />
-                  <Bar dataKey={currentKey} fill="var(--color-primary-500)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                  <Bar dataKey={compKey} fill="var(--color-state-warning)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                </BarChart>
-              </ResponsiveContainer>
+              <AccessibleChartContainer
+                label="Visual variance analysis bar chart"
+                summary={`Compares ${currentKey} (R ${Math.round(currentVal / 1000).toLocaleString()}k valuation, ${Math.round(currentArea).toLocaleString()} m²) against ${compKey} (R ${Math.round(compVal / 1000).toLocaleString()}k valuation, ${Math.round(compArea).toLocaleString()} m²).`}
+              >
+                <ResponsiveContainer width="100%" height={196} minHeight={180} minWidth={1} initialDimension={{ width: 320, height: 196 }}>
+                  <BarChart data={compareChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--surface-300)" opacity={0.25} />
+                    <XAxis dataKey="metric" tick={{ fontSize: 10, fill: 'var(--surface-500)', fontWeight: 'bold' }} />
+                    <YAxis tick={{ fontSize: 9, fill: 'var(--surface-500)' }} />
+                    <RechartsTooltip
+                      contentStyle={{
+                        background: 'var(--surface-900)',
+                        border: '1px solid var(--surface-700)',
+                        borderRadius: '8px',
+                        color: 'var(--surface-50)',
+                        fontSize: '11px',
+                        fontFamily: 'monospace',
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '10px', paddingTop: '5px' }} />
+                    <Bar dataKey={currentKey} fill="var(--color-primary-500)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                    <Bar dataKey={compKey} fill="var(--color-state-warning)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </AccessibleChartContainer>
             </div>
             </div>
             </div>

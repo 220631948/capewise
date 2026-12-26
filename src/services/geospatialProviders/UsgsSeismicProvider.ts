@@ -53,6 +53,7 @@ import type {
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
+import { haversineKilometers } from '@/utils/haversine';
 
 export interface SeismicEventRecord {
   id: string;
@@ -180,7 +181,7 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
         let nearestDistKm: number | null = null;
 
         for (const evt of events) {
-          const dist = this.haversineKm(lat, lon, evt.coordinates[1], evt.coordinates[0]);
+          const dist = haversineKilometers(lat, lon, evt.coordinates[1], evt.coordinates[0]);
           if (nearestDistKm === null || dist < nearestDistKm) {
             nearestDistKm = dist;
             nearest = {
@@ -191,9 +192,9 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
         }
 
         // Known geological fault proximity: Milnerton Fault passes through Table Bay (~18.47, -33.88)
-        const milnertonFaultDist = this.haversineKm(lat, lon, -33.88, 18.47);
+        const milnertonFaultDist = haversineKilometers(lat, lon, -33.88, 18.47);
         // Ceres-Tulbagh zone (~19.31, -33.37)
-        const ceresFaultDist = this.haversineKm(lat, lon, -33.37, 19.31);
+        const ceresFaultDist = haversineKilometers(lat, lon, -33.37, 19.31);
 
         const nearestFaultName = milnertonFaultDist < ceresFaultDist
           ? 'Milnerton Fault Zone (Intraplate Strike-Slip)'
@@ -256,17 +257,5 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
     } catch {
       return [];
     }
-  }
-
-  private haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-    const R = 6371;
-    const dLat = (lat2 - lat1) * (Math.PI / 180);
-    const dLon = (lon2 - lon1) * (Math.PI / 180);
-    const a =
-      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
-      Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
   }
 }

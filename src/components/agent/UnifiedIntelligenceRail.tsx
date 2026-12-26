@@ -49,9 +49,10 @@
  *   - 2026-12-24: Scoped useAgentScratchpadStore subscriptions to atomic
  *     selectors so unrelated querySummary updates do not re-render the rail.
  *   - 2026-12-25: Added explicit run lifecycle state machine (idle, running,
- *     completed, errored, canceled, interrupted), fresh runId minting on every
- *     explicit submit, resume-state cleanup on terminal outcomes, and dedicated
- *     Resume action for mid-stream network interruptions with viewport fallback.
+ *     completed, errored, canceled, interrupted), explicit mode ('run' | 'resume')
+ *     submission with fresh runId minting, session_status handling, dedicated
+ *     Resume Stream recovery with viewport fallback, and server-side cancel
+ *     propagation via POST /api/agent/stream/cancel.
  *
  * AI AGENT NOTES:
  *   - Always use surface-* tokens (surface-50, surface-200, surface-800, etc.)
@@ -160,13 +161,8 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const isRunning = runStatus === 'running';
   // Replay/resume bookkeeping.
   //
-  // The server's ring buffer (server.ts /api/agent/stream) is keyed by the runId
-  // IT minted for the session, but the runId it broadcasts inside every event is
-  // that value suffixed with "-<8 hex>" (agent-core/loop.ts builds it as
-  // `${sessionId}-${traceId.slice(0,8)}`). The two are never equal, so the wire
-  // runId cannot be used as a resume key. The only reliable key is the runId we
-  // supply in the request body, which the server echoes back as its buffer key.
-  //
+  // The server's ring buffer (/api/agent/stream) is keyed by the runId we supply
+  // in the request body, which the server echoes back as its buffer key.
   // Kept in refs, not state: they change on every streamed event and must not
   // re-render the panel.
   const resumeRunIdRef = useRef<string | null>(null);
@@ -262,7 +258,8 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
     setExpandedSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleStop = () => {
+  const handleStop = useCallback(() => {
+    const runIdToCancel = resumeRunIdRef.current;
     runGenerationRef.current += 1;
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -272,7 +269,17 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
     setConnectionNotice(null);
     setFinalAnswer('Agent run canceled by user.');
     setRunStatus('canceled');
-  };
+
+    if (runIdToCancel) {
+      void fetch('/api/agent/stream/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ runId: runIdToCancel }),
+      }).catch(() => {
+        // Ignore network failure during best-effort server cancel notification
+      });
+    }
+  }, [clearResumeState]);
 
   const executeQuery = useCallback(
     async (queryText: string, options?: { resume?: boolean }) => {
@@ -312,26 +319,29 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       let terminalState: RunStatus | null = null;
 
       try {
+        const mode: 'run' | 'resume' = canResume ? 'resume' : 'run';
+        const requestPayload: Record<string, unknown> = {
+          mode,
+          query: trimmed,
+          center: viewportCenter
+            ? { lng: viewportCenter[0], lat: viewportCenter[1] }
+            : undefined,
+          // Fresh runs always mint a new runId with no lastEventId. Only an
+          // explicit Resume after a mid-stream network interruption sends
+          // mode: 'resume', the interrupted runId, and lastEventId (in the body,
+          // not Last-Event-ID, because CORS allowedHeaders omits that header).
+          runId: resumeRunIdRef.current ?? undefined,
+        };
+        if (canResume && lastEventIdRef.current >= 0) {
+          requestPayload.lastEventId = lastEventIdRef.current;
+        }
+
         const response = await fetch('/api/agent/stream', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            query: trimmed,
-            center: viewportCenter
-              ? { lng: viewportCenter[0], lat: viewportCenter[1] }
-              : undefined,
-            // Fresh runs always mint a new runId with no lastEventId. Only an
-            // explicit Resume after a mid-stream network interruption sends the
-            // interrupted runId and lastEventId (in the body, not Last-Event-ID,
-            // because CORS allowedHeaders omits that header).
-            runId: resumeRunIdRef.current ?? undefined,
-            lastEventId:
-              canResume && lastEventIdRef.current >= 0
-                ? lastEventIdRef.current
-                : undefined,
-          }),
+          body: JSON.stringify(requestPayload),
           signal: controller.signal,
         });
 
@@ -353,13 +363,11 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           buffer = lines.pop() ?? '';
 
           for (const messageBlock of lines) {
+            if (runGenerationRef.current !== generation) return;
             const rawLines = messageBlock.split('\n');
             let dataStr = '';
 
             for (const line of rawLines) {
-              // 'id:' drives resume; 'event:' carries the same value as
-              // event.type so it is not needed separately; ': keep-alive'
-              // comment frames have no field and fall through harmlessly.
               if (line.startsWith('id: ')) {
                 const parsed = Number(line.slice(4));
                 if (Number.isFinite(parsed)) lastEventIdRef.current = parsed;
@@ -447,6 +455,19 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 setFinalAnswer(`Error: ${event.message}`);
                 clearResumeState();
                 setRunStatus('errored');
+              } else if (event.type === 'session_status') {
+                if (event.status === 'completed') {
+                  terminalState = 'completed';
+                  setFinalAnswer((prev) => prev || event.message);
+                } else if (event.status === 'canceled') {
+                  terminalState = 'canceled';
+                  setFinalAnswer(event.message);
+                } else {
+                  terminalState = 'errored';
+                  setFinalAnswer(event.message);
+                }
+                clearResumeState();
+                setRunStatus(terminalState);
               }
             } catch {
               // Ignore partial JSON parse errors on chunk boundaries
@@ -456,12 +477,13 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 
         if (runGenerationRef.current !== generation) return;
 
-        // Stream closed cleanly without a terminal done/error frame: treat as interrupted
-        // so the analyst can resume from lastEventId without losing accumulated progress.
+        // Stream closed cleanly without a terminal done/error/session_status frame:
+        // treat as interrupted so the analyst can resume from lastEventId without
+        // losing accumulated progress.
         if (!terminalState) {
           terminalState = 'interrupted';
           setConnectionNotice(
-            'Stream connection closed before analysis completed. Click Resume to continue or Run to start fresh.'
+            'Stream connection closed before analysis completed. Click Resume Stream to continue or Run to start fresh.'
           );
           setRunStatus('interrupted');
         }
@@ -482,7 +504,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           terminalState = 'interrupted';
           const msg = err instanceof Error ? err.message : String(err);
           setConnectionNotice(
-            `Connection interrupted (${msg}). Click Resume to continue from the last received step.`
+            `Connection interrupted (${msg}). Click Resume Stream to continue from the last received step.`
           );
           setRunStatus('interrupted');
         }
@@ -593,7 +615,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                     className="h-8 px-2.5 text-xs rounded-lg flex items-center gap-1 border-state-warning text-state-warning hover:bg-state-warning-bg"
                   >
                     <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                    <span>Resume</span>
+                    <span>Resume Stream</span>
                   </Button>
                 )}
                 <Button
@@ -643,7 +665,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         {steps.length > 0 && (
           <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
             <button
+              type="button"
               onClick={() => toggleSection('steps')}
+              aria-expanded={expandedSections.steps}
+              aria-controls="intelligence-rail-steps-panel"
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
               <div className="flex items-center gap-2">
@@ -655,7 +680,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </button>
 
             {expandedSections.steps && (
-              <div className="divide-y divide-surface-200/60">
+              <div id="intelligence-rail-steps-panel" className="divide-y divide-surface-200/60">
                 {steps.map((step) => (
                   <div key={step.stepId} className="p-3 flex items-start gap-2.5">
                     <div className="mt-0.5 shrink-0">
@@ -695,7 +720,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         {evidenceList.length > 0 && (
           <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
             <button
+              type="button"
               onClick={() => toggleSection('evidence')}
+              aria-expanded={expandedSections.evidence}
+              aria-controls="intelligence-rail-evidence-panel"
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
               <div className="flex items-center gap-2">
@@ -706,7 +734,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </button>
 
             {expandedSections.evidence && (
-              <div className="divide-y divide-surface-200/60">
+              <div id="intelligence-rail-evidence-panel" className="divide-y divide-surface-200/60">
                 {evidenceList.map((item) => {
                   const isHighlighted = activeEvidenceId === item.id;
                   return (
@@ -784,7 +812,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         {finalAnswer && (
           <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
             <button
+              type="button"
               onClick={() => toggleSection('answer')}
+              aria-expanded={expandedSections.answer}
+              aria-controls="intelligence-rail-answer-panel"
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
               <div className="flex items-center gap-2">
@@ -795,7 +826,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </button>
 
             {expandedSections.answer && (
-              <div className="p-3.5 text-surface-800 leading-relaxed whitespace-pre-line text-xs font-sans">
+              <div id="intelligence-rail-answer-panel" className="p-3.5 text-surface-800 leading-relaxed whitespace-pre-line text-xs font-sans">
                 {finalAnswer}
               </div>
             )}
@@ -853,7 +884,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             size="sm"
             onClick={handleSaveToWorkspace}
             disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2.5 text-[11px] flex items-center gap-1 bg-state-success hover:bg-state-success/90 text-surface-50 rounded-lg"
+            className="h-8 px-2.5 text-[11px] flex items-center gap-1 rounded-lg"
           >
             <BookmarkPlus className="w-3.5 h-3.5" />
             <span>Save to Workspace</span>
