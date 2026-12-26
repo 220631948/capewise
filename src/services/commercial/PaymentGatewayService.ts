@@ -31,6 +31,10 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-26 (webhook payment validation): persisted pending checkout sessions in
+ *     commercial_checkout_sessions, enforced merchant_id verification in PayFastPaymentProvider,
+ *     and validated currency, checkout session profile, and ZAR amount sufficiency before
+ *     minting entitlement tokens in PaymentGatewayService.
  *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
  *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
  *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
@@ -101,6 +105,7 @@ export interface WebhookPayload {
   pspReference: string;
   sessionId: string;
   amountZar: number;
+  currency?: string;
   status: 'COMPLETE' | 'FAILED' | 'CANCELLED';
   buyerEmail: string;
   erfNumber: string;
@@ -110,6 +115,73 @@ export interface WebhookPayload {
   sg26?: string;
   sealId?: string;
   metadata?: Record<string, any>;
+}
+
+export interface PendingCheckoutSession {
+  sessionId: string;
+  reference: string;
+  expectedAmountZar: number;
+  currency: 'ZAR';
+  profile: DossierProfile;
+  erfNumber: string;
+  suburb: string;
+  sg26: string | null;
+  buyerEmail: string;
+  uid: string | null;
+  isUpgrade: boolean;
+  upgradeFromOrderId: string | null;
+  status: 'PENDING' | 'COMPLETED';
+  createdAt: string;
+  completedAt?: string;
+  pspReference?: string;
+}
+
+export type WebhookValidationErrorCode =
+  | 'PAYMENT_NOT_COMPLETE'
+  | 'INVALID_CURRENCY'
+  | 'INVALID_PROFILE'
+  | 'INVALID_AMOUNT'
+  | 'UNDERPAID_AMOUNT'
+  | 'SESSION_PROFILE_MISMATCH';
+
+export interface WebhookValidationResult {
+  valid: boolean;
+  code?: WebhookValidationErrorCode;
+  message?: string;
+  expectedAmountZar?: number;
+  session?: PendingCheckoutSession | null;
+}
+
+/**
+ * Verify that a paid ZAR amount meets or exceeds the expected ZAR price using
+ * integer-cents comparison to avoid floating-point rounding false rejections
+ * on formatted decimal strings such as "450.00".
+ */
+export function isAmountSufficientZar(paidAmountZar: unknown, expectedAmountZar: number): boolean {
+  if (typeof paidAmountZar !== 'number' || !Number.isFinite(paidAmountZar) || paidAmountZar <= 0) {
+    return false;
+  }
+  if (typeof expectedAmountZar !== 'number' || !Number.isFinite(expectedAmountZar) || expectedAmountZar <= 0) {
+    return false;
+  }
+  return Math.round(paidAmountZar * 100) >= Math.round(expectedAmountZar * 100);
+}
+
+/**
+ * Verify that a supplied currency code is ZAR (case-insensitive).
+ * Omitted / blank currency is permitted because PayFast ITN is ZAR-only and
+ * does not always emit a currency field.
+ */
+export function isValidCurrencyZar(currency?: unknown): boolean {
+  if (currency === undefined || currency === null) return true;
+  if (typeof currency !== 'string') return false;
+  const trimmed = currency.trim();
+  if (!trimmed) return true;
+  return trimmed.toUpperCase() === 'ZAR';
+}
+
+export function isValidDossierProfile(profile: unknown): profile is DossierProfile {
+  return profile === 'TIER_1_FACTUAL' || profile === 'TIER_2_FEASIBILITY';
 }
 
 export interface WebhookProcessResult {
@@ -620,9 +692,25 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     };
   }
 
+  public verifyMerchantId(rawBody: any): boolean {
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) return false;
+    const expectedMerchantId = this.config.merchantId?.trim();
+    if (!expectedMerchantId) return false;
+    const rawMerchantId = rawBody.merchant_id;
+    const providedMerchantId =
+      typeof rawMerchantId === 'string' || typeof rawMerchantId === 'number'
+        ? String(rawMerchantId).trim()
+        : '';
+    if (!providedMerchantId) return false;
+    const expectedBuf = Buffer.from(expectedMerchantId, 'utf-8');
+    const providedBuf = Buffer.from(providedMerchantId, 'utf-8');
+    return expectedBuf.length === providedBuf.length && crypto.timingSafeEqual(expectedBuf, providedBuf);
+  }
+
   async verifyWebhook(_headers: Record<string, any>, rawBody: any): Promise<boolean> {
     if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) return false;
     if (!this.config.passphrase || !this.config.passphrase.trim()) return false;
+    if (!this.verifyMerchantId(rawBody)) return false;
     const { signature, ...rest } = rawBody;
     if (!signature || typeof signature !== 'string') return false;
 
@@ -984,6 +1072,28 @@ export class PaymentGatewayService {
       },
     });
 
+    const pendingSession: PendingCheckoutSession = {
+      sessionId: session.sessionId,
+      reference,
+      expectedAmountZar: amountZar,
+      currency: 'ZAR',
+      profile: params.profile,
+      erfNumber: params.erfNumber,
+      suburb: params.suburb,
+      sg26: params.sg26 ?? null,
+      buyerEmail: params.buyerEmail.toLowerCase().trim(),
+      uid: params.uid ?? null,
+      isUpgrade,
+      upgradeFromOrderId: params.upgradeFromOrderId ?? null,
+      status: 'PENDING',
+      createdAt: new Date().toISOString(),
+    };
+
+    const sessionDocRef = this.db?.collection('commercial_checkout_sessions').doc(session.sessionId);
+    if (sessionDocRef && typeof sessionDocRef.set === 'function') {
+      await sessionDocRef.set(pendingSession);
+    }
+
     return {
       sessionId: session.sessionId,
       checkoutUrl: session.checkoutUrl,
@@ -993,6 +1103,119 @@ export class PaymentGatewayService {
       isUpgrade,
       isMock: this.provider.name === 'mock',
     };
+  }
+
+  /**
+   * Look up a server-persisted pending checkout session by sessionId.
+   */
+  public async getCheckoutSession(sessionId?: string | null): Promise<PendingCheckoutSession | null> {
+    const cleanId = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (!cleanId || !this.db) return null;
+    const docRef = this.db.collection('commercial_checkout_sessions').doc(cleanId);
+    if (!docRef || typeof docRef.get !== 'function') return null;
+    const snap = await docRef.get();
+    if (!snap?.exists) return null;
+    return snap.data() as PendingCheckoutSession;
+  }
+
+  private evaluateWebhookPayment(
+    payload: WebhookPayload,
+    session: PendingCheckoutSession | null
+  ): WebhookValidationResult {
+    if (payload.status !== 'COMPLETE') {
+      return {
+        valid: false,
+        code: 'PAYMENT_NOT_COMPLETE',
+        message: 'PAYMENT_NOT_COMPLETE',
+      };
+    }
+
+    if (!isValidCurrencyZar(payload.currency)) {
+      return {
+        valid: false,
+        code: 'INVALID_CURRENCY',
+        message: 'INVALID_CURRENCY',
+      };
+    }
+
+    if (!isValidDossierProfile(payload.profile)) {
+      return {
+        valid: false,
+        code: 'INVALID_PROFILE',
+        message: 'INVALID_PROFILE',
+      };
+    }
+
+    if (typeof payload.amountZar !== 'number' || !Number.isFinite(payload.amountZar) || payload.amountZar <= 0) {
+      return {
+        valid: false,
+        code: 'INVALID_AMOUNT',
+        message: 'INVALID_AMOUNT',
+      };
+    }
+
+    if (session) {
+      if (!isValidCurrencyZar(session.currency)) {
+        return {
+          valid: false,
+          code: 'INVALID_CURRENCY',
+          message: 'INVALID_CURRENCY',
+          session,
+        };
+      }
+      if (session.profile !== payload.profile) {
+        return {
+          valid: false,
+          code: 'SESSION_PROFILE_MISMATCH',
+          message: 'SESSION_PROFILE_MISMATCH',
+          expectedAmountZar: session.expectedAmountZar,
+          session,
+        };
+      }
+      if (!isAmountSufficientZar(payload.amountZar, session.expectedAmountZar)) {
+        return {
+          valid: false,
+          code: 'UNDERPAID_AMOUNT',
+          message: 'UNDERPAID_AMOUNT',
+          expectedAmountZar: session.expectedAmountZar,
+          session,
+        };
+      }
+      return {
+        valid: true,
+        expectedAmountZar: session.expectedAmountZar,
+        session,
+      };
+    }
+
+    // Legacy in-flight checkouts without a persisted session document fall back
+    // strictly to canonical full-tier pricing (R199 Tier-1 / R450 Tier-2) so
+    // upgrade deltas (R251) can never be forged without a server-side session.
+    const expectedAmountZar = this.calculatePriceZar(payload.profile).amountZar;
+    if (!isAmountSufficientZar(payload.amountZar, expectedAmountZar)) {
+      return {
+        valid: false,
+        code: 'UNDERPAID_AMOUNT',
+        message: 'UNDERPAID_AMOUNT',
+        expectedAmountZar,
+        session: null,
+      };
+    }
+
+    return {
+      valid: true,
+      expectedAmountZar,
+      session: null,
+    };
+  }
+
+  /**
+   * Validate an incoming commercial webhook payload against currency, canonical
+   * tier pricing, and any persisted server-side checkout session before fulfillment.
+   */
+  public async validateWebhookPayment(payload: WebhookPayload): Promise<WebhookValidationResult> {
+    const session = await this.getCheckoutSession(payload.sessionId);
+    return this.evaluateWebhookPayment(payload, session);
   }
 
   /**
@@ -1058,7 +1281,33 @@ export class PaymentGatewayService {
         message: 'PAYMENT_NOT_COMPLETE',
       };
     }
+    if (!isValidCurrencyZar(payload.currency)) {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'INVALID_CURRENCY',
+      };
+    }
+    if (!isValidDossierProfile(payload.profile)) {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'INVALID_PROFILE',
+      };
+    }
+    if (typeof payload.amountZar !== 'number' || !Number.isFinite(payload.amountZar) || payload.amountZar <= 0) {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'INVALID_AMOUNT',
+      };
+    }
+
     const txRef = this.db.collection('commercial_transactions').doc(payload.pspReference);
+    const cleanSessionId = typeof payload.sessionId === 'string' ? payload.sessionId.trim() : '';
+    const sessionRef = cleanSessionId
+      ? this.db.collection('commercial_checkout_sessions').doc(cleanSessionId)
+      : null;
 
     return this.db.runTransaction(async (transaction: any) => {
       const existingDoc = await transaction.get(txRef);
@@ -1076,6 +1325,17 @@ export class PaymentGatewayService {
         }
       }
 
+      const sessionDoc = sessionRef ? await transaction.get(sessionRef) : null;
+      const persistedSession = sessionDoc?.exists ? (sessionDoc.data() as PendingCheckoutSession) : null;
+      const validation = this.evaluateWebhookPayment(payload, persistedSession);
+      if (!validation.valid) {
+        return {
+          success: false,
+          alreadyProcessed: false,
+          message: validation.code || 'PAYMENT_VALIDATION_FAILED',
+        };
+      }
+
       const dummySealId = payload.sealId || crypto.createHash('sha256').update(payload.pspReference).digest('hex');
       const entitlementToken = this.issueEntitlementToken({
         sealId: dummySealId,
@@ -1086,10 +1346,12 @@ export class PaymentGatewayService {
         durationHours: 24,
       });
 
+      const nowIso = new Date().toISOString();
       const orderData = {
         pspReference: payload.pspReference,
         sessionId: payload.sessionId,
         amountZar: payload.amountZar,
+        currency: 'ZAR',
         buyerEmail: payload.buyerEmail,
         uid: payload.uid || null,
         sg26: payload.sg26 || null,
@@ -1099,11 +1361,19 @@ export class PaymentGatewayService {
         status: 'PAID',
         entitlementToken,
         sealId: dummySealId,
-        paidAt: new Date().toISOString(),
+        paidAt: nowIso,
         expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
       };
 
       await transaction.set(txRef, orderData);
+      if (sessionRef && persistedSession) {
+        await transaction.set(sessionRef, {
+          ...persistedSession,
+          status: 'COMPLETED',
+          completedAt: nowIso,
+          pspReference: payload.pspReference,
+        });
+      }
 
       return {
         success: true,

@@ -220,7 +220,8 @@ describe('Billing & Plans — Atomic Webhook Processor, Idempotency & Cancellati
       gatewayPaymentId: 'pf_itn_9001',
       gatewayId: 'payfast',
       status: 'COMPLETE',
-      amountZar: 1, // Client/payload amount ignored in favor of server PLAN_CATALOG.pro (299)
+      amountZar: 299,
+      currency: 'ZAR',
       subscriptionToken: 'pf_sub_tok_abc',
       now: fixedNow,
     });
@@ -263,6 +264,8 @@ describe('Billing & Plans — Atomic Webhook Processor, Idempotency & Cancellati
       gatewayPaymentId: 'pf_itn_9001',
       gatewayId: 'payfast',
       status: 'COMPLETE',
+      amountZar: 299,
+      currency: 'ZAR',
       now: new Date('2026-12-21T10:05:00.000Z'),
     });
 
@@ -274,6 +277,49 @@ describe('Billing & Plans — Atomic Webhook Processor, Idempotency & Cancellati
     assert.equal(receiptsAfterReplay.length, 1);
     const subAfterReplay = await subStore.getSubscription('tenant-pilot');
     assert.equal(subAfterReplay?.exportsUsed, 1);
+  });
+
+  test('SubscriptionWebhookProcessor rejects underpaid and non-ZAR subscription ITNs without activating plan', async () => {
+    const fakeDb = createFakeFirestore();
+    const processor = new SubscriptionWebhookProcessor({ db: fakeDb as any });
+
+    const underpaid = await processor.process({
+      tenantId: 'tenant-underpaid',
+      planId: 'pro',
+      gatewayPaymentId: 'pf_itn_underpaid_1',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      amountZar: 1,
+      currency: 'ZAR',
+    });
+    assert.equal(underpaid.success, false);
+    assert.equal(underpaid.message, 'UNDERPAID_AMOUNT');
+    assert.equal(underpaid.subscription, undefined);
+
+    const missingAmount = await processor.process({
+      tenantId: 'tenant-underpaid',
+      planId: 'pro',
+      gatewayPaymentId: 'pf_itn_underpaid_2',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+    });
+    assert.equal(missingAmount.success, false);
+    assert.equal(missingAmount.message, 'UNDERPAID_AMOUNT');
+
+    const wrongCurrency = await processor.process({
+      tenantId: 'tenant-underpaid',
+      planId: 'pro',
+      gatewayPaymentId: 'pf_itn_underpaid_3',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      amountZar: 299,
+      currency: 'USD',
+    });
+    assert.equal(wrongCurrency.success, false);
+    assert.equal(wrongCurrency.message, 'INVALID_CURRENCY');
+
+    const subStore = new SubscriptionStore({ db: fakeDb as any });
+    assert.equal(await subStore.getSubscription('tenant-underpaid'), null);
   });
 
   test('SubscriptionStore.cancelSubscriptionAtPeriodEnd schedules cancellation without revoking current period', async () => {

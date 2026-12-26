@@ -41,6 +41,10 @@ regexes = [
     # src/contexts/CompareContext.tsx — storage key constant, not a credential
     # (generic-api-key rule). Intentional fixture value.
     '''capewise_compare_items_v1''',
+    # scripts/payment-webhook-validation.http.test.ts (historical commit 34cd19ba) —
+    # synthetic PayFast subscription token fixture (replaced in HEAD with 'pf_sub_1'),
+    # flagged by generic-api-key rule. Scoped to this exact non-secret test literal.
+    '''pf_sub_tok_valid_1''',
 ]
 
 paths = [

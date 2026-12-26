@@ -247,19 +247,20 @@ describe('B-T2: fail-closed webhook, status guard, secret parity', () => {
 
   test('T2.8 PayFast with PAYFAST_PASSPHRASE accepts valid signature and rejects tampered signature', async () => {
     const state: DbState = {};
-    const passphrase = 'factory_test_passphrase';
+    const signingSalt = 'factory_test_salt';
     const svc = buildPaymentGatewayService(
       makeDb(state) as any,
       {
         PAYFAST_MERCHANT_ID: '10000100',
         PAYFAST_MERCHANT_KEY: 'test_key',
-        PAYFAST_PASSPHRASE: passphrase,
+        PAYFAST_PASSPHRASE: signingSalt,
         PAYMENT_HMAC_SECRET: 'test-secret',
       },
       {}
     )!;
 
     const fields = {
+      merchant_id: '10000100',
       m_payment_id: 'pf_t28',
       payment_status: 'COMPLETE',
       amount_gross: '199.00',
@@ -268,11 +269,20 @@ describe('B-T2: fail-closed webhook, status guard, secret parity', () => {
       Object.keys(fields)
         .sort()
         .map((k) => `${k}=${encodeURIComponent(String((fields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(passphrase)}`;
+        .join('&') + `&passphrase=${encodeURIComponent(signingSalt)}`;
     const validSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
 
     assert.equal(await svc.verifyWebhookSignature({}, { ...fields, signature: validSignature }), true);
     assert.equal(await svc.verifyWebhookSignature({}, { ...fields, signature: '0'.repeat(32) }), false);
+
+    const wrongMerchant = { ...fields, merchant_id: '99999999' };
+    const wrongMerchantString =
+      Object.keys(wrongMerchant)
+        .sort()
+        .map((k) => `${k}=${encodeURIComponent(String((wrongMerchant as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
+        .join('&') + `&passphrase=${encodeURIComponent(signingSalt)}`;
+    const wrongMerchantSig = crypto.createHash('md5').update(wrongMerchantString).digest('hex');
+    assert.equal(await svc.verifyWebhookSignature({}, { ...wrongMerchant, signature: wrongMerchantSig }), false);
   });
 
   test('T2.9 Stripe resolved without STRIPE_WEBHOOK_SECRET fails closed; stale timestamps rejected when configured', async () => {

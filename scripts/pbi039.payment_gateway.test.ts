@@ -327,15 +327,16 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
   });
 
   test('10b. PayFast Webhook Signature: accepts valid signed payload and rejects tampered or malformed signatures', async () => {
-    const passphrase = 'test_passphrase_secret';
+    const signingSalt = 'test_signing_salt_value';
     const pfProvider = new PayFastPaymentProvider({
       merchantId: '10000100',
       merchantKey: '46f0cd694581a',
-      passphrase,
+      passphrase: signingSalt,
       isSandbox: true,
     });
 
     const fields = {
+      merchant_id: '10000100',
       m_payment_id: 'ord_pf_signed_1',
       payment_status: 'COMPLETE',
       amount_gross: '199.00',
@@ -345,10 +346,30 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       Object.keys(fields)
         .sort()
         .map((k) => `${k}=${encodeURIComponent(String((fields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
+        .join('&') + `&passphrase=${encodeURIComponent(signingSalt.trim())}`;
     const validSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
 
     assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: validSignature }), true);
+
+    // Signed payload with mismatched merchant_id must fail closed
+    const wrongMerchantFields = { ...fields, merchant_id: '99999999' };
+    const wrongMerchantString =
+      Object.keys(wrongMerchantFields)
+        .sort()
+        .map((k) => `${k}=${encodeURIComponent(String((wrongMerchantFields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
+        .join('&') + `&passphrase=${encodeURIComponent(signingSalt.trim())}`;
+    const wrongMerchantSig = crypto.createHash('md5').update(wrongMerchantString).digest('hex');
+    assert.equal(await pfProvider.verifyWebhook({}, { ...wrongMerchantFields, signature: wrongMerchantSig }), false);
+
+    // Signed payload missing merchant_id must fail closed
+    const { merchant_id: _omitted, ...missingMerchantFields } = fields;
+    const missingMerchantString =
+      Object.keys(missingMerchantFields)
+        .sort()
+        .map((k) => `${k}=${encodeURIComponent(String((missingMerchantFields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
+        .join('&') + `&passphrase=${encodeURIComponent(signingSalt.trim())}`;
+    const missingMerchantSig = crypto.createHash('md5').update(missingMerchantString).digest('hex');
+    assert.equal(await pfProvider.verifyWebhook({}, { ...missingMerchantFields, signature: missingMerchantSig }), false);
 
     // Tampered signature (same length)
     const tamperedSignature = (validSignature[0] === 'a' ? 'b' : 'a') + validSignature.slice(1);
@@ -804,6 +825,139 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(isValidOrderLookupToken('pf_ord_1234'), false);
       assert.equal(isValidOrderLookupToken('pf_ord_' + 'g'.repeat(32)), false);
       assert.equal(isValidOrderLookupToken(''), false);
+    });
+  });
+
+  describe('Webhook amount, currency, and persisted checkout session validation', () => {
+    test('26. createCheckoutSession persists pending session record and allows verified R251 upgrade delta', async () => {
+      const upgradeSession = await gateway.createCheckoutSession({
+        profile: 'TIER_2_FEASIBILITY',
+        upgradeFromOrderId: 'ord_prior_upgrade_1',
+        priorPaidAmountZar: 199,
+        erfNumber: '8821',
+        suburb: 'Sea Point',
+        sg26: 'C01600010000882100000',
+        buyerEmail: 'UpgradeBuyer@Example.com',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+
+      const stored = mockDbState[`commercial_checkout_sessions/${upgradeSession.sessionId}`];
+      assert.ok(stored, 'pending checkout session must be persisted in Firestore');
+      assert.equal(stored.expectedAmountZar, 251);
+      assert.equal(stored.currency, 'ZAR');
+      assert.equal(stored.profile, 'TIER_2_FEASIBILITY');
+      assert.equal(stored.erfNumber, '8821');
+      assert.equal(stored.suburb, 'Sea Point');
+      assert.equal(stored.sg26, 'C01600010000882100000');
+      assert.equal(stored.buyerEmail, 'upgradebuyer@example.com');
+      assert.equal(stored.status, 'PENDING');
+
+      // Underpaid R199 against R251 upgrade session must be rejected
+      const underpaidUpgrade = await gateway.processWebhookPayment({
+        pspReference: 'pf_upgrade_underpaid',
+        sessionId: upgradeSession.sessionId,
+        amountZar: 199,
+        currency: 'ZAR',
+        status: 'COMPLETE',
+        buyerEmail: 'upgradebuyer@example.com',
+        erfNumber: '8821',
+        suburb: 'Sea Point',
+        profile: 'TIER_2_FEASIBILITY',
+      });
+      assert.equal(underpaidUpgrade.success, false);
+      assert.equal(underpaidUpgrade.message, 'UNDERPAID_AMOUNT');
+      assert.equal(underpaidUpgrade.entitlementToken, undefined);
+
+      // Exact R251 against persisted upgrade session must succeed
+      const validUpgrade = await gateway.processWebhookPayment({
+        pspReference: 'pf_upgrade_valid',
+        sessionId: upgradeSession.sessionId,
+        amountZar: 251,
+        currency: 'ZAR',
+        status: 'COMPLETE',
+        buyerEmail: 'upgradebuyer@example.com',
+        erfNumber: '8821',
+        suburb: 'Sea Point',
+        profile: 'TIER_2_FEASIBILITY',
+      });
+      assert.equal(validUpgrade.success, true);
+      assert.ok(validUpgrade.entitlementToken);
+      assert.equal(mockDbState[`commercial_checkout_sessions/${upgradeSession.sessionId}`].status, 'COMPLETED');
+    });
+
+    test('27. rejects underpaid TIER_2_FEASIBILITY (R1, R199, forged R251 without session) and wrong currency', async () => {
+      for (const badAmount of [1, 199, 251, 449.99, 0, -10, Number.NaN]) {
+        const res = await gateway.processWebhookPayment({
+          pspReference: `pf_underpaid_${String(badAmount)}`,
+          sessionId: 'sess_nonexistent_session',
+          amountZar: badAmount,
+          status: 'COMPLETE',
+          buyerEmail: 'attacker@example.com',
+          erfNumber: '1029',
+          suburb: 'Camps Bay',
+          profile: 'TIER_2_FEASIBILITY',
+        });
+        assert.equal(res.success, false, `amount ${badAmount} must be rejected for TIER_2_FEASIBILITY`);
+        assert.equal(res.entitlementToken, undefined);
+        assert.equal(mockDbState[`commercial_transactions/pf_underpaid_${String(badAmount)}`], undefined);
+      }
+
+      // Wrong currency must be rejected even with R450
+      const wrongCurrency = await gateway.processWebhookPayment({
+        pspReference: 'pf_wrong_currency_usd',
+        sessionId: 'sess_wrong_currency',
+        amountZar: 450,
+        currency: 'USD',
+        status: 'COMPLETE',
+        buyerEmail: 'attacker@example.com',
+        erfNumber: '1029',
+        suburb: 'Camps Bay',
+        profile: 'TIER_2_FEASIBILITY',
+      });
+      assert.equal(wrongCurrency.success, false);
+      assert.equal(wrongCurrency.message, 'INVALID_CURRENCY');
+      assert.equal(wrongCurrency.entitlementToken, undefined);
+
+      // Valid R450 TIER_2_FEASIBILITY succeeds
+      const validTier2 = await gateway.processWebhookPayment({
+        pspReference: 'pf_valid_tier2_450',
+        sessionId: 'sess_valid_tier2_legacy',
+        amountZar: Number('450.00'),
+        currency: 'ZAR',
+        status: 'COMPLETE',
+        buyerEmail: 'buyer@example.com',
+        erfNumber: '1029',
+        suburb: 'Camps Bay',
+        profile: 'TIER_2_FEASIBILITY',
+      });
+      assert.equal(validTier2.success, true);
+      assert.ok(validTier2.entitlementToken);
+    });
+
+    test('28. rejects webhook claiming TIER_2_FEASIBILITY for a persisted TIER_1_FACTUAL checkout session', async () => {
+      const tier1Session = await gateway.createCheckoutSession({
+        profile: 'TIER_1_FACTUAL',
+        erfNumber: '1029',
+        suburb: 'Camps Bay',
+        buyerEmail: 'buyer@example.com',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+
+      const forgedTierUpgrade = await gateway.processWebhookPayment({
+        pspReference: 'pf_profile_mismatch',
+        sessionId: tier1Session.sessionId,
+        amountZar: 199,
+        status: 'COMPLETE',
+        buyerEmail: 'buyer@example.com',
+        erfNumber: '1029',
+        suburb: 'Camps Bay',
+        profile: 'TIER_2_FEASIBILITY',
+      });
+      assert.equal(forgedTierUpgrade.success, false);
+      assert.equal(forgedTierUpgrade.message, 'SESSION_PROFILE_MISMATCH');
+      assert.equal(forgedTierUpgrade.entitlementToken, undefined);
     });
   });
 });
