@@ -10,6 +10,7 @@ build/
 coverage/
 .deploy/
 uploads/
+functions/lib/
 
 # Logs
 *.log

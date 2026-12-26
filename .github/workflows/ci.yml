@@ -20,7 +20,7 @@
 #   - jobs.tests (4-leg parallel sharded test:discover matrix: shard 1/4..4/4)
 #   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
-#   - jobs.functions-build (Cloud Functions npm ci + TypeScript build for functions/)
+#   - jobs.functions-build (Cloud Functions git-tracking guard, firebase.json predeploy check, npm ci + TypeScript build for functions/)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
@@ -62,6 +62,8 @@
 #     into security-compliance to block newly orphaned non-UI and UI modules.
 #   - 2026-12-25: retired legacy main branch from push/pull_request triggers; master is
 #     the sole trunk branch.
+#   - 2026-12-26: added fail-closed checks to jobs.functions-build verifying functions/lib/
+#     is untracked in git and firebase.json functions.predeploy runs npm ci + build.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -322,12 +324,52 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify functions/lib is not tracked in git
+        shell: bash
+        run: |
+          set -euo pipefail
+          tracked="$(git ls-files functions/lib)"
+          if [ -n "$tracked" ]; then
+            echo "ERROR: Compiled Cloud Functions artifacts under functions/lib/ must not be tracked in git:" >&2
+            echo "$tracked" >&2
+            exit 1
+          fi
+
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.nvmrc'
           cache: npm
           cache-dependency-path: functions/package-lock.json
+
+      - name: Verify firebase.json functions.predeploy hooks
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const cfg = JSON.parse(fs.readFileSync("firebase.json", "utf8"));
+            const predeploy = cfg?.functions?.predeploy;
+            const required = [
+              "npm --prefix functions ci",
+              "npm --prefix functions run build",
+            ];
+            if (!Array.isArray(predeploy)) {
+              console.error("ERROR: firebase.json functions.predeploy must be an array.");
+              process.exit(1);
+            }
+            const missing = required.filter((cmd) => !predeploy.includes(cmd));
+            if (missing.length > 0) {
+              console.error("ERROR: firebase.json functions.predeploy is missing required commands:", missing);
+              process.exit(1);
+            }
+            const ciIdx = predeploy.indexOf(required[0]);
+            const buildIdx = predeploy.indexOf(required[1]);
+            if (ciIdx > buildIdx) {
+              console.error("ERROR: firebase.json functions.predeploy must run npm ci before npm run build.");
+              process.exit(1);
+            }
+          '
 
       - name: Install functions dependencies
         run: npm --prefix functions ci
