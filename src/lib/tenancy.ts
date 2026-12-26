@@ -59,6 +59,8 @@ export interface TenantSettingsValues {
   themeAccent: string;
   whiteLabeling: boolean;
   defaultZoom: string;
+  logoUrl: string;
+  customDisclaimer: string;
 }
 
 export const DEFAULT_TENANT_SETTINGS: Omit<TenantSettingsValues, 'name'> = {
@@ -73,6 +75,8 @@ export const DEFAULT_TENANT_SETTINGS: Omit<TenantSettingsValues, 'name'> = {
   themeAccent: 'indigo',
   whiteLabeling: false,
   defaultZoom: '11',
+  logoUrl: '',
+  customDisclaimer: '',
 };
 
 export interface Tenant {
@@ -103,6 +107,8 @@ export interface Tenant {
   themeAccent?: string;
   whiteLabeling?: boolean;
   defaultZoom?: string;
+  logoUrl?: string;
+  customDisclaimer?: string;
 }
 
 export function resolveTenantSettings(tenant?: Partial<Tenant> | null): TenantSettingsValues {
@@ -119,6 +125,8 @@ export function resolveTenantSettings(tenant?: Partial<Tenant> | null): TenantSe
     themeAccent: tenant?.themeAccent ?? DEFAULT_TENANT_SETTINGS.themeAccent,
     whiteLabeling: tenant?.whiteLabeling ?? DEFAULT_TENANT_SETTINGS.whiteLabeling,
     defaultZoom: tenant?.defaultZoom ?? DEFAULT_TENANT_SETTINGS.defaultZoom,
+    logoUrl: tenant?.logoUrl ?? DEFAULT_TENANT_SETTINGS.logoUrl,
+    customDisclaimer: tenant?.customDisclaimer ?? DEFAULT_TENANT_SETTINGS.customDisclaimer,
   };
 }
 

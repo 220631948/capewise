@@ -62,6 +62,11 @@ import {
 } from '../../services/reports/ReportSealEngine.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
+import { resolveServerTenantBranding } from '../../services/branding/enterpriseEligibility.ts';
+import {
+  buildBrandedFilename,
+  embedBrandingLogoInPdf,
+} from '../../services/branding/pdfBrandingAdapter.ts';
 
 export interface ValuationAppealPacketDependencies {
   getDb: () => any;
@@ -156,8 +161,13 @@ export function createValuationAppealPacketHandler(
         const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
         const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
 
-        const primary = rgb(0.055, 0.596, 0.851);
-        const primaryDark = rgb(0.03, 0.40, 0.60);
+        const resolvedBranding = await resolveServerTenantBranding(getDb(), tenantId);
+        const primary = resolvedBranding.isWhiteLabeled
+          ? rgb(resolvedBranding.primaryRgb.r, resolvedBranding.primaryRgb.g, resolvedBranding.primaryRgb.b)
+          : rgb(0.055, 0.596, 0.851);
+        const primaryDark = resolvedBranding.isWhiteLabeled
+          ? rgb(resolvedBranding.primaryDarkRgb.r, resolvedBranding.primaryDarkRgb.g, resolvedBranding.primaryDarkRgb.b)
+          : rgb(0.03, 0.40, 0.60);
         const surface900 = rgb(0.06, 0.09, 0.16);
         const surface700 = rgb(0.20, 0.25, 0.35);
         const surface500 = rgb(0.39, 0.45, 0.55);
@@ -179,9 +189,26 @@ export function createValuationAppealPacketHandler(
 
         // Banner Header
         page1.drawRectangle({ x: 0, y: pageHeight - 64, width: pageWidth, height: 64, color: primary });
-        drawTextOnPage(page1, 'CITY OF CAPE TOWN - VALUATION SERVICES DIRECTORATE', margin, pageHeight - 24, 11, rgb(1, 1, 1), fontBold);
-        drawTextOnPage(page1, 'LOCAL GOVERNMENT: MUNICIPAL PROPERTY RATES ACT (ACT NO. 6 OF 2004)', margin, pageHeight - 38, 7.5, rgb(0.9, 0.96, 1), fontBold);
-        drawTextOnPage(page1, `FORM ${isCommercial ? 'B: NON-RESIDENTIAL' : 'A: RESIDENTIAL'} - FORMAL NOTICE OF OBJECTION (SECTION 49)`, margin, pageHeight - 52, 8.5, rgb(1, 0.95, 0.7), fontBold);
+        const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+          maxWidth: 38,
+          maxHeight: 38,
+        });
+        let p1HeaderX = margin;
+        if (embeddedLogo) {
+          page1.drawImage(embeddedLogo.image, {
+            x: margin,
+            y: pageHeight - 32 - embeddedLogo.height / 2,
+            width: embeddedLogo.width,
+            height: embeddedLogo.height,
+          });
+          p1HeaderX = margin + embeddedLogo.width + 10;
+        }
+        drawTextOnPage(page1, 'CITY OF CAPE TOWN - VALUATION SERVICES DIRECTORATE', p1HeaderX, pageHeight - 24, 11, rgb(1, 1, 1), fontBold);
+        drawTextOnPage(page1, 'LOCAL GOVERNMENT: MUNICIPAL PROPERTY RATES ACT (ACT NO. 6 OF 2004)', p1HeaderX, pageHeight - 38, 7.5, rgb(0.9, 0.96, 1), fontBold);
+        drawTextOnPage(page1, `FORM ${isCommercial ? 'B: NON-RESIDENTIAL' : 'A: RESIDENTIAL'} - FORMAL NOTICE OF OBJECTION (SECTION 49)`, p1HeaderX, pageHeight - 52, 8.5, rgb(1, 0.95, 0.7), fontBold);
+        if (resolvedBranding.isWhiteLabeled) {
+          drawTextOnPage(page1, `PREPARED BY: ${resolvedBranding.displayNameUpper.slice(0, 32)}`, pageWidth - margin - 170, pageHeight - 22, 6.5, rgb(1, 1, 1), fontBold);
+        }
 
         let p1Cursor = pageHeight - 82;
 
@@ -278,8 +305,11 @@ export function createValuationAppealPacketHandler(
         drawTextOnPage(page1, `PROJECTED 5-YEAR VALUATION CYCLE SAVINGS: R ${fiveYearSavings.toLocaleString()} ZAR (CUMULATIVE TAX RELIEF)`, margin + 12, p1Cursor - 68, 8, primaryDark, fontBold);
 
         // Page 1 Footer
+        const footerBrandPrefix = resolvedBranding.isWhiteLabeled
+          ? `${resolvedBranding.displayNameUpper}  ·  `
+          : '';
         page1.drawRectangle({ x: 0, y: 0, width: pageWidth, height: 24, color: surface900 });
-        drawTextOnPage(page1, `CITY OF CAPE TOWN MPRA OBJECTION DOSSIER  ·  ${objectionNumber}  ·  PAGE 1 OF 2`, margin, 9, 6, rgb(0.8, 0.84, 0.88), fontMono);
+        drawTextOnPage(page1, `${footerBrandPrefix}CITY OF CAPE TOWN MPRA OBJECTION DOSSIER  ·  ${objectionNumber}  ·  PAGE 1 OF 2`, margin, 9, 6, rgb(0.8, 0.84, 0.88), fontMono);
 
         // ================= PAGE 2 =================
         const page2 = pdfDoc.addPage([pageWidth, pageHeight]);
@@ -398,13 +428,24 @@ export function createValuationAppealPacketHandler(
         page2.drawLine({ start: { x: margin + 370, y: p2Cursor }, end: { x: pageWidth - margin, y: p2Cursor }, color: surface900, thickness: 1 });
         drawTextOnPage(page2, 'COMMISSIONER OF OATHS STAMP', margin + 370, p2Cursor - 10, 6, surface500, fontBold);
 
+        if (resolvedBranding.customDisclaimer) {
+          drawTextOnPage(page2, resolvedBranding.customDisclaimer.slice(0, 115), margin, 30, 5.5, surface500);
+        }
+
         // Page 2 Footer
         page2.drawRectangle({ x: 0, y: 0, width: pageWidth, height: 24, color: surface900 });
-        drawTextOnPage(page2, `CITY OF CAPE TOWN MPRA OBJECTION DOSSIER  ·  ${objectionNumber}  ·  PAGE 2 OF 2`, margin, 9, 6, rgb(0.8, 0.84, 0.88), fontMono);
+        drawTextOnPage(page2, `${footerBrandPrefix}CITY OF CAPE TOWN MPRA OBJECTION DOSSIER  ·  ${objectionNumber}  ·  PAGE 2 OF 2`, margin, 9, 6, rgb(0.8, 0.84, 0.88), fontMono);
 
         const pdfBytes = await pdfDoc.save();
         const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
-        const filename = `coct_mpra_objection_erf_${erfNumber}_${Date.now()}.pdf`;
+        const filename = buildBrandedFilename(
+          resolvedBranding,
+          `mpra_objection_erf_${erfNumber}_${Date.now()}.pdf`,
+          {
+            defaultFilename: `coct_mpra_objection_erf_${erfNumber}_${Date.now()}.pdf`,
+            lowercase: true,
+          }
+        );
 
         // Cryptographic Report Sealing & Usage Tracking (bound to verified auth tenantId)
         const sealDigest = computeCanonicalPayloadDigest({

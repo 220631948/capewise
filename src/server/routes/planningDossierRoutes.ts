@@ -58,7 +58,11 @@ import type { RequestHandler } from 'express';
 import crypto from 'crypto';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from '../../services/planning/HousingSuitabilityService.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
-import { TenantBrandingStore } from '../../services/branding/TenantBrandingStore.ts';
+import { resolveServerTenantBranding } from '../../services/branding/enterpriseEligibility.ts';
+import {
+  buildBrandedFilename,
+  embedBrandingLogoInPdf,
+} from '../../services/branding/pdfBrandingAdapter.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
@@ -153,13 +157,14 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
       const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
 
-      // Fetch Tenant White-Label Branding (PBI-017)
-      const brandingStore = new TenantBrandingStore({ db: getDb() as any });
-      const brandingResult = await brandingStore.getBranding(tenantId);
-      const tenantBranding = brandingResult.config;
-      const brandColors = TenantBrandingStore.hexToRgbRatio(tenantBranding.primaryColorHex);
-      const primary = rgb(brandColors.r, brandColors.g, brandColors.b);
-      const agencyDisplayName = tenantBranding.agencyName || 'CAPEWISE URBAN PROPERTY INTELLIGENCE';
+      // Fetch Tenant White-Label Branding with Enterprise tier enforcement
+      const resolvedBranding = await resolveServerTenantBranding(getDb(), tenantId);
+      const primary = rgb(
+        resolvedBranding.primaryRgb.r,
+        resolvedBranding.primaryRgb.g,
+        resolvedBranding.primaryRgb.b
+      );
+      const agencyDisplayName = resolvedBranding.displayName;
 
       const surface900 = rgb(0.06, 0.09, 0.16);
       const surface500 = rgb(0.39, 0.45, 0.55);
@@ -174,8 +179,22 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       // Header Banner
       page.drawRectangle({ x: 0, y: 842 - 56, width: 595, height: 56, color: primary });
-      drawText(agencyDisplayName.toUpperCase(), margin, 842 - 24, 13, rgb(1, 1, 1), fontBold);
-      drawText('CRYPTOGRAPHIC DUE DILIGENCE DOSSIER & STATUTORY PLANNING ASSESSMENT', margin, 842 - 40, 7.5, rgb(0.9, 0.96, 1), fontBold);
+      const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+        maxWidth: 34,
+        maxHeight: 34,
+      });
+      let headerTextX = margin;
+      if (embeddedLogo) {
+        page.drawImage(embeddedLogo.image, {
+          x: margin,
+          y: 842 - 28 - embeddedLogo.height / 2,
+          width: embeddedLogo.width,
+          height: embeddedLogo.height,
+        });
+        headerTextX = margin + embeddedLogo.width + 10;
+      }
+      drawText(agencyDisplayName.toUpperCase(), headerTextX, 842 - 24, 13, rgb(1, 1, 1), fontBold);
+      drawText('CRYPTOGRAPHIC DUE DILIGENCE DOSSIER & STATUTORY PLANNING ASSESSMENT', headerTextX, 842 - 40, 7.5, rgb(0.9, 0.96, 1), fontBold);
 
       let cursorY = 842 - 76;
 
@@ -245,10 +264,13 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
       cursorY -= 14;
 
-      const disclaimer = tenantBranding.customDisclaimer || 'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect City of Cape Town sliding statutory tariff bands. This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
-      drawText(disclaimer.slice(0, 110), margin, cursorY, 5.5, surface500);
-      drawText(disclaimer.slice(110, 220), margin, cursorY - 8, 5.5, surface500);
-      drawText(disclaimer.slice(220), margin, cursorY - 16, 5.5, surface500);
+      const statutoryDisclaimer = 'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect City of Cape Town sliding statutory tariff bands. This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
+      drawText(statutoryDisclaimer.slice(0, 110), margin, cursorY, 5.5, surface500);
+      drawText(statutoryDisclaimer.slice(110, 220), margin, cursorY - 8, 5.5, surface500);
+      drawText(statutoryDisclaimer.slice(220), margin, cursorY - 16, 5.5, surface500);
+      if (resolvedBranding.customDisclaimer) {
+        drawText(resolvedBranding.customDisclaimer.slice(0, 110), margin, cursorY - 26, 5.5, surface900);
+      }
 
       // Footer with Non-Negotiable Cryptographic Seal Attestation Badge
       page.drawRectangle({ x: 0, y: 0, width: 595, height: 26, color: surface900 });
@@ -256,7 +278,14 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       const pdfBytes = await pdfDoc.save();
       const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
-      const filename = `capewise_dossier_erf_${erfNumber}_${Date.now()}.pdf`;
+      const filename = buildBrandedFilename(
+        resolvedBranding,
+        `dossier_erf_${erfNumber}_${Date.now()}.pdf`,
+        {
+          defaultFilename: `capewise_dossier_erf_${erfNumber}_${Date.now()}.pdf`,
+          lowercase: true,
+        }
+      );
 
       // Record in persistent Firestore /report_seals and deduct entitlement quota
       const db = getDb();

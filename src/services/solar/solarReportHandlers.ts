@@ -77,6 +77,7 @@ import { assessPermissions } from './solarPermissionsService';
 import { checkTariffStaleness } from './tariffStalenessMonitor';
 import { generateDossierPdf } from './solarDossierPdfService';
 import type { SolarDossierPdfOptions } from './solarDossierPdfService';
+import { resolveServerTenantBranding } from '../branding/enterpriseEligibility';
 import {
   DEFAULT_SIMULATION_SEED,
   DEFAULT_SYSTEM_CAPEX_ZAR,
@@ -205,11 +206,21 @@ export function createSolarDossierHandler(
       };
 
       const sealDb = deps.getSealStoreDb?.() ?? null;
+      const tenantId =
+        typeof req.auth?.identity?.tenantId === 'string' && req.auth.identity.tenantId.trim()
+          ? req.auth.identity.tenantId.trim()
+          : null;
+      const resolvedBranding =
+        sealDb && tenantId
+          ? await resolveServerTenantBranding(sealDb, tenantId)
+          : null;
+
       const result = await generateDossierPdf(dossier, {
         tier: tier as 'PLAIN' | 'SEALED',
         ...(sealDb ? { sealStoreDb: sealDb } : {}),
         generatedByUserId,
         assumptionsNotice: SOLAR_DEMO_FIXTURE_NOTICE,
+        ...(resolvedBranding ? { branding: resolvedBranding } : {}),
       });
 
       res.json({

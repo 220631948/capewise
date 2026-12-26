@@ -667,6 +667,10 @@ import {
   evaluateEnrichmentTenantAccess,
   validatePropertyEnrichmentId,
 } from './src/server/routes/propertyEnrichmentRoutes.ts';
+import {
+  createGetTenantBrandingHandler,
+  createSaveTenantBrandingHandler,
+} from './src/server/routes/tenantBrandingRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
 const impersonateLimiter = rateLimit({
@@ -729,6 +733,13 @@ const adminWriteLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const tenantBrandingReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -2156,6 +2167,21 @@ async function startServer() {
       return sendSafeError(res, err, { message: 'Internal failure revoking invite' });
     }
   });
+
+  // Unified Tenant White-Label Branding API (reads/writes /tenants/{tenantId}/settings/branding)
+  const tenantBrandingDeps = { getDb, sanitizeAgentText };
+  app.get(
+    '/api/tenants/branding',
+    tenantBrandingReadLimiter,
+    requireAuth(),
+    createGetTenantBrandingHandler(tenantBrandingDeps)
+  );
+  app.put(
+    '/api/tenants/branding',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    createSaveTenantBrandingHandler(tenantBrandingDeps)
+  );
 
   // Tenant-scoped member invitation with seat limit enforcement & automated onboarding email
   app.post('/api/tenants/invites', adminRequireRole(['tenant_admin', 'owner', 'super_admin']), adminWriteLimiter, async (req, res) => {
