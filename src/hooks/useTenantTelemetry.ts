@@ -39,7 +39,7 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { auth } from '@/lib/firebase';
-import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import type { TenantTelemetrySummary } from '@/types/tenantTelemetry';
 
 export interface UseTenantTelemetryResult {
@@ -50,7 +50,7 @@ export interface UseTenantTelemetryResult {
 }
 
 export function useTenantTelemetry(): UseTenantTelemetryResult {
-  const { user } = useAuth();
+  const { user = null } = useOptionalAuth() ?? {};
   const [telemetry, setTelemetry] = useState<TenantTelemetrySummary | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(Boolean(user));
   const [error, setError] = useState<string | null>(null);

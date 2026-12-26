@@ -35,15 +35,16 @@
  *     Team directory UI; impersonation sessions; user creation
  *
  * CHANGE NOTES:
- *   - Some stat values are hardcoded fallbacks
+ *   - 2026-12-26: Replaced hardcoded DEMO counts on Active Projects, Drawings & Parcels,
+ *     and Active Tasks & Checklists with live Firestore queries (getCountFromServer for
+ *     tenant-scoped saved_projects and drawings; ownerUid-scoped open tasks).
  *   - Error feedback via useToast (no native alert()).
- *   - TRACK R10: non-live stats carry explicit DEMO badges; memberCount is live from Firestore
  *   - 2026-09-04 UI/UX: team table gains sr-only caption, scope=col, tabular-nums;
- *     role pill minimum 11px; DEMO badge minimum 11px.
+ *     role pill minimum 11px.
  *   - 2026-09-04 UI/UX: team search placeholder names name-or-email pattern.
  *
  * AI AGENT NOTES:
- *   - memberCount derives from Firestore query results
+ *   - All four headline stat cards derive from live Firestore queries
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
@@ -51,7 +52,7 @@ import { useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { collection, query, where, getDocs, getCountFromServer } from 'firebase/firestore';
 import { Building2, Users, FolderKanban, Activity, LogIn, Search, RefreshCw, Key, UserPlus } from 'lucide-react';
 import { AuditTrail } from '@/components/audit/AuditTrail';
 import { CreateUserModal } from '@/components/admin/CreateUserModal';
@@ -60,12 +61,84 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
 import { useTenantTelemetry } from '@/hooks/useTenantTelemetry';
 
+export interface TenantDashboardStats {
+  memberCount: number;
+  projectCount: number;
+  drawingsCount: number;
+  activeTasks: number;
+}
+
+export interface TenantDashboardSnapshot {
+  users: any[];
+  stats: TenantDashboardStats;
+}
+
 export interface TenantDashboardProps {
   telemetryHook?: typeof useTenantTelemetry;
+  statsLoader?: (tenantId: string, ownerUid?: string) => Promise<TenantDashboardSnapshot>;
+}
+
+export async function fetchTenantDashboardData(
+  tenantId: string,
+  ownerUid?: string,
+): Promise<TenantDashboardSnapshot> {
+  const usersQuery = query(collection(db, 'user_profiles'), where('tenantId', '==', tenantId));
+  const projectsQuery = query(collection(db, 'saved_projects'), where('tenantId', '==', tenantId));
+  const drawingsQuery = query(collection(db, 'drawings'), where('tenantId', '==', tenantId));
+  const tasksPromise = ownerUid
+    ? getDocs(query(collection(db, 'tasks'), where('ownerUid', '==', ownerUid)))
+    : Promise.resolve(null);
+
+  const [usersResult, projectsResult, drawingsResult, tasksResult] = await Promise.allSettled([
+    getDocs(usersQuery),
+    getCountFromServer(projectsQuery),
+    getCountFromServer(drawingsQuery),
+    tasksPromise,
+  ]);
+
+  if (usersResult.status === 'rejected') {
+    throw usersResult.reason;
+  }
+
+  const items = usersResult.value.docs.map((doc) => ({
+    id: doc.id,
+    ...doc.data(),
+  }));
+  const uniqueItems = Array.from(new Map(items.map((item) => [item.id, item])).values());
+
+  const projectCount =
+    projectsResult.status === 'fulfilled' ? projectsResult.value.data().count : 0;
+  const drawingsCount =
+    drawingsResult.status === 'fulfilled' ? drawingsResult.value.data().count : 0;
+  const activeTasks =
+    tasksResult.status === 'fulfilled' && tasksResult.value
+      ? tasksResult.value.docs.filter((doc) => doc.data().status !== 'done').length
+      : 0;
+
+  if (projectsResult.status === 'rejected') {
+    console.warn('Failed to fetch tenant project count:', projectsResult.reason);
+  }
+  if (drawingsResult.status === 'rejected') {
+    console.warn('Failed to fetch tenant drawings count:', drawingsResult.reason);
+  }
+  if (tasksResult.status === 'rejected') {
+    console.warn('Failed to fetch open tasks count:', tasksResult.reason);
+  }
+
+  return {
+    users: uniqueItems,
+    stats: {
+      memberCount: uniqueItems.length,
+      projectCount,
+      drawingsCount,
+      activeTasks,
+    },
+  };
 }
 
 export const TenantDashboard: React.FC<TenantDashboardProps> = ({
   telemetryHook,
+  statsLoader = fetchTenantDashboardData,
 } = {}) => {
   useRouteMeta({ title: 'Workspace Administration — CapeWise GIS' });
   const navigate = useNavigate();
@@ -79,41 +152,49 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
     refresh: refreshTelemetry,
   } = resolvedUseTelemetry();
   const [users, setUsers] = useState<any[]>([]);
+  const [stats, setStats] = useState<TenantDashboardStats>({
+    memberCount: 0,
+    projectCount: 0,
+    drawingsCount: 0,
+    activeTasks: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [impingUid, setImpingUid] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   const loadData = async (forceTelemetryRefresh = false) => {
-    if (!profile?.tenantId) return;
+    if (!profile?.tenantId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      // Find team members and refresh backend telemetry totals in parallel
-      const uRef = collection(db, 'user_profiles');
-      const q = query(uRef, where('tenantId', '==', profile.tenantId));
-      const [snap] = await Promise.all([
-        getDocs(q),
+      const [snapshot] = await Promise.all([
+        statsLoader(profile.tenantId, profile.uid),
         forceTelemetryRefresh ? refreshTelemetry(true) : Promise.resolve(null),
       ]);
-      const items = snap.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-      const uniqueItems = Array.from(new Map(items.map(item => [item.id, item])).values());
-      setUsers(uniqueItems);
+      setUsers(snapshot.users);
+      setStats(snapshot.stats);
       toast({
-        title: "Workspace Synced",
-        description: `Synced ${uniqueItems.length} team members.`,
-        variant: "default"
+        title: 'Workspace Synced',
+        description: `Synced ${snapshot.stats.memberCount} team members and live workspace counts.`,
+        variant: 'default',
       });
     } catch (e: any) {
-      console.warn("Failed to fetch workspace team members:", e);
+      console.warn('Failed to fetch tenant specifics from Firestore:', e);
       toast({
-        title: "Load Error",
-        description: `Error fetching workspace users: ${e.message}`,
-        variant: "destructive"
+        title: 'Load Error',
+        description: `Error fetching tenant workspace data: ${e.message}`,
+        variant: 'destructive',
       });
       setUsers([]);
+      setStats({
+        memberCount: 0,
+        projectCount: 0,
+        drawingsCount: 0,
+        activeTasks: 0,
+      });
     } finally {
       setLoading(false);
     }
@@ -190,35 +271,35 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
         </div>
       </div>
 
-      {/* Authoritative Organization-Wide Telemetry Stat Cards */}
+      {/* Authoritative Organization-Wide Telemetry Stat Cards (with live Firestore fallback) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           {
             label: 'Total Workspace Team',
-            value: telemetry ? telemetry.totals.userProfiles : (isTelemetryLoading ? '—' : users.length),
+            value: telemetry ? telemetry.totals.userProfiles : (isTelemetryLoading ? '—' : stats.memberCount),
             icon: Users,
             desc: 'Registered active analysts',
             color: 'text-state-success bg-state-success-bg dark:bg-state-success/10 border-state-success-border dark:border-state-success/20',
           },
           {
             label: 'Active Projects',
-            value: telemetry ? telemetry.totals.savedProjects : (isTelemetryLoading ? '—' : 0),
+            value: telemetry ? telemetry.totals.savedProjects : (isTelemetryLoading ? '—' : stats.projectCount),
             icon: FolderKanban,
-            desc: 'Organization spatial workspaces',
+            desc: telemetry ? 'Organization spatial workspaces' : 'Saved tenant workspaces',
             color: 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-500/10 border-primary-100 dark:border-primary-500/20',
           },
           {
             label: 'Drawings & Parcels',
-            value: telemetry ? telemetry.totals.drawings : (isTelemetryLoading ? '—' : 0),
+            value: telemetry ? telemetry.totals.drawings : (isTelemetryLoading ? '—' : stats.drawingsCount),
             icon: Activity,
             desc: telemetry ? `${telemetry.totals.bookmarks} saved bookmarks` : 'Layer annotations created',
             color: 'text-state-warning bg-state-warning-bg dark:bg-state-warning/10 border-state-warning-border dark:border-state-warning/20',
           },
           {
             label: 'Active Tasks & Checklists',
-            value: telemetry ? telemetry.totals.openTasks : (isTelemetryLoading ? '—' : 0),
+            value: telemetry ? telemetry.totals.openTasks : (isTelemetryLoading ? '—' : stats.activeTasks),
             icon: Key,
-            desc: telemetry ? `${telemetry.totals.tasks} total workspace tasks` : 'Open workspace tasks',
+            desc: telemetry ? `${telemetry.totals.tasks} total workspace tasks` : 'Your open checklist items',
             color: 'text-state-error bg-state-error-bg dark:bg-state-error/10 border-state-error-border dark:border-state-error/20',
           },
         ].map((item) => (
@@ -238,7 +319,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
               </span>
             </div>
             <div className={`p-3 rounded-lg border ${item.color} shrink-0`}>
-              <item.icon className="w-5 h-5" />
+              <item.icon className="w-5 h-5" aria-hidden="true" />
             </div>
           </div>
         ))}

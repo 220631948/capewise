@@ -48,6 +48,9 @@ import { useNavigate } from 'react-router';
 import { useProjects } from '@/hooks/useProjects';
 import { useTenantTelemetry } from '@/hooks/useTenantTelemetry';
 import { useOnboardingState } from '@/hooks/useOnboardingState';
+import { useTasks } from '@/hooks/useTasks';
+import { useWatchlists } from '@/hooks/useWatchlists';
+import { useBookmarks } from '@/hooks/useBookmarks';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { TriPanelDashboard } from '@/components/dashboard/TriPanelDashboard';
 import { Skeleton, CollectionStateView, ErrorState, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
@@ -58,6 +61,9 @@ export interface DashboardPageProps {
   useProjectsHook?: typeof useProjects;
   telemetryHook?: typeof useTenantTelemetry;
   onboardingHook?: typeof useOnboardingState;
+  tasksHook?: typeof useTasks;
+  watchlistsHook?: typeof useWatchlists;
+  bookmarksHook?: typeof useBookmarks;
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
@@ -65,11 +71,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   useProjectsHook,
   telemetryHook,
   onboardingHook,
+  tasksHook,
+  watchlistsHook,
+  bookmarksHook,
 } = {}) => {
   useRouteMeta({ title: 'Dashboard — CapeWise GIS' });
   const resolvedUseProjects = projectsHook ?? useProjectsHook ?? useProjects;
   const resolvedUseTelemetry = telemetryHook ?? useTenantTelemetry;
   const resolvedUseOnboarding = onboardingHook ?? useOnboardingState;
+  const resolvedUseTasks = tasksHook ?? useTasks;
+  const resolvedUseWatchlists = watchlistsHook ?? useWatchlists;
+  const resolvedUseBookmarks = bookmarksHook ?? useBookmarks;
 
   const { projects, isLoading, error, fetchProjects, createProject } = resolvedUseProjects();
   const {
@@ -84,6 +96,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     completeStep,
     dismissOnboarding,
   } = resolvedUseOnboarding();
+  const { rawTasks, tasks, error: tasksError } = resolvedUseTasks();
+  const { watchlists, matchLogs, error: watchlistsError } = resolvedUseWatchlists();
+  const { bookmarks, error: bookmarksError } = resolvedUseBookmarks();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -121,7 +136,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   };
 
   const handleLaunchStarterTemplate = async (templateTitle: string) => {
-    await executeCreateProject(templateTitle, templateTitle);
+    const trimmed = templateTitle.trim();
+    if (!trimmed) return;
+    await executeCreateProject(trimmed, trimmed);
   };
 
   const handleModalOpenChange = (open: boolean) => {
@@ -173,10 +190,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           onDismissOnboarding={() => void dismissOnboarding()}
           onLaunchStarterTemplate={(title) => void handleLaunchStarterTemplate(title)}
           isLaunchingTemplate={isCreating}
+          tasks={rawTasks ?? tasks}
+          watchlists={watchlists}
+          matchLogs={matchLogs}
+          bookmarks={bookmarks}
+          tasksError={tasksError ?? null}
+          watchlistsError={watchlistsError ?? null}
+          bookmarksError={bookmarksError ?? null}
           onCreateProject={() => {
             resetCreateError();
             setIsModalOpen(true);
           }}
+          onCreateFromTemplate={handleLaunchStarterTemplate}
+          isCreatingProject={isCreating}
         />
 
         {/* Quick Create Project Modal */}

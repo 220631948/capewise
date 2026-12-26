@@ -42,7 +42,7 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { auth } from '@/lib/firebase';
-import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import type { OnboardingState, OnboardingStepKey } from '@/types/tenantTelemetry';
 
 export interface RecordOnboardingPayload {
@@ -99,7 +99,7 @@ export interface UseOnboardingStateResult {
 }
 
 export function useOnboardingState(): UseOnboardingStateResult {
-  const { user } = useAuth();
+  const { user = null } = useOptionalAuth() ?? {};
   const [onboarding, setOnboarding] = useState<OnboardingState | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(Boolean(user));
   const [error, setError] = useState<string | null>(null);

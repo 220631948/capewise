@@ -50,7 +50,7 @@ import { useProjects } from '@/hooks/useProjects';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { STARTER_PROJECT_TEMPLATES } from '@/constants/starterProjectTemplates';
+import { STARTER_PROJECT_TEMPLATES } from '@/data/starterProjectTemplates';
 import { recordOnboardingStep } from '@/hooks/useOnboardingState';
 
 export { STARTER_PROJECT_TEMPLATES };

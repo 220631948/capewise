@@ -33,19 +33,7 @@
  * ============================================================
  */
 
-export const STARTER_PROJECT_TEMPLATES = [
-  {
-    title: 'Sea Point Infill Feasibility',
-    subtitle: 'GR4 zoning, bulk & height checks along the Atlantic Seaboard',
-  },
-  {
-    title: 'Camps Bay Residential Comps',
-    subtitle: 'Municipal valuation benchmarks and SR1 parcel comparisons',
-  },
-  {
-    title: 'Woodstock Mixed-Use Rezoning',
-    subtitle: 'UDZ boundary, transit proximity, and development precedents',
-  },
-] as const;
-
-export type StarterProjectTemplate = (typeof STARTER_PROJECT_TEMPLATES)[number];
+export {
+  STARTER_PROJECT_TEMPLATES,
+  type StarterProjectTemplate,
+} from '@/data/starterProjectTemplates';
