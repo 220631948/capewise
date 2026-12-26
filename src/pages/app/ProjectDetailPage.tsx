@@ -83,6 +83,7 @@ import { useProjectEvidence } from '@/hooks/useProjectEvidence';
 import { useStorage } from '@/hooks/useStorage';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { listStatutoryDossiers } from '@/services/statutoryDossierClient';
 import type { StatutoryDossierRecord } from '@/types/statutoryDossier';
 
@@ -129,6 +130,17 @@ export const ProjectDetailPage: React.FC = () => {
    const [dossiersError, setDossiersError] = useState<string | null>(null);
    const deleteInFlightRef = useRef(false);
    const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+   const stickyHeaderRef = useRef<HTMLDivElement | null>(null);
+
+   useScrollPaddingOffset({
+      targetRef: scrollContainerRef,
+      top: {
+         refs: stickyHeaderRef,
+      },
+      enabled: Boolean(project),
+      deps: [project?.id, project?.title],
+   });
 
    const fetchStatutoryDossiers = React.useCallback(async () => {
       if (!projectId) return;
@@ -208,12 +220,14 @@ export const ProjectDetailPage: React.FC = () => {
 
    return (
       <Tabs
+         ref={scrollContainerRef}
+         data-scroll-padding-container="true"
          value={activeTab}
          onValueChange={(value) => setActiveTab(value as 'overview' | 'evidence' | 'findings' | 'reports')}
          className="flex flex-col h-full bg-surface-50 dark:bg-surface-900 overflow-y-auto scroll-pad-project-header"
       >
          {/* Detail Header & Navigation */}
-         <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 shrink-0 sticky top-0 z-10">
+         <div ref={stickyHeaderRef} className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 shrink-0 sticky top-0 z-10">
             <div className="max-w-6xl mx-auto px-6 py-4 border-b border-surface-100 dark:border-surface-800 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                <div className="flex min-w-0 items-start gap-3">
                   <Button variant="ghost" size="icon" aria-label="Back to projects" onClick={() => navigate('/app/projects')} className="mt-1 text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 shrink-0">

@@ -83,6 +83,10 @@ import { useProfile } from '@/contexts/useProfile';
 import { db } from '../../lib/firebase';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import {
+  useOverlayRegistry,
+  useHudExclusiveExpandSubscription,
+} from '@/store/overlayRegistryStore';
 
 interface SpatialDiagnosticsOverlayProps {
   className?: string;
@@ -330,15 +334,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       }
     };
 
-    const handleExclusive = (e: any) => {
-      if (!isMounted) return;
-      if (e.detail?.source && e.detail.source !== 'diagnostics-overlay') {
-        setIsOpen(false);
-      }
-    };
-
     const unsubscribeDiagnostics = subscribeMapsDiagnostics(handleUpdate);
-    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
     const interval = isOpen ? setInterval(updateMetrics, 2000) : null;
 
     return () => {
@@ -346,10 +342,15 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       clearTimeout(initialTimer);
       if (updateTimer) clearTimeout(updateTimer);
       unsubscribeDiagnostics();
-      window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
       if (interval) clearInterval(interval);
     };
   }, [isOpen]);
+
+  useHudExclusiveExpandSubscription((source) => {
+    if (source !== 'diagnostics-overlay') {
+      setIsOpen(false);
+    }
+  });
 
   const getFpsColor = (f: number) => {
     if (f >= 50) return 'text-state-success';
@@ -380,9 +381,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
         id="open-spatial-diagnostics-btn"
         onClick={() => {
           setIsOpen(true);
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'diagnostics-overlay' } }));
-          }
+          useOverlayRegistry.getState().requestHudExclusiveExpand('diagnostics-overlay');
         }}
         className={cn(
           "w-auto max-w-max min-h-[44px] px-3.5 flex items-center gap-2 rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-state-success shadow-2xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
