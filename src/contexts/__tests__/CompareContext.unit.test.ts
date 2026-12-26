@@ -225,6 +225,66 @@ describe('CompareContext persistence & logout cleanup', () => {
     });
   });
 
+  it('hydrates stub items via updateCompareItemData and strips large polygon geometry before persistence', async () => {
+    await withDom(async ({ dom, mount }) => {
+      let api: ReturnType<typeof useCompareState> | null = null;
+      const Consumer = () => {
+        api = useCompareState();
+        return React.createElement('div', null, api.compareItems.map((i) => i.title).join('|'));
+      };
+
+      await mount(
+        React.createElement(
+          CompareProvider,
+          { autoHydrate: false },
+          React.createElement(Consumer)
+        )
+      );
+      const initialUpdateRef = api!.updateCompareItemData;
+
+      await act(async () => {
+        api!.addToCompare(makeParcel('cct-901'));
+      });
+      assert.strictEqual(api!.compareItems[0].data, undefined);
+
+      await act(async () => {
+        api!.updateCompareItemData(
+          'cct-901',
+          {
+            erfNumber: '901',
+            areaSqm: 620,
+            valuationZar: 3400000,
+            zoning: 'SR1',
+            geometry: { type: 'Polygon', coordinates: [[[18.4, -33.9], [18.41, -33.9], [18.4, -33.9]]] },
+            parcelFeature: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [] } },
+            zoningFeature: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [] } },
+          },
+          { title: 'ERF 901', subtitle: 'Gardens' }
+        );
+      });
+
+      assert.strictEqual(api!.updateCompareItemData, initialUpdateRef, 'callback identity stays stable');
+      assert.strictEqual(api!.compareItems[0].title, 'ERF 901');
+      assert.strictEqual(api!.compareItems[0].subtitle, 'Gardens');
+      assert.strictEqual(api!.compareItems[0].data.areaSqm, 620);
+      assert.strictEqual(api!.compareItems[0].data.valuationZar, 3400000);
+      assert.strictEqual(api!.compareItems[0].data.geometry, undefined, 'must strip geometry');
+      assert.strictEqual(api!.compareItems[0].data.parcelFeature, undefined, 'must strip parcelFeature');
+      assert.strictEqual(api!.compareItems[0].data.zoningFeature, undefined, 'must strip zoningFeature');
+
+      const raw = dom.window.localStorage.getItem(COMPARE_STORAGE_KEY);
+      assert.ok(raw, 'persisted payload must exist');
+      assert.ok(!raw.includes('"geometry"'), 'localStorage must not persist bulky polygon geometry');
+
+      // Updating a non-existent ID is a safe no-op
+      const beforeNoop = api!.compareItems;
+      await act(async () => {
+        api!.updateCompareItemData('missing-id', { areaSqm: 100 });
+      });
+      assert.strictEqual(api!.compareItems, beforeNoop);
+    });
+  });
+
   it('strips raw GeoJSON geometries on persistCompareItems and hydrates stubs into dossierEntries', async () => {
     await withDom(async ({ dom, mount }) => {
       const samplePolygon = {
