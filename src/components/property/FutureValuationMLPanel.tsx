@@ -57,6 +57,7 @@ import {
   ResponsiveContainer,
   Legend
 } from 'recharts';
+import { CHART_AXIS_TICK, CHART_COLORS, CHART_GRID_PROPS } from '@/lib/chartTheme';
 import { Badge } from '@/components/ui/Badge';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { cn } from '@/lib/utils';
@@ -231,6 +232,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
         {/* Model Selector Pills */}
         <div className="flex items-center gap-1 bg-surface-100 p-1 rounded-xl shrink-0 self-start md:self-auto">
           <button
+            type="button"
+            aria-pressed={modelType === 'ensemble'}
             onClick={() => setModelType('ensemble')}
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
@@ -242,6 +245,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             Spatial Ensemble
           </button>
           <button
+            type="button"
+            aria-pressed={modelType === 'gradient_boost'}
             onClick={() => setModelType('gradient_boost')}
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
@@ -253,6 +258,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             XGBoost Cadastre
           </button>
           <button
+            type="button"
+            aria-pressed={modelType === 'cagr_spatial'}
             onClick={() => setModelType('cagr_spatial')}
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
@@ -283,6 +290,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             {[1, 3, 5, 10].map(yr => (
               <button
                 key={yr}
+                type="button"
+                aria-pressed={horizonYears === yr}
                 onClick={() => setHorizonYears(yr)}
                 className={cn(
                   "flex-1 py-1.5 rounded-lg text-xs font-semibold border transition-all",
@@ -305,6 +314,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
           </span>
           <div className="grid grid-cols-2 gap-1.5">
             <button
+              type="button"
+              aria-pressed={scenario === 'base'}
               onClick={() => setScenario('base')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -316,6 +327,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               📊 Baseline Trend
             </button>
             <button
+              type="button"
+              aria-pressed={scenario === 'optimistic_infra'}
               onClick={() => setScenario('optimistic_infra')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -327,6 +340,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               🚀 Infra & Transit TOD
             </button>
             <button
+              type="button"
+              aria-pressed={scenario === 'rezoning_uplift'}
               onClick={() => setScenario('rezoning_uplift')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -338,6 +353,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               🏗️ High-Density Rezoning
             </button>
             <button
+              type="button"
+              aria-pressed={scenario === 'high_interest_rates'}
               onClick={() => setScenario('high_interest_rates')}
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
@@ -429,25 +446,25 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               >
                 <defs>
                   <linearGradient id="colorProjected" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--color-primary-500)" stopOpacity={0.25}/>
-                    <stop offset="95%" stopColor="var(--color-primary-500)" stopOpacity={0}/>
+                    <stop offset="5%" stopColor={CHART_COLORS.series3} stopOpacity={0.25}/>
+                    <stop offset="95%" stopColor={CHART_COLORS.series3} stopOpacity={0}/>
                   </linearGradient>
                   <linearGradient id="colorHistorical" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--state-success)" stopOpacity={0.25}/>
-                    <stop offset="95%" stopColor="var(--state-success)" stopOpacity={0}/>
+                    <stop offset="5%" stopColor={CHART_COLORS.series2} stopOpacity={0.25}/>
+                    <stop offset="95%" stopColor={CHART_COLORS.series2} stopOpacity={0}/>
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-default)" />
+                <CartesianGrid {...CHART_GRID_PROPS} />
                 <XAxis 
                   dataKey="year" 
                   axisLine={false} 
                   tickLine={false} 
-                  tick={{ fontSize: 11, fill: 'var(--fg-secondary)' }} 
+                  tick={{ ...CHART_AXIS_TICK, fontSize: 11 }} 
                 />
                 <YAxis 
                   axisLine={false} 
                   tickLine={false} 
-                  tick={{ fontSize: 10, fill: 'var(--fg-secondary)' }}
+                  tick={CHART_AXIS_TICK}
                   tickFormatter={(val) => `R ${(val / 1000000).toFixed(1)}M`}
                 />
                 <Tooltip 
@@ -479,7 +496,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                   name="Historical CoCT Roll"
                   type="monotone" 
                   dataKey="historical" 
-                  stroke="var(--state-success)" 
+                  stroke={CHART_COLORS.series2} 
                   strokeWidth={2.5}
                   fillOpacity={1} 
                   fill="url(#colorHistorical)" 
@@ -488,7 +505,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                   name="ML Projected Value"
                   type="monotone" 
                   dataKey="projectedBase" 
-                  stroke="var(--color-primary-500)" 
+                  stroke={CHART_COLORS.series3} 
                   strokeWidth={2.5}
                   strokeDasharray="4 4"
                   fillOpacity={1} 
