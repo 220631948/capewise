@@ -72,6 +72,7 @@
  * ============================================================
  */
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { Link } from "react-router";
 import {
   Search,
   X,
@@ -1268,6 +1269,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                       className="hidden"
                       onChange={async (e) => {
                       const file = e.target.files?.[0];
+                      e.target.value = '';
                       if (file && profile.tenantId) {
                          try {
                            const result = await importGeoJSON(file, profile.tenantId);
@@ -1276,15 +1278,24 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                               detail: { message: `Layer imported (${result.validFeatureCount} features)${crsNote}.`, type: 'success' } 
                            }));
                          } catch (err: unknown) {
-                           const msg = err instanceof Error ? err.message : 'Unknown error';
+                           const message = err instanceof Error ? err.message : 'Unable to import layer.';
                            window.dispatchEvent(new CustomEvent('map:notify', { 
-                              detail: { message: 'Import failed: ' + msg, type: 'error' } 
+                              detail: { message: 'Import failed: ' + message, type: 'error' } 
                            }));
                          }
                       }
                    }}
                  />
                  </label>
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[10px] text-surface-500">
+                <span>.geojson, .kml, .kmz, Shapefile (.zip)</span>
+                <Link
+                  to="/app/import"
+                  className="font-semibold text-primary-600 hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+                >
+                  Enrich on Import
+                </Link>
               </div>
 
               {isImporting && (

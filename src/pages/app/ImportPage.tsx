@@ -161,6 +161,12 @@ const NEW_PROJECT_OPTION = '__new__';
 const SUPPORTED_IMPORT_EXTENSIONS = ['.csv', '.geojson', '.json', '.kml', '.kmz', '.zip'] as const;
 const SUPPORTED_IMPORT_ACCEPT = '.csv,.geojson,.json,.kml,.kmz,.zip';
 
+interface GisSourceMeta {
+  format: 'geojson' | 'kml' | 'kmz' | 'shapefile';
+  sourceCrs: string;
+  reprojectedFrom: string | null;
+}
+
 interface GisPreviewState {
   uploadId: string;
   fileName: string;
@@ -257,6 +263,9 @@ export const ImportPage = ({
   const [headers, setHeaders] = useState<string[]>([]);
   const [columnMapping, setColumnMapping] = useState<ColumnMapping>({});
   const [parseError, setParseError] = useState<string | null>(null);
+  const [isParsingFile, setIsParsingFile] = useState(false);
+  const [isDragActive, setIsDragActive] = useState(false);
+  const [gisSourceMeta, setGisSourceMeta] = useState<GisSourceMeta | null>(null);
   const [showSchemaGuide, setShowSchemaGuide] = useState(true);
 
   const [jobId, setJobId] = useState<string | null>(null);
@@ -362,6 +371,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     setHeaders([]);
     setColumnMapping({});
     setParseError(null);
+    setGisSourceMeta(null);
     setSubmitError(null);
     setPollingStalled(false);
     setStatus('idle');
@@ -382,6 +392,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     setGisPreviewLoading(true);
     setParseError(null);
     setGisPreview(null);
+    setGisSourceMeta(null);
     try {
       const formData = new FormData();
       formData.append('file', targetFile, targetFile.name);
@@ -389,6 +400,37 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         method: 'POST',
         body: formData,
       });
+
+      if (res.status === 404 || res.status === 501) {
+        setGisPreviewLoading(false);
+        setIsParsingFile(true);
+        try {
+          const { normalizeGisFileForBulkImport } = await import('@/utils/gisImportNormalizer');
+          const normalized = await normalizeGisFileForBulkImport(targetFile, {
+            maxFeatures: MAX_CLIENT_ROWS,
+          });
+          setUploadMode('csv');
+          setHeaders(normalized.headers);
+          setRows(normalized.rows);
+          setColumnMapping(autoDetectColumnMapping(normalized.headers));
+          setGisSourceMeta({
+            format: normalized.format,
+            sourceCrs: normalized.sourceCrs,
+            reprojectedFrom: normalized.reprojectedFrom,
+          });
+        } catch (fallbackErr: unknown) {
+          const msg = fallbackErr instanceof Error ? fallbackErr.message : 'Failed to parse GIS file.';
+          setParseError(msg);
+          setHeaders([]);
+          setRows([]);
+          setColumnMapping({});
+          setGisSourceMeta(null);
+        } finally {
+          setIsParsingFile(false);
+        }
+        return;
+      }
+
       const body = (await res.json()) as Partial<GisPreviewState> & {
         suggestedMapping?: ColumnMapping;
         error?: { code?: string; message?: string };
@@ -428,71 +470,92 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     }
   }, []);
 
+  const processSelectedFile = useCallback(
+    (f: File) => {
+      const lowerName = f.name.trim().toLowerCase();
+      const isSupported = SUPPORTED_IMPORT_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+      if (!isSupported) {
+        const message = lowerName.endsWith('.shp')
+          ? 'Shapefiles must be uploaded as a .zip archive containing the .shp, .dbf, and .prj files.'
+          : 'Unsupported file format. Please upload a .csv, .geojson, .json, .kml, .kmz, or zipped Shapefile (.zip).';
+        setParseError(message);
+        setFile(null);
+        setGisPreview(null);
+        setGisSourceMeta(null);
+        setRows([]);
+        setHeaders([]);
+        setColumnMapping({});
+        return;
+      }
+
+      stopPolling();
+      setFile(f);
+      setParseError(null);
+      setGisSourceMeta(null);
+      setSubmitError(null);
+      setPollingStalled(false);
+      setJobId(null);
+      setStatus('idle');
+      setJobResult(null);
+      setResultFilter('all');
+      setSelectedRetryRows([]);
+      setShowSaveProjectPanel(false);
+      setShowWatchlistPanel(false);
+      hydratedJobIdRef.current = null;
+      syncJobIdToUrl(null);
+
+      if (isGisArchiveOrVectorFile(f.name)) {
+        setUploadMode('gis');
+        setRows([]);
+        setHeaders([]);
+        setColumnMapping({});
+        void uploadGisForPreview(f);
+        return;
+      }
+
+      setUploadMode('csv');
+      setGisPreview(null);
+
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const text = String(ev.target?.result ?? '');
+        const parsed = parseCsvText(text);
+        if (!parsed) {
+          setParseError('Empty or unreadable CSV file.');
+          setHeaders([]);
+          setRows([]);
+          setColumnMapping({});
+          return;
+        }
+        if (parsed.rows.length > MAX_CLIENT_ROWS) {
+          setParseError(`Too many rows (${parsed.rows.length}). Maximum ${MAX_CLIENT_ROWS} rows per CSV import.`);
+          setHeaders([]);
+          setRows([]);
+          setColumnMapping({});
+          return;
+        }
+        setHeaders(parsed.headers);
+        setRows(parsed.rows);
+        setColumnMapping(autoDetectColumnMapping(parsed.headers));
+      };
+      reader.onerror = () => setParseError('Failed to read file.');
+      reader.readAsText(f);
+    },
+    [stopPolling, syncJobIdToUrl, uploadGisForPreview],
+  );
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0] ?? null;
     if (!f) return;
-    const lowerName = f.name.toLowerCase();
-    const isSupported = SUPPORTED_IMPORT_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
-    if (!isSupported) {
-      setParseError('Unsupported file format. Please upload a .csv, .geojson, .json, .kml, .kmz, or zipped Shapefile (.zip).');
-      setFile(null);
-      setGisPreview(null);
-      setRows([]);
-      setHeaders([]);
-      setColumnMapping({});
-      return;
-    }
-    stopPolling();
-    setFile(f);
-    setParseError(null);
-    setSubmitError(null);
-    setPollingStalled(false);
-    setJobId(null);
-    setStatus('idle');
-    setJobResult(null);
-    setResultFilter('all');
-    setSelectedRetryRows([]);
-    setShowSaveProjectPanel(false);
-    setShowWatchlistPanel(false);
-    hydratedJobIdRef.current = null;
-    syncJobIdToUrl(null);
+    processSelectedFile(f);
+  };
 
-    if (isGisArchiveOrVectorFile(f.name)) {
-      setUploadMode('gis');
-      setRows([]);
-      setHeaders([]);
-      setColumnMapping({});
-      void uploadGisForPreview(f);
-      return;
-    }
-
-    setUploadMode('csv');
-    setGisPreview(null);
-
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const text = String(ev.target?.result ?? '');
-      const parsed = parseCsvText(text);
-      if (!parsed) {
-        setParseError('Empty or unreadable CSV file.');
-        setHeaders([]);
-        setRows([]);
-        setColumnMapping({});
-        return;
-      }
-      if (parsed.rows.length > MAX_CLIENT_ROWS) {
-        setParseError(`Too many rows (${parsed.rows.length}). Maximum ${MAX_CLIENT_ROWS} rows per CSV import.`);
-        setHeaders([]);
-        setRows([]);
-        setColumnMapping({});
-        return;
-      }
-      setHeaders(parsed.headers);
-      setRows(parsed.rows);
-      setColumnMapping(autoDetectColumnMapping(parsed.headers));
-    };
-    reader.onerror = () => setParseError('Failed to read file.');
-    reader.readAsText(f);
+  const handleDropFile = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragActive(false);
+    const f = e.dataTransfer.files?.[0] ?? null;
+    if (!f) return;
+    processSelectedFile(f);
   };
 
   const handleMappingChange = (field: SemanticImportField, value: string) => {
@@ -1062,8 +1125,8 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
               <BarChart3 className="h-6 w-6 text-primary-500" /> Bulk Parcel &amp; GIS Import
             </h1>
             <p className="text-sm text-surface-600 mt-1">
-              Upload CSV spreadsheets or server-parsed GeoJSON, KML, KMZ, and zipped Shapefile portfolios (with automatic South African CRS reprojection).
-              Matched parcels are enriched with live CoCT cadastre polygons and zoning, persisted to your tenant layer, and exported as CSV.
+              Upload CSV spreadsheets or GeoJSON, KML, KMZ, and zipped Shapefile portfolios (with automatic South African CRS reprojection).
+              Matched parcels are enriched with live CoCT cadastre polygons and zoning, saved to your workspace layers, and exported as CSV.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -1091,19 +1154,19 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
           <Card className="p-5 border border-surface-200 bg-surface-100/60 shadow-sm">
             <div className="flex items-center gap-2 mb-3">
               <FileSpreadsheet className="h-4 w-4 text-primary-600" />
-              <h2 className="text-sm font-semibold text-surface-900">Accepted CSV Formats & Guardrails</h2>
+              <h2 className="text-sm font-semibold text-surface-900">Accepted File Formats &amp; Guardrails</h2>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
               <div className="p-3 rounded border border-surface-200 bg-surface-50">
-                <div className="font-semibold text-surface-800 mb-1">1. Street Address</div>
+                <div className="font-semibold text-surface-800 mb-1">1. Street Address (CSV)</div>
                 <p className="text-surface-600">
                   Columns like <code className="font-mono text-primary-700">street_address</code> + optional <code className="font-mono text-primary-700">suburb</code>. Geocoded and matched to CoCT cadastre polygons.
                 </p>
               </div>
               <div className="p-3 rounded border border-surface-200 bg-surface-50">
-                <div className="font-semibold text-surface-800 mb-1">2. Erf + Suburb</div>
+                <div className="font-semibold text-surface-800 mb-1">2. Erf + Suburb (CSV)</div>
                 <p className="text-surface-600">
-                  Pair <code className="font-mono text-primary-700">erf_number</code> with <code className="font-mono text-primary-700">suburb</code> for direct CoCT Property &amp; Zoning FeatureServer lookup.
+                  Pair <code className="font-mono text-primary-700">erf_number</code> with <code className="font-mono text-primary-700">suburb</code> for direct CoCT Property &amp; Zoning lookup.
                 </p>
               </div>
               <div className="p-3 rounded border border-surface-200 bg-surface-50">
@@ -1113,9 +1176,9 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                 </p>
               </div>
               <div className="p-3 rounded border border-surface-200 bg-surface-50">
-                <div className="font-semibold text-surface-800 mb-1">4. Legacy WKT / GeoJSON</div>
+                <div className="font-semibold text-surface-800 mb-1">4. GeoJSON, KML, KMZ &amp; Shapefile</div>
                 <p className="text-surface-600">
-                  Pair <code className="font-mono text-primary-700">erfNumber</code> with <code className="font-mono text-primary-700">wkt</code> (<code className="font-mono">POINT(lng lat)</code>) or <code className="font-mono text-primary-700">geojson</code>.
+                  Upload <code className="font-mono text-primary-700">.geojson</code>, <code className="font-mono text-primary-700">.kml</code>, <code className="font-mono text-primary-700">.kmz</code>, or zipped <code className="font-mono text-primary-700">.shp</code> (<code className="font-mono text-primary-700">.zip</code>). Features enrich via CoCT even without an erf column; Hartebeesthoek94 Lo19 reprojects automatically.
                 </p>
               </div>
             </div>
@@ -1133,21 +1196,50 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                 htmlFor="csv-file-upload"
                 className="text-xs font-semibold text-surface-600 uppercase tracking-wider block mb-2"
               >
-                Step 1: Select CSV or GIS File (.csv, .geojson, .kml, .kmz, .zip Shapefile)
+                Step 1: Select or Drop CSV or GIS File (.csv, .geojson, .kml, .kmz, .zip Shapefile)
               </label>
-              <input
-                ref={fileInputRef}
-                id="csv-file-upload"
-                type="file"
-                accept={SUPPORTED_IMPORT_ACCEPT}
-                className="block w-full text-sm text-surface-600 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded"
-                onChange={handleFileChange}
-              />
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragActive(true);
+                }}
+                onDragLeave={() => setIsDragActive(false)}
+                onDrop={handleDropFile}
+                className={cn(
+                  'rounded-lg border-2 border-dashed p-4 transition-colors',
+                  isDragActive
+                    ? 'border-primary-500 bg-primary-50/60'
+                    : 'border-surface-300 bg-surface-50/70',
+                )}
+              >
+                <input
+                  ref={fileInputRef}
+                  id="csv-file-upload"
+                  type="file"
+                  accept={SUPPORTED_IMPORT_ACCEPT}
+                  className="block w-full text-sm text-surface-600 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded"
+                  onChange={handleFileChange}
+                />
+                <p className="text-xs text-surface-500 mt-2">
+                  Drag and drop a CSV or GIS file here, or choose a file above. Shapefile archives must include <code className="font-mono">.shp</code> and <code className="font-mono">.dbf</code> (plus optional <code className="font-mono">.prj</code>).
+                </p>
+              </div>
               {gisPreviewLoading && (
                 <div className="mt-2 flex items-center gap-2 text-xs text-primary-700">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   <span>Uploading to server, validating archive security, and detecting CRS...</span>
                 </div>
+              )}
+              {isParsingFile && (
+                <div className="mt-2 flex items-center gap-2 text-xs text-primary-700">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Normalizing GIS geometries and checking coordinates in browser...</span>
+                </div>
+              )}
+              {gisSourceMeta?.reprojectedFrom && (
+                <InlineAlert variant="info" className="mt-2 text-xs items-center gap-1.5">
+                  Reprojected coordinates from {gisSourceMeta.reprojectedFrom} to WGS84 (EPSG:4326).
+                </InlineAlert>
               )}
               {parseError && (
                 <InlineAlert variant="error" className="mt-2 text-sm items-center gap-1.5">
@@ -1274,7 +1366,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="text-sm font-semibold text-surface-900 flex items-center gap-1.5">
-                        <Table2 className="h-4 w-4 text-primary-500" /> Step 2: Map CSV Columns
+                        <Table2 className="h-4 w-4 text-primary-500" /> Step 2: Map Dataset Columns
                       </h2>
                       <p className="text-xs text-surface-500 mt-0.5">
                         Common headers are auto-detected. Adjust any column mapping below before starting enrichment.

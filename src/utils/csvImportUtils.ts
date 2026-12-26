@@ -75,8 +75,8 @@ export const SEMANTIC_IMPORT_FIELDS: SemanticFieldMeta[] = [
   { key: 'suburb', label: 'Suburb', hint: 'e.g. Claremont, Green Point, Woodstock' },
   { key: 'latitude', label: 'Latitude (WGS84)', hint: 'e.g. -33.9249 (EPSG:4326)' },
   { key: 'longitude', label: 'Longitude (WGS84)', hint: 'e.g. 18.4241 (EPSG:4326)' },
-  { key: 'wkt', label: 'WKT Geometry', hint: 'Legacy: POINT (18.4241 -33.9249)' },
-  { key: 'geojson', label: 'GeoJSON Geometry', hint: 'Legacy: {"type":"Point","coordinates":[18.42,-33.92]}' },
+  { key: 'wkt', label: 'WKT Geometry', hint: 'e.g. POINT (18.4241 -33.9249)' },
+  { key: 'geojson', label: 'GeoJSON Geometry', hint: 'e.g. {"type":"Polygon","coordinates":[...]}' },
 ];
 
 const HEADER_ALIASES: Record<SemanticImportField, string[]> = {
@@ -86,6 +86,8 @@ const HEADER_ALIASES: Record<SemanticImportField, string[]> = {
     'address',
     'full_address',
     'fulladdress',
+    'full_addr',
+    'addr',
     'property_address',
     'site_address',
     'location',
@@ -96,14 +98,17 @@ const HEADER_ALIASES: Record<SemanticImportField, string[]> = {
     'erfnumber',
     'erf_no',
     'erfno',
+    'erf_nmbr',
     'erf',
     'prty_nmbr',
     'parcel_id',
     'parcelid',
+    'sg_no',
     'id',
   ],
   suburb: [
     'suburb',
+    'suburb_name',
     'ofc_sbrb_name',
     'town',
     'town_name',
@@ -215,8 +220,8 @@ export function validateColumnMapping(mapping: ColumnMapping): MappingValidation
   if (mapping.streetAddress) detectedModes.push('Street Address geocoding + CoCT cadastre');
   if (mapping.erfNumber && mapping.suburb) detectedModes.push('Erf + Suburb CoCT cadastre lookup');
   if (mapping.latitude && mapping.longitude) detectedModes.push('WGS84 Coordinates + CoCT cadastre');
-  if (mapping.wkt && mapping.erfNumber) detectedModes.push('Legacy WKT Geometry');
-  if (mapping.geojson && mapping.erfNumber) detectedModes.push('Legacy GeoJSON Geometry');
+  if (mapping.wkt) detectedModes.push('WKT Geometry + CoCT cadastre');
+  if (mapping.geojson) detectedModes.push('GeoJSON Geometry + CoCT cadastre');
 
   if (detectedModes.length === 0) {
     if (mapping.erfNumber && !mapping.suburb && !mapping.wkt && !mapping.geojson) {
@@ -236,7 +241,7 @@ export function validateColumnMapping(mapping: ColumnMapping): MappingValidation
     return {
       valid: false,
       detectedModes,
-      message: 'Map at least one location method: Street Address, Erf Number + Suburb, Latitude + Longitude, or Erf Number + WKT/GeoJSON.',
+      message: 'Map at least one location method: Street Address, Erf Number + Suburb, Latitude + Longitude, WKT, or GeoJSON geometry.',
     };
   }
 

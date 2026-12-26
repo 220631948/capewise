@@ -307,6 +307,21 @@ export function coordEach(geom: GeoJSON.Geometry, fn: (coord: number[]) => void)
   walk(coords);
 }
 
+function getGeometryRepresentativePoint(geom: GeoJSON.Geometry): { lng: number; lat: number } | null {
+  if (geom.type === 'Point' && Array.isArray(geom.coordinates) && geom.coordinates.length >= 2) {
+    const [lng, lat] = geom.coordinates;
+    return isValidLngLat([lng, lat]) ? { lng, lat } : null;
+  }
+  try {
+    const pt = pointOnFeature({ type: 'Feature', geometry: geom, properties: {} });
+    const [lng, lat] = pt.geometry.coordinates;
+    if (isValidLngLat([lng, lat])) return { lng, lat };
+  } catch {
+    // Fall back to centroid below
+  }
+  return getGeometryCenter(geom);
+}
+
 function getGeometryCenter(geom: GeoJSON.Geometry): { lng: number; lat: number } | null {
   if (geom.type === 'Point' && Array.isArray(geom.coordinates) && geom.coordinates.length >= 2) {
     const [lng, lat] = geom.coordinates;
@@ -912,11 +927,8 @@ async function enrichSingleRow(
   const wktRaw = getFieldValue(row, mapping?.wkt, ['wkt', 'geometry_wkt', 'wkt_geometry']);
   const geojsonRaw = getFieldValue(row, mapping?.geojson, ['geojson', 'geometry', 'geom']);
 
-  // ---- Path 1: Legacy WKT / GeoJSON geometry (100% backward compatible) ----
+  // ---- Path 1: WKT / GeoJSON geometry (live CoCT enrichment + user-supplied fallback) ----
   if (wktRaw || geojsonRaw) {
-    if (!erfNumber) {
-      return buildFailedResult(rowNum, row, 'erfNumber', 'Missing erfNumber / id', retrievedAt);
-    }
     let geometry: GeoJSON.Geometry | null = null;
     if (wktRaw) {
       const pt = parseWktPoint(wktRaw);
@@ -957,24 +969,85 @@ async function enrichSingleRow(
       );
     }
 
-    const center = getGeometryCenter(geometry);
+    const repPoint = getGeometryRepresentativePoint(geometry);
+
+    // Legacy WKT + explicit erfNumber preserves fast offline user-supplied path.
+    // GeoJSON geometries (with or without erfNumber) and WKT geometries without
+    // erfNumber run live CoCT cadastre & zoning enrichment at their representative point.
+    if (wktRaw && !geojsonRaw && erfNumber) {
+      return {
+        row: rowNum,
+        status: 'matched',
+        field: null,
+        reason: null,
+        originalRow: row,
+        erfNumber,
+        address: streetAddress || null,
+        suburb: suburb || null,
+        zoningCode: null,
+        zoningDescription: null,
+        extentM2: null,
+        valuationZar: null,
+        lng: repPoint?.lng ?? null,
+        lat: repPoint?.lat ?? null,
+        geometry,
+        provenance: 'User-supplied geometry (WKT/GeoJSON)',
+        verificationStatus: 'user-supplied',
+        retrievedAt,
+      };
+    }
+
+    if (repPoint) {
+      const parcels = await resolvedDeps.queryParcelsByPoint(repPoint.lng, repPoint.lat);
+      if (parcels.length === 1 && parcels[0].geometry) {
+        const feature = parcels[0];
+        const parcelTopo = SpatialComputationService.validateGeometry(feature.geometry);
+        if (parcelTopo.isValid) {
+          const center = getGeometryRepresentativePoint(feature.geometry) ?? repPoint;
+          const zoningFeature = await resolvedDeps.queryZoningByPoint(center.lng, center.lat);
+          const attrs = extractParcelAttributes(
+            feature,
+            zoningFeature,
+            erfNumber || null,
+            streetAddress || null,
+            suburb || null,
+          );
+          return {
+            row: rowNum,
+            status: 'matched',
+            field: null,
+            reason: null,
+            originalRow: row,
+            ...attrs,
+            lng: center.lng,
+            lat: center.lat,
+            geometry: feature.geometry,
+            provenance: buildLiveProvenance(),
+            verificationStatus: 'verified-source-record',
+            retrievedAt,
+          };
+        }
+      }
+    }
+
+    // Outside CoCT cadastre coverage: preserve validated user-supplied geometry with explicit provenance
     return {
       row: rowNum,
       status: 'matched',
       field: null,
       reason: null,
       originalRow: row,
-      erfNumber,
+      erfNumber: erfNumber || `geom-${rowNum}`,
       address: streetAddress || null,
       suburb: suburb || null,
       zoningCode: null,
       zoningDescription: null,
       extentM2: null,
       valuationZar: null,
-      lng: center?.lng ?? null,
-      lat: center?.lat ?? null,
+      lng: repPoint?.lng ?? null,
+      lat: repPoint?.lat ?? null,
       geometry,
-      provenance: 'User-supplied geometry (WKT/GeoJSON)',
+      provenance: 'User-supplied geometry (outside CoCT cadastre coverage)',
       verificationStatus: 'user-supplied',
       retrievedAt,
     };
