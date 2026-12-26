@@ -750,7 +750,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   setCommercialInitialProfile('TIER_1_FACTUAL');
                   setIsCommercialModalOpen(true);
                 }}
-                className="min-h-[44px] min-w-0 max-w-full text-xs bg-state-success hover:bg-state-success/90 text-surface-50 font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="min-h-[44px] min-w-0 max-w-full text-xs font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 title="Get statutory property feasibility dossier and cryptographic verification seal"
               >
                 <FileStack className="h-3.5 w-3.5 shrink-0" />

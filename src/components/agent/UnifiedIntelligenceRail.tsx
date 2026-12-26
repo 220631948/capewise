@@ -853,7 +853,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             size="sm"
             onClick={handleSaveToWorkspace}
             disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2.5 text-[11px] flex items-center gap-1 bg-state-success hover:bg-state-success/90 text-surface-50 rounded-lg"
+            className="h-8 px-2.5 text-[11px] flex items-center gap-1 rounded-lg"
           >
             <BookmarkPlus className="w-3.5 h-3.5" />
             <span>Save to Workspace</span>

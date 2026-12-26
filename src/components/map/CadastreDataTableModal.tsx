@@ -928,7 +928,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                     }
                     setIsDealModalOpen(true);
                   }}
-                  className="min-h-[44px] px-3 py-1.5 rounded-lg bg-state-success-solid hover:bg-state-success-solid/90 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-state-success"
+                  className="min-h-[44px] px-3 py-1.5 rounded-lg bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-bold text-xs flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <Building2 className="h-3.5 w-3.5" aria-hidden />
                   {selectedFiltered.length > 1 ? `+ Create Deal (${selectedFiltered.length} Parcels)` : '+ Create Deal'}

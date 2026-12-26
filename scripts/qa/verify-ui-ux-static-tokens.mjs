@@ -278,10 +278,10 @@ function containsJsx(node) {
   return found;
 }
 
-const STATE_HIGH_OPACITY_BG_RE =
-  /(?<![a-zA-Z0-9_-])(?!selection:)(?:[a-z-]+:)*bg-state-(?:success|warning|error|info)\/[3-9]0\b/;
-const STATE_TEXT_RE =
-  /(?<![a-zA-Z0-9_-])(?:[a-z-]+:)*text-state-(?:success|warning|error|info)(?:\/\d{2,3})?\b/;
+const STATE_SOLID_OR_HIGH_OPACITY_BG_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?!selection:)[a-z-]+:)*bg-state-(?:success|warning|error|info)(?:-solid(?:\/\d{1,3})?\b|\/(?:2[5-9]|[3-9]\d|100)\b|(?![a-zA-Z0-9_/-]))/;
+const TEXT_COLOR_CLASS_RE =
+  /(?<![a-zA-Z0-9_:-])(?:[a-z-]+:)*text-(?:state-(?:success|warning|error|info)|surface-\d{2,3}|fg-[a-z-]+|primary-\d{2,3}|accent-[a-z]+-\d{2,3}|white|black|current|inherit|muted)(?:\/\d{1,3})?\b/;
 
 function scanAst(rel, raw, filePath) {
   const sourceFile = ts.createSourceFile(
@@ -291,22 +291,25 @@ function scanAst(rel, raw, filePath) {
     true,
     /\.(tsx|jsx)$/.test(filePath) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   );
-  const checkClassNameStateOpacity = (openingNode) => {
+  const checkClassNameStateOpacity = (openingNode, jsxChildren = []) => {
     const classAttr = openingNode.attributes.properties.find(
       (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
     );
     if (!classAttr || !ts.isJsxAttribute(classAttr) || !classAttr.initializer) return;
     const text = stripComments(classAttr.initializer.getText(sourceFile));
-    if (STATE_HIGH_OPACITY_BG_RE.test(text) && STATE_TEXT_RE.test(text)) {
+    if (!STATE_SOLID_OR_HIGH_OPACITY_BG_RE.test(text)) return;
+    const hasTextClass = TEXT_COLOR_CLASS_RE.test(text);
+    const hasTextChildren = jsxChildren.some(childrenNameTheButton);
+    if (hasTextClass || hasTextChildren) {
       const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
-      const bgMatch = text.match(STATE_HIGH_OPACITY_BG_RE)?.[0] ?? 'bg-state-*/[3-9]0';
-      const fgMatch = text.match(STATE_TEXT_RE)?.[0] ?? 'text-state-*';
+      const bgMatch = text.match(STATE_SOLID_OR_HIGH_OPACITY_BG_RE)?.[0] ?? 'bg-state-*';
+      const fgMatch = text.match(TEXT_COLOR_CLASS_RE)?.[0] ?? 'text children';
       findings.stateOpacityContrast.push(`${rel}:${line} (${bgMatch} + ${fgMatch})`);
     }
   };
   const visit = (node) => {
     if (ts.isJsxElement(node)) {
-      checkClassNameStateOpacity(node.openingElement);
+      checkClassNameStateOpacity(node.openingElement, node.children);
       if (node.openingElement.tagName.getText(sourceFile) === 'button') {
         const labelled = node.openingElement.attributes.properties.some(
           (attr) =>
@@ -395,7 +398,7 @@ gatesFailed += report('Nonexistent surface shade', findings.invalidShade);
 gatesFailed += report('Raw hex arbitrary value', findings.rawHex);
 gatesFailed += report('Unguarded w-screen', findings.overflowRisk);
 gatesFailed += report('Icon-only button without accessible name', findings.iconA11y, { show: 50 });
-gatesFailed += report('High-opacity bg-state-*/[3-9]0 paired with text-state-* (use bg-state-*-bg)', findings.stateOpacityContrast, { show: 50 });
+gatesFailed += report('Solid or high-opacity bg-state-* on text-bearing element (use bg-state-*-bg + text-state-*)', findings.stateOpacityContrast, { show: 50 });
 gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)', findings.deprecatedTailwindV3, { show: 50 });
 gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: false, show: 3 });
 gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: false, show: 3 });
