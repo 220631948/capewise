@@ -40,6 +40,7 @@
  *     gauge to eliminate React error #185 layout loops inside drawers and modals
  *   - Automated score based on available spatial data; not a
  *     substitute for professional assessments
+ *   - 2026-12-26: Wrapped native SVG risk gauge in AccessibleChartContainer (w-48 h-28) with aria-hidden="true" on inner SVG.
  * ============================================================
  */
 import React from 'react';
@@ -47,6 +48,7 @@ import { PropertyRiskResult, RiskBand, RiskSubScore } from '../../types/risk';
 import { ShieldAlert, Info, AlertTriangle } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ConfidenceScoreBadge } from '../valuation/ConfidenceScoreBadge';
+import { AccessibleChartContainer } from '../ui/AccessibleChartContainer';
 
 export interface FormattedRiskSubScoreDisplay {
   labelText: string;
@@ -149,28 +151,34 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
 
       <div className="flex flex-col items-center mb-6 relative">
         <div className="w-48 h-28 relative flex items-end justify-center">
-          <svg viewBox="0 0 200 115" className="w-full h-full overflow-visible" aria-label={`Risk gauge score ${risk.totalScore} out of 100`}>
-            {/* Background Arc */}
-            <path
-              d="M 25 105 A 75 75 0 0 1 175 105"
-              fill="none"
-              stroke="currentColor"
-              className="text-surface-200 dark:text-surface-700"
-              strokeWidth="16"
-              strokeLinecap="round"
-            />
-            {/* Progress Arc */}
-            <path
-              d="M 25 105 A 75 75 0 0 1 175 105"
-              fill="none"
-              stroke={getBandColor(risk.band)}
-              strokeWidth="16"
-              strokeLinecap="round"
-              strokeDasharray={arcLength}
-              strokeDashoffset={strokeOffset}
-              className="transition-all duration-700 ease-out"
-            />
-          </svg>
+          <AccessibleChartContainer
+            label="Property risk score gauge"
+            summary={`Score ${risk.totalScore} out of 100, ${risk.band} Risk.`}
+            className="w-48 h-28"
+          >
+            <svg viewBox="0 0 200 115" className="w-full h-full overflow-visible" aria-hidden="true">
+              {/* Background Arc */}
+              <path
+                d="M 25 105 A 75 75 0 0 1 175 105"
+                fill="none"
+                stroke="currentColor"
+                className="text-surface-200 dark:text-surface-700"
+                strokeWidth="16"
+                strokeLinecap="round"
+              />
+              {/* Progress Arc */}
+              <path
+                d="M 25 105 A 75 75 0 0 1 175 105"
+                fill="none"
+                stroke={getBandColor(risk.band)}
+                strokeWidth="16"
+                strokeLinecap="round"
+                strokeDasharray={arcLength}
+                strokeDashoffset={strokeOffset}
+                className="transition-all duration-700 ease-out"
+              />
+            </svg>
+          </AccessibleChartContainer>
           
           <div className="absolute bottom-0 text-center flex flex-col items-center">
             <div className="text-3xl font-black text-surface-900 leading-none font-mono">{risk.totalScore}</div>

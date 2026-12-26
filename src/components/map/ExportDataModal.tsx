@@ -39,11 +39,13 @@
  * DATA FLOW:
  *   Input:
  *     Drawings, annotations, selectedErf, spatialSelection.selectedFeatures,
- *     activeLayers, and read-only extractRenderedLayers callback.
+ *     activeLayers, and optional extractRenderedLayers or getMapContext callback.
  *   Output:
  *     Downloaded GeoJSON/KML/CSV/DXF file; toast feedback.
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added optional getMapContext callback so MapPage can supply the
+ *     live map handle and zoom without statically importing liveLayerExport/geoExport.
  *   - Coordinates are serialized in EPSG:4326 (WGS84) for GeoJSON/KML/CSV and
  *     projected to Lo19, Local [0,0], or WGS84 for AutoCAD DXF.
  *   - Null-Island [0,0] and non-finite coordinates are filtered before
@@ -87,10 +89,16 @@ import {
   buildDrawingsExportCollection,
   buildParcelExportCollection,
   extractRenderedLayerSnapshots,
+  type QueryableMapLike,
   type RenderedLayerSnapshot,
 } from '@/utils/liveLayerExport';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
+
+export interface ExportMapContext {
+  map?: QueryableMapLike | null;
+  currentZoom?: number;
+}
 
 export interface ExportDataModalProps {
   isOpen: boolean;
@@ -101,6 +109,7 @@ export interface ExportDataModalProps {
   annotations: Annotation[];
   activeLayers: string[];
   extractRenderedLayers?: (activeLayerIds: string[]) => RenderedLayerSnapshot[];
+  getMapContext?: () => ExportMapContext;
 }
 
 export const ExportDataModal: React.FC<ExportDataModalProps> = ({
@@ -112,6 +121,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
   annotations,
   activeLayers,
   extractRenderedLayers,
+  getMapContext,
 }) => {
   const [exportScope, setExportScope] = useState<'drawings' | 'selected-parcel' | 'active-layers'>('drawings');
   const [exportFormat, setExportFormat] = useState<'geojson' | 'kml' | 'csv' | 'dxf'>('geojson');
@@ -127,8 +137,12 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
     if (typeof extractRenderedLayers === 'function') {
       return extractRenderedLayers(activeLayers);
     }
-    return extractRenderedLayerSnapshots(null, { activeLayerIds: activeLayers });
-  }, [isOpen, extractRenderedLayers, activeLayers]);
+    const ctx = typeof getMapContext === 'function' ? getMapContext() : undefined;
+    return extractRenderedLayerSnapshots(ctx?.map ?? null, {
+      activeLayerIds: activeLayers,
+      currentZoom: ctx?.currentZoom,
+    });
+  }, [isOpen, extractRenderedLayers, getMapContext, activeLayers]);
 
   const parcelPreview = useMemo(
     () => buildParcelExportCollection(selectedFeatures, selectedErf),
