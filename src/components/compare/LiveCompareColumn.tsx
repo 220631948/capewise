@@ -32,7 +32,8 @@
  *
  * DATA FLOW:
  *   Input:
- *     item, entry (ComparisonDossierEntry), optional score, getIcon, getProjectName, onRemove
+ *     item, entry (ComparisonDossierEntry), optional score/liveData/isLoading,
+ *     getIcon, getProjectName, onRemove
  *   Output:
  *     Rendered comparison column aligned with scenario scores and exports
  *
@@ -56,11 +57,14 @@ import {
   type ScenarioScore,
 } from '@/services/comparisonDossierService';
 import { ProvenanceCard, Skeleton } from '@/components/ui';
+import type { NormalizedCompareParcelData } from '@/utils/compareParcelData';
 
 export interface LiveCompareColumnProps {
   item: CompareItem;
   entry?: ComparisonDossierEntry;
   score?: ScenarioScore;
+  liveData?: NormalizedCompareParcelData | null;
+  isLoading?: boolean;
   getIcon: (type: CompareItemType) => React.ReactNode;
   getProjectName: (projectId?: string | null) => string;
   onRemove: (id: string) => void;
@@ -97,16 +101,24 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
   item,
   entry: suppliedEntry,
   score,
+  liveData: liveDataProp,
+  isLoading: isLoadingProp,
   getIcon,
   getProjectName,
   onRemove,
 }) => {
-  const entry = useMemo(
-    () => suppliedEntry ?? normalizeParcelToDossierEntry(item),
-    [suppliedEntry, item]
-  );
+  const entry = useMemo(() => {
+    if (suppliedEntry) return suppliedEntry;
+    if (liveDataProp !== undefined) {
+      return normalizeParcelToDossierEntry({
+        ...item,
+        data: liveDataProp ?? undefined,
+      });
+    }
+    return normalizeParcelToDossierEntry(item);
+  }, [suppliedEntry, liveDataProp, item]);
 
-  const isLoading = entry.hydrationStatus === 'loading';
+  const isLoading = isLoadingProp ?? entry.hydrationStatus === 'loading';
   const isHydratedLive =
     entry.type === 'parcel' &&
     (entry.hydrationStatus === 'hydrated' || entry.hydrationStatus === 'partial') &&

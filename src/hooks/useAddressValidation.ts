@@ -37,6 +37,7 @@
  * ============================================================
  */
 import { useState } from 'react';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
 export const useAddressValidation = () => {
     const [isValidating, setIsValidating] = useState(false);
@@ -47,7 +48,7 @@ export const useAddressValidation = () => {
         setIsValidating(true);
         setError(null);
         try {
-            const response = await fetch('/api/maps/addressvalidation', {
+            const response = await fetchWithAuthRetry('/api/maps/addressvalidation', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ addressLines })

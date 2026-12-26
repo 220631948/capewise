@@ -21,7 +21,8 @@
  *   - Verify RightDetailDrawer does not statically import (directly or
  *     transitively) vendor-pdf, CartesianChart, or UdzTaxSimulatorStudio
  *   - Verify PlanningTab does not statically import (directly or
- *     transitively) vendor-pdf
+ *     transitively) vendor-pdf, DepartureDeltaSimulator,
+ *     OpportunityScoreCard, or Planning3DMassingView
  *
  * ARCHITECTURE ROLE:
  *   Build-artifact regression gate. Invoked by CI (`validate` job right
@@ -50,16 +51,44 @@ export const REQUIRED_STANDALONE_CHUNKS = [
   'EnvironmentTab',
   'DealsTab',
   'RecentActivityPanel',
+  'SiteMeasurementHUD',
+  'ArcGisSpatialGeoprocessingHUD',
+  'SpatialCommandBar',
+  'RailBookmarksPanel',
+  'RailProjectsPanel',
+  'SectionalUnitsTab',
+  'MultiParcelPortfolioSummary',
+  'AddDealDialog',
+  'CommercialSnapshotCheckoutModal',
+  'AnnotationEditor',
+  'AnnotationCard',
 ];
 
 export const FORBIDDEN_STATIC_IMPORTS = [
   {
+    sourcePrefix: 'MapPage',
+    forbiddenPrefixes: ['geoExport', 'geminiService'],
+  },
+  {
     sourcePrefix: 'RightDetailDrawer',
-    forbiddenPrefixes: ['vendor-pdf', 'CartesianChart', 'UdzTaxSimulatorStudio'],
+    forbiddenPrefixes: [
+      'vendor-pdf',
+      'CartesianChart',
+      'UdzTaxSimulatorStudio',
+      'AddDealDialog',
+      'CommercialSnapshotCheckoutModal',
+      'AnnotationEditor',
+      'AnnotationCard',
+    ],
   },
   {
     sourcePrefix: 'PlanningTab',
-    forbiddenPrefixes: ['vendor-pdf'],
+    forbiddenPrefixes: [
+      'vendor-pdf',
+      'DepartureDeltaSimulator',
+      'OpportunityScoreCard',
+      'Planning3DMassingView',
+    ],
   },
 ];
 

@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
+ *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
+ *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
+ *     so gatewaySubscriptionToken and previousGatewaySubscriptionToken are never returned to clients.
  *   - 2026-12-25 (order status lookup hardening): removed direct commercial_transactions/{reference}
  *     document lookup from GET /api/commercial/orders/:reference/status and restricted lookups to
  *     validated high-entropy sessionId queries via isValidOrderLookupToken (blocking sequential
@@ -463,15 +467,20 @@ import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
-import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
+import {
+  SubscriptionStore,
+  sanitizeSubscriptionForClient,
+} from "./src/services/billing/SubscriptionStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
 import { handleConsentPrerequisiteRequest } from './src/services/permitwise/ConsentPrerequisiteService.ts';
 import { createPermitwiseSg26ParcelMiddleware } from './src/services/permitwise/permitwiseSg26ParcelMiddleware.ts';
 import {
   SolarSiteService,
   handleCreateSolarSiteRequest,
+  handleListSolarSitesRequest,
   handleGetSolarSiteRequest,
 } from './src/services/solar/SolarSiteService.ts';
+import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
@@ -530,6 +539,13 @@ import {
   type AuthedRequest,
   type AuthGuardDeps,
 } from './src/server/authGuard.ts';
+import {
+  buildPlacesNearbyCacheKey,
+  createRequireAuthOrMediaSignature,
+  isMapsMediaScope,
+  signMapsMediaToken,
+  type MapsMediaScope,
+} from './src/server/mapsMediaSignature.ts';
 import {
   createForcePasswordResetHandler,
   createImpersonateHandler,
@@ -654,6 +670,10 @@ import {
   evaluateEnrichmentTenantAccess,
   validatePropertyEnrichmentId,
 } from './src/server/routes/propertyEnrichmentRoutes.ts';
+import {
+  createGetTenantBrandingHandler,
+  createSaveTenantBrandingHandler,
+} from './src/server/routes/tenantBrandingRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
 const impersonateLimiter = rateLimit({
@@ -716,6 +736,13 @@ const adminWriteLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const tenantBrandingReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -987,6 +1014,9 @@ async function startServer() {
       createRequireAuth(deps, options)(req, res, next);
     };
   };
+
+  const requireMapsMediaAuth = (scope: MapsMediaScope): express.RequestHandler =>
+    createRequireAuthOrMediaSignature(scope, requireAuth());
 
   const getAuditLogService = (): AuditLogService => {
     return new AuditLogService(new FirestoreAuditLogStore(getDb()));
@@ -1708,7 +1738,7 @@ async function startServer() {
   app.use('/api/import', importLimiter, requireAuth());
   app.use(createImportRouter({ getDb, getAdminApp }));
 
-  app.get('/api/streetview/static', mapsLimiter, async (req, res) => {
+  app.get('/api/streetview/static', mapsLimiter, requireMapsMediaAuth('streetview:static'), async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -1753,7 +1783,7 @@ async function startServer() {
 
       const contentType = response.headers.get('content-type');
       if (contentType) res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', 'private, max-age=86400');
       
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
@@ -1770,7 +1800,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.get('/api/map/static-thumbnail', mapsLimiter, createStaticThumbnailHandler());
 
-  app.get('/api/property/streetview-availability', mapsLimiter, async (req, res) => {
+  app.get('/api/property/streetview-availability', mapsLimiter, requireAuth(), async (req, res) => {
     const { lat, lng } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -2140,6 +2170,21 @@ async function startServer() {
       return sendSafeError(res, err, { message: 'Internal failure revoking invite' });
     }
   });
+
+  // Unified Tenant White-Label Branding API (reads/writes /tenants/{tenantId}/settings/branding)
+  const tenantBrandingDeps = { getDb, sanitizeAgentText };
+  app.get(
+    '/api/tenants/branding',
+    tenantBrandingReadLimiter,
+    requireAuth(),
+    createGetTenantBrandingHandler(tenantBrandingDeps)
+  );
+  app.put(
+    '/api/tenants/branding',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    createSaveTenantBrandingHandler(tenantBrandingDeps)
+  );
 
   // Tenant-scoped member invitation with seat limit enforcement & automated onboarding email
   app.post('/api/tenants/invites', adminRequireRole(['tenant_admin', 'owner', 'super_admin']), adminWriteLimiter, async (req, res) => {
@@ -3135,20 +3180,8 @@ async function startServer() {
       const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
       const plan = PLAN_CATALOG[planId];
 
-      const sanitizeSubscription = (sub: Record<string, unknown>) => {
-        const {
-          gatewaySubscriptionToken: _gt,
-          previousGatewaySubscriptionToken: _pgt,
-          ...safeFields
-        } = sub;
-        return {
-          ...safeFields,
-          hasGatewayMandate: Boolean(sub.gatewaySubscriptionToken),
-        };
-      };
-
       const subscription = storedSub
-        ? sanitizeSubscription({
+        ? sanitizeSubscriptionForClient({
             ...storedSub,
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
@@ -3316,7 +3349,7 @@ async function startServer() {
 
         return res.json({
           success: true,
-          subscription: updated,
+          subscription: sanitizeSubscriptionForClient(updated),
           requiresManualReconciliation,
           message: "Auto-renewal canceled. Your plan remains active until the end of the current billing period.",
         });
@@ -3425,7 +3458,7 @@ async function startServer() {
 
         return res.json({
           success: true,
-          subscription: updated,
+          subscription: sanitizeSubscriptionForClient(updated),
           message: "Auto-renewal resumed. Your workspace plan will renew automatically at the next billing date.",
         });
       } catch (err) {
@@ -3571,7 +3604,7 @@ async function startServer() {
             success: true,
             mode: 'in_place',
             direction,
-            subscription: updated,
+            subscription: sanitizeSubscriptionForClient(updated),
             message: `Plan ${direction === 'downgrade' ? 'downgraded' : 'upgraded'} to ${targetPlan.name} (R${targetPlan.monthlyPriceZar}/mo).`,
           });
         }
@@ -3672,7 +3705,7 @@ async function startServer() {
 
         return res.json({
           portalUrl: "/app/settings?tab=billing",
-          subscription,
+          subscription: sanitizeSubscriptionForClient(subscription),
           invoicesCount: invoices.length,
           capabilities: {
             canUpgrade: true,
@@ -3775,6 +3808,28 @@ async function startServer() {
     });
   });
 
+  app.post('/api/maps/media-token', mapsLimiter, requireAuth(), (req, res) => {
+    const uid =
+      (req as AuthedRequest).auth?.decodedToken?.uid ||
+      (req as AuthedRequest).auth?.identity?.uid;
+    if (!uid || typeof uid !== 'string' || !uid.trim()) {
+      return res.status(401).json({ error: 'Authenticated user UID required', code: 'UNAUTHENTICATED' });
+    }
+    const { scope, ttlSeconds } = req.body || {};
+    if (!isMapsMediaScope(scope)) {
+      return res.status(400).json({
+        error: "Invalid media token scope. Expected one of: 'streetview:static', 'maps:tiles', 'maps:places:photo'.",
+      });
+    }
+    const signed = signMapsMediaToken({
+      uid,
+      scope,
+      ttlSeconds: typeof ttlSeconds === 'number' ? ttlSeconds : undefined,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(signed);
+  });
+
   app.post('/api/maps/session', mapsLimiter, requireAuth(), async (req, res) => {
     let { mapType = 'roadmap', language = 'en-US', region = 'ZA', mapId } = req.body || {};
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY || 
@@ -3787,11 +3842,20 @@ async function startServer() {
       });
     }
 
-    const authedTenant = (req as any).auth?.identity?.tenantId || (req as any).auth?.decodedToken?.uid || 'authenticated';
+    const authedUid =
+      (req as AuthedRequest).auth?.decodedToken?.uid ||
+      (req as AuthedRequest).auth?.identity?.uid ||
+      'authenticated';
+    const authedTenant = (req as any).auth?.identity?.tenantId || authedUid;
     const cacheKey = `${authedTenant}_${mapType}_${language}_${region}_${mapId || ''}`;
     const cached = googleMapsSessionCache[cacheKey];
     if (cached && cached.expires > Date.now()) {
-      return res.json({ session: cached.session });
+      const signedTileMedia = signMapsMediaToken({ uid: authedUid, scope: 'maps:tiles' });
+      return res.json({
+        session: cached.session,
+        mediaToken: signedTileMedia.token,
+        mediaTokenExpiresAt: signedTileMedia.expiresAt,
+      });
     }
 
     try {
@@ -3831,14 +3895,19 @@ async function startServer() {
          };
       }
 
-      res.json(data);
+      const signedTileMedia = signMapsMediaToken({ uid: authedUid, scope: 'maps:tiles' });
+      res.json({
+        ...data,
+        mediaToken: signedTileMedia.token,
+        mediaTokenExpiresAt: signedTileMedia.expiresAt,
+      });
     } catch (err) {
       console.warn("Map Session Warning, falling back", err.message);
       res.json({ session: null, fallback: true, message: "Fallback session" });
     }
   });
 
-  app.get('/api/maps/tiles/:session/:z/:x/:y', mapsLimiter, async (req, res) => {
+  app.get('/api/maps/tiles/:session/:z/:x/:y', mapsLimiter, requireMapsMediaAuth('maps:tiles'), async (req, res) => {
     let session: string;
     let z: number;
     let x: number;
@@ -3870,7 +3939,7 @@ async function startServer() {
 
       const contentType = response.headers.get('content-type');
       if (contentType) res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'public, max-age=604800'); // Cache for 7 days
+      res.setHeader('Cache-Control', 'private, max-age=604800'); // Cache for 7 days in browser
       
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
@@ -3880,7 +3949,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/streetview/metadata', mapsLimiter, async (req, res) => {
+  app.get('/api/streetview/metadata', mapsLimiter, requireAuth(), async (req, res) => {
     const { lat, lng, location } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -3912,7 +3981,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/maps/solar', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/solar', mapsLimiter, requireAuth(), async (req, res) => {
      const { lat, lng } = req.body;
      const solarKeyResolution = resolveSolarProviderKey(process.env);
      const apiKey = solarKeyResolution.key;
@@ -3995,7 +4064,7 @@ async function startServer() {
      }
   });
 
-  app.all('/api/maps/elevation', mapsLimiter, async (req, res) => {
+  app.all('/api/maps/elevation', mapsLimiter, requireAuth(), async (req, res) => {
       const rawLat = req.method === 'POST' ? req.body?.lat : req.query?.lat;
       const rawLng = req.method === 'POST' ? req.body?.lng : req.query?.lng;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
@@ -4057,7 +4126,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/placesNearby', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/placesNearby', mapsLimiter, requireAuth(), async (req, res) => {
       const { locationRestriction } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!locationRestriction || !locationRestriction.circle || !locationRestriction.circle.center) {
@@ -4089,7 +4158,7 @@ async function startServer() {
         });
       }
       
-      const cacheKey = `places_nearby_${Buffer.from(JSON.stringify(locationRestriction)).toString('base64').substring(0, 50)}`;
+      const cacheKey = buildPlacesNearbyCacheKey(locationRestriction);
       const db = getDb();
 
       try {
@@ -4142,7 +4211,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/autocomplete', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/autocomplete', mapsLimiter, requireAuth(), async (req, res) => {
       const { input, sessionToken, locationBias } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -4186,7 +4255,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/addressvalidation', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/addressvalidation', mapsLimiter, requireAuth(), async (req, res) => {
       const { addressLines } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       const defaultFormatted = Array.isArray(addressLines) ? addressLines.join(', ') : (addressLines || '');
@@ -4233,7 +4302,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/places', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/places', mapsLimiter, requireAuth(), async (req, res) => {
       const { textQuery, locationBias } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -4258,7 +4327,7 @@ async function startServer() {
       }
   });
 
-  app.get('/api/maps/places/:placeId', mapsLimiter, async (req, res) => {
+  app.get('/api/maps/places/:placeId', mapsLimiter, requireAuth(), async (req, res) => {
       let placeId: string;
       let placeUrl: string;
       try {
@@ -4319,7 +4388,7 @@ async function startServer() {
       }
   });
 
-  app.get('/api/maps/places/photo/:photoName', mapsLimiter, async (req, res) => {
+  app.get('/api/maps/places/photo/:photoName', mapsLimiter, requireMapsMediaAuth('maps:places:photo'), async (req, res) => {
       let photoName: string;
       let maxwidth: number;
       try {
@@ -4345,6 +4414,7 @@ async function startServer() {
 
         const contentType = response.headers.get('content-type');
         if (contentType) res.setHeader('content-type', contentType);
+        res.setHeader('Cache-Control', 'private, max-age=86400');
         
         const buffer = await response.arrayBuffer();
         res.send(Buffer.from(buffer));
@@ -4354,7 +4424,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/routes', mapsLimiter, async (req, res) => {
+  app.post('/api/maps/routes', mapsLimiter, requireAuth(), async (req, res) => {
       const { origin, destination, travelMode = 'DRIVE' } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -6442,8 +6512,16 @@ async function startServer() {
   );
 
   // ---------------------------------------------------------------------------
-  // PBI-046: /app/solar Site Shell, Roof Capture, and Per-Site CRS
+  // Solar Screening & Tenant-Scoped Site Shell, Roof Capture, and Per-Site CRS
   // ---------------------------------------------------------------------------
+  app.get('/api/solar/screening', planningLimiter, async (req, res) => {
+    await handleGetScreeningMetricsRequest(req, res);
+  });
+
+  app.get('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleListSolarSitesRequest(req, res, solarSiteService);
+  });
+
   app.post('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleCreateSolarSiteRequest(req, res, solarSiteService);
   });

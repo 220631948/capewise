@@ -2,41 +2,115 @@
  * ============================================================
  * FILE: src/utils/areaSlug.ts
  * PURPOSE:
- *   Canonical slug formatting and suburb label extraction helpers for
- *   `/app/areas/:areaId` profile URLs.
+ *   Shared slug normalization, generation, suburb matching, hit label
+ *   extraction, and route-path builders for Cape Town areas and suburbs
+ *   across SuburbIndexPage, SuburbRow, AreaDetailPage, and OmniSearchPalette.
  *
  * RESPONSIBILITIES:
- *   - Format CoCT suburb names into URL-safe slugs compatible with
- *     AreaDetailPage's normalizeAreaSlug and matchSuburbForAreaId
+ *   - Convert suburb/area display names into stable URL slugs
+ *   - Normalize incoming :areaId route parameters for API lookup
+ *   - Match an :areaId parameter against CoCT GV2025 SuburbListItem records
  *   - Extract clean suburb names from Omni-Search parcel and area hits
+ *   - Build canonical /app/areas/:slug and /app/map?allotmentArea=... paths
  *
  * ARCHITECTURE ROLE:
- *   Shared pure utility imported by SuburbRow, OmniSearchPalette, and
- *   AreaDetailPage so profile URLs remain consistent across entry points.
+ *   Pure utility module with zero runtime UI dependencies.
  *
  * KEY ELEMENTS:
- *   - toAreaSlug(suburbName)
- *   - extractSuburbLabelFromHit(hit)
+ *   - toAreaSlug
+ *   - normalizeAreaSlug
+ *   - matchSuburbForAreaId
+ *   - buildAreaDetailPath
+ *   - buildAreaMapPath
+ *   - extractSuburbLabelFromHit
  *
  * DEPENDENCIES:
- *   - None (pure TypeScript)
+ *   - @/types/suburb (SuburbListItem type)
  *
  * DATA FLOW:
- *   Input: Raw suburb string or search hit object
- *   Output: URL-safe area slug or normalized suburb label
+ *   Input: suburb/area name strings, search hit objects, or route :areaId params and SuburbListItem[]
+ *   Output: normalized slugs, matched SuburbListItem | null, canonical app paths
  *
  * CHANGE NOTES:
- *   - 2026-12-25: Initial creation for suburb-to-area profile linking.
+ *   - 2026-12-25: Consolidated shared slug, matching, hit-label extraction,
+ *     and canonical path builders into one module.
+ *
+ * AI AGENT NOTES:
+ *   - Keep normalizeAreaSlug and matchSuburbForAreaId backward compatible with
+ *     existing AreaDetailPage exports and unit tests.
  * ============================================================
  */
 
+import type { SuburbListItem } from '@/types/suburb';
+
 /**
- * Formats a suburb or area display name into a URL-safe `/app/areas/:slug` segment
- * that round-trips cleanly through `normalizeAreaSlug` and `matchSuburbForAreaId`.
+ * Converts a suburb or area display name into a clean URL path segment
+ * compatible with normalizeAreaSlug and matchSuburbForAreaId.
  */
-export function toAreaSlug(suburbName: string): string {
-  const cleaned = suburbName.trim().toLowerCase().replace(/\s+/g, '-');
-  return encodeURIComponent(cleaned);
+export function toAreaSlug(name: string): string {
+  const trimmed = name.trim().toLowerCase();
+  if (!trimmed) return '';
+  return encodeURIComponent(trimmed.replace(/\s+/g, '-'));
+}
+
+/**
+ * Normalizes an incoming :areaId route parameter into a space-delimited
+ * lookup string suitable for GET /api/suburbs?search=...
+ */
+export function normalizeAreaSlug(areaId: string): string {
+  try {
+    return decodeURIComponent(areaId).replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+  } catch {
+    return areaId.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+}
+
+/**
+ * Matches an :areaId route parameter against a list of GV2025 suburb records,
+ * supporting hyphenated slugs, URI-encoded names, and case-insensitive lookups.
+ */
+export function matchSuburbForAreaId(
+  areaId: string,
+  suburbs: SuburbListItem[],
+): SuburbListItem | null {
+  if (!areaId || !Array.isArray(suburbs) || suburbs.length === 0) return null;
+  const normalizedTarget = normalizeAreaSlug(areaId).toLowerCase();
+  if (!normalizedTarget) return null;
+
+  const exact = suburbs.find(
+    (item) =>
+      item.suburb.trim().toLowerCase() === normalizedTarget ||
+      normalizeAreaSlug(item.suburb).toLowerCase() === normalizedTarget,
+  );
+  if (exact) return exact;
+
+  if (suburbs.length === 1) {
+    return suburbs[0];
+  }
+
+  return (
+    suburbs.find(
+      (item) =>
+        item.suburb.trim().toLowerCase().startsWith(normalizedTarget) ||
+        normalizeAreaSlug(item.suburb).toLowerCase().startsWith(normalizedTarget),
+    ) ?? null
+  );
+}
+
+/**
+ * Builds the canonical Area Detail route path for a suburb or area name.
+ */
+export function buildAreaDetailPath(suburbName: string): string {
+  const slug = toAreaSlug(suburbName);
+  return slug ? `/app/areas/${slug}` : '/app/suburbs';
+}
+
+/**
+ * Builds the canonical Map Workspace path centered on a suburb's extent.
+ */
+export function buildAreaMapPath(suburbName: string): string {
+  const trimmed = suburbName.trim();
+  return trimmed ? `/app/map?allotmentArea=${encodeURIComponent(trimmed)}` : '/app/map';
 }
 
 /**

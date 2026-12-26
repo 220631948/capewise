@@ -73,6 +73,7 @@ import {
 } from '../../services/neighborhoodProfile';
 import { AccessibilitySummary } from './AccessibilitySummary';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { AmenityCategoryCard } from './AmenityCategory';
 import { PropertyStreetViewFrame } from '../map/PropertyStreetViewFrame';
 
@@ -254,15 +255,16 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
               Neighborhood Amenity Search
             </h4>
           </div>
-          <label className="flex items-center gap-1.5 text-[11px] text-surface-500 dark:text-surface-400 cursor-pointer">
-            <input
-              type="checkbox"
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="neighborhood-fixture-mode"
               checked={isFixtureMode}
-              onChange={e => setIsFixtureMode(e.target.checked)}
-              className="rounded border-surface-300 text-primary-500 focus:ring-primary-500 w-3.5 h-3.5"
+              onCheckedChange={checked => setIsFixtureMode(checked === true)}
             />
-            <span>Fixture Mode</span>
-          </label>
+            <label htmlFor="neighborhood-fixture-mode" className="text-[11px] text-surface-500 dark:text-surface-400 cursor-pointer">
+              Fixture Mode
+            </label>
+          </div>
         </div>
 
         <p className="text-xs text-surface-500 dark:text-surface-400 leading-relaxed">
@@ -277,6 +279,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
               <button
                 key={rad}
                 type="button"
+                aria-pressed={selectedRadius === rad}
                 onClick={() => setSelectedRadius(rad)}
                 className={`py-1.5 text-xs font-semibold rounded-lg border transition-all ${
                   selectedRadius === rad
@@ -373,6 +376,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
             <div className="flex flex-wrap gap-1.5 pt-1">
               <button
                 type="button"
+                aria-pressed={selectedCategoryFilter === 'all'}
                 onClick={() => setSelectedCategoryFilter('all')}
                 className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                   selectedCategoryFilter === 'all'
@@ -386,6 +390,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 <button
                   key={cat.category}
                   type="button"
+                  aria-pressed={selectedCategoryFilter === cat.category}
                   onClick={() => setSelectedCategoryFilter(cat.category)}
                   className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                     selectedCategoryFilter === cat.category

@@ -61,9 +61,12 @@ import React from 'react';
 import type { DealRecord } from '@/types/domain';
 import { DEAL_STAGE_LABELS } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
+import { Table, TableHead } from '@/components/ui/Table';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { formatZar } from '@/utils/formatters';
 import { Building2, ShieldCheck, MapPin, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { useTenantBranding } from '@/services/branding/clientBranding';
+import type { BrandingResolutionInput, ResolvedPdfBranding } from '@/services/branding/types';
 
 interface DealMemoPDFReportProps {
   deal: DealRecord & {
@@ -73,6 +76,7 @@ interface DealMemoPDFReportProps {
     monthlyRatesZar?: number;
     netAnnualYield?: number;
   };
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
   ref?: React.Ref<HTMLDivElement>;
 }
 
@@ -87,8 +91,14 @@ function formatDate(isoString: string | undefined | null): string {
   }
 }
 
-export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
+export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProps) => {
   const dossier = deal.evidenceDossier;
+  const resolvedBranding = useTenantBranding(branding);
+  const [logoLoadFailed, setLogoLoadFailed] = React.useState(false);
+
+  React.useEffect(() => {
+    setLogoLoadFailed(false);
+  }, [resolvedBranding.logoUrl]);
 
   // Resolve statutory rates math: either from frozen dossier or canonical coctFY2025()
   const ratesData = React.useMemo(() => {
@@ -155,16 +165,31 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
       style={{ boxSizing: 'border-box' }}
     >
       {/* Header with Institutional Branding */}
-      <div className="border-b-2 border-slate-900 pb-4 mb-6">
+      <div
+        className="border-b-2 pb-4 mb-6"
+        style={{ borderColor: resolvedBranding.primaryColorHex }}
+      >
         <div className="flex items-start justify-between">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="p-1.5 bg-sky-900 text-white rounded font-bold text-sm tracking-wider uppercase font-mono">
-                CW
-              </span>
+            <div className="flex items-center gap-2.5 mb-1">
+              {resolvedBranding.isWhiteLabeled && resolvedBranding.logoUrl && !logoLoadFailed ? (
+                <img
+                  src={resolvedBranding.logoUrl}
+                  alt={`${resolvedBranding.displayName} logo`}
+                  onError={() => setLogoLoadFailed(true)}
+                  className="w-10 h-10 rounded object-contain border border-slate-200 bg-white p-0.5 shrink-0"
+                />
+              ) : (
+                <span
+                  className="p-1.5 text-white rounded font-bold text-sm tracking-wider uppercase font-mono"
+                  style={{ backgroundColor: resolvedBranding.primaryColorHex }}
+                >
+                  {resolvedBranding.badgeText}
+                </span>
+              )}
               <div>
                 <h1 className="text-xl font-bold font-serif tracking-tight text-slate-950 uppercase">
-                  CapeWise Urban Property Intelligence
+                  {resolvedBranding.displayName}
                 </h1>
                 <p className="text-[10px] text-slate-500 font-mono tracking-widest uppercase">
                   Investment Committee Acquisition Memo · Confidential
@@ -260,18 +285,18 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
 
       {/* Section 2: Statutory Municipal Rates & Utilities Underwriting */}
       <div className="mb-6">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+        <h2 id="deal-memo-rates-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
           <ShieldCheck className="w-3.5 h-3.5 text-sky-700" />
           2. Statutory Rates & Municipal Utility Overhead
         </h2>
         <div className="border border-slate-200 rounded-lg overflow-hidden">
-          <table className="w-full text-[11px] text-left">
+          <Table disableWrapper aria-labelledby="deal-memo-rates-heading" className="w-full text-[11px] text-left">
             <thead className="bg-slate-100 text-slate-700 font-mono text-[10px] uppercase border-b border-slate-200">
               <tr>
-                <th className="p-2">Cost Category</th>
-                <th className="p-2">Basis & Statutory Formula</th>
-                <th className="p-2 text-right">Rate / Factor</th>
-                <th className="p-2 text-right">Monthly Cost (ZAR)</th>
+                <TableHead className="h-auto p-2 font-bold text-slate-700">Cost Category</TableHead>
+                <TableHead className="h-auto p-2 font-bold text-slate-700">Basis & Statutory Formula</TableHead>
+                <TableHead className="h-auto p-2 font-bold text-slate-700 text-right">Rate / Factor</TableHead>
+                <TableHead className="h-auto p-2 font-bold text-slate-700 text-right">Monthly Cost (ZAR)</TableHead>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-mono">
@@ -313,7 +338,7 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
                 </td>
               </tr>
             </tbody>
-          </table>
+          </Table>
         </div>
       </div>
 
@@ -358,7 +383,7 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
 
       {/* Section 4: Spatial Findings & Environmental Constraints */}
       <div className="mb-6">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+        <h2 id="deal-memo-spatial-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
           <ShieldCheck className="w-3.5 h-3.5 text-sky-700" />
           4. Spatial Evidence & Environmental Constraints ({spatialFindings.length})
         </h2>
@@ -368,13 +393,13 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
           </div>
         ) : (
           <div className="border border-slate-200 rounded-lg overflow-hidden">
-            <table className="w-full text-[10px] text-left">
+            <Table disableWrapper aria-labelledby="deal-memo-spatial-heading" className="w-full text-[10px] text-left">
               <thead className="bg-slate-100 text-slate-700 font-mono uppercase border-b border-slate-200">
                 <tr>
-                  <th className="p-2">Finding / Overlay Constraint</th>
-                  <th className="p-2">Data Source</th>
-                  <th className="p-2 text-center">Confidence</th>
-                  <th className="p-2">Details & Statutory Impact</th>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Finding / Overlay Constraint</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Data Source</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700 text-center">Confidence</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Details & Statutory Impact</TableHead>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -389,14 +414,14 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </Table>
           </div>
         )}
       </div>
 
       {/* Section 5: Due Diligence Audit & Verification Trail */}
       <div className="mb-8">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+        <h2 id="deal-memo-diligence-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
           <CheckCircle2 className="w-3.5 h-3.5 text-sky-700" />
           5. Due Diligence Verification Audit Trail ({verifiedCount}/{dueDiligenceList.length} Verified)
         </h2>
@@ -406,13 +431,13 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
           </div>
         ) : (
           <div className="border border-slate-200 rounded-lg overflow-hidden">
-            <table className="w-full text-[10px] text-left">
+            <Table disableWrapper aria-labelledby="deal-memo-diligence-heading" className="w-full text-[10px] text-left">
               <thead className="bg-slate-100 text-slate-700 font-mono uppercase border-b border-slate-200">
                 <tr>
-                  <th className="p-2">Item Category</th>
-                  <th className="p-2">Verification Requirement</th>
-                  <th className="p-2 text-center">Status</th>
-                  <th className="p-2">Audit Notes / Reason Flagged</th>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Item Category</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Verification Requirement</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700 text-center">Status</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Audit Notes / Reason Flagged</TableHead>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -435,7 +460,7 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </Table>
           </div>
         )}
       </div>
@@ -463,9 +488,14 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
           </div>
         </div>
 
-        <div className="text-[9px] text-slate-400 text-center mt-6 pt-3 border-t border-slate-200">
-          This document is generated by the CapeWise Urban Property Intelligence Platform for confidential underwriting purposes only.
-          Statutory rates formulas adhere to City of Cape Town Municipal Property Rates Act (MPRA) FY2025 schedules.
+        <div className="text-[9px] text-slate-400 text-center mt-6 pt-3 border-t border-slate-200 space-y-1">
+          {resolvedBranding.customDisclaimer && (
+            <p className="text-slate-600 font-medium">{resolvedBranding.customDisclaimer}</p>
+          )}
+          <p>
+            Prepared by {resolvedBranding.displayName} for confidential underwriting purposes only.
+            Statutory rates formulas adhere to City of Cape Town Municipal Property Rates Act (MPRA) FY2025 schedules.
+          </p>
         </div>
       </div>
     </div>

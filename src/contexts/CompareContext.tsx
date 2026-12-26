@@ -9,8 +9,8 @@
  *
  * RESPONSIBILITIES:
  *   - Store the list of compare items (max 4, no duplicates)
- *   - Persist and hydrate compare items via versioned localStorage
- *   - Provide add/remove/clear/isComparing operations and logout cleanup
+ *   - Persist and hydrate compare items via versioned localStorage without bulky polygon geometries
+ *   - Provide add/updateCompareItemData/remove/clear/isComparing operations and logout cleanup
  *
  * ARCHITECTURE ROLE:
  *   Lightweight global state provider for the comparison feature
@@ -20,6 +20,7 @@
  *   - CompareProvider, useCompareState
  *   - MAX_COMPARE_ITEMS (exported tray cap; the single source of the "4")
  *   - COMPARE_STORAGE_KEY, loadPersistedCompareItems, persistCompareItems, clearPersistedCompareItems
+ *   - stripLargeGeometryFields (exported localStorage payload sanitizer)
  *   - CompareItem / CompareItemType types (exported)
  *
  * DEPENDENCIES:
@@ -35,6 +36,8 @@
  *   - Compare list is capped at 4 items.
  *   - Persisted under versioned key `capewise_compare_items_v1` with schema validation
  *     and logout cleanup via `clearPersistedCompareItems()`.
+ *   - Keeps geometry-field stripping local (zero non-React imports) so global
+ *     mounting never pulls Turf/SpatialComputationService into eager landing chunks.
  *
  * AI AGENT NOTES:
  *   - Storage reads/writes are guarded for SSR, private mode, and quota errors.
@@ -105,6 +108,37 @@ export function stripGeometryForStorage(data: unknown): Record<string, unknown> 
   return Object.keys(cleaned).length > 0 ? cleaned : undefined;
 }
 
+const LARGE_GEOMETRY_KEYS = new Set([
+  'geometry',
+  'parcelFeature',
+  'zoningFeature',
+  'geojson',
+  'feature',
+]);
+
+/**
+ * Removes bulky polygon geometry and GeoJSON feature wrappers from a compare
+ * item's `data` object before writing to `localStorage`.
+ */
+export function stripLargeGeometryFields(
+  data: unknown
+): Record<string, unknown> | undefined {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return undefined;
+  }
+  const source = data as Record<string, unknown>;
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(source)) {
+    if (LARGE_GEOMETRY_KEYS.has(key)) continue;
+    if (key === 'liveData' && val && typeof val === 'object' && !Array.isArray(val)) {
+      cleaned[key] = stripLargeGeometryFields(val);
+      continue;
+    }
+    cleaned[key] = val;
+  }
+  return cleaned;
+}
+
 export type CompareItemType = 'parcel' | 'area' | 'saved-map' | 'bookmark';
 
 /** Maximum number of items allowed in the comparison tray. */
@@ -125,10 +159,14 @@ interface CompareContextType {
   dossierEntries: Record<string, ComparisonDossierEntry>;
   hydrationStatus: Record<string, DossierHydrationStatus>;
   addToCompare: (item: CompareItem) => void;
+  updateCompareItemData: (
+    id: string,
+    data: Record<string, unknown>,
+    metadata?: string | Partial<Pick<CompareItem, 'title' | 'subtitle'>>
+  ) => void;
   removeFromCompare: (id: string) => void;
   clearCompare: () => void;
   isComparing: (id: string) => boolean;
-  updateCompareItemData: (id: string, data: Record<string, unknown>, title?: string) => void;
   hydrateItem: (
     id: string,
     options?: { force?: boolean; signal?: AbortSignal }
@@ -163,6 +201,11 @@ function sanitizeCompareItem(raw: unknown): CompareItem | null {
   const projectId: string | null =
     typeof candidate.projectId === 'string' ? candidate.projectId : null;
 
+  const cleanedData =
+    candidate.data !== undefined
+      ? (stripLargeGeometryFields(candidate.data) ?? candidate.data)
+      : undefined;
+
   return {
     id,
     type: candidate.type as CompareItemType,
@@ -170,7 +213,7 @@ function sanitizeCompareItem(raw: unknown): CompareItem | null {
     ...(subtitle !== undefined ? { subtitle } : {}),
     ...(notes !== undefined ? { notes } : {}),
     projectId,
-    ...(candidate.data !== undefined ? { data: candidate.data } : {}),
+    ...(cleanedData !== undefined ? { data: cleanedData } : {}),
   };
 }
 
@@ -322,19 +365,33 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
   }, []);
 
   const updateCompareItemData = useCallback(
-    (id: string, data: Record<string, unknown>, title?: string) => {
-      const slimData = stripGeometryForStorage(data);
-      setCompareItems((prev) =>
-        prev.map((item) => {
-          if (item.id !== id) return item;
-          const nextTitle = title && title.trim() ? title : item.title;
-          return {
-            ...item,
-            title: nextTitle,
-            data: slimData,
-          };
-        })
-      );
+    (
+      id: string,
+      data: Record<string, unknown>,
+      metadata?: string | Partial<Pick<CompareItem, 'title' | 'subtitle'>>
+    ) => {
+      const sanitizedData = stripGeometryForStorage(data) ?? stripLargeGeometryFields(data) ?? data;
+      const meta = typeof metadata === 'string' ? { title: metadata } : metadata;
+      setCompareItems((prev) => {
+        const index = prev.findIndex((item) => item.id === id);
+        if (index === -1) return prev;
+        const existing = prev[index];
+        const nextTitle =
+          meta?.title && meta.title.trim().length > 0
+            ? meta.title.trim()
+            : existing.title;
+        const nextSubtitle =
+          meta?.subtitle !== undefined ? meta.subtitle : existing.subtitle;
+        const updated: CompareItem = {
+          ...existing,
+          title: nextTitle,
+          ...(nextSubtitle !== undefined ? { subtitle: nextSubtitle } : {}),
+          data: sanitizedData,
+        };
+        const next = [...prev];
+        next[index] = updated;
+        return next;
+      });
     },
     []
   );
@@ -452,7 +509,14 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
     setCompareItems((prev) => {
       if (prev.find((i) => i.id === item.id)) return prev; // Avoid duplicates
       if (prev.length >= MAX_COMPARE_ITEMS) return prev; // Max items
-      return [...prev, item];
+      const sanitizedData =
+        item.data !== undefined
+          ? (stripLargeGeometryFields(item.data) ?? item.data)
+          : undefined;
+      return [
+        ...prev,
+        sanitizedData !== undefined ? { ...item, data: sanitizedData } : item,
+      ];
     });
   }, []);
 
@@ -492,10 +556,10 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
       dossierEntries,
       hydrationStatus,
       addToCompare,
+      updateCompareItemData,
       removeFromCompare,
       clearCompare,
       isComparing,
-      updateCompareItemData,
       hydrateItem,
       hydrateAllItems,
     }),
@@ -504,10 +568,10 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
       dossierEntries,
       hydrationStatus,
       addToCompare,
+      updateCompareItemData,
       removeFromCompare,
       clearCompare,
       isComparing,
-      updateCompareItemData,
       hydrateItem,
       hydrateAllItems,
     ]
