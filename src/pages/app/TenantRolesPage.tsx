@@ -43,6 +43,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { ShieldCheck, Info, Plus, Trash2, Edit2, Shield, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { useProfile } from '@/contexts/useProfile';
 import { canManageTeamMembers } from '@/lib/roles';
 import { getTenantRoles, deleteTenantRole, TenantRole, getTenantUsers } from '@/lib/tenancy';
@@ -210,6 +211,7 @@ export const TenantRolesPage: React.FC = () => {
                       >
                         <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Edit</span>
+                        <ActionItemContext itemName={role.name} />
                       </button>
                       <button
                         type="button"
@@ -218,6 +220,7 @@ export const TenantRolesPage: React.FC = () => {
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Delete</span>
+                        <ActionItemContext itemName={role.name} />
                       </button>
                     </div>
                   )}
