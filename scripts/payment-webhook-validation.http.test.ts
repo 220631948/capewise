@@ -512,7 +512,7 @@ describe('Payment webhook amount, merchant_id, currency, and checkout session HT
           custom_str1: 'tenant_pro_valid',
           custom_str2: 'pro',
           custom_str3: 'subscription',
-          token: 'pf_sub_tok_valid_1',
+          token: 'pf_sub_1',
         });
         const subRes1 = await fetch(`${server.base}/api/billing/webhook`, {
           method: 'POST',
