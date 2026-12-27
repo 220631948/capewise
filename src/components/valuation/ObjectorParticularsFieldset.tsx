@@ -38,6 +38,9 @@
  *     Accessible fieldset DOM with controlled inputs and inline validation alerts
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Migrated double-inverted dark:bg-surface-900/800, dark:text-surface-100,
+ *     and dark:border-surface-700 classes to semantic tokens (bg-elevated, bg-muted,
+ *     text-fg-primary, text-fg-secondary, border-border-default).
  *   - 2026-12-24: Extracted from ValuationAppealStudioDrawer.tsx and
  *     ValuationAppealsPage.tsx; standardized legend, SA ID label,
  *     Authorized Representative role text, and dark-mode input classes.
@@ -60,9 +63,9 @@ export interface ObjectorParticularsFieldsetProps {
 }
 
 const INPUT_BASE_CLASSES =
-  'w-full border bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 placeholder:text-surface-400 dark:placeholder:text-surface-500 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring';
+  'w-full border bg-elevated text-fg-primary placeholder:text-fg-secondary text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring';
 
-const INPUT_VALID_BORDER = 'border-surface-300 dark:border-surface-700';
+const INPUT_VALID_BORDER = 'border-border-default';
 const INPUT_ERROR_BORDER = 'border-state-error';
 
 export const ObjectorParticularsFieldset: React.FC<ObjectorParticularsFieldsetProps> = ({
@@ -80,12 +83,12 @@ export const ObjectorParticularsFieldset: React.FC<ObjectorParticularsFieldsetPr
   const isCompact = density === 'compact';
 
   const fieldsetClassName = isCompact
-    ? 'space-y-2.5 p-3 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100/40 dark:bg-surface-800/30 text-xs'
-    : 'space-y-3 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50/70 dark:bg-surface-800/30 p-3.5';
+    ? 'space-y-2.5 p-3 rounded-xl border border-border-default bg-muted/40 text-xs'
+    : 'space-y-3 rounded-xl border border-border-default bg-muted/30 p-3.5';
 
   const labelClassName = isCompact
-    ? 'mb-0.5 block text-[10px] font-medium text-surface-600 dark:text-surface-400'
-    : 'mb-1 block text-xs font-medium text-surface-700 dark:text-surface-300';
+    ? 'mb-0.5 block text-[10px] font-medium text-fg-secondary'
+    : 'mb-1 block text-xs font-medium text-fg-secondary';
 
   const twoColumnGridClassName = isCompact
     ? 'grid grid-cols-2 gap-2'
@@ -106,7 +109,7 @@ export const ObjectorParticularsFieldset: React.FC<ObjectorParticularsFieldsetPr
 
   return (
     <fieldset className={fieldsetClassName}>
-      <legend className="px-1 text-xs font-semibold text-surface-900 dark:text-surface-100">
+      <legend className="px-1 text-xs font-semibold text-fg-primary">
         Objector Particulars (MPRA Section 49)
       </legend>
 

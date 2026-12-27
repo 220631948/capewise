@@ -49,6 +49,7 @@
 import React, { useState } from 'react';
 import { X, Scale, MapPin, Building2, Tag, Minimize2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useCompareState } from '@/contexts/CompareContext';
 import { ValuationTrendChart } from '@/components/charts/ValuationTrendChart';
@@ -83,9 +84,14 @@ export const PropertyComparisonModal: React.FC = () => {
           <Button size="sm" onClick={() => setIsMinimized(false)} className="h-8 text-xs bg-primary-700 hover:bg-primary-800 text-white rounded-full px-4">
             Compare
           </Button>
-          <button onClick={clearCompare} aria-label="Clear all compared properties" className="p-1 hover:bg-surface-200 rounded-full text-surface-400 transition-colors">
-            <X className="w-4 h-4" />
-          </button>
+          <IconButton
+            type="button"
+            size="compact"
+            icon={X}
+            label="Clear all compared properties"
+            onClick={clearCompare}
+            className="hover:bg-surface-200 rounded-full text-surface-400"
+          />
         </div>
       </div>
     );
@@ -138,13 +144,14 @@ export const PropertyComparisonModal: React.FC = () => {
               return (
                 <div key={`${item.id}-${index}`} className="w-[480px] bg-surface-50 rounded-2xl border border-surface-200 shadow-sm flex flex-col h-full overflow-hidden relative">
                   <div className="absolute top-4 right-4 z-10">
-                    <button 
+                    <IconButton
+                      type="button"
+                      size="compact"
+                      icon={X}
+                      label="Remove property from comparison"
                       onClick={() => removeFromCompare(item.id)}
-                      aria-label="Remove property from comparison"
-                      className="p-1.5 bg-surface-50/80 hover:bg-state-error/15 hover:text-state-error text-surface-400 rounded-lg shadow-sm backdrop-blur-sm transition-all border border-surface-200"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                      className="bg-surface-50/80 hover:bg-state-error/15 hover:text-state-error text-surface-400 rounded-lg shadow-sm backdrop-blur-sm border border-surface-200"
+                    />
                   </div>
                   
                   {/* Item Header */}
