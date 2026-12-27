@@ -257,7 +257,7 @@ export const SignInPage = () => {
                     <button 
                       type="button" 
                       onClick={openPasswordRecovery}
-                      className="text-xs text-primary-400 hover:text-primary-300 font-bold transition-colors uppercase tracking-widest"
+                      className="inline-flex items-center min-h-6 text-xs text-primary-400 hover:text-primary-300 font-bold transition-colors uppercase tracking-widest"
                     >
                       {AUTH_COPY.credentialAlertResetLink} &rarr;
                     </button>
@@ -276,12 +276,12 @@ export const SignInPage = () => {
               <div className="space-y-5">
                 <div className="space-y-2">
                   <label htmlFor="email" className="text-xs uppercase font-semibold tracking-widest text-primary-400 pl-1">Email address</label>
-                  <Input id="email" name="email" aria-label="Email address" type="email" autoComplete="email" placeholder="name@company.com" className="bg-surface-950/60 border-surface-700/50 text-surface-50 placeholder:text-surface-600 min-h-[50px] rounded-xl px-4 focus:border-primary-500/50 focus:ring-1 focus:ring-primary-500/50 ring-offset-0 transition-all font-mono text-sm" value={email} onChange={(e) => { setEmail(e.target.value); setError(''); setIsCredentialAlert(false); }} required />
+                  <Input id="email" name="email" aria-label="Email address" type="email" autoComplete="email" placeholder="name@company.com" className="bg-surface-950/60 text-surface-50 min-h-[50px] rounded-xl px-4 focus:border-primary-500/50 focus:ring-1 focus:ring-primary-500/50 ring-offset-0 transition-all font-mono text-sm" value={email} onChange={(e) => { setEmail(e.target.value); setError(''); setIsCredentialAlert(false); }} required />
                 </div>
                 <div className="space-y-2">
                   <label htmlFor="password" className="text-xs uppercase font-semibold tracking-widest text-primary-400 pl-1">Password</label>
                   <div className="relative">
-                    <Input id="password" name="password" aria-label="Password" type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="••••••••" className="bg-surface-950/60 border-surface-700/50 text-surface-50 placeholder:text-surface-600 min-h-[50px] rounded-xl px-4 focus:border-primary-500/50 focus:ring-1 focus:ring-primary-500/50 ring-offset-0 transition-all font-mono text-sm tracking-widest pr-12" value={password} onChange={(e) => { setPassword(e.target.value); setError(''); setIsCredentialAlert(false); }} required />
+                    <Input id="password" name="password" aria-label="Password" type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="••••••••" className="bg-surface-950/60 text-surface-50 min-h-[50px] rounded-xl px-4 focus:border-primary-500/50 focus:ring-1 focus:ring-primary-500/50 ring-offset-0 transition-all font-mono text-sm tracking-widest pr-12" value={password} onChange={(e) => { setPassword(e.target.value); setError(''); setIsCredentialAlert(false); }} required />
                     <button 
                       type="button" 
                       onClick={() => setShowPassword(!showPassword)} 
@@ -319,7 +319,7 @@ export const SignInPage = () => {
                 <form onSubmit={handleForgotPassword} className="space-y-6 pt-2">
                    <div className="space-y-2">
                      <label htmlFor="recovery-email" className="text-xs uppercase font-bold tracking-widest text-primary-400">{AUTH_COPY.emailLabel}</label>
-                     <Input id="recovery-email" name="recoveryEmail" aria-label={AUTH_COPY.emailLabel} type="email" placeholder="name@company.com" className="bg-surface-900/60 border-surface-700/50 text-surface-50 min-h-[48px] rounded-xl font-mono text-xs placeholder:text-surface-600 focus:border-primary-500/40" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} required />
+                     <Input id="recovery-email" name="recoveryEmail" aria-label={AUTH_COPY.emailLabel} type="email" placeholder="name@company.com" className="bg-surface-900/60 text-surface-50 min-h-[48px] rounded-xl font-mono text-xs focus:border-primary-500/40" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} required />
                    </div>
                    
                    <AnimatePresence mode="wait">
