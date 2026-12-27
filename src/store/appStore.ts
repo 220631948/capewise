@@ -115,9 +115,3 @@ export const useAppStore = create<AppState>((set) => ({
   }),
 }));
 
-// Fine-grained selector hooks to avoid broad component re-renders (Phase 7)
-export const useThemeSelector = () => useAppStore((s) => s.theme);
-export const useIsMapFullscreenSelector = () => useAppStore((s) => s.isMapFullscreen);
-export const useAuthUserSelector = () => useAppStore((s) => s.user);
-export const useAuthLoadingSelector = () => useAppStore((s) => s.authLoading);
-

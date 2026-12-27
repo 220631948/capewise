@@ -83,30 +83,11 @@
  *   - Preserve FILE header on every edit per AGENTS.md §10.
  * ============================================================
  */
-import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NavigationControl, GeolocateControl, FullscreenControl, ScaleControl } from 'react-map-gl/maplibre';
-import { Loader2, AlertTriangle, Layers, RefreshCw, Compass, Crosshair, Maximize2 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { Loader2, AlertTriangle, Layers, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { getLayer } from '@/registry/mapLayerRegistry';
-
-// ============================================================
-// Hierarchy constants — document the expected mount order
-// ============================================================
-export const MAP_HIERARCHY = {
-  // Background + raster basemap tiles (EPSG:3857 viewport) — Mount FIRST
-  BASEMAP: 0,
-  // Raster overlays (NDVI, flood, DEM hillshade, historical)
-  RASTER_OVERLAY: 10,
-  // Vector polygon fills/lines (erf_boundaries, zoning_dms, land-use)
-  VECTOR_FILL: 20,
-  // Vector point/line infrastructure (schools, health, taxi)
-  VECTOR_POINT: 30,
-  // Symbology / clusters / labels
-  VECTOR_LABEL: 40,
-  // Draw + selection highlight — always on top
-  DRAW_TOP: 100,
-} as const;
 
 // ============================================================
 // Professional GIS control chrome — positioned per GIS convention
@@ -151,83 +132,6 @@ export const MapCanvasControls = React.memo<MapCanvasControlsProps>(({
 });
 
 MapCanvasControls.displayName = 'MapCanvasControls';
-
-// Compact inline zoom/compass/locate cluster for pages that prefer custom chrome
-export const MapCanvasInlineControls: React.FC<{
-  mapRef: React.RefObject<any>;
-  bearing?: number;
-  pitch?: number;
-  onResetNorth?: () => void;
-  onLocate?: () => void;
-  onToggleFullscreen?: () => void;
-}> = ({ mapRef, bearing = 0, pitch = 0, onResetNorth, onLocate, onToggleFullscreen }) => {
-  const handleZoom = useCallback(
-    (delta: number) => {
-      const m = mapRef.current?.getMap?.() ?? mapRef.current;
-      if (!m) return;
-      const z = typeof m.getZoom === 'function' ? m.getZoom() : 12;
-      m.easeTo?.({ zoom: z + delta, duration: 260 });
-    },
-    [mapRef]
-  );
-  const isTilted = Math.abs(bearing) > 0.5 || pitch > 0.5;
-  return (
-    <div className="flex flex-col gap-1.5 rounded-2xl bg-surface-50/95 dark:bg-surface-900/95 border border-surface-200 dark:border-surface-800 shadow-xl backdrop-blur-md p-1.5">
-      <div className="flex flex-col gap-1">
-        <button
-          onClick={() => handleZoom(1)}
-          aria-label="Zoom in"
-          title="Zoom in"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
-        >
-          <span className="text-lg font-mono leading-none">+</span>
-        </button>
-        <button
-          onClick={() => handleZoom(-1)}
-          aria-label="Zoom out"
-          title="Zoom out"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
-        >
-          <span className="text-lg font-mono leading-none">−</span>
-        </button>
-      </div>
-      <div className="h-px bg-surface-200 dark:bg-surface-800 mx-1" />
-      <button
-        onClick={onResetNorth}
-        aria-label={isTilted ? `Reset north, current ${Math.round(((bearing % 360) + 360) % 360)} degrees` : 'North is up'}
-        title={isTilted ? `Reset north (${Math.round(((bearing % 360) + 360) % 360)}°)` : 'North is up'}
-        className={cn(
-          'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors',
-          isTilted
-            ? 'bg-primary-500/15 border-primary-500/40 text-primary-600 dark:text-primary-400 hover:bg-primary-500/20'
-            : 'bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800'
-        )}
-      >
-        <Compass className="h-4 w-4" style={{ transform: `rotate(${-bearing}deg)` }} />
-      </button>
-      {onLocate && (
-        <button
-          onClick={onLocate}
-          aria-label="Locate me"
-          title="Locate me"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
-        >
-          <Crosshair className="h-4 w-4" />
-        </button>
-      )}
-      {onToggleFullscreen && (
-        <button
-          onClick={onToggleFullscreen}
-          aria-label="Toggle fullscreen"
-          title="Toggle fullscreen"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
-        >
-          <Maximize2 className="h-4 w-4" />
-        </button>
-      )}
-    </div>
-  );
-};
 
 // ============================================================
 // Loading / Error / Empty status overlay — driven by

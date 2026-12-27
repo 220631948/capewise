@@ -144,24 +144,9 @@ export const ZONING_OPACITY = {
   // When two themed polygon layers overlap, effective combined fill ≈ 0.54 at most (zoning 0.42 + cadastre 0.12)
 } as const;
 
-// Erf / cadastre boundary paint — subtle fill so the parcel visually 'owns' its area (AGENTS.md §3F)
-export const ERF_BOUNDARY_STYLE = {
-  fillColor: 'transparent',
-  fillOpacity: 0.12,
-  lineColorLight: '#e11d48', // rose-600 for light basemap
-  lineColorDark: '#38bdf8',  // sky-400 for dark-intelligence
-  lineWidth: 1.4,
-} as const;
-
 // ------------------------------------------------------------
 // MapLibre expression builders
 // ------------------------------------------------------------
-
-/** Normalize DMS zone code for palette lookup (trim + upper). */
-export function normalizeZoneCode(raw: unknown): string {
-  if (typeof raw !== 'string') return '';
-  return raw.trim().toUpperCase();
-}
 
 /** All property keys the CoCT DMS has used for the zone code across exports. */
 export const ZONE_CODE_COALESCE = [
@@ -236,12 +221,5 @@ export function getLandUseLegendItems(): ThematicLegendItem[] {
     { label: 'Mixed Use (MU)', color: '#8b5cf6', family: 'mixed' },
     { label: 'Public Open Space (OS)', color: '#22c55e', family: 'open' },
     { label: 'Utility Reserve (UT)', color: '#9ca3af', family: 'utility' },
-  ];
-}
-
-export function getCadastreLegendItems(): ThematicLegendItem[] {
-  return [
-    { label: 'Erf boundary', color: ERF_BOUNDARY_STYLE.lineColorLight, family: 'cadastre' },
-    { label: 'Cadastre fill (transparent)', color: 'transparent', family: 'cadastre' },
   ];
 }

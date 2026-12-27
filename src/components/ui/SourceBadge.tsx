@@ -4,18 +4,17 @@
  * PURPOSE:
  *   Small badge indicating a data source's verification state
  *   (public authoritative, pending integration, or contextual), plus a
- *   placeholder variant for not-yet-live sources.
+ *   standardized provenance badge for data surfaces.
  *
  * RESPONSIBILITIES:
  *   - Classify and style badges from SourceRecord verificationStatus/isPublic
- *   - Export PlaceholderSourceBadge for placeholder source rows
+ *   - Render standardized provenance badges for LIVE/SOURCE-BACKED/ESTIMATED/UNAVAILABLE states
  *
  * ARCHITECTURE ROLE:
  *   Source-registry status indicator used across data surfaces.
  *
  * KEY ELEMENTS:
  *   - SourceBadge component
- *   - PlaceholderSourceBadge component
  *   - ProvenanceBadge component (Decision D-04: LIVE | SOURCE-BACKED | ESTIMATED | UNAVAILABLE)
  *
  * DEPENDENCIES:
@@ -76,13 +75,6 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({ source, className, sho
     </span>
   );
 };
-
-export const PlaceholderSourceBadge: React.FC<{ className?: string }> = ({ className }) => (
-  <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-warning/15 text-state-warning border-state-warning/30", className)} title="Not Live">
-    <ShieldAlert className="h-3 w-3" />
-    Placeholder
-  </span>
-);
 
 export type ProvenanceStatus = 'LIVE' | 'SOURCE-BACKED' | 'ESTIMATED' | 'UNAVAILABLE';
 
