@@ -288,7 +288,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   return (
     <div 
       className={cn(
-        "bg-surface-50/85 dark:bg-surface-900/85 border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl backdrop-blur-md select-none flex flex-col overflow-hidden transition-[color,background-color,border-color,opacity,transform] duration-300 pointer-events-auto",
+        "bg-elevated/85 border border-border-default/70 shadow-xl rounded-xl backdrop-blur-md select-none flex flex-col overflow-hidden transition-[color,background-color,border-color,opacity,transform] duration-300 pointer-events-auto",
         "relative",
         className
       )}
@@ -327,7 +327,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           }
           onPointerDown={handleResizeStart}
           title="Drag or use arrow keys to resize overview mini-map"
-          className="absolute top-0 left-0 h-7 w-7 min-h-[24px] min-w-[24px] bg-surface-100/95 dark:bg-surface-800/95 hover:bg-primary-500/20 border-r border-b border-surface-200/70 dark:border-surface-700/60 hover:border-primary-400 cursor-nwse-resize z-[var(--z-drawer,50)] flex items-center justify-center rounded-br-lg rounded-tl-xl"
+          className="absolute top-0 left-0 h-7 w-7 min-h-[24px] min-w-[24px] bg-muted/95 hover:bg-primary-500/20 border-r border-b border-border-default/70 hover:border-primary-400 cursor-nwse-resize z-[var(--z-drawer,50)] flex items-center justify-center rounded-br-lg rounded-tl-xl"
         >
           <div className="w-2 h-2 bg-surface-400 rounded-full" aria-hidden="true" />
         </AccessibleResizeHandle>
@@ -335,7 +335,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
 
       {/* Title Bar */}
       <div className={cn(
-        "flex items-center justify-between pr-2 py-1 bg-surface-50/80 dark:bg-surface-900/80 border-b border-surface-200/70 dark:border-surface-700/60 shrink-0 select-none min-h-[44px]",
+        "flex items-center justify-between pr-2 py-1 bg-elevated/80 border-b border-border-default/70 shrink-0 select-none min-h-[44px]",
         isOpen ? "pl-8" : "pl-3"
       )}>
         <div className="flex items-center gap-1.5 min-w-0">
@@ -353,14 +353,14 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
                 value: preset.width,
                 onSelect: () => setSize({ width: preset.width, height: preset.height }),
               }))}
-              className="text-surface-500 hover:text-surface-900 dark:hover:text-surface-100"
+              className="text-surface-500 hover:text-fg-primary"
             />
           )}
           <button 
             type="button"
             onClick={() => setIsOpen(!isOpen)}
             aria-label={isOpen ? "Minimize mini-map" : "Maximize mini-map"}
-            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 hover:bg-surface-100 dark:hover:bg-surface-800 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 hover:bg-muted rounded-lg text-surface-500 hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
           >
             {isOpen ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
           </button>
@@ -369,13 +369,13 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
 
       {/* Mini-map Body */}
       {isOpen && (
-        <div className="flex-1 relative bg-surface-100 dark:bg-surface-800">
+        <div className="flex-1 relative bg-muted">
           {tileError ? (
             <div
               role="status"
               aria-live="polite"
               data-testid="minimap-tile-error"
-              className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center bg-muted text-fg-secondary"
             >
               <AlertTriangle className="h-4 w-4 text-state-warning shrink-0" aria-hidden="true" />
               <p className="text-[11px] font-medium leading-tight">
@@ -388,7 +388,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
                   setIsMiniMapReady(false);
                   setRetryKey((k) => k + 1);
                 }}
-                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-[11px] font-semibold text-surface-700 dark:text-surface-200 hover:bg-surface-200/60 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1 rounded-lg border border-border-default bg-elevated text-[11px] font-semibold text-fg-secondary hover:bg-muted/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <RefreshCw className="h-3 w-3" aria-hidden="true" />
                 <span>Retry tiles</span>
@@ -400,7 +400,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
                 <div
                   role="status"
                   aria-live="polite"
-                  className="absolute inset-0 z-[1] flex items-center justify-center bg-surface-100/90 dark:bg-surface-800/90 text-[11px] font-mono text-surface-500 dark:text-surface-400 pointer-events-none"
+                  className="absolute inset-0 z-[1] flex items-center justify-center bg-muted/90 text-[11px] font-mono text-fg-secondary pointer-events-none"
                 >
                   Loading overview tiles…
                 </div>
