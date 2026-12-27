@@ -212,7 +212,58 @@ describe('LiveCompareColumn DMS 2015 permitted uses & municipal rates', () => {
     }
   });
 
-  it('renders hydrated area valuation, suburb context, and verified GV2025 provenance without unverified fallbacks', async () => {
+  it('renders LIVE AREA badge, GV2025 suburb valuation metrics, and verified provenance for hydrated area items', async () => {
+    const { normalizeParcelToDossierEntry } = await import('@/services/comparisonDossierService');
+    const areaItem: CompareItem = {
+      id: 'camps-bay-ext-2',
+      type: 'area',
+      title: 'CAMPS BAY EXT 2',
+      projectId: null,
+    };
+    const areaEntry = normalizeParcelToDossierEntry(
+      areaItem,
+      {
+        suburb: 'CAMPS BAY EXT 2',
+        municipality: 'City of Cape Town',
+        medianValueZar: 14_500_000,
+        zarPerSqm: 52_000,
+        propertyCount: 420,
+        valueChangePct: 11.4,
+        provenanceBadge: 'GV2025',
+        provenance: {
+          sourceId: 'coct-valuations-suburbs-gv2025',
+          sourceName: 'City of Cape Town Open Data Portal — GV2025',
+          retrievalTimestamp: '2026-12-27T10:00:00.000Z',
+          verificationStatus: 'verified-source-record',
+        },
+      },
+      'hydrated',
+      null
+    );
+
+    const text = await renderToHtml(
+      React.createElement(LiveCompareColumn, {
+        item: areaItem,
+        entry: areaEntry,
+        getIcon: mockIcon,
+        getProjectName: mockProjectName,
+        onRemove: noopRemove,
+      })
+    );
+
+    assert.ok(text.includes('LIVE AREA'), 'must render LIVE AREA badge');
+    assert.ok(text.includes('CAMPS BAY EXT 2'), 'must render full multi-word area title');
+    assert.ok(text.includes('City of Cape Town'), 'must render municipality');
+    assert.ok(text.includes('Median Valuation (GV2025)'), 'must render suburb median valuation label');
+    assert.ok(text.includes('Median Rate per m²'), 'must render ZAR per sqm metric');
+    assert.ok(text.includes('Rated Properties (GV2025)'), 'must render rated property count');
+    assert.ok(text.includes('+11.4%'), 'must render valuation roll change');
+    assert.ok(text.includes('verified-source-record'), 'must render verified provenance');
+    assert.ok(!text.includes('Pending live municipal lookup'), 'must not render unverified provenance fallback');
+    assert.ok(!text.includes('Awaiting live municipal verification'), 'must not render unverified purpose copy');
+  });
+
+  it('renders pre-hydrated area CompareItem.data directly without unverified fallbacks', async () => {
     const areaItem: CompareItem = {
       id: 'camps-bay-ext-2',
       type: 'area',
@@ -248,7 +299,7 @@ describe('LiveCompareColumn DMS 2015 permitted uses & municipal rates', () => {
     assert.ok(text.includes('LIVE AREA'), 'must mark hydrated area as LIVE AREA');
     assert.ok(text.includes('CAMPS BAY EXT 2'), 'must render clean suburb title and context');
     assert.ok(text.includes('City of Cape Town'), 'must render municipality');
-    assert.ok(text.includes('Median Municipal Valuation'), 'must label area valuation as median');
+    assert.ok(text.includes('Median Valuation (GV2025)'), 'must label area valuation as median');
     assert.ok(text.includes('14') && text.includes('250') && text.includes('000'), 'must render median valuation');
     assert.ok(text.includes('Median Rate per m²'), 'must render ZAR per sqm metric');
     assert.ok(text.includes('+12.4%'), 'must render valuation roll change');
