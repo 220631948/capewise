@@ -151,7 +151,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             {initialTitle ? 'Edit Annotation' : 'New Annotation'}
           </CardTitle>
         </div>
-        <button onClick={onClose} aria-label="Close annotation editor" className="text-surface-400 hover:text-surface-900 transition-colors">
+        <button onClick={onClose} aria-label="Close annotation editor" className="inline-flex min-h-6 min-w-6 items-center justify-center target-min-24 text-surface-400 hover:text-surface-900 transition-colors">
           <X className="h-4 w-4" />
         </button>
       </CardHeader>
@@ -244,7 +244,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
                  <button
                    type="button"
                    onClick={() => setImageUrl('')}
-                   className="absolute top-1 right-1 p-1 bg-black/50 text-white rounded reveal-on-hover-or-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                   className="absolute top-1 right-1 inline-flex min-h-6 min-w-6 items-center justify-center p-1 bg-black/50 text-white rounded reveal-on-hover-or-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                    aria-label="Remove image"
                  >
                    <X className="w-3 h-3" aria-hidden="true" />

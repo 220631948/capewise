@@ -1344,13 +1344,13 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       <button 
                         onClick={() => setMapsEvents(MapsDiagnostics.getEvents())}
                         aria-label="Refresh maps diagnostic logs"
-                        className="p-1 hover:bg-surface-100 rounded text-surface-500 hover:text-surface-600 transition cursor-pointer"
+                        className="inline-flex min-h-6 min-w-6 items-center justify-center p-1 hover:bg-surface-100 rounded text-surface-500 hover:text-surface-600 transition cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                       </button>
                       <button 
                         onClick={() => { MapsDiagnostics.clearEvents(); setMapsEvents([]); }}
-                        className="p-1 px-2.5 bg-state-error-bg text-state-error hover:bg-state-error/15 rounded text-[10px] font-bold transition flex items-center gap-1.5"
+                        className="min-h-6 p-1 px-2.5 bg-state-error-bg text-state-error hover:bg-state-error/15 rounded text-[10px] font-bold transition flex items-center gap-1.5"
                       >
                         <Trash2 className="w-3" /> Clear
                       </button>
