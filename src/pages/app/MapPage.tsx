@@ -327,6 +327,7 @@ import {
    OsintVerificationModal,
    PropertyComparisonModal,
    ExportDataModal,
+   PrintMapSheetModal,
    RatesCalculatorModal,
    CadastreDataTableModal,
    OpenDataPortalExplorerModal,
@@ -818,6 +819,7 @@ export const MapPage = () => {
   // setActiveLayers, declared below) — see there.
 
   const { createDeal } = useDeals();
+  const [showPrintSheetModal, setShowPrintSheetModal] = useState(false);
   const [intersectDealDraft, setIntersectDealDraft] = useState<IntersectDealPayload | null>(null);
   const { execute: executeIntersectDeal } = useAsyncAction(
     async (dealData: IntersectDealPayload) => {
@@ -4999,6 +5001,28 @@ export const MapPage = () => {
     return { map, currentZoom };
   }, []);
 
+  const handleOpenPrintMapSheet = useCallback(() => {
+    setShowPrintSheetModal(true);
+  }, []);
+
+  const handleGetPrintViewportMetrics = useCallback(() => {
+    const map = mapRef.current?.getMap();
+    const currentView = viewStateRef.current;
+    const centerObj = map?.getCenter?.();
+    const lng = Number.isFinite(centerObj?.lng) ? centerObj.lng : currentView.longitude;
+    const lat = Number.isFinite(centerObj?.lat) ? centerObj.lat : currentView.latitude;
+    const zoom = typeof map?.getZoom === 'function' ? map.getZoom() : currentView.zoom;
+    const bearing = typeof map?.getBearing === 'function' ? map.getBearing() : (currentView.bearing ?? 0);
+    const canvas = map?.getCanvas?.();
+    return {
+      center: [lng, lat] as [number, number],
+      zoom,
+      bearing,
+      canvasWidthPx: canvas?.clientWidth || canvas?.width || undefined,
+      canvasHeightPx: canvas?.clientHeight || canvas?.height || undefined,
+    };
+  }, []);
+
   const {
     clear: clearSpatialSelection,
     selectedFeatures: spatialSelectedFeatures,
@@ -5231,6 +5255,7 @@ export const MapPage = () => {
               <MapWorkbenchActions
                 onOpenExportData={handleToggleExportDialog}
                 onCaptureView={handleCaptureView}
+                onOpenPrintMapSheet={handleOpenPrintMapSheet}
                 onOpenParcelTableExport={handleOpenParcelTableExport}
                 showGisAgent={showGisAgent && activeMajorOverlay === 'gis-agent'}
                 onToggleGisAgent={handleToggleGisAgent}
@@ -6859,6 +6884,28 @@ export const MapPage = () => {
                   annotations={annotations}
                   activeLayers={activeLayers}
                   getMapContext={handleGetExportMapContext}
+                />
+              </Suspense>
+            )}
+
+            {showPrintSheetModal && (
+              <Suspense fallback={null}>
+                <PrintMapSheetModal
+                  isOpen={showPrintSheetModal}
+                  onClose={() => setShowPrintSheetModal(false)}
+                  captureMapSnapshot={captureMapSnapshotDataUrl}
+                  getViewportMetrics={handleGetPrintViewportMetrics}
+                  activeLayers={activeLayers}
+                  contextLabel={
+                    selectedErf
+                      ? [
+                          selectedErf.erfNumber ? `ERF ${selectedErf.erfNumber}` : undefined,
+                          selectedErf.suburb || undefined,
+                        ]
+                          .filter(Boolean)
+                          .join(' — ') || undefined
+                      : undefined
+                  }
                 />
               </Suspense>
             )}
