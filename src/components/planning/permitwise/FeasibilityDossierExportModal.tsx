@@ -826,7 +826,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <button
                     type="button"
                     onClick={handleCopySeal}
-                    className="min-h-6 target-min-24 text-[10px] font-mono text-surface-500 hover:text-fg-secondary flex items-center gap-1 cursor-pointer"
+                    className="min-h-6 text-[10px] font-mono text-surface-500 hover:text-fg-secondary flex items-center gap-1 cursor-pointer"
                   >
                     {copiedSeal ? <Check className="w-3 h-3 text-state-success" /> : <Copy className="w-3 h-3" />}
                     <span>{copiedSeal ? 'Copied' : 'Copy Seal'}</span>
@@ -887,7 +887,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       <button
                         type="button"
                         onClick={() => handleRegisterSeal()}
-                        className="inline-flex min-h-6 items-center target-min-24 text-[10px] font-bold text-primary-600 hover:text-primary-700 cursor-pointer"
+                        className="min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-700 cursor-pointer"
                       >
                         Retry
                       </button>
