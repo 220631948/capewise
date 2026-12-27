@@ -161,7 +161,7 @@ export const AnnotationsPage = () => {
              onChange={(e) => setSearchQuery(e.target.value)}
              placeholder="Search notes by subject, content, or project..."
              aria-label="Search notes by subject, content, or project"
-             className="w-full pl-10 pr-4 py-3 bg-surface-50 border border-surface-200 rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 shadow-sm transition-all"
+             className="w-full pl-10 pr-4 py-3 bg-surface-50 border border-border-control rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 shadow-sm transition-all"
           />
         </div>
         <div className="flex items-center gap-1.5 p-1 bg-surface-100 rounded-xl border border-surface-200 overflow-x-auto max-w-full scrollbar-none">
