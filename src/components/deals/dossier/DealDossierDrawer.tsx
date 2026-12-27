@@ -53,6 +53,9 @@
  *     DealsPage owns stage mutation feedback; guarded stage mutations with
  *     useAsyncAction + parent isStageUpdating prop and disabled both footer
  *     stage buttons while updates are in flight.
+ *   - 2026-12-27: Removed hardcoded General Residential 4 fallback when
+ *     evidenceDossier.zoningEnvelope is absent; renders explicit unverified
+ *     zoning notice and Unavailable placeholders via resolveDossierZoningInfo.
  *
  * AI AGENT NOTES:
  *   - Design tokens: surface-*, primary-*, valid shades 50-950 only
@@ -87,6 +90,7 @@ import {
   type TenantMemberOption,
 } from '@/components/deals/dealTeamUtils';
 import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
+import { resolveDossierZoningInfo, UNVERIFIED_ZONING_CODE } from '../dealZoningUtils';
 
 
 import {
@@ -264,7 +268,9 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       };
     }
 
-    const matrix = coctFY2025(deal.value || 0, deal.zoning || 'Single Residential 1');
+    const structuredZoning =
+      dossier?.zoningEnvelope?.zoningCode || deal.zoningCode || deal.zoning || UNVERIFIED_ZONING_CODE;
+    const matrix = coctFY2025(deal.value || 0, structuredZoning);
     const factor = matrix.isCommercial ? matrix.band.commercialRateFactor : matrix.band.residentialRateFactor;
 
     return {
@@ -284,43 +290,8 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
   const zoningInfo = useMemo(() => {
     if (!deal) return null;
-    const env = dossier?.zoningEnvelope;
-    const rawCode =
-      env?.zoningCode?.trim() ||
-      (deal.zoning && deal.zoning !== 'Unverified' ? deal.zoning.trim() : '');
-    const floorFactor =
-      typeof env?.floorFactor === 'number' && Number.isFinite(env.floorFactor)
-        ? env.floorFactor
-        : typeof deal.floorFactor === 'number' && Number.isFinite(deal.floorFactor)
-          ? deal.floorFactor
-          : null;
-    const maxHeightMeters =
-      typeof env?.maxHeightMeters === 'number' && Number.isFinite(env.maxHeightMeters)
-        ? env.maxHeightMeters
-        : null;
-    const maxCoveragePercent =
-      typeof env?.maxCoveragePercent === 'number' && Number.isFinite(env.maxCoveragePercent)
-        ? env.maxCoveragePercent
-        : null;
-    const primaryPermittedUses =
-      Array.isArray(env?.primaryPermittedUses) && env.primaryPermittedUses.length > 0
-        ? env.primaryPermittedUses
-        : [];
-
-    return {
-      zoningCode: rawCode || null,
-      category: env?.category?.trim() || null,
-      floorFactor,
-      maxHeightMeters,
-      maxCoveragePercent,
-      primaryPermittedUses,
-      hasUnverifiedFields:
-        !rawCode ||
-        floorFactor === null ||
-        maxHeightMeters === null ||
-        maxCoveragePercent === null,
-    };
-  }, [dossier, deal]);
+    return resolveDossierZoningInfo(deal);
+  }, [deal]);
 
   if (!isOpen || !deal || !ratesData || !zoningInfo) return null;
 
@@ -1025,11 +996,20 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           {/* TAB 2: ZONING & RIGHTS */}
           <TabsContent value="zoning" className="mt-0">
             <div className="space-y-4">
-              {zoningInfo.hasUnverifiedFields && (
-                <div className="p-3 bg-state-warning/10 border border-state-warning/30 rounded-xl flex items-center justify-between gap-3 text-xs text-state-warning">
-                  <span className="font-mono text-[11px]">
-                    Some DMS 2015 zoning parameters are unverified. Edit the deal to enter verified scheme rights.
-                  </span>
+              {!zoningInfo.isVerified && (
+                <div
+                  role="status"
+                  className="p-3 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-start justify-between gap-3 text-xs"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <div className="font-semibold">Unverified Zoning Envelope</div>
+                      <p className="text-[11px] mt-0.5">
+                        No frozen DMS 2015 zoning envelope is attached to this deal. Height, coverage, floor factor, and permissible uses are unavailable until verified against City of Cape Town zoning records.
+                      </p>
+                    </div>
+                  </div>
                   {onUpdateDeal && (
                     <Button
                       type="button"
@@ -1047,40 +1027,40 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Zoning Scheme</span>
-                  <span className={cn('font-bold font-mono', zoningInfo.zoningCode ? 'text-base text-primary-400' : 'text-xs text-state-warning uppercase')}>
-                    {zoningInfo.zoningCode ?? 'Unverified'}
+                  <span className={cn('font-bold font-mono', zoningInfo.zoningCode !== UNVERIFIED_ZONING_CODE ? 'text-base text-primary-400' : 'text-xs text-state-warning uppercase')}>
+                    {zoningInfo.zoningCode === UNVERIFIED_ZONING_CODE ? 'Unverified' : zoningInfo.zoningCode}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Floor Factor (FAR)</span>
-                  <span className={cn('font-bold font-mono', zoningInfo.floorFactor !== null ? 'text-base text-surface-100' : 'text-xs text-state-warning uppercase')}>
-                    {zoningInfo.floorFactor !== null ? zoningInfo.floorFactor : 'Unverified'}
+                  <span className={cn('font-bold font-mono', zoningInfo.floorFactor != null ? 'text-base text-surface-100' : 'text-xs text-state-warning')}>
+                    {zoningInfo.floorFactor != null ? zoningInfo.floorFactor : 'Unavailable'}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Height</span>
-                  <span className={cn('font-bold font-mono', zoningInfo.maxHeightMeters !== null ? 'text-base text-surface-100' : 'text-xs text-state-warning uppercase')}>
-                    {zoningInfo.maxHeightMeters !== null ? `${zoningInfo.maxHeightMeters}m` : 'Unverified'}
+                  <span className={cn('font-bold font-mono', zoningInfo.maxHeightMeters != null ? 'text-base text-surface-100' : 'text-xs text-state-warning')}>
+                    {zoningInfo.maxHeightMeters != null ? `${zoningInfo.maxHeightMeters}m` : 'Unavailable'}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Coverage</span>
-                  <span className={cn('font-bold font-mono', zoningInfo.maxCoveragePercent !== null ? 'text-base text-surface-100' : 'text-xs text-state-warning uppercase')}>
-                    {zoningInfo.maxCoveragePercent !== null ? `${zoningInfo.maxCoveragePercent}%` : 'Unverified'}
+                  <span className={cn('font-bold font-mono', zoningInfo.maxCoveragePercent != null ? 'text-base text-surface-100' : 'text-xs text-state-warning')}>
+                    {zoningInfo.maxCoveragePercent != null ? `${zoningInfo.maxCoveragePercent}%` : 'Unavailable'}
                   </span>
                 </div>
               </div>
 
               <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
                 <span className="text-xs font-semibold text-surface-200 block">Zoning Scheme Category</span>
-                <p className={cn('text-xs font-sans', zoningInfo.category ? 'text-surface-300' : 'text-state-warning font-mono uppercase')}>
-                  {zoningInfo.category ?? 'Unverified'}
+                <p className="text-xs text-surface-300 font-sans">
+                  {zoningInfo.category ?? 'Unverified — no DMS 2015 zoning category captured'}
                 </p>
               </div>
 
-              {zoningInfo.primaryPermittedUses.length > 0 ? (
-                <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
-                  <span className="text-xs font-semibold text-surface-200 block">Primary Permissible Uses (DMS 2015)</span>
+              <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
+                <span className="text-xs font-semibold text-surface-200 block">Primary Permissible Uses (DMS 2015)</span>
+                {zoningInfo.primaryPermittedUses.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {zoningInfo.primaryPermittedUses.map((use, idx) => (
                       <span key={idx} className="bg-surface-800 border border-surface-700 px-2.5 py-1 rounded-md text-xs text-surface-200 font-mono">
@@ -1088,12 +1068,12 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       </span>
                     ))}
                   </div>
-                </div>
-              ) : (
-                <div className="p-4 bg-surface-900/60 border border-dashed border-surface-800 rounded-xl text-xs text-surface-400 font-mono">
-                  Primary permissible uses unverified.
-                </div>
-              )}
+                ) : (
+                  <p className="text-xs text-surface-400 font-mono">
+                    Unavailable — verify DMS 2015 zoning certificate before relying on permitted uses.
+                  </p>
+                )}
+              </div>
             </div>
           </TabsContent>
 

@@ -111,11 +111,12 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({
   };
   const assigned = assigneeLabel || 'Team member';
   const hasVerifiedYield = typeof deal.netAnnualYield === 'number' && Number.isFinite(deal.netAnnualYield);
-  const zoningDisplay = deal.zoning && deal.zoning !== 'Unverified'
-    ? (typeof deal.floorFactor === 'number' && Number.isFinite(deal.floorFactor)
-        ? `${deal.floorFactor} FAR (${deal.zoning})`
-        : deal.zoning)
-    : 'Unverified';
+  const zoningDisplay =
+    deal.zoning && deal.zoning !== 'Unverified' && deal.zoning !== 'UNVERIFIED'
+      ? (typeof deal.floorFactor === 'number' && Number.isFinite(deal.floorFactor)
+          ? `${deal.floorFactor} FAR (${deal.zoning})`
+          : deal.zoning)
+      : 'Unverified';
   const updatedAt = typeof deal.updatedAt === 'string' ? deal.updatedAt.slice(0, 10) : '—';
   const createdAt = typeof deal.createdAt === 'string' ? deal.createdAt.slice(0, 10) : '—';
   return (
