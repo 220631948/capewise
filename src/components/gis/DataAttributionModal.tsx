@@ -47,6 +47,7 @@
 import React from 'react';
 import { ShieldCheck, ExternalLink, X, Info, FileText } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { IconButton } from '@/components/ui/IconButton';
 
 interface DataAttributionModalProps {
   isOpen: boolean;
@@ -161,14 +162,15 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
               </DialogDescription>
             </div>
           </div>
-          <button
+          <IconButton
             type="button"
+            size="compact"
+            icon={X}
+            label="Close attribution dialog"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-surface-400 hover:bg-muted/60 hover:text-fg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            aria-label="Close attribution dialog"
-          >
-            <X className="h-5 w-5" />
-          </button>
+            iconClassName="h-5 w-5"
+            className="rounded-lg text-surface-400 hover:bg-muted/60 hover:text-fg-secondary"
+          />
         </div>
 
         {/* Scrollable Content */}
