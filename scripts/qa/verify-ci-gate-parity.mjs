@@ -37,6 +37,8 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Created to eliminate false-green local gate runs and prevent
  *     future drift between CI, local scripts, and instruction surfaces.
+ *   - 2026-12-27: Enforce `--dir .` parity when CI invokes
+ *     `scripts/quality/security-gate.sh --dir .`.
  * ============================================================
  */
 
@@ -65,7 +67,14 @@ export const EXEMPT_PATH_PREFIXES = [
 const DIRECT_CI_CMD_TO_SCRIPT = [
   { pattern: /\bnode\s+scripts\/qa\/verify-no-conflict-markers\.mjs\b/, gate: 'npm run qa:conflict-markers' },
   { pattern: /\bnode\s+scripts\/qa\/verify-doc-links\.mjs\b/, gate: 'npm run docs:links' },
-  { pattern: /\bbash\s+scripts\/quality\/security-gate\.sh\b/, gate: 'npm run security:gate' },
+  {
+    pattern: /\bbash\s+scripts\/quality\/security-gate\.sh\b[^;&|\n]*\s--dir\s+\.(?=\s|$|&&|;|\|)/,
+    gate: 'npm run security:gate -- --dir .',
+  },
+  {
+    pattern: /\bbash\s+scripts\/quality\/security-gate\.sh\b(?![^;&|\n]*\s--dir\s+\.(?=\s|$|&&|;|\|))/,
+    gate: 'npm run security:gate',
+  },
 ];
 
 /**
@@ -234,6 +243,49 @@ function collectCommandsFromText(text, gates) {
   }
 }
 
+const SECURITY_GATE_DIR_CMD_RE =
+  /\bbash\s+scripts\/quality\/security-gate\.sh\b[^;&|\n]*\s--dir\s+\.(?=\s|$)/;
+const SECURITY_GATE_POST_DIR_OVERRIDE_RE =
+  /--dir\s+\.[^;&|\n]*\s--(?:staged|worktree|range|full)(?=\s|$)/;
+const SECURITY_GATE_NON_DIR_MODE_RE = /(?:^|\s)--(?:staged|worktree|range|full)(?=\s|$)/;
+
+/**
+ * Verify that `scripts.gates` or `scripts['security:gate']` passes `--dir .`
+ * (without overriding it with another mode flag) when CI runs
+ * `scripts/quality/security-gate.sh --dir .`.
+ */
+function hasSecurityGateDirCoverage(gatesCmd, scripts) {
+  const segments = gatesCmd.split(/\s*(?:&&|\|\||;|\r?\n)\s*/);
+  const securityGateScript = scripts?.['security:gate'] ?? '';
+  const scriptPassesDir =
+    SECURITY_GATE_DIR_CMD_RE.test(securityGateScript) &&
+    !SECURITY_GATE_POST_DIR_OVERRIDE_RE.test(securityGateScript);
+
+  for (const segment of segments) {
+    const trimmed = segment.trim();
+    if (
+      SECURITY_GATE_DIR_CMD_RE.test(trimmed) &&
+      !SECURITY_GATE_POST_DIR_OVERRIDE_RE.test(trimmed)
+    ) {
+      return true;
+    }
+
+    const npmMatch = /\bnpm\s+run\s+security:gate(?:\s+--\s+(.+))?$/.exec(trimmed);
+    if (!npmMatch) continue;
+
+    const extraArgs = npmMatch[1] ?? '';
+    const extraPassesDir =
+      /(?:^|\s)--dir\s+\.(?=\s|$)/.test(extraArgs) &&
+      !SECURITY_GATE_POST_DIR_OVERRIDE_RE.test(extraArgs);
+    const extraOverridesMode = SECURITY_GATE_NON_DIR_MODE_RE.test(extraArgs);
+
+    if (extraPassesDir) return true;
+    if (scriptPassesDir && !extraOverridesMode) return true;
+  }
+
+  return false;
+}
+
 /**
  * Expand `scripts.gates` (following one level of `npm run <alias>` indirection
  * such as `test:all -> npm run test:discover`) to check whether a blocking CI
@@ -242,6 +294,10 @@ function collectCommandsFromText(text, gates) {
 function isGateCoveredByPackageGates(gate, scripts) {
   const gatesCmd = scripts?.gates ?? '';
   if (!gatesCmd) return false;
+
+  if (gate === 'npm run security:gate -- --dir .') {
+    return hasSecurityGateDirCoverage(gatesCmd, scripts);
+  }
 
   if (gatesCmd.includes(gate)) return true;
 
@@ -308,6 +364,18 @@ export function checkAgentsMdParity(blockingGates, agentsMdContent) {
         section.includes('npm run lint') ||
         (section.includes('npx eslint') && section.includes('npm run typecheck'));
       if (!hasExplicitLint) {
+        missing.push(gate);
+      }
+      continue;
+    }
+
+    if (gate === 'npm run security:gate -- --dir .') {
+      // Covered by `npm run security:gate` (which passes `--dir .` in package.json)
+      // or explicit `npm run security:gate -- --dir .`.
+      const hasSecurityGate =
+        section.includes('npm run security:gate -- --dir .') ||
+        section.includes('npm run security:gate');
+      if (!hasSecurityGate) {
         missing.push(gate);
       }
       continue;

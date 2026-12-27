@@ -43,7 +43,7 @@
     "security:scan": "gitleaks detect --verbose --redact",
     "security:protect": "gitleaks protect --staged --verbose --redact",
     "security:env-names": "node scripts/qa/verify-vite-secret-names.mjs",
-    "security:gate": "bash scripts/quality/security-gate.sh",
+    "security:gate": "bash scripts/quality/security-gate.sh --dir .",
     "compliance:check": "bash scripts/quality/compliance-check.sh",
     "docs:links": "node scripts/qa/verify-doc-links.mjs",
     "citations:gate": "node scripts/qa/verify-citation-drift.mjs",

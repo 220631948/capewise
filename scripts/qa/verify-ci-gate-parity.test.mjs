@@ -29,6 +29,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created alongside `scripts/qa/verify-ci-gate-parity.mjs`.
+ *   - 2026-12-27: Added `--dir .` parity tests for `security:gate`.
  * ============================================================
  */
 
@@ -206,6 +207,92 @@ test('verifyCiGateParity fails closed on banned obsolete patterns in live instru
       ['.github/instructions/testing.instructions.md', 'removed-validate-job'],
     ],
   );
+});
+
+test('parseBlockingCiGates distinguishes security-gate.sh --dir . from bare security-gate.sh', () => {
+  const ciWithDir = SAMPLE_CI_YML.replace(
+    '      - run: npm run qa:ci-parity',
+    '      - run: npm run qa:ci-parity\n      - run: bash scripts/quality/security-gate.sh --dir .',
+  );
+  const gatesWithDir = parseBlockingCiGates(ciWithDir);
+  assert.ok(gatesWithDir.includes('npm run security:gate -- --dir .'));
+  assert.ok(!gatesWithDir.includes('npm run security:gate'));
+
+  const ciWithoutDir = SAMPLE_CI_YML.replace(
+    '      - run: npm run qa:ci-parity',
+    '      - run: npm run qa:ci-parity\n      - run: bash scripts/quality/security-gate.sh',
+  );
+  const gatesWithoutDir = parseBlockingCiGates(ciWithoutDir);
+  assert.ok(gatesWithoutDir.includes('npm run security:gate'));
+  assert.ok(!gatesWithoutDir.includes('npm run security:gate -- --dir .'));
+});
+
+test('verifyCiGateParity passes when security:gate includes --dir . and fails closed when omitted', () => {
+  const ciWithSecurityDir = SAMPLE_CI_YML.replace(
+    '      - run: npm run qa:ci-parity',
+    '      - run: npm run qa:ci-parity\n      - run: bash scripts/quality/security-gate.sh --dir .',
+  );
+  const agentsWithSecurityGate = SAMPLE_AGENTS_MD.replace(
+    'npm run security:env-names\n',
+    'npm run security:env-names\nnpm run security:gate\n',
+  );
+
+  // Passes when scripts['security:gate'] passes --dir .
+  const passViaScript = verifyCiGateParity({
+    ciYmlContent: ciWithSecurityDir,
+    packageJsonScripts: {
+      ...SAMPLE_SCRIPTS,
+      'security:gate': 'bash scripts/quality/security-gate.sh --dir .',
+      gates: `${SAMPLE_SCRIPTS.gates} && npm run security:gate`,
+    },
+    agentsMdContent: agentsWithSecurityGate,
+    instructionFiles: [],
+  });
+  assert.equal(passViaScript.ok, true);
+  assert.deepEqual(passViaScript.missingInPackageGates, []);
+  assert.deepEqual(passViaScript.missingInAgentsMd, []);
+
+  // Passes when scripts.gates explicitly forwards --dir .
+  const passViaGates = verifyCiGateParity({
+    ciYmlContent: ciWithSecurityDir,
+    packageJsonScripts: {
+      ...SAMPLE_SCRIPTS,
+      'security:gate': 'bash scripts/quality/security-gate.sh',
+      gates: `${SAMPLE_SCRIPTS.gates} && npm run security:gate -- --dir .`,
+    },
+    agentsMdContent: agentsWithSecurityGate,
+    instructionFiles: [],
+  });
+  assert.equal(passViaGates.ok, true);
+  assert.deepEqual(passViaGates.missingInPackageGates, []);
+
+  // Fails closed when neither scripts['security:gate'] nor scripts.gates passes --dir .
+  const failMissingDir = verifyCiGateParity({
+    ciYmlContent: ciWithSecurityDir,
+    packageJsonScripts: {
+      ...SAMPLE_SCRIPTS,
+      'security:gate': 'bash scripts/quality/security-gate.sh',
+      gates: `${SAMPLE_SCRIPTS.gates} && npm run security:gate`,
+    },
+    agentsMdContent: agentsWithSecurityGate,
+    instructionFiles: [],
+  });
+  assert.equal(failMissingDir.ok, false);
+  assert.deepEqual(failMissingDir.missingInPackageGates, ['npm run security:gate -- --dir .']);
+
+  // Fails closed when scripts.gates overrides --dir . with --staged
+  const failStagedOverride = verifyCiGateParity({
+    ciYmlContent: ciWithSecurityDir,
+    packageJsonScripts: {
+      ...SAMPLE_SCRIPTS,
+      'security:gate': 'bash scripts/quality/security-gate.sh --dir .',
+      gates: `${SAMPLE_SCRIPTS.gates} && npm run security:gate -- --staged`,
+    },
+    agentsMdContent: agentsWithSecurityGate,
+    instructionFiles: [],
+  });
+  assert.equal(failStagedOverride.ok, false);
+  assert.deepEqual(failStagedOverride.missingInPackageGates, ['npm run security:gate -- --dir .']);
 });
 
 test('verifyCiGateParity passes on the live repository files', () => {
