@@ -50,6 +50,15 @@ import { useOptionalAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
 import { useTenantFirestoreCollection } from '@/hooks/useTenantFirestoreCollection';
 
+export interface BookmarkMapState {
+  zoom?: number;
+  lat?: number;
+  lng?: number;
+  latitude?: number;
+  longitude?: number;
+  activeLayers?: string[];
+}
+
 export interface Bookmark {
   id: string;
   ownerUid: string;
@@ -57,7 +66,7 @@ export interface Bookmark {
   label: string;
   type: 'map-state' | 'feature' | 'area' | 'placeholder';
   mapStateRef?: string;
-  mapState?: any;
+  mapState?: BookmarkMapState;
   projectId: string | null;
   featureRef?: any;
   sourceRefs: string[];
