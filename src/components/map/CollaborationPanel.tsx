@@ -740,7 +740,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                           const selected = workspaces.find((ws) => ws.id === e.target.value) || null;
                           onSelectWorkspace?.(selected);
                         }}
-                        className="w-full min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 px-3 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="w-full min-h-[44px] rounded-lg border border-border-control bg-surface-50 px-3 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         <option value="">Solo Map Session (no shared workspace)</option>
                         {workspaces.map((ws) => (
@@ -760,7 +760,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                       placeholder="New shared map name..."
                       aria-label="New shared map workspace name"
                       maxLength={120}
-                      className="flex-1 min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 px-3 text-xs text-surface-900 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="flex-1 min-h-[44px] rounded-lg border border-border-control bg-surface-50 px-3 text-xs text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     />
                     <Button
                       type="submit"
@@ -836,7 +836,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                             shareRole: e.target.value as WorkspaceRole,
                           })
                         }
-                        className="flex-1 min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 px-2.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="flex-1 min-h-[44px] rounded-lg border border-border-control bg-surface-50 px-2.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         <option value="view">View only</option>
                         <option value="comment">Can comment</option>
@@ -937,13 +937,13 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                         onChange={(e) => setInviteEmail(e.target.value)}
                         placeholder="colleague@company.co.za"
                         aria-label="Collaborator email address"
-                        className="flex-1 min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 px-3 text-xs text-surface-900 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="flex-1 min-h-[44px] rounded-lg border border-border-control bg-surface-50 px-3 text-xs text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       />
                       <select
                         aria-label="Collaborator role"
                         value={inviteRole}
                         onChange={(e) => setInviteRole(e.target.value as WorkspaceRole)}
-                        className="min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 px-2 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="min-h-[44px] rounded-lg border border-border-control bg-surface-50 px-2 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         <option value="view">View</option>
                         <option value="comment">Comment</option>
@@ -989,7 +989,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                               onChange={(e) =>
                                 void handleUpdateMemberRole(member.uid, e.target.value as WorkspaceRole)
                               }
-                              className="min-h-[44px] rounded-md border border-surface-300 bg-surface-50 px-1.5 text-[11px] text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                              className="min-h-[44px] rounded-md border border-border-control bg-surface-50 px-1.5 text-[11px] text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                             >
                               <option value="view">View</option>
                               <option value="comment">Comment</option>
@@ -1109,7 +1109,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                           onChange={(e) => setNewCommentBody(e.target.value)}
                           placeholder="Leave feedback for this parcel or intersection..."
                           aria-label="New pinned comment"
-                          className="w-full rounded-lg border border-surface-300 bg-surface-50 p-2 text-xs text-surface-900 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          className="w-full rounded-lg border border-border-control bg-surface-50 p-2 text-xs text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         />
                         <p className="text-[10px] text-surface-500">
                           Saves current zoom ({currentViewport.zoom.toFixed(1)}) and {currentViewport.activeLayers.length} active layers.
@@ -1249,7 +1249,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                                 }
                                 placeholder="Write a reply..."
                                 aria-label="Reply to comment thread"
-                                className="flex-1 min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 px-2.5 text-xs text-surface-900 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                className="flex-1 min-h-[44px] rounded-lg border border-border-control bg-surface-50 px-2.5 text-xs text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               />
                               <button
                                 type="button"
