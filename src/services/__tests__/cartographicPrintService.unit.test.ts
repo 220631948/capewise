@@ -51,6 +51,7 @@ import {
   LegendType,
   type LegendDescriptor,
 } from '@/services/legendService';
+import { getConfiguredBrandingStorageBucket } from '@/services/branding/pdfBrandingAdapter';
 import type { AutomatedPlanningReport } from '@/types/planning';
 
 // Valid 1x1 blue PNG (68 bytes)
@@ -58,6 +59,7 @@ const TINY_VALID_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const TINY_VALID_PNG_DATA_URL = `data:image/png;base64,${TINY_VALID_PNG_BASE64}`;
 const TINY_VALID_PNG_BYTES = new Uint8Array(Buffer.from(TINY_VALID_PNG_BASE64, 'base64'));
+const ALLOWED_STORAGE_LOGO_URL = `https://firebasestorage.googleapis.com/v0/b/${getConfiguredBrandingStorageBucket()}/o/tenants%2Ftenant-1%2Fbranding%2Flogo.png?alt=media`;
 
 function boxesOverlap(a: LayoutBox, b: LayoutBox): boolean {
   return !(
@@ -310,7 +312,7 @@ describe('cartographicPrintService — PDF composition & branding fallback', () 
       branding: {
         agencyName: 'Peninsula Valuers',
         whiteLabeling: true,
-        logoUrl: 'https://example.invalid/logo.png',
+        logoUrl: ALLOWED_STORAGE_LOGO_URL,
       },
       enterpriseEligible: true,
       fetchImpl: failingFetch,
