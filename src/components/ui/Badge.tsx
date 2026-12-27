@@ -77,9 +77,9 @@ export function Badge({
         uppercase && 'uppercase',
         mono && 'font-mono',
         {
-          "border-transparent bg-surface-900 dark:bg-surface-800 text-surface-50 hover:bg-surface-900/80 dark:hover:bg-surface-700": variant === 'default',
-          "border-transparent bg-surface-200/90 dark:bg-surface-800 text-surface-900 dark:text-surface-100 font-semibold hover:bg-surface-200": variant === 'secondary',
-          "border-surface-300 text-surface-900 font-medium": variant === 'outline',
+          "border-transparent bg-surface-900 bg-muted text-surface-50 hover:bg-surface-900/80 hover:bg-muted": variant === 'default',
+          "border-transparent bg-muted/90 text-fg-primary font-semibold hover:bg-surface-200": variant === 'secondary',
+          "border-border-default text-fg-primary font-medium": variant === 'outline',
           "border-state-error-border bg-state-error-bg text-state-error": variant === 'destructive',
           "border-state-success-border bg-state-success-bg text-state-success": variant === 'success',
           "border-state-warning-border bg-state-warning-bg text-state-warning": variant === 'warning',

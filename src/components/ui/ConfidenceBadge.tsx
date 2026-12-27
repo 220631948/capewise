@@ -88,7 +88,7 @@ export const ConfidenceBadge: React.FC<ConfidenceBadgeProps> = ({
       case 'UNAVAILABLE':
       default:
         return {
-          styles: 'border-surface-300 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300',
+          styles: 'border-border-default bg-muted text-fg-secondary',
           icon: HelpCircle,
         };
     }

@@ -50,6 +50,7 @@
  *   - Deterministic CoCT statutory rates underwriting with live commercial/residential tariff calculation via canonical coctFY2025()
  *   - 2026-09-25: Added DealEvidenceDossier comprehensive capture, automated due-diligence gap checklist compilation, expandable evidence preview, and WCAG AA surface token contrast fixes.
  *   - 2026-12-25: Replaced fake "Deal staged locally" fallback with useAsyncAction mutation guard, structured DealMutationResult ('persisted', 'staged_locally', 'failed') handling, inline error alert, preserved form state on failure, and in-flight close lock.
+ *   - 2026-12-27: Added structured DMS 2015 zoning selector (COCT_DMS_ZONING_OPTIONS + Unverified), removed free-text notes from coctFY2025() liveUnderwriting, persisted zoningCode + conditional zoningEnvelope (undefined only when unverified), and removed fabricated GR4 preview fallback.
  *
  * AI AGENT NOTES:
  *   - Currency values formatted in ZAR (South African Rand)
@@ -62,6 +63,12 @@ import { useNavigate } from 'react-router';
 import { useDeals, type DealMutationResult } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
+import {
+  buildZoningEnvelopeFromCode,
+  normalizeStructuredZoningCode,
+  UNVERIFIED_ZONING_CODE,
+} from './dealZoningUtils';
 import { formatDealErrorMessage } from './dealErrorUtils';
 import type { 
   DealRecord, 
@@ -158,6 +165,7 @@ const AddDealDialogInner: React.FC<
   const [projectName, setProjectName] = useState('');
   const [parcelId, setParcelId] = useState('');
   const [address, setAddress] = useState('');
+  const [zoningCode, setZoningCode] = useState('');
   const [stage, setStage] = useState<DealStage>('lead');
   const [priority, setPriority] = useState<DealPriority>('Medium');
   const [value, setValue] = useState('');
@@ -236,6 +244,9 @@ const AddDealDialogInner: React.FC<
       setProjectName(initialData.projectName || (initialData.parcelId ? `Acquisition: ${initialData.parcelId}` : ''));
       setParcelId(initialData.parcelId || '');
       setAddress(initialData.address || '');
+      setZoningCode(
+        normalizeStructuredZoningCode(initialData.zoningEnvelope?.zoningCode ?? initialData.zoningCode),
+      );
       setStage(initialData.stage || 'lead');
       setPriority(initialData.priority || 'Medium');
       setValue(initialData.value ? String(initialData.value) : '');
@@ -247,6 +258,7 @@ const AddDealDialogInner: React.FC<
       setProjectName('');
       setParcelId('');
       setAddress('');
+      setZoningCode('');
       setStage('lead');
       setPriority('Medium');
       setValue('');
@@ -257,11 +269,25 @@ const AddDealDialogInner: React.FC<
     }
   }, [initialData, isOpen, resetSubmitError]);
 
-  // Real-time statutory CoCT rates calculation via canonical coctFY2025() (AGENTS.md §5)
+  const normalizedZoningCode = normalizeStructuredZoningCode(zoningCode);
+  const isCustomZoningCode =
+    Boolean(normalizedZoningCode) &&
+    !COCT_DMS_ZONING_OPTIONS.some((opt) => opt.code.toUpperCase() === normalizedZoningCode);
+
+  const resolvedZoningEnvelope = React.useMemo<ZoningEnvelopeSnapshot | undefined>(() => {
+    if (!normalizedZoningCode) return undefined;
+    const initialEnvelopeCode = normalizeStructuredZoningCode(initialData?.zoningEnvelope?.zoningCode);
+    if (initialData?.zoningEnvelope && initialEnvelopeCode === normalizedZoningCode) {
+      return initialData.zoningEnvelope;
+    }
+    return buildZoningEnvelopeFromCode(normalizedZoningCode);
+  }, [normalizedZoningCode, initialData?.zoningEnvelope]);
+
+  // Real-time statutory CoCT rates calculation via canonical coctFY2025() using ONLY structured zoning
   const liveUnderwriting = React.useMemo(() => {
     const numVal = parseFloat(value) || 0;
-    const zoningHint = initialData?.zoningEnvelope?.zoningCode || notes || 'Single Residential 1';
-    const matrix = coctFY2025(numVal, zoningHint);
+    const structuredZoning = normalizedZoningCode || UNVERIFIED_ZONING_CODE;
+    const matrix = coctFY2025(numVal, structuredZoning);
     const rateFactor = matrix.isCommercial 
       ? matrix.band.commercialRateFactor 
       : matrix.band.residentialRateFactor;
@@ -278,7 +304,7 @@ const AddDealDialogInner: React.FC<
       electricityCharge: matrix.monthlyElectricityBaseZar,
       totalMonthlyUtilityEstimateZar: matrix.totalMonthlyUtilityEstimateZar,
     };
-  }, [value, notes, initialData?.zoningEnvelope?.zoningCode]);
+  }, [value, normalizedZoningCode]);
 
   const [isEvidenceExpanded, setIsEvidenceExpanded] = useState(false);
 
@@ -380,7 +406,7 @@ const AddDealDialogInner: React.FC<
       areaSqm,
       areaTier,
       statutoryUnderwriting,
-      zoningEnvelope: initialData?.zoningEnvelope,
+      zoningEnvelope: resolvedZoningEnvelope,
       spatialFindings: initialData?.spatialFindings ?? [],
       dueDiligenceChecklist,
     };
@@ -390,6 +416,7 @@ const AddDealDialogInner: React.FC<
       parcelId: parcelId.trim(),
       erfNumber: initialData?.erfNumber || (parcelId.replace(/^[a-z]+-/, '')),
       address: address.trim(),
+      zoningCode: normalizedZoningCode || undefined,
       coordinates,
       stage,
       priority,
@@ -497,6 +524,29 @@ const AddDealDialogInner: React.FC<
             </div>
           </div>
 
+          {/* Structured DMS 2015 Zoning Row */}
+          <div>
+            <label htmlFor="modal-deal-zoningCode" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              DMS 2015 Zoning Scheme
+            </label>
+            <select
+              id="modal-deal-zoningCode"
+              value={normalizedZoningCode}
+              onChange={(e) => setZoningCode(e.target.value)}
+              className="w-full bg-surface-900 border border-surface-700 rounded-md text-surface-100 text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+            >
+              <option value="">Unverified (Do not assume zoning)</option>
+              {isCustomZoningCode && (
+                <option value={normalizedZoningCode}>{normalizedZoningCode} (Captured Parcel Zoning)</option>
+              )}
+              {COCT_DMS_ZONING_OPTIONS.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.code} — {opt.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Stage & Priority Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -509,7 +559,7 @@ const AddDealDialogInner: React.FC<
                   id="modal-deal-stage"
                   value={stage}
                   onChange={(e) => setStage(e.target.value as DealStage)}
-                  className="w-full bg-surface-900 border border-surface-700 rounded-md text-surface-100 text-xs pl-8 pr-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                  className="w-full bg-surface-900 border border-border-control rounded-md text-surface-100 text-xs pl-8 pr-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
                 >
                   {DEAL_STAGES_ORDERED.map((stg) => (
                     <option key={stg} value={stg}>
@@ -528,7 +578,7 @@ const AddDealDialogInner: React.FC<
                 id="modal-deal-priority"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as DealPriority)}
-                className="w-full bg-surface-900 border border-surface-700 rounded-md text-surface-100 text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                className="w-full bg-surface-900 border border-border-control rounded-md text-surface-100 text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
               >
                 <option value="High">High Priority</option>
                 <option value="Medium">Medium Priority</option>
@@ -575,12 +625,12 @@ const AddDealDialogInner: React.FC<
 
           {/* Live CoCT Statutory Underwriting Breakdown */}
           {parseFloat(value) > 0 && (
-            <div className="p-3 rounded-xl bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-1.5 text-xs font-mono">
-              <div className="flex items-center justify-between text-surface-600 dark:text-surface-300">
+            <div className="p-3 rounded-xl bg-muted border border-border-default space-y-1.5 text-xs font-mono">
+              <div className="flex items-center justify-between text-fg-secondary">
                 <span className="text-[11px]">CoCT Valuation (ZAR):</span>
-                <span className="font-bold text-surface-900 dark:text-surface-50">R {(parseFloat(value) || 0).toLocaleString()}</span>
+                <span className="font-bold text-fg-primary">R {(parseFloat(value) || 0).toLocaleString()}</span>
               </div>
-              <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 text-[11px]">
+              <div className="flex items-center justify-between text-fg-secondary text-[11px]">
                 <span>Zoning Tariff Scheme:</span>
                 <span className={cn("px-1.5 py-0.5 rounded font-semibold", liveUnderwriting.isCommercial ? "bg-zoning-commercial/10 text-zoning-commercial border border-zoning-commercial/20" : "bg-zoning-residential/10 text-zoning-residential border border-zoning-residential/20")}>
                   {liveUnderwriting.isCommercial ? "Commercial / Business" : "Residential SR/GR"} ({((liveUnderwriting.rateFactor || 0) * 100).toFixed(2)}%)
@@ -592,27 +642,27 @@ const AddDealDialogInner: React.FC<
                   <span>- R {liveUnderwriting.rebateDeduction.toLocaleString()}</span>
                 </div>
               )}
-              <div className="flex items-center justify-between text-[11px] text-surface-500 dark:text-surface-400">
+              <div className="flex items-center justify-between text-[11px] text-fg-secondary">
                 <span>Fixed Services (Refuse + Water + Elec):</span>
                 <span>R {(liveUnderwriting.refuseCharge + liveUnderwriting.waterCharge + (liveUnderwriting.electricityCharge || 0)).toLocaleString()} / mo</span>
               </div>
-              <div className="flex items-center justify-between pt-1.5 border-t border-surface-200 dark:border-surface-800 font-bold">
-                <span className="text-surface-700 dark:text-surface-200">Total Est. Municipal Overhead:</span>
+              <div className="flex items-center justify-between pt-1.5 border-t border-border-default font-bold">
+                <span className="text-fg-secondary">Total Est. Municipal Overhead:</span>
                 <span className="text-state-success text-sm">R {liveUnderwriting.totalMonthlyUtilityEstimateZar.toLocaleString()} / mo</span>
               </div>
             </div>
           )}
 
           {/* Expandable Captured Underwriting & Spatial Evidence Preview */}
-          <div className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/70 dark:bg-surface-900/70 overflow-hidden text-xs">
+          <div className="rounded-xl border border-border-default bg-muted/70 overflow-hidden text-xs">
             <button
               type="button"
               onClick={() => setIsEvidenceExpanded(!isEvidenceExpanded)}
-              className="w-full p-2.5 flex items-center justify-between text-left hover:bg-surface-200/60 dark:hover:bg-surface-900/60 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring cursor-pointer"
+              className="w-full p-2.5 flex items-center justify-between text-left hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring cursor-pointer"
             >
               <div className="flex items-center gap-2">
                 <FileCheck className="w-4 h-4 text-primary-500" />
-                <span className="font-bold font-display text-[11px] text-surface-900 dark:text-surface-100">
+                <span className="font-bold font-display text-[11px] text-fg-primary">
                   Captured Underwriting & Spatial Evidence
                 </span>
                 <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
@@ -628,11 +678,11 @@ const AddDealDialogInner: React.FC<
             </button>
 
             {isEvidenceExpanded && (
-              <div className="p-3 pt-0 border-t border-surface-200 dark:border-surface-800/80 space-y-2 mt-2">
-                <div className="grid grid-cols-2 gap-2 text-[10px] font-mono text-surface-600 dark:text-surface-400">
+              <div className="p-3 pt-0 border-t border-border-default space-y-2 mt-2">
+                <div className="grid grid-cols-2 gap-2 text-[10px] font-mono text-fg-secondary">
                   <div>
                     <span className="text-surface-400 dark:text-surface-500 block">Cadastral Area Extent:</span>
-                    <span className="font-semibold text-surface-800 dark:text-surface-200">
+                    <span className="font-semibold text-fg-primary">
                       {initialData?.areaSqm ? `${initialData.areaSqm.toLocaleString()} m²` : 'Not available'}
                     </span>
                     {initialData?.areaTier && (
@@ -644,22 +694,24 @@ const AddDealDialogInner: React.FC<
                   <div>
                     <span className="text-surface-400 dark:text-surface-500 block">Zoning Code & FAR:</span>
                     <span className="font-semibold text-primary-600 dark:text-primary-300">
-                      {initialData?.zoningEnvelope?.zoningCode || 'GR4'} · FAR {initialData?.zoningEnvelope?.floorFactor ?? 1.5}
+                      {resolvedZoningEnvelope
+                        ? `${resolvedZoningEnvelope.zoningCode}${resolvedZoningEnvelope.floorFactor != null ? ` · FAR ${resolvedZoningEnvelope.floorFactor}` : ''}`
+                        : 'Unverified'}
                     </span>
                   </div>
                 </div>
 
                 {initialData?.spatialFindings && initialData.spatialFindings.length > 0 && (
                   <div>
-                    <span className="text-[10px] font-semibold text-surface-700 dark:text-surface-300 block mb-1">
+                    <span className="text-[10px] font-semibold text-fg-secondary block mb-1">
                       Active Spatial Findings ({initialData.spatialFindings.length}):
                     </span>
                     <div className="space-y-1">
                       {initialData.spatialFindings.map((finding) => (
-                        <div key={finding.id} className="p-1.5 rounded bg-surface-200/50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-[10px] flex items-start justify-between gap-1.5">
+                        <div key={finding.id} className="p-1.5 rounded bg-muted/50 border border-border-default text-[10px] flex items-start justify-between gap-1.5">
                           <div>
-                            <span className="font-semibold text-surface-800 dark:text-surface-200">{finding.title}</span>
-                            <p className="text-surface-500 dark:text-surface-400 text-[9px] line-clamp-1">{finding.details}</p>
+                            <span className="font-semibold text-fg-primary">{finding.title}</span>
+                            <p className="text-fg-secondary text-[9px] line-clamp-1">{finding.details}</p>
                           </div>
                           <ConfidenceBadge tier={finding.tier} size="sm" source={finding.source} />
                         </div>

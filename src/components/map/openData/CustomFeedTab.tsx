@@ -102,7 +102,7 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
           value={customFeedUrl}
           onChange={e => setCustomFeedUrl(e.target.value)}
           placeholder="Paste a GeoJSON URL"
-          className="w-full px-3.5 py-2 text-xs font-mono bg-surface-900 border border-surface-700 rounded-lg text-white placeholder:text-surface-500 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[40px]"
+          className="w-full px-3.5 py-2 text-xs font-mono bg-surface-900 border border-border-control rounded-lg text-white placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[40px]"
         />
       </div>
 
@@ -116,7 +116,7 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
           value={customFeedTitle}
           onChange={e => setCustomFeedTitle(e.target.value)}
           placeholder="e.g. Cape Town Sub-Council Planning Boundaries"
-          className="w-full px-3.5 py-2 text-xs bg-surface-900 border border-surface-700 rounded-lg text-white placeholder:text-surface-500 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[40px]"
+          className="w-full px-3.5 py-2 text-xs bg-surface-900 border border-border-control rounded-lg text-white placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[40px]"
         />
       </div>
 

@@ -225,7 +225,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             type="button"
             onClick={() => setHeightMode('wallPlate')}
             className={cn(
-              'px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
+              'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
               heightMode === 'wallPlate'
                 ? 'bg-surface-50 text-primary-600 dark:text-primary-300 shadow-2xs'
                 : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
@@ -237,7 +237,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             type="button"
             onClick={() => setHeightMode('roof')}
             className={cn(
-              'px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
+              'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
               heightMode === 'roof'
                 ? 'bg-surface-50 text-primary-600 dark:text-primary-300 shadow-2xs'
                 : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'

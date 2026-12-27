@@ -1013,7 +1013,7 @@ export const ParcelDetailPage = ({
               {/* Advanced Geospatial Radial Comparable Sales Finder */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
                 <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis</h4>
-                <div className="p-1 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-sm">
+                <div className="p-1 rounded-xl bg-elevated border border-border-default shadow-sm">
                   <Suspense fallback={<Skeleton className="h-64 w-full" />}>
                     <ComparableSalesPanel
                       parcelId={parcelData?.id ? String(parcelData.id) : parcelId}
@@ -1187,7 +1187,7 @@ export const ParcelDetailPage = ({
                 }}
               />
           </TabsContent>
-          <TabsContent value="tax_udz" className="mt-0 space-y-6 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-800 p-6 shadow-sm">
+          <TabsContent value="tax_udz" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
               <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
                 <UdzTaxSimulatorStudio
                   feature={parcelData}

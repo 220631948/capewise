@@ -622,11 +622,11 @@ export const ComparePage = () => {
                 <HeadingSection>
                   <section
                     aria-label="Scenario weighting"
-                    className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900"
+                    className="rounded-xl border border-border-default bg-elevated p-4"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <SectionHeading className="text-sm font-bold text-surface-900 dark:text-surface-100">
+                        <SectionHeading className="text-sm font-bold text-fg-primary">
                           Scenario weighting
                         </SectionHeading>
                       <p className="text-xs text-surface-500">
@@ -647,9 +647,9 @@ export const ComparePage = () => {
                     {(['extent', 'affordability', 'evidence'] as const).map((k) => (
                       <label
                         key={k}
-                        className="block rounded-lg border border-surface-200 bg-surface-100 p-3 dark:border-surface-700 dark:bg-surface-800"
+                        className="block rounded-lg border border-border-default bg-muted p-3"
                       >
-                        <span className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500">
+                        <span className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-fg-secondary">
                           <span>{k}</span>
                           <span className="font-mono">{weights[k]}</span>
                         </span>
@@ -667,16 +667,16 @@ export const ComparePage = () => {
                     ))}
                   </div>
                   {isHydratingParcels && (!leader || leader.total === null) ? (
-                    <div role="status" className="mt-3 flex items-center gap-2 rounded-lg border border-surface-200 bg-surface-100 p-3 text-xs text-surface-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-300">
+                    <div role="status" className="mt-3 flex items-center gap-2 rounded-lg border border-border-default bg-muted p-3 text-xs text-fg-secondary">
                       <Loader2 className="w-4 h-4 animate-spin text-primary-500 shrink-0" aria-hidden="true" />
                       <span>Loading live municipal parcel records for scenario ranking…</span>
                     </div>
                   ) : leader && leader.total !== null ? (
                     <div role="status" className="mt-3 rounded-lg border border-primary-500/20 bg-primary-500/5 p-3">
-                      <p className="text-sm font-bold text-surface-900 dark:text-surface-100">
+                      <p className="text-sm font-bold text-fg-primary">
                         Leading: {leader.label} — {leader.total}/100 (rank 1 of {scores.length})
                       </p>
-                      <p className="mt-1 text-xs text-surface-600 dark:text-surface-300">
+                      <p className="mt-1 text-xs text-fg-secondary">
                         Why: extent {leader.extent ?? 'insufficient data'} • affordability{' '}
                         {leader.affordability ?? 'insufficient data'} • evidence{' '}
                         {leader.evidence ?? 'insufficient data'}
@@ -687,7 +687,7 @@ export const ComparePage = () => {
                       </p>
                       <ol className="mt-2 space-y-1">
                         {scores.map((s) => (
-                          <li key={s.id} className="font-mono text-xs text-surface-600 dark:text-surface-300">
+                          <li key={s.id} className="font-mono text-xs text-fg-secondary">
                             #{s.rank} {s.label} — {s.total ?? 'insufficient data'}/100
                             {s.missing.length > 0 ? ` (missing ${s.missing.join(', ')})` : ''}
                           </li>

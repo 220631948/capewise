@@ -88,6 +88,8 @@
  *     bg-muted, text-fg-primary, text-fg-secondary, border-border-default, ring-offset-canvas)
  *     so buttons maintain >=4.5:1 text and >=3:1 boundary contrast across light, dark,
  *     and .public-editorial themes without double-inversion.
+ *   - 2026-12-27: Migrated secondary and outline borders from border-border-default
+ *     to border-border-control for WCAG 2.2 SC 1.4.11 AA boundary contrast.
  *
  * AI AGENT NOTES:
  *   - Keep variant/size style maps centralized; avoid inline overrides
@@ -133,9 +135,9 @@ const Button = ({
     
     const variants = {
       primary: "bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover shadow-md transition-colors",
-      secondary: "bg-muted text-fg-primary hover:bg-muted/80 border border-border-default transition-colors",
+      secondary: "bg-muted text-fg-primary hover:bg-muted/80 border border-border-control transition-colors",
       ghost: "text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors",
-      outline: "border border-border-default bg-transparent hover:bg-muted text-fg-secondary hover:text-fg-primary transition-colors",
+      outline: "border border-border-control bg-transparent hover:bg-muted text-fg-secondary hover:text-fg-primary transition-colors",
       default: "bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover shadow-md",
       destructive: "border border-state-error-border bg-state-error-bg text-state-error hover:opacity-90 shadow-sm",
       link: "text-primary-600 dark:text-primary-400 underline-offset-4 hover:underline",

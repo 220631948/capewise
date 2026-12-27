@@ -45,7 +45,7 @@ const Label = ({
   <LabelPrimitive.Root
     ref={ref}
     className={cn(
-      "text-sm font-medium leading-none text-surface-700 dark:text-surface-200 peer-disabled:cursor-not-allowed peer-disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0",
+      "text-sm font-medium leading-none text-fg-secondary peer-disabled:cursor-not-allowed peer-disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0",
       className
     )}
     {...props}

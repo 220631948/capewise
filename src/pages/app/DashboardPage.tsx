@@ -194,7 +194,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     if (createError) resetCreateError();
                   }}
                   placeholder="e.g. Erf 1029 Cafda Village Due Diligence"
-                  className="w-full px-3 py-2 bg-surface-100 border border-surface-300 rounded-lg text-surface-900 focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
+                  className="w-full px-3 py-2 bg-surface-100 border border-border-control rounded-lg text-surface-900 focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
                 />
               </div>
 

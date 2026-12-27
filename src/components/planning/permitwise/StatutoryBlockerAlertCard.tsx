@@ -45,6 +45,7 @@
  */
 
 import React, { useState } from 'react';
+import { IconButton } from '@/components/ui/IconButton';
 import {
   ShieldAlert,
   AlertTriangle,
@@ -147,19 +148,19 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
         };
       case 'INSUFFICIENT_EVIDENCE':
         return {
-          container: 'border-surface-400 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100',
-          badgeBg: 'bg-surface-600 text-white dark:bg-surface-700',
+          container: 'border-surface-400 bg-muted text-fg-primary',
+          badgeBg: 'bg-surface-600 text-white bg-muted',
           badgeText: 'Insufficient Evidence (Fail-Closed)',
-          icon: <HelpCircle className="w-4 h-4 text-surface-600 dark:text-surface-300 shrink-0" />,
+          icon: <HelpCircle className="w-4 h-4 text-fg-secondary shrink-0" />,
           summaryText: 'Core statutory layers (Heritage, Flood Hazard, Coastal Zone) were unverified or unmapped. No conclusive clearance can be certified without complete GIS coverage.',
         };
       case 'NO_IDENTIFIED_BLOCKERS_ADVISORY':
       default:
         return {
-          container: 'border-surface-300 dark:border-surface-700 bg-surface-50 dark:bg-surface-800/60 text-surface-800 dark:text-surface-200',
+          container: 'border-border-default bg-elevated/60 text-fg-primary',
           badgeBg: 'bg-surface-500 text-white dark:bg-surface-600',
           badgeText: 'No Identified Statutory Blockers (Advisory)',
-          icon: <Scale className="w-4 h-4 text-surface-600 dark:text-surface-400 shrink-0" />,
+          icon: <Scale className="w-4 h-4 text-fg-secondary shrink-0" />,
           summaryText: 'No fatal statutory impediments detected across evaluated municipal GIS layers. Statutory departure approval remains discretionary with the Municipal Planning Tribunal (MPT).',
         };
     }
@@ -181,7 +182,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
               {style.badgeText}
             </span>
             {evidenceStatus === 'DEMO_FIXTURE_SPATIAL' && (
-              <span className="text-[10px] font-semibold bg-surface-200 dark:bg-surface-700 text-surface-700 dark:text-surface-300 px-1.5 py-0.5 rounded">
+              <span className="text-[10px] font-semibold bg-muted text-fg-secondary px-1.5 py-0.5 rounded">
                 Simulated Fixture
               </span>
             )}
@@ -195,14 +196,14 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
 
         {/* Expand/Collapse Toggle */}
         {(activeFindings.length > 0 || statutoryNotices.length > 0) && (
-          <button
+          <IconButton
             type="button"
+            size="compact"
+            icon={expanded ? ChevronUp : ChevronDown}
+            label={expanded ? 'Collapse findings' : 'Expand findings'}
             onClick={() => setExpanded(!expanded)}
-            className="p-1 rounded text-surface-600 dark:text-surface-400 hover:bg-surface-200/50 dark:hover:bg-surface-700/50 transition-colors"
-            aria-label={expanded ? 'Collapse findings' : 'Expand findings'}
-          >
-            {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
+            className="rounded text-fg-secondary hover:bg-muted/50"
+          />
         )}
       </div>
 
@@ -234,10 +235,10 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
                 {activeFindings.map((finding) => (
                   <div
                     key={finding.key}
-                    className="p-2.5 rounded-lg bg-surface-50/80 dark:bg-surface-900/40 border border-current/10 space-y-1 text-xs"
+                    className="p-2.5 rounded-lg bg-elevated/80 border border-current/10 space-y-1 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold flex items-center gap-1.5 text-surface-900 dark:text-surface-100">
+                      <span className="font-bold flex items-center gap-1.5 text-fg-primary">
                         {finding.severity === 'FATAL_BLOCKER' ? (
                           <span className="w-1.5 h-1.5 rounded-full bg-state-error inline-block" />
                         ) : (
@@ -279,7 +280,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
               {statutoryNotices.map((notice, idx) => (
                 <div
                   key={idx}
-                  className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800/80 border border-current/10 text-[11px] opacity-85 leading-relaxed flex items-start gap-1.5"
+                  className="p-2 rounded-lg bg-muted/80 border border-current/10 text-[11px] opacity-85 leading-relaxed flex items-start gap-1.5"
                 >
                   <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 opacity-70" />
                   <span>{notice}</span>

@@ -425,7 +425,7 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
         >
           <Icon className={cn("h-5 w-5", active ? "stroke-[2.5]" : "stroke-[2]")} aria-hidden="true" />
           {active && (
-            <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-surface-50 dark:border-surface-900 rounded-full shadow-sm" />
+            <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-surface-50 border-border-default rounded-full shadow-sm" />
           )}
         </button>
       </TooltipTrigger>

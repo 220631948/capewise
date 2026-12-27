@@ -161,9 +161,14 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
           <Palette className="h-4 w-4 text-primary-500" />
           Drawing Properties
         </CardTitle>
-        <button onClick={onClose} aria-label="Close drawing style editor" className="p-1.5 hover:bg-surface-200 rounded-lg text-surface-400 hover:text-surface-900 transition-colors">
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
+        <IconButton
+          type="button"
+          size="compact"
+          icon={X}
+          label="Close drawing style editor"
+          onClick={onClose}
+          className="hover:bg-surface-200 rounded-lg text-surface-400 hover:text-surface-900"
+        />
       </CardHeader>
       <CardContent className="p-5 space-y-5">
         <div className="space-y-1.5">
@@ -184,7 +189,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
             <select
               value={projectId || ''}
               onChange={(e) => handleProjectSelect(e.target.value)}
-              className="w-full h-10 px-3 bg-surface-50 border border-surface-100 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-500/20 shadow-sm appearance-none font-medium"
+              className="w-full h-10 px-3 bg-surface-50 border border-border-control rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-500/20 shadow-sm appearance-none font-medium"
             >
               <option value="">No Project</option>
               <option value="new">+ Create New Project...</option>

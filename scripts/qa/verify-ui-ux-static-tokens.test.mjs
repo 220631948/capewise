@@ -203,4 +203,101 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(passRes.stdout, /Deprecated Tailwind v3 utility .*:\s*0/);
     });
   });
+
+  test('verifies --border-control and --fg-placeholder contrast pairs and flags raw form controls using decorative borders or low-contrast placeholders', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'RawFormControls.tsx'),
+        [
+          'export const BadForm = () => (',
+          '  <form className="border border-border-default">',
+          '    <input className="border border-surface-200 placeholder:text-surface-400" />',
+          '    <select className="border border-surface-300"><option>A</option></select>',
+          '    <textarea className="border border-border-default placeholder:text-surface-500" />',
+          '  </form>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for raw form controls with decorative borders or low-contrast placeholders');
+      assert.match(failRes.stdout, /PASS Light Mode: Control border on elevated/);
+      assert.match(failRes.stdout, /PASS Dark Mode: Control border on muted/);
+      assert.match(failRes.stdout, /PASS Public Editorial: Placeholder text on muted/);
+      assert.match(failRes.stdout, /Raw form control with decorative border or low-contrast placeholder .*:\s*5/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'RawFormControls.tsx'),
+        [
+          'export const GoodForm = () => (',
+          '  <form className="border border-border-default">',
+          '    <input className="border border-border-control placeholder:text-fg-placeholder placeholder:opacity-100" />',
+          '    <select className="border border-border-control"><option>A</option></select>',
+          '    <textarea className="border border-border-control placeholder:text-fg-placeholder placeholder:opacity-100" />',
+          '  </form>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic control tokens to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Raw form control with decorative border or low-contrast placeholder .*:\s*0/);
+    });
+  });
+
+  test('verifies semantic role contrast pairs and fails closed on dark double-inversions and same-polarity surface pairings', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'RegressionFixture.tsx'),
+        [
+          'export const DoubleInvertedCard = () => (',
+          '  <div className="bg-surface-50 dark:bg-surface-900 dark:hover:bg-surface-800 text-surface-900 dark:text-surface-100">',
+          '    Broken dark card',
+          '  </div>',
+          ');',
+          'export const SamePolarityDirect = () => (',
+          '  <div className="bg-surface-50/95 text-surface-100">Invisible text</div>',
+          ');',
+          'export const SamePolarityInherited = () => (',
+          '  <div className="bg-surface-50/95"><span className="text-surface-100">Inherited mismatch</span></div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for double-inverted surfaces and same-polarity pairings');
+      assert.match(failRes.stdout, /PASS Light Mode Semantic: Primary text \(fg-primary on bg-canvas\)/);
+      assert.match(failRes.stdout, /PASS Dark Mode Semantic: Secondary text \(fg-secondary on bg-elevated\)/);
+      assert.match(failRes.stdout, /PASS Dark Mode Semantic: Action link \(primary-400 on bg-muted\)/);
+      assert.match(failRes.stdout, /Dark-mode double-inverted surface background .*:\s*2/);
+      assert.match(failRes.stdout, /Dark-mode double-inverted surface text .*:\s*1/);
+      assert.match(failRes.stdout, /Same-polarity surface bg\/text pairing .*:\s*2/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'RegressionFixture.tsx'),
+        [
+          'export const SemanticCard = () => (',
+          '  <div className="bg-elevated hover:bg-muted text-fg-primary border border-border-default">',
+          '    <span className="text-fg-secondary">Accessible copy</span>',
+          '  </div>',
+          ');',
+          'export const LowOpacityBadgeOnPrimary = () => (',
+          '  <div className="bg-primary-600"><span className="bg-surface-50/20 text-surface-50">Count</span></div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic role tokens and low-opacity overlays to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Dark-mode double-inverted surface background .*:\s*0/);
+      assert.match(passRes.stdout, /Dark-mode double-inverted surface text .*:\s*0/);
+      assert.match(passRes.stdout, /Same-polarity surface bg\/text pairing .*:\s*0/);
+    });
+  });
 });

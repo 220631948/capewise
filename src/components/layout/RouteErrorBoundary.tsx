@@ -176,7 +176,7 @@ class RouteErrorBoundaryInner extends Component<
       : 'text-sm leading-relaxed text-surface-600';
 
     const primaryBtnClass = isPublicEditorial
-      ? 'min-h-[44px] cursor-pointer bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 border-0'
+      ? 'min-h-[44px] cursor-pointer bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white border-0'
       : 'min-h-[44px] cursor-pointer';
 
     const secondaryBtnClass = isPublicEditorial
