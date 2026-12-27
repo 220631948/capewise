@@ -719,11 +719,11 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     };
   }
 
-  public verifyMerchantId(rawBody: any): boolean {
+  public verifyMerchantId(rawBody: unknown): boolean {
     if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) return false;
     const expectedMerchantId = this.config.merchantId?.trim();
     if (!expectedMerchantId) return false;
-    const rawMerchantId = rawBody.merchant_id;
+    const rawMerchantId = (rawBody as Record<string, unknown>).merchant_id;
     const providedMerchantId =
       typeof rawMerchantId === 'string' || typeof rawMerchantId === 'number'
         ? String(rawMerchantId).trim()
@@ -1055,6 +1055,16 @@ export class PaymentGatewayService {
     } catch {
       return { valid: false, reason: 'MALFORMED' };
     }
+  }
+
+  /**
+   * Verify the incoming webhook merchant_id when using PayFast.
+   */
+  public verifyWebhookMerchantId(rawBody: unknown): boolean {
+    if (this.provider instanceof PayFastPaymentProvider) {
+      return this.provider.verifyMerchantId(rawBody);
+    }
+    return true;
   }
 
   /**

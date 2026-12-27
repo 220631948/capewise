@@ -54,7 +54,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import * as grpc from '@grpc/grpc-js';
+import * as protoLoader from '@grpc/proto-loader';
 import {
   DEFAULT_APP_BASE_URL,
   INVALID_REDIRECT_URL_CODE,
@@ -77,6 +80,76 @@ async function freePort(): Promise<number> {
     server.close((error) => (error ? reject(error) : resolve())),
   );
   return address.port;
+}
+
+interface FirestoreCommitRequest {
+  writes?: Array<{ update?: { name?: string } }>;
+}
+
+interface FirestoreProtoDescriptor {
+  google: {
+    firestore: {
+      v1: {
+        Firestore: {
+          service: grpc.ServiceDefinition;
+        };
+      };
+    };
+  };
+}
+
+async function startMockFirestoreGrpcServer(): Promise<{
+  host: string;
+  committedWrites: string[];
+  close: () => Promise<void>;
+}> {
+  const protoRoot = path.resolve(process.cwd(), 'node_modules/@google-cloud/firestore/build/protos');
+  const firestoreProtoPath = path.join(protoRoot, 'google/firestore/v1/firestore.proto');
+  const packageDef = protoLoader.loadSync(firestoreProtoPath, {
+    keepCase: false,
+    longs: String,
+    enums: String,
+    defaults: true,
+    oneofs: true,
+    includeDirs: [protoRoot],
+  });
+  const protoDescriptor = grpc.loadPackageDefinition(packageDef) as unknown as FirestoreProtoDescriptor;
+  const firestoreService = protoDescriptor.google.firestore.v1.Firestore.service;
+  const committedWrites: string[] = [];
+  const nowTimestamp = { seconds: Math.floor(Date.now() / 1000), nanos: 0 };
+
+  const server = new grpc.Server();
+  server.addService(firestoreService, {
+    Commit: (
+      call: grpc.ServerUnaryCall<FirestoreCommitRequest, unknown>,
+      callback: grpc.sendUnaryData<Record<string, unknown>>,
+    ) => {
+      const writes = call.request?.writes ?? [];
+      const writeResults = writes.map((write) => {
+        if (write.update?.name) {
+          committedWrites.push(write.update.name);
+        }
+        return { updateTime: nowTimestamp };
+      });
+      callback(null, { writeResults, commitTime: nowTimestamp });
+    },
+  });
+
+  const port = await new Promise<number>((resolve, reject) => {
+    server.bindAsync('127.0.0.1:0', grpc.ServerCredentials.createInsecure(), (err, boundPort) => {
+      if (err) reject(err);
+      else resolve(boundPort);
+    });
+  });
+
+  return {
+    host: `127.0.0.1:${port}`,
+    committedWrites,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.tryShutdown(() => resolve());
+      }),
+  };
 }
 
 test('validateCheckoutRedirectUrl accepts production allowlisted origins and preserves paths and queries', () => {
@@ -320,11 +393,12 @@ test(
   { timeout: 45000 },
   async () => {
     const port = await freePort();
+    const mockFirestore = await startMockFirestoreGrpcServer();
     const env: NodeJS.ProcessEnv = {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       NODE_ENV: 'production',
-      FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
+      FIRESTORE_EMULATOR_HOST: mockFirestore.host,
       GCE_METADATA_HOST: '127.0.0.1:1',
       PORT: String(port),
       PAYFAST_MERCHANT_ID: '10000100',
@@ -416,6 +490,7 @@ test(
       if (child.exitCode === null && child.signalCode === null) {
         await new Promise<void>((resolve) => child.once('exit', () => resolve()));
       }
+      await mockFirestore.close();
     }
   },
 );

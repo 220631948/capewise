@@ -7439,8 +7439,7 @@ async function startServer() {
       const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
 
       // Validate merchant_id explicitly so wrong-merchant PayFast ITNs fail closed with HTTP 400
-      const activeProvider = (gateway as any).provider;
-      if (activeProvider instanceof PayFastPaymentProvider && !activeProvider.verifyMerchantId(rawBody)) {
+      if (!gateway.verifyWebhookMerchantId(rawBody)) {
         return res.status(400).json({ error: 'Invalid merchant ID', code: 'INVALID_MERCHANT_ID' });
       }
 
