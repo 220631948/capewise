@@ -138,7 +138,7 @@ export const GuestMapTip: React.FC = () => {
             <Link
               to="/sign-up"
               state={{ from: location }}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-600 px-3.5 text-xs font-semibold text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-fill px-3.5 text-xs font-semibold text-fg-on-primary hover:bg-primary-fill-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Create account
             </Link>
