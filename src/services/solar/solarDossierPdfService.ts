@@ -47,6 +47,9 @@
  *   - Financial projections labeled MODELLED; never imply statutory guarantee.
  *   - 2026-11-04: optional `assumptionsNotice` is drawn beside the coordinates
  *     when the caller's site inputs are demo-fixture defaults.
+ *   - 2026-12-26: disabled pdf-lib auto-timestamping (`updateMetadata: false`)
+ *     and pinned PDF CreationDate/ModificationDate to `dossier.generatedAt` so
+ *     SEALED SHA-256 hashes remain deterministic across 1-second clock ticks.
  *
  * AI AGENT NOTES:
  *   - Deterministic output: do not embed timestamps that vary per byte run
@@ -169,7 +172,12 @@ async function buildSolarDossierPdfDocument(
   options: SolarDossierPdfOptions,
   resolvedBranding: ResolvedPdfBranding
 ): Promise<PDFDocument> {
-  const pdfDoc = await PDFDocument.create();
+  const pdfDoc = await PDFDocument.create({ updateMetadata: false });
+  const parsedGeneratedAt = dossier.generatedAt ? new Date(dossier.generatedAt) : null;
+  if (parsedGeneratedAt && Number.isFinite(parsedGeneratedAt.getTime())) {
+    pdfDoc.setCreationDate(parsedGeneratedAt);
+    pdfDoc.setModificationDate(parsedGeneratedAt);
+  }
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
