@@ -181,7 +181,7 @@ export const ProjectsPage = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filter projects..."
                   aria-label="Filter projects"
-                  className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
+                  className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
                />
             </div>
             <div className="h-8 w-px bg-surface-200 hidden md:block" />
@@ -197,7 +197,7 @@ export const ProjectsPage = ({
                   onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
                   placeholder="New project name"
                   aria-label="New project name"
-                  className="w-full md:w-48 px-3 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
+                  className="w-full md:w-48 px-3 py-2 bg-surface-50 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
                />
                <Button onClick={() => handleCreate()} disabled={!newTitle.trim() || isCreating} aria-label="Create Project" className="shrink-0 bg-surface-900 text-white hover:bg-surface-800">
                   <Plus className="h-4 w-4 mr-2" />

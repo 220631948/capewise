@@ -369,27 +369,38 @@ export const geminiService = {
   /**
    * Generic text generation utility via server proxy.
    */
-  async generateText(prompt: string, systemInstruction: string = SYSTEM_INSTRUCTION): Promise<string | null> {
+  async generateText(
+    prompt: string,
+    systemInstruction: string = SYSTEM_INSTRUCTION,
+    signal?: AbortSignal
+  ): Promise<string | null> {
+    if (signal?.aborted) return null;
     // Guests (no ID token) see unavailable (null); callers already null-handle.
     const idToken = await resolveIdToken();
-    if (!idToken) return null;
+    if (!idToken || signal?.aborted) return null;
     try {
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
+        signal,
         body: JSON.stringify({
           action: 'insights',
           payload: { prompt, systemInstruction }
         })
       });
 
+      if (signal?.aborted) return null;
       if (response.status === 401) return null;
       const data = await response.json();
+      if (signal?.aborted) return null;
       if (response.status === 429 || data.isQuotaExceeded) {
         return data.error;
       }
       return data.text || null;
     } catch (e: any) {
+      if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
+        return null;
+      }
       console.error("Failed to generate text:", e);
       return null;
     }

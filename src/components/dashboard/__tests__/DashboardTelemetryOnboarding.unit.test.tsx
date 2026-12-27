@@ -193,6 +193,11 @@ describe('DashboardPage & TenantDashboard — backend telemetry and onboarding',
                     deleteProject: async () => {},
                     linkSavedMap: async () => {},
                     unlinkSavedMap: async () => {},
+                    linkProjectParcel: async (_projectId, parcel) => ({
+                      ...parcel,
+                      linkedAt: parcel.linkedAt ?? '2026-12-26T00:00:00.000Z',
+                    }),
+                    unlinkProjectParcel: async () => {},
                   })}
                   telemetryHook={() => ({
                     telemetry: SAMPLE_TELEMETRY,
@@ -287,6 +292,11 @@ describe('DashboardPage & TenantDashboard — backend telemetry and onboarding',
                     deleteProject: async () => {},
                     linkSavedMap: async () => {},
                     unlinkSavedMap: async () => {},
+                    linkProjectParcel: async (_projectId, parcel) => ({
+                      ...parcel,
+                      linkedAt: parcel.linkedAt ?? '2026-12-26T00:00:00.000Z',
+                    }),
+                    unlinkProjectParcel: async () => {},
                   })}
                   telemetryHook={() => ({
                     telemetry: { ...SAMPLE_TELEMETRY, totals: { ...SAMPLE_TELEMETRY.totals, savedProjects: 0 } },
