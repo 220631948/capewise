@@ -242,7 +242,9 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({
           <div>
             <span className="text-surface-500 block">FAR / Zoning:</span>
             <span className="text-primary-300 font-semibold">
-              {deal.floorFactor != null ? `${deal.floorFactor} FAR` : '—'} ({deal.zoning || 'Not recorded'})
+              {!deal.zoning || deal.zoning === 'UNVERIFIED'
+                ? 'Unverified'
+                : `${deal.floorFactor != null ? `${deal.floorFactor} FAR` : '—'} (${deal.zoning})`}
             </span>
           </div>
         </div>

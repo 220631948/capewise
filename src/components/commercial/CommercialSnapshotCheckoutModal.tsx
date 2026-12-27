@@ -548,7 +548,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   <div className="space-y-1">
                     <label
                       htmlFor="checkout-erf-number"
-                      className="text-xs font-medium text-surface-700 dark:text-surface-300"
+                      className="text-xs font-medium text-fg-secondary"
                     >
                       City of Cape Town Erf Number
                     </label>
@@ -569,7 +569,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   <div className="space-y-1">
                     <label
                       htmlFor="checkout-suburb"
-                      className="text-xs font-medium text-surface-700 dark:text-surface-300"
+                      className="text-xs font-medium text-fg-secondary"
                     >
                       Suburb (optional — prompted if multiple match)
                     </label>
@@ -599,7 +599,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               />
 
               {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
-              <div className="flex items-start gap-3 p-3 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800/50">
+              <div className="flex items-start gap-3 p-3 rounded-lg border border-border-default bg-elevated/50">
                 <input
                   type="checkbox"
                   id="checkout-acknowledge"
@@ -610,7 +610,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 />
                 <label
                   htmlFor="checkout-acknowledge"
-                  className="text-xs leading-relaxed text-surface-700 dark:text-surface-300 cursor-pointer"
+                  className="text-xs leading-relaxed text-fg-secondary cursor-pointer"
                 >
                   {acknowledgementCopy}
                 </label>
@@ -622,7 +622,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               <div className="space-y-1.5">
                 <label
                   htmlFor="checkout-buyer-email"
-                  className="text-xs font-medium text-surface-700 dark:text-surface-300"
+                  className="text-xs font-medium text-fg-secondary"
                 >
                   Email for your receipt and download link
                 </label>
@@ -652,7 +652,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       : 'border-surface-300'
                   } bg-surface-50 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none`}
                 />
-                <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-surface-700 dark:text-surface-300">
+                <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-fg-secondary">
                   The payment provider sends your receipt here, and your download link is valid for 24 hours.
                   {buyerEmail.length > 0 && !buyerEmailValid && (
                     <span className="block font-medium text-state-error">Enter a valid email address.</span>

@@ -272,7 +272,7 @@ const ResultList: React.FC<{
   return (
     <div
       ref={scrollRef}
-      className="max-h-44 overflow-auto rounded-lg border border-surface-200 dark:border-surface-700"
+      className="max-h-44 overflow-auto rounded-lg border border-border-default"
       role="group"
       aria-label="Query results"
     >
@@ -284,13 +284,13 @@ const ResultList: React.FC<{
               key={row.key}
               type="button"
               onClick={() => onInspect(feature)}
-              className="absolute left-0 top-0 flex w-full flex-col items-start gap-0.5 border-b border-surface-100 px-2 py-1 text-left hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:border-surface-800 dark:hover:bg-surface-800"
+              className="absolute left-0 top-0 flex w-full flex-col items-start gap-0.5 border-b border-border-default px-2 py-1 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               style={{ transform: `translateY(${row.start}px)`, height: `${row.size}px` }}
             >
-              <span className="truncate text-xs font-semibold text-surface-900 dark:text-surface-100">
+              <span className="truncate text-xs font-semibold text-fg-primary">
                 {featureLabel(feature, row.index)}
               </span>
-              <span className="truncate text-[11px] text-surface-500 dark:text-surface-400">
+              <span className="truncate text-[11px] text-fg-secondary">
                 {featureSummary(feature)}
               </span>
             </button>
@@ -590,14 +590,14 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
       data-testid="selection-workbench"
       aria-label="Selection workbench"
       className={cn(
-        'pointer-events-auto w-[min(24rem,calc(100vw-1rem))] rounded-xl border border-surface-200/80 bg-surface-50/95 p-3 shadow-xl backdrop-blur-md dark:border-surface-700/70 dark:bg-surface-900/95',
+        'pointer-events-auto w-[min(24rem,calc(100vw-1rem))] rounded-xl border border-border-default/80 bg-elevated/95 p-3 shadow-xl backdrop-blur-md',
         className
       )}
     >
       <header className="mb-2 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Filter className="h-4 w-4 text-primary-500" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+          <h2 className="text-sm font-semibold text-fg-primary">
             Select features
           </h2>
           {selectedCount > 0 && (
@@ -612,7 +612,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
               type="button"
               onClick={onOpenTable}
               aria-label="Open attribute table"
-              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-surface-500 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:bg-surface-800 dark:hover:text-surface-100"
+              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-surface-500 hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Table2 className="h-4 w-4" />
             </button>
@@ -621,7 +621,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
             type="button"
             onClick={refresh}
             aria-label="Reload features"
-            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-surface-500 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:bg-surface-800 dark:hover:text-surface-100"
+            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-surface-500 hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <RefreshCw className="h-4 w-4" />
           </button>
@@ -629,7 +629,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close selection workbench"
-            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-surface-500 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:bg-surface-800 dark:hover:text-surface-100"
+            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-surface-500 hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <X className="h-4 w-4" />
           </button>
@@ -658,7 +658,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           ))}
         </TabsList>
 
-        <p className="mb-2 text-[11px] text-surface-500 dark:text-surface-400" aria-live="polite">
+        <p className="mb-2 text-[11px] text-fg-secondary" aria-live="polite">
           {scopedFeatures === null
             ? 'Loading features…'
             : scopedFeatures.length === 0
@@ -678,7 +678,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                 setConjunction(event.target.value as 'and' | 'or');
                 clearOutcome();
               }}
-              className="min-h-[32px] rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+              className="min-h-[32px] rounded-md border border-border-default bg-elevated px-2 text-xs text-fg-primary"
             >
               <option value="and">all conditions (AND)</option>
               <option value="or">any condition (OR)</option>
@@ -694,7 +694,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
             const inputId = `condition-${condition.id}`;
 
             return (
-              <div key={condition.id} className="rounded-lg border border-surface-200 p-2 dark:border-surface-700">
+              <div key={condition.id} className="rounded-lg border border-border-default p-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-surface-500">Condition {index + 1}</span>
                   {conditions.length > 1 && (
@@ -702,7 +702,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                       type="button"
                       onClick={() => removeCondition(condition.id)}
                       aria-label={`Remove condition ${index + 1}`}
-                      className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded text-surface-500 hover:bg-surface-100 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:bg-surface-800"
+                      className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded text-surface-500 hover:bg-muted hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -719,7 +719,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                       const nextOperator = operatorsForFieldType(nextField?.type ?? 'unknown')[0] ?? 'equals';
                       updateCondition(condition.id, { field: event.target.value, operator: nextOperator });
                     }}
-                    className="min-h-[34px] min-w-0 rounded-md border border-surface-200 bg-surface-50 px-1.5 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+                    className="min-h-[34px] min-w-0 rounded-md border border-border-default bg-elevated px-1.5 text-xs text-fg-primary"
                   >
                     {visibleFields.map((field) => (
                       <option key={field.name} value={field.name}>{field.name}</option>
@@ -730,7 +730,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                     id={`${inputId}-operator`}
                     value={condition.operator}
                     onChange={(event) => updateCondition(condition.id, { operator: event.target.value as AttributeOperator })}
-                    className="min-h-[34px] min-w-0 rounded-md border border-surface-200 bg-surface-50 px-1.5 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+                    className="min-h-[34px] min-w-0 rounded-md border border-border-default bg-elevated px-1.5 text-xs text-fg-primary"
                   >
                     {operators.map((operator) => (
                       <option key={operator} value={operator}>{OPERATOR_LABELS[operator]}</option>
@@ -750,7 +750,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                       onChange={(event) => updateCondition(condition.id, { value: event.target.value })}
                       placeholder={isList ? 'value1, value2' : isBetween ? 'min' : 'value'}
                       list={isList || descriptor?.type === 'string' ? `${inputId}-options` : undefined}
-                      className="min-h-[34px] min-w-0 flex-1 rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+                      className="min-h-[34px] min-w-0 flex-1 rounded-md border border-border-default bg-elevated px-2 text-xs text-fg-primary placeholder:text-surface-400"
                     />
                     {isBetween && (
                       <>
@@ -761,7 +761,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                           value={condition.high}
                           onChange={(event) => updateCondition(condition.id, { high: event.target.value })}
                           placeholder="max"
-                          className="min-h-[34px] min-w-0 flex-1 rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+                          className="min-h-[34px] min-w-0 flex-1 rounded-md border border-border-default bg-elevated px-2 text-xs text-fg-primary placeholder:text-surface-400"
                         />
                       </>
                     )}
@@ -782,7 +782,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
             type="button"
             onClick={addCondition}
             disabled={fields.length === 0}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-dashed border-surface-300 px-2 text-xs font-medium text-surface-600 hover:border-primary-400 hover:text-primary-700 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:border-surface-600 dark:text-surface-300 dark:hover:text-primary-300"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-dashed border-border-default px-2 text-xs font-medium text-fg-secondary hover:border-primary-400 hover:text-primary-700 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:text-primary-300"
           >
             <Plus className="h-3.5 w-3.5" /> Add condition
           </button>
@@ -801,7 +801,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                 setRelation(event.target.value as SpatialRelation);
                 clearOutcome();
               }}
-              className="min-h-[34px] w-full rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+              className="min-h-[34px] w-full rounded-md border border-border-default bg-elevated px-2 text-xs text-fg-primary"
             >
               {RELATION_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
@@ -824,7 +824,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                   setDistanceMeters(event.target.value);
                   clearOutcome();
                 }}
-                className="min-h-[34px] w-full rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+                className="min-h-[34px] w-full rounded-md border border-border-default bg-elevated px-2 text-xs text-fg-primary"
               />
             </div>
           )}
@@ -844,11 +844,11 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                 clearOutcome();
               }}
               placeholder="0"
-              className="min-h-[34px] w-full rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+              className="min-h-[34px] w-full rounded-md border border-border-default bg-elevated px-2 text-xs text-fg-primary placeholder:text-surface-400"
             />
           </div>
 
-          <p className="rounded-md bg-surface-100 px-2 py-1.5 text-[11px] text-surface-600 dark:bg-surface-800 dark:text-surface-300">
+          <p className="rounded-md bg-muted px-2 py-1.5 text-[11px] text-fg-secondary">
             {sourceFeatures.length === 0
               ? 'Select features on the map first — their geometry is the source for this query.'
               : `Using ${sourceFeatures.length} selected feature${sourceFeatures.length === 1 ? '' : 's'} as source geometry.`}
@@ -856,13 +856,13 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
         </TabsContent>
       </Tabs>
 
-      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-surface-200 pt-2 dark:border-surface-700">
+      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-border-default pt-2">
         <label htmlFor="selection-action" className="sr-only">Selection action</label>
         <select
           id="selection-action"
           value={action}
           onChange={(event) => setAction(event.target.value as SelectionAction)}
-          className="min-h-[36px] rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+          className="min-h-[36px] rounded-md border border-border-default bg-elevated px-2 text-xs text-fg-primary"
         >
           {ACTION_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>{option.label}</option>
@@ -872,7 +872,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
         <button
           type="button"
           onClick={preview}
-          className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-surface-200 px-2.5 text-xs font-semibold text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:border-surface-700 dark:text-surface-200 dark:hover:bg-surface-800"
+          className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-border-default px-2.5 text-xs font-semibold text-fg-secondary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           Preview
         </button>
@@ -892,7 +892,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
             onClear();
             clearOutcome();
           }}
-          className="inline-flex min-h-[36px] items-center gap-1 rounded-md px-2 text-xs font-semibold text-surface-600 hover:bg-surface-100 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-300 dark:hover:bg-surface-800"
+          className="inline-flex min-h-[36px] items-center gap-1 rounded-md px-2 text-xs font-semibold text-fg-secondary hover:bg-muted hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <Trash2 className="h-3.5 w-3.5" /> Clear
         </button>
@@ -902,7 +902,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className="mt-2 flex items-center justify-between gap-2 rounded-md border border-surface-200 bg-surface-100 px-2 py-1.5 text-[11px] font-medium text-surface-700 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200"
+          className="mt-2 flex items-center justify-between gap-2 rounded-md border border-border-default bg-muted px-2 py-1.5 text-[11px] font-medium text-fg-secondary"
         >
           <span className="inline-flex items-center gap-1.5">
             <Loader2 className="h-3.5 w-3.5 animate-spin text-primary-500" aria-hidden="true" />
@@ -911,7 +911,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           <button
             type="button"
             onClick={invalidateLocationQuery}
-            className="inline-flex min-h-[28px] items-center rounded px-2 text-[11px] font-semibold text-surface-700 hover:bg-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-200 dark:hover:bg-surface-700"
+            className="inline-flex min-h-[28px] items-center rounded px-2 text-[11px] font-semibold text-fg-secondary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             Cancel
           </button>
@@ -924,7 +924,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           aria-live="polite"
           className={cn(
             'mt-2 text-[11px] font-medium',
-            outcome?.error ? 'text-state-error' : 'text-surface-600 dark:text-surface-300'
+            outcome?.error ? 'text-state-error' : 'text-fg-secondary'
           )}
         >
           {outcome?.error ? `Query needs attention: ${outcome.error}` : previewLabel}

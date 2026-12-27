@@ -479,6 +479,7 @@ export interface DealRecord {
   erfNumber?: string;
   projectName?: string;
   address?: string;
+  zoningCode?: string;
   coordinates?: LngLatTuple;
   stage: DealStage;
   priority?: DealPriority;
