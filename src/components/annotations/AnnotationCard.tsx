@@ -101,32 +101,32 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
   const viewAction = itemIds.action('view-on-map');
 
   return (
-    <Card className="hover:border-surface-300 transition-all border-surface-200">
+    <Card className="hover:border-surface-300 transition-all border-border-default">
       <CardContent className="p-4 flex flex-col h-full">
         <div className="flex items-start justify-between mb-3 gap-3">
           <div className="flex-1 min-w-0">
              <div className="flex items-center gap-2 mb-1.5">
-                <div className="p-1 px-1.5 rounded bg-surface-100 border border-surface-200 text-[9px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
+                <div className="p-1 px-1.5 rounded bg-muted border border-border-default text-[9px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
                    <TargetIcon className="h-2 w-2" /> {annotation.targetType.replace('-', ' ')}
                 </div>
-                <span className="text-[10px] text-surface-400 font-medium flex items-center gap-1">
+                <span className="text-[10px] text-fg-secondary font-medium flex items-center gap-1">
                    <Clock className="h-2.5 w-2.5" />
                    {updatedAtMs !== null ? format(updatedAtMs, 'MMM d, yyyy') : 'Recently'}
                 </span>
              </div>
-             <HeadingTag id={itemIds.headingId} className="font-semibold text-surface-900 leading-tight truncate">
+             <HeadingTag id={itemIds.headingId} className="font-semibold text-fg-primary leading-tight truncate">
                {annotation.title}
              </HeadingTag>
           </div>
         </div>
 
         {annotation.imageUrl && (
-          <div className="mb-3 rounded overflow-hidden border border-surface-200">
+          <div className="mb-3 rounded overflow-hidden border border-border-default">
             <img src={annotation.imageUrl} alt={annotation.title} className="w-full h-32 object-cover" />
           </div>
         )}
 
-        <p className="text-xs text-surface-600 line-clamp-3 mb-4 leading-relaxed flex-1">
+        <p className="text-xs text-fg-secondary line-clamp-3 mb-4 leading-relaxed flex-1">
           {annotation.body}
         </p>
 
@@ -143,7 +143,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
                 Verified: {annotation.sourceRefs.length} Source{annotation.sourceRefs.length !== 1 ? 's' : ''}
              </div>
            ) : (
-             <div className="text-[9px] text-surface-400 font-bold uppercase tracking-tighter self-center px-1.5 py-0.5 border border-surface-200 bg-surface-50 rounded">
+             <div className="text-[9px] text-fg-secondary font-bold uppercase tracking-tighter self-center px-1.5 py-0.5 border border-border-default bg-elevated rounded">
                 Metadata: Not Available
              </div>
            )}
@@ -151,7 +151,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
            {/* If a mock restricted state is needed, we could check for specific keywords in title, but let's just render the available state. */}
         </div>
 
-        <div className="flex items-center gap-2 pt-3 border-t border-surface-100">
+        <div className="flex items-center gap-2 pt-3 border-t border-border-default">
            <Button 
              variant="outline" 
              size="sm" 
@@ -175,7 +175,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
            <Button 
              variant="ghost" 
              size="icon" 
-             className="h-7 w-7 ml-auto text-surface-400 hover:text-state-error hover:bg-state-error/15"
+             className="h-7 w-7 ml-auto text-fg-secondary hover:text-state-error hover:bg-state-error/15"
              onClick={() => onDelete(annotation.id)}
              aria-label={`Delete annotation ${annotation.title}`}
              title="Delete annotation"

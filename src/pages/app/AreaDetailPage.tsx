@@ -245,23 +245,23 @@ export const AreaDetailPage = () => {
     <Tabs
       value={activeTab}
       onValueChange={setActiveTab}
-      className="flex flex-col h-full bg-surface-50"
+      className="flex flex-col h-full bg-canvas"
     >
-      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
+      <header className="bg-elevated border-b border-border-default shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="flex items-center text-sm text-surface-500 mb-1">
+              <div className="flex items-center text-sm text-fg-secondary mb-1">
                 <Link
                   to="/app/suburbs"
-                  className="inline-flex items-center min-h-[44px] -my-2 pr-1 hover:text-surface-900 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="inline-flex items-center min-h-[44px] -my-2 pr-1 hover:text-fg-primary transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   Suburbs &amp; Areas
                 </Link>
                 <ChevronRight className="w-4 h-4 mx-1" aria-hidden="true" />
                 <span>Area Analysis</span>
               </div>
-              <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2 capitalize">
+              <h1 className="text-2xl font-bold text-fg-primary tracking-tight flex items-center gap-2 capitalize">
                 <MapIcon className="w-6 h-6 text-primary-600" aria-hidden="true" />
                 {displayAreaName}
               </h1>
@@ -270,7 +270,7 @@ export const AreaDetailPage = () => {
               <Link
                 to={mapHref}
                 aria-label={`View on map: ${displayAreaName}`}
-                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-3 py-2 rounded-lg border border-surface-200 bg-surface-50 text-xs font-medium text-surface-700 hover:bg-surface-100 hover:text-primary-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-3 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-fg-primary hover:bg-muted hover:text-primary-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
               >
                 <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>View on map</span>
@@ -313,7 +313,7 @@ export const AreaDetailPage = () => {
           <TabsList
             variant="underline"
             aria-label="Area detail sections"
-            className="gap-6 border-b-0 border-t border-surface-200 mt-4"
+            className="gap-6 border-b-0 border-t border-border-default mt-4"
           >
             {tabs.map(tab => (
               <TabsTrigger
@@ -332,7 +332,7 @@ export const AreaDetailPage = () => {
       <div role="region" aria-label="Area Detail Content" className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="max-w-4xl mx-auto space-y-6">
           {isLoadingSuburb ? (
-            <div className="bg-surface-50 rounded-lg border border-surface-200 p-4 space-y-2">
+            <div className="bg-elevated rounded-lg border border-border-default p-4 space-y-2">
               <Skeleton className="h-4 w-48" />
               <Skeleton className="h-3 w-80" />
             </div>
@@ -361,10 +361,10 @@ export const AreaDetailPage = () => {
             </>
           )}
 
-          <TabsContent value="overview" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+          <TabsContent value="overview" className="mt-0 bg-elevated rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
                <div className="flex flex-wrap items-center justify-between gap-2">
-                 <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
-                   <Info className="w-5 h-5 text-surface-400" />
+                 <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
+                   <Info className="w-5 h-5 text-fg-secondary" />
                    Area Overview
                  </h2>
                  {matchedSuburb && (
@@ -379,80 +379,80 @@ export const AreaDetailPage = () => {
                </div>
                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                  <div>
-                   <span className="text-sm font-medium text-surface-500">Area Name</span>
-                   <span className="mt-1 text-sm text-surface-900 capitalize block">{displayAreaName}</span>
+                   <span className="text-sm font-medium text-fg-secondary">Area Name</span>
+                   <span className="mt-1 text-sm text-fg-primary capitalize block">{displayAreaName}</span>
                  </div>
                  <div>
-                   <span className="text-sm font-medium text-surface-500">Rated Properties (GV2025)</span>
-                   <span className="mt-1 text-sm text-surface-900 block font-medium">
+                   <span className="text-sm font-medium text-fg-secondary">Rated Properties (GV2025)</span>
+                   <span className="mt-1 text-sm text-fg-primary block font-medium">
                      {matchedSuburb ? matchedSuburb.propertyCount.toLocaleString('en-ZA') : 'Not available from source'}
                    </span>
                  </div>
                  <div>
-                   <span className="text-sm font-medium text-surface-500">Median Municipal Valuation</span>
-                   <span className="mt-1 text-sm text-surface-900 block font-semibold">
+                   <span className="text-sm font-medium text-fg-secondary">Median Municipal Valuation</span>
+                   <span className="mt-1 text-sm text-fg-primary block font-semibold">
                      {matchedSuburb ? formatZar(matchedSuburb.medianValueZar) : 'Not available from source'}
                    </span>
                  </div>
                  <div>
-                   <span className="text-sm font-medium text-surface-500">Median Rate per m²</span>
-                   <span className="mt-1 text-sm text-surface-900 block font-medium">
+                   <span className="text-sm font-medium text-fg-secondary">Median Rate per m²</span>
+                   <span className="mt-1 text-sm text-fg-primary block font-medium">
                      {matchedSuburb && matchedSuburb.zarPerSqm != null
                        ? `${formatZar(matchedSuburb.zarPerSqm)} / m²`
                        : 'Not available from source'}
                    </span>
                  </div>
                  <div>
-                   <span className="text-sm font-medium text-surface-500">Valuation Roll Change</span>
-                   <span className="mt-1 text-sm text-surface-900 block font-medium">
+                   <span className="text-sm font-medium text-fg-secondary">Valuation Roll Change</span>
+                   <span className="mt-1 text-sm text-fg-primary block font-medium">
                      {matchedSuburb && matchedSuburb.valueChangePct != null
                        ? `${matchedSuburb.valueChangePct >= 0 ? '+' : ''}${matchedSuburb.valueChangePct.toFixed(1)}%`
                        : 'Not available from source'}
                    </span>
                  </div>
                  <div>
-                   <span className="text-sm font-medium text-surface-500">Population & Density</span>
-                   <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                   <span className="text-sm font-medium text-fg-secondary">Population & Density</span>
+                   <span className="mt-1 text-sm text-fg-primary block">Not available from source</span>
                  </div>
                </div>
           </TabsContent>
 
-          <TabsContent value="planning" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
-              <BookOpen className="w-12 h-12 text-surface-300 mb-4" />
-              <h3 className="text-lg font-semibold text-surface-900">Planning & Policy</h3>
-              <p className="text-surface-500 max-w-md">
+          <TabsContent value="planning" className="mt-0 bg-elevated rounded-lg border border-border-default p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
+              <BookOpen className="w-12 h-12 text-fg-inverse mb-4" />
+              <h3 className="text-lg font-semibold text-fg-primary">Planning & Policy</h3>
+              <p className="text-fg-secondary max-w-md">
                 Zoning patterns, policy overlays, and development frameworks will appear here once verified sources interact with this area.
               </p>
           </TabsContent>
 
-          <TabsContent value="market" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+          <TabsContent value="market" className="mt-0 bg-elevated rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
                {matchedSuburb ? (
                  <div className="space-y-6">
                    <div className="flex flex-wrap items-center justify-between gap-2">
-                     <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                     <h3 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
                        <Activity className="w-5 h-5 text-primary-600" />
                        Valuation Roll Market Signals
                      </h3>
-                     <span className="text-xs font-mono px-2 py-0.5 rounded bg-surface-100 text-surface-700 border border-surface-200">
+                     <span className="text-xs font-mono px-2 py-0.5 rounded bg-muted text-fg-primary border border-border-default">
                        {matchedSuburb.provenanceBadge}
                      </span>
                    </div>
                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                     <div className="rounded-lg border border-surface-200 bg-surface-100/60 p-4">
-                       <span className="text-xs font-medium text-surface-600 block">Median Value</span>
-                       <span className="text-lg font-bold text-surface-900 mt-1 block">
+                     <div className="rounded-lg border border-border-default bg-muted/60 p-4">
+                       <span className="text-xs font-medium text-fg-secondary block">Median Value</span>
+                       <span className="text-lg font-bold text-fg-primary mt-1 block">
                          {formatZar(matchedSuburb.medianValueZar)}
                        </span>
                      </div>
-                     <div className="rounded-lg border border-surface-200 bg-surface-100/60 p-4">
-                       <span className="text-xs font-medium text-surface-600 block">ZAR per m²</span>
-                       <span className="text-lg font-bold text-surface-900 mt-1 block">
+                     <div className="rounded-lg border border-border-default bg-muted/60 p-4">
+                       <span className="text-xs font-medium text-fg-secondary block">ZAR per m²</span>
+                       <span className="text-lg font-bold text-fg-primary mt-1 block">
                          {matchedSuburb.zarPerSqm != null ? `${formatZar(matchedSuburb.zarPerSqm)}/m²` : 'Not available'}
                        </span>
                      </div>
-                     <div className="rounded-lg border border-surface-200 bg-surface-100/60 p-4">
-                       <span className="text-xs font-medium text-surface-600 block">Roll Count</span>
-                       <span className="text-lg font-bold text-surface-900 mt-1 block">
+                     <div className="rounded-lg border border-border-default bg-muted/60 p-4">
+                       <span className="text-xs font-medium text-fg-secondary block">Roll Count</span>
+                       <span className="text-lg font-bold text-fg-primary mt-1 block">
                          {matchedSuburb.propertyCount.toLocaleString('en-ZA')}
                        </span>
                      </div>
@@ -460,52 +460,52 @@ export const AreaDetailPage = () => {
                  </div>
                ) : (
                  <div className="flex flex-col items-center py-12 text-center">
-                   <Activity className="w-12 h-12 text-surface-300 mb-4" />
-                   <h3 className="text-lg font-semibold text-surface-900">Market Signals</h3>
-                   <p className="text-surface-500 max-w-md">
+                   <Activity className="w-12 h-12 text-fg-inverse mb-4" />
+                   <h3 className="text-lg font-semibold text-fg-primary">Market Signals</h3>
+                   <p className="text-fg-secondary max-w-md">
                      <strong>No market source connected yet.</strong> Metrics for listing activity, transfer trends, and val summaries will be configured once verified integrations exist.
                    </p>
                  </div>
                )}
           </TabsContent>
 
-          <TabsContent value="env" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+          <TabsContent value="env" className="mt-0 bg-elevated rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
                 <EnvironmentalSummaryCard featureId={areaId} />
           </TabsContent>
 
-          <TabsContent value="infrastructure" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-                <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
-                  <Layers className="w-5 h-5 text-surface-400" />
+          <TabsContent value="infrastructure" className="mt-0 bg-elevated rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
+                <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
+                  <Layers className="w-5 h-5 text-fg-secondary" />
                   Infrastructure & Services
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                    <div>
-                     <span className="text-sm font-medium text-surface-500">Transport Links</span>
-                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                     <span className="text-sm font-medium text-fg-secondary">Transport Links</span>
+                     <span className="mt-1 text-sm text-fg-primary block">Not available from source</span>
                    </div>
                    <div>
-                     <span className="text-sm font-medium text-surface-500">Schools & Clinics</span>
-                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                     <span className="text-sm font-medium text-fg-secondary">Schools & Clinics</span>
+                     <span className="mt-1 text-sm text-fg-primary block">Not available from source</span>
                    </div>
                    <div>
-                     <span className="text-sm font-medium text-surface-500">Utilities</span>
-                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                     <span className="text-sm font-medium text-fg-secondary">Utilities</span>
+                     <span className="mt-1 text-sm text-fg-primary block">Not available from source</span>
                    </div>
                    <div>
-                     <span className="text-sm font-medium text-surface-500">Public Facilities</span>
-                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                     <span className="text-sm font-medium text-fg-secondary">Public Facilities</span>
+                     <span className="mt-1 text-sm text-fg-primary block">Not available from source</span>
                    </div>
                  </div>
           </TabsContent>
 
-          <TabsContent value="projects" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+          <TabsContent value="projects" className="mt-0 bg-elevated rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                    <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
                       <FolderKanban className="w-5 h-5 text-primary-600" aria-hidden="true" />
                       Projects &amp; Activity
                     </h2>
-                    <p className="text-xs text-surface-500 mt-0.5">
+                    <p className="text-xs text-fg-secondary mt-0.5">
                       Workspace projects linked to {displayAreaName}.
                     </p>
                   </div>
@@ -540,7 +540,7 @@ export const AreaDetailPage = () => {
                       return (
                         <li
                           key={bookmark.id}
-                          className="rounded-lg border border-surface-200 bg-surface-100/50 p-4 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4"
+                          className="rounded-lg border border-border-default bg-muted/50 p-4 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4"
                         >
                           <div className="min-w-0 flex-1 space-y-1.5">
                             <div className="flex flex-wrap items-center gap-2">
@@ -552,19 +552,19 @@ export const AreaDetailPage = () => {
                                 <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               </Link>
                               {project?.status && (
-                                <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded bg-surface-200 text-surface-700">
+                                <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded bg-muted text-fg-primary">
                                   {project.status}
                                 </span>
                               )}
                             </div>
                             {project?.description && (
-                              <p className="text-xs text-surface-600 line-clamp-2">
+                              <p className="text-xs text-fg-secondary line-clamp-2">
                                 {project.description}
                               </p>
                             )}
                             {bookmark.notes && (
-                              <div className="rounded-md bg-surface-50 border border-surface-200 px-3 py-2 text-xs text-surface-700">
-                                <span className="font-semibold text-surface-600">Notes: </span>
+                              <div className="rounded-md bg-elevated border border-border-default px-3 py-2 text-xs text-fg-primary">
+                                <span className="font-semibold text-fg-secondary">Notes: </span>
                                 {bookmark.notes}
                               </div>
                             )}
@@ -572,7 +572,7 @@ export const AreaDetailPage = () => {
                           <Link
                             to={`/app/projects/${projectId}`}
                             aria-label={`Open project: ${projectTitle}`}
-                            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-surface-200 bg-surface-50 text-xs font-medium text-surface-700 hover:bg-surface-100 hover:text-primary-700 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+                            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-fg-primary hover:bg-muted hover:text-primary-700 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
                           >
                             <span>Open project</span>
                             <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -583,9 +583,9 @@ export const AreaDetailPage = () => {
                   </ul>
                 ) : (
                   <div className="flex flex-col items-center py-8 text-center">
-                    <FolderPlus className="w-12 h-12 text-surface-300 mb-3" aria-hidden="true" />
-                    <h3 className="text-base font-semibold text-surface-900">No linked projects yet</h3>
-                    <p className="text-sm text-surface-500 max-w-md mt-1">
+                    <FolderPlus className="w-12 h-12 text-fg-inverse mb-3" aria-hidden="true" />
+                    <h3 className="text-base font-semibold text-fg-primary">No linked projects yet</h3>
+                    <p className="text-sm text-fg-secondary max-w-md mt-1">
                       Link this area to an existing or new workspace project to track due diligence notes and related activity.
                     </p>
                     <Button

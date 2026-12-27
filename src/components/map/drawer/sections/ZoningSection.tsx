@@ -116,13 +116,13 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
   if (!feature) {
     return (
       <div className={cn('flex flex-col items-center justify-center text-center py-8 px-4', className)}>
-        <div className="h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center text-surface-400 mb-3">
+        <div className="h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center text-fg-secondary mb-3">
           <Scale className="h-5 w-5" aria-hidden="true" />
         </div>
         <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100 mb-1">
           No parcel selected
         </h3>
-        <p className="text-xs text-surface-500 leading-relaxed max-w-[220px]">
+        <p className="text-xs text-fg-secondary leading-relaxed max-w-[220px]">
           Select a land parcel on the map to view its indicative zoning classification and
           DMS 2015 development parameters.
         </p>
@@ -171,10 +171,10 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
 
         {/* Scheme + indicative badge row */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">
+          <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">
             Scheme: {zoningScheme}
           </span>
-          <span className="text-[10px] text-surface-400">•</span>
+          <span className="text-[10px] text-fg-secondary">•</span>
           <ConfidenceBadge
             tier={DataConfidenceTier.COMPUTED}
             source="DMS 2015 rule table — indicative bulk parameters, not a municipal zoning certificate"
@@ -192,68 +192,68 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
       {/* ── Development parameters grid ── */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         <div className="col-span-2 sm:col-span-3 bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Floor Factor</div>
+          <div className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider mb-0.5">Floor Factor</div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {zoningEnvelope.floorFactor.toFixed(1)}
           </div>
-          <div className="tabular-nums font-mono text-[10px] text-surface-500 truncate">
+          <div className="tabular-nums font-mono text-[10px] text-fg-secondary truncate">
             {zoningEnvelope.maxPermissibleBulkM2} m² bulk
           </div>
         </div>
 
         <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Max Height</div>
+          <div className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider mb-0.5">Max Height</div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {zoningEnvelope.maxHeightM.toFixed(1)}m
           </div>
-          <div className="text-[10px] text-surface-500">wall plate</div>
+          <div className="text-[10px] text-fg-secondary">wall plate</div>
         </div>
 
         <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Coverage</div>
+          <div className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider mb-0.5">Coverage</div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {zoningEnvelope.coveragePct}%
           </div>
-          <div className="tabular-nums font-mono text-[10px] text-surface-500 truncate">
+          <div className="tabular-nums font-mono text-[10px] text-fg-secondary truncate">
             {zoningEnvelope.maxFootprintM2} m² base
           </div>
         </div>
 
         <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">2nd Dwelling</div>
+          <div className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider mb-0.5">2nd Dwelling</div>
           <div className={cn('text-xs font-bold pt-0.5', zoningEnvelope.secondDwellingAllowed ? 'text-state-success' : 'text-state-warning')}>
             {zoningEnvelope.secondDwellingAllowed ? 'Permitted' : 'Consent'}
           </div>
-          <div className="text-[10px] text-surface-500">As of right</div>
+          <div className="text-[10px] text-fg-secondary">As of right</div>
         </div>
 
         <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Street Setback</div>
+          <div className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider mb-0.5">Street Setback</div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {zoningEnvelope.streetSetbackM.toFixed(1)}m
           </div>
-          <div className="text-[10px] text-surface-500">boundary</div>
+          <div className="text-[10px] text-fg-secondary">boundary</div>
         </div>
 
         <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Common Setback</div>
+          <div className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider mb-0.5">Common Setback</div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {zoningEnvelope.boundarySetbackM.toFixed(1)}m
           </div>
-          <div className="text-[10px] text-surface-500">boundary</div>
+          <div className="text-[10px] text-fg-secondary">boundary</div>
         </div>
       </div>
 
       {/* ── Extent & valuation strip ── */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         <div className="sm:col-span-3 bg-surface-50/60 dark:bg-surface-900/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/40 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Extent</div>
+          <div className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider mb-0.5">Extent</div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {extentM2 != null ? `${Number(extentM2).toLocaleString()} m²` : '—'}
           </div>
         </div>
         <div className="sm:col-span-2 bg-surface-50/60 dark:bg-surface-900/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/40 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Market Value</div>
+          <div className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider mb-0.5">Market Value</div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {marketValuation != null ? `R ${Number(marketValuation).toLocaleString()}` : '—'}
           </div>
@@ -263,7 +263,7 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
       {/* ── Primary permitted uses ── */}
       {permittedUses.length > 0 && (
         <div className="space-y-1.5">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Primary Permitted Uses</div>
+          <div className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Primary Permitted Uses</div>
           <ul className="flex flex-col gap-1">
             {permittedUses.map((u: string) => (
               <li key={u} className="text-xs text-surface-800 dark:text-surface-200 bg-surface-100/60 dark:bg-surface-800/40 px-2.5 py-1.5 rounded-md border border-surface-200/40 dark:border-surface-700/40">
@@ -277,7 +277,7 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
       {/* ── Source provenance strip ── */}
       <div className="space-y-1 border-t border-surface-200/60 dark:border-surface-800/60 pt-3">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0 text-xs text-surface-600 dark:text-surface-400">
-          <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider shrink-0">Source:</span>
+          <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider shrink-0">Source:</span>
           <span className="font-medium text-surface-800 dark:text-surface-200 break-words min-w-0">
             City of Cape Town Open Data (CoCT ODP)
           </span>
@@ -289,7 +289,7 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
           )}
         </div>
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0 text-xs text-surface-600 dark:text-surface-400">
-          <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider shrink-0">Retrieved:</span>
+          <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider shrink-0">Retrieved:</span>
           <span className="font-mono text-surface-700 dark:text-surface-300">
             {feature.provenance?.fetchedAt
               ? new Date(feature.provenance.fetchedAt).toLocaleDateString('en-ZA')

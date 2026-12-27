@@ -173,7 +173,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
                 LIVE GIS
               </span>
             </h4>
-            <p className="text-[10px] text-surface-500">Draw on canvas to measure real-time site dimensions</p>
+            <p className="text-[10px] text-fg-secondary">Draw on canvas to measure real-time site dimensions</p>
           </div>
         </div>
         <button
@@ -238,7 +238,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
 
       {/* Units Switcher */}
       <div className="flex items-center justify-between mb-2 px-1">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Units</span>
+        <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">Units</span>
         <div className="flex gap-1 bg-surface-100 dark:bg-surface-800/80 rounded-xl p-1 border border-surface-200/80 dark:border-surface-700/60" role="toolbar" aria-label="Measurement units system">
           <button
             type="button"
@@ -328,7 +328,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           aria-label={copied ? "Copied! Site measurement metrics copied to clipboard" : "Copy Metrics — site measurement summary to clipboard"}
           className="flex-1 min-h-[44px] px-3 flex items-center justify-center gap-1.5 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 disabled:opacity-40 text-xs text-surface-700 dark:text-surface-200 font-semibold rounded-xl border border-surface-200 dark:border-surface-700 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
-          {copied ? <Check className="w-3.5 h-3.5 text-state-success" /> : <Copy className="w-3.5 h-3.5 text-surface-400" />}
+          {copied ? <Check className="w-3.5 h-3.5 text-state-success" /> : <Copy className="w-3.5 h-3.5 text-fg-secondary" />}
           {copied ? 'Copied!' : 'Copy Metrics'}
         </button>
         <button

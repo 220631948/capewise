@@ -75,7 +75,7 @@ export const ProjectsPage = ({
    const navigate = useNavigate();
    const [searchParams] = useSearchParams();
 
-   const loadingFallback = <div className="p-8 text-surface-600 text-sm">Loading projects…</div>;
+   const loadingFallback = <div className="p-8 text-fg-secondary text-sm">Loading projects…</div>;
 
    useEffect(() => {
       if (searchParams.get('create') === '1') {
@@ -111,15 +111,15 @@ export const ProjectsPage = ({
 
    const emptyFallback = (
       <div className="p-8 max-w-4xl mx-auto flex flex-col justify-center items-center gap-4 text-center">
-         <h2 className="text-lg font-semibold text-surface-900 mb-2">
+         <h2 className="text-lg font-semibold text-fg-primary mb-2">
             {searchQuery ? 'No projects match your filter' : 'No projects yet'}
          </h2>
-         <p className="text-surface-600 text-balance max-w-sm">
+         <p className="text-fg-secondary text-balance max-w-sm">
             {searchQuery ? '' : 'Create a project to organize saved maps and bookmarks, or start from a Cape Town template.'}
          </p>
          {!searchQuery && (
             <div className="mt-6 w-full max-w-2xl">
-               <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 mb-3">
+               <p className="text-xs font-semibold uppercase tracking-wider text-fg-secondary mb-3">
                   Starter templates
                </p>
                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
@@ -129,13 +129,13 @@ export const ProjectsPage = ({
                         type="button"
                         disabled={isCreating}
                         onClick={() => handleCreate(template.title)}
-                        className="flex flex-col items-start gap-1 rounded-xl border border-surface-200 bg-surface-50 hover:bg-surface-100 p-3.5 text-left transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
+                        className="flex flex-col items-start gap-1 rounded-xl border border-border-default bg-elevated hover:bg-muted p-3.5 text-left transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
                      >
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-surface-900">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg-primary">
                            <Plus className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-500" aria-hidden="true" />
                            {template.title}
                         </span>
-                        <span className="text-xs text-surface-600 leading-snug">
+                        <span className="text-xs text-fg-secondary leading-snug">
                            {template.subtitle}
                         </span>
                      </button>
@@ -162,14 +162,14 @@ export const ProjectsPage = ({
       <div className="p-6 md:p-10 max-w-7xl mx-auto flex flex-col gap-8 h-full overflow-y-auto">
          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
-               <h1 className="text-2xl font-semibold text-surface-900 tracking-tight">Projects & Tasks</h1>
-               <p className="text-surface-600 text-sm mt-1">Organize your saved maps, bookmarks, and property analysis.</p>
+               <h1 className="text-2xl font-semibold text-fg-primary tracking-tight">Projects & Tasks</h1>
+               <p className="text-fg-secondary text-sm mt-1">Organize your saved maps, bookmarks, and property analysis.</p>
             </div>
          </div>
 
-         <div className="flex flex-col md:flex-row gap-4 items-center bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm">
+         <div className="flex flex-col md:flex-row gap-4 items-center bg-elevated p-4 rounded-xl border border-border-default shadow-sm">
             <div className="relative flex-1 w-full">
-               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
+               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary" />
                <label htmlFor="filter-projects-input" className="sr-only">Filter projects</label>
                <input 
                   id="filter-projects-input"
@@ -179,10 +179,10 @@ export const ProjectsPage = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filter projects..."
                   aria-label="Filter projects"
-                  className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
+                  className="w-full pl-9 pr-4 py-2 bg-elevated border border-border-default rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-fg-primary"
                />
             </div>
-            <div className="h-8 w-px bg-surface-200 hidden md:block" />
+            <div className="h-8 w-px bg-muted hidden md:block" />
             <div className="flex gap-2 w-full md:w-auto">
                <label htmlFor="new-project-name-input" className="sr-only">New project name</label>
                <input 
@@ -195,9 +195,9 @@ export const ProjectsPage = ({
                   onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
                   placeholder="New project name"
                   aria-label="New project name"
-                  className="w-full md:w-48 px-3 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
+                  className="w-full md:w-48 px-3 py-2 bg-elevated border border-border-default rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-fg-primary"
                />
-               <Button onClick={() => handleCreate()} disabled={!newTitle.trim() || isCreating} aria-label="Create Project" className="shrink-0 bg-surface-900 text-white hover:bg-surface-800">
+               <Button onClick={() => handleCreate()} disabled={!newTitle.trim() || isCreating} aria-label="Create Project" className="shrink-0 bg-inverse text-white hover:bg-surface-800">
                   <Plus className="h-4 w-4 mr-2" />
                   {isCreating ? 'Creating...' : 'Create'}
                </Button>
@@ -225,14 +225,14 @@ export const ProjectsPage = ({
          >
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                {filteredProjects.map((project) => (
-                  <Link key={project.id} to={`/app/projects/${project.id}`} className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-6 hover:shadow-md transition-shadow relative flex flex-col h-full">
+                  <Link key={project.id} to={`/app/projects/${project.id}`} className="group bg-elevated rounded-xl border border-border-default shadow-sm p-6 hover:shadow-md transition-shadow relative flex flex-col h-full">
                      <div className="flex justify-between items-start mb-2">
                         <div className="flex items-center gap-2">
-                           <FolderKanban className="h-5 w-5 text-surface-400" />
-                           <h2 className="font-semibold text-surface-900 group-hover:text-state-error transition-colors line-clamp-1">{project.title}</h2>
+                           <FolderKanban className="h-5 w-5 text-fg-secondary" />
+                           <h2 className="font-semibold text-fg-primary group-hover:text-state-error transition-colors line-clamp-1">{project.title}</h2>
                         </div>
                      </div>
-                     <p className="text-sm text-surface-600 line-clamp-2 mb-4 flex-1">
+                     <p className="text-sm text-fg-secondary line-clamp-2 mb-4 flex-1">
                         {project.description || 'No description.'}
                      </p>
                      
@@ -249,8 +249,8 @@ export const ProjectsPage = ({
                         </div>
                      )}
 
-                     <div className="flex items-center justify-between text-xs font-medium border-t border-surface-100 pt-4 mt-auto">
-                        <div className="flex gap-4 text-surface-600">
+                     <div className="flex items-center justify-between text-xs font-medium border-t border-border-default pt-4 mt-auto">
+                        <div className="flex gap-4 text-fg-secondary">
                            <span className="flex items-center gap-1.5" title="Linked Maps">
                               <MapPin className="h-3.5 w-3.5" />
                               {project.linkedSavedMapIds?.length || 0}
@@ -261,7 +261,7 @@ export const ProjectsPage = ({
                               <span className="opacity-50">#</span>
                            </span>
                         </div>
-                        <div className="text-[10px] uppercase font-bold tracking-wider text-surface-600 bg-surface-100 px-2 py-0.5 rounded">
+                        <div className="text-[10px] uppercase font-bold tracking-wider text-fg-secondary bg-muted px-2 py-0.5 rounded">
                            {project.privacy}
                         </div>
                      </div>

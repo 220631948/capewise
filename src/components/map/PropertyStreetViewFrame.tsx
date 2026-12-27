@@ -78,11 +78,11 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
   if (!isValidCoord) {
     return (
       <div className={cn("p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2", className)}>
-        <div className="flex items-center gap-2 text-surface-500">
-          <Camera className="w-4 h-4 text-surface-400" />
+        <div className="flex items-center gap-2 text-fg-secondary">
+          <Camera className="w-4 h-4 text-fg-secondary" />
           <h4 className="text-xs font-bold uppercase tracking-widest text-surface-700 dark:text-surface-300">Street-Level Frontage</h4>
         </div>
-        <p className="text-xs text-surface-500">No valid geospatial coordinate available for street view lookup.</p>
+        <p className="text-xs text-fg-secondary">No valid geospatial coordinate available for street view lookup.</p>
       </div>
     );
   }
@@ -97,7 +97,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
             </div>
             <div>
               <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-widest leading-none">Street-Level Frontage</h4>
-              <p className="text-[10px] text-surface-500 mt-0.5">Google Street View coverage check</p>
+              <p className="text-[10px] text-fg-secondary mt-0.5">Google Street View coverage check</p>
             </div>
           </div>
           <div className="flex items-center gap-1.5 px-2.5 py-1 bg-surface-200/50 dark:bg-surface-800 rounded-full text-[10px] font-mono tabular-nums text-surface-600 dark:text-surface-400">
@@ -107,7 +107,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
 
         <button
           onClick={() => setIsActive(true)}
-          className="w-full min-h-[44px] py-2.5 px-4 bg-primary-600 hover:bg-primary-500 text-surface-50 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="w-full min-h-[44px] py-2.5 px-4 bg-primary-600 hover:bg-primary-500 text-fg-inverse rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           aria-label="Check Street View Coverage"
         >
           <Camera className="w-4 h-4" />
@@ -126,7 +126,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
           </div>
           <div>
             <h3 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-widest leading-none">Perspective</h3>
-            <p className="text-[10px] text-surface-500 mt-1 uppercase tracking-tighter">Verified Street View Intel</p>
+            <p className="text-[10px] text-fg-secondary mt-1 uppercase tracking-tighter">Verified Street View Intel</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -155,7 +155,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
       {address && (
         <div className="flex items-center justify-between gap-4 py-2 px-3 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-800">
           <div className="flex flex-col gap-0.5 min-w-0">
-            <span className="text-[9px] font-bold text-surface-400 uppercase">Target Address</span>
+            <span className="text-[9px] font-bold text-fg-secondary uppercase">Target Address</span>
             <span className="text-[10px] font-medium text-surface-700 dark:text-surface-300 truncate">{address}</span>
           </div>
           <a 

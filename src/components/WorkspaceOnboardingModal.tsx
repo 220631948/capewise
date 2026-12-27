@@ -186,7 +186,7 @@ export const WorkspaceOnboardingModal: React.FC = () => {
     >
       <DialogContent
         aria-modal="true"
-        className="max-w-lg border-surface-200 bg-surface-50 text-surface-900 p-6 sm:p-7 rounded-2xl shadow-2xl"
+        className="max-w-lg border-border-default bg-elevated text-fg-primary p-6 sm:p-7 rounded-2xl shadow-2xl"
         onEscapeKeyDown={(event) => {
           if (isSubmitting) {
             event.preventDefault();
@@ -203,10 +203,10 @@ export const WorkspaceOnboardingModal: React.FC = () => {
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
             Workspace Setup
           </div>
-          <DialogTitle className="text-xl font-bold tracking-tight text-surface-900 font-display">
+          <DialogTitle className="text-xl font-bold tracking-tight text-fg-primary font-display">
             Activate your CapeWise workspace
           </DialogTitle>
-          <DialogDescription className="text-sm text-surface-600 leading-relaxed">
+          <DialogDescription className="text-sm text-fg-secondary leading-relaxed">
             Choose a solo workspace for instant one-click access or create a shared organization for your team. You will stay right on this page once setup finishes.
           </DialogDescription>
         </DialogHeader>
@@ -227,7 +227,7 @@ export const WorkspaceOnboardingModal: React.FC = () => {
                 'flex min-h-[44px] flex-col items-start gap-2 rounded-xl border p-4 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 mode === 'personal'
                   ? 'border-primary-500 bg-primary-500/10 shadow-sm'
-                  : 'border-surface-200 bg-surface-100/60 hover:border-surface-300'
+                  : 'border-border-default bg-muted/60 hover:border-surface-300'
               )}
             >
               <div className="flex w-full items-center justify-between gap-2">
@@ -249,8 +249,8 @@ export const WorkspaceOnboardingModal: React.FC = () => {
                 </span>
               </div>
               <div>
-                <p className="text-sm font-semibold text-surface-900">Personal Workspace</p>
-                <p className="mt-0.5 text-xs text-surface-600">
+                <p className="text-sm font-semibold text-fg-primary">Personal Workspace</p>
+                <p className="mt-0.5 text-xs text-fg-secondary">
                   One-click setup for solo property and zoning analysis.
                 </p>
               </div>
@@ -266,7 +266,7 @@ export const WorkspaceOnboardingModal: React.FC = () => {
                 'flex min-h-[44px] flex-col items-start gap-2 rounded-xl border p-4 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 mode === 'team'
                   ? 'border-primary-500 bg-primary-500/10 shadow-sm'
-                  : 'border-surface-200 bg-surface-100/60 hover:border-surface-300'
+                  : 'border-border-default bg-muted/60 hover:border-surface-300'
               )}
             >
               <div className="flex w-full items-center justify-between gap-2">
@@ -288,8 +288,8 @@ export const WorkspaceOnboardingModal: React.FC = () => {
                 </span>
               </div>
               <div>
-                <p className="text-sm font-semibold text-surface-900">Team Organization</p>
-                <p className="mt-0.5 text-xs text-surface-600">
+                <p className="text-sm font-semibold text-fg-primary">Team Organization</p>
+                <p className="mt-0.5 text-xs text-fg-secondary">
                   Name your firm to invite colleagues with role-based access.
                 </p>
               </div>
@@ -297,12 +297,12 @@ export const WorkspaceOnboardingModal: React.FC = () => {
           </div>
 
           {mode === 'personal' ? (
-            <div className="rounded-xl border border-surface-200 bg-surface-100/70 p-4 space-y-1">
-              <p className="text-xs font-semibold uppercase tracking-wider text-surface-600">
+            <div className="rounded-xl border border-border-default bg-muted/70 p-4 space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wider text-fg-secondary">
                 Workspace name
               </p>
-              <p className="text-sm font-semibold text-surface-900">{personalWorkspaceName}</p>
-              <p className="text-xs text-surface-600">
+              <p className="text-sm font-semibold text-fg-primary">{personalWorkspaceName}</p>
+              <p className="text-xs text-fg-secondary">
                 Private tenant isolation enabled automatically. You can rename or invite teammates later in Settings.
               </p>
             </div>
@@ -310,7 +310,7 @@ export const WorkspaceOnboardingModal: React.FC = () => {
             <div className="space-y-2">
               <label
                 htmlFor="onboarding-org-name"
-                className="block text-xs font-semibold uppercase tracking-wider text-surface-700"
+                className="block text-xs font-semibold uppercase tracking-wider text-fg-primary"
               >
                 Organization name
               </label>

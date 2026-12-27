@@ -244,9 +244,9 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
   const canShareMapView = Boolean(onShareMapLink || getShareUrl);
 
   return (
-    <div className="flex flex-col h-full bg-surface-50 rounded-2xl overflow-hidden">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-surface-200">
-        <div className="flex items-center gap-2 text-surface-900">
+    <div className="flex flex-col h-full bg-elevated rounded-2xl overflow-hidden">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-border-default">
+        <div className="flex items-center gap-2 text-fg-primary">
           <Users className="w-5 h-5 text-primary-600 shrink-0" aria-hidden="true" />
           <h2 className="font-bold text-sm">Spatial Meet &amp; Share</h2>
         </div>
@@ -255,7 +255,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close collaboration panel"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-surface-500 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 transition-colors cursor-pointer"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-fg-secondary hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -271,10 +271,10 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
             <div className="w-11 h-11 bg-primary-100 rounded-full flex items-center justify-center mx-auto mb-2.5">
               <Video className="w-5 h-5 text-primary-600" aria-hidden="true" />
             </div>
-            <h3 id="collaboration-meet-heading" className="font-bold text-sm text-surface-900 mb-1">
+            <h3 id="collaboration-meet-heading" className="font-bold text-sm text-fg-primary mb-1">
               Google Meet Session
             </h3>
-            <p className="text-xs text-surface-600 px-1">
+            <p className="text-xs text-fg-secondary px-1">
               Start a live Google Meet video call and share this exact map view with colleagues.
             </p>
           </div>
@@ -368,13 +368,13 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="bg-surface-50 border border-surface-200 rounded-lg pl-3 pr-1.5 py-1.5 flex justify-between items-center gap-2 text-sm">
+              <div className="bg-elevated border border-border-default rounded-lg pl-3 pr-1.5 py-1.5 flex justify-between items-center gap-2 text-sm">
                 <div className="min-w-0 flex-1 text-left">
-                  <span className="block text-surface-800 font-mono text-xs truncate" title={meetingUrl}>
+                  <span className="block text-fg-primary font-mono text-xs truncate" title={meetingUrl}>
                     {meetingUrl}
                   </span>
                   {meetingCode && (
-                    <span className="block text-[11px] text-surface-500">
+                    <span className="block text-[11px] text-fg-secondary">
                       Room code: {meetingCode}
                     </span>
                   )}
@@ -387,7 +387,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                       ? 'Meeting link copied to clipboard'
                       : 'Copy meeting link to clipboard'
                   }
-                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-surface-600 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 transition-colors cursor-pointer"
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-fg-secondary hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 transition-colors cursor-pointer"
                   title="Copy Meet link"
                 >
                   {copiedTarget === 'meet' ? (
@@ -445,14 +445,14 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
         <section aria-labelledby="collaboration-share-map-heading">
           <h4
             id="collaboration-share-map-heading"
-            className="text-xs font-bold uppercase tracking-widest text-surface-500 mb-2.5 ml-1"
+            className="text-xs font-bold uppercase tracking-widest text-fg-secondary mb-2.5 ml-1"
           >
             Share Current Map View
           </h4>
-          <div className="bg-surface-100/70 border border-surface-200 rounded-xl p-3.5 space-y-3">
+          <div className="bg-muted/70 border border-border-default rounded-xl p-3.5 space-y-3">
             <div className="flex items-start gap-2.5">
               <LinkIcon className="w-4 h-4 text-primary-600 shrink-0 mt-0.5" aria-hidden="true" />
-              <p className="text-xs text-surface-600 leading-relaxed">
+              <p className="text-xs text-fg-secondary leading-relaxed">
                 Copy a direct link to this exact map viewport, zoom level, basemap, and active layers.
               </p>
             </div>

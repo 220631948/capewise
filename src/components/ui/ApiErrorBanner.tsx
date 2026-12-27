@@ -73,13 +73,13 @@ export const ApiErrorBanner: React.FC = () => {
       <div
         role="alert"
         aria-live="polite"
-        className="w-full shrink-0 z-40 border-b border-state-error/40 bg-surface-50 dark:bg-surface-100 px-4 sm:px-6 py-2 flex items-center justify-between gap-3"
+        className="w-full shrink-0 z-40 border-b border-state-error/40 bg-elevated px-4 sm:px-6 py-2 flex items-center justify-between gap-3"
       >
         <div className="flex items-center gap-3 min-w-0">
           <ShieldAlert className="shrink-0 w-4 h-4 text-state-error" aria-hidden="true" />
           <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 min-w-0">
             <span className="text-xs font-semibold text-state-error shrink-0">Session expired</span>
-            <p className="text-xs text-surface-600 truncate">
+            <p className="text-xs text-fg-secondary truncate">
               Your session has expired or is not authenticated. Please sign in again to continue.
             </p>
           </div>
@@ -103,7 +103,7 @@ export const ApiErrorBanner: React.FC = () => {
             icon={X}
             label="Dismiss session expired alert"
             onClick={dismiss}
-            className="text-surface-500 hover:text-surface-700"
+            className="text-fg-secondary hover:text-fg-primary"
           />
         </div>
       </div>
@@ -115,13 +115,13 @@ export const ApiErrorBanner: React.FC = () => {
       <div
         role="alert"
         aria-live="polite"
-        className="w-full shrink-0 z-40 border-b border-state-error/40 bg-surface-50 dark:bg-surface-100 px-4 sm:px-6 py-2 flex items-center justify-between gap-3"
+        className="w-full shrink-0 z-40 border-b border-state-error/40 bg-elevated px-4 sm:px-6 py-2 flex items-center justify-between gap-3"
       >
         <div className="flex items-center gap-3 min-w-0">
           <AlertTriangle className="shrink-0 w-4 h-4 text-state-error" aria-hidden="true" />
           <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 min-w-0">
             <span className="text-xs font-semibold text-state-error shrink-0">Not authorized</span>
-            <p className="text-xs text-surface-600 truncate">
+            <p className="text-xs text-fg-secondary truncate">
               You don&apos;t have permission to perform this action. Contact your tenant admin if you believe this is an error.
             </p>
           </div>
@@ -134,7 +134,7 @@ export const ApiErrorBanner: React.FC = () => {
             icon={X}
             label="Dismiss authorization error alert"
             onClick={dismiss}
-            className="text-surface-500 hover:text-surface-700"
+            className="text-fg-secondary hover:text-fg-primary"
           />
         </div>
       </div>
@@ -146,13 +146,13 @@ export const ApiErrorBanner: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="w-full shrink-0 z-40 border-b border-state-warning/40 bg-surface-50 dark:bg-surface-100 px-4 sm:px-6 py-2 flex items-center justify-between gap-3"
+      className="w-full shrink-0 z-40 border-b border-state-warning/40 bg-elevated px-4 sm:px-6 py-2 flex items-center justify-between gap-3"
     >
       <div className="flex items-center gap-3 min-w-0">
         <AlertTriangle className="shrink-0 w-4 h-4 text-state-warning" aria-hidden="true" />
         <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 min-w-0">
           <span className="text-xs font-semibold text-state-warning shrink-0">Some data unavailable</span>
-          <p className="text-xs text-surface-600 truncate">
+          <p className="text-xs text-fg-secondary truncate">
             Part of this page could not load. The rest of the app remains usable — try again or check your connection.
           </p>
         </div>
@@ -173,7 +173,7 @@ export const ApiErrorBanner: React.FC = () => {
           icon={X}
           label="Dismiss partial data error alert"
           onClick={dismiss}
-          className="text-surface-500 hover:text-surface-700"
+          className="text-fg-secondary hover:text-fg-primary"
         />
       </div>
     </div>

@@ -182,7 +182,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             <span className="font-mono tabular-nums text-xs font-bold tracking-tight text-surface-900 dark:text-surface-100">
               {Math.round(((viewState.bearing || 0) % 360 + 360) % 360)}°
             </span>
-            <span className="text-[11px] tracking-normal text-surface-500">
+            <span className="text-[11px] tracking-normal text-fg-secondary">
               {(() => {
                 const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
                 if (deg >= 337.5 || deg < 22.5) return 'North';

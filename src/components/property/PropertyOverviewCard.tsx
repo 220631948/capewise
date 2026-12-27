@@ -439,12 +439,12 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               className="inline-flex items-center gap-1 font-mono text-[10px] px-2 py-1 rounded bg-surface-100 dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
               title={`Surveyor-General Key: ${sg26Code} (Click to copy)`}
             >
-              <span className="text-surface-400 font-sans">SG:</span>
+              <span className="text-fg-secondary font-sans">SG:</span>
               <span className="truncate max-w-[140px] sm:max-w-[200px]">{sg26Code}</span>
               {copiedSg26 ? (
                 <Check className="h-3 w-3 text-state-success shrink-0" aria-hidden="true" />
               ) : (
-                <Copy className="h-3 w-3 text-surface-400 shrink-0" aria-hidden="true" />
+                <Copy className="h-3 w-3 text-fg-secondary shrink-0" aria-hidden="true" />
               )}
             </button>
             <span id={`${idPrefix}-sg26-desc`} className="sr-only">
@@ -476,7 +476,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
           </h3>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-surface-500 dark:text-surface-400">
             <span className="inline-flex items-center gap-1 font-medium">
-              <MapPin className="h-3 w-3 text-surface-400 shrink-0" aria-hidden="true" />
+              <MapPin className="h-3 w-3 text-fg-secondary shrink-0" aria-hidden="true" />
               {suburb}
             </span>
             <span className="text-surface-300 dark:text-surface-600">·</span>

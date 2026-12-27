@@ -234,7 +234,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
             <Building2 className="w-6 h-6 text-state-success shrink-0" />
             Workspace Administration — {formatWorkspaceLabel({ tenantName: profile?.tenantName, tenantId: profile?.tenantId, fallback: 'City of Cape Town Portal' })}
           </h1>
-          <p className="text-surface-500 text-xs mt-1">
+          <p className="text-fg-secondary text-xs mt-1">
             Overview of organization staff, GIS assets, work pipelines, and local permissions controls.
           </p>
         </div>
@@ -272,7 +272,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
             className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 flex items-center justify-between gap-4 shadow-sm"
           >
             <div className="space-y-1.5 min-w-0">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-fg-secondary flex items-center gap-1.5">
                 {item.label}
               </span>
               <span className="text-2xl font-bold text-surface-900 dark:text-surface-300 tracking-tight tabular-nums">
@@ -294,7 +294,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-surface-200 dark:border-surface-900">
           <div>
             <h2 className="font-semibold text-surface-900 dark:text-surface-300 text-sm">Workspace Team Impersonation Portal</h2>
-            <p className="text-surface-500 text-[11px] mt-0.5">
+            <p className="text-fg-secondary text-[11px] mt-0.5">
               Impersonate workspace users to browse or audit drawing datasets and checklists.
             </p>
           </div>
@@ -318,7 +318,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
             <caption className="sr-only">Tenant team members with email, role and workspace session audit.</caption>
-            <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
+            <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
                 <th scope="col" className="py-2.5 px-3">Team Member Details</th>
                 <th scope="col" className="py-2.5 px-3">Primary Email</th>
@@ -329,13 +329,13 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-surface-400">
+                  <td colSpan={4} className="py-6 text-center text-fg-secondary">
                     Sourcing team list...
                   </td>
                 </tr>
               ) : filteredTeam.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-surface-400">
+                  <td colSpan={4} className="py-6 text-center text-fg-secondary">
                     No matching members.
                   </td>
                 </tr>

@@ -69,16 +69,16 @@ export class DrawerErrorBoundary extends React.Component<
         <div
           role="alert"
           aria-live="assertive"
-          className="p-4 bg-state-error/10 border border-state-error/30 rounded-xl text-surface-900 text-xs space-y-2.5 m-4 shadow-xs"
+          className="p-4 bg-state-error/10 border border-state-error/30 rounded-xl text-fg-primary text-xs space-y-2.5 m-4 shadow-xs"
         >
           <p className="font-bold text-state-error">Parcel Analytics Preview</p>
-          <p className="text-[11px] leading-relaxed text-surface-600">
+          <p className="text-[11px] leading-relaxed text-fg-secondary">
             Some analytical modules for this parcel could not be rendered, but all core spatial attributes remain intact.
           </p>
           <button
             type="button"
             onClick={() => this.setState({ hasError: false, error: null })}
-            className="px-3.5 py-2 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
+            className="px-3.5 py-2 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white dark:bg-primary-500 dark:text-fg-on-primary dark:hover:bg-primary-400 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
           >
             Retry Analytics
           </button>

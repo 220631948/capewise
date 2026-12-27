@@ -216,7 +216,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
             <h2 className="text-sm font-bold text-surface-900 dark:text-white uppercase tracking-wider font-display">
               Portfolio Assembly
             </h2>
-            <p className="text-meta font-mono text-surface-500">
+            <p className="text-meta font-mono text-fg-secondary">
               {stats.count} parcels selected in current catchment
             </p>
           </div>
@@ -236,7 +236,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
           <button
             type="button"
             onClick={onClearAll}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-surface-500 hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg transition-colors cursor-pointer"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-fg-secondary hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg transition-colors cursor-pointer"
             title="Clear all selected parcels"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -250,7 +250,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
         {/* KPI Summary Cards */}
         <div className="grid grid-cols-2 gap-2.5">
           <div className="p-3 rounded-xl border border-surface-200/80 bg-surface-100/50 dark:border-surface-800 dark:bg-surface-900/50">
-            <span className="text-[11px] font-semibold text-surface-500 uppercase tracking-wider block mb-1">
+            <span className="text-[11px] font-semibold text-fg-secondary uppercase tracking-wider block mb-1">
               Combined Valuation
             </span>
             <span className="text-lg font-bold font-mono text-primary-600 dark:text-primary-400 block truncate">
@@ -260,7 +260,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
           </div>
 
           <div className="p-3 rounded-xl border border-surface-200/80 bg-surface-100/50 dark:border-surface-800 dark:bg-surface-900/50">
-            <span className="text-[11px] font-semibold text-surface-500 uppercase tracking-wider block mb-1">
+            <span className="text-[11px] font-semibold text-fg-secondary uppercase tracking-wider block mb-1">
               Total Land Footprint
             </span>
             <span className="text-lg font-bold font-mono text-surface-900 dark:text-white block truncate">
@@ -270,7 +270,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
           </div>
 
           <div className="p-3 rounded-xl border border-surface-200/80 bg-surface-100/50 dark:border-surface-800 dark:bg-surface-900/50">
-            <span className="text-[11px] font-semibold text-surface-500 uppercase tracking-wider block mb-1">
+            <span className="text-[11px] font-semibold text-fg-secondary uppercase tracking-wider block mb-1">
               Blended Rate / m²
             </span>
             <span className="text-sm font-bold font-mono text-surface-800 dark:text-surface-200 block truncate">
@@ -280,7 +280,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
           </div>
 
           <div className="p-3 rounded-xl border border-surface-200/80 bg-surface-100/50 dark:border-surface-800 dark:bg-surface-900/50">
-            <span className="text-[11px] font-semibold text-surface-500 uppercase tracking-wider block mb-1">
+            <span className="text-[11px] font-semibold text-fg-secondary uppercase tracking-wider block mb-1">
               Distinct Base Zones
             </span>
             <span className="text-sm font-bold font-mono text-surface-800 dark:text-surface-200 block truncate">
@@ -343,7 +343,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
                           {String(parcel.zoningCode || parcel.zoning || 'Unzoned')}
                         </span>
                       </div>
-                      <p className="text-meta text-surface-500 truncate">
+                      <p className="text-meta text-fg-secondary truncate">
                         {parcel.address || parcel.suburb || 'Cape Town'}
                       </p>
                     </div>
@@ -365,7 +365,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
                     onClick={() => {
                       onRemoveParcel(parcel.erfNumber);
                     }}
-                    className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 p-1 rounded-md text-surface-500 hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg transition-[color,background-color,border-color,opacity,transform] focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                    className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 p-1 rounded-md text-fg-secondary hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg transition-[color,background-color,border-color,opacity,transform] focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
                     title="Remove from selection"
                     aria-label={`Remove Erf ${parcel.erfNumber} from selection`}
                   >

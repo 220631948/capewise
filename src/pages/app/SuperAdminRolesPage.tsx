@@ -77,7 +77,7 @@ export const SuperAdminRolesPage: React.FC = () => {
         <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display">
           Identity Matrices & Role Access Control Schemes
         </h1>
-        <p className="text-surface-500 text-xs mt-1">
+        <p className="text-fg-secondary text-xs mt-1">
           Review structural custom claims assigned dynamically by Firebase Auth.
         </p>
       </div>

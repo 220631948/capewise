@@ -124,16 +124,16 @@ export const TenantAddUserPage: React.FC = () => {
       <div>
         <button 
           onClick={() => navigate('/app/team')}
-          className="flex items-center text-sm text-surface-500 hover:text-surface-900 transition-colors mb-4"
+          className="flex items-center text-sm text-fg-secondary hover:text-fg-primary transition-colors mb-4"
         >
           <ArrowLeft className="w-4 h-4 mr-1" />
           Back to Team
         </button>
-        <h1 className="text-3xl font-bold text-surface-900 mb-2">Invite New User</h1>
-        <p className="text-surface-500">Send a single-use onboarding invitation link to add a teammate to your workspace.</p>
+        <h1 className="text-3xl font-bold text-fg-primary mb-2">Invite New User</h1>
+        <p className="text-fg-secondary">Send a single-use onboarding invitation link to add a teammate to your workspace.</p>
       </div>
 
-      <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
+      <div className="bg-elevated rounded-2xl border border-border-default overflow-hidden shadow-sm">
         <form onSubmit={handleInvite} className="p-6 space-y-6">
           {inviteSentMessage && (
             <div
@@ -160,7 +160,7 @@ export const TenantAddUserPage: React.FC = () => {
                 <Link
                   to={seatLimitError.upgradeUrl}
                   data-testid="seat-limit-upgrade-link"
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-fg-inverse text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <CreditCard className="w-4 h-4" />
                   Upgrade Plan in Billing &amp; Plans
@@ -182,9 +182,9 @@ export const TenantAddUserPage: React.FC = () => {
           
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-surface-700 mb-1">Email address</label>
+              <label className="block text-sm font-medium text-fg-primary mb-1">Email address</label>
               <div className="relative">
-                <Mail className="w-5 h-5 text-surface-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Mail className="w-5 h-5 text-fg-secondary absolute left-3 top-1/2 -translate-y-1/2" />
                 <Input
                   type="email"
                   placeholder="user@organization.co.za"
@@ -194,20 +194,20 @@ export const TenantAddUserPage: React.FC = () => {
                   required
                 />
               </div>
-              <p className="text-xs text-surface-500 mt-2">
+              <p className="text-xs text-fg-secondary mt-2">
                 We will email this address a single-use invitation link locked to their email. No placeholder account is created before they accept.
               </p>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-surface-700 mb-2">Initial Role</label>
+              <label className="block text-sm font-medium text-fg-primary mb-2">Initial Role</label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {roles.map(role => (
                   <label
                     key={role.id}
                     className={`
                       relative flex cursor-pointer rounded-lg border p-4 shadow-sm focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-2 focus-within:ring-offset-surface-50 
-                      ${inviteRole === role.id ? 'border-primary-600 ring-1 ring-primary-600 bg-primary-50' : 'border-surface-200 bg-surface-50 hover:bg-surface-50'}
+                      ${inviteRole === role.id ? 'border-primary-600 ring-1 ring-primary-600 bg-primary-50' : 'border-border-default bg-elevated hover:bg-muted'}
                     `}
                   >
                     <input
@@ -219,14 +219,14 @@ export const TenantAddUserPage: React.FC = () => {
                       onChange={() => setInviteRole(role.id)}
                     />
                     <div className="flex flex-col">
-                      <span className={`block text-sm font-medium ${inviteRole === role.id ? 'text-primary-900' : 'text-surface-900'}`}>
+                      <span className={`block text-sm font-medium ${inviteRole === role.id ? 'text-primary-900' : 'text-fg-primary'}`}>
                         {role.name}
                       </span>
-                      <span className={`mt-1 flex items-center text-xs ${inviteRole === role.id ? 'text-primary-700' : 'text-surface-500'}`}>
+                      <span className={`mt-1 flex items-center text-xs ${inviteRole === role.id ? 'text-primary-700' : 'text-fg-secondary'}`}>
                         {role.description}
                       </span>
                       {role.permissions && role.permissions.length > 0 && (
-                        <div className="mt-2 text-[10px] uppercase font-bold tracking-wider text-surface-400">
+                        <div className="mt-2 text-[10px] uppercase font-bold tracking-wider text-fg-secondary">
                           {role.permissions.length} Permissions
                         </div>
                       )}
@@ -237,7 +237,7 @@ export const TenantAddUserPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-surface-50 -mx-6 -mb-6 p-6 mt-8 flex justify-end gap-3 border-t border-surface-200">
+          <div className="bg-elevated -mx-6 -mb-6 p-6 mt-8 flex justify-end gap-3 border-t border-border-default">
             <Button type="button" variant="outline" onClick={() => navigate('/app/team')}>
               Cancel
             </Button>

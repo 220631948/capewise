@@ -407,7 +407,7 @@ export const WorkspaceResizeHandle: React.FC<WorkspaceResizeHandleProps> = ({
           disabled && 'hidden'
         )}
       >
-        <div className="h-8 w-1 rounded-full bg-surface-400/40 group-hover:bg-primary-500/70 group-data-[separator=active]:bg-primary-500 transition-colors duration-150 shadow-2xs" />
+        <div className="h-8 w-1 rounded-full bg-muted/40 group-hover:bg-primary-500/70 group-data-[separator=active]:bg-primary-500 transition-colors duration-150 shadow-2xs" />
       </div>
     </Separator>
   );
@@ -860,13 +860,13 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   // SSR / Pre-mount fallback skeleton to eliminate layout shift and hydration mismatches
   if (!isMounted) {
     return (
-      <div className={cn('flex h-full w-full overflow-hidden bg-surface-50 select-none', className)}>
+      <div className={cn('flex h-full w-full overflow-hidden bg-canvas select-none', className)}>
         {leftPanelContent ? (
-          <div className="hidden lg:flex w-80 h-full bg-surface-50 border-r border-surface-200 shrink-0" />
+          <div className="hidden lg:flex w-80 h-full bg-elevated border-r border-border-default shrink-0" />
         ) : (
           <>
-            <div className="hidden lg:flex w-64 h-full bg-surface-900 border-r border-surface-900 shrink-0" />
-            <div className="hidden lg:flex w-72 h-full bg-surface-50 border-r border-surface-200 shrink-0" />
+            <div className="hidden lg:flex w-64 h-full bg-inverse border-r border-surface-900 shrink-0" />
+            <div className="hidden lg:flex w-72 h-full bg-elevated border-r border-border-default shrink-0" />
           </>
         )}
         <div className="flex-1 h-full bg-surface-100 dark:bg-surface-900" />
@@ -878,7 +878,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   // Avoids horizontal resizers; renders fixed slide-over sheets with backdrop overlays
   if (!isDesktop) {
     return (
-      <div className={cn('relative flex flex-col h-full w-full overflow-hidden bg-surface-50', className)}>
+      <div className={cn('relative flex flex-col h-full w-full overflow-hidden bg-canvas', className)}>
         {/* Primary Map Viewport Canvas */}
         <div data-panel-id="map-viewport" className="flex-1 relative h-full w-full overflow-hidden">
           {mapViewportContent}
@@ -892,7 +892,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             {leftSnap !== 'peek' && (
               <div
                 /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Non-modal snap backdrop active only above peek */
-                className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
+                className="fixed inset-0 bg-inverse/40 backdrop-blur-xs transition-opacity pointer-events-auto"
                 onClick={effectiveToggleLeft}
                 aria-hidden="true"
               />
@@ -961,7 +961,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             {layerSnap !== 'peek' && (
               <div
                 /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Non-modal snap backdrop active only above peek */
-                className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
+                className="fixed inset-0 bg-inverse/40 backdrop-blur-xs transition-opacity pointer-events-auto"
                 onClick={onToggleLayer}
                 aria-hidden="true"
               />
@@ -1026,7 +1026,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             {mobileSnap !== 'peek' && (
               <div
                 /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Non-modal snap backdrop active only above peek */
-                className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
+                className="fixed inset-0 bg-inverse/40 backdrop-blur-xs transition-opacity pointer-events-auto"
                 onClick={() => onToggleDetail?.(false)}
                 aria-hidden="true"
               />
@@ -1118,7 +1118,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   return (
     <div
       className={cn(
-        'relative flex h-full w-full overflow-hidden bg-surface-50',
+        'relative flex h-full w-full overflow-hidden bg-canvas',
         isDraggingHandle && 'select-none',
         className
       )}
@@ -1342,7 +1342,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             panelRef={activeSidebarRef}
             onResize={handleSidebarResize}
             className={cn(
-              'h-full flex flex-col overflow-hidden bg-surface-900 transition-colors',
+              'h-full flex flex-col overflow-hidden bg-inverse transition-colors',
               sidebarCollapsed ? 'border-r-0' : 'border-r border-surface-900',
               isDraggingHandle && 'pointer-events-none'
             )}
@@ -1537,7 +1537,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                     if (!isSidebarOpen) onToggleSidebar?.();
                     triggerMapResize();
                   }}
-                  className="absolute left-2 top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-surface-900/90 text-surface-200 hover:text-white border border-surface-800 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="absolute left-2 top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-inverse/90 text-fg-inverse hover:text-white border border-surface-800 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title="Expand Navigation Sidebar"
                   aria-label="Expand Navigation Sidebar"
                 >

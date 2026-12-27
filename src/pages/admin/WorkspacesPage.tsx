@@ -220,39 +220,39 @@ export const WorkspacesPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between">
           <div>
-            <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">Total Workspaces</span>
+            <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider block">Total Workspaces</span>
             <span className="text-2xl font-bold text-surface-900 dark:text-surface-100 mt-1 block">
               {workspaces.length}
             </span>
           </div>
-          <Building2 className="w-8 h-8 text-surface-400/50" />
+          <Building2 className="w-8 h-8 text-fg-secondary/50" />
         </div>
 
         <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between">
           <div>
-            <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">Active Seats</span>
+            <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider block">Active Seats</span>
             <span className="text-2xl font-bold text-state-success mt-1 block">
               {workspaces.reduce((acc, w) => acc + w.seatCount, 0)}
             </span>
           </div>
-          <Users className="w-8 h-8 text-surface-400/50" />
+          <Users className="w-8 h-8 text-fg-secondary/50" />
         </div>
 
         <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between">
           <div>
-            <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">Total Capacity</span>
+            <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider block">Total Capacity</span>
             <span className="text-2xl font-bold text-primary-600 dark:text-primary-400 mt-1 block">
               {workspaces.reduce((acc, w) => acc + w.maxSeats, 0)}
             </span>
           </div>
-          <CreditCard className="w-8 h-8 text-surface-400/50" />
+          <CreditCard className="w-8 h-8 text-fg-secondary/50" />
         </div>
       </div>
 
       {/* Filter / Search Bar */}
       <div className="flex items-center gap-3">
         <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-secondary" />
           <input
             type="text"
             value={search}
@@ -296,7 +296,7 @@ export const WorkspacesPage: React.FC = () => {
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
                         <span>{ws.seatCount} / {ws.maxSeats} seats</span>
-                        <span className="font-semibold text-surface-500">{utilPercent}%</span>
+                        <span className="font-semibold text-fg-secondary">{utilPercent}%</span>
                       </div>
                       <div className="w-32 h-1.5 rounded-full bg-surface-200 dark:bg-surface-700 overflow-hidden">
                         <div

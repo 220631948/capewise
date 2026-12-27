@@ -386,7 +386,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       <DialogContent
         size="6xl"
         hideCloseButton
-        className="max-h-[92vh] flex flex-col bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 rounded-2xl shadow-2xl overflow-hidden p-0 gap-0"
+        className="max-h-[92vh] flex flex-col bg-elevated border-border-default rounded-2xl shadow-2xl overflow-hidden p-0 gap-0"
       >
         <Tabs
           value={activeTab}
@@ -395,21 +395,21 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
           className="flex flex-col flex-1 min-h-0 overflow-hidden"
         >
         {/* Modal Header */}
-        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:px-8 border-b border-surface-200 dark:border-surface-300 bg-surface-50/60 dark:bg-surface-100/60">
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:px-8 border-b border-border-default bg-elevated/60">
           <div className="flex items-center gap-3">
             <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-primary-500/10 border border-primary-500/20 text-primary-600 dark:text-primary-400">
               <Globe className="w-6 h-6" aria-hidden="true" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <DialogTitle id="open-data-modal-title" className="text-lg sm:text-xl font-bold text-surface-900 font-display">
+                <DialogTitle id="open-data-modal-title" className="text-lg sm:text-xl font-bold text-fg-primary font-display">
                   CapeWise Open Geospatial Hub
                 </DialogTitle>
                 <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold font-mono bg-state-success/10 text-state-success border border-state-success/20">
                   EPSG:4326 Boundary
                 </span>
               </div>
-              <DialogDescription className="text-xs sm:text-sm text-surface-400">
+              <DialogDescription className="text-xs sm:text-sm text-fg-secondary">
                 Authoritative City of Cape Town cadastre, Western Cape data, Google Earth Engine & custom spatial feeds.
               </DialogDescription>
             </div>
@@ -420,7 +420,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
             <TabsList
               variant="segmented"
               aria-label="Open data portal sources"
-              className="bg-surface-50 dark:bg-surface-100 rounded-lg border border-surface-800"
+              className="bg-elevated rounded-lg border border-surface-800"
             >
               <TabsTrigger variant="segmented" value="curated" className="gap-1.5 px-2.5 text-xs">
                 <Database className="w-3.5 h-3.5" aria-hidden="true" />
@@ -443,7 +443,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
               type="button"
               onClick={onClose}
               aria-label="Close Open Data Explorer"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-surface-400 hover:text-white hover:bg-surface-800 focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-fg-secondary hover:text-white hover:bg-surface-800 focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <X className="w-5 h-5" aria-hidden="true" />
             </button>
@@ -452,10 +452,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
         {/* Search & Category Filter Controls (Shown on curated and live-search tabs) */}
         {(activeTab === 'curated' || activeTab === 'live-search') && (
-          <div className="px-5 sm:px-8 py-4 border-b border-surface-800/80 bg-surface-900/50 space-y-3">
+          <div className="px-5 sm:px-8 py-4 border-b border-surface-800/80 bg-inverse/50 space-y-3">
             <div className="flex flex-col sm:flex-row gap-3">
               <div className="relative flex-1">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" aria-hidden="true" />
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-secondary" aria-hidden="true" />
                 <input
                   type="search"
                   value={searchQuery}
@@ -465,7 +465,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       ? 'Filter by title, Erf, zoning, valuation, trees, water billing...'
                       : 'Search live City of Cape Town ArcGIS Online FeatureServers...'
                   }
-                  className="w-full pl-10 pr-4 py-2 text-sm bg-surface-50 dark:bg-surface-100 border border-surface-700/60 rounded-xl text-surface-900 placeholder:text-surface-500 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[44px]"
+                  className="w-full pl-10 pr-4 py-2 text-sm bg-elevated border border-surface-700/60 rounded-xl text-fg-primary placeholder:text-fg-secondary focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[44px]"
                 />
               </div>
               {activeTab === 'live-search' && (
@@ -491,8 +491,8 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                     className={cn(
                       'min-h-[44px] shrink-0 px-3.5 py-1.5 text-[11px] font-medium rounded-lg whitespace-nowrap transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       selectedCategory === cat.id
-                        ? 'bg-surface-800 text-white border border-primary-500/40 shadow-sm font-semibold'
-                        : 'text-surface-400 hover:text-surface-200 hover:bg-surface-800/40 border border-transparent'
+                        ? 'bg-inverse text-white border border-primary-500/40 shadow-sm font-semibold'
+                        : 'text-fg-secondary hover:text-surface-200 hover:bg-surface-800/40 border border-transparent'
                     )}
                   >
                     {cat.label}
@@ -538,7 +538,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
               {/* Dataset Inspector / Preview Pane */}
               {inspectingDataset && (
-                <aside aria-label="Dataset attributes and metadata" className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-surface-800 bg-surface-50/70 dark:bg-surface-100/70 p-5 flex flex-col justify-between overflow-y-auto max-h-[58vh]">
+                <aside aria-label="Dataset attributes and metadata" className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-surface-800 bg-elevated/70 p-5 flex flex-col justify-between overflow-y-auto max-h-[58vh]">
                   <div>
                     <div className="flex items-start justify-between gap-2 mb-3">
                       <div>
@@ -553,33 +553,33 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         type="button"
                         onClick={() => setInspectingDataset(null)}
                         aria-label="Close inspection pane"
-                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-surface-400 hover:text-white rounded-lg"
+                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-fg-secondary hover:text-white rounded-lg"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
 
-                    <p className="text-xs text-surface-300 mb-4 leading-relaxed">
+                    <p className="text-xs text-fg-inverse mb-4 leading-relaxed">
                       {inspectingDataset.description}
                     </p>
 
                     {/* Metadata Badges */}
                     <div className="grid grid-cols-2 gap-2 mb-4">
-                      <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
-                        <span className="text-[10px] text-surface-500 block font-mono">Attribution</span>
+                      <div className="p-2.5 rounded-lg bg-inverse border border-surface-800">
+                        <span className="text-[10px] text-fg-secondary block font-mono">Attribution</span>
                         <span className="text-xs font-semibold text-white truncate block">{inspectingDataset.attribution}</span>
                       </div>
-                      <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
-                        <span className="text-[10px] text-surface-500 block font-mono">Projection</span>
+                      <div className="p-2.5 rounded-lg bg-inverse border border-surface-800">
+                        <span className="text-[10px] text-fg-secondary block font-mono">Projection</span>
                         <span className="text-xs font-mono font-semibold text-state-success">EPSG:4326 (WGS84)</span>
                       </div>
-                      <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
-                        <span className="text-[10px] text-surface-500 block font-mono">Update Cycle</span>
+                      <div className="p-2.5 rounded-lg bg-inverse border border-surface-800">
+                        <span className="text-[10px] text-fg-secondary block font-mono">Update Cycle</span>
                         <span className="text-xs font-semibold text-white">{inspectingDataset.updateCycle}</span>
                       </div>
-                      <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
-                        <span className="text-[10px] text-surface-500 block font-mono">License</span>
-                        <span className="text-xs font-semibold text-surface-300 truncate block">{inspectingDataset.license}</span>
+                      <div className="p-2.5 rounded-lg bg-inverse border border-surface-800">
+                        <span className="text-[10px] text-fg-secondary block font-mono">License</span>
+                        <span className="text-xs font-semibold text-fg-inverse truncate block">{inspectingDataset.license}</span>
                       </div>
                     </div>
 
@@ -590,21 +590,21 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                           <Database className="w-3 h-3 text-primary-400" />
                           Live Feature Sample ({previewPayload?.recordCount ?? 0} rows)
                         </span>
-                        {isLoadingPreview && <Loader2 className="w-3.5 h-3.5 animate-spin text-surface-400" />}
+                        {isLoadingPreview && <Loader2 className="w-3.5 h-3.5 animate-spin text-fg-secondary" />}
                       </div>
 
-                      <div className="border border-surface-800 rounded-lg overflow-x-auto max-h-44 bg-surface-900/80">
+                      <div className="border border-surface-800 rounded-lg overflow-x-auto max-h-44 bg-inverse/80">
                         {isLoadingPreview ? (
-                          <div className="p-6 text-center text-xs text-surface-400 font-mono">
+                          <div className="p-6 text-center text-xs text-fg-secondary font-mono">
                             Querying ArcGIS FeatureServer via /api/proxy...
                           </div>
                         ) : !previewPayload || previewPayload.recordCount === 0 ? (
-                          <div className="p-6 text-center text-xs text-surface-500 font-mono">
+                          <div className="p-6 text-center text-xs text-fg-secondary font-mono">
                             No geometry sample available in current viewport extent.
                           </div>
                         ) : (
                           <Table disableWrapper caption="Open Data Portal feature preview" className="w-full text-left text-[11px] font-mono">
-                            <thead className="bg-surface-50 dark:bg-surface-100 text-surface-600 sticky top-0 border-b border-surface-200 dark:border-surface-300">
+                            <thead className="bg-elevated text-fg-secondary sticky top-0 border-b border-border-default">
                               <tr>
                                 {Object.keys(previewPayload.featureCollection.features[0]?.properties || {})
                                   .slice(0, 4)
@@ -619,7 +619,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                                   {Object.values(f.properties || {})
                                     .slice(0, 4)
                                     .map((v: any, valIdx) => (
-                                      <td key={valIdx} className="p-2 whitespace-nowrap text-surface-300 truncate max-w-[120px]">
+                                      <td key={valIdx} className="p-2 whitespace-nowrap text-fg-inverse truncate max-w-[120px]">
                                         {String(v ?? '—')}
                                       </td>
                                     ))}
@@ -648,7 +648,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         type="button"
                         onClick={() => handleOpenSpreadsheet(inspectingDataset)}
                         disabled={activeActionId === inspectingDataset.id}
-                        className="min-h-[44px] px-3 py-2 bg-surface-800 hover:bg-surface-700 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-surface-700"
+                        className="min-h-[44px] px-3 py-2 bg-inverse hover:bg-surface-700 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-surface-700"
                       >
                         <TableIcon className="w-4 h-4 text-state-success" />
                         Spreadsheet
@@ -659,7 +659,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       <button
                         type="button"
                         onClick={() => handleExportGeoJson(inspectingDataset)}
-                        className="min-h-[36px] px-2 py-1 bg-surface-900 hover:bg-surface-800 text-surface-300 text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-surface-800 cursor-pointer"
+                        className="min-h-[36px] px-2 py-1 bg-inverse hover:bg-surface-800 text-fg-inverse text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-surface-800 cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5 text-primary-400" />
                         Download GeoJSON
@@ -667,7 +667,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       <button
                         type="button"
                         onClick={() => handleExportCsv(inspectingDataset)}
-                        className="min-h-[36px] px-2 py-1 bg-surface-900 hover:bg-surface-800 text-surface-300 text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-surface-800 cursor-pointer"
+                        className="min-h-[36px] px-2 py-1 bg-inverse hover:bg-surface-800 text-fg-inverse text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-surface-800 cursor-pointer"
                       >
                         <FileSpreadsheet className="w-3.5 h-3.5 text-state-warning" />
                         Download CSV

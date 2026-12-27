@@ -149,19 +149,19 @@ export const RBACDiagnosticView: React.FC = () => {
         
         <div className="mt-4 space-y-3">
           {loadingSessions ? (
-            <p className="text-xs text-surface-400">Loading sessions...</p>
+            <p className="text-xs text-fg-secondary">Loading sessions...</p>
           ) : sessionError ? (
             <div data-testid="audit-log-error" className="p-3 rounded-lg border border-state-error-border bg-state-error-bg text-xs text-state-error">
               {sessionError}
             </div>
           ) : activeSessions.length === 0 && !isImpersonating ? (
-            <p data-testid="audit-log-empty" className="text-xs text-surface-400">No active audit log records tracked.</p>
+            <p data-testid="audit-log-empty" className="text-xs text-fg-secondary">No active audit log records tracked.</p>
           ) : (
             <Table
               caption="Active impersonation and access audit sessions"
               className="w-full text-left text-xs text-surface-700 dark:text-surface-400"
             >
-              <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
+              <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
                 <tr>
                   <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Administrator</TableHead>
                   <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Target UID</TableHead>
@@ -201,12 +201,12 @@ export const RBACDiagnosticView: React.FC = () => {
                       <td className="py-3 px-3 max-w-[120px] truncate font-mono text-[11px]" title={session.targetId}>
                         {session.targetId}
                       </td>
-                      <td className="py-3 px-3 text-[11px] text-surface-500 flex items-center gap-1.5">
+                      <td className="py-3 px-3 text-[11px] text-fg-secondary flex items-center gap-1.5">
                         <Clock className="w-3 h-3" />
                         {new Date(session.timestamp).toLocaleTimeString()}
                       </td>
                       <td className="py-3 px-3 text-right">
-                        <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase border bg-surface-100 text-surface-600 border-surface-200">
+                        <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase border bg-muted text-fg-secondary border-border-default">
                           Logged
                         </span>
                       </td>
@@ -232,9 +232,9 @@ export const RBACDiagnosticView: React.FC = () => {
         
         <div className="mt-4 space-y-3">
           {loadingLogs ? (
-            <p className="text-xs text-surface-400">Loading diagnostics...</p>
+            <p className="text-xs text-fg-secondary">Loading diagnostics...</p>
           ) : logs.length === 0 ? (
-            <p className="text-xs text-surface-400">No failed events found. System RBAC is healthy.</p>
+            <p className="text-xs text-fg-secondary">No failed events found. System RBAC is healthy.</p>
           ) : (
             <div className="space-y-3">
               {logs.map(log => (
@@ -247,7 +247,7 @@ export const RBACDiagnosticView: React.FC = () => {
                       <span className="text-[11px] font-mono font-bold text-state-error uppercase tracking-wide">
                         [HTTP {log.status}] {log.method}
                       </span>
-                      <span className="text-[10px] text-surface-400 flex items-center gap-1">
+                      <span className="text-[10px] text-fg-secondary flex items-center gap-1">
                         <Activity className="w-3 h-3" />
                         {new Date(log.timestamp).toLocaleTimeString()}
                       </span>

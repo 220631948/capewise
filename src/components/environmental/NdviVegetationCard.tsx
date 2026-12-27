@@ -68,7 +68,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
     if (val >= 0.6) return { label: 'Dense Canopy / Lush Garden', color: 'text-state-success', bg: 'bg-state-success/10 border-state-success/20' };
     if (val >= 0.3) return { label: 'Moderate Greenery / Lawn', color: 'text-layer-landuse', bg: 'bg-layer-landuse/10 border-layer-landuse/20' };
     if (val >= 0.1) return { label: 'Sparse Fynbos / Shrubland', color: 'text-state-warning', bg: 'bg-state-warning/10 border-state-warning/20' };
-    return { label: 'Built Surface / Bare Ground', color: 'text-surface-600 dark:text-surface-400', bg: 'bg-surface-500/10 border-surface-500/20' };
+    return { label: 'Built Surface / Bare Ground', color: 'text-surface-600 dark:text-surface-400', bg: 'bg-muted/10 border-surface-500/20' };
   };
 
   const vegInfo = getVegetationClass(score);
@@ -128,7 +128,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div className="p-2.5 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
           <span className="flex items-center gap-1.5 text-surface-700 dark:text-surface-300">
-            <Sun className="h-3.5 w-3.5 text-surface-500" />
+            <Sun className="h-3.5 w-3.5 text-fg-secondary" />
             Acquisition Date
           </span>
           <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{sceneDate}</span>
@@ -136,7 +136,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
 
         <div className="p-2.5 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
           <span className="flex items-center gap-1.5 text-surface-700 dark:text-surface-300">
-            <Cloud className="h-3.5 w-3.5 text-surface-500" />
+            <Cloud className="h-3.5 w-3.5 text-fg-secondary" />
             Cloud Cover
           </span>
           <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{cloudCoverPct}%</span>
@@ -168,7 +168,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
       {/* Fallback & Licensing Notice */}
       <div className="p-2.5 rounded-lg bg-surface-100/40 dark:bg-surface-800/30 border border-surface-200/40 dark:border-surface-700/40 text-[11px] text-surface-600 dark:text-surface-300 space-y-1">
         <div className="flex items-center gap-1.5 font-medium text-surface-700 dark:text-surface-200">
-          <AlertCircle className="h-3.5 w-3.5 text-surface-500 shrink-0" />
+          <AlertCircle className="h-3.5 w-3.5 text-fg-secondary shrink-0" />
           <span>TiTiler Dynamic Raster Proxy (PBI-054)</span>
         </div>
         <p className="leading-relaxed text-[10px] text-surface-500 dark:text-surface-400">

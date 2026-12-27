@@ -80,7 +80,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({ id, stageConfig, dea
     <div
       ref={setNodeRef}
       className={cn(
-        'bg-surface-900/60 border border-surface-800/80 rounded-2xl p-3.5 flex flex-col min-h-[600px] w-[320px] shrink-0 backdrop-blur-xl snap-start',
+        'bg-inverse/60 border border-surface-800/80 rounded-2xl p-3.5 flex flex-col min-h-[600px] w-[320px] shrink-0 backdrop-blur-xl snap-start',
         isOver && 'ring-2 ring-primary-500/30 bg-primary-500/5',
         className
       )}
@@ -88,14 +88,14 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({ id, stageConfig, dea
       <div className="border-b border-surface-800 pb-3 mb-3">
         <div className="flex items-center justify-between mb-1">
           <span className={cn('text-xs font-bold font-display uppercase tracking-wider', stageConfig.color)}>{stageConfig.label}</span>
-          <span className="text-xs font-mono font-bold bg-surface-800 px-2 py-0.5 rounded-full text-surface-300">{deals.length}</span>
+          <span className="text-xs font-mono font-bold bg-inverse px-2 py-0.5 rounded-full text-fg-inverse">{deals.length}</span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-mono text-surface-400">{formatZar(stageValueZar)}</span>
-          <span className="text-[10px] font-mono text-surface-500">Drop to move · use grip to drag</span>
+          <span className="text-[11px] font-mono text-fg-secondary">{formatZar(stageValueZar)}</span>
+          <span className="text-[10px] font-mono text-fg-secondary">Drop to move · use grip to drag</span>
         </div>
         {onBulkMove && (
-          <label className="mt-2 flex items-center gap-1.5 text-[11px] text-surface-400">
+          <label className="mt-2 flex items-center gap-1.5 text-[11px] text-fg-secondary">
             <span className="inline-flex items-center gap-1">
               <Tag className="h-3 w-3" aria-hidden />
               Stage
@@ -103,7 +103,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({ id, stageConfig, dea
             <select
               value={id}
               onChange={e => onBulkMove(e.target.value as DealStage)}
-              className="ml-auto bg-surface-900 border border-surface-700 rounded-lg px-2 py-1 text-xs text-surface-200 min-h-[44px]"
+              className="ml-auto bg-inverse border border-surface-700 rounded-lg px-2 py-1 text-xs text-fg-inverse min-h-[44px]"
               aria-label={`Bulk move ${stageConfig.label} deals`}
             >
               {PIPELINE_STAGES.map(s => (

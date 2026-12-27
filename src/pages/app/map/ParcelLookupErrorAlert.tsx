@@ -61,12 +61,12 @@ export const ParcelLookupErrorAlert: React.FC<ParcelLookupErrorAlertProps> = ({
     <div
       role="alert"
       aria-live="polite"
-      className="pointer-events-auto bg-surface-50/95 backdrop-blur-md border border-state-error/40 shadow-xl rounded-xl px-4 py-3 text-xs text-surface-900 flex items-start gap-3 max-w-md w-full"
+      className="pointer-events-auto bg-elevated/95 backdrop-blur-md border border-state-error/40 shadow-xl rounded-xl px-4 py-3 text-xs text-fg-primary flex items-start gap-3 max-w-md w-full"
     >
       <AlertTriangle className="h-4 w-4 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
       <div className="flex-1 min-w-0">
         <p className="font-semibold text-state-error leading-snug">Parcel lookup failed</p>
-        <p className="text-[11px] text-surface-600 leading-relaxed mt-0.5">{error.message}</p>
+        <p className="text-[11px] text-fg-secondary leading-relaxed mt-0.5">{error.message}</p>
       </div>
       <div className="shrink-0 flex items-center gap-1.5">
         <Button
@@ -86,7 +86,7 @@ export const ParcelLookupErrorAlert: React.FC<ParcelLookupErrorAlertProps> = ({
           variant="ghost"
           onClick={onDismiss}
           aria-label="Dismiss parcel lookup error"
-          className="h-7 px-2 text-xs text-surface-600 hover:text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="h-7 px-2 text-xs text-fg-secondary hover:text-fg-primary focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <X className="h-3.5 w-3.5" aria-hidden="true" />
           <span className="sr-only">Dismiss</span>

@@ -370,7 +370,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                 onChange={(e) => setTitle(e.target.value)}
                 maxLength={120}
                 placeholder={DEFAULT_MAP_TITLE}
-                className="w-full min-h-[44px] rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-3 py-2 text-xs text-surface-900 dark:text-surface-100 placeholder:text-surface-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-3 py-2 text-xs text-surface-900 dark:text-surface-100 placeholder:text-fg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
 
@@ -379,7 +379,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                 htmlFor="print-sheet-subtitle"
                 className="block text-xs font-semibold text-surface-700 dark:text-surface-300"
               >
-                Subtitle or Notes <span className="font-normal text-surface-500">(optional)</span>
+                Subtitle or Notes <span className="font-normal text-fg-secondary">(optional)</span>
               </label>
               <input
                 id="print-sheet-subtitle"
@@ -388,7 +388,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                 onChange={(e) => setSubtitle(e.target.value)}
                 maxLength={180}
                 placeholder="e.g. Client brief — zoning and heritage overlay annexure"
-                className="w-full min-h-[44px] rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-3 py-2 text-xs text-surface-900 dark:text-surface-100 placeholder:text-surface-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-3 py-2 text-xs text-surface-900 dark:text-surface-100 placeholder:text-fg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
@@ -408,7 +408,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                   type="checkbox"
                   checked={showLegend}
                   onChange={(e) => setShowLegend(e.target.checked)}
-                  className="h-4 w-4 rounded border-surface-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-4 w-4 rounded border-border-default text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <Layers className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
                 <span className="font-medium">Active-layer legend</span>
@@ -423,7 +423,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                   type="checkbox"
                   checked={showScaleBar}
                   onChange={(e) => setShowScaleBar(e.target.checked)}
-                  className="h-4 w-4 rounded border-surface-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-4 w-4 rounded border-border-default text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <Ruler className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
                 <span className="font-medium">Geodesic scale bar</span>
@@ -438,7 +438,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                   type="checkbox"
                   checked={showNorthArrow}
                   onChange={(e) => setShowNorthArrow(e.target.checked)}
-                  className="h-4 w-4 rounded border-surface-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-4 w-4 rounded border-border-default text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <Compass className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
                 <span className="font-medium">North arrow ({Math.round(metrics.bearing)}°)</span>
@@ -453,7 +453,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                   type="checkbox"
                   checked={showCoordinateStamp}
                   onChange={(e) => setShowCoordinateStamp(e.target.checked)}
-                  className="h-4 w-4 rounded border-surface-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-4 w-4 rounded border-border-default text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <MapPin className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
                 <span className="font-medium">EPSG:4326 &amp; Lo19 stamp</span>
@@ -485,7 +485,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
               )}
             </div>
             {activeLayers.length === 0 && showLegend && (
-              <p className="text-[11px] text-surface-500 pt-1">
+              <p className="text-[11px] text-fg-secondary pt-1">
                 No thematic overlays are currently active — the legend panel will display a basemap-only note.
               </p>
             )}

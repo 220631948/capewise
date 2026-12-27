@@ -153,11 +153,11 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
       <DialogContent
         size="md"
         hideCloseButton
-        className="bg-surface-50 rounded-xl shadow-xl p-0 gap-0 overflow-hidden border-surface-200"
+        className="bg-elevated rounded-xl shadow-xl p-0 gap-0 overflow-hidden border-border-default"
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200">
-          <DialogTitle className="text-lg font-semibold text-surface-900 flex items-center gap-2">
-            <LayoutDashboard className="w-5 h-5 text-surface-400" /> Save Map View
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border-default">
+          <DialogTitle className="text-lg font-semibold text-fg-primary flex items-center gap-2">
+            <LayoutDashboard className="w-5 h-5 text-fg-secondary" /> Save Map View
           </DialogTitle>
           <DialogDescription className="sr-only">
             Save the current map viewport and active layers as a named snapshot.
@@ -175,10 +175,10 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
 
         <div className="p-6 space-y-4">
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-700">Map Title <span className="text-state-error">*</span></label>
+            <label className="text-sm font-medium text-fg-primary">Map Title <span className="text-state-error">*</span></label>
             <input 
                type="text" 
-               className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
+               className="w-full px-3 py-2 border border-border-default rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
                placeholder="e.g. CBD Focus Area Analysis"
                value={title}
                onChange={e => setTitle(e.target.value)}
@@ -187,9 +187,9 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-700">Description</label>
+            <label className="text-sm font-medium text-fg-primary">Description</label>
             <textarea 
-               className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
+               className="w-full px-3 py-2 border border-border-default rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
                rows={3}
                placeholder="What are you looking at? (Optional)"
                value={description}
@@ -198,9 +198,9 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
           </div>
 
           <div className="space-y-1.5 flex flex-col">
-            <label className="text-sm font-medium text-surface-700">Link to Project</label>
+            <label className="text-sm font-medium text-fg-primary">Link to Project</label>
             <select
-               className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm bg-surface-50"
+               className="w-full px-3 py-2 border border-border-default rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm bg-elevated"
                value={projectId}
                onChange={e => setProjectId(e.target.value)}
             >
@@ -211,9 +211,9 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
             </select>
           </div>
           
-          <div className="bg-surface-50 border border-surface-200 rounded-md p-3 text-xs text-surface-600 space-y-1">
+          <div className="bg-elevated border border-border-default rounded-md p-3 text-xs text-fg-secondary space-y-1">
              <p>This will save:</p>
-             <ul className="list-disc pl-4 space-y-0.5 text-surface-500">
+             <ul className="list-disc pl-4 space-y-0.5 text-fg-secondary">
                <li>Current map coordinates and zoom: Z{Math.round(viewport.zoom)}</li>
                <li>{visibleLayers.length === 0 ? 'No active layers' : `${visibleLayers.length} active layers`}</li>
                <li>
@@ -225,7 +225,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
           </div>
         </div>
 
-        <div className="px-6 py-4 bg-surface-50 border-t border-surface-200 flex justify-end gap-3 rounded-b-xl">
+        <div className="px-6 py-4 bg-elevated border-t border-border-default flex justify-end gap-3 rounded-b-xl">
            <Button variant="outline" onClick={onClose} disabled={isSaving}>Cancel</Button>
            <Button onClick={handleSave} disabled={isSaving || !title.trim()}>
               {isSaving ? 'Saving...' : 'Save Map View'}

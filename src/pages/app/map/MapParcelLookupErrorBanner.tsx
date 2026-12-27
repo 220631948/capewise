@@ -137,12 +137,12 @@ export const MapParcelLookupErrorBanner: React.FC<MapParcelLookupErrorBannerProp
     <div
       role="alert"
       aria-live="assertive"
-      className="bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-state-error/40 shadow-lg rounded-xl px-3.5 py-2.5 text-xs text-state-error pointer-events-auto flex items-center gap-3 max-w-md"
+      className="bg-elevated/95 backdrop-blur-md border border-state-error/40 shadow-lg rounded-xl px-3.5 py-2.5 text-xs text-state-error pointer-events-auto flex items-center gap-3 max-w-md"
     >
       <AlertTriangle className="h-4 w-4 text-state-error shrink-0" aria-hidden="true" />
       <div className="flex-1 min-w-0">
         <span className="font-semibold text-state-error block">Parcel lookup failed</span>
-        <p className="text-surface-700 leading-snug break-words">{error.message}</p>
+        <p className="text-fg-primary leading-snug break-words">{error.message}</p>
       </div>
       <div className="shrink-0 flex items-center gap-1">
         <Button
@@ -163,7 +163,7 @@ export const MapParcelLookupErrorBanner: React.FC<MapParcelLookupErrorBannerProp
           icon={X}
           label="Dismiss parcel lookup error"
           onClick={onDismiss}
-          className="min-h-[44px] min-w-[44px] text-surface-500 hover:text-surface-700"
+          className="min-h-[44px] min-w-[44px] text-fg-secondary hover:text-fg-primary"
         />
       </div>
     </div>

@@ -83,7 +83,7 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentV
     return list;
   }, [currentValue, growthRate]);
 
-  if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-surface-100 rounded-md ${className}`}></div>;
+  if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-muted rounded-md ${className}`}></div>;
 
   const firstPoint = data[0];
   const lastPoint = data[data.length - 1];
@@ -128,8 +128,8 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentV
               if (active && payload && payload.length) {
                 const item = payload[0].payload as ForecastPoint;
                 return (
-                  <div className="bg-surface-50 border border-surface-200 p-2 shadow-xl rounded-lg text-[10px]">
-                    <p className="font-bold text-surface-900 mb-1">{item.year} {item.type === 'projected' ? '(Est.)' : ''}</p>
+                  <div className="bg-elevated border border-border-default p-2 shadow-xl rounded-lg text-[10px]">
+                    <p className="font-bold text-fg-primary mb-1">{item.year} {item.type === 'projected' ? '(Est.)' : ''}</p>
                     <p className="text-primary-600 font-mono font-bold leading-none">{formatCurrency(item.value)}</p>
                   </div>
                 );

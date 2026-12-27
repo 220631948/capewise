@@ -209,7 +209,7 @@ export const SuperAdminUsersPage: React.FC = () => {
           <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display">
             CapeWise User Identity & Access (Global View)
           </h1>
-          <p className="text-surface-500 text-xs mt-1">
+          <p className="text-fg-secondary text-xs mt-1">
             Global directories, role delegations, and administrative session impersonation portals.
           </p>
         </div>
@@ -276,7 +276,7 @@ export const SuperAdminUsersPage: React.FC = () => {
         >
           <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
             <caption className="sr-only">Platform users with organization, role integrity status and administrative actions.</caption>
-            <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
+            <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
                 <th scope="col" className="py-3 px-4">User Details</th>
                 <th scope="col" className="py-3 px-4">Organization / Tenant</th>
@@ -319,7 +319,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                 ))
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-surface-400">
+                  <td colSpan={4} className="py-8 text-center text-fg-secondary">
                     No users match search filters
                   </td>
                 </tr>

@@ -526,7 +526,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5">
-            <FolderOpen className="w-4 h-4 text-surface-500" aria-hidden="true" />
+            <FolderOpen className="w-4 h-4 text-fg-secondary" aria-hidden="true" />
             <label htmlFor={projectSelectId} className="sr-only">
               Target Project
             </label>
@@ -634,7 +634,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-400'
             }`}
           >
-            <span className="w-5 h-5 rounded-full bg-surface-900/15 flex items-center justify-center text-[10px]">
+            <span className="w-5 h-5 rounded-full bg-inverse/15 flex items-center justify-center text-[10px]">
               {s.num}
             </span>
             <span>{s.label}</span>
@@ -814,7 +814,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
             <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between">
               <div>
                 <span className="text-xs font-bold text-surface-900 dark:text-surface-100 block">Height Departure</span>
-                <span className="text-xs text-surface-500">
+                <span className="text-xs text-fg-secondary">
                   Current allowable: {currentBulk.maxPermissibleHeightMeters}m | Proposed: {state.proposedHeightMeters}m
                 </span>
               </div>
@@ -832,7 +832,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
             <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between">
               <div>
                 <span className="text-xs font-bold text-surface-900 dark:text-surface-100 block">Coverage Departure</span>
-                <span className="text-xs text-surface-500">
+                <span className="text-xs text-fg-secondary">
                   Current allowable: {currentBulk.maxCoveragePercent}% | Proposed: {state.proposedCoveragePercent}%
                 </span>
               </div>
@@ -850,7 +850,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
             <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between">
               <div>
                 <span className="text-xs font-bold text-surface-900 dark:text-surface-100 block">Common Boundary Setback</span>
-                <span className="text-xs text-surface-500">
+                <span className="text-xs text-fg-secondary">
                   Current statutory requirement: {currentBulk.setbacks?.commonBoundaryMeters ?? 3.0}m | Proposed: {state.commonBoundarySetbackMeters}m
                 </span>
               </div>
@@ -938,7 +938,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               </div>
             </div>
           ) : (
-            <div className="p-8 text-center text-xs text-surface-500 border border-dashed border-surface-300 dark:border-surface-700 rounded-xl">
+            <div className="p-8 text-center text-xs text-fg-secondary border border-dashed border-surface-300 dark:border-surface-700 rounded-xl">
               Click &quot;Draft Motivation with AI&quot; to compile your statutory proposal into a structured SPLUMA &amp; MPBL motivation brief.
             </div>
           )}

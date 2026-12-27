@@ -128,10 +128,10 @@ function ScopeRadio({
         'relative flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 transition-all',
         'min-h-[68px] focus-within:ring-2 focus-within:ring-primary-500',
         option.disabled
-          ? 'cursor-not-allowed opacity-50 border-surface-200 bg-surface-100'
+          ? 'cursor-not-allowed opacity-50 border-border-default bg-muted'
           : checked
             ? 'border-primary-500/60 bg-primary-500/10 shadow-sm'
-            : 'border-surface-300 bg-surface-50 hover:border-surface-500 hover:bg-surface-100',
+            : 'border-border-default bg-elevated hover:border-surface-500 hover:bg-muted',
       )}
     >
       <input
@@ -147,8 +147,8 @@ function ScopeRadio({
       <span
         className={cn(
           'mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors',
-          checked ? 'border-primary-600 bg-primary-600 text-white' : 'border-surface-500 bg-surface-50',
-          option.disabled && 'border-surface-300 bg-surface-100',
+          checked ? 'border-primary-600 bg-primary-600 text-white' : 'border-surface-500 bg-elevated',
+          option.disabled && 'border-border-default bg-muted',
         )}
         aria-hidden
       >
@@ -156,22 +156,22 @@ function ScopeRadio({
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-bold text-surface-900">{option.label}</span>
+          <span className="text-sm font-bold text-fg-primary">{option.label}</span>
           <span
             className={cn(
               'inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold',
-              checked ? 'border-primary-500/40 bg-primary-500/10 text-primary-800 dark:text-primary-300' : 'border-surface-300 bg-surface-100 text-surface-700',
+              checked ? 'border-primary-500/40 bg-primary-500/10 text-primary-800 dark:text-primary-300' : 'border-border-default bg-muted text-surface-700',
             )}
           >
             {option.count.toLocaleString('en-ZA')} records
           </span>
           {option.mode === 'selected' && option.count === 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2 py-0.5 text-[11px] font-semibold text-surface-700 border border-state-warning/40">
+            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-fg-primary border border-state-warning/40">
               <AlertTriangle className="h-3 w-3" aria-hidden /> Select rows first
             </span>
           )}
         </span>
-        <span className="mt-1 text-xs leading-snug text-surface-600">{option.hint}</span>
+        <span className="mt-1 text-xs leading-snug text-fg-secondary">{option.hint}</span>
       </span>
     </label>
   );
@@ -260,46 +260,46 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         className={cn(
-          'flex max-h-[calc(100dvh-2rem)] max-w-[640px] flex-col overflow-y-auto border-surface-200 bg-surface-50 p-0 text-surface-900 shadow-2xl sm:p-0',
+          'flex max-h-[calc(100dvh-2rem)] max-w-[640px] flex-col overflow-y-auto border-border-default bg-elevated p-0 text-fg-primary shadow-2xl sm:p-0',
           'gap-0 sm:max-w-[680px]',
         )}
         aria-describedby="export-choice-desc"
       >
-        <DialogHeader className="shrink-0 border-b border-surface-200 bg-surface-100 px-5 py-4 pr-16 text-left sm:px-6 sm:pr-16">
+        <DialogHeader className="shrink-0 border-b border-border-default bg-muted px-5 py-4 pr-16 text-left sm:px-6 sm:pr-16">
           <div className="flex items-start gap-3">
             <span className="hidden shrink-0 rounded-xl border border-primary-500/30 bg-primary-500/10 p-2.5 text-primary-700 dark:text-primary-300 sm:inline-flex">
               <Download className="h-5 w-5" aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
-              <DialogTitle className="text-left text-base font-bold text-surface-900 font-display">
+              <DialogTitle className="text-left text-base font-bold text-fg-primary font-display">
                 Export — {datasetLabel}
               </DialogTitle>
-              <DialogDescription id="export-choice-desc" className="mt-1 text-left text-xs leading-snug text-surface-600">
+              <DialogDescription id="export-choice-desc" className="mt-1 text-left text-xs leading-snug text-fg-secondary">
                 {EXPORT_FORMAT_COPY.dialogSubtitle}
               </DialogDescription>
             </div>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-surface-200 bg-surface-50 px-2.5 py-1 font-mono text-surface-700">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border-default bg-elevated px-2.5 py-1 font-mono text-fg-primary">
               <span className="h-2 w-2 rounded-full bg-primary-500" aria-hidden /> Full {fullCount.toLocaleString('en-ZA')}
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-surface-200 bg-surface-50 px-2.5 py-1 font-mono text-surface-700">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border-default bg-elevated px-2.5 py-1 font-mono text-fg-primary">
               Filtered {filteredCount.toLocaleString('en-ZA')}
             </span>
             <span
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono',
-                selectedCount > 0 ? 'border-primary-500/30 bg-primary-500/10 text-primary-700 dark:text-primary-300' : 'border-surface-200 bg-surface-50 text-surface-600',
+                selectedCount > 0 ? 'border-primary-500/30 bg-primary-500/10 text-primary-700 dark:text-primary-300' : 'border-border-default bg-elevated text-surface-600',
               )}
             >
               Selected {selectedCount.toLocaleString('en-ZA')}
             </span>
             {typeof totalValuationZar === 'number' && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-surface-50 px-2.5 py-1 font-mono text-surface-700 border border-state-success/40">
+              <span className="inline-flex items-center gap-1 rounded-full bg-elevated px-2.5 py-1 font-mono text-fg-primary border border-state-success/40">
                 Roll {formatZar(totalValuationZar)}
               </span>
             )}
-            <span className="inline-flex items-center gap-1 rounded-full bg-surface-50 px-2.5 py-1 text-surface-600 border border-surface-200">
+            <span className="inline-flex items-center gap-1 rounded-full bg-elevated px-2.5 py-1 text-fg-secondary border border-border-default">
               <ShieldCheck className="h-3 w-3 text-state-success" aria-hidden />
               {formatWorkspaceLabel({ tenantId, fallback: EXPORT_FORMAT_COPY.workspaceScopeFallback })}
             </span>
@@ -309,8 +309,8 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
         <div className="shrink-0 space-y-4 px-5 py-4 sm:px-6">
           {/* Scope picker */}
           <section aria-labelledby="export-scope-label">
-            <h3 id="export-scope-label" className="mb-2 text-xs font-bold uppercase tracking-widest text-surface-700">
-              1 — Choose scope <span className="font-normal normal-case tracking-normal text-surface-600">(required, explicit confirm after)</span>
+            <h3 id="export-scope-label" className="mb-2 text-xs font-bold uppercase tracking-widest text-fg-primary">
+              1 — Choose scope <span className="font-normal normal-case tracking-normal text-fg-secondary">(required, explicit confirm after)</span>
             </h3>
             <div className="grid gap-2.5" role="radiogroup" aria-label="Export scope">
               {scopeOptions.map((opt) => (
@@ -325,7 +325,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               ))}
             </div>
             {!hasRows && (
-              <p className="mt-2 flex items-center gap-1.5 rounded-lg border border-state-warning/40 bg-surface-100 px-3 py-2 text-xs font-medium text-surface-900">
+              <p className="mt-2 flex items-center gap-1.5 rounded-lg border border-state-warning/40 bg-muted px-3 py-2 text-xs font-medium text-fg-primary">
                 <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
                 The chosen scope has no rows — pick a different scope or clear filters before exporting.
               </p>
@@ -333,67 +333,67 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
           </section>
 
           {/* Column preview */}
-          <section aria-labelledby="export-preview-label" className="rounded-2xl border border-surface-200 bg-surface-100 p-3.5">
-            <h4 id="export-preview-label" className="flex items-center gap-1.5 text-xs font-bold text-surface-800">
+          <section aria-labelledby="export-preview-label" className="rounded-2xl border border-border-default bg-muted p-3.5">
+            <h4 id="export-preview-label" className="flex items-center gap-1.5 text-xs font-bold text-fg-primary">
               <Info className="h-3.5 w-3.5 text-primary-700 dark:text-primary-300" aria-hidden />
               Column preview — predictable, CoCT-intelligent
             </h4>
-            <p className="mt-1 text-[11px] leading-snug text-surface-600">
+            <p className="mt-1 text-[11px] leading-snug text-fg-secondary">
               {EXPORT_FORMAT_COPY.columnPreviewSubtitle}
             </p>
             <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="CSV column preview">
               {previewChips.map((col) => (
                 <span
                   key={col}
-                  className="inline-flex max-w-full break-all items-center rounded-full border border-surface-200 bg-surface-50 px-2 py-1 font-mono text-[11px] font-medium text-surface-700"
+                  className="inline-flex max-w-full break-all items-center rounded-full border border-border-default bg-elevated px-2 py-1 font-mono text-[11px] font-medium text-fg-primary"
                 >
                   {col}
                 </span>
               ))}
               {previewOverflow > 0 && (
-                <span className="inline-flex items-center rounded-full bg-surface-50 px-2 py-1 text-[11px] font-semibold text-surface-600">
+                <span className="inline-flex items-center rounded-full bg-elevated px-2 py-1 text-[11px] font-semibold text-fg-secondary">
                   +{previewOverflow} more
                 </span>
               )}
             </div>
-            <ul className="mt-2.5 grid gap-1 text-[11px] leading-snug text-surface-600 list-disc pl-4">
+            <ul className="mt-2.5 grid gap-1 text-[11px] leading-snug text-fg-secondary list-disc pl-4">
               <li>
-                <span className="font-semibold text-surface-700">CSV</span>: {EXPORT_FORMAT_COPY.csvPlainSummary}
+                <span className="font-semibold text-fg-primary">CSV</span>: {EXPORT_FORMAT_COPY.csvPlainSummary}
               </li>
               <li>
-                <span className="font-semibold text-surface-700">GeoJSON</span>: {EXPORT_FORMAT_COPY.geoJsonPlainSummary}
+                <span className="font-semibold text-fg-primary">GeoJSON</span>: {EXPORT_FORMAT_COPY.geoJsonPlainSummary}
               </li>
               <li>
-                <span className="font-semibold text-surface-700">DXF</span>: CAD drawing file with parcel boundaries and labels ready for AutoCAD and CAD tools.
+                <span className="font-semibold text-fg-primary">DXF</span>: CAD drawing file with parcel boundaries and labels ready for AutoCAD and CAD tools.
               </li>
               <li>
-                <span className="font-semibold text-surface-700">PDF</span>: {EXPORT_FORMAT_COPY.pdfPlainSummary}
+                <span className="font-semibold text-fg-primary">PDF</span>: {EXPORT_FORMAT_COPY.pdfPlainSummary}
               </li>
             </ul>
-            <details className="mt-2.5 rounded-xl border border-surface-200 bg-surface-50 p-2.5">
-              <summary className="cursor-pointer list-none text-xs font-semibold text-surface-800 flex items-center justify-between">
+            <details className="mt-2.5 rounded-xl border border-border-default bg-elevated p-2.5">
+              <summary className="cursor-pointer list-none text-xs font-semibold text-fg-primary flex items-center justify-between">
                 <span>{EXPORT_FORMAT_COPY.technicalDetailsSummary}</span>
-                <span className="text-[11px] font-mono text-surface-600">{geoPreview.length} GIS fields</span>
+                <span className="text-[11px] font-mono text-fg-secondary">{geoPreview.length} GIS fields</span>
               </summary>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {geoPreview.map((k) => (
-                  <span key={k} className="max-w-full break-all rounded-full bg-surface-100 border border-surface-200 px-2 py-1 font-mono text-[11px] text-surface-600">
+                  <span key={k} className="max-w-full break-all rounded-full bg-muted border border-border-default px-2 py-1 font-mono text-[11px] text-fg-secondary">
                     {k}
                   </span>
                 ))}
               </div>
-              <div className="mt-2 space-y-1 text-[11px] text-surface-600">
+              <div className="mt-2 space-y-1 text-[11px] text-fg-secondary">
                 <p>
-                  <span className="font-semibold text-surface-700">CRS &amp; Datum:</span> EPSG:4326 [lng, lat] (WGS84 — QGIS/ArcGIS default).
+                  <span className="font-semibold text-fg-primary">CRS &amp; Datum:</span> EPSG:4326 [lng, lat] (WGS84 — QGIS/ArcGIS default).
                 </p>
                 <p>
-                  <span className="font-semibold text-surface-700">CSV Encoding:</span> BOM UTF-8, RFC4180 quoted strings, ZAR as integers; FY2025 band rates include the applicable rebate. Standard factors: {COCT_FY2025_STANDARD_FACTORS.residential} residential / {COCT_FY2025_STANDARD_FACTORS.commercial} commercial.
+                  <span className="font-semibold text-fg-primary">CSV Encoding:</span> BOM UTF-8, RFC4180 quoted strings, ZAR as integers; FY2025 band rates include the applicable rebate. Standard factors: {COCT_FY2025_STANDARD_FACTORS.residential} residential / {COCT_FY2025_STANDARD_FACTORS.commercial} commercial.
                 </p>
                 <p>
-                  <span className="font-semibold text-surface-700">DXF CAD:</span> AutoCAD R2000 ASCII CAD file — closed LWPOLYLINE parcel rings and TEXT labels on named CAD layers in Lo19 metres, Local [0, 0] metres, or WGS84 degrees.
+                  <span className="font-semibold text-fg-primary">DXF CAD:</span> AutoCAD R2000 ASCII CAD file — closed LWPOLYLINE parcel rings and TEXT labels on named CAD layers in Lo19 metres, Local [0, 0] metres, or WGS84 degrees.
                 </p>
                 <p>
-                  <span className="font-semibold text-surface-700">PDF Dossier:</span> A4 landscape planner dossier — live MapLibre map snapshot (or coordinate summary), parcel table (cap 180), valuation rollup, legend, DEMO disclaimer.
+                  <span className="font-semibold text-fg-primary">PDF Dossier:</span> A4 landscape planner dossier — live MapLibre map snapshot (or coordinate summary), parcel table (cap 180), valuation rollup, legend, DEMO disclaimer.
                 </p>
                 {tenantId && (
                   <p className="font-mono">
@@ -405,20 +405,20 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
           </section>
 
           {/* Provenance note */}
-          <div className="flex gap-2 rounded-xl border border-surface-200 bg-surface-100 px-3 py-2.5 text-[11px] leading-snug text-surface-600">
+          <div className="flex gap-2 rounded-xl border border-border-default bg-muted px-3 py-2.5 text-[11px] leading-snug text-fg-secondary">
             <ShieldCheck className="h-4 w-4 shrink-0 text-state-success" aria-hidden />
             <span>{EXPORT_FORMAT_COPY.provenanceNote}</span>
           </div>
         </div>
 
         {/* Action footer — explicit confirm per format */}
-        <div className="shrink-0 border-t border-surface-200 bg-surface-100 px-5 py-4 sm:px-6">
+        <div className="shrink-0 border-t border-border-default bg-muted px-5 py-4 sm:px-6">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-bold uppercase tracking-widest text-surface-700">
-              2 — Pick format to export <span className="font-normal normal-case tracking-normal text-surface-600">(active scope: {activeCount.toLocaleString('en-ZA')} rows → {mode})</span>
+            <h3 className="text-xs font-bold uppercase tracking-widest text-fg-primary">
+              2 — Pick format to export <span className="font-normal normal-case tracking-normal text-fg-secondary">(active scope: {activeCount.toLocaleString('en-ZA')} rows → {mode})</span>
             </h3>
             <div className="flex items-center gap-1" role="radiogroup" aria-label="DXF coordinate reference system">
-              <span className="text-[11px] font-semibold text-surface-600 mr-1">DXF CRS:</span>
+              <span className="text-[11px] font-semibold text-fg-secondary mr-1">DXF CRS:</span>
               {([
                 { id: 'lo19', label: 'Lo19 (m)' },
                 { id: 'local', label: 'Local [0,0]' },
@@ -434,7 +434,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                     'min-h-[44px] rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     dxfCrs === opt.id
                       ? 'border-primary-600 bg-primary-500/15 text-primary-800 dark:text-primary-300'
-                      : 'border-surface-300 bg-surface-50 text-surface-700 hover:bg-surface-200',
+                      : 'border-border-default bg-elevated text-surface-700 hover:bg-muted',
                   )}
                 >
                   {opt.label}
@@ -517,13 +517,13 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             </Button>
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11px] text-surface-600">
-              Files download as <span className="font-mono font-semibold text-surface-700 break-all">capewise_export_{'{YYYY-MM-DD}'}{mode !== 'full' ? `_${mode}` : ''}.{`{csv|geojson|dxf|pdf|json}`}</span> — predictable across sessions.
+            <p className="text-[11px] text-fg-secondary">
+              Files download as <span className="font-mono font-semibold text-fg-primary break-all">capewise_export_{'{YYYY-MM-DD}'}{mode !== 'full' ? `_${mode}` : ''}.{`{csv|geojson|dxf|pdf|json}`}</span> — predictable across sessions.
             </p>
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 px-4 py-2 text-xs font-semibold text-surface-800 hover:bg-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] rounded-lg border border-border-default bg-elevated px-4 py-2 text-xs font-semibold text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Cancel
             </button>

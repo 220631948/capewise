@@ -110,7 +110,7 @@ const Table = ({
 Table.displayName = "Table";
 
 const TableHeader = ({ className, ref, ...props }: React.ComponentProps<"thead">) => (
-  <thead ref={ref} className={cn("[&_tr]:border-b border-surface-200", className)} {...props} />
+  <thead ref={ref} className={cn("[&_tr]:border-b border-border-default", className)} {...props} />
 );
 TableHeader.displayName = "TableHeader";
 
@@ -120,17 +120,17 @@ const TableBody = ({ className, ref, ...props }: React.ComponentProps<"tbody">) 
 TableBody.displayName = "TableBody";
 
 const TableFooter = ({ className, ref, ...props }: React.ComponentProps<"tfoot">) => (
-  <tfoot ref={ref} className={cn("border-t border-surface-200 bg-surface-50 font-medium text-surface-900", className)} {...props} />
+  <tfoot ref={ref} className={cn("border-t border-border-default bg-elevated font-medium text-fg-primary", className)} {...props} />
 );
 TableFooter.displayName = "TableFooter";
 
 const TableRow = ({ className, ref, ...props }: React.ComponentProps<"tr">) => (
-  <tr ref={ref} className={cn("border-b border-surface-200 transition-colors hover:bg-surface-100 data-[state=selected]:bg-surface-100 focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-focus-ring", className)} {...props} />
+  <tr ref={ref} className={cn("border-b border-border-default transition-colors hover:bg-muted data-[state=selected]:bg-surface-100 focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-focus-ring", className)} {...props} />
 );
 TableRow.displayName = "TableRow";
 
 const TableHead = ({ className, scope = "col", ref, ...props }: React.ComponentProps<"th">) => (
-  <th ref={ref} scope={scope} className={cn("h-12 px-4 text-left align-middle font-medium text-surface-600 [&:has([role=checkbox])]:pr-0", className)} {...props} />
+  <th ref={ref} scope={scope} className={cn("h-12 px-4 text-left align-middle font-medium text-fg-secondary [&:has([role=checkbox])]:pr-0", className)} {...props} />
 );
 TableHead.displayName = "TableHead";
 
@@ -163,7 +163,7 @@ const SortableTableHead = ({
       scope={scope}
       aria-sort={sortable ? sortDirection : undefined}
       className={cn(
-        "h-12 px-4 text-left align-middle font-medium text-surface-600 select-none [&:has([role=checkbox])]:pr-0",
+        "h-12 px-4 text-left align-middle font-medium text-fg-secondary select-none [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}
@@ -217,7 +217,7 @@ const TableCell = ({ className, ref, ...props }: React.ComponentProps<"td">) => 
 TableCell.displayName = "TableCell";
 
 const TableCaption = ({ className, ref, ...props }: React.ComponentProps<"caption">) => (
-  <caption ref={ref} className={cn("mt-4 text-sm text-surface-600", className)} {...props} />
+  <caption ref={ref} className={cn("mt-4 text-sm text-fg-secondary", className)} {...props} />
 );
 TableCaption.displayName = "TableCaption";
 

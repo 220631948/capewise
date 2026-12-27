@@ -670,7 +670,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
 
         <TabsContent value="attributes" className="mt-0 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-surface-500">Match</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-fg-secondary">Match</span>
             <select
               aria-label="Combine conditions"
               value={conjunction}
@@ -696,13 +696,13 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
             return (
               <div key={condition.id} className="rounded-lg border border-surface-200 p-2 dark:border-surface-700">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-surface-500">Condition {index + 1}</span>
+                  <span className="text-[11px] font-semibold text-fg-secondary">Condition {index + 1}</span>
                   {conditions.length > 1 && (
                     <button
                       type="button"
                       onClick={() => removeCondition(condition.id)}
                       aria-label={`Remove condition ${index + 1}`}
-                      className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded text-surface-500 hover:bg-surface-100 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:bg-surface-800"
+                      className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded text-fg-secondary hover:bg-surface-100 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:bg-surface-800"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -750,7 +750,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                       onChange={(event) => updateCondition(condition.id, { value: event.target.value })}
                       placeholder={isList ? 'value1, value2' : isBetween ? 'min' : 'value'}
                       list={isList || descriptor?.type === 'string' ? `${inputId}-options` : undefined}
-                      className="min-h-[34px] min-w-0 flex-1 rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+                      className="min-h-[34px] min-w-0 flex-1 rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-fg-secondary dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
                     />
                     {isBetween && (
                       <>
@@ -761,7 +761,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                           value={condition.high}
                           onChange={(event) => updateCondition(condition.id, { high: event.target.value })}
                           placeholder="max"
-                          className="min-h-[34px] min-w-0 flex-1 rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+                          className="min-h-[34px] min-w-0 flex-1 rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-fg-secondary dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
                         />
                       </>
                     )}
@@ -790,7 +790,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
 
         <TabsContent value="location" className="mt-0 space-y-2">
           <div>
-            <label htmlFor="location-relation" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500">
+            <label htmlFor="location-relation" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-fg-secondary">
               Feature relation
             </label>
             <select
@@ -811,7 +811,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
 
           {relation === 'withinDistance' && (
             <div>
-              <label htmlFor="location-distance" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500">
+              <label htmlFor="location-distance" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-fg-secondary">
                 Distance (metres)
               </label>
               <input
@@ -830,7 +830,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           )}
 
           <div>
-            <label htmlFor="location-buffer" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500">
+            <label htmlFor="location-buffer" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-fg-secondary">
               Buffer source geometry (metres, optional)
             </label>
             <input
@@ -844,7 +844,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                 clearOutcome();
               }}
               placeholder="0"
-              className="min-h-[34px] w-full rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+              className="min-h-[34px] w-full rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-fg-secondary dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
             />
           </div>
 
@@ -880,7 +880,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
         <button
           type="button"
           onClick={apply}
-          className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-primary-500 px-2.5 text-xs font-semibold text-surface-50 hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-primary-500 px-2.5 text-xs font-semibold text-fg-inverse hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <Check className="h-3.5 w-3.5" /> Apply
         </button>

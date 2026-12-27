@@ -279,7 +279,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
             </span>
             <div className="mt-2 text-3xl font-extrabold text-surface-900 dark:text-surface-100">
               {evaluation.departuresRequiredCount}{' '}
-              <span className="text-sm font-normal text-surface-500">
+              <span className="text-sm font-normal text-fg-secondary">
                 of {evaluation.deltas.length} dimensions
               </span>
             </div>
@@ -330,7 +330,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Building Height Ceiling
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-fg-secondary text-[11px]">
                   Limit: {zoningRules.maxHeightM}m
                 </span>
                 <span
@@ -363,7 +363,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Floor Space Ratio (FAR)
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-fg-secondary text-[11px]">
                   Limit: {zoningRules.maxFloorFactor}
                 </span>
                 <span
@@ -396,7 +396,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Maximum Ground Coverage
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-fg-secondary text-[11px]">
                   Limit: {zoningRules.maxCoveragePct}%
                 </span>
                 <span
@@ -429,7 +429,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Street Boundary Setback
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-fg-secondary text-[11px]">
                   Limit: {zoningRules.streetSetbackM ?? 3.5}m
                 </span>
                 <span
@@ -462,7 +462,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Common Boundary Setback (Side/Rear)
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-fg-secondary text-[11px]">
                   Limit: {zoningRules.commonSetbackM ?? 3.0}m
                 </span>
                 <span
@@ -530,7 +530,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 type="checkbox"
                 checked={simHeritage}
                 onChange={(e) => setSimHeritage(e.target.checked)}
-                className="rounded border-surface-300 text-primary-500 focus-ring"
+                className="rounded border-border-default text-primary-500 focus-ring"
               />
               Grade 1/2 Heritage Site
             </label>
@@ -540,7 +540,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 type="checkbox"
                 checked={simCoastal}
                 onChange={(e) => setSimCoastal(e.target.checked)}
-                className="rounded border-surface-300 text-primary-500 focus-ring"
+                className="rounded border-border-default text-primary-500 focus-ring"
               />
               Coastal Hazard Setback
             </label>
@@ -550,7 +550,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 type="checkbox"
                 checked={simFlood}
                 onChange={(e) => setSimFlood(e.target.checked)}
-                className="rounded border-surface-300 text-primary-500 focus-ring"
+                className="rounded border-border-default text-primary-500 focus-ring"
               />
               1:100yr Floodline Corridor
             </label>
@@ -560,7 +560,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 type="checkbox"
                 checked={simRoad}
                 onChange={(e) => setSimRoad(e.target.checked)}
-                className="rounded border-surface-300 text-primary-500 focus-ring"
+                className="rounded border-border-default text-primary-500 focus-ring"
               />
               Transport Road Reserve
             </label>
@@ -626,7 +626,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
 
       {/* 6. Statutory Disclaimer Box */}
       <div className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100/50 dark:bg-surface-800/50 p-3.5 flex items-start gap-2.5 text-xs text-surface-600 dark:text-surface-400 leading-relaxed">
-        <Info className="w-4 h-4 shrink-0 text-surface-500 mt-0.5" />
+        <Info className="w-4 h-4 shrink-0 text-fg-secondary mt-0.5" />
         <p>
           <span className="font-bold text-surface-800 dark:text-surface-200">
             Statutory Notice:{' '}

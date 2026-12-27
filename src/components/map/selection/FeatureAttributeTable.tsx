@@ -263,14 +263,14 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <label htmlFor="attribute-table-search" className="sr-only">Search features</label>
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-surface-400" />
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-secondary" />
             <input
               id="attribute-table-search"
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search attributes"
-              className="min-h-[34px] w-40 rounded-md border border-surface-200 bg-surface-50 pl-7 pr-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100 sm:w-56"
+              className="min-h-[34px] w-40 rounded-md border border-surface-200 bg-surface-50 pl-7 pr-2 text-xs text-surface-900 placeholder:text-fg-secondary dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100 sm:w-56"
             />
           </div>
           <button
@@ -308,11 +308,11 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
       </header>
 
       {features === null ? (
-        <p className="p-4 text-xs text-surface-500">Loading features…</p>
+        <p className="p-4 text-xs text-fg-secondary">Loading features…</p>
       ) : features.length === 0 ? (
-        <p className="p-4 text-xs text-surface-500">No selectable vector features are loaded. Enable a vector layer.</p>
+        <p className="p-4 text-xs text-fg-secondary">No selectable vector features are loaded. Enable a vector layer.</p>
       ) : sorted.length === 0 ? (
-        <p className="p-4 text-xs text-surface-500">
+        <p className="p-4 text-xs text-fg-secondary">
           No features match the current search{isCitywide ? '' : ' and geographic scope'}.
         </p>
       ) : (

@@ -315,7 +315,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
             {/* Basemap Selection Grid */}
             <div className="mb-3">
-              <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1.5">
+              <span className="text-[11px] font-bold tracking-normal text-fg-secondary block mb-1.5">
                 Basemap Style
               </span>
               <div className="grid grid-cols-2 gap-1.5">
@@ -339,7 +339,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                         <span className="truncate flex-1">{styleOpt.label}</span>
                         {isSelected && <Check className="w-3.5 h-3.5 text-primary-500 shrink-0 ml-1" />}
                       </div>
-                      <span className="text-[11px] text-surface-400 font-light mt-0.5 line-clamp-1">{styleOpt.desc}</span>
+                      <span className="text-[11px] text-fg-secondary font-light mt-0.5 line-clamp-1">{styleOpt.desc}</span>
                     </button>
                   );
                 })}
@@ -348,7 +348,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
             {/* Overlays Section */}
             <div className="mb-3 pt-2 border-t border-surface-200/70 dark:border-surface-700/60">
-              <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1.5">
+              <span className="text-[11px] font-bold tracking-normal text-fg-secondary block mb-1.5">
                 Dynamic Overlays
               </span>
               <div className="space-y-1">
@@ -375,7 +375,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
                 {onToggleHeatmap && (
                   <div className="pt-1">
-                    <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1">Heatmap Density Mode</span>
+                    <span className="text-[11px] font-bold tracking-normal text-fg-secondary block mb-1">Heatmap Density Mode</span>
                     <div className="grid grid-cols-2 gap-1">
                       {(['none', 'valuation', 'price_sqm', 'zoning_density'] as HeatmapMode[]).map((mode) => (
                         <button
@@ -402,7 +402,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
             {/* Map Presets Section */}
             <div className="mb-3 pt-2 border-t border-surface-200/70 dark:border-surface-700/60">
-              <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1.5">
+              <span className="text-[11px] font-bold tracking-normal text-fg-secondary block mb-1.5">
                 Map Presets
               </span>
               <MapPresetSelector
@@ -424,7 +424,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             {/* Quick Location Jumps */}
             {onJumpToLocation && (
               <div className="pt-2 border-t border-surface-200/70 dark:border-surface-700/60">
-                <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1.5">
+                <span className="text-[11px] font-bold tracking-normal text-fg-secondary block mb-1.5">
                   Cape Town Nodes
                 </span>
                 <div className="grid grid-cols-2 gap-1">
@@ -482,7 +482,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
               data-overlay-id="quota-monitor-flyout"
               className="absolute bottom-0 right-full mr-3 w-48 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 p-2.5 backdrop-blur-md shadow-xl overflow-hidden"
             >
-              <div className="flex items-center justify-between text-[11px] text-surface-500 font-mono tabular-nums mb-1.5">
+              <div className="flex items-center justify-between text-[11px] text-fg-secondary font-mono tabular-nums mb-1.5">
                 <span className="flex items-center gap-1 font-semibold text-surface-700 dark:text-surface-300">
                   <Gauge className="w-3 h-3 text-primary-400" /> API requests
                 </span>

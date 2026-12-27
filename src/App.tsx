@@ -277,7 +277,7 @@ function renderManifestRouteElement(route: AppRouteTableEntry): React.ReactEleme
   if (route.path === 'map3d') {
     return (
       <Suspense fallback={
-        <div className="flex h-screen w-full items-center justify-center bg-surface-900">
+        <div className="flex h-screen w-full items-center justify-center bg-inverse">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" />
         </div>
       }>
@@ -311,11 +311,11 @@ const LoadingFallback = () => (
   <div
     role="status"
     aria-live="polite"
-    className="flex items-center justify-center h-full w-full bg-surface-50"
+    className="flex items-center justify-center h-full w-full bg-canvas"
   >
     <div className="flex flex-col items-center">
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mb-2"></div>
-      <p className="text-xs text-surface-500">Loading module...</p>
+      <p className="text-xs text-fg-secondary">Loading module...</p>
     </div>
   </div>
 );

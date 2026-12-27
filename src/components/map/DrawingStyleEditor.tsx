@@ -155,36 +155,36 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
   };
 
   return (
-    <Card className="w-80 max-w-[calc(100vw-2rem)] shadow-2xl border-none bg-surface-50 rounded-2xl overflow-hidden">
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 p-5 bg-surface-50">
-        <CardTitle className="text-sm font-bold flex items-center gap-2 text-surface-900">
+    <Card className="w-80 max-w-[calc(100vw-2rem)] shadow-2xl border-none bg-elevated rounded-2xl overflow-hidden">
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 p-5 bg-canvas">
+        <CardTitle className="text-sm font-bold flex items-center gap-2 text-fg-primary">
           <Palette className="h-4 w-4 text-primary-500" />
           Drawing Properties
         </CardTitle>
-        <button onClick={onClose} aria-label="Close drawing style editor" className="p-1.5 hover:bg-surface-200 rounded-lg text-surface-400 hover:text-surface-900 transition-colors">
+        <button onClick={onClose} aria-label="Close drawing style editor" className="p-1.5 hover:bg-muted rounded-lg text-fg-secondary hover:text-fg-primary transition-colors">
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
       </CardHeader>
       <CardContent className="p-5 space-y-5">
         <div className="space-y-1.5">
-          <label className="text-[10px] font-bold uppercase tracking-[0.1em] text-surface-400 ml-1">Title</label>
+          <label className="text-[10px] font-bold uppercase tracking-[0.1em] text-fg-secondary ml-1">Title</label>
           <Input 
             value={title} 
             onChange={(e) => onTitleChange(e.target.value)}
-            className="h-10 text-sm bg-surface-50 border-surface-100 rounded-lg"
+            className="h-10 text-sm bg-elevated border-border-default rounded-lg"
             placeholder="Drawing name"
           />
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-[10px] font-bold uppercase tracking-[0.1em] text-surface-400 ml-1 flex items-center gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-[0.1em] text-fg-secondary ml-1 flex items-center gap-1">
             <Building2 className="h-3 w-3" /> Project Association
           </label>
           <div className="space-y-2">
             <select
               value={projectId || ''}
               onChange={(e) => handleProjectSelect(e.target.value)}
-              className="w-full h-10 px-3 bg-surface-50 border border-surface-100 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-500/20 shadow-sm appearance-none font-medium"
+              className="w-full h-10 px-3 bg-elevated border border-border-default rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-500/20 shadow-sm appearance-none font-medium"
             >
               <option value="">No Project</option>
               <option value="new">+ Create New Project...</option>
@@ -199,7 +199,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
                   value={newProjectTitle}
                   onChange={(e) => setNewProjectTitle(e.target.value)}
                   placeholder="New Title"
-                  className="h-9 text-xs bg-surface-50 border-primary-100 flex-1"
+                  className="h-9 text-xs bg-elevated border-primary-100 flex-1"
                 />
                 <Button 
                   onClick={handleCreateProject}
@@ -215,14 +215,14 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-[10px] font-bold uppercase tracking-[0.1em] text-surface-400 ml-1 flex items-center gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-[0.1em] text-fg-secondary ml-1 flex items-center gap-1">
             <ImageIcon className="h-3 w-3" /> Image Annotation
           </label>
           <div className="flex gap-2">
             <Input 
               value={imageUrl || ''} 
               onChange={(e) => onImageUrlChange(e.target.value || null)}
-              className="h-10 text-[10px] bg-surface-50 border-surface-100 rounded-lg flex-1"
+              className="h-10 text-[10px] bg-elevated border-border-default rounded-lg flex-1"
               placeholder="URL or upload"
             />
             <input
@@ -237,18 +237,18 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               size="sm"
               variant="ghost"
               icon={isUploadingImage ? Loader2 : Upload}
-              iconClassName={isUploadingImage ? 'text-primary-600 animate-spin' : 'text-surface-400'}
+              iconClassName={isUploadingImage ? 'text-primary-600 animate-spin' : 'text-fg-secondary'}
               label={isUploadingImage ? 'Uploading style image' : 'Upload style image'}
               disabled={isUploadingImage}
               onClick={() => fileInputRef.current?.click()}
-              className="border border-surface-200"
+              className="border border-border-default"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-4 pt-2">
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Stroke</label>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">Stroke</label>
             <div className="flex gap-2">
                <input 
                  type="color" 
@@ -259,27 +259,27 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
                <Input 
                  value={localStroke}
                  onChange={(e) => handleStrokeInput(e.target.value)}
-                 className="h-9 text-[10px] font-mono px-2 bg-surface-50"
+                 className="h-9 text-[10px] font-mono px-2 bg-canvas"
                  maxLength={7}
                />
             </div>
           </div>
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Width</label>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">Width</label>
             <Input 
               type="number"
               min="1" 
               max="15"
               value={style.strokeWidth} 
               onChange={(e) => handleChange('strokeWidth', parseInt(e.target.value))}
-              className="h-9 text-xs bg-surface-50"
+              className="h-9 text-xs bg-canvas"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Fill</label>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">Fill</label>
             <div className="flex gap-2">
               <input 
                 type="color" 
@@ -290,13 +290,13 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
                <Input 
                  value={localFill}
                  onChange={(e) => handleFillInput(e.target.value)}
-                 className="h-9 text-[10px] font-mono px-2 bg-surface-50"
+                 className="h-9 text-[10px] font-mono px-2 bg-canvas"
                  maxLength={7}
                />
             </div>
           </div>
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Opacity</label>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">Opacity</label>
             <Input 
               type="number" 
               step="0.1"
@@ -304,12 +304,12 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               max="1"
               value={style.fillOpacity} 
               onChange={(e) => handleChange('fillOpacity', parseFloat(e.target.value))}
-              className="h-9 text-xs bg-surface-50"
+              className="h-9 text-xs bg-canvas"
             />
           </div>
         </div>
 
-        <div className="flex gap-3 pt-3 border-t border-surface-50">
+        <div className="flex gap-3 pt-3 border-t border-border-default">
           <Button 
             variant="ghost" 
             onClick={() => onStyleChange({
@@ -318,7 +318,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               fillOpacity: 0.2,
               strokeWidth: 2
             })} 
-            className="flex-1 h-11 text-xs font-bold text-surface-500 hover:bg-surface-50 rounded-xl"
+            className="flex-1 h-11 text-xs font-bold text-fg-secondary hover:bg-muted rounded-xl"
           >
             Reset
           </Button>

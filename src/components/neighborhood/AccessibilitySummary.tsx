@@ -129,7 +129,7 @@ export const AccessibilitySummary: React.FC<AccessibilitySummaryProps> = ({
 
       {/* Routes API Notice */}
       <div className="flex items-start gap-2.5 p-3 rounded-lg bg-surface-100 dark:bg-surface-800/40 border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300">
-        <Route className="w-4 h-4 text-surface-400 shrink-0 mt-0.5" />
+        <Route className="w-4 h-4 text-fg-secondary shrink-0 mt-0.5" />
         <div className="text-xs leading-relaxed">
           <span className="font-semibold text-surface-800 dark:text-surface-200">Route Distance:</span>{' '}
           Turn-by-turn route calculations are currently unconfigured on this environment (

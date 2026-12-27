@@ -228,7 +228,7 @@ export const TenantsPage: React.FC = () => {
           <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display">
             CapeWise — Multi-Tenant GIS Directory
           </h1>
-          <p className="text-surface-500 text-xs mt-1">
+          <p className="text-fg-secondary text-xs mt-1">
             Registered organization workspaces, configuration scopes, and service accounts.
           </p>
         </div>
@@ -274,7 +274,7 @@ export const TenantsPage: React.FC = () => {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
             <caption className="sr-only">Registered tenant organizations with workspace, admin contact, license tier and creation date.</caption>
-            <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
+            <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
                 <th scope="col" className="py-3 px-4">Organization Name</th>
                 <th scope="col" className="py-3 px-4">Workspace ID</th>
@@ -287,13 +287,13 @@ export const TenantsPage: React.FC = () => {
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-surface-400">
+                  <td colSpan={6} className="py-8 text-center text-fg-secondary">
                     Querying multi-tenant entries...
                   </td>
                 </tr>
               ) : filteredTenants.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-surface-400">
+                  <td colSpan={6} className="py-8 text-center text-fg-secondary">
                     No organizations match the search criteria.
                   </td>
                 </tr>

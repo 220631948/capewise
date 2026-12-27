@@ -750,7 +750,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           {isDrawing ? (
             <Layers className="h-4 w-4 text-primary-500 shrink-0" />
           ) : (
-            <Info className="h-4 w-4 text-surface-400 shrink-0" />
+            <Info className="h-4 w-4 text-fg-secondary shrink-0" />
           )}
           <span className="tabular-nums font-mono font-bold break-words">
             {isDrawing ? (feature.erfNumber || 'User Drawing') : (feature ? `ERF ${feature.erfNumber || feature.id}` : 'Feature Details')}
@@ -859,13 +859,13 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               value={resolvedActiveTab}
               className="mt-0 flex flex-col items-center justify-center text-center py-8 px-4 flex-1"
             >
-              <div className="h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center text-surface-400 mb-4">
+              <div className="h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center text-fg-secondary mb-4">
                 <MapPin className="h-5 w-5" />
               </div>
               <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100 mb-1">
                 Select a feature to inspect details
               </h3>
-              <p className="text-xs text-surface-500 leading-relaxed max-w-[200px] mb-4">
+              <p className="text-xs text-fg-secondary leading-relaxed max-w-[200px] mb-4">
                 Click on any land parcel, zoning boundary, or data point on the map to view source-verified attributes.
               </p>
               <DataStatusBanner variant="warning" className="text-left w-full" globalAlert={true} />
@@ -880,7 +880,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Title</span>
+                  <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Title</span>
                   <p className="text-sm font-semibold text-surface-900 dark:text-surface-100 tabular-nums font-mono">
                     {feature.erfNumber || 'Untitled Drawing'}
                   </p>
@@ -889,14 +889,14 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 <TabsContent value="overview" className="mt-0 space-y-4 pt-2">
                     <div className="grid grid-cols-2 gap-3">
                       <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 flex flex-col justify-center">
-                        <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Geometry</span>
+                        <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Geometry</span>
                         <p className="text-xs font-mono text-surface-700 dark:text-surface-300">
                           {feature.geometry?.type}
                         </p>
                       </div>
                       {drawingMetrics && (drawingMetrics.area || drawingMetrics.length) ? (
                         <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 flex flex-col justify-center">
-                          <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">
+                          <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">
                             {drawingMetrics.area ? 'Area / Perimeter' : 'Length'}
                           </span>
                           <p className="tabular-nums font-mono text-xs font-semibold text-surface-700 dark:text-surface-300">
@@ -907,7 +907,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                         </div>
                       ) : (
                         <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 flex flex-col justify-center">
-                          <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Project</span>
+                          <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Project</span>
                           <p className="text-xs font-mono text-surface-700 dark:text-surface-300">
                             {feature.allotmentArea?.replace('Project: ', '') || 'None'}
                           </p>
@@ -916,7 +916,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                     </div>
 
                     <div className="pt-2">
-                      <h4 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-2">
+                      <h4 className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary mb-2">
                         Style Properties
                       </h4>
                       <div className="space-y-1">
@@ -927,7 +927,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                                 key={key}
                                 className="flex justify-between text-xs border-b border-surface-100 dark:border-surface-800 pb-1"
                               >
-                                <span className="text-surface-500">{key}</span>
+                                <span className="text-fg-secondary">{key}</span>
                                 <span className="tabular-nums font-mono text-surface-900 dark:text-surface-100">{String(value)}</span>
                               </div>
                             )
@@ -976,7 +976,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                       </Button>
                     </div>
                     {featureAnnotations.length === 0 ? (
-                      <p className="text-xs text-surface-500 italic">No notes linked to this drawing.</p>
+                      <p className="text-xs text-fg-secondary italic">No notes linked to this drawing.</p>
                     ) : (
                       <div className="space-y-2">
                         <Suspense fallback={null}>
@@ -1025,7 +1025,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               </TabsContent>
               {hasSectionalScheme && (
                 <TabsContent value="scheme-units" className="mt-0">
-                  <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading scheme units...</div>}>
+                  <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading scheme units...</div>}>
                     <SectionalUnitsTab {...tabContext} />
                   </Suspense>
                 </TabsContent>
@@ -1206,7 +1206,7 @@ export const RightDetailDrawer = React.memo<RightDetailDrawerProps>((props) => {
             </Button>
           </div>
           <div className="flex-1 overflow-y-auto p-4">
-            <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading portfolio summary...</div>}>
+            <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading portfolio summary...</div>}>
               <MultiParcelPortfolioSummary
                 selectedParcels={props.selectedParcels}
                 onSelectParcel={props.onSelectSingleParcel}

@@ -144,7 +144,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
           value: monthlyRates,
           icon: CircleDollarSign,
           color: 'text-state-success',
-          bgColor: 'bg-surface-900/60 border-surface-800',
+          bgColor: 'bg-inverse/60 border-surface-800',
           formula: isCommercial
             ? `Post-SAPOA Valuation x ${postSapoa.rateFactor.toFixed(6)}`
             : `(Valuation - R${postSapoa.exemptValueZar.toLocaleString()} exempt) x ${postSapoa.rateFactor.toFixed(6)}`
@@ -155,7 +155,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
           value: monthlyWaterBase,
           icon: Droplet,
           color: 'text-primary-400',
-          bgColor: 'bg-surface-900/60 border-surface-800',
+          bgColor: 'bg-inverse/60 border-surface-800',
           formula: utilitiesVerified ? 'Annexure 6 Verified Tariff' : 'Pending Primary Annexure 6 PDF'
         },
         {
@@ -164,7 +164,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
           value: monthlySanitationBase,
           icon: Zap,
           color: 'text-state-warning',
-          bgColor: 'bg-surface-900/60 border-surface-800',
+          bgColor: 'bg-inverse/60 border-surface-800',
           formula: utilitiesVerified ? 'Annexure 6 Verified Tariff' : 'Pending Primary Annexure 6 PDF'
         },
         {
@@ -173,7 +173,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
           value: monthlyRefuseCharge,
           icon: Trash2,
           color: 'text-state-error',
-          bgColor: 'bg-surface-900/60 border-surface-800',
+          bgColor: 'bg-inverse/60 border-surface-800',
           formula: utilitiesVerified ? 'Annexure 6 Verified Tariff' : 'Pending Primary Annexure 6 PDF'
         }
       ],
@@ -192,7 +192,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
     return (
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 animate-pulse">
         {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="bg-surface-900 border border-surface-800 rounded-xl p-4 h-32"></div>
+          <div key={i} className="bg-inverse border border-surface-800 rounded-xl p-4 h-32"></div>
         ))}
       </div>
     );
@@ -200,16 +200,16 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
 
   if (!scorecardReport) {
     return (
-      <div className="bg-surface-900 border border-surface-800 rounded-xl p-5 text-center text-surface-300 space-y-3">
+      <div className="bg-inverse border border-surface-800 rounded-xl p-5 text-center text-fg-inverse space-y-3">
         <p className="text-xs font-semibold">Insufficient Verified Valuation for Rates Calculation</p>
-        <p className="text-[11px] text-surface-400">
+        <p className="text-[11px] text-fg-secondary">
           Select a parcel with a verified GV2025 valuation or run a custom calculation.
         </p>
         {onOpenRatesCalculator ? (
           <button
             type="button"
             onClick={onOpenRatesCalculator}
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-fg-inverse text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Calculator className="w-3.5 h-3.5" aria-hidden />
             <span>Open Rates Calculator</span>
@@ -217,7 +217,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
         ) : (
           <Link
             to="/rates"
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-fg-inverse text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Calculator className="w-3.5 h-3.5" aria-hidden />
             <span>Open Rates Calculator</span>
@@ -237,23 +237,23 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
             <div 
               key={item.id} 
               className={cn(
-                "p-4 border rounded-xl flex flex-col justify-between transition-all duration-300 bg-surface-900/60 shadow-lg hover:translate-y-[-2px]",
+                "p-4 border rounded-xl flex flex-col justify-between transition-all duration-300 bg-inverse/60 shadow-lg hover:translate-y-[-2px]",
                 item.bgColor
               )}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-surface-400 tracking-tight">{item.name}</span>
+                <span className="text-[11px] font-medium text-fg-secondary tracking-tight">{item.name}</span>
                 <IconComponent className={cn("w-4 h-4", item.color)} />
               </div>
               
               <div className="mt-4 space-y-1">
-                <span className="text-xl md:text-2xl font-mono font-bold tracking-tight text-surface-100">
+                <span className="text-xl md:text-2xl font-mono font-bold tracking-tight text-fg-inverse">
                   {formatZar(item.value)}
                   {item.value !== null && (
-                    <span className="text-xs font-normal text-surface-500 font-sans"> /mo</span>
+                    <span className="text-xs font-normal text-fg-secondary font-sans"> /mo</span>
                   )}
                 </span>
-                <span className="block text-[8px] font-mono text-surface-500 truncate" title={item.formula}>
+                <span className="block text-[8px] font-mono text-fg-secondary truncate" title={item.formula}>
                   {item.formula}
                 </span>
               </div>
@@ -263,10 +263,10 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
       </div>
 
       {/* Aggregate Valuation Band Summary Panel */}
-      <div className="bg-surface-900 border border-surface-800 rounded-xl p-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+      <div className="bg-inverse border border-surface-800 rounded-xl p-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
         <div className="space-y-1.5 flex-1 select-none">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-bold text-surface-100 flex items-center gap-1.5">
+            <span className="text-xs font-bold text-fg-inverse flex items-center gap-1.5">
               <Receipt className="w-4 h-4 text-primary-400" />
               {scorecardReport.activeBand.name}
             </span>
@@ -274,19 +274,19 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
               FY2026/27 Post-SAPOA
             </span>
           </div>
-          <p className="text-xs text-surface-400 tracking-normal leading-relaxed text-justify">
+          <p className="text-xs text-fg-secondary tracking-normal leading-relaxed text-justify">
             {scorecardReport.activeBand.desc} Rates reflect FY2026/27 post-SAPOA uniform factor (legacy FY2025: {formatZar(scorecardReport.legacyMonthlyRates)}/mo).
             Exclusion: {formatZar(scorecardReport.exemptValue)} exempt, net rateable: {formatZar(scorecardReport.taxableValue)}.
           </p>
         </div>
 
         {/* Aggregated Bill Card */}
-        <div className="w-full lg:w-auto shrink-0 bg-surface-900/60 border border-surface-800 p-3 rounded-lg flex items-center justify-between lg:justify-end gap-4 flex-wrap">
+        <div className="w-full lg:w-auto shrink-0 bg-inverse/60 border border-surface-800 p-3 rounded-lg flex items-center justify-between lg:justify-end gap-4 flex-wrap">
           <div className="text-left lg:text-right">
-            <span className="text-[9px] text-surface-500 uppercase tracking-widest font-mono select-none">Rates Only (Excl. Pending Utilities)</span>
+            <span className="text-[9px] text-fg-secondary uppercase tracking-widest font-mono select-none">Rates Only (Excl. Pending Utilities)</span>
             <span className="block text-lg font-mono font-black text-primary-400 mt-0.5">
               {formatZar(scorecardReport.totalBill)}
-              <span className="text-xs font-normal text-surface-500 font-sans">/mo</span>
+              <span className="text-xs font-normal text-fg-secondary font-sans">/mo</span>
             </span>
           </div>
 
@@ -294,7 +294,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
             <button
               type="button"
               onClick={onOpenRatesCalculator}
-              className="px-3 py-2 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-surface-50 rounded-md text-[11px] flex items-center gap-1 font-semibold cursor-pointer"
+              className="px-3 py-2 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-fg-inverse rounded-md text-[11px] flex items-center gap-1 font-semibold cursor-pointer"
             >
               <Calculator className="w-3.5 h-3.5" aria-hidden />
               <span>Calculator</span>
@@ -302,7 +302,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
           ) : (
             <Link
               to="/rates"
-              className="px-3 py-2 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-surface-50 rounded-md text-[11px] flex items-center gap-1 font-semibold"
+              className="px-3 py-2 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-fg-inverse rounded-md text-[11px] flex items-center gap-1 font-semibold"
             >
               <Calculator className="w-3.5 h-3.5" aria-hidden />
               <span>Calculator</span>
@@ -313,7 +313,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
             href="https://www.capetown.gov.za/Family%20and%20home/Residential-utility-services/Residential-billing-and-payments/tariffs-and-charges" 
             target="_blank" 
             rel="noopener noreferrer"
-            className="px-3 py-2 min-h-[44px] bg-surface-800 hover:bg-surface-700 border border-surface-700 text-surface-200 hover:text-surface-50 rounded-md text-[10px] flex items-center gap-1 font-semibold transition-all"
+            className="px-3 py-2 min-h-[44px] bg-inverse hover:bg-surface-700 border border-surface-700 text-fg-inverse hover:text-surface-50 rounded-md text-[10px] flex items-center gap-1 font-semibold transition-all"
           >
             <span>Official Tariffs</span>
             <ExternalLink className="w-3 h-3" />
@@ -322,8 +322,8 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
       </div>
 
       {/* POPIA Privacy Notification Shield */}
-      <div className="p-3 bg-surface-900/45 border border-surface-900 rounded-lg flex items-start gap-2 text-[10px] text-surface-500 leading-normal select-none">
-        <ShieldAlert className="w-4 h-4 text-surface-600 shrink-0 mt-0.5" />
+      <div className="p-3 bg-inverse/45 border border-surface-900 rounded-lg flex items-start gap-2 text-[10px] text-fg-inverse/80 leading-normal select-none">
+        <ShieldAlert className="w-4 h-4 text-fg-secondary shrink-0 mt-0.5" />
         <p className="text-justify leading-relaxed">
           <strong>POPIA Safeguard & Disclaimer:</strong> Personal ownership ledger indicators are fully scrubbed under Section 18 of the South African Protection of Personal Information Act. Estimates are strictly advisory and reflect standardized CoCT spatial planning tariffs. Actual charges depend on functional consumption and sub-metering configurations.
         </p>

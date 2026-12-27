@@ -136,19 +136,19 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
       {/* Target Parcel Summary */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-surface-100 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200 dark:border-surface-700/50">
         <div>
-          <span className="text-surface-500 block">Target ERF</span>
+          <span className="text-fg-secondary block">Target ERF</span>
           <span className="font-semibold font-mono">ERF {erfNumber}</span>
         </div>
         <div>
-          <span className="text-surface-500 block">Site Extent</span>
+          <span className="text-fg-secondary block">Site Extent</span>
           <span className="font-semibold">{parcelAreaM2.toLocaleString()} m²</span>
         </div>
         <div>
-          <span className="text-surface-500 block">DMS Scheme</span>
+          <span className="text-fg-secondary block">DMS Scheme</span>
           <span className="font-semibold text-primary-600">{zoningCode} (CoCT)</span>
         </div>
         <div>
-          <span className="text-surface-500 block">Base Floor Factor</span>
+          <span className="text-fg-secondary block">Base Floor Factor</span>
           <span className="font-semibold">{baseBulk.floorFactor.toFixed(1)} FAR</span>
         </div>
       </div>
@@ -156,7 +156,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
       {/* Bulk Metrics Comparison Matrix */}
       <div className="grid grid-cols-2 gap-3 text-xs">
         <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700">
-          <span className="text-surface-500 font-medium block mb-1">DMS 2015 As-of-Right Envelope</span>
+          <span className="text-fg-secondary font-medium block mb-1">DMS 2015 As-of-Right Envelope</span>
           <div className="space-y-1">
             <div className="flex justify-between">
               <span>Max Height:</span>
@@ -240,7 +240,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-surface-500 block mb-1">Time of Day (Hour: {solarHour}:00)</label>
+              <label className="text-fg-secondary block mb-1">Time of Day (Hour: {solarHour}:00)</label>
               <input
                 type="range"
                 min={8}
@@ -253,7 +253,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
               />
             </div>
             <div>
-              <label className="text-surface-500 block mb-1">Season Month ({solarMonth === 6 ? 'Winter Solstice' : solarMonth === 12 ? 'Summer Solstice' : `Month ${solarMonth}`})</label>
+              <label className="text-fg-secondary block mb-1">Season Month ({solarMonth === 6 ? 'Winter Solstice' : solarMonth === 12 ? 'Summer Solstice' : `Month ${solarMonth}`})</label>
               <input
                 type="range"
                 min={1}

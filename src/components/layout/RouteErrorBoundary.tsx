@@ -164,27 +164,27 @@ class RouteErrorBoundaryInner extends Component<
       : 'An unexpected error prevented this view from rendering. Your navigation and session remain active—you can retry or switch to another page.';
 
     const cardClass = isPublicEditorial
-      ? 'w-full max-w-lg rounded-2xl border border-surface-800 bg-surface-900 p-6 sm:p-8 shadow-xl text-surface-50'
-      : 'w-full max-w-lg rounded-2xl border border-surface-200 bg-surface-50 p-6 sm:p-8 shadow-lg text-surface-900';
+      ? 'w-full max-w-lg rounded-2xl border border-surface-800 bg-inverse p-6 sm:p-8 shadow-xl text-fg-inverse'
+      : 'w-full max-w-lg rounded-2xl border border-border-default bg-elevated p-6 sm:p-8 shadow-lg text-fg-primary';
 
     const headingClass = isPublicEditorial
-      ? 'text-lg font-display font-bold text-surface-50'
-      : 'text-lg font-display font-bold text-surface-900';
+      ? 'text-lg font-display font-bold text-fg-inverse'
+      : 'text-lg font-display font-bold text-fg-primary';
 
     const bodyClass = isPublicEditorial
-      ? 'text-sm leading-relaxed text-surface-200'
-      : 'text-sm leading-relaxed text-surface-600';
+      ? 'text-sm leading-relaxed text-fg-inverse'
+      : 'text-sm leading-relaxed text-fg-secondary';
 
     const primaryBtnClass = isPublicEditorial
       ? 'min-h-[44px] cursor-pointer bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 border-0'
       : 'min-h-[44px] cursor-pointer';
 
     const secondaryBtnClass = isPublicEditorial
-      ? 'min-h-[44px] cursor-pointer bg-surface-800 text-surface-50 hover:bg-surface-700 border border-surface-700'
+      ? 'min-h-[44px] cursor-pointer bg-inverse text-fg-inverse hover:bg-surface-700 border border-surface-700'
       : 'min-h-[44px] cursor-pointer';
 
     const outlineBtnClass = isPublicEditorial
-      ? 'min-h-[44px] cursor-pointer border-surface-700 bg-transparent text-surface-200 hover:bg-surface-800 hover:text-surface-50'
+      ? 'min-h-[44px] cursor-pointer border-surface-700 bg-transparent text-fg-inverse hover:bg-surface-800 hover:text-surface-50'
       : 'min-h-[44px] cursor-pointer';
 
     return (
@@ -257,15 +257,15 @@ class RouteErrorBoundaryInner extends Component<
             <details
               className={
                 isPublicEditorial
-                  ? 'mt-6 rounded-xl border border-surface-800 bg-surface-800 p-3 text-xs text-surface-200'
-                  : 'mt-6 rounded-xl border border-surface-200 bg-surface-100 p-3 text-xs text-surface-700'
+                  ? 'mt-6 rounded-xl border border-surface-800 bg-inverse p-3 text-xs text-fg-inverse'
+                  : 'mt-6 rounded-xl border border-border-default bg-muted p-3 text-xs text-fg-primary'
               }
             >
               <summary
                 className={
                   isPublicEditorial
-                    ? 'cursor-pointer font-mono font-semibold text-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded'
-                    : 'cursor-pointer font-mono font-semibold text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded'
+                    ? 'cursor-pointer font-mono font-semibold text-fg-inverse focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded'
+                    : 'cursor-pointer font-mono font-semibold text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded'
                 }
               >
                 Developer Diagnostics (hidden in production)
@@ -277,8 +277,8 @@ class RouteErrorBoundaryInner extends Component<
                 <pre
                   className={
                     isPublicEditorial
-                      ? 'mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-surface-300'
-                      : 'mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-surface-600'
+                      ? 'mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-fg-inverse'
+                      : 'mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-fg-secondary'
                   }
                 >
                   {this.state.componentStack}

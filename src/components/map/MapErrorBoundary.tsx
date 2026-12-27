@@ -63,24 +63,24 @@ export class MapErrorBoundary extends React.Component<Props, State> {
         <div
           role="alert"
           aria-live="assertive"
-          className="flex h-full min-h-[400px] items-center justify-center bg-surface-100 p-6"
+          className="flex h-full min-h-[400px] items-center justify-center bg-muted p-6"
         >
-          <div className="w-full max-w-md rounded-2xl border border-surface-200 bg-surface-50 p-6 text-center shadow-md space-y-4">
+          <div className="w-full max-w-md rounded-2xl border border-border-default bg-elevated p-6 text-center shadow-md space-y-4">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-state-error/30 bg-state-error/10 text-state-error">
               <AlertTriangle className="h-6 w-6" aria-hidden="true" />
             </div>
             <div className="space-y-1.5">
-              <h2 className="text-lg font-display font-semibold text-surface-900">
+              <h2 className="text-lg font-display font-semibold text-fg-primary">
                 {this.props.fallbackTitle || 'Map failed to load'}
               </h2>
-              <p className="text-sm text-surface-600">
+              <p className="text-sm text-fg-secondary">
                 An unexpected rendering issue interrupted the map view. Retry to reload the map canvas.
               </p>
             </div>
             <button
               type="button"
               onClick={this.handleReset}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400 shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-fg-on-primary dark:hover:bg-primary-400 shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
               <span>Retry</span>

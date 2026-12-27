@@ -355,14 +355,14 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                   Nearby Amenities ({profileResult.totalAmenitiesCount})
                 </h5>
               </div>
-              <span className="text-[11px] text-surface-400 capitalize">
+              <span className="text-[11px] text-fg-secondary capitalize">
                 Source: {profileResult.provider}
               </span>
             </div>
 
             {/* Filter Search Input */}
             <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-fg-secondary" />
               <input
                 type="text"
                 value={searchQuery}

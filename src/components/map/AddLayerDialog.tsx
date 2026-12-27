@@ -138,7 +138,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
       <DialogContent
         size="sm"
         hideCloseButton
-        className="bg-surface-50 rounded-2xl shadow-2xl p-6 gap-0 text-surface-900 border-none overflow-hidden"
+        className="bg-elevated rounded-2xl shadow-2xl p-6 gap-0 text-fg-primary border-none overflow-hidden"
       >
         <div className="flex items-start justify-between mb-1">
           <DialogTitle className="text-xl font-bold tracking-tight">Add Map Layer</DialogTitle>
@@ -147,12 +147,12 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             size="icon"
             onClick={onClose}
             aria-label="Close Add Layer Dialog"
-            className="rounded-full min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 -mr-2 -mt-2"
+            className="rounded-full min-h-[44px] min-w-[44px] text-fg-secondary hover:text-fg-primary -mr-2 -mt-2"
           >
             <X className="h-4 w-4" />
           </Button>
         </div>
-        <DialogDescription className="text-[11px] text-surface-500 mb-4 font-medium leading-relaxed">
+        <DialogDescription className="text-[11px] text-fg-secondary mb-4 font-medium leading-relaxed">
           Import data via URL or upload a GeoJSON, KML, KMZ, or zipped Shapefile.
         </DialogDescription>
         
@@ -168,27 +168,27 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
 
           <TabsContent value="url" className="mt-0 space-y-4 animate-in fade-in-50 slide-in-from-left-2">
             <div className="space-y-1.5">
-               <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Identity Reference</label>
+               <label className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary ml-1">Identity Reference</label>
                <Input 
                  value={label} 
                  onChange={e => setLabel(e.target.value)}
                  placeholder="e.g. Cadastre Overlay"
-                 className="h-10 bg-surface-50 border-surface-100 text-xs rounded-lg"
+                 className="h-10 bg-elevated border-border-default text-xs rounded-lg"
                />
             </div>
 
             <div className="space-y-1.5">
-               <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Source Connection</label>
+               <label className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary ml-1">Source Connection</label>
                <Input 
                  value={url} 
                  onChange={e => setUrl(e.target.value)}
                  placeholder="https://example.com/data.geojson"
-                 className="h-10 bg-surface-50 border-surface-100 font-mono text-[10px] rounded-lg"
+                 className="h-10 bg-elevated border-border-default font-mono text-[10px] rounded-lg"
                />
             </div>
             
             {!detectedService ? (
-              <Button onClick={handleDetect} disabled={isDetecting || !url} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50">
+              <Button onClick={handleDetect} disabled={isDetecting || !url} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-fg-inverse">
                  {isDetecting ? 'Sensing Service Type...' : 'Analyze & Inject'}
               </Button>
             ) : (
@@ -229,16 +229,16 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                   }
                 }}
               >
-                <FolderUp className="w-8 h-8 text-surface-400 mb-3" aria-hidden="true" />
+                <FolderUp className="w-8 h-8 text-fg-secondary mb-3" aria-hidden="true" />
                 <p className="text-xs font-medium text-surface-700 dark:text-surface-300">Click to browse or drag file here</p>
-                <p className="text-[10px] text-surface-400 mt-1">Supports .geojson, .kml, .kmz, or zipped Shapefile (.zip) up to 25MB</p>
+                <p className="text-[10px] text-fg-secondary mt-1">Supports .geojson, .kml, .kmz, or zipped Shapefile (.zip) up to 25MB</p>
               </button>
             ) : (
               <div className="bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 p-4 rounded-xl relative">
                 <button 
                   onClick={() => setUploadFile(null)}
                   aria-label="Remove selected file"
-                  className="absolute top-2 right-2 p-1 bg-surface-50 dark:bg-surface-700 rounded-full text-surface-400 hover:text-state-error shadow-sm border border-surface-100 dark:border-surface-600"
+                  className="absolute top-2 right-2 p-1 bg-surface-50 dark:bg-surface-700 rounded-full text-fg-secondary hover:text-state-error shadow-sm border border-surface-100 dark:border-surface-600"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -248,12 +248,12 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                   </div>
                   <div className="min-w-0 pr-6">
                     <p className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate" title={uploadFile.name}>{uploadFile.name}</p>
-                    <p className="text-[10px] text-surface-500 font-mono mt-0.5">{(uploadFile.size / 1024).toFixed(1)} KB</p>
+                    <p className="text-[10px] text-fg-secondary font-mono mt-0.5">{(uploadFile.size / 1024).toFixed(1)} KB</p>
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                   <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Layer Name</label>
+                   <label className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary ml-1">Layer Name</label>
                    <Input 
                      value={uploadName} 
                      onChange={e => setUploadName(e.target.value)}
@@ -266,11 +266,11 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                     type="checkbox"
                     checked={enrichWithCoct}
                     onChange={(e) => setEnrichWithCoct(e.target.checked)}
-                    className="mt-0.5 rounded border-surface-300 text-primary-500 focus:ring-focus-ring"
+                    className="mt-0.5 rounded border-border-default text-primary-500 focus:ring-focus-ring"
                   />
                   <span className="text-[11px] text-surface-700 dark:text-surface-300 leading-snug">
                     <strong className="font-semibold">Enrich with CoCT cadastre &amp; zoning</strong>
-                    <span className="block text-[10px] text-surface-500">
+                    <span className="block text-[10px] text-fg-secondary">
                       Runs an async spatial lookup in the background to attach erf numbers, zoning, and official addresses.
                     </span>
                   </span>
@@ -290,7 +290,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               <Button 
                 onClick={handleUploadSubmit} 
                 disabled={!uploadFile || isImporting || !uploadName.trim() || !profile} 
-                className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50"
+                className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-fg-inverse"
               >
                  {isImporting ? 'Validating & Uploading...' : 'Upload & Validate Layer'}
               </Button>
@@ -332,7 +332,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
 
             {uploadError && <InlineAlert variant="error" className="text-[10px] font-medium animate-in shake-in-1">{uploadError}</InlineAlert>}
 
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-surface-200 bg-surface-100/70 px-3 py-2 text-[11px] text-surface-600">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border-default bg-muted/70 px-3 py-2 text-[11px] text-fg-secondary">
               <span>Need live CoCT cadastre &amp; zoning enrichment?</span>
               <Link
                 to="/app/import"
@@ -352,7 +352,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
         </Tabs>
         
         <div className="mt-6 flex justify-center">
-          <Button variant="ghost" onClick={onClose} className="h-9 text-surface-400 font-bold hover:text-surface-900 hover:bg-transparent text-[10px]">Close</Button>
+          <Button variant="ghost" onClick={onClose} className="h-9 text-fg-secondary font-bold hover:text-fg-primary hover:bg-transparent text-[10px]">Close</Button>
         </div>
       </DialogContent>
     </Dialog>

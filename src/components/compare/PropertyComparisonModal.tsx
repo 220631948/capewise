@@ -71,19 +71,19 @@ export const PropertyComparisonModal: React.FC = () => {
 
   if (isMinimized) {
     return (
-      <div className="fixed bottom-6 cursor-pointer left-1/2 -translate-x-1/2 z-dock bg-surface-50 rounded-full shadow-2xl border border-primary-200 px-5 py-3 flex items-center gap-4 animate-in slide-in-from-bottom-5">
+      <div className="fixed bottom-6 cursor-pointer left-1/2 -translate-x-1/2 z-dock bg-elevated rounded-full shadow-2xl border border-primary-200 px-5 py-3 flex items-center gap-4 animate-in slide-in-from-bottom-5">
         <div className="flex items-center gap-2">
           <div className="p-1.5 bg-primary-100 text-primary-700 rounded-full animate-pulse">
             <Scale className="w-4 h-4" />
           </div>
-          <span className="text-sm font-bold text-surface-900">{compareItems.length} Parcel{compareItems.length > 1 ? 's' : ''} Selected</span>
+          <span className="text-sm font-bold text-fg-primary">{compareItems.length} Parcel{compareItems.length > 1 ? 's' : ''} Selected</span>
         </div>
-        <p className="text-xs text-surface-500 hidden sm:block">Select another property to compare</p>
-        <div className="flex items-center gap-2 pl-4 border-l border-surface-200">
+        <p className="text-xs text-fg-secondary hidden sm:block">Select another property to compare</p>
+        <div className="flex items-center gap-2 pl-4 border-l border-border-default">
           <Button size="sm" onClick={() => setIsMinimized(false)} className="h-8 text-xs bg-primary-700 hover:bg-primary-800 text-white rounded-full px-4">
             Compare
           </Button>
-          <button onClick={clearCompare} aria-label="Clear all compared properties" className="p-1 hover:bg-surface-200 rounded-full text-surface-400 transition-colors">
+          <button onClick={clearCompare} aria-label="Clear all compared properties" className="p-1 hover:bg-muted rounded-full text-fg-secondary transition-colors">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -97,18 +97,18 @@ export const PropertyComparisonModal: React.FC = () => {
       <DialogContent
         size="6xl"
         hideCloseButton
-        className="bg-surface-50 border-surface-200 rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0"
+        className="bg-elevated border-border-default rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0"
       >
         
         {/* Header */}
-        <div className="p-5 border-b border-surface-200 flex items-center justify-between bg-surface-50 shrink-0">
+        <div className="p-5 border-b border-border-default flex items-center justify-between bg-elevated shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-primary-100 text-primary-700 rounded-xl">
               <Scale className="w-5 h-5" />
             </div>
             <div>
-              <DialogTitle className="font-bold text-surface-900 text-lg tracking-tight">Property Parity Comparison</DialogTitle>
-              <DialogDescription className="text-xs text-surface-500">Side-by-side analysis of spatial attributes and municipal evaluations</DialogDescription>
+              <DialogTitle className="font-bold text-fg-primary text-lg tracking-tight">Property Parity Comparison</DialogTitle>
+              <DialogDescription className="text-xs text-fg-secondary">Side-by-side analysis of spatial attributes and municipal evaluations</DialogDescription>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -118,14 +118,14 @@ export const PropertyComparisonModal: React.FC = () => {
             <Button variant="outline" size="sm" onClick={clearCompare} className="text-xs h-8">
               Clear All
             </Button>
-            <button onClick={() => setIsMinimized(true)} aria-label="Close comparison" className="p-2 hover:bg-surface-200/50 rounded-xl text-surface-400 transition-colors">
+            <button onClick={() => setIsMinimized(true)} aria-label="Close comparison" className="p-2 hover:bg-muted/50 rounded-xl text-fg-secondary transition-colors">
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
         {/* Content Body - Horizontal scroll if more than 2, but we mostly focus on dual */}
-        <div className="flex-1 overflow-x-auto p-6 bg-surface-100/50">
+        <div className="flex-1 overflow-x-auto p-6 bg-muted/50">
           <div className="flex gap-6 h-full min-w-max">
             {compareItems.map((item, index) => {
               const data = item.data;
@@ -136,27 +136,27 @@ export const PropertyComparisonModal: React.FC = () => {
                   : formatZar(Number(rawValuation), { fallback: 'Not recorded' });
 
               return (
-                <div key={`${item.id}-${index}`} className="w-[480px] bg-surface-50 rounded-2xl border border-surface-200 shadow-sm flex flex-col h-full overflow-hidden relative">
+                <div key={`${item.id}-${index}`} className="w-[480px] bg-elevated rounded-2xl border border-border-default shadow-sm flex flex-col h-full overflow-hidden relative">
                   <div className="absolute top-4 right-4 z-10">
                     <button 
                       onClick={() => removeFromCompare(item.id)}
                       aria-label="Remove property from comparison"
-                      className="p-1.5 bg-surface-50/80 hover:bg-state-error/15 hover:text-state-error text-surface-400 rounded-lg shadow-sm backdrop-blur-sm transition-all border border-surface-200"
+                      className="p-1.5 bg-elevated/80 hover:bg-state-error/15 hover:text-state-error text-fg-secondary rounded-lg shadow-sm backdrop-blur-sm transition-all border border-border-default"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
                   
                   {/* Item Header */}
-                  <div className="p-6 border-b border-surface-100 bg-linear-to-br from-surface-50 to-white">
+                  <div className="p-6 border-b border-border-default bg-linear-to-br from-surface-50 to-white">
                     <div className="flex items-center gap-2 mb-2">
                        <span className="px-2.5 py-1 bg-primary-50 text-primary-700 font-bold text-[10px] tracking-widest uppercase rounded-full border border-primary-100">
                          Option {index + 1}
                        </span>
-                       <span className="text-[10px] text-surface-400 font-medium">{item.type}</span>
+                       <span className="text-[10px] text-fg-secondary font-medium">{item.type}</span>
                     </div>
-                    <h3 className="text-xl font-bold text-surface-900 tracking-tight">{item.title}</h3>
-                    <p className="text-sm text-surface-500 flex items-center gap-1.5 mt-1">
+                    <h3 className="text-xl font-bold text-fg-primary tracking-tight">{item.title}</h3>
+                    <p className="text-sm text-fg-secondary flex items-center gap-1.5 mt-1">
                       <MapPin className="w-3.5 h-3.5" />
                       {item.subtitle || data?.suburb || 'Suburb not recorded'}
                     </p>
@@ -166,52 +166,52 @@ export const PropertyComparisonModal: React.FC = () => {
                   <div className="flex-1 overflow-y-auto p-6 space-y-6">
                     {/* Key Metrics */}
                     <div className="grid grid-cols-2 gap-3">
-                       <div className="p-4 bg-surface-50 rounded-xl border border-surface-100">
-                         <div className="flex items-center gap-1.5 text-surface-400 mb-1">
+                       <div className="p-4 bg-elevated rounded-xl border border-border-default">
+                         <div className="flex items-center gap-1.5 text-fg-secondary mb-1">
                            <Tag className="w-3.5 h-3.5" />
                            <span className="text-[10px] font-bold uppercase tracking-widest">Rateable Value</span>
                          </div>
-                         <p className="font-mono text-lg font-bold text-surface-900">{formattedValuation}</p>
+                         <p className="font-mono text-lg font-bold text-fg-primary">{formattedValuation}</p>
                        </div>
-                       <div className="p-4 bg-surface-50 rounded-xl border border-surface-100">
-                         <div className="flex items-center gap-1.5 text-surface-400 mb-1">
+                       <div className="p-4 bg-elevated rounded-xl border border-border-default">
+                         <div className="flex items-center gap-1.5 text-fg-secondary mb-1">
                            <Building2 className="w-3.5 h-3.5" />
                            <span className="text-[10px] font-bold uppercase tracking-widest">Zoning</span>
                          </div>
-                         <p className="text-sm font-semibold text-surface-900 truncate">{data?.zoning || 'Zoning not recorded'}</p>
+                         <p className="text-sm font-semibold text-fg-primary truncate">{data?.zoning || 'Zoning not recorded'}</p>
                        </div>
                     </div>
 
                     <div className="space-y-3">
-                      <h4 className="text-xs font-bold uppercase tracking-widest text-surface-500 border-b border-surface-100 pb-2">Cadastral Specifications</h4>
+                      <h4 className="text-xs font-bold uppercase tracking-widest text-fg-secondary border-b border-border-default pb-2">Cadastral Specifications</h4>
                       <dl className="space-y-2 text-sm">
-                        <div className="flex justify-between py-1 border-b border-surface-50">
-                          <dt className="text-surface-500 font-medium text-xs">Total Area</dt>
-                          <dd className="font-bold text-surface-900 font-mono text-xs">{data?.properties?.['SHAPE.STArea()'] ? `${Math.round(data.properties['SHAPE.STArea()'])} m²` : 'Unknown'}</dd>
+                        <div className="flex justify-between py-1 border-b border-border-default">
+                          <dt className="text-fg-secondary font-medium text-xs">Total Area</dt>
+                          <dd className="font-bold text-fg-primary font-mono text-xs">{data?.properties?.['SHAPE.STArea()'] ? `${Math.round(data.properties['SHAPE.STArea()'])} m²` : 'Unknown'}</dd>
                         </div>
-                        <div className="flex justify-between py-1 border-b border-surface-50">
-                          <dt className="text-surface-500 font-medium text-xs">Property Type</dt>
-                          <dd className="font-semibold text-surface-900 text-xs">{data?.propertyType || 'Property type not recorded'}</dd>
+                        <div className="flex justify-between py-1 border-b border-border-default">
+                          <dt className="text-fg-secondary font-medium text-xs">Property Type</dt>
+                          <dd className="font-semibold text-fg-primary text-xs">{data?.propertyType || 'Property type not recorded'}</dd>
                         </div>
-                        <div className="flex justify-between py-1 border-b border-surface-50">
-                          <dt className="text-surface-500 font-medium text-xs">Bedrooms</dt>
-                          <dd className="font-semibold text-surface-900 text-xs">{data?.bedrooms || 'N/A'}</dd>
+                        <div className="flex justify-between py-1 border-b border-border-default">
+                          <dt className="text-fg-secondary font-medium text-xs">Bedrooms</dt>
+                          <dd className="font-semibold text-fg-primary text-xs">{data?.bedrooms || 'N/A'}</dd>
                         </div>
-                        <div className="flex justify-between py-1 border-b border-surface-50">
-                          <dt className="text-surface-500 font-medium text-xs">Centroid Longitude</dt>
-                          <dd className="font-mono text-surface-900 text-xs">{data?.center?.lng ? data.center.lng.toFixed(5) : 'Unknown'}</dd>
+                        <div className="flex justify-between py-1 border-b border-border-default">
+                          <dt className="text-fg-secondary font-medium text-xs">Centroid Longitude</dt>
+                          <dd className="font-mono text-fg-primary text-xs">{data?.center?.lng ? data.center.lng.toFixed(5) : 'Unknown'}</dd>
                         </div>
-                        <div className="flex justify-between py-1 border-b border-surface-50">
-                          <dt className="text-surface-500 font-medium text-xs">Centroid Latitude</dt>
-                          <dd className="font-mono text-surface-900 text-xs">{data?.center?.lat ? data.center.lat.toFixed(5) : 'Unknown'}</dd>
+                        <div className="flex justify-between py-1 border-b border-border-default">
+                          <dt className="text-fg-secondary font-medium text-xs">Centroid Latitude</dt>
+                          <dd className="font-mono text-fg-primary text-xs">{data?.center?.lat ? data.center.lat.toFixed(5) : 'Unknown'}</dd>
                         </div>
                       </dl>
                     </div>
 
                     {/* Chart Context */}
                     <div className="space-y-3 pt-2">
-                       <h4 className="text-xs font-bold uppercase tracking-widest text-surface-500 border-b border-surface-100 pb-2">Historical Trajectory</h4>
-                       <div className="h-[200px] bg-surface-50 border border-surface-100 rounded-xl p-2 pb-0">
+                       <h4 className="text-xs font-bold uppercase tracking-widest text-fg-secondary border-b border-border-default pb-2">Historical Trajectory</h4>
+                       <div className="h-[200px] bg-elevated border border-border-default rounded-xl p-2 pb-0">
                          <ValuationTrendChart 
                            data={data?.history || []} 
                          />
@@ -223,12 +223,12 @@ export const PropertyComparisonModal: React.FC = () => {
             })}
 
             {compareItems.length === 1 && (
-              <div className="w-[480px] bg-surface-50/50 rounded-2xl border-2 border-dashed border-surface-200 flex flex-col items-center justify-center p-8 text-center h-full">
-                <div className="w-16 h-16 bg-surface-50 border border-surface-200 rounded-2xl shadow-sm flex items-center justify-center mb-4">
-                  <Scale className="w-8 h-8 text-surface-300" />
+              <div className="w-[480px] bg-elevated/50 rounded-2xl border-2 border-dashed border-border-default flex flex-col items-center justify-center p-8 text-center h-full">
+                <div className="w-16 h-16 bg-elevated border border-border-default rounded-2xl shadow-sm flex items-center justify-center mb-4">
+                  <Scale className="w-8 h-8 text-fg-inverse" />
                 </div>
-                <h3 className="font-bold text-surface-900 mb-2">Add another property</h3>
-                <p className="text-sm text-surface-500 max-w-[280px] mb-4">
+                <h3 className="font-bold text-fg-primary mb-2">Add another property</h3>
+                <p className="text-sm text-fg-secondary max-w-[280px] mb-4">
                   Select "Compare" on another ERF parcel to enable side-by-side comparative analysis of metrics and history.
                 </p>
                 <Button

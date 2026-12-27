@@ -91,7 +91,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
 
       fs.writeFileSync(
         path.join(srcDir, 'SemanticCard.tsx'),
-        `export const SemanticCard = () => <div className="bg-surface-50 text-surface-900 border-primary-500/25 text-state-success bg-state-warning/10">Ok</div>;\n`
+        `export const SemanticCard = () => <div className="bg-canvas text-fg-primary border-primary-500/25 text-state-success bg-state-warning/10">Ok</div>;\n`
       );
 
       const res = runGate(srcDir);
@@ -143,7 +143,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
         [
           'export const GoodBadge = () => <span className="bg-state-success-bg border border-state-success-border text-state-success">Verified</span>;',
           'export const GoodLowOpacity = () => <span className="bg-state-warning/20 text-state-warning">Pending</span>;',
-          'export const GoodSelection = () => <div className="bg-surface-950 text-surface-50 selection:bg-state-error/30">Copy</div>;',
+          'export const GoodSelection = () => <div className="bg-canvas text-fg-primary selection:bg-state-error/30">Copy</div>;',
           'export const GoodDot = () => <span className="w-2 h-2 rounded-full bg-state-success" aria-hidden="true" />;',
         ].join('\n')
       );
@@ -194,6 +194,40 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       const passRes = runGate(srcDir);
       assert.strictEqual(passRes.status, 0, `Expected canonical Tailwind v4 utilities to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
       assert.match(passRes.stdout, /Deprecated Tailwind v3 utility .*:\s*0/);
+    });
+  });
+
+  test('fails closed on unprefixed bg-surface-* or text-surface-* without a dark: counterpart (WCAG 2.2 F24)', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'UnpairedSurfaceCard.tsx'),
+        [
+          'export const BadBg = () => <div className="bg-surface-50 p-4">Card</div>;',
+          'export const BadText = () => <p className="text-surface-600">Subtitle</p>;',
+          'export const BadBoth = () => <div className="bg-surface-100 text-surface-900">Both</div>;',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for unprefixed bg-surface-* / text-surface-* without dark: override');
+      assert.match(failRes.stdout, /Unprefixed bg-surface-\* or text-surface-\* without dark: override .*:\s*4/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'UnpairedSurfaceCard.tsx'),
+        [
+          'export const GoodSemantic = () => <div className="bg-elevated text-fg-primary border-border-default">Semantic</div>;',
+          'export const GoodPaired = () => <div className="bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50">Paired</div>;',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic and paired surface tokens to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Unprefixed bg-surface-\* or text-surface-\* without dark: override .*:\s*0/);
+      assert.match(passRes.stdout, /PASS Light Mode: Primary text \(fg-primary on bg-canvas\)/);
+      assert.match(passRes.stdout, /PASS Dark Mode: Primary text \(fg-primary on bg-canvas\)/);
     });
   });
 });

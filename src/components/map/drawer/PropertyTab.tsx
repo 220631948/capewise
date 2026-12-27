@@ -148,7 +148,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       {/* Primary Cadastral Details Card */}
       <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-4 shadow-xs">
         <div className="space-y-1">
-          <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Allotment Area</span>
+          <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Allotment Area</span>
           <p className="text-sm font-semibold text-surface-900 dark:text-surface-100 truncate" title={feature.allotmentArea || 'Cape Town Metro'}>
             {feature.allotmentArea || 'Cape Town Metro'}
           </p>
@@ -157,7 +157,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
         {feature.address && (
           <div className="space-y-3">
             <div className="space-y-1">
-              <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Site Address</span>
+              <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Site Address</span>
               <p className="text-sm font-semibold text-surface-900 dark:text-surface-100 truncate" title={feature.address}>
                 {feature.address}
               </p>
@@ -169,7 +169,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
         {/* Ownership & Tenure */}
         <div className="space-y-1 border-t border-surface-200/80 dark:border-surface-800 pt-3">
           <div className="flex justify-between items-center">
-            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider flex items-center gap-1.5">
+            <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider flex items-center gap-1.5">
               <Building2 className="h-3 w-3" /> Ownership Details
             </span>
             <span className="text-[11px] uppercase font-bold text-state-success bg-state-success/10 px-1.5 py-0.5 border border-state-success/20 rounded">
@@ -186,12 +186,12 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
               <p className="text-sm font-semibold text-surface-900 dark:text-surface-100 truncate" title={scrubPopiaData(feature.ownerName) || ''}>
                 {scrubPopiaData(feature.ownerName)}
               </p>
-              <div className="text-[10px] text-surface-500 font-medium truncate max-w-[240px]" title={`Record type: ${feature.ownerType || 'Individual/Entity'}${feature.ownershipCategory ? ` • ${feature.ownershipCategory}` : ''}`}>
+              <div className="text-[10px] text-fg-secondary font-medium truncate max-w-[240px]" title={`Record type: ${feature.ownerType || 'Individual/Entity'}${feature.ownershipCategory ? ` • ${feature.ownershipCategory}` : ''}`}>
                 Record type: {feature.ownerType || 'Individual/Entity'} {feature.ownershipCategory ? `• ${feature.ownershipCategory}` : ''}
               </div>
             </div>
           ) : (
-            <p className="text-xs font-medium text-surface-500 mt-1">Restricted or not available</p>
+            <p className="text-xs font-medium text-fg-secondary mt-1">Restricted or not available</p>
           )}
 
           {feature.lastOwnershipChangeDate && (
@@ -212,7 +212,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       {/* Cadastral Geometry Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         <div className="sm:col-span-2 bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-3 rounded-xl border border-surface-200/80 dark:border-surface-800">
-          <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider flex items-center gap-1.5 mb-1">
+          <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider flex items-center gap-1.5 mb-1">
             <Map className="h-3 w-3" /> Area
           </span>
           <p className="tabular-nums font-mono text-xs font-semibold text-surface-900 dark:text-surface-100">
@@ -220,7 +220,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
           </p>
         </div>
         <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-3 rounded-xl border border-surface-200/80 dark:border-surface-800">
-          <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider flex items-center gap-1.5 mb-1">
+          <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider flex items-center gap-1.5 mb-1">
             <Tag className="h-3 w-3" /> Zoning DMS
           </span>
           <p className="tabular-nums font-mono text-xs font-bold text-primary-700 dark:text-primary-300">{feature.zoningCategory || 'Category'}</p>
@@ -230,10 +230,10 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
           <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-3 rounded-xl border border-surface-200/80 dark:border-surface-800 col-span-2 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Mountain className="w-3.5 h-3.5 text-state-warning" />
-              <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider leading-none">Elevation</span>
+              <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider leading-none">Elevation</span>
             </div>
             <span className="tabular-nums font-mono text-xs font-semibold text-surface-900 dark:text-surface-100">
-              {elevation.toFixed(1)}m <span className="text-[10px] font-normal text-surface-400 font-sans">AMSL</span>
+              {elevation.toFixed(1)}m <span className="text-[10px] font-normal text-fg-secondary font-sans">AMSL</span>
             </span>
           </div>
         )}
@@ -258,15 +258,15 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       <details className="group">
         <summary className="min-h-[44px] bg-surface-50/90 dark:bg-surface-900/90 p-3 rounded-xl border border-surface-200/80 dark:border-surface-800 flex items-center justify-between cursor-pointer list-none hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring select-none">
           <div className="flex items-center gap-2">
-            <FileStack className="h-3.5 w-3.5 text-surface-400" />
+            <FileStack className="h-3.5 w-3.5 text-fg-secondary" />
             <span className="text-xs font-semibold text-surface-700 dark:text-surface-300 uppercase tracking-tight">Full Source Attributes</span>
           </div>
-          <ChevronRight className="h-4 w-4 text-surface-400 transition-transform group-open:rotate-90" />
+          <ChevronRight className="h-4 w-4 text-fg-secondary transition-transform group-open:rotate-90" />
         </summary>
         <div className="mt-2 p-3 bg-surface-50/80 dark:bg-surface-900/80 border border-surface-200/80 dark:border-surface-800 rounded-xl max-h-60 overflow-y-auto space-y-2">
           {Object.entries(feature.properties || {}).map(([key, value]) => (
             <div key={key} className="flex flex-col border-b border-surface-100 dark:border-surface-800 pb-1.5 last:border-0 last:pb-0 min-w-0">
-              <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider leading-none mb-1 truncate" title={key}>
+              <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider leading-none mb-1 truncate" title={key}>
                 {key}
               </span>
               <span className="tabular-nums font-mono text-xs text-surface-900 dark:text-surface-100 break-all">{String(value)}</span>
@@ -282,7 +282,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
             <Compass className="h-3.5 w-3.5 text-primary-500" />
             <span className="text-xs font-semibold text-surface-700 dark:text-surface-300 uppercase tracking-tight">Amenities & Neighborhood Profile</span>
           </div>
-          <ChevronRight className="h-4 w-4 text-surface-400 transition-transform group-open:rotate-90" />
+          <ChevronRight className="h-4 w-4 text-fg-secondary transition-transform group-open:rotate-90" />
         </summary>
         <div className="mt-2 pt-2 border-t border-surface-200/80 dark:border-surface-800">
           <NeighborhoodProfile feature={feature} />
@@ -296,19 +296,19 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
             <ShieldCheck className="h-3.5 w-3.5 text-state-success" />
             <span className="text-xs font-semibold text-surface-700 dark:text-surface-300 uppercase tracking-tight">Cadastral Lineage & Provenance</span>
           </div>
-          <ChevronRight className="h-4 w-4 text-surface-400 transition-transform group-open:rotate-90" />
+          <ChevronRight className="h-4 w-4 text-fg-secondary transition-transform group-open:rotate-90" />
         </summary>
         <div className="mt-2 p-3 bg-surface-50/80 dark:bg-surface-900/80 border border-surface-200/80 dark:border-surface-800 rounded-xl text-xs space-y-2">
           <div className="flex justify-between border-b border-surface-100 dark:border-surface-800 pb-1.5">
-            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Source Name</span>
+            <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Source Name</span>
             <span className="font-semibold text-surface-900 dark:text-surface-100">{feature.provenance?.sourceName || 'City of Cape Town Open Data Portal (ODP)'}</span>
           </div>
           <div className="flex justify-between border-b border-surface-100 dark:border-surface-800 pb-1.5">
-            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Record ID</span>
+            <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Record ID</span>
             <span className="tabular-nums font-mono text-xs font-semibold text-surface-900 dark:text-surface-100">{feature.provenance?.recordId || feature.id}</span>
           </div>
           <div className="flex justify-between border-b border-surface-100 dark:border-surface-800 pb-1.5 items-center">
-            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Verification Status</span>
+            <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Verification Status</span>
             <span className={cn(
               "font-bold uppercase text-[11px] px-1.5 py-0.5 rounded",
               feature.provenance?.verificationStatus === 'verified-source-record'
@@ -319,7 +319,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
             </span>
           </div>
           <div className="flex justify-between items-center">
-            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Fetched Timestamp</span>
+            <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Fetched Timestamp</span>
             <span className="tabular-nums font-mono text-[11px] text-surface-700 dark:text-surface-300">{feature.provenance?.fetchedAt ? new Date(feature.provenance.fetchedAt).toLocaleString() : 'Live Cache Sync'}</span>
           </div>
         </div>

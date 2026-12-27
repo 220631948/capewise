@@ -54,7 +54,7 @@ const tabsListVariants = cva(
     variants: {
       variant: {
         default:
-          "inline-flex items-center justify-center rounded-xl bg-surface-100 p-1 text-surface-600 border border-surface-200/60",
+          "inline-flex items-center justify-center rounded-xl bg-surface-100 p-1 text-fg-secondary border border-surface-200/60",
         drawer:
           "flex px-2 py-1.5 gap-1.5 border-b border-border-default bg-elevated/95 backdrop-blur-md overflow-x-auto rounded-none",
         underline:

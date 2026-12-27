@@ -100,7 +100,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
             transition={{ duration: 0.15 }}
             className="rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 p-3 shadow-xl backdrop-blur-md max-w-xs"
           >
-            <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-2 font-display">
+            <span className="text-[11px] font-bold tracking-normal text-fg-secondary block mb-2 font-display">
               Active layer symbology
             </span>
             <div className="space-y-1.5 text-xs">
@@ -168,7 +168,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
               label="Data Attribution & Sources"
               title="Data Attribution & Sources"
               onClick={onOpenAttribution}
-              className="text-surface-500 hover:text-primary-600"
+              className="text-fg-secondary hover:text-primary-600"
             />
           </>
         )}

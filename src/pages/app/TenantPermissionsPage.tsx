@@ -67,25 +67,25 @@ export const TenantPermissionsPage: React.FC = () => {
   return (
     <div className="p-8 max-w-4xl mx-auto space-y-8 font-sans">
       <div>
-        <h1 className="text-3xl font-bold text-surface-900 mb-2">Platform Permissions</h1>
-        <p className="text-surface-500">A detailed breakdown of all available system privileges.</p>
+        <h1 className="text-3xl font-bold text-fg-primary mb-2">Platform Permissions</h1>
+        <p className="text-fg-secondary">A detailed breakdown of all available system privileges.</p>
       </div>
 
       <div className="space-y-6">
         {categories.map(cat => (
-          <div key={cat.group} className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden">
-            <h2 className="px-6 py-4 bg-surface-50 border-b border-surface-200 text-xs font-bold uppercase tracking-widest text-surface-500">
+          <div key={cat.group} className="bg-elevated rounded-2xl border border-border-default overflow-hidden">
+            <h2 className="px-6 py-4 bg-elevated border-b border-border-default text-xs font-bold uppercase tracking-widest text-fg-secondary">
               {cat.group}
             </h2>
-            <div className="divide-y divide-surface-100">
+            <div className="divide-y divide-border-default">
               {cat.perms.map(p => (
                 <div key={p.id} className="p-6 flex items-start justify-between">
                   <div>
-                    <div className="text-sm font-bold text-surface-900 flex items-center gap-2">
+                    <div className="text-sm font-bold text-fg-primary flex items-center gap-2">
                        {p.name}
-                       <code className="text-[10px] font-mono text-surface-400 bg-surface-50 px-1.5 py-0.5 rounded uppercase">{p.id}</code>
+                       <code className="text-[10px] font-mono text-fg-secondary bg-elevated px-1.5 py-0.5 rounded uppercase">{p.id}</code>
                     </div>
-                    <p className="text-xs text-surface-500 mt-1">{p.desc}</p>
+                    <p className="text-xs text-fg-secondary mt-1">{p.desc}</p>
                   </div>
                   <div className="w-5 h-5 bg-state-success-bg text-state-success rounded flex items-center justify-center">
                     <Check className="w-3.5 h-3.5" />

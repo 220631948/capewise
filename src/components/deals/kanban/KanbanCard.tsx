@@ -96,7 +96,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
       ref={setNodeRef}
       style={style}
       className={cn(
-        "relative bg-surface-800 hover:bg-surface-700 border border-surface-700/80 hover:border-primary-500/50 rounded-xl p-3.5 transition-all shadow-md group flex flex-col justify-between gap-2.5 text-left"
+        "relative bg-inverse hover:bg-surface-700 border border-surface-700/80 hover:border-primary-500/50 rounded-xl p-3.5 transition-all shadow-md group flex flex-col justify-between gap-2.5 text-left"
       )}
       role="article"
       aria-label={`${deal.projectName} — ${stageConfig.badge}`}
@@ -109,11 +109,11 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
               {...attributes}
               {...listeners}
               aria-label={`Drag ${deal.projectName}`}
-              className="relative z-10 shrink-0 rounded p-0.5 text-surface-500 hover:text-surface-200 hover:bg-surface-700 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
+              className="relative z-10 shrink-0 rounded p-0.5 text-fg-secondary hover:text-surface-200 hover:bg-surface-700 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
             >
               <GripVertical className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-            <h3 className="font-bold text-xs text-surface-100 group-hover:text-primary-400 transition-colors font-display line-clamp-1 min-w-0">
+            <h3 className="font-bold text-xs text-fg-inverse group-hover:text-primary-400 transition-colors font-display line-clamp-1 min-w-0">
               {onSelect ? (
                 <button
                   type="button"
@@ -144,7 +144,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
                   ? 'bg-state-error/20 text-state-error border-state-error/30'
                   : deal.priority === 'Medium'
                     ? 'bg-state-warning/20 text-state-warning border-state-warning/30'
-                    : 'bg-surface-700 text-surface-300 border-surface-600'
+                    : 'bg-inverse text-fg-inverse border-surface-600'
               )}
             >
               {deal.priority}
@@ -165,39 +165,39 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
             </button>
           </div>
         )}
-        <div className="text-[11px] text-surface-300 font-sans flex items-center gap-1 mb-2 line-clamp-1">
-          <MapPin className="h-3 w-3 text-surface-500 shrink-0" aria-hidden />
-          <span className="font-mono text-surface-400">[{deal.parcelId}]</span>
+        <div className="text-[11px] text-fg-inverse font-sans flex items-center gap-1 mb-2 line-clamp-1">
+          <MapPin className="h-3 w-3 text-fg-secondary shrink-0" aria-hidden />
+          <span className="font-mono text-fg-secondary">[{deal.parcelId}]</span>
           <span className="truncate">{deal.address || 'Cape Town Metro'}</span>
         </div>
         <div className="flex items-baseline justify-between mb-2 gap-2">
           <div className="font-mono text-sm font-bold text-state-success">{formatZar(deal.value)}</div>
           <div className="text-[10px] font-mono text-state-warning font-bold bg-state-warning/10 px-1.5 py-0.5 rounded shrink-0">{deal.netAnnualYield}% Yield</div>
         </div>
-        <div className="grid grid-cols-2 gap-1 text-[10px] font-mono text-surface-400 bg-surface-900/80 p-2 rounded-lg border border-surface-800 mb-2">
+        <div className="grid grid-cols-2 gap-1 text-[10px] font-mono text-fg-inverse/80 bg-inverse/80 p-2 rounded-lg border border-surface-800 mb-2">
           <div>
-            <span className="text-surface-500 block">Est. Rates (CoCT):</span>
-            <span className="text-surface-200 font-semibold">{formatZar(deal.monthlyRatesZar)}/mo</span>
-            <span className="block text-[9px] text-surface-500">(taxable×rate)/12</span>
+            <span className="text-fg-secondary block">Est. Rates (CoCT):</span>
+            <span className="text-fg-inverse font-semibold">{formatZar(deal.monthlyRatesZar)}/mo</span>
+            <span className="block text-[9px] text-fg-secondary">(taxable×rate)/12</span>
           </div>
           <div>
-            <span className="text-surface-500 block">FAR / Zoning:</span>
+            <span className="text-fg-secondary block">FAR / Zoning:</span>
             <span className="text-primary-300 font-semibold">
               {deal.floorFactor} FAR ({deal.zoning})
             </span>
           </div>
         </div>
-        <div className="flex flex-wrap gap-1.5 text-[10px] font-mono text-surface-400 mb-2">
-          <span className="inline-flex items-center gap-1 bg-surface-900 px-2 py-1 rounded-full border border-surface-800">
+        <div className="flex flex-wrap gap-1.5 text-[10px] font-mono text-fg-secondary mb-2">
+          <span className="inline-flex items-center gap-1 bg-inverse px-2 py-1 rounded-full border border-surface-800">
             <User className="h-3 w-3" aria-hidden />
             {assigned}
           </span>
-          <span className="inline-flex items-center gap-1 bg-surface-900 px-2 py-1 rounded-full border border-surface-800">
+          <span className="inline-flex items-center gap-1 bg-inverse px-2 py-1 rounded-full border border-surface-800">
             <Clock3 className="h-3 w-3" aria-hidden />
             {createdAt} → {updatedAt}
           </span>
           {deal.expectedCloseDate && (
-            <span className="inline-flex items-center gap-1 bg-surface-900 px-2 py-1 rounded-full border border-surface-800">
+            <span className="inline-flex items-center gap-1 bg-inverse px-2 py-1 rounded-full border border-surface-800">
               <Calendar className="h-3 w-3" aria-hidden />
               Target {String(deal.expectedCloseDate)}
             </span>
@@ -223,10 +223,10 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
           </div>
         )}
 
-        <p className="text-[10px] text-surface-300 bg-surface-900/60 p-2 rounded-lg border border-surface-800 mb-1 leading-relaxed">
-          <span className="font-semibold text-surface-200">Next:</span> {nextActionForStage(deal.stage)}
+        <p className="text-[10px] text-fg-inverse bg-inverse/60 p-2 rounded-lg border border-surface-800 mb-1 leading-relaxed">
+          <span className="font-semibold text-fg-inverse">Next:</span> {nextActionForStage(deal.stage)}
         </p>
-        {deal.notes && <p className="text-[10px] text-surface-400 font-light line-clamp-2 bg-surface-900/60 p-2 rounded-lg border border-surface-800">{deal.notes}</p>}
+        {deal.notes && <p className="text-[10px] text-fg-inverse/80 font-light line-clamp-2 bg-inverse/60 p-2 rounded-lg border border-surface-800">{deal.notes}</p>}
       </div>
       <div className="flex items-center justify-between pt-2 border-t border-surface-700/80 text-xs">
         <div className="flex items-center gap-2">
@@ -242,17 +242,17 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
             <button
               type="button"
               onClick={onSelect}
-              className="min-h-[44px] text-[11px] text-surface-400 hover:text-surface-100 flex items-center gap-1 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded px-1"
+              className="min-h-[44px] text-[11px] text-fg-secondary hover:text-surface-100 flex items-center gap-1 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded px-1"
               title="Open In-Pipeline Intelligence Dossier"
             >
               <FileText className="h-3 w-3" aria-hidden /> Dossier
             </button>
           ) : (
-            <Link to={`/app/parcel/${deal.parcelId}`} className="min-h-[44px] text-[11px] text-surface-400 hover:text-surface-100 flex items-center gap-1 font-medium" title="View Parcel Dossier">
+            <Link to={`/app/parcel/${deal.parcelId}`} className="min-h-[44px] text-[11px] text-fg-secondary hover:text-surface-100 flex items-center gap-1 font-medium" title="View Parcel Dossier">
               <FileText className="h-3 w-3" aria-hidden /> Dossier
             </Link>
           )}
-          <Link to={`/app/parcel/${deal.parcelId}`} className="hidden sm:inline-flex min-h-[44px] text-[11px] text-surface-500 hover:text-surface-100 items-center gap-1">
+          <Link to={`/app/parcel/${deal.parcelId}`} className="hidden sm:inline-flex min-h-[44px] text-[11px] text-fg-secondary hover:text-surface-100 items-center gap-1">
             <Building2 className="h-3 w-3" aria-hidden /> ERF
           </Link>
         </div>
@@ -262,7 +262,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
               type="button"
               onClick={onPrev}
               aria-label={`Move ${deal.projectName} to previous stage`}
-              className="p-1 rounded bg-surface-700 hover:bg-surface-600 text-surface-300 hover:text-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
+              className="p-1 rounded bg-inverse hover:bg-surface-600 text-fg-inverse hover:text-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
               title="Previous Stage"
             >
               <ChevronLeft className="h-3 w-3" aria-hidden />
@@ -273,7 +273,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
               type="button"
               onClick={onAdvance}
               aria-label={`Advance ${deal.projectName} to next stage`}
-              className="p-1 rounded bg-primary-600 hover:bg-primary-500 text-surface-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
+              className="p-1 rounded bg-primary-600 hover:bg-primary-500 text-fg-inverse transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
               title="Advance Stage"
             >
               <ChevronRight className="h-3 w-3" aria-hidden />

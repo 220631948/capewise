@@ -308,7 +308,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           <span className="flex items-center gap-1">
             <Filter className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" /> Filter Criteria
           </span>
-          <span className="text-surface-500 tabular-nums font-mono">
+          <span className="text-fg-secondary tabular-nums font-mono">
             {summary.comparableCount} of {summary.totalEvaluated} parcels matching
           </span>
         </div>
@@ -394,7 +394,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           <div className="text-base font-bold font-mono tabular-nums text-primary-600 dark:text-primary-400 mt-0.5">
             {formatCurrency(summary.distanceWeightedEstimateZar, salesFallbackOptions)}
           </div>
-          <div className="text-[11px] font-mono tabular-nums text-surface-500 mt-0.5">
+          <div className="text-[11px] font-mono tabular-nums text-fg-secondary mt-0.5">
             Median: {summary.medianPricePerSqm != null ? `${formatCurrency(summary.medianPricePerSqm, salesFallbackOptions)}/m²` : '—'}
           </div>
         </div>
@@ -406,7 +406,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           <div className="text-base font-bold font-mono tabular-nums text-surface-900 dark:text-surface-100 mt-0.5">
             {formatCurrency(summary.municipalValuationZar, salesFallbackOptions)}
           </div>
-          <div className="text-[11px] text-surface-500 mt-0.5">
+          <div className="text-[11px] text-fg-secondary mt-0.5">
             Ref: FY2025 Statutory Valuation
           </div>
         </div>
@@ -429,10 +429,10 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                 {summary.municipalValuationVariancePct}%
               </span>
             ) : (
-              <span className="text-base font-bold font-mono text-surface-400">N/A</span>
+              <span className="text-base font-bold font-mono text-fg-secondary">N/A</span>
             )}
           </div>
-          <div className="text-[11px] text-surface-500 mt-0.5">
+          <div className="text-[11px] text-fg-secondary mt-0.5">
             Peer Roll vs Subject Roll
           </div>
         </div>
@@ -442,18 +442,18 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
       <div>
         <h4 className="text-xs font-semibold text-surface-700 dark:text-surface-300 mb-2 flex items-center justify-between">
           <span>Ranked Comparable Parcels ({summary.comparableCount})</span>
-          <span className="text-[11px] font-normal text-surface-500">
+          <span className="text-[11px] font-normal text-fg-secondary">
             {isHydratingRemote ? 'Hydrating CoCT neighbors...' : 'Sorted by similarity score'}
           </span>
         </h4>
 
         {!hasValidLocation ? (
-          <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-800/60 text-surface-500 text-xs flex flex-col items-center gap-1.5">
+          <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-800/60 text-fg-secondary text-xs flex flex-col items-center gap-1.5">
             <AlertCircle className="w-4 h-4 text-state-warning" aria-hidden="true" />
             <span>Valid Cape Town parcel coordinates are required to run comparable analysis.</span>
           </div>
         ) : comparables.length === 0 ? (
-          <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-800/60 text-surface-500 text-xs flex flex-col items-center gap-2">
+          <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-800/60 text-fg-secondary text-xs flex flex-col items-center gap-2">
             <AlertCircle className="w-4 h-4 text-state-warning" aria-hidden="true" />
             <span>
               {isLoadingOffline || isHydratingRemote
@@ -517,7 +517,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                         size="sm"
                       />
                     </div>
-                    <div className="text-[11px] font-mono tabular-nums text-surface-500">
+                    <div className="text-[11px] font-mono tabular-nums text-fg-secondary">
                       {comp.pricePerSqm != null ? `R ${comp.pricePerSqm.toLocaleString()}/m²` : 'Rate/m² unavailable'}
                     </div>
                   </div>
@@ -532,7 +532,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                       size="sm"
                     />
                   </span>
-                  <span className="font-mono text-surface-500">
+                  <span className="font-mono text-fg-secondary">
                     {comp.source === 'coct_featureserver' ? 'CoCT FeatureServer' : 'CoCT Cadastre'}
                   </span>
                 </div>

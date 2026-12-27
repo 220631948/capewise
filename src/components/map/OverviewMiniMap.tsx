@@ -329,7 +329,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           title="Drag or use arrow keys to resize overview mini-map"
           className="absolute top-0 left-0 h-7 w-7 min-h-[24px] min-w-[24px] bg-surface-100/95 dark:bg-surface-800/95 hover:bg-primary-500/20 border-r border-b border-surface-200/70 dark:border-surface-700/60 hover:border-primary-400 cursor-nwse-resize z-[var(--z-drawer,50)] flex items-center justify-center rounded-br-lg rounded-tl-xl"
         >
-          <div className="w-2 h-2 bg-surface-400 rounded-full" aria-hidden="true" />
+          <div className="w-2 h-2 bg-muted rounded-full" aria-hidden="true" />
         </AccessibleResizeHandle>
       )}
 
@@ -340,7 +340,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
       )}>
         <div className="flex items-center gap-1.5 min-w-0">
           <Compass className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
-          <span className="text-[11px] font-medium tracking-normal text-surface-500 font-mono truncate">Overview Map</span>
+          <span className="text-[11px] font-medium tracking-normal text-fg-secondary font-mono truncate">Overview Map</span>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
           {isOpen && (
@@ -486,8 +486,8 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           )}
 
           {/* Compass / Center Overlay Badge on Map */}
-          <div className="absolute bottom-2 left-2 z-[var(--z-status,10)] pointer-events-none bg-surface-900/85 backdrop-blur px-2.5 py-1 rounded-full border border-surface-700/60 shadow-md">
-            <span className="text-[11px] font-mono tabular-nums text-surface-300 font-medium">
+          <div className="absolute bottom-2 left-2 z-[var(--z-status,10)] pointer-events-none bg-inverse/85 backdrop-blur px-2.5 py-1 rounded-full border border-surface-700/60 shadow-md">
+            <span className="text-[11px] font-mono tabular-nums text-fg-inverse font-medium">
               COCT • {mainViewState.latitude.toFixed(4)}, {mainViewState.longitude.toFixed(4)}
             </span>
           </div>

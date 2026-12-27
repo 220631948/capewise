@@ -97,7 +97,7 @@ export const ImpersonationLogsPage: React.FC = () => {
           <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display">
             Platform Session Impersonation Logs
           </h1>
-          <p className="text-surface-500 text-xs mt-1">
+          <p className="text-fg-secondary text-xs mt-1">
             Real-time audit trailing of administrative logins and cross-user browsing tasks.
           </p>
         </div>
@@ -131,7 +131,7 @@ export const ImpersonationLogsPage: React.FC = () => {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
             <caption className="sr-only">Impersonation audit log with reference, admin, target user, action mode and time.</caption>
-            <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
+            <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
                 <th scope="col" className="py-3 px-4">Log Reference ID</th>
                 <th scope="col" className="py-3 px-4">Authorized Admin</th>
@@ -143,13 +143,13 @@ export const ImpersonationLogsPage: React.FC = () => {
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-surface-400">
+                  <td colSpan={5} className="py-8 text-center text-fg-secondary">
                     Querying audit trails...
                   </td>
                 </tr>
               ) : filteredLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-surface-400">
+                  <td colSpan={5} className="py-8 text-center text-fg-secondary">
                     No session actions reported.
                   </td>
                 </tr>

@@ -1118,15 +1118,15 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
   const errorOrAmbiguousCount = (jobResult?.ambiguousCount ?? 0) + (jobResult?.failedCount ?? 0);
 
   return (
-    <div className="flex-1 overflow-auto bg-surface-50 z-0 p-6 md:p-8 h-full">
+    <div className="flex-1 overflow-auto bg-canvas z-0 p-6 md:p-8 h-full">
       <div className="max-w-5xl mx-auto space-y-6">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-surface-900 flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-fg-primary flex items-center gap-2">
               <BarChart3 className="h-6 w-6 text-primary-500" /> Bulk Parcel &amp; GIS Import
             </h1>
-            <p className="text-sm text-surface-600 mt-1">
+            <p className="text-sm text-fg-secondary mt-1">
               Upload CSV spreadsheets or GeoJSON, KML, KMZ, and zipped Shapefile portfolios (with automatic South African CRS reprojection).
               Matched parcels are enriched with live CoCT cadastre polygons and zoning, saved to your workspace layers, and exported as CSV.
             </p>
@@ -1153,50 +1153,50 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
         {/* Inline Schema Guide */}
         {showSchemaGuide && (
-          <Card className="p-5 border border-surface-200 bg-surface-100/60 shadow-sm">
+          <Card className="p-5 border border-border-default bg-muted/60 shadow-sm">
             <div className="flex items-center gap-2 mb-3">
               <FileSpreadsheet className="h-4 w-4 text-primary-600" />
-              <h2 className="text-sm font-semibold text-surface-900">Accepted File Formats &amp; Guardrails</h2>
+              <h2 className="text-sm font-semibold text-fg-primary">Accepted File Formats &amp; Guardrails</h2>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded border border-surface-200 bg-surface-50">
-                <div className="font-semibold text-surface-800 mb-1">1. Street Address (CSV)</div>
-                <p className="text-surface-600">
+              <div className="p-3 rounded border border-border-default bg-elevated">
+                <div className="font-semibold text-fg-primary mb-1">1. Street Address (CSV)</div>
+                <p className="text-fg-secondary">
                   Columns like <code className="font-mono text-primary-700">street_address</code> + optional <code className="font-mono text-primary-700">suburb</code>. Geocoded and matched to CoCT cadastre polygons.
                 </p>
               </div>
-              <div className="p-3 rounded border border-surface-200 bg-surface-50">
-                <div className="font-semibold text-surface-800 mb-1">2. Erf + Suburb (CSV)</div>
-                <p className="text-surface-600">
+              <div className="p-3 rounded border border-border-default bg-elevated">
+                <div className="font-semibold text-fg-primary mb-1">2. Erf + Suburb (CSV)</div>
+                <p className="text-fg-secondary">
                   Pair <code className="font-mono text-primary-700">erf_number</code> with <code className="font-mono text-primary-700">suburb</code> for direct CoCT Property &amp; Zoning lookup.
                 </p>
               </div>
-              <div className="p-3 rounded border border-surface-200 bg-surface-50">
-                <div className="font-semibold text-surface-800 mb-1">3. WGS84 Coordinates</div>
-                <p className="text-surface-600">
+              <div className="p-3 rounded border border-border-default bg-elevated">
+                <div className="font-semibold text-fg-primary mb-1">3. WGS84 Coordinates</div>
+                <p className="text-fg-secondary">
                   Columns <code className="font-mono text-primary-700">latitude</code> &amp; <code className="font-mono text-primary-700">longitude</code> (EPSG:4326). Null Island <code className="font-mono">[0,0]</code> is rejected.
                 </p>
               </div>
-              <div className="p-3 rounded border border-surface-200 bg-surface-50">
-                <div className="font-semibold text-surface-800 mb-1">4. GeoJSON, KML, KMZ &amp; Shapefile</div>
-                <p className="text-surface-600">
+              <div className="p-3 rounded border border-border-default bg-elevated">
+                <div className="font-semibold text-fg-primary mb-1">4. GeoJSON, KML, KMZ &amp; Shapefile</div>
+                <p className="text-fg-secondary">
                   Upload <code className="font-mono text-primary-700">.geojson</code>, <code className="font-mono text-primary-700">.kml</code>, <code className="font-mono text-primary-700">.kmz</code>, or zipped <code className="font-mono text-primary-700">.shp</code> (<code className="font-mono text-primary-700">.zip</code>). Features enrich via CoCT even without an erf column; Hartebeesthoek94 Lo19 reprojects automatically.
                 </p>
               </div>
             </div>
-            <p className="text-xs text-surface-500 mt-3">
+            <p className="text-xs text-fg-secondary mt-3">
               Limits: up to {MAX_CLIENT_ROWS} rows for CSV uploads or up to {MAX_GIS_FEATURES.toLocaleString()} features (25 MB) for GeoJSON, KML, KMZ, and zipped Shapefile archives. Hartebeesthoek94 Lo19 and other projected .prj definitions reproject automatically to WGS84 (EPSG:4326).
             </p>
           </Card>
         )}
 
         {/* File Upload + Interactive Column Mapper */}
-        <Card className="p-6 border border-surface-200 shadow-sm">
+        <Card className="p-6 border border-border-default shadow-sm">
           <div className="space-y-5">
             <div>
               <label
                 htmlFor="csv-file-upload"
-                className="text-xs font-semibold text-surface-600 uppercase tracking-wider block mb-2"
+                className="text-xs font-semibold text-fg-secondary uppercase tracking-wider block mb-2"
               >
                 Step 1: Select or Drop CSV or GIS File (.csv, .geojson, .kml, .kmz, .zip Shapefile)
               </label>
@@ -1211,7 +1211,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                   'rounded-lg border-2 border-dashed p-4 transition-colors',
                   isDragActive
                     ? 'border-primary-500 bg-primary-50/60'
-                    : 'border-surface-300 bg-surface-50/70',
+                    : 'border-border-default bg-elevated/70',
                 )}
               >
                 <input
@@ -1219,10 +1219,10 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                   id="csv-file-upload"
                   type="file"
                   accept={SUPPORTED_IMPORT_ACCEPT}
-                  className="block w-full text-sm text-surface-600 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded"
+                  className="block w-full text-sm text-fg-secondary file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded"
                   onChange={handleFileChange}
                 />
-                <p className="text-xs text-surface-500 mt-2">
+                <p className="text-xs text-fg-secondary mt-2">
                   Drag and drop a CSV or GIS file here, or choose a file above. Shapefile archives must include <code className="font-mono">.shp</code> and <code className="font-mono">.dbf</code> (plus optional <code className="font-mono">.prj</code>).
                 </p>
               </div>
@@ -1251,18 +1251,18 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             </div>
 
             {uploadMode === 'gis' && gisPreview && (
-              <div className="pt-4 border-t border-surface-200 space-y-4">
+              <div className="pt-4 border-t border-border-default space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-sm font-semibold text-surface-900 flex items-center gap-1.5">
+                    <h2 className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
                       <Table2 className="h-4 w-4 text-primary-500" /> Step 2: Review GIS Dataset &amp; Optional Attribute Mapping
                     </h2>
-                    <p className="text-xs text-surface-500 mt-0.5">
+                    <p className="text-xs text-fg-secondary mt-0.5">
                       Spatial CoCT cadastre &amp; zoning enrichment runs automatically using each feature&apos;s geometry—attribute mapping is optional.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-mono text-surface-600">{gisPreview.fileName}</span>
+                    <span className="text-xs font-mono text-fg-secondary">{gisPreview.fileName}</span>
                     <Badge variant="outline">{gisPreview.format.toUpperCase()}</Badge>
                     <Badge variant="outline">{gisPreview.validFeatureCount.toLocaleString()} valid features</Badge>
                     <Badge
@@ -1270,7 +1270,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                       className={
                         gisPreview.crs.reprojected
                           ? 'text-primary-700 border-primary-300 bg-primary-50/60'
-                          : 'text-surface-700'
+                          : 'text-fg-primary'
                       }
                     >
                       {gisPreview.crs.reprojected
@@ -1299,7 +1299,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                       <div key={fieldMeta.key} className="space-y-1">
                         <label
                           htmlFor={`gis-col-map-${fieldMeta.key}`}
-                          className="block text-xs font-medium text-surface-700"
+                          className="block text-xs font-medium text-fg-primary"
                         >
                           {fieldMeta.label} (optional)
                         </label>
@@ -1307,7 +1307,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           id={`gis-col-map-${fieldMeta.key}`}
                           value={columnMapping[fieldMeta.key] ?? ''}
                           onChange={(e) => handleMappingChange(fieldMeta.key, e.target.value)}
-                          className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-default bg-elevated px-2.5 py-1.5 text-sm text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         >
                           <option value="">(Auto / Spatial lookup)</option>
                           {gisPreview.headers.map((h) => (
@@ -1323,17 +1323,17 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
                 {gisPreview.previewRows.length > 0 && (
                   <div className="space-y-2">
-                    <h3 id="import-gis-preview-heading" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                    <h3 id="import-gis-preview-heading" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                       Feature Preview (first {gisPreview.previewRows.length} of {gisPreview.validFeatureCount.toLocaleString()} valid features)
                     </h3>
-                    <div className="overflow-x-auto max-h-56 border border-surface-200 rounded bg-surface-50 text-xs">
+                    <div className="overflow-x-auto max-h-56 border border-border-default rounded bg-elevated text-xs">
                       <Table disableWrapper aria-labelledby="import-gis-preview-heading" className="w-full text-left text-xs">
                         <thead>
-                          <tr className="border-b border-surface-300 bg-surface-100">
-                            <TableHead className="h-auto px-2.5 py-1.5 font-medium text-surface-600">#</TableHead>
-                            <TableHead className="h-auto px-2.5 py-1.5 font-medium text-surface-600">Geometry</TableHead>
+                          <tr className="border-b border-border-default bg-muted">
+                            <TableHead className="h-auto px-2.5 py-1.5 font-medium text-fg-secondary">#</TableHead>
+                            <TableHead className="h-auto px-2.5 py-1.5 font-medium text-fg-secondary">Geometry</TableHead>
                             {gisPreview.headers.slice(0, 6).map((h) => (
-                              <TableHead key={h} className="h-auto px-2.5 py-1.5 font-medium text-surface-600">
+                              <TableHead key={h} className="h-auto px-2.5 py-1.5 font-medium text-fg-secondary">
                                 {h}
                               </TableHead>
                             ))}
@@ -1341,13 +1341,13 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                         </thead>
                         <tbody>
                           {gisPreview.previewRows.map((pRow, idx) => (
-                            <tr key={idx} className="border-b border-surface-100 hover:bg-surface-100/50">
-                              <td className="px-2.5 py-1.5 font-mono text-surface-500">{idx + 1}</td>
+                            <tr key={idx} className="border-b border-border-default hover:bg-muted/50">
+                              <td className="px-2.5 py-1.5 font-mono text-fg-secondary">{idx + 1}</td>
                               <td className="px-2.5 py-1.5 font-mono text-primary-700">
                                 {String(pRow.__geometryType ?? 'Geometry')}
                               </td>
                               {gisPreview.headers.slice(0, 6).map((h) => (
-                                <td key={h} className="px-2.5 py-1.5 text-surface-800 max-w-44 truncate">
+                                <td key={h} className="px-2.5 py-1.5 text-fg-primary max-w-44 truncate">
                                   {pRow[h] == null || pRow[h] === '' ? '—' : String(pRow[h])}
                                 </td>
                               ))}
@@ -1364,18 +1364,18 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             {uploadMode === 'csv' && file && headers.length > 0 && (
               <>
                 {/* Step 2: Interactive Column Mapper */}
-                <div className="pt-4 border-t border-surface-200 space-y-4">
+                <div className="pt-4 border-t border-border-default space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-sm font-semibold text-surface-900 flex items-center gap-1.5">
+                      <h2 className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
                         <Table2 className="h-4 w-4 text-primary-500" /> Step 2: Map Dataset Columns
                       </h2>
-                      <p className="text-xs text-surface-500 mt-0.5">
+                      <p className="text-xs text-fg-secondary mt-0.5">
                         Common headers are auto-detected. Adjust any column mapping below before starting enrichment.
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-mono text-surface-600">{file.name}</span>
+                      <span className="text-xs font-mono text-fg-secondary">{file.name}</span>
                       <Badge variant="outline">{rows.length} rows parsed</Badge>
                     </div>
                   </div>
@@ -1385,7 +1385,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                       <div key={fieldMeta.key} className="space-y-1">
                         <label
                           htmlFor={`col-map-${fieldMeta.key}`}
-                          className="block text-xs font-medium text-surface-700"
+                          className="block text-xs font-medium text-fg-primary"
                         >
                           {fieldMeta.label}
                         </label>
@@ -1393,7 +1393,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           id={`col-map-${fieldMeta.key}`}
                           value={columnMapping[fieldMeta.key] ?? ''}
                           onChange={(e) => handleMappingChange(fieldMeta.key, e.target.value)}
-                          className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-default bg-elevated px-2.5 py-1.5 text-sm text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         >
                           <option value="">(Unmapped)</option>
                           {headers.map((h) => (
@@ -1402,14 +1402,14 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                             </option>
                           ))}
                         </select>
-                        <p className="text-[11px] text-surface-500">{fieldMeta.hint}</p>
+                        <p className="text-[11px] text-fg-secondary">{fieldMeta.hint}</p>
                       </div>
                     ))}
                   </div>
 
                   {mappingValidation.valid ? (
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-surface-600">
-                      <span className="font-medium text-surface-700">Active resolution modes:</span>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-fg-secondary">
+                      <span className="font-medium text-fg-primary">Active resolution modes:</span>
                       {mappingValidation.detectedModes.map((mode) => (
                         <Badge key={mode} variant="outline" className="text-primary-700 border-primary-300 bg-primary-50/60">
                           {mode}
@@ -1426,38 +1426,38 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                 </div>
 
                 {/* Mapped Values Preview */}
-                <div className="pt-4 border-t border-surface-200 space-y-2">
+                <div className="pt-4 border-t border-border-default space-y-2">
                   <div className="flex items-center justify-between">
-                    <h3 id="import-mapped-preview-heading" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                    <h3 id="import-mapped-preview-heading" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                       Mapped Preview (first {Math.min(10, rows.length)} of {rows.length} rows)
                     </h3>
                   </div>
-                  <div className="overflow-x-auto max-h-56 border border-surface-200 rounded bg-surface-50 text-xs">
+                  <div className="overflow-x-auto max-h-56 border border-border-default rounded bg-elevated text-xs">
                     <Table disableWrapper aria-labelledby="import-mapped-preview-heading" className="w-full text-left text-xs">
                       <thead>
-                        <tr className="border-b border-surface-300 bg-surface-100">
-                          <TableHead className="h-auto px-2.5 py-1.5 font-medium text-surface-600">#</TableHead>
-                          <TableHead className="h-auto px-2.5 py-1.5 font-medium text-surface-600">Street Address</TableHead>
-                          <TableHead className="h-auto px-2.5 py-1.5 font-medium text-surface-600">Erf Number</TableHead>
-                          <TableHead className="h-auto px-2.5 py-1.5 font-medium text-surface-600">Suburb</TableHead>
-                          <TableHead className="h-auto px-2.5 py-1.5 font-medium text-surface-600">Lng, Lat</TableHead>
-                          <TableHead className="h-auto px-2.5 py-1.5 font-medium text-surface-600">WKT / GeoJSON</TableHead>
+                        <tr className="border-b border-border-default bg-muted">
+                          <TableHead className="h-auto px-2.5 py-1.5 font-medium text-fg-secondary">#</TableHead>
+                          <TableHead className="h-auto px-2.5 py-1.5 font-medium text-fg-secondary">Street Address</TableHead>
+                          <TableHead className="h-auto px-2.5 py-1.5 font-medium text-fg-secondary">Erf Number</TableHead>
+                          <TableHead className="h-auto px-2.5 py-1.5 font-medium text-fg-secondary">Suburb</TableHead>
+                          <TableHead className="h-auto px-2.5 py-1.5 font-medium text-fg-secondary">Lng, Lat</TableHead>
+                          <TableHead className="h-auto px-2.5 py-1.5 font-medium text-fg-secondary">WKT / GeoJSON</TableHead>
                         </tr>
                       </thead>
                       <tbody>
                         {mappedPreviewRows.map((pRow) => (
-                          <tr key={pRow.rowNumber} className="border-b border-surface-100 hover:bg-surface-100/50">
-                            <td className="px-2.5 py-1.5 font-mono text-surface-500">{pRow.rowNumber}</td>
-                            <td className="px-2.5 py-1.5 text-surface-800 max-w-52 truncate">{pRow.streetAddress || '—'}</td>
-                            <td className="px-2.5 py-1.5 font-mono text-surface-800">{pRow.erfNumber || '—'}</td>
-                            <td className="px-2.5 py-1.5 text-surface-800">{pRow.suburb || '—'}</td>
-                            <td className="px-2.5 py-1.5 font-mono text-surface-700">{pRow.coordinates || '—'}</td>
-                            <td className="px-2.5 py-1.5 font-mono text-surface-600 max-w-44 truncate">{pRow.geometry || '—'}</td>
+                          <tr key={pRow.rowNumber} className="border-b border-border-default hover:bg-muted/50">
+                            <td className="px-2.5 py-1.5 font-mono text-fg-secondary">{pRow.rowNumber}</td>
+                            <td className="px-2.5 py-1.5 text-fg-primary max-w-52 truncate">{pRow.streetAddress || '—'}</td>
+                            <td className="px-2.5 py-1.5 font-mono text-fg-primary">{pRow.erfNumber || '—'}</td>
+                            <td className="px-2.5 py-1.5 text-fg-primary">{pRow.suburb || '—'}</td>
+                            <td className="px-2.5 py-1.5 font-mono text-fg-primary">{pRow.coordinates || '—'}</td>
+                            <td className="px-2.5 py-1.5 font-mono text-fg-secondary max-w-44 truncate">{pRow.geometry || '—'}</td>
                           </tr>
                         ))}
                         {rows.length > 10 && (
                           <tr>
-                            <td colSpan={6} className="px-2.5 py-1.5 text-surface-500 italic">
+                            <td colSpan={6} className="px-2.5 py-1.5 text-fg-secondary italic">
                               ... and {rows.length - 10} more rows
                             </td>
                           </tr>
@@ -1466,7 +1466,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                     </Table>
                   </div>
                   {rows.length === 0 && (
-                    <p className="mt-2 text-sm text-surface-500">No data rows found in this CSV.</p>
+                    <p className="mt-2 text-sm text-fg-secondary">No data rows found in this CSV.</p>
                   )}
                 </div>
               </>
@@ -1529,13 +1529,13 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         </Card>
 
         {/* Recent Imports History Panel */}
-        <Card className="p-6 border border-surface-200 shadow-sm space-y-4">
+        <Card className="p-6 border border-border-default shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-surface-900 flex items-center gap-1.5">
+              <h2 className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
                 <Clock className="h-4 w-4 text-primary-500" /> Recent Imports
               </h2>
-              <p className="text-xs text-surface-500 mt-0.5">
+              <p className="text-xs text-fg-secondary mt-0.5">
                 Reopen past tenant CSV imports to inspect matched parcels, jump to the map, or download CSV reports.
               </p>
             </div>
@@ -1560,15 +1560,15 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
           )}
 
           {historyLoading && historyJobs.length === 0 ? (
-            <div className="flex items-center gap-2 text-xs text-surface-500 py-3">
+            <div className="flex items-center gap-2 text-xs text-fg-secondary py-3">
               <Loader2 className="h-4 w-4 animate-spin text-primary-500" /> Loading recent imports...
             </div>
           ) : historyJobs.length === 0 ? (
-            <p className="text-xs text-surface-500 py-2">
+            <p className="text-xs text-fg-secondary py-2">
               No saved CSV imports yet. Upload a CSV above to create your first persisted import record.
             </p>
           ) : (
-            <div className="divide-y divide-surface-200 border border-surface-200 rounded bg-surface-50 overflow-hidden">
+            <div className="divide-y divide-border-default border border-border-default rounded bg-elevated overflow-hidden">
               {historyJobs.map((item) => {
                 const isSelected = jobId === item.jobId;
                 const isLoadingThis = loadingJobId === item.jobId;
@@ -1579,12 +1579,12 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                     onClick={() => handleSelectHistoryJob(item.jobId)}
                     className={cn(
                       'w-full text-left px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-focus-ring',
-                      isSelected ? 'bg-primary-50/70' : 'hover:bg-surface-100/70',
+                      isSelected ? 'bg-primary-50/70' : 'hover:bg-muted/70',
                     )}
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium text-surface-900 truncate">
+                        <span className="text-sm font-medium text-fg-primary truncate">
                           {item.fileName || item.jobId}
                         </span>
                         <Badge
@@ -1604,7 +1604,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           </Badge>
                         )}
                       </div>
-                      <div className="text-xs text-surface-500 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <div className="text-xs text-fg-secondary flex flex-wrap items-center gap-x-3 gap-y-0.5">
                         <span>{formatImportTimestamp(item.createdAt)}</span>
                         <span className="font-mono text-[11px]">{item.jobId}</span>
                       </div>
@@ -1623,7 +1623,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           {item.failedCount} failed
                         </span>
                       )}
-                      <span className="font-mono text-surface-500">/ {item.rowCount}</span>
+                      <span className="font-mono text-fg-secondary">/ {item.rowCount}</span>
                       {isLoadingThis && <Loader2 className="h-3.5 w-3.5 animate-spin text-primary-500" />}
                     </div>
                   </button>
@@ -1635,9 +1635,9 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
         {/* Live Batch Progress & Enriched Results */}
         {jobId && jobResult && (
-          <Card className="p-6 border border-surface-200 shadow-sm space-y-5">
+          <Card className="p-6 border border-border-default shadow-sm space-y-5">
             <div className="flex flex-wrap justify-between items-center gap-3">
-              <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
                 {status === 'polling' ? (
                   <Loader2 className="h-5 w-5 animate-spin text-primary-500" />
                 ) : status === 'error' ? (
@@ -1688,13 +1688,13 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             </div>
             {/* Progress Bar */}
             <div className="space-y-1.5">
-              <div className="flex justify-between text-xs text-surface-600">
+              <div className="flex justify-between text-xs text-fg-secondary">
                 <span>
                   Processed {jobResult.processedRows} of {jobResult.rowCount} rows
                 </span>
                 <span className="font-mono">{progressPct}%</span>
               </div>
-              <div className="w-full h-2.5 bg-surface-200 rounded-full overflow-hidden">
+              <div className="w-full h-2.5 bg-muted rounded-full overflow-hidden">
                 <div
                   className="h-full bg-primary-500 transition-all duration-300"
                   style={{ width: `${progressPct}%` }}
@@ -1709,20 +1709,20 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
             {/* Summary Metric Cards */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-              <div className="bg-surface-50 p-4 rounded border border-surface-200">
-                <div className="text-surface-500 text-xs uppercase font-semibold">Total Rows</div>
-                <div className="text-2xl font-mono font-semibold text-surface-900">{jobResult.rowCount}</div>
+              <div className="bg-elevated p-4 rounded border border-border-default">
+                <div className="text-fg-secondary text-xs uppercase font-semibold">Total Rows</div>
+                <div className="text-2xl font-mono font-semibold text-fg-primary">{jobResult.rowCount}</div>
               </div>
-              <div className="bg-surface-50 p-4 rounded border border-surface-200">
-                <div className="text-surface-500 text-xs uppercase font-semibold">Matched</div>
+              <div className="bg-elevated p-4 rounded border border-border-default">
+                <div className="text-fg-secondary text-xs uppercase font-semibold">Matched</div>
                 <div className="text-2xl font-mono font-semibold text-state-success">{jobResult.matchedCount}</div>
               </div>
-              <div className="bg-surface-50 p-4 rounded border border-surface-200">
-                <div className="text-surface-500 text-xs uppercase font-semibold">Ambiguous</div>
+              <div className="bg-elevated p-4 rounded border border-border-default">
+                <div className="text-fg-secondary text-xs uppercase font-semibold">Ambiguous</div>
                 <div className="text-2xl font-mono font-semibold text-state-warning">{jobResult.ambiguousCount}</div>
               </div>
-              <div className="bg-surface-50 p-4 rounded border border-surface-200">
-                <div className="text-surface-500 text-xs uppercase font-semibold">Failed</div>
+              <div className="bg-elevated p-4 rounded border border-border-default">
+                <div className="text-fg-secondary text-xs uppercase font-semibold">Failed</div>
                 <div className="text-2xl font-mono font-semibold text-state-error">{jobResult.failedCount}</div>
               </div>
             </div>
@@ -1732,12 +1732,12 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             )}
 
             {jobResult.resultLayerId && (
-              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded border border-surface-200 bg-surface-100/60 text-sm text-surface-700">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded border border-border-default bg-muted/60 text-sm text-fg-primary">
                 <div className="flex items-center gap-2">
                   <CheckCircle className="h-4 w-4 text-state-success shrink-0" />
                   <span>
                     Persisted {jobResult.matchedCount} matched parcel(s) to tenant layer:{' '}
-                    <span className="font-mono text-surface-900">{jobResult.resultLayerId}</span>
+                    <span className="font-mono text-fg-primary">{jobResult.resultLayerId}</span>
                   </span>
                 </div>
                 <Link
@@ -1752,7 +1752,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             {jobResult.enrichedRows.length > 0 && (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-surface-900">Per-Row Enrichment Details</h3>
+                  <h3 className="text-sm font-semibold text-fg-primary">Per-Row Enrichment Details</h3>
                   <div className="flex flex-wrap items-center gap-2">
                     {matchedRows.length > 0 && (
                       <>
@@ -1831,9 +1831,9 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
                 {/* Inline Save to Project Panel */}
                 {showSaveProjectPanel && matchedRows.length > 0 && (
-                  <div className="p-4 rounded border border-surface-200 bg-surface-100/70 space-y-3">
+                  <div className="p-4 rounded border border-border-default bg-muted/70 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <h4 className="text-xs font-semibold text-surface-900 uppercase tracking-wider">
+                      <h4 className="text-xs font-semibold text-fg-primary uppercase tracking-wider">
                         Save {matchedRows.length} Matched Parcel(s) as Project Bookmarks
                       </h4>
                     </div>
@@ -1841,7 +1841,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                       <div className="space-y-1">
                         <label
                           htmlFor="import-target-project"
-                          className="block text-xs font-medium text-surface-700"
+                          className="block text-xs font-medium text-fg-primary"
                         >
                           Target Project
                         </label>
@@ -1849,7 +1849,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           id="import-target-project"
                           value={selectedProjectId}
                           onChange={(e) => setSelectedProjectId(e.target.value)}
-                          className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-default bg-elevated px-2.5 py-1.5 text-sm text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         >
                           {projects.map((project) => (
                             <option key={project.id} value={project.id}>
@@ -1863,7 +1863,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                         <div className="space-y-1">
                           <label
                             htmlFor="import-new-project-title"
-                            className="block text-xs font-medium text-surface-700"
+                            className="block text-xs font-medium text-fg-primary"
                           >
                             New Project Name
                           </label>
@@ -1873,7 +1873,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                             value={newProjectTitle}
                             onChange={(e) => setNewProjectTitle(e.target.value)}
                             placeholder="e.g. Green Point Acquisition List"
-                            className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                            className="w-full rounded border border-border-default bg-elevated px-2.5 py-1.5 text-sm text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring"
                           />
                         </div>
                       )}
@@ -1910,15 +1910,15 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
                 {/* Inline Quick Watchlist Panel */}
                 {showWatchlistPanel && matchedRows.length > 0 && (
-                  <div className="p-4 rounded border border-surface-200 bg-surface-100/70 space-y-3">
-                    <h4 className="text-xs font-semibold text-surface-900 uppercase tracking-wider">
+                  <div className="p-4 rounded border border-border-default bg-muted/70 space-y-3">
+                    <h4 className="text-xs font-semibold text-fg-primary uppercase tracking-wider">
                       Create Suburb / Zoning Watchlist from Matched Parcels
                     </h4>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="space-y-1">
                         <label
                           htmlFor="import-watchlist-name"
-                          className="block text-xs font-medium text-surface-700"
+                          className="block text-xs font-medium text-fg-primary"
                         >
                           Watchlist Name
                         </label>
@@ -1928,13 +1928,13 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           value={watchlistName}
                           onChange={(e) => setWatchlistName(e.target.value)}
                           placeholder="e.g. Green Point GR4 Watchlist"
-                          className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-default bg-elevated px-2.5 py-1.5 text-sm text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         />
                       </div>
                       <div className="space-y-1">
                         <label
                           htmlFor="import-watchlist-suburb"
-                          className="block text-xs font-medium text-surface-700"
+                          className="block text-xs font-medium text-fg-primary"
                         >
                           Suburb / Allotment Area
                         </label>
@@ -1944,13 +1944,13 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           value={watchlistSuburb}
                           onChange={(e) => setWatchlistSuburb(e.target.value)}
                           placeholder="e.g. GREEN POINT"
-                          className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-default bg-elevated px-2.5 py-1.5 text-sm text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         />
                       </div>
                       <div className="space-y-1">
                         <label
                           htmlFor="import-watchlist-zoning"
-                          className="block text-xs font-medium text-surface-700"
+                          className="block text-xs font-medium text-fg-primary"
                         >
                           Zoning Code
                         </label>
@@ -1960,17 +1960,17 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           value={watchlistZoning}
                           onChange={(e) => setWatchlistZoning(e.target.value)}
                           placeholder="e.g. GR4"
-                          className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-default bg-elevated px-2.5 py-1.5 text-sm text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         />
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="inline-flex items-center gap-2 text-xs text-surface-700">
+                      <label className="inline-flex items-center gap-2 text-xs text-fg-primary">
                         <input
                           type="checkbox"
                           checked={watchlistAlertsEnabled}
                           onChange={(e) => setWatchlistAlertsEnabled(e.target.checked)}
-                          className="rounded border-surface-300 text-primary-600 focus:ring-focus-ring"
+                          className="rounded border-border-default text-primary-600 focus:ring-focus-ring"
                         />
                         Enable match alerts for this watchlist
                       </label>
@@ -2005,18 +2005,18 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                   </div>
                 )}
 
-                <div className="overflow-x-auto max-h-96 border border-surface-200 rounded bg-surface-50">
+                <div className="overflow-x-auto max-h-96 border border-border-default rounded bg-elevated">
                   <Table disableWrapper caption="Import parcel resolution results" className="w-full text-left text-xs">
-                    <thead className="sticky top-0 bg-surface-100 border-b border-surface-300">
+                    <thead className="sticky top-0 bg-muted border-b border-border-default">
                       <tr>
-                        <TableHead className="h-auto px-2.5 py-2 font-medium text-surface-600">Row</TableHead>
-                        <TableHead className="h-auto px-2.5 py-2 font-medium text-surface-600">Status</TableHead>
-                        <TableHead className="h-auto px-2.5 py-2 font-medium text-surface-600">Erf</TableHead>
-                        <TableHead className="h-auto px-2.5 py-2 font-medium text-surface-600">Address / Suburb</TableHead>
-                        <TableHead className="h-auto px-2.5 py-2 font-medium text-surface-600">Zoning</TableHead>
-                        <TableHead className="h-auto px-2.5 py-2 font-medium text-surface-600">Extent (m²)</TableHead>
-                        <TableHead className="h-auto px-2.5 py-2 font-medium text-surface-600">Provenance / Details</TableHead>
-                        <TableHead className="h-auto px-2.5 py-2 font-medium text-surface-600 text-right">Actions</TableHead>
+                        <TableHead className="h-auto px-2.5 py-2 font-medium text-fg-secondary">Row</TableHead>
+                        <TableHead className="h-auto px-2.5 py-2 font-medium text-fg-secondary">Status</TableHead>
+                        <TableHead className="h-auto px-2.5 py-2 font-medium text-fg-secondary">Erf</TableHead>
+                        <TableHead className="h-auto px-2.5 py-2 font-medium text-fg-secondary">Address / Suburb</TableHead>
+                        <TableHead className="h-auto px-2.5 py-2 font-medium text-fg-secondary">Zoning</TableHead>
+                        <TableHead className="h-auto px-2.5 py-2 font-medium text-fg-secondary">Extent (m²)</TableHead>
+                        <TableHead className="h-auto px-2.5 py-2 font-medium text-fg-secondary">Provenance / Details</TableHead>
+                        <TableHead className="h-auto px-2.5 py-2 font-medium text-fg-secondary text-right">Actions</TableHead>
                       </tr>
                     </thead>
                     <tbody>
@@ -2024,8 +2024,8 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                         const isRetryable = item.status === 'ambiguous' || item.status === 'failed';
                         const isChecked = selectedRetryRows.includes(item.row);
                         return (
-                          <tr key={item.row} className="border-b border-surface-100 hover:bg-surface-100/50">
-                            <td className="px-2.5 py-2 font-mono text-surface-600">
+                          <tr key={item.row} className="border-b border-border-default hover:bg-muted/50">
+                            <td className="px-2.5 py-2 font-mono text-fg-secondary">
                               <div className="flex items-center gap-1.5">
                                 {isRetryable && (
                                   <input
@@ -2033,7 +2033,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                                     checked={isChecked}
                                     onChange={() => handleToggleRetryRow(item.row)}
                                     aria-label={`Select row ${item.row} for retry`}
-                                    className="rounded border-surface-300 text-primary-600 focus:ring-focus-ring"
+                                    className="rounded border-border-default text-primary-600 focus:ring-focus-ring"
                                   />
                                 )}
                                 <span>#{item.row}</span>
@@ -2052,12 +2052,12 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                                 {item.status}
                               </Badge>
                             </td>
-                            <td className="px-2.5 py-2 font-mono text-surface-800">{item.erfNumber ?? '—'}</td>
-                            <td className="px-2.5 py-2 text-surface-800 max-w-56 truncate">
+                            <td className="px-2.5 py-2 font-mono text-fg-primary">{item.erfNumber ?? '—'}</td>
+                            <td className="px-2.5 py-2 text-fg-primary max-w-56 truncate">
                               {item.address || item.suburb || '—'}
                             </td>
-                            <td className="px-2.5 py-2 font-mono text-surface-800">{item.zoningCode ?? '—'}</td>
-                            <td className="px-2.5 py-2 font-mono text-surface-700">
+                            <td className="px-2.5 py-2 font-mono text-fg-primary">{item.zoningCode ?? '—'}</td>
+                            <td className="px-2.5 py-2 font-mono text-fg-primary">
                               {item.extentM2 != null ? item.extentM2.toLocaleString('en-ZA') : '—'}
                             </td>
                             <td className="px-2.5 py-2 max-w-72">
@@ -2071,7 +2071,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                                   {item.reason}
                                 </span>
                               ) : (
-                                <span className="text-surface-600">{item.provenance}</span>
+                                <span className="text-fg-secondary">{item.provenance}</span>
                               )}
                             </td>
                             <td className="px-2.5 py-2 text-right whitespace-nowrap">
@@ -2094,7 +2094,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                                   <RotateCcw className="h-3 w-3" /> Retry
                                 </Button>
                               ) : (
-                                <span className="text-surface-400">—</span>
+                                <span className="text-fg-secondary">—</span>
                               )}
                             </td>
                           </tr>

@@ -60,7 +60,7 @@ export const LiveSearchTab: React.FC<LiveSearchTabProps> = ({
   return (
     <div className="space-y-3">
 <div className="space-y-3">
-  <div className="flex items-center justify-between text-xs text-surface-400">
+  <div className="flex items-center justify-between text-xs text-fg-secondary">
     <span>Found {liveSearchResults.length} live FeatureServices from City of Cape Town ArcGIS Online Organization.</span>
     {isSearchingLive && <span className="flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> Querying remote REST...</span>}
   </div>
@@ -72,13 +72,13 @@ export const LiveSearchTab: React.FC<LiveSearchTabProps> = ({
         className={cn(
           'relative p-4 rounded-xl border transition-[color,background-color,border-color,opacity,transform] flex flex-col justify-between focus-within:ring-2 focus-within:ring-focus-ring',
           inspectingDataset?.id === item.id
-            ? 'bg-surface-800/90 border-primary-500 shadow-md'
-            : 'bg-surface-50/60 dark:bg-surface-100/60 border-surface-800 hover:border-surface-700'
+            ? 'bg-muted/90 border-primary-500 shadow-md'
+            : 'bg-elevated/60 border-border-default hover:border-primary-500/40'
         )}
       >
         <div>
           <div className="flex items-start justify-between gap-2 mb-2">
-            <h3 className="font-bold text-sm text-white font-display">
+            <h3 className="font-bold text-sm text-fg-primary font-display">
               <button
                 type="button"
                 onClick={() => handleInspect(item)}
@@ -87,11 +87,11 @@ export const LiveSearchTab: React.FC<LiveSearchTabProps> = ({
                 {item.title}
               </button>
             </h3>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-inverse text-fg-inverse/80 border border-surface-700">
               {item.geometryType.toUpperCase()}
             </span>
           </div>
-          <p className="text-xs text-surface-400 line-clamp-2 mb-3">
+          <p className="text-xs text-fg-secondary line-clamp-2 mb-3">
             {item.description}
           </p>
         </div>

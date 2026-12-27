@@ -156,7 +156,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
               <DialogTitle id="attribution-title" className="text-base font-semibold text-surface-900 dark:text-surface-50">
                 Data Provenance & Statutory Attribution
               </DialogTitle>
-              <DialogDescription className="text-xs text-surface-500">
+              <DialogDescription className="text-xs text-fg-secondary">
                 Legal compliance, open-data licensing contracts, and municipal caveats
               </DialogDescription>
             </div>
@@ -201,7 +201,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
                         {item.license}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-surface-500">{item.dataset}</p>
+                    <p className="mt-0.5 text-xs text-fg-secondary">{item.dataset}</p>
                   </div>
                   <a
                     href={item.termsUrl}
@@ -229,7 +229,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-surface-200 bg-surface-100/60 px-6 py-3 text-xs text-surface-500 dark:border-surface-800 dark:bg-surface-800/60">
+        <div className="flex items-center justify-between border-t border-surface-200 bg-surface-100/60 px-6 py-3 text-xs text-fg-secondary dark:border-surface-800 dark:bg-surface-800/60">
           <span className="flex items-center gap-1.5">
             <FileText className="h-3.5 w-3.5" />
             <span>CapeWise GIS Invariant: Zero-Secret Client Architecture</span>

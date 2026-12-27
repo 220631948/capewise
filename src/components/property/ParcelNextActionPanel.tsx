@@ -94,7 +94,7 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
   if (!parcel) {
     return (
       <div className={cn('rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900', className)}>
-        <p className="text-sm text-surface-500">No parcel selected.</p>
+        <p className="text-sm text-fg-secondary">No parcel selected.</p>
       </div>
     );
   }
@@ -102,13 +102,13 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
   return (
     <div className={cn('grid grid-cols-1 gap-2 sm:grid-cols-2', className)}>
       <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/40">
-        <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-surface-500">
+        <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-fg-secondary">
           <Users className="h-3 w-3" aria-hidden /> Ownership / Deal metadata
         </p>
         <p className="mt-1 text-sm font-semibold text-surface-900 dark:text-surface-50">
           {(parcel as unknown as { ownerName?: string }).ownerName ?? 'POPIA-restricted or not available'}
         </p>
-        <p className="text-[11px] text-surface-500">
+        <p className="text-[11px] text-fg-secondary">
           {(parcel as unknown as { ownerType?: string }).ownerType ?? 'Individual/Entity'}
           {(parcel as unknown as { ownershipCategory?: string }).ownershipCategory ? ` · ${(parcel as unknown as { ownershipCategory: string }).ownershipCategory}` : ''}
         </p>
@@ -118,36 +118,36 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
               <Link
                 key={d.id}
                 to="/app/deals"
-                className="flex items-center justify-between rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-2 hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-800/60"
+                className="flex items-center justify-between rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-2 hover:bg-muted dark:border-surface-700 dark:bg-surface-800/60"
               >
                 <span className="min-w-0">
                   <span className="block truncate text-xs font-bold text-surface-900 dark:text-surface-100">{d.projectName}</span>
-                  <span className="text-[11px] font-mono text-surface-500">
+                  <span className="text-[11px] font-mono text-fg-secondary">
                     {DEAL_STAGE_LABELS[d.stage as DealStage] ?? String(d.stage)} · R {(d.value || 0).toLocaleString()}
                   </span>
-                  <span className="mt-0.5 flex items-center gap-1 text-[10px] text-surface-500">
+                  <span className="mt-0.5 flex items-center gap-1 text-[10px] text-fg-secondary">
                     <Users className="h-3 w-3" aria-hidden />
                     {(d.assignedTo ?? []).join(', ') || d.ownerUid} ·{' '}
                     <Calendar className="h-3 w-3" aria-hidden />
                     {d.expectedCloseDate ? String(d.expectedCloseDate) : 'no target'}
                   </span>
                 </span>
-                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-surface-400" aria-hidden />
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-fg-secondary" aria-hidden />
               </Link>
             ))}
           </div>
         ) : (
-          <p className="mt-2 text-xs text-surface-500">No deals linked to this erf yet.</p>
+          <p className="mt-2 text-xs text-fg-secondary">No deals linked to this erf yet.</p>
         )}
       </div>
 
       <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/40 flex flex-col">
-        <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-surface-500">
+        <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-fg-secondary">
           <Calendar className="h-3 w-3" aria-hidden /> Next action
         </p>
         <p className="mt-1 text-xs font-semibold leading-relaxed text-surface-900 dark:text-surface-100">{nextAction}</p>
         {relatedDeals.length > 0 && (
-          <p className="mt-1 text-[11px] text-surface-500">
+          <p className="mt-1 text-[11px] text-fg-secondary">
             Next: {nextActionForStage(relatedDeals[0].stage as DealStage)}
           </p>
         )}
@@ -164,7 +164,7 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
             <Link to="/app/deals" className="flex-1">Pipeline</Link>
           </Button>
         </div>
-        <p className="mt-2 text-[11px] text-surface-500">
+        <p className="mt-2 text-[11px] text-fg-secondary">
           Deals: {relatedDeals.length} linked · scoped to your active workspace
         </p>
       </div>

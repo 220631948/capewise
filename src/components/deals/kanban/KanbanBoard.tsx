@@ -148,9 +148,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filtere
               }
             >
               {stageDeals.length === 0 ? (
-                <div className="h-36 border border-dashed border-surface-800 rounded-xl flex flex-col items-center justify-center text-center p-3 text-surface-500 text-xs font-mono gap-1">
+                <div className="h-36 border border-dashed border-surface-800 rounded-xl flex flex-col items-center justify-center text-center p-3 text-fg-secondary text-xs font-mono gap-1">
                   <span>No active deals in {stg.badge}</span>
-                  <span className="text-[11px] text-surface-500">Drag cards here</span>
+                  <span className="text-[11px] text-fg-secondary">Drag cards here</span>
                 </div>
               ) : (
                 stageDeals.map(deal => (
@@ -175,12 +175,12 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filtere
       <DragOverlay>
         {activeDragDeal ? (
           <div className="w-[320px] rotate-2 shadow-2xl">
-            <div className="bg-surface-800 border border-primary-500/40 rounded-xl p-3.5">
-              <p className="text-sm font-bold text-surface-100 line-clamp-1">{activeDragDeal.projectName}</p>
-              <p className="text-xs text-surface-300">
+            <div className="bg-inverse border border-primary-500/40 rounded-xl p-3.5">
+              <p className="text-sm font-bold text-fg-inverse line-clamp-1">{activeDragDeal.projectName}</p>
+              <p className="text-xs text-fg-inverse">
                 {activeDragDeal.parcelId} · {formatZar(activeDragDeal.value)}
               </p>
-              <p className="text-[11px] text-surface-400 mt-1 flex items-center gap-1">
+              <p className="text-[11px] text-fg-secondary mt-1 flex items-center gap-1">
                 <ArrowRight className="h-3 w-3" aria-hidden /> Drop on a stage column
               </p>
             </div>

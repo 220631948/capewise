@@ -102,11 +102,11 @@ export const ParcelPopup: React.FC<ParcelPopupProps> = ({
       aria-label={`${suburbMetric.suburbName} solar screening details`}
       className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 w-full max-w-md px-4"
     >
-      <Card className="p-5 bg-surface-100 border border-surface-200 shadow-xl">
+      <Card className="p-5 bg-muted border border-border-default shadow-xl">
         <div className="flex items-start justify-between gap-3 mb-4">
           <div>
-            <CardTitle className="text-lg text-surface-900">{suburbMetric.suburbName}</CardTitle>
-            <p className="text-xs text-surface-500 mt-0.5 font-mono">
+            <CardTitle className="text-lg text-fg-primary">{suburbMetric.suburbName}</CardTitle>
+            <p className="text-xs text-fg-secondary mt-0.5 font-mono">
               [{suburbMetric.centroid[0].toFixed(4)}, {suburbMetric.centroid[1].toFixed(4)}] · {suburbMetric.tileVersion}
             </p>
           </div>
@@ -115,12 +115,12 @@ export const ParcelPopup: React.FC<ParcelPopupProps> = ({
           </Button>
         </div>
 
-        <div className="p-3 bg-surface-50 rounded-lg border border-surface-200">
-          <div className="flex justify-between mb-1 text-xs text-surface-500 uppercase tracking-wider font-bold">
+        <div className="p-3 bg-elevated rounded-lg border border-border-default">
+          <div className="flex justify-between mb-1 text-xs text-fg-secondary uppercase tracking-wider font-bold">
             <span>Selected Metric</span>
             <span>{METRIC_CONFIG[metric].label}</span>
           </div>
-          <div className="text-2xl font-bold text-surface-900 font-mono">
+          <div className="text-2xl font-bold text-fg-primary font-mono">
             {formatMetricValue(suburbMetric.metric, suburbMetric.value, suburbMetric.unit)}
           </div>
         </div>
@@ -132,11 +132,11 @@ export const ParcelPopup: React.FC<ParcelPopupProps> = ({
               .map((key) => {
                 const item = byMetric.get(key)!;
                 return (
-                  <div key={key} className="p-2.5 bg-surface-50 rounded-lg border border-surface-200">
-                    <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">
+                  <div key={key} className="p-2.5 bg-elevated rounded-lg border border-border-default">
+                    <div className="text-[10px] text-fg-secondary uppercase tracking-wider font-bold">
                       {METRIC_CONFIG[key].label}
                     </div>
-                    <div className="text-sm font-bold text-surface-900 font-mono mt-0.5">
+                    <div className="text-sm font-bold text-fg-primary font-mono mt-0.5">
                       {formatMetricValue(item.metric, item.value, item.unit)}
                     </div>
                   </div>
@@ -148,9 +148,9 @@ export const ParcelPopup: React.FC<ParcelPopupProps> = ({
         <div className="mt-4 space-y-1.5">
           <div className="flex items-center gap-2 text-xs">
             <ProvenanceBadge status={badgeStatus} citation={suburbMetric.sourceCitation} />
-            <span className="text-surface-500 text-[11px]">{suburbMetric.provenance}</span>
+            <span className="text-fg-secondary text-[11px]">{suburbMetric.provenance}</span>
           </div>
-          <p className="text-[11px] text-surface-600">{suburbMetric.sourceCitation}</p>
+          <p className="text-[11px] text-fg-secondary">{suburbMetric.sourceCitation}</p>
         </div>
       </Card>
     </div>
@@ -228,18 +228,18 @@ export const ScreenTab: React.FC = () => {
   return (
     <div className="flex flex-col gap-4 h-full">
       {/* Header / Controls */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-elevated p-4 rounded-xl border border-border-default shadow-sm">
         <div className="flex items-center gap-2">
           <Sun className="h-4 w-4 text-state-warning" aria-hidden="true" />
-          <span className="text-sm font-semibold text-surface-800 uppercase tracking-wider">Solar Screening</span>
+          <span className="text-sm font-semibold text-fg-primary uppercase tracking-wider">Solar Screening</span>
           {tileVersion && (
-            <Badge variant="outline" className="text-xs bg-surface-100 text-surface-600 border-surface-200">
+            <Badge variant="outline" className="text-xs bg-muted text-fg-secondary border-border-default">
               Dataset {tileVersion}
             </Badge>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-surface-500 font-medium">Metric:</span>
+          <span className="text-xs text-fg-secondary font-medium">Metric:</span>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Screening metric selector">
             {(Object.entries(METRIC_CONFIG) as Array<[ScreeningMetric, { icon: React.ElementType; label: string; unit: string }]>).map(([key, cfg]) => {
               const Icon = cfg.icon;
@@ -250,7 +250,7 @@ export const ScreenTab: React.FC = () => {
                   variant={metric === key ? 'default' : 'outline'}
                   size="sm"
                   onClick={() => setMetric(key)}
-                  className={`flex items-center gap-1.5 text-xs ${metric === key ? 'bg-primary-600 text-white border-primary-600' : 'bg-surface-100 border-surface-200 text-surface-700 hover:bg-surface-200'}`}
+                  className={`flex items-center gap-1.5 text-xs ${metric === key ? 'bg-primary-600 text-white border-primary-600' : 'bg-muted border-border-default text-fg-primary hover:bg-muted'}`}
                 >
                   <Icon className="h-3 w-3" aria-hidden="true" />
                   {cfg.label}
@@ -262,21 +262,21 @@ export const ScreenTab: React.FC = () => {
       </div>
 
       {/* Screening Surface */}
-      <div className="flex-1 relative bg-surface-100 border border-surface-200 rounded-xl overflow-hidden min-h-[340px]">
+      <div className="flex-1 relative bg-muted border border-border-default rounded-xl overflow-hidden min-h-[340px]">
         {tileLoading ? (
-          <div className="p-8 flex items-center justify-center bg-surface-50 min-h-[340px]" role="status" aria-live="polite">
+          <div className="p-8 flex items-center justify-center bg-canvas min-h-[340px]" role="status" aria-live="polite">
             <div className="flex flex-col items-center gap-3 animate-pulse">
-              <div className="h-8 w-40 bg-surface-200 rounded" />
-              <div className="h-4 w-28 bg-surface-200 rounded" />
-              <span className="text-xs text-surface-500">Loading Cape Town solar screening metrics…</span>
+              <div className="h-8 w-40 bg-muted rounded" />
+              <div className="h-4 w-28 bg-muted rounded" />
+              <span className="text-xs text-fg-secondary">Loading Cape Town solar screening metrics…</span>
             </div>
           </div>
         ) : error ? (
-          <div className="p-8 flex flex-col items-center justify-center text-center gap-3 min-h-[340px] bg-surface-50" role="alert">
+          <div className="p-8 flex flex-col items-center justify-center text-center gap-3 min-h-[340px] bg-canvas" role="alert">
             <AlertCircle className="h-8 w-8 text-state-error" aria-hidden="true" />
             <div className="space-y-1 max-w-md">
-              <p className="text-sm font-semibold text-surface-900">Unable to load solar screening data</p>
-              <p className="text-xs text-surface-600">{error}</p>
+              <p className="text-sm font-semibold text-fg-primary">Unable to load solar screening data</p>
+              <p className="text-xs text-fg-secondary">{error}</p>
             </div>
             <Button type="button" variant="outline" size="sm" onClick={() => void loadScreeningMetrics()} className="gap-1.5">
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -284,10 +284,10 @@ export const ScreenTab: React.FC = () => {
             </Button>
           </div>
         ) : activeMetricRows.length === 0 ? (
-          <div className="p-8 flex flex-col items-center justify-center text-center gap-2 min-h-[340px] bg-surface-50">
-            <Sun className="h-8 w-8 text-surface-400" aria-hidden="true" />
-            <p className="text-sm font-semibold text-surface-900">No suburb screening metrics available</p>
-            <p className="text-xs text-surface-600 max-w-md">
+          <div className="p-8 flex flex-col items-center justify-center text-center gap-2 min-h-[340px] bg-canvas">
+            <Sun className="h-8 w-8 text-fg-secondary" aria-hidden="true" />
+            <p className="text-sm font-semibold text-fg-primary">No suburb screening metrics available</p>
+            <p className="text-xs text-fg-secondary max-w-md">
               Pre-computed screening data has not been generated for this metric yet.
             </p>
             <Button type="button" variant="outline" size="sm" onClick={() => void loadScreeningMetrics()} className="mt-2 gap-1.5">
@@ -297,11 +297,11 @@ export const ScreenTab: React.FC = () => {
           </div>
         ) : (
           <div className="p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-surface-600">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-secondary">
               <span>
                 Select a Cape Town suburb to inspect modelled {METRIC_CONFIG[metric].label.toLowerCase()} and provenance.
               </span>
-              <span className="font-mono text-[11px] text-surface-500">
+              <span className="font-mono text-[11px] text-fg-secondary">
                 {activeMetricRows.length} suburbs · PVGIS TMY v6
               </span>
             </div>
@@ -318,17 +318,17 @@ export const ScreenTab: React.FC = () => {
                     className={`text-left p-4 rounded-xl border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                       isSelected
                         ? 'bg-primary-50/40 border-primary-500 ring-1 ring-primary-500 shadow-sm'
-                        : 'bg-surface-50 border-surface-200 hover:border-primary-400 hover:bg-surface-100'
+                        : 'bg-elevated border-border-default hover:border-primary-400 hover:bg-muted'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-sm font-semibold text-surface-900">{row.suburbName}</span>
+                      <span className="text-sm font-semibold text-fg-primary">{row.suburbName}</span>
                       <MapPin className="h-3.5 w-3.5 text-primary-600 shrink-0 mt-0.5" aria-hidden="true" />
                     </div>
-                    <div className="mt-2 text-lg font-bold text-surface-900 font-mono">
+                    <div className="mt-2 text-lg font-bold text-fg-primary font-mono">
                       {formatMetricValue(row.metric, row.value, row.unit)}
                     </div>
-                    <div className="mt-2 h-1.5 w-full bg-surface-200 rounded-full overflow-hidden">
+                    <div className="mt-2 h-1.5 w-full bg-muted rounded-full overflow-hidden">
                       <div
                         className="h-full bg-primary-600 rounded-full"
                         style={{ width: `${intensityPct}%` }}
@@ -339,7 +339,7 @@ export const ScreenTab: React.FC = () => {
                         status={mapProvenanceToBadgeStatus(row.provenance)}
                         citation={row.sourceCitation}
                       />
-                      <span className="text-[10px] text-surface-500 font-mono">
+                      <span className="text-[10px] text-fg-secondary font-mono">
                         {row.centroid[1].toFixed(2)}, {row.centroid[0].toFixed(2)}
                       </span>
                     </div>

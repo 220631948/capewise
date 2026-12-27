@@ -94,11 +94,11 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
       : MapPin;
 
   return (
-    <Card className="group hover:border-surface-300 transition-all overflow-hidden border-surface-200">
+    <Card className="group hover:border-surface-300 transition-all overflow-hidden border-border-default">
       <CardContent className="p-0 flex flex-col h-full">
         {/* Swatch/Icon Area */}
         <div 
-          className="h-24 flex items-center justify-center bg-surface-50 relative border-b border-surface-100"
+          className="h-24 flex items-center justify-center bg-elevated relative border-b border-border-default"
           style={{ backgroundColor: drawing.style.fillColor + '22' }}
         >
           <Icon 
@@ -114,13 +114,13 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
               {...dragHandleProps}
               aria-label={`Drag to reorder ${drawingLabel}`}
               title={`Drag to reorder ${drawingLabel}`}
-              className="absolute top-1 left-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg bg-surface-50/85 hover:bg-surface-100 border border-surface-200/80 text-surface-500 hover:text-surface-900 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="absolute top-1 left-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg bg-elevated/85 hover:bg-muted border border-border-default/80 text-fg-secondary hover:text-fg-primary cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <GripVertical className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
           <div className="absolute top-2 right-2">
-             <div className="px-1.5 py-0.5 rounded bg-surface-50/80 border border-surface-200 text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 text-surface-500">
+             <div className="px-1.5 py-0.5 rounded bg-elevated/80 border border-border-default text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 text-fg-secondary">
                 <Lock className="h-2 w-2" /> {drawing.privacy}
              </div>
           </div>
@@ -128,10 +128,10 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
 
         <div className="p-4 flex-1 flex flex-col">
           <div className="mb-3">
-             <h3 className="font-semibold text-surface-900 leading-tight truncate mb-1" title={drawing.title}>
+             <h3 className="font-semibold text-fg-primary leading-tight truncate mb-1" title={drawing.title}>
                {drawing.title || 'Untitled Drawing'}
              </h3>
-             <div className="flex items-center gap-2 text-[10px] text-surface-400 font-medium">
+             <div className="flex items-center gap-2 text-[10px] text-fg-secondary font-medium">
                 <span className="capitalize">{drawing.geometryType}</span>
                 <span>&bull;</span>
                 <span className="flex items-center gap-1">
@@ -157,13 +157,13 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
                   {drawing.sourceRefs.length} Verified Sources Linked
                </div>
              ) : (
-               <div className="text-[9px] text-surface-400 font-bold uppercase tracking-tighter italic">
+               <div className="text-[9px] text-fg-secondary font-bold uppercase tracking-tighter italic">
                   No verified sources
                </div>
              )}
           </div>
 
-          <div className="mt-auto flex flex-wrap items-center gap-2 pt-3 border-t border-surface-100">
+          <div className="mt-auto flex flex-wrap items-center gap-2 pt-3 border-t border-border-default">
              {typeof position === 'number' && typeof total === 'number' && onMovePrev && onMoveNext && (
                <ReorderControls
                  itemLabel={drawingLabel}
@@ -188,7 +188,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
              <Button 
                variant="ghost" 
                size="icon" 
-               className="h-8 w-8 text-surface-400 hover:text-surface-900 hover:bg-surface-100"
+               className="h-8 w-8 text-fg-secondary hover:text-fg-primary hover:bg-muted"
                onClick={() => onEdit(drawing)}
                aria-label={`Edit ${drawing.title || 'drawing'}`}
                title="Edit drawing"
@@ -198,7 +198,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
              <Button 
                variant="ghost" 
                size="icon" 
-               className="h-8 w-8 text-surface-400 hover:text-state-error hover:bg-state-error/15"
+               className="h-8 w-8 text-fg-secondary hover:text-state-error hover:bg-state-error/15"
                onClick={() => onDelete(drawing.id)}
                aria-label={`Delete ${drawing.title || 'drawing'}`}
                title="Delete drawing"

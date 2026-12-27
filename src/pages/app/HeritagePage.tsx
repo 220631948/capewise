@@ -371,7 +371,7 @@ export const HeritagePage: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5">
-            <FolderOpen className="w-4 h-4 text-surface-500" aria-hidden="true" />
+            <FolderOpen className="w-4 h-4 text-fg-secondary" aria-hidden="true" />
             <label htmlFor={projectSelectId} className="sr-only">
               Target Project
             </label>
@@ -423,7 +423,7 @@ export const HeritagePage: React.FC = () => {
             Erf Number (Live Cadastre or Demo Fixture)
           </label>
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" aria-hidden="true" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-secondary" aria-hidden="true" />
             <input
               id={erfInputId}
               type="text"
@@ -498,7 +498,7 @@ export const HeritagePage: React.FC = () => {
             </span>
           )}
           {parcel?.isDemoFixture && (
-            <span className="text-[11px] text-surface-500">
+            <span className="text-[11px] text-fg-secondary">
               Demo fixture parcel — search any live Cape Town Erf for live cadastre geometry.
             </span>
           )}
@@ -545,13 +545,13 @@ export const HeritagePage: React.FC = () => {
           {/* Screening Breakdown Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-2">
-              <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">
+              <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider block">
                 HPOZ Grading &amp; Tier
               </span>
               <span className="text-xl font-bold text-surface-900 dark:text-surface-100 block">
                 {result.assessment.grade || 'Unlisted in Mapped HPOZ'}
               </span>
-              <p className="text-xs text-surface-500">
+              <p className="text-xs text-fg-secondary">
                 {result.assessment.protectionTier
                   ? `Protection Tier: ${result.assessment.protectionTier}`
                   : 'No HPOZ precinct grading matched at centroid.'}
@@ -559,7 +559,7 @@ export const HeritagePage: React.FC = () => {
             </div>
 
             <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-2">
-              <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">
+              <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider block">
                 NHRA Section 34 (60-Year Rule)
               </span>
               <div className="flex items-center gap-1.5">
@@ -577,13 +577,13 @@ export const HeritagePage: React.FC = () => {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-surface-500">
+              <p className="text-xs text-fg-secondary">
                 {result.assessment.section34.advisoryNotice}
               </p>
             </div>
 
             <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-2">
-              <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">
+              <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider block">
                 NHRA Section 38 (NID)
               </span>
               <div className="flex items-center gap-1.5">
@@ -600,7 +600,7 @@ export const HeritagePage: React.FC = () => {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-surface-500">
+              <p className="text-xs text-fg-secondary">
                 Notice of Intent to Develop threshold assessment under NHRA Section 38(1).
               </p>
             </div>

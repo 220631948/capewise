@@ -126,7 +126,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
   if (!streamGenerator && !text && !streamError) return null;
 
   return (
-    <div className={cn("markdown-body text-sm text-surface-700 leading-relaxed", className)}>
+    <div className={cn("markdown-body text-sm text-fg-primary leading-relaxed", className)}>
       {text && (
         <ReactMarkdown
           components={{
@@ -180,7 +180,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
       {!isStreaming && !streamError && text && (
         <div
           data-testid="ai-stream-complete-footer"
-          className="mt-3 flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-surface-600"
+          className="mt-3 flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-fg-secondary"
         >
           <Sparkles className="w-3 h-3" aria-hidden="true" />
           <span>AI-generated insight based on available data</span>

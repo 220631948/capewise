@@ -161,7 +161,7 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-surface-600 hover:text-surface-900 p-2.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 relative transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-fg-secondary hover:text-fg-primary p-2.5 rounded-lg border border-border-default bg-elevated hover:bg-muted relative transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
           title="Watchlist alerts"
           aria-label={`Watchlist alerts${effectiveUnreadCount > 0 ? ` — ${effectiveUnreadCount} unread` : ''}`}
         >
@@ -169,7 +169,7 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
           {effectiveUnreadCount > 0 && (
             <span
               aria-hidden="true"
-              className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-primary-600 text-surface-50 text-[10px] font-mono font-bold flex items-center justify-center border border-surface-50"
+              className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-primary-600 text-fg-inverse text-[10px] font-mono font-bold flex items-center justify-center border border-border-default"
             >
               {effectiveUnreadCount > 99 ? '99+' : effectiveUnreadCount}
             </span>
@@ -179,13 +179,13 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
 
       <DropdownMenuContent
         align="end"
-        className="w-80 sm:w-96 bg-surface-50 border border-surface-200 shadow-xl p-0 text-surface-900"
+        className="w-80 sm:w-96 bg-elevated border border-border-default shadow-xl p-0 text-fg-primary"
       >
         {/* Header */}
-        <div className="px-4 py-2.5 border-b border-surface-200 flex items-center justify-between gap-2">
+        <div className="px-4 py-2.5 border-b border-border-default flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Bell className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
-            <span className="text-xs font-semibold text-surface-900 truncate">
+            <span className="text-xs font-semibold text-fg-primary truncate">
               Watchlist Alerts
             </span>
             {effectiveUnreadCount > 0 && (
@@ -200,7 +200,7 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
               type="button"
               onClick={() => void handleMarkAllRead()}
               disabled={busyId === 'all'}
-              className="inline-flex min-h-[44px] items-center gap-1 px-2 text-[11px] font-medium text-primary-600 dark:text-primary-400 hover:bg-surface-100 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
+              className="inline-flex min-h-[44px] items-center gap-1 px-2 text-[11px] font-medium text-primary-600 dark:text-primary-400 hover:bg-muted rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
               aria-label="Mark all read — watchlist alerts"
             >
               <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -217,15 +217,15 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
               aria-label="Loading watchlist alerts"
               className="p-3 space-y-2"
             >
-              <div className="h-11 rounded-md bg-surface-100 animate-pulse" />
-              <div className="h-11 rounded-md bg-surface-100 animate-pulse" />
+              <div className="h-11 rounded-md bg-muted animate-pulse" />
+              <div className="h-11 rounded-md bg-muted animate-pulse" />
             </div>
           ) : sortedLogs.length === 0 ? (
             <div className="px-4 py-6 text-center space-y-1">
-              <p className="text-xs font-semibold text-surface-900">
+              <p className="text-xs font-semibold text-fg-primary">
                 No watchlist alerts yet
               </p>
-              <p className="text-[11px] text-surface-600">
+              <p className="text-[11px] text-fg-secondary">
                 New property matches will appear here so you can inspect them without leaving the map.
               </p>
             </div>
@@ -240,7 +240,7 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
                   className={cn(
                     'flex items-center gap-1 rounded-md border transition-colors',
                     log.read
-                      ? 'border-transparent bg-surface-50'
+                      ? 'border-transparent bg-elevated'
                       : 'border-primary-500/25 bg-primary-500/5',
                   )}
                 >
@@ -254,21 +254,21 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
                       aria-hidden="true"
                       className={cn(
                         'mt-1.5 h-2 w-2 rounded-full shrink-0',
-                        log.read ? 'bg-surface-300' : 'bg-primary-500',
+                        log.read ? 'bg-muted' : 'bg-primary-500',
                       )}
                     />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5">
                         <MapPin className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
-                        <span className="text-xs font-semibold text-surface-900 truncate">
+                        <span className="text-xs font-semibold text-fg-primary truncate">
                           ERF {log.erfNumber}
                         </span>
                       </div>
-                      <p className="text-[11px] text-surface-600 truncate mt-0.5">
+                      <p className="text-[11px] text-fg-secondary truncate mt-0.5">
                         {log.allotmentArea || 'Cape Town'}
                         {watchlistName ? ` · ${watchlistName}` : ''}
                       </p>
-                      <p className="text-[10px] font-mono text-surface-500 mt-0.5">
+                      <p className="text-[10px] font-mono text-fg-secondary mt-0.5">
                         {formatMatchedTimestamp(log.matchedAt)}
                       </p>
                     </div>
@@ -284,7 +284,7 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
                       disabled={isBusy}
                       aria-label={`Mark ERF ${log.erfNumber} alert as read`}
                       title="Mark as read"
-                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-surface-600 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-surface-600 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
                     >
                       <Check className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -295,13 +295,13 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
           )}
         </div>
 
-        <DropdownMenuSeparator className="my-0 bg-surface-200" />
+        <DropdownMenuSeparator className="my-0 bg-muted" />
 
         {/* Footer secondary link to full watchlists management */}
         <div className="p-1.5">
           <DropdownMenuItem
             onSelect={() => navigate('/app/watchlists')}
-            className="w-full min-h-[44px] cursor-pointer justify-between px-3 py-2 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:bg-surface-100 focus:bg-surface-100 focus:text-primary-700 dark:focus:text-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full min-h-[44px] cursor-pointer justify-between px-3 py-2 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:bg-muted focus:bg-surface-100 focus:text-primary-700 dark:focus:text-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <span>Manage watchlists &amp; rules</span>
             <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

@@ -88,7 +88,7 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* Multi-Parcel Site Assembly Studio */}
       {assembledParcels.length > 0 && (
-        <Suspense fallback={<div className="p-4 text-xs font-mono text-surface-500">Loading Site Assembly Studio…</div>}>
+        <Suspense fallback={<div className="p-4 text-xs font-mono text-fg-secondary">Loading Site Assembly Studio…</div>}>
           <SiteAssemblyStudio
             parcels={assembledParcels}
             onRemoveParcel={onRemoveAssembledParcel || (() => {})}

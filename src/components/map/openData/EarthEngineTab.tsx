@@ -91,7 +91,7 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
             {eeHealth?.status === 'ready' ? 'Configured & Active' : 'Service Account Unconfigured'}
           </span>
         </div>
-        <p className="text-xs text-surface-300 mt-1 max-w-2xl leading-relaxed">
+        <p className="text-xs text-fg-inverse mt-1 max-w-2xl leading-relaxed">
           {eeHealth?.message || 'Inspecting server-side Google Earth Engine configuration...'}
         </p>
       </div>
@@ -102,10 +102,10 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
         href="https://developers.google.com/earth-engine/guides/service_account"
         target="_blank"
         rel="noreferrer"
-        className="min-h-[36px] px-3 py-1.5 text-xs font-semibold bg-surface-800 hover:bg-surface-700 text-surface-200 rounded-lg flex items-center gap-1.5 border border-surface-700 transition-colors"
+        className="min-h-[36px] px-3 py-1.5 text-xs font-semibold bg-inverse hover:bg-surface-700 text-fg-inverse rounded-lg flex items-center gap-1.5 border border-surface-700 transition-colors"
       >
         <span>GEE Setup Guide</span>
-        <ExternalLink className="w-3.5 h-3.5 text-surface-400" />
+        <ExternalLink className="w-3.5 h-3.5 text-fg-secondary" />
       </a>
       <button
         type="button"
@@ -127,11 +127,11 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
           <Satellite className="w-4 h-4 text-primary-400" />
           Multispectral & Environmental Satellite Catalog
         </h3>
-        <p className="text-xs text-surface-400">
+        <p className="text-xs text-fg-secondary">
           Standardized planetary datasets ready for Cape Peninsula vegetation and elevation analytics.
         </p>
       </div>
-      <span className="text-xs font-mono text-surface-400">
+      <span className="text-xs font-mono text-fg-secondary">
         {eeLayers.length} Catalog Feeds
       </span>
     </div>
@@ -140,43 +140,43 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
       {eeLayers.map(layer => (
         <div
           key={layer.id}
-          className="p-5 rounded-xl border border-surface-800 bg-surface-50/60 dark:bg-surface-100/60 flex flex-col justify-between"
+          className="p-5 rounded-xl border border-surface-800 bg-elevated/60 flex flex-col justify-between"
         >
           <div>
             <div className="flex items-start justify-between gap-2 mb-2">
               <h4 className="font-bold text-sm text-white font-display">
                 {layer.title}
               </h4>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-300 border border-surface-700">
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-inverse text-fg-inverse border border-surface-700">
                 {layer.featureCountEstimate}
               </span>
             </div>
-            <p className="text-xs text-surface-300 mb-4 leading-relaxed">
+            <p className="text-xs text-fg-inverse mb-4 leading-relaxed">
               {layer.description}
             </p>
 
-            <div className="grid grid-cols-2 gap-2 text-[11px] mb-4 bg-surface-900/60 p-2.5 rounded-lg border border-surface-800">
+            <div className="grid grid-cols-2 gap-2 text-[11px] mb-4 bg-inverse/60 p-2.5 rounded-lg border border-surface-800">
               <div>
-                <span className="text-surface-500 block font-mono text-[10px]">Source & Attribution</span>
-                <span className="text-surface-200 font-medium truncate block">{layer.metadata.attribution}</span>
+                <span className="text-fg-secondary block font-mono text-[10px]">Source & Attribution</span>
+                <span className="text-fg-inverse font-medium truncate block">{layer.metadata.attribution}</span>
               </div>
               <div>
-                <span className="text-surface-500 block font-mono text-[10px]">Revisit / Cadence</span>
-                <span className="text-surface-200 font-medium block">{layer.metadata.updateFrequency}</span>
+                <span className="text-fg-secondary block font-mono text-[10px]">Revisit / Cadence</span>
+                <span className="text-fg-inverse font-medium block">{layer.metadata.updateFrequency}</span>
               </div>
               <div>
-                <span className="text-surface-500 block font-mono text-[10px]">License</span>
-                <span className="text-surface-200 font-medium truncate block">{layer.metadata.license}</span>
+                <span className="text-fg-secondary block font-mono text-[10px]">License</span>
+                <span className="text-fg-inverse font-medium truncate block">{layer.metadata.license}</span>
               </div>
               <div>
-                <span className="text-surface-500 block font-mono text-[10px]">Projection</span>
+                <span className="text-fg-secondary block font-mono text-[10px]">Projection</span>
                 <span className="text-state-success font-mono font-medium block">EPSG:4326 / EPSG:3857</span>
               </div>
             </div>
           </div>
 
           <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-mono text-surface-400">
+            <span className="text-[11px] font-mono text-fg-secondary">
               {layer.isConfigured ? 'Tile stream ready' : 'Requires .env key'}
             </span>
             <button
@@ -195,7 +195,7 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
                 'min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors',
                 layer.isConfigured
                   ? 'bg-primary-600 hover:bg-primary-500 text-white cursor-pointer'
-                  : 'bg-surface-800 text-surface-500 border border-surface-700 cursor-not-allowed'
+                  : 'bg-inverse text-fg-inverse/80 border border-surface-700 cursor-not-allowed'
               )}
             >
               <Layers className="w-3.5 h-3.5" />

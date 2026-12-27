@@ -109,7 +109,7 @@ export const SuperAdminDashboard: React.FC = () => {
           <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display">
             CapeWise Urban Property Intelligence — SuperAdmin Dashboard
           </h1>
-          <p className="text-surface-500 text-xs mt-1">
+          <p className="text-fg-secondary text-xs mt-1">
             Global diagnostic metrics, system performance, and tenant activity.
           </p>
         </div>
@@ -129,7 +129,7 @@ export const SuperAdminDashboard: React.FC = () => {
             onClick={fetchLogs}
             title="Refresh Analytics: reload recent API diagnostics telemetry"
             aria-label="Refresh Analytics: reload recent API diagnostics telemetry"
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 hover:bg-surface-50 dark:hover:bg-surface-800 cursor-pointer transition-colors shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-fg-primary hover:bg-surface-50 dark:hover:bg-surface-800 cursor-pointer transition-colors shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Refresh Analytics</span>
@@ -153,7 +153,7 @@ export const SuperAdminDashboard: React.FC = () => {
             className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-sm flex items-center justify-between gap-4 transition-all duration-200"
           >
             <div className="space-y-1.5 min-w-0">
-              <h2 className="text-[11px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-medium">
+              <h2 className="text-[11px] font-mono uppercase tracking-wider text-fg-secondary flex items-center gap-1.5 font-medium">
                 {item.label}
                 <span className="rounded border border-state-warning-border bg-state-warning-bg px-1 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-state-warning">DEMO</span>
               </h2>
@@ -189,7 +189,7 @@ export const SuperAdminDashboard: React.FC = () => {
                 <Radio className="w-4.5 h-4.5 text-state-success animate-pulse" />
                 <h2 className="font-semibold text-sm text-surface-900 dark:text-surface-300">Centralized API Request Interceptor (Diagnostics Log)</h2>
               </div>
-              <span className="text-[10px] font-mono bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 px-2 py-0.5 rounded text-surface-500 uppercase tracking-widest font-bold">
+              <span className="text-[10px] font-mono bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 px-2 py-0.5 rounded text-fg-secondary uppercase tracking-widest font-bold">
                 firestore-active
               </span>
             </div>
@@ -197,7 +197,7 @@ export const SuperAdminDashboard: React.FC = () => {
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
                 <caption className="sr-only">Centralized API request interceptor diagnostics log with status, method, latency and registration time.</caption>
-                <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
+                <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
                   <tr>
                     <th scope="col" className="py-2.5 px-3">Status</th>
                     <th scope="col" className="py-2.5 px-3">Method / Endpoint</th>
@@ -208,7 +208,7 @@ export const SuperAdminDashboard: React.FC = () => {
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
                   {loading ? (
                     <tr>
-                      <td colSpan={4} className="py-4 text-center text-surface-400" role="status">
+                      <td colSpan={4} className="py-4 text-center text-fg-secondary" role="status">
                         Querying diagnostics data…
                       </td>
                     </tr>
@@ -220,7 +220,7 @@ export const SuperAdminDashboard: React.FC = () => {
                     </tr>
                   ) : logs.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="py-4 text-center text-surface-400">
+                      <td colSpan={4} className="py-4 text-center text-fg-secondary">
                         No errors or logs reported. App is running cleanly.
                       </td>
                     </tr>

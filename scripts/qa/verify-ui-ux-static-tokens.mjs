@@ -29,6 +29,11 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Switched contrast checks to semantic role tokens (fg-primary,
+ *     fg-secondary, primary-600/400, state-*) across bg-canvas, bg-elevated, and
+ *     bg-muted in both :root and .dark; asserted .dark does not re-invert
+ *     --surface-50..--surface-900; added fail-closed AST check rejecting
+ *     unprefixed bg-surface-* or text-surface-* without a paired dark: override.
  *   - 2026-12-25: Added fail-closed check for deprecated Tailwind CSS v3
  *     utility aliases (bg-gradient-to-*, flex-shrink-*, flex-grow*).
  *   - 2026-12-24: Added .dark and .public-editorial status token contrast checks
@@ -150,46 +155,76 @@ function surfaces(tokens, theme) {
 }
 
 const light = surfaces(rootTokens, ':root');
-const dark = surfaces(darkTokens, '.dark');
+const darkSurfaceOverrides = Object.keys(darkTokens).filter((k) => /^surface-(?:50|100|200|300|400|500|600|700|800|900)$/.test(k));
+if (darkSurfaceOverrides.length > 0) {
+  console.error(
+    `✖ FAIL src/index.css: .dark must not redefine --surface-50..--surface-900 (found: ${darkSurfaceOverrides.join(', ')})`
+  );
+  process.exit(1);
+}
 const primaryLight = themeTokens['color-primary-600'];
 const primaryDark = themeTokens['color-primary-400'];
 
 const pairs = [
-  ['Light Mode: Body text (surface-900 on surface-50)', light['900'], light['50'], 4.5],
-  ['Light Mode: Secondary text (surface-700 on surface-50)', light['700'], light['50'], 4.5],
-  ['Light Mode: Muted text (surface-600 on surface-50)', light['600'], light['50'], 4.5],
-  ['Light Mode: Tertiary meta (surface-500 on surface-50)', light['500'], light['50'], 4.5],
-  ['Light Mode: Action link (primary-600 on surface-50)', primaryLight, light['50'], 4.5],
+  // Light Mode semantic role pairs
+  ['Light Mode: Primary text (fg-primary on bg-canvas)', rootTokens['fg-primary'], rootTokens['bg-canvas'], 4.5],
+  ['Light Mode: Primary text (fg-primary on bg-elevated)', rootTokens['fg-primary'], rootTokens['bg-elevated'], 4.5],
+  ['Light Mode: Primary text (fg-primary on bg-muted)', rootTokens['fg-primary'], rootTokens['bg-muted'], 4.5],
+  ['Light Mode: Secondary text (fg-secondary on bg-canvas)', rootTokens['fg-secondary'], rootTokens['bg-canvas'], 4.5],
+  ['Light Mode: Secondary text (fg-secondary on bg-elevated)', rootTokens['fg-secondary'], rootTokens['bg-elevated'], 4.5],
+  ['Light Mode: Secondary text (fg-secondary on bg-muted)', rootTokens['fg-secondary'], rootTokens['bg-muted'], 4.5],
+  ['Light Mode: Inverse text (fg-inverse on bg-inverse)', rootTokens['fg-inverse'], rootTokens['bg-inverse'], 4.5],
+  ['Light Mode: On-primary text (fg-on-primary on bg-primary)', rootTokens['fg-on-primary'], rootTokens['bg-primary'], 4.5],
+  ['Light Mode: Action link (primary-600 on bg-canvas)', primaryLight, rootTokens['bg-canvas'], 4.5],
+  ['Light Mode: Action link (primary-600 on bg-elevated)', primaryLight, rootTokens['bg-elevated'], 4.5],
+  ['Light Mode: Action link (primary-600 on bg-muted)', primaryLight, rootTokens['bg-muted'], 4.5],
   ['Light Mode: Success text on subtle bg (state-success on state-success-bg)', rootTokens['state-success'], rootTokens['state-success-bg'], 4.5],
   ['Light Mode: Warning text on subtle bg (state-warning on state-warning-bg)', rootTokens['state-warning'], rootTokens['state-warning-bg'], 4.5],
   ['Light Mode: Error text on subtle bg (state-error on state-error-bg)', rootTokens['state-error'], rootTokens['state-error-bg'], 4.5],
   ['Light Mode: Info text on subtle bg (state-info on state-info-bg)', rootTokens['state-info'], rootTokens['state-info-bg'], 4.5],
-  ['Light Mode: Chart axis tick (chart-axis on surface-100)', rootTokens['chart-axis'], light['100'], 4.5],
+  ['Light Mode: Chart axis tick (chart-axis on bg-muted)', rootTokens['chart-axis'], rootTokens['bg-muted'], 4.5],
   ['Light Mode: Chart tooltip text (chart-tooltip-fg on chart-tooltip-bg)', rootTokens['chart-tooltip-fg'], rootTokens['chart-tooltip-bg'], 4.5],
-  ['Light Mode: Chart series 1 (chart-series-1 on surface-100)', rootTokens['chart-series-1'], light['100'], 3.0],
-  ['Light Mode: Chart series 2 (chart-series-2 on surface-100)', rootTokens['chart-series-2'], light['100'], 3.0],
-  ['Light Mode: Chart series 3 (chart-series-3 on surface-100)', rootTokens['chart-series-3'], light['100'], 3.0],
-  ['Light Mode: Chart series 4 (chart-series-4 on surface-100)', rootTokens['chart-series-4'], light['100'], 3.0],
-  ['Light Mode: Chart series 5 (chart-series-5 on surface-100)', rootTokens['chart-series-5'], light['100'], 3.0],
-  ['Light Mode: Chart series 6 (chart-series-6 on surface-100)', rootTokens['chart-series-6'], light['100'], 3.0],
-  ['Dark Mode: Body text (surface-900 on surface-50)', dark['900'], dark['50'], 4.5],
-  ['Dark Mode: Secondary text (surface-800 on surface-50)', dark['800'], dark['50'], 4.5],
-  ['Dark Mode: Muted text (surface-700 on surface-50)', dark['700'], dark['50'], 4.5],
-  ['Dark Mode: Tertiary meta (surface-600 on surface-50)', dark['600'], dark['50'], 4.5],
-  ['Dark Mode: Dimmed meta (surface-500 on surface-50)', dark['500'], dark['50'], 4.5],
-  ['Dark Mode: Action link (primary-400 on surface-50)', primaryDark, dark['50'], 4.5],
-  ['Dark Mode: Success text on subtle bg (state-success on state-success-bg over bg-elevated)', darkTokens['state-success'], darkTokens['state-success-bg'], 4.5, darkTokens['bg-elevated']],
-  ['Dark Mode: Warning text on subtle bg (state-warning on state-warning-bg over bg-elevated)', darkTokens['state-warning'], darkTokens['state-warning-bg'], 4.5, darkTokens['bg-elevated']],
-  ['Dark Mode: Error text on subtle bg (state-error on state-error-bg over bg-elevated)', darkTokens['state-error'], darkTokens['state-error-bg'], 4.5, darkTokens['bg-elevated']],
-  ['Dark Mode: Info text on subtle bg (state-info on state-info-bg over bg-elevated)', darkTokens['state-info'], darkTokens['state-info-bg'], 4.5, darkTokens['bg-elevated']],
-  ['Dark Mode: Chart axis tick (chart-axis on surface-100)', darkTokens['chart-axis'], dark['100'], 4.5],
+  ['Light Mode: Chart series 1 (chart-series-1 on bg-muted)', rootTokens['chart-series-1'], rootTokens['bg-muted'], 3.0],
+  ['Light Mode: Chart series 2 (chart-series-2 on bg-muted)', rootTokens['chart-series-2'], rootTokens['bg-muted'], 3.0],
+  ['Light Mode: Chart series 3 (chart-series-3 on bg-muted)', rootTokens['chart-series-3'], rootTokens['bg-muted'], 3.0],
+  ['Light Mode: Chart series 4 (chart-series-4 on bg-muted)', rootTokens['chart-series-4'], rootTokens['bg-muted'], 3.0],
+  ['Light Mode: Chart series 5 (chart-series-5 on bg-muted)', rootTokens['chart-series-5'], rootTokens['bg-muted'], 3.0],
+  ['Light Mode: Chart series 6 (chart-series-6 on bg-muted)', rootTokens['chart-series-6'], rootTokens['bg-muted'], 3.0],
+  // Dark Mode semantic role pairs
+  ['Dark Mode: Primary text (fg-primary on bg-canvas)', darkTokens['fg-primary'], darkTokens['bg-canvas'], 4.5],
+  ['Dark Mode: Primary text (fg-primary on bg-elevated)', darkTokens['fg-primary'], darkTokens['bg-elevated'], 4.5],
+  ['Dark Mode: Primary text (fg-primary on bg-muted)', darkTokens['fg-primary'], darkTokens['bg-muted'], 4.5],
+  ['Dark Mode: Secondary text (fg-secondary on bg-canvas)', darkTokens['fg-secondary'], darkTokens['bg-canvas'], 4.5],
+  ['Dark Mode: Secondary text (fg-secondary on bg-elevated)', darkTokens['fg-secondary'], darkTokens['bg-elevated'], 4.5],
+  ['Dark Mode: Secondary text (fg-secondary on bg-muted)', darkTokens['fg-secondary'], darkTokens['bg-muted'], 4.5],
+  ['Dark Mode: Inverse text (fg-inverse on bg-inverse)', darkTokens['fg-inverse'], darkTokens['bg-inverse'], 4.5],
+  ['Dark Mode: On-primary text (fg-on-primary on bg-primary)', darkTokens['fg-on-primary'], darkTokens['bg-primary'], 4.5],
+  ['Dark Mode: Action link (primary-400 on bg-canvas)', primaryDark, darkTokens['bg-canvas'], 4.5],
+  ['Dark Mode: Action link (primary-400 on bg-elevated)', primaryDark, darkTokens['bg-elevated'], 4.5],
+  ['Dark Mode: Action link (primary-400 on bg-muted)', primaryDark, darkTokens['bg-muted'], 4.5],
+  ['Dark Mode: Success text on subtle bg over bg-canvas', darkTokens['state-success'], darkTokens['state-success-bg'], 4.5, darkTokens['bg-canvas']],
+  ['Dark Mode: Warning text on subtle bg over bg-canvas', darkTokens['state-warning'], darkTokens['state-warning-bg'], 4.5, darkTokens['bg-canvas']],
+  ['Dark Mode: Error text on subtle bg over bg-canvas', darkTokens['state-error'], darkTokens['state-error-bg'], 4.5, darkTokens['bg-canvas']],
+  ['Dark Mode: Info text on subtle bg over bg-canvas', darkTokens['state-info'], darkTokens['state-info-bg'], 4.5, darkTokens['bg-canvas']],
+  ['Dark Mode: Success text on subtle bg over bg-elevated', darkTokens['state-success'], darkTokens['state-success-bg'], 4.5, darkTokens['bg-elevated']],
+  ['Dark Mode: Warning text on subtle bg over bg-elevated', darkTokens['state-warning'], darkTokens['state-warning-bg'], 4.5, darkTokens['bg-elevated']],
+  ['Dark Mode: Error text on subtle bg over bg-elevated', darkTokens['state-error'], darkTokens['state-error-bg'], 4.5, darkTokens['bg-elevated']],
+  ['Dark Mode: Info text on subtle bg over bg-elevated', darkTokens['state-info'], darkTokens['state-info-bg'], 4.5, darkTokens['bg-elevated']],
+  ['Dark Mode: Success text on subtle bg over bg-muted', darkTokens['state-success'], darkTokens['state-success-bg'], 4.5, darkTokens['bg-muted']],
+  ['Dark Mode: Warning text on subtle bg over bg-muted', darkTokens['state-warning'], darkTokens['state-warning-bg'], 4.5, darkTokens['bg-muted']],
+  ['Dark Mode: Error text on subtle bg over bg-muted', darkTokens['state-error'], darkTokens['state-error-bg'], 4.5, darkTokens['bg-muted']],
+  ['Dark Mode: Info text on subtle bg over bg-muted', darkTokens['state-info'], darkTokens['state-info-bg'], 4.5, darkTokens['bg-muted']],
+  ['Dark Mode: Chart axis tick (chart-axis on bg-elevated)', darkTokens['chart-axis'], darkTokens['bg-elevated'], 4.5],
   ['Dark Mode: Chart tooltip text (chart-tooltip-fg on chart-tooltip-bg)', darkTokens['chart-tooltip-fg'], darkTokens['chart-tooltip-bg'], 4.5],
-  ['Dark Mode: Chart series 1 (chart-series-1 on surface-100)', darkTokens['chart-series-1'], dark['100'], 3.0],
-  ['Dark Mode: Chart series 2 (chart-series-2 on surface-100)', darkTokens['chart-series-2'], dark['100'], 3.0],
-  ['Dark Mode: Chart series 3 (chart-series-3 on surface-100)', darkTokens['chart-series-3'], dark['100'], 3.0],
-  ['Dark Mode: Chart series 4 (chart-series-4 on surface-100)', darkTokens['chart-series-4'], dark['100'], 3.0],
-  ['Dark Mode: Chart series 5 (chart-series-5 on surface-100)', darkTokens['chart-series-5'], dark['100'], 3.0],
-  ['Dark Mode: Chart series 6 (chart-series-6 on surface-100)', darkTokens['chart-series-6'], dark['100'], 3.0],
+  ['Dark Mode: Chart series 1 (chart-series-1 on bg-elevated)', darkTokens['chart-series-1'], darkTokens['bg-elevated'], 3.0],
+  ['Dark Mode: Chart series 2 (chart-series-2 on bg-elevated)', darkTokens['chart-series-2'], darkTokens['bg-elevated'], 3.0],
+  ['Dark Mode: Chart series 3 (chart-series-3 on bg-elevated)', darkTokens['chart-series-3'], darkTokens['bg-elevated'], 3.0],
+  ['Dark Mode: Chart series 4 (chart-series-4 on bg-elevated)', darkTokens['chart-series-4'], darkTokens['bg-elevated'], 3.0],
+  ['Dark Mode: Chart series 5 (chart-series-5 on bg-elevated)', darkTokens['chart-series-5'], darkTokens['bg-elevated'], 3.0],
+  ['Dark Mode: Chart series 6 (chart-series-6 on bg-elevated)', darkTokens['chart-series-6'], darkTokens['bg-elevated'], 3.0],
+  // Standard polarity sanity check on :root surface scale
+  ['Standard Surface Scale: surface-900 on surface-50', light['900'], light['50'], 4.5],
+  // Public Editorial pairs
   ['Public Editorial: Primary text (fg-primary on bg-elevated)', editorialTokens['fg-primary'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Secondary text (fg-secondary on bg-elevated)', editorialTokens['fg-secondary'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Success text on subtle bg (color-state-success on color-state-success-bg over bg-elevated)', editorialTokens['color-state-success'], editorialTokens['color-state-success-bg'], 4.5, editorialTokens['bg-elevated']],
@@ -249,6 +284,7 @@ const findings = {
   overflowRisk: [],
   iconA11y: [],
   stateOpacityContrast: [],
+  unpairedSurfacePolarity: [],
   deprecatedTailwindV3: [],
   surface950: [],
   whiteBlack: [],
@@ -298,6 +334,21 @@ const STATE_SOLID_OR_HIGH_OPACITY_BG_RE =
   /(?<![a-zA-Z0-9_:-])(?:(?!selection:)[a-z-]+:)*bg-state-(?:success|warning|error|info)(?:-solid(?:\/\d{1,3})?\b|\/(?:2[5-9]|[3-9]\d|100)\b|(?![a-zA-Z0-9_/-]))/;
 const TEXT_COLOR_CLASS_RE =
   /(?<![a-zA-Z0-9_:-])(?:[a-z-]+:)*text-(?:state-(?:success|warning|error|info)|surface-\d{2,3}|fg-[a-z-]+|primary-\d{2,3}|accent-[a-z]+-\d{2,3}|white|black|current|inherit|muted)(?:\/\d{1,3})?\b/;
+const UNPREFIXED_BG_SURFACE_RE =
+  /(?<![a-zA-Z0-9_:-])bg-surface-(?:50|100|200|300|400|500|600|700|800|900|950)(?:\/\d{1,3})?\b/;
+const DARK_BG_OVERRIDE_RE = /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*bg-/;
+const UNPREFIXED_TEXT_SURFACE_RE =
+  /(?<![a-zA-Z0-9_:-])text-surface-(?:50|100|200|300|400|500|600|700|800|900|950)(?:\/\d{1,3})?\b/;
+const DARK_TEXT_OVERRIDE_RE = /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*text-/;
+
+function isTestOrEditorialOnlyFile(rel) {
+  const normalized = rel.replace(/\\/g, '/');
+  if (/(?:^|\/)__tests__\/|\.(?:test|spec)\.(?:tsx?|jsx)$/.test(normalized)) return true;
+  if (normalized.startsWith('src/components/landing/')) return true;
+  if (normalized === 'src/layouts/PublicLayout.tsx') return true;
+  if (/^src\/pages\/[^/]+\.(?:tsx|jsx)$/.test(normalized)) return true;
+  return false;
+}
 
 function scanAst(rel, raw, filePath) {
   const sourceFile = ts.createSourceFile(
@@ -307,17 +358,34 @@ function scanAst(rel, raw, filePath) {
     true,
     /\.(tsx|jsx)$/.test(filePath) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   );
-  const checkClassNameStateOpacity = (openingNode, jsxChildren = []) => {
+  const skipSurfacePolarity = isTestOrEditorialOnlyFile(rel);
+  const checkClassNameContracts = (openingNode, jsxChildren = []) => {
     const classAttr = openingNode.attributes.properties.find(
       (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
     );
     if (!classAttr || !ts.isJsxAttribute(classAttr) || !classAttr.initializer) return;
     const text = stripComments(classAttr.initializer.getText(sourceFile));
+    const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
+
+    if (!skipSurfacePolarity) {
+      const bgSurfaceMatch = text.match(UNPREFIXED_BG_SURFACE_RE);
+      if (bgSurfaceMatch && !DARK_BG_OVERRIDE_RE.test(text)) {
+        findings.unpairedSurfacePolarity.push(
+          `${rel}:${line} (${bgSurfaceMatch[0]} without dark:bg-* override; use semantic bg-canvas/bg-elevated/bg-muted/bg-inverse or pair with dark:bg-*)`
+        );
+      }
+      const textSurfaceMatch = text.match(UNPREFIXED_TEXT_SURFACE_RE);
+      if (textSurfaceMatch && !DARK_TEXT_OVERRIDE_RE.test(text)) {
+        findings.unpairedSurfacePolarity.push(
+          `${rel}:${line} (${textSurfaceMatch[0]} without dark:text-* override; use semantic text-fg-primary/text-fg-secondary/text-fg-inverse or pair with dark:text-*)`
+        );
+      }
+    }
+
     if (!STATE_SOLID_OR_HIGH_OPACITY_BG_RE.test(text)) return;
     const hasTextClass = TEXT_COLOR_CLASS_RE.test(text);
     const hasTextChildren = jsxChildren.some(childrenNameTheButton);
     if (hasTextClass || hasTextChildren) {
-      const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
       const bgMatch = text.match(STATE_SOLID_OR_HIGH_OPACITY_BG_RE)?.[0] ?? 'bg-state-*';
       const fgMatch = text.match(TEXT_COLOR_CLASS_RE)?.[0] ?? 'text children';
       findings.stateOpacityContrast.push(`${rel}:${line} (${bgMatch} + ${fgMatch})`);
@@ -325,7 +393,7 @@ function scanAst(rel, raw, filePath) {
   };
   const visit = (node) => {
     if (ts.isJsxElement(node)) {
-      checkClassNameStateOpacity(node.openingElement, node.children);
+      checkClassNameContracts(node.openingElement, node.children);
       if (node.openingElement.tagName.getText(sourceFile) === 'button') {
         const labelled = node.openingElement.attributes.properties.some(
           (attr) =>
@@ -337,7 +405,7 @@ function scanAst(rel, raw, filePath) {
         }
       }
     } else if (ts.isJsxSelfClosingElement(node)) {
-      checkClassNameStateOpacity(node);
+      checkClassNameContracts(node);
     }
     ts.forEachChild(node, visit);
   };
@@ -415,6 +483,7 @@ gatesFailed += report('Raw hex arbitrary value', findings.rawHex);
 gatesFailed += report('Unguarded w-screen', findings.overflowRisk);
 gatesFailed += report('Icon-only button without accessible name', findings.iconA11y, { show: 50 });
 gatesFailed += report('Solid or high-opacity bg-state-* on text-bearing element (use bg-state-*-bg + text-state-*)', findings.stateOpacityContrast, { show: 50 });
+gatesFailed += report('Unprefixed bg-surface-* or text-surface-* without dark: override (WCAG 2.2 F24)', findings.unpairedSurfacePolarity, { show: 50 });
 gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)', findings.deprecatedTailwindV3, { show: 50 });
 gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: false, show: 3 });
 gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: false, show: 3 });
