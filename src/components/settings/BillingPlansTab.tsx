@@ -66,6 +66,7 @@ import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Table, TableHead } from '@/components/ui/Table';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { useLiveAnnouncer } from '@/components/ui/LiveAnnouncer';
 import { useToast } from '@/components/ui/useToast';
 import {
   listPublicPlans,
@@ -165,6 +166,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   getIdTokenOverride,
 }) => {
   const { toast } = useToast();
+  const { announcePolite } = useLiveAnnouncer();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [invoicesLoading, setInvoicesLoading] = useState(true);
@@ -273,6 +275,28 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   useEffect(() => {
     loadBillingData();
   }, [loadBillingData]);
+
+  useEffect(() => {
+    if (loading || error || !canManageBilling) return;
+    const notices: string[] = [];
+    if (billingReturnStatus === 'success') {
+      notices.push(
+        'Payment submitted via PayFast. Your subscription tier, seat limit, and monthly export quota update automatically once the ITN confirmation settles.',
+      );
+    } else if (billingReturnStatus === 'cancelled') {
+      notices.push(
+        'PayFast checkout was canceled. Your current workspace plan has not been changed.',
+      );
+    }
+    if (!pspConfigured) {
+      notices.push(
+        'PayFast checkout is currently in fail-closed mode because merchant credentials are not configured on this server. Plan upgrades require active PayFast credentials.',
+      );
+    }
+    if (notices.length > 0) {
+      announcePolite(notices.join(' '));
+    }
+  }, [loading, error, canManageBilling, billingReturnStatus, pspConfigured, announcePolite]);
 
   const handleConfirmPlanChange = async () => {
     if (!pendingPlanChange) return;

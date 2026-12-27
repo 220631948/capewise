@@ -38,6 +38,7 @@ import {
   FolderOpen,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { useLiveAnnouncer } from '@/components/ui/LiveAnnouncer';
 import { useToast } from '@/components/ui/useToast';
 import {
   calculateStatutoryBulk,
@@ -144,6 +145,7 @@ export function compileRezoningSummaryText(
 export const RezoningWizard: React.FC = () => {
   useRouteMeta({ title: 'Rezoning Wizard — CapeWise GIS' });
   const { toast } = useToast();
+  const { announcePolite } = useLiveAnnouncer();
   const [searchParams] = useSearchParams();
   const workspace = useContext(WorkspaceContext);
   const { projects } = useProjects();
@@ -260,6 +262,7 @@ export const RezoningWizard: React.FC = () => {
         setSelectedProjectId(record.projectId);
         setSavedDossierId(record.id);
         setSavedVersion(record.version);
+        announcePolite(`Persisted Dossier v${record.version}`);
         if (record.payload) {
           setState((prev) => ({
             ...prev,
@@ -278,7 +281,7 @@ export const RezoningWizard: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [urlProjectId, urlDossierId]);
+  }, [urlProjectId, urlDossierId, announcePolite]);
 
   const currentBulk = calculateStatutoryBulk({
     parcelAreaM2: Math.max(state.extentM2, 10),
@@ -300,6 +303,7 @@ export const RezoningWizard: React.FC = () => {
     if (!match) return;
     setSavedDossierId(match.id);
     setSavedVersion(match.version);
+    announcePolite(`Persisted Dossier v${match.version}`);
     setPersistenceError(null);
     if (match.payload) {
       setState((prev) => ({
@@ -335,6 +339,7 @@ export const RezoningWizard: React.FC = () => {
     });
     setSavedDossierId(saved.id);
     setSavedVersion(saved.version);
+    announcePolite(`Persisted Dossier v${saved.version}`);
     setSavedDrafts((prev) => [saved, ...prev.filter((d) => d.id !== saved.id)]);
     return saved;
   };

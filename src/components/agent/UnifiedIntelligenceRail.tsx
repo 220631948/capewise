@@ -86,6 +86,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { useLiveAnnouncer } from '@/components/ui/LiveAnnouncer';
 import { cn } from '@/lib/utils';
 import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
@@ -158,6 +159,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
   const [finalAnswer, setFinalAnswer] = useState<string | null>(null);
   const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
+  const { announceAssertive } = useLiveAnnouncer();
   const isRunning = runStatus === 'running';
   // Replay/resume bookkeeping.
   //
@@ -411,6 +413,9 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                       : s
                   )
                 );
+                if (event.error) {
+                  announceAssertive(event.error);
+                }
 
                 // Extract any GeoJSON features from tool results into scratchpad
                 if (event.result?.content) {
@@ -517,7 +522,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         }
       }
     },
-    [runStatus, viewportCenter, clearScratchpad, setScratchpadFeatures, clearResumeState]
+    [runStatus, viewportCenter, clearScratchpad, setScratchpadFeatures, clearResumeState, announceAssertive]
   );
 
   const handleResume = useCallback(() => {

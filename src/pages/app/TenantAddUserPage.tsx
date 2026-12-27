@@ -44,6 +44,7 @@ import { ArrowLeft, Mail, Info, CreditCard, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { useLiveAnnouncer } from '@/components/ui/LiveAnnouncer';
 import { useProfile } from '@/contexts/useProfile';
 import { canManageTeamMembers } from '@/lib/roles';
 import {
@@ -58,6 +59,7 @@ export const TenantAddUserPage: React.FC = () => {
   useRouteMeta({ title: 'Invite Team Member — CapeWise GIS' });
   const navigate = useNavigate();
   const { profile } = useProfile();
+  const { announcePolite, announceAssertive } = useLiveAnnouncer();
   
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('standard_user');
@@ -98,19 +100,25 @@ export const TenantAddUserPage: React.FC = () => {
     try {
       if (profile?.tenantId) {
         const result = await addMemberToTenant(profile.tenantId, inviteEmail, inviteRole);
-        setInviteSentMessage(
-          `Invitation sent to ${inviteEmail.trim()} (code ${result.inviteCode}). An onboarding email with a single-use claim link has been dispatched.`
-        );
+        const sentMessage = `Invitation sent to ${inviteEmail.trim()} (code ${result.inviteCode}). An onboarding email with a single-use claim link has been dispatched.`;
+        setInviteSentMessage(sentMessage);
+        announcePolite(sentMessage);
         setInviteEmail('');
       }
     } catch (err: any) {
       if (err instanceof SeatLimitReachedError || err?.code === 'SEAT_LIMIT_REACHED') {
-        setSeatLimitError({
+        const seatError = {
           message: err.message || 'Workspace seat limit reached. Upgrade your plan to invite more teammates.',
           upgradeUrl: err.upgradeUrl || '/app/settings?tab=billing',
           currentUsers: Number(err.currentUsers ?? 0),
           maxUsers: Number(err.maxUsers ?? 0),
-        });
+        };
+        setSeatLimitError(seatError);
+        announceAssertive(
+          seatError.maxUsers > 0
+            ? `${seatError.message} Seats used: ${seatError.currentUsers} / ${seatError.maxUsers}.`
+            : seatError.message,
+        );
       } else {
         setError(err.message || 'Failed to invite user.');
       }

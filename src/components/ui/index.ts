@@ -51,6 +51,12 @@ export { Input } from './Input';
 export { Dialog, DialogTrigger, DialogPortal, DialogClose, DialogOverlay, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription } from './Dialog';
 export { ErrorState } from './ErrorState';
 export { InlineAlert, type InlineAlertProps, type InlineAlertVariant } from './InlineAlert';
+export {
+  LiveAnnouncerProvider,
+  useLiveAnnouncer,
+  type LiveAnnouncerContextValue,
+  type LiveAnnouncerProviderProps,
+} from './LiveAnnouncer';
 export { CollectionStateView } from './CollectionStateView';
 export { Badge } from './Badge';
 export { Skeleton } from './Skeleton';

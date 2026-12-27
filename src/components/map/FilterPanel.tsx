@@ -76,6 +76,7 @@ import {
 } from '@/store/mapFilterStore';
 import { useGeminiQuery } from '@/hooks/useGeminiQuery';
 import { useWatchlists, type WatchlistFilters } from '@/hooks/useWatchlists';
+import { useLiveAnnouncer } from '@/components/ui/LiveAnnouncer';
 import { useToast } from '@/components/ui/useToast';
 import {
   Dialog,
@@ -174,6 +175,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
   const { parseQuery, loading: aiLoading, error: aiError } = useGeminiQuery();
   const { createWatchlist } = watchlistsHook();
   const { toast } = useToast();
+  const { announceAssertive } = useLiveAnnouncer();
   const [showWatchlistModal, setShowWatchlistModal] = useState(false);
   const [watchlistName, setWatchlistName] = useState('');
   const [savingWatchlist, setSavingWatchlist] = useState(false);
@@ -181,6 +183,12 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
   useEffect(() => {
     mapFilterStore.fetchMunicipalities();
   }, []);
+
+  useEffect(() => {
+    if (aiError) {
+      announceAssertive(aiError);
+    }
+  }, [aiError, announceAssertive]);
 
   const handleAiQuery = async () => {
     if (!aiQuery.trim()) return;

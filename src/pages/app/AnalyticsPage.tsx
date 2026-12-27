@@ -94,6 +94,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { useLiveAnnouncer } from '@/components/ui/LiveAnnouncer';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
 import { geminiService } from '@/services/geminiService';
@@ -451,6 +452,7 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
 export const AnalyticsPage: React.FC = () => {
   useRouteMeta({ title: 'Property Market Analytics — CapeWise GIS' });
   const { toast } = useToast();
+  const { announcePolite } = useLiveAnnouncer();
   const { profile } = useProfile();
   const [selectedRegion, setSelectedRegion] = useState<string>('Atlantic Seaboard');
   const [aiReport, setAiReport] = useState<string>('');
@@ -950,11 +952,14 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
       if (response.ok) {
         setBqRows(data.rows || []);
         if (data.simulated) {
+          const feedbackMessage =
+            data.message || "Executing simulated query against high-integrity OpenStreetMap visual baseline.";
           setBqFeedback({
             simulated: true,
             credentialsMissing: !!data.credentialsMissing,
-            message: data.message || "Executing simulated query against high-integrity OpenStreetMap visual baseline."
+            message: feedbackMessage
           });
+          announcePolite(`Simulator Active: ${feedbackMessage}`);
         }
       } else {
         setBqError(data.error || "Failed to execute BigQuery template.");

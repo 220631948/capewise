@@ -93,6 +93,7 @@ import {
   type RenderedLayerSnapshot,
 } from '@/utils/liveLayerExport';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/Dialog';
+import { useLiveAnnouncer } from '@/components/ui/LiveAnnouncer';
 import { useToast } from '@/components/ui/useToast';
 
 export interface ExportMapContext {
@@ -131,6 +132,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
   const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>([]);
   const [allowRestrictedOverride, setAllowRestrictedOverride] = useState(false);
   const { toast } = useToast();
+  const { announcePolite } = useLiveAnnouncer();
 
   const layerSnapshots = useMemo<RenderedLayerSnapshot[]>(() => {
     if (!isOpen) return [];
@@ -316,9 +318,9 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
         downloadBlob(blob, `${filename}_${Date.now()}.${extension}`);
 
         const exportedCount = exportData.features.length;
-        setSuccessMsg(
-          `Successfully exported ${exportedCount} ${exportedCount === 1 ? 'feature' : 'features'} (${exportScope.replace('-', ' ')}) as ${exportFormat.toUpperCase()}`,
-        );
+        const message = `Successfully exported ${exportedCount} ${exportedCount === 1 ? 'feature' : 'features'} (${exportScope.replace('-', ' ')}) as ${exportFormat.toUpperCase()}`;
+        setSuccessMsg(message);
+        announcePolite(`System Export Generated. ${message}`);
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'Unexpected export error';
         console.error('Export Error:', err);

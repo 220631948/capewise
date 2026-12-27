@@ -40,6 +40,7 @@ import {
   FolderOpen,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { useLiveAnnouncer } from '@/components/ui/LiveAnnouncer';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useResolvedStatutoryParcel } from '@/hooks/useResolvedStatutoryParcel';
@@ -97,6 +98,7 @@ function deriveRequiredApprovals(
 export const HeritagePage: React.FC = () => {
   useRouteMeta({ title: 'Heritage Overlay Screener — CapeWise GIS' });
   const { toast } = useToast();
+  const { announcePolite } = useLiveAnnouncer();
   const [searchParams] = useSearchParams();
   const workspace = useContext(WorkspaceContext);
   const { projects } = useProjects();
@@ -206,6 +208,7 @@ export const HeritagePage: React.FC = () => {
         setSelectedProjectId(record.projectId);
         setSavedDossierId(record.id);
         setSavedVersion(record.version);
+        announcePolite(`Saved Dossier v${record.version}`);
         if (record.payload?.erfNumber) {
           setErfInput(record.payload.erfNumber);
           setResult(record.payload);
@@ -223,7 +226,7 @@ export const HeritagePage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [urlProjectId, urlDossierId, setErfInput]);
+  }, [urlProjectId, urlDossierId, setErfInput, announcePolite]);
 
   const handleScreenErf = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -253,6 +256,7 @@ export const HeritagePage: React.FC = () => {
       });
       setSavedDossierId(saved.id);
       setSavedVersion(saved.version);
+      announcePolite(`Saved Dossier v${saved.version}`);
       toast({
         title: 'Heritage Screening Saved',
         description: `Saved v${saved.version} to project ${selectedProjectId}.`,

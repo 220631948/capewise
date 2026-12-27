@@ -66,6 +66,7 @@
 
 import React, { useState, useId, useMemo, useEffect, useContext } from 'react';
 import { Table, TableHead } from '@/components/ui/Table';
+import { useLiveAnnouncer } from '@/components/ui/LiveAnnouncer';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   Scale,
@@ -154,6 +155,7 @@ function buildDefaultFixtureParcel(): ResolvedStatutoryParcel {
 export const ValuationAppealsPage: React.FC = () => {
   useRouteMeta({ title: 'Valuation Appeals Console — CapeWise GIS' });
   const { toast } = useToast();
+  const { announcePolite } = useLiveAnnouncer();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const workspace = useContext(WorkspaceContext);
@@ -239,6 +241,7 @@ export const ValuationAppealsPage: React.FC = () => {
         setSelectedProjectId(record.projectId);
         setSavedDossierId(record.id);
         setSavedVersion(record.version);
+        announcePolite(`Saved Appeal v${record.version}`);
         if (record.payload) {
           if (record.payload.parcel) {
             setActiveParcel(record.payload.parcel);
@@ -263,7 +266,7 @@ export const ValuationAppealsPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [urlProjectId, urlDossierId, setSearchQuery]);
+  }, [urlProjectId, urlDossierId, setSearchQuery, announcePolite]);
 
   const objectorForm = useObjectorParticularsForm({
     parcelAddress: activeParcel.address,
@@ -354,6 +357,7 @@ export const ValuationAppealsPage: React.FC = () => {
     });
     setSavedDossierId(saved.id);
     setSavedVersion(saved.version);
+    announcePolite(`Saved Appeal v${saved.version}`);
     return saved;
   };
 

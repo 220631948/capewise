@@ -58,6 +58,7 @@ import {
   extractScaleFromQuery,
 } from '@/services/permitwise/ConsentPrerequisiteService';
 import { Button } from '@/components/ui/Button';
+import { useLiveAnnouncer } from '@/components/ui/LiveAnnouncer';
 import {
   Search,
   CheckCircle2,
@@ -83,6 +84,7 @@ type FilterCategory = 'ALL' | 'PRIMARY' | 'ADDITIONAL' | 'CONSENT';
 export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ feature }) => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { announceAssertive } = useLiveAnnouncer();
   const isAuthenticated = !!user;
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -132,6 +134,17 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
     let isSubscribed = true;
     let slowTimer: NodeJS.Timeout | null = null;
 
+    const reportEvalError = (nextError: {
+      code?: string;
+      message: string;
+      isOffline?: boolean;
+      isUnauthorized?: boolean;
+      isForbidden?: boolean;
+    }) => {
+      setEvalError(nextError);
+      announceAssertive(nextError.message);
+    };
+
     const timer = setTimeout(async () => {
       setIsEvaluating(true);
       setEvalError(null);
@@ -146,7 +159,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       try {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
           if (isSubscribed) {
-            setEvalError({
+            reportEvalError({
               code: 'OFFLINE',
               message: 'Offline mode: displaying local statutory rights matrix',
               isOffline: true,
@@ -182,27 +195,27 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
           setEvalResult(data);
           setEvalError(null);
         } else if (res.status === 401) {
-          setEvalError({
+          reportEvalError({
             code: 'UNAUTHENTICATED',
             message: 'Authentication required: Sign in to unlock full statutory prerequisite evaluation',
             isUnauthorized: true,
           });
           setEvalResult(null);
         } else if (res.status === 403) {
-          setEvalError({
+          reportEvalError({
             code: 'FORBIDDEN',
             message: 'Access forbidden: insufficient role permissions to evaluate prerequisite pathways',
             isForbidden: true,
           });
           setEvalResult(null);
         } else if (res.status === 503) {
-          setEvalError({
+          reportEvalError({
             code: 'FEATURE_DISABLED',
             message: 'Prerequisite engine is currently disabled in this environment',
           });
           setEvalResult(null);
         } else {
-          setEvalError({
+          reportEvalError({
             code: 'SERVER_ERROR',
             message: 'Prerequisite evaluation service temporarily unavailable',
           });
@@ -211,13 +224,13 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       } catch (_err) {
         if (isSubscribed) {
           if (typeof navigator !== 'undefined' && !navigator.onLine) {
-            setEvalError({
+            reportEvalError({
               code: 'OFFLINE',
               message: 'Offline mode: displaying local statutory rights matrix',
               isOffline: true,
             });
           } else {
-            setEvalError({
+            reportEvalError({
               code: 'NETWORK_ERROR',
               message: 'Unable to connect to prerequisite service. Displaying local advisory rights.',
             });
@@ -237,7 +250,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       clearTimeout(timer);
       if (slowTimer) clearTimeout(slowTimer);
     };
-  }, [searchQuery, isAuthenticated, sg26, zoneRules.code, user, retryTrigger]);
+  }, [searchQuery, isAuthenticated, sg26, zoneRules.code, user, retryTrigger, announceAssertive]);
 
   // Intent match for the current search query (offline / guest fallback)
   const intentMatch = useMemo(() => {
@@ -470,41 +483,6 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
           {isSlowHint && (
             <span className="text-[10px] font-mono text-surface-500 shrink-0">Slow response hint</span>
           )}
-        </div>
-      )}
-
-      {evalError && (
-        <div className="p-3 rounded-xl border border-state-warning/30 bg-state-warning/10 text-xs text-state-warning space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 font-medium">
-              {evalError.isOffline ? (
-                <WifiOff className="w-4 h-4 text-state-warning shrink-0" />
-              ) : evalError.isUnauthorized ? (
-                <Lock className="w-4 h-4 text-state-warning shrink-0" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
-              )}
-              <span>{evalError.message}</span>
-            </div>
-            {evalError.isUnauthorized ? (
-              <Button
-                size="sm"
-                variant="default"
-                onClick={() => navigate('/signin')}
-                className="text-[11px] h-7 px-3 bg-primary-500 hover:bg-primary-600 text-white shrink-0 cursor-pointer"
-              >
-                Sign In
-              </Button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setRetryTrigger((prev) => prev + 1)}
-                className="flex items-center gap-1 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" /> Retry
-              </button>
-            )}
-          </div>
         </div>
       )}
 

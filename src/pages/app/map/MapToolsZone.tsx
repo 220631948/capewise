@@ -64,11 +64,12 @@
  * ============================================================
  */
 
-import React, { Suspense, lazy, type RefObject } from "react";
+import React, { Suspense, lazy, useEffect, type RefObject } from "react";
 import type { MapRef } from "react-map-gl/maplibre";
 import { Ruler, Layers, X } from "lucide-react";
 import bbox from "@turf/bbox";
 import { cn } from "@/lib/utils";
+import { useLiveAnnouncer } from "@/components/ui/LiveAnnouncer";
 import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
 const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
 const IntersectionResultsPanel = lazy(() => import("@/components/map/intersection/IntersectionResultsPanel").then(m => ({ default: m.IntersectionResultsPanel })));
@@ -159,10 +160,23 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
 }) => {
   const [isQueryBuilderOpen, setIsQueryBuilderOpen] = React.useState(false);
   const [isAttributeTableOpen, setIsAttributeTableOpen] = React.useState(false);
+  const { announcePolite } = useLiveAnnouncer();
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const workspace = useOptionalMapWorkspace();
   const rightOffset = workspace?.rightOffset ?? 0;
   const isSpatialBuilderOpen = useOverlayRegistry((s) => s.showSpatialBuilder);
+
+  useEffect(() => {
+    if (lassoFeedback) {
+      announcePolite(lassoFeedback);
+    }
+  }, [lassoFeedback, announcePolite]);
+
+  useEffect(() => {
+    if (isBufferPicking) {
+      announcePolite("Buffer picking: click map to set center • EPSG:4326 [lng, lat]");
+    }
+  }, [isBufferPicking, announcePolite]);
 
   if (isMobileSheetOpen) {
     return null;

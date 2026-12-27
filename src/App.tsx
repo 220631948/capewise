@@ -99,6 +99,7 @@ import { AuthProvider, ensureAuthInitialized, isAuthRequiredPath } from '@/conte
 import { MotionPreferenceProvider, useMotionPreference } from '@/contexts/MotionPreferenceContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
+import { LiveAnnouncerProvider } from '@/components/ui/LiveAnnouncer';
 import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable';
 
 // Pre-mount Toaster unconditionally at app root so Radix ToastProvider and
@@ -374,6 +375,7 @@ export default function App() {
         <AuthProvider>
           <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
           <OverlayRegistryProvider>
+            <LiveAnnouncerProvider>
             <Suspense fallback={null}>
               <Toaster />
             </Suspense>
@@ -450,6 +452,7 @@ export default function App() {
                 </Routes>
               </Suspense>
             </BrowserRouter>
+            </LiveAnnouncerProvider>
           </OverlayRegistryProvider>
           </ThemeProvider>
         </AuthProvider>

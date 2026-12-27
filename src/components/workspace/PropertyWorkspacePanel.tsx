@@ -87,6 +87,7 @@ import { Button, Badge } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { IconButton } from '@/components/ui/IconButton';
+import { useLiveAnnouncer } from '@/components/ui/LiveAnnouncer';
 import { useToast } from '@/components/ui/useToast';
 
 interface PropertyWorkspacePanelProps {
@@ -101,6 +102,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   const { attachments: pickerAttachments, addAttachment: addPickerAttachment, removeAttachment: removePickerAttachment } = usePropertyAttachments(parcel?.erfNumber || parcel?.id || 'unknown');
   const [isPickerLoading, setIsPickerLoading] = useState(false);
   const { toast } = useToast();
+  const { announcePolite, announceAssertive } = useLiveAnnouncer();
 
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
@@ -115,6 +117,26 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<Record<string, { url?: string; summary?: string; id?: string } | null>>({});
   const [actionError, setActionError] = useState<Record<string, string | null>>({});
+
+  const reportActionSuccess = (
+    key: string,
+    payload: { url?: string; summary?: string; id?: string },
+    announcement?: string,
+  ) => {
+    setActionSuccess(prev => ({
+      ...prev,
+      [key]: key === 'sheets' && !payload.url && prev[key] ? { ...prev[key], ...payload } : payload,
+    }));
+    const message = announcement ?? payload.summary;
+    if (message) {
+      announcePolite(message);
+    }
+  };
+
+  const reportActionError = (key: string, message: string) => {
+    setActionError(prev => ({ ...prev, [key]: message }));
+    announceAssertive(message);
+  };
 
   // ----------------------------------------
   // RELATIONAL DATABASE & CRM LOGIC STATES
@@ -480,7 +502,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   const handleSendChatMessage = async () => {
     const actionId = 'chat';
     if (!selectedChatSpaceId) {
-      setActionError(prev => ({ ...prev, [actionId]: 'Please select a Google Chat Space first.' }));
+      reportActionError(actionId, 'Please select a Google Chat Space first.');
       return;
     }
 
@@ -508,14 +530,11 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
 
           if (!postRes.ok) throw new Error(`Google Chat API post failed: ${postRes.statusText}`);
 
-          setActionSuccess(prev => ({
-            ...prev,
-            [actionId]: {
-              summary: `Cadastral update message successfully dispatched to Google Chat Room!`
-            }
-          }));
+          reportActionSuccess(actionId, {
+            summary: `Cadastral update message successfully dispatched to Google Chat Room!`
+          });
         } catch (err: any) {
-          setActionError(prev => ({ ...prev, [actionId]: err.message || 'Chat message failed to send.' }));
+          reportActionError(actionId, err.message || 'Chat message failed to send.');
         } finally {
           setLoadingAction(null);
         }
@@ -568,15 +587,12 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
             throw new Error(`Google Keep API post failed: ${postRes.statusText}`);
           }
 
-          setActionSuccess(prev => ({
-            ...prev,
-            [actionId]: {
-              summary: `Note successfully created in your Google Keep inbox.`
-            }
-          }));
+          reportActionSuccess(actionId, {
+            summary: `Note successfully created in your Google Keep inbox.`
+          });
         } catch (err: any) {
           console.warn('Google Keep error:', err);
-          setActionError(prev => ({ ...prev, [actionId]: err.message || 'Note failed to save.' }));
+          reportActionError(actionId, err.message || 'Note failed to save.');
         } finally {
           setLoadingAction(null);
         }
@@ -684,16 +700,10 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
 
             try {
               await addPickerAttachment(attachedDoc);
-              setActionSuccess(prev => ({
-                ...prev,
-                drive: { summary: `Attached Drive Document: ${name}` }
-              }));
+              reportActionSuccess('drive', { summary: `Attached Drive Document: ${name}` });
             } catch (err: any) {
               console.error('Failed to link picked document:', err);
-              setActionError(prev => ({
-                ...prev,
-                drive: err.message || 'Failed saving linked document to database.'
-              }));
+              reportActionError('drive', err.message || 'Failed saving linked document to database.');
             }
           }
         })
@@ -750,14 +760,11 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
       const listData = await listRes.json();
       setDriveFiles(listData.files || []);
       
-      setActionSuccess(prev => ({
-        ...prev,
-        drive: {
-          summary: `Connected to Drive Folder! Listed ${listData.files?.length || 0} associated property files.`
-        }
-      }));
+      reportActionSuccess('drive', {
+        summary: `Connected to Drive Folder! Listed ${listData.files?.length || 0} associated property files.`
+      });
     } catch (err: any) {
-      setActionError(prev => ({ ...prev, drive: err.message || 'Drive Sync Failed' }));
+      reportActionError('drive', err.message || 'Drive Sync Failed');
     } finally {
       setLoadingDrive(false);
     }
@@ -765,7 +772,7 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
 
   const handleUploadDriveAsset = async () => {
     if (!driveFolderId) {
-      setActionError(prev => ({ ...prev, drive: 'Please sync and connect the Google Drive property folder first.' }));
+      reportActionError('drive', 'Please sync and connect the Google Drive property folder first.');
       return;
     }
 
@@ -820,14 +827,11 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           
           await handleSyncDriveAssets();
           
-          setActionSuccess(prev => ({
-            ...prev,
-            drive: {
-              summary: 'Appraisal Manifest txt file successfully uploaded to Google Drive Folder!'
-            }
-          }));
+          reportActionSuccess('drive', {
+            summary: 'Appraisal Manifest txt file successfully uploaded to Google Drive Folder!'
+          });
         } catch (err: any) {
-          setActionError(prev => ({ ...prev, drive: err.message || 'Drive Upload Failed' }));
+          reportActionError('drive', err.message || 'Drive Upload Failed');
         } finally {
           setLoadingAction(null);
         }
@@ -854,18 +858,14 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       const data = await res.json();
       if (data.values) {
         setImportedRows(data.values);
-        setActionSuccess(prev => ({
-          ...prev,
-          [actionId]: {
-            ...prev[actionId],
-            summary: `Imported and synchronized ${data.values.length} rows from Google Sheets!`
-          }
-        }));
+        reportActionSuccess(actionId, {
+          summary: `Imported and synchronized ${data.values.length} rows from Google Sheets!`
+        });
       } else {
         throw new Error('No values found in the exported Sheet1. Make sure cells are populated.');
       }
     } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: `Sync/Import Failed: ${err.message}` }));
+      reportActionError(actionId, `Sync/Import Failed: ${err.message}`);
     } finally {
       setLoadingAction(null);
     }
@@ -948,16 +948,17 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             throw new Error(`Sheets update grid write rejected: ${updateRes.status}`);
           }
 
-          setActionSuccess(prev => ({
-            ...prev,
-            [actionId]: {
+          reportActionSuccess(
+            actionId,
+            {
               url: sheetUrl,
               id: sheetId,
               summary: 'Appraisal Spreadsheet successfully compiled with 15 rows of municipal stats.'
-            }
-          }));
+            },
+            'Spreadsheet Formatted!'
+          );
         } catch (err: any) {
-          setActionError(prev => ({ ...prev, [actionId]: err.message || 'Sheets Export Failed' }));
+          reportActionError(actionId, err.message || 'Sheets Export Failed');
         } finally {
           setLoadingAction(null);
         }
@@ -1019,15 +1020,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
       if (!writeRes.ok) throw new Error('Failed to update Document content with paragraph data');
 
-      setActionSuccess(prev => ({
-        ...prev,
-        [actionId]: {
+      reportActionSuccess(
+        actionId,
+        {
           url: documentUrl,
           summary: 'Municipal appraisal dossiers successfully compiled and saved as Google Doc.'
-        }
-      }));
+        },
+        'Dossier Saved!'
+      );
     } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Doc Generation Failed' }));
+      reportActionError(actionId, err.message || 'Doc Generation Failed');
     } finally {
       setLoadingAction(null);
     }
@@ -1084,15 +1086,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         body: JSON.stringify({ requests })
       });
 
-      setActionSuccess(prev => ({
-        ...prev,
-        [actionId]: {
+      reportActionSuccess(
+        actionId,
+        {
           url: slideUrl,
           summary: 'Property slide presentation created. Review title layouts and add charts.'
-        }
-      }));
+        },
+        'Slide Deck Created!'
+      );
     } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Slides Assembly Failed' }));
+      reportActionError(actionId, err.message || 'Slides Assembly Failed');
     } finally {
       setLoadingAction(null);
     }
@@ -1143,16 +1146,17 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         fetchDbData();
       }
 
-      setActionSuccess(prev => ({ 
-        ...prev, 
-        meet: { 
-          url, 
-          summary: `Google Meet room successfully constructed! Code: ${code}` 
-        } 
-      }));
+      reportActionSuccess(
+        'meet',
+        {
+          url,
+          summary: `Google Meet room successfully constructed! Code: ${code}`
+        },
+        `Virtual Workspace Room Created. Code: ${code}`
+      );
     } catch (err: any) {
       console.error('Failed to create instant Meet space:', err);
-      setActionError(prev => ({ ...prev, meet: err.message || 'Error creating video room' }));
+      reportActionError('meet', err.message || 'Error creating video room');
     } finally {
       setLoadingAction(null);
     }
@@ -1215,15 +1219,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       const bookedEvent = await calendarRes.json();
       const meetLink = bookedEvent.conferenceData?.entryPoints?.[0]?.uri;
 
-      setActionSuccess(prev => ({
-        ...prev,
-        [actionId]: {
+      reportActionSuccess(
+        actionId,
+        {
           url: bookedEvent.htmlLink,
           summary: `Inspection booked successfully.${meetLink ? ` Included Google Meet link: ${meetLink}.` : ''}`
-        }
-      }));
+        },
+        'Assessment scheduled!'
+      );
     } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Calendar Scheduling Failed' }));
+      reportActionError(actionId, err.message || 'Calendar Scheduling Failed');
     } finally {
       setLoadingAction(null);
     }
@@ -1262,14 +1267,11 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
       if (!taskRes.ok) throw new Error(`Tasks registration failed: ${taskRes.status}`);
 
-      setActionSuccess(prev => ({
-        ...prev,
-        [actionId]: {
-          summary: 'Task added successfully to your standard Google Tasks follow-up list.'
-        }
-      }));
+      reportActionSuccess(actionId, {
+        summary: 'Task added successfully to your standard Google Tasks follow-up list.'
+      });
     } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Tasks Registration Failed' }));
+      reportActionError(actionId, err.message || 'Tasks Registration Failed');
     } finally {
       setLoadingAction(null);
     }
@@ -1357,14 +1359,11 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
       if (!gmailRes.ok) throw new Error(`Gmail API dispatch error: ${gmailRes.status}`);
 
-      setActionSuccess(prev => ({
-        ...prev,
-        [actionId]: {
-          summary: `Appraisal summary successfully dispatched through secure Gmail tunnel to ${selectedContactEmail}`
-        }
-      }));
+      reportActionSuccess(actionId, {
+        summary: `Appraisal summary successfully dispatched through secure Gmail tunnel to ${selectedContactEmail}`
+      });
     } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Gmail Dispatch Failed' }));
+      reportActionError(actionId, err.message || 'Gmail Dispatch Failed');
     } finally {
       setLoadingAction(null);
     }
@@ -1490,14 +1489,15 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         console.warn('Forms BatchUpdate failed to add items, using empty form instead.', updateRes.statusText);
       }
 
-      setActionSuccess(prev => ({
-        ...prev,
-        [actionId]: {
+      reportActionSuccess(
+        actionId,
+        {
           url: responderUri
-        }
-      }));
+        },
+        'Checklist Form Generated!'
+      );
     } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Forms Generation Failed' }));
+      reportActionError(actionId, err.message || 'Forms Generation Failed');
     } finally {
       setLoadingAction(null);
     }

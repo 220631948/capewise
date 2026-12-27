@@ -67,6 +67,7 @@ import { RBACDiagnosticView } from '@/components/admin/RBACDiagnosticView';
 import { FirebaseAuthUsersTable } from '@/components/admin/FirebaseAuthUsersTable';
 import { UserAuthSqlMismatchPanel, MismatchReportResponse } from '@/components/admin/UserAuthSqlMismatchPanel';
 import { useToast } from '@/components/ui/useToast';
+import { useLiveAnnouncer } from '@/components/ui/LiveAnnouncer';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -77,6 +78,7 @@ export const SuperAdminUsersPage: React.FC = () => {
   const { profile } = useProfile();
   const { isSuperAdmin, isAuthReady } = useAuth();
   const { toast } = useToast();
+  const { announcePolite } = useLiveAnnouncer();
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -123,7 +125,9 @@ export const SuperAdminUsersPage: React.FC = () => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to sync roles');
 
-      setSyncMessage(data.message || `Successfully synced role for user ${targetUid}`);
+      const message = data.message || `Successfully synced role for user ${targetUid}`;
+      setSyncMessage(message);
+      announcePolite(message);
       await fetchUsersAndDiagnostics();
     } catch (err: any) {
       toast({
@@ -149,7 +153,9 @@ export const SuperAdminUsersPage: React.FC = () => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to sync all user roles');
 
-      setSyncMessage(data.message || 'Successfully synchronized all user roles across Auth, SQL, and Firestore.');
+      const message = data.message || 'Successfully synchronized all user roles across Auth, SQL, and Firestore.';
+      setSyncMessage(message);
+      announcePolite(message);
       await fetchUsersAndDiagnostics();
     } catch (err: any) {
       toast({
