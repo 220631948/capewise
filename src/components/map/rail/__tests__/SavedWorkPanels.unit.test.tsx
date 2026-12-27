@@ -200,6 +200,59 @@ test('extractBookmarkTarget: resolves mapState and featureRef, rejects Null Isla
   );
 });
 
+test('extractBookmarkTarget: preserves valid activeLayers and omits field for legacy bookmarks', () => {
+  assert.deepEqual(
+    extractBookmarkTarget({
+      mapState: {
+        lng: 18.4241,
+        lat: -33.9249,
+        zoom: 15,
+        activeLayers: ['cadastre', ' flood_risk ', 'cadastre', ''],
+      },
+    }),
+    {
+      center: [18.4241, -33.9249],
+      zoom: 15,
+      activeLayers: ['cadastre', 'flood_risk'],
+    },
+  );
+
+  assert.deepEqual(
+    extractBookmarkTarget({
+      mapState: {
+        lng: 18.4241,
+        lat: -33.9249,
+        zoom: 15,
+        activeLayers: [],
+      },
+    }),
+    {
+      center: [18.4241, -33.9249],
+      zoom: 15,
+      activeLayers: [],
+    },
+  );
+
+  // Legacy bookmark without activeLayers omits activeLayers completely
+  const legacyTarget = extractBookmarkTarget({
+    mapState: { lng: 18.4241, lat: -33.9249, zoom: 15 },
+  });
+  assert.ok(legacyTarget);
+  assert.equal('activeLayers' in legacyTarget, false);
+
+  // Malformed non-string array entries are ignored rather than wiping layers
+  const malformedTarget = extractBookmarkTarget({
+    mapState: {
+      lng: 18.4241,
+      lat: -33.9249,
+      zoom: 15,
+      activeLayers: [null as unknown as string, 42 as unknown as string],
+    },
+  });
+  assert.ok(malformedTarget);
+  assert.equal('activeLayers' in malformedTarget, false);
+});
+
 test('RailBookmarksPanel: renders bookmarks, saved maps, search, and 44px controls with canonical tokens', () => {
   const html = renderToStaticMarkup(
     React.createElement(RailBookmarksPanel, {
