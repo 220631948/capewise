@@ -290,7 +290,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - 2026-12-26 (workspace route rate limiting): Added workspacesReadLimiter
  *     and workspacesWriteLimiter before requireAuth() on GET /api/workspaces,
  *     GET /api/workspaces/memberships, POST /api/workspaces/switch, and
- *     PATCH /api/workspaces/:tenantId/seats to satisfy CodeQL
+ *     PATCH /api/workspaces/:tenantId/seats, moved registerTenantLimiter ahead
+ *     of requireAuth() on POST /api/register-tenant, and added adminWriteLimiter
+ *     ahead of requireAuth() on POST /api/add-member to satisfy CodeQL
  *     js/missing-rate-limiting on authorization handlers.
  *
  * AI AGENT NOTES:
@@ -5531,7 +5533,7 @@ async function startServer() {
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
 
-  app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
+  app.post('/api/register-tenant', registerTenantLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
@@ -8396,7 +8398,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/add-member', requireAuth(), async (req, res) => {
+  app.post('/api/add-member', adminWriteLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     // Bearer verify + identity resolution handled by requireAuth (Phase 2); syncs users and user_profiles.
