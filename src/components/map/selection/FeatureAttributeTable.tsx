@@ -270,7 +270,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search attributes"
-              className="min-h-[34px] w-40 rounded-md border border-surface-200 bg-surface-50 pl-7 pr-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100 sm:w-56"
+              className="min-h-[34px] w-40 rounded-md border border-border-control bg-surface-50 pl-7 pr-2 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 dark:bg-surface-900 dark:text-surface-100 sm:w-56"
             />
           </div>
           <button

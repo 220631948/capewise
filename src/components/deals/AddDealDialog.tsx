@@ -509,7 +509,7 @@ const AddDealDialogInner: React.FC<
                   id="modal-deal-stage"
                   value={stage}
                   onChange={(e) => setStage(e.target.value as DealStage)}
-                  className="w-full bg-surface-900 border border-surface-700 rounded-md text-surface-100 text-xs pl-8 pr-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                  className="w-full bg-surface-900 border border-border-control rounded-md text-surface-100 text-xs pl-8 pr-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
                 >
                   {DEAL_STAGES_ORDERED.map((stg) => (
                     <option key={stg} value={stg}>
@@ -528,7 +528,7 @@ const AddDealDialogInner: React.FC<
                 id="modal-deal-priority"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as DealPriority)}
-                className="w-full bg-surface-900 border border-surface-700 rounded-md text-surface-100 text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                className="w-full bg-surface-900 border border-border-control rounded-md text-surface-100 text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
               >
                 <option value="High">High Priority</option>
                 <option value="Medium">Medium Priority</option>

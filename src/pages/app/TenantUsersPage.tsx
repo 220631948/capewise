@@ -319,7 +319,7 @@ export const TenantUsersPage: React.FC = () => {
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               aria-label="Search by full name, email alias, or user UID"
-              className="w-full pl-10 pr-4 py-3 rounded-xl bg-surface-50 border border-surface-200 text-sm outline-0 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 placeholder-surface-400 transition-all shadow-xs"
+              className="w-full pl-10 pr-4 py-3 rounded-xl bg-surface-50 border border-border-control text-sm outline-0 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 placeholder-surface-400 transition-all shadow-xs"
             />
           </div>
 

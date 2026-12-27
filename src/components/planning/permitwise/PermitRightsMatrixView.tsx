@@ -386,7 +386,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder='Search proposed use (e.g. "daycare", "guest house 6 rooms", "restaurant")...'
-            className="w-full pl-9 pr-9 py-2 min-h-[44px] text-xs rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full pl-9 pr-9 py-2 min-h-[44px] text-xs rounded-lg border border-border-control bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
           {isEvaluating && (
             <Loader2 className="w-4 h-4 text-primary-500 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />

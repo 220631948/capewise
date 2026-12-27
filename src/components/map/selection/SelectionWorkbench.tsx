@@ -678,7 +678,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                 setConjunction(event.target.value as 'and' | 'or');
                 clearOutcome();
               }}
-              className="min-h-[32px] rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+              className="min-h-[32px] rounded-md border border-border-control bg-surface-50 px-2 text-xs text-surface-900 dark:bg-surface-900 dark:text-surface-100"
             >
               <option value="and">all conditions (AND)</option>
               <option value="or">any condition (OR)</option>
@@ -719,7 +719,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                       const nextOperator = operatorsForFieldType(nextField?.type ?? 'unknown')[0] ?? 'equals';
                       updateCondition(condition.id, { field: event.target.value, operator: nextOperator });
                     }}
-                    className="min-h-[34px] min-w-0 rounded-md border border-surface-200 bg-surface-50 px-1.5 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+                    className="min-h-[34px] min-w-0 rounded-md border border-border-control bg-surface-50 px-1.5 text-xs text-surface-900 dark:bg-surface-900 dark:text-surface-100"
                   >
                     {visibleFields.map((field) => (
                       <option key={field.name} value={field.name}>{field.name}</option>
@@ -730,7 +730,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                     id={`${inputId}-operator`}
                     value={condition.operator}
                     onChange={(event) => updateCondition(condition.id, { operator: event.target.value as AttributeOperator })}
-                    className="min-h-[34px] min-w-0 rounded-md border border-surface-200 bg-surface-50 px-1.5 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+                    className="min-h-[34px] min-w-0 rounded-md border border-border-control bg-surface-50 px-1.5 text-xs text-surface-900 dark:bg-surface-900 dark:text-surface-100"
                   >
                     {operators.map((operator) => (
                       <option key={operator} value={operator}>{OPERATOR_LABELS[operator]}</option>
@@ -750,7 +750,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                       onChange={(event) => updateCondition(condition.id, { value: event.target.value })}
                       placeholder={isList ? 'value1, value2' : isBetween ? 'min' : 'value'}
                       list={isList || descriptor?.type === 'string' ? `${inputId}-options` : undefined}
-                      className="min-h-[34px] min-w-0 flex-1 rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+                      className="min-h-[34px] min-w-0 flex-1 rounded-md border border-border-control bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 dark:bg-surface-900 dark:text-surface-100"
                     />
                     {isBetween && (
                       <>
@@ -761,7 +761,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                           value={condition.high}
                           onChange={(event) => updateCondition(condition.id, { high: event.target.value })}
                           placeholder="max"
-                          className="min-h-[34px] min-w-0 flex-1 rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+                          className="min-h-[34px] min-w-0 flex-1 rounded-md border border-border-control bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 dark:bg-surface-900 dark:text-surface-100"
                         />
                       </>
                     )}
@@ -801,7 +801,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                 setRelation(event.target.value as SpatialRelation);
                 clearOutcome();
               }}
-              className="min-h-[34px] w-full rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+              className="min-h-[34px] w-full rounded-md border border-border-control bg-surface-50 px-2 text-xs text-surface-900 dark:bg-surface-900 dark:text-surface-100"
             >
               {RELATION_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
@@ -824,7 +824,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                   setDistanceMeters(event.target.value);
                   clearOutcome();
                 }}
-                className="min-h-[34px] w-full rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+                className="min-h-[34px] w-full rounded-md border border-border-control bg-surface-50 px-2 text-xs text-surface-900 dark:bg-surface-900 dark:text-surface-100"
               />
             </div>
           )}
@@ -844,7 +844,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                 clearOutcome();
               }}
               placeholder="0"
-              className="min-h-[34px] w-full rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+              className="min-h-[34px] w-full rounded-md border border-border-control bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 dark:bg-surface-900 dark:text-surface-100"
             />
           </div>
 
@@ -862,7 +862,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           id="selection-action"
           value={action}
           onChange={(event) => setAction(event.target.value as SelectionAction)}
-          className="min-h-[36px] rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
+          className="min-h-[36px] rounded-md border border-border-control bg-surface-50 px-2 text-xs text-surface-900 dark:bg-surface-900 dark:text-surface-100"
         >
           {ACTION_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>{option.label}</option>

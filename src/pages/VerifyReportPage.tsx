@@ -249,7 +249,7 @@ export const VerifyReportPage: React.FC = () => {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Enter 8-digit shortcode (e.g. CW-A1B2C3D4) or 64-char SHA-256 hash"
                 aria-label="Seal identifier"
-                className="w-full pl-10 pr-4 py-2.5 bg-surface-950 border border-surface-700 rounded-lg text-surface-100 placeholder-surface-300 text-sm focus:outline-none focus:ring-2 focus:ring-state-success focus:border-transparent"
+                className="w-full pl-10 pr-4 py-2.5 bg-surface-950 border border-border-control rounded-lg text-surface-100 placeholder:text-fg-placeholder placeholder:opacity-100 text-sm focus:outline-none focus:ring-2 focus:ring-state-success focus:border-transparent"
               />
             </div>
             <button

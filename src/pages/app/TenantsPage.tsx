@@ -386,7 +386,7 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgName}
                 onChange={e => setNewOrgName(e.target.value)}
                 aria-label="Organization Name"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
@@ -402,7 +402,7 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgEmail}
                 onChange={e => setNewOrgEmail(e.target.value)}
                 aria-label="Admin Email (Optional)"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
@@ -416,7 +416,7 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgTier}
                 onChange={e => setNewOrgTier(e.target.value)}
                 aria-label="Licence Subscription Tier"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success"
+                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success"
               >
                 <option value="enterprise">Enterprise Plan</option>
                 <option value="professional">Professional Plan</option>
@@ -469,7 +469,7 @@ export const TenantsPage: React.FC = () => {
                 value={editName}
                 onChange={e => setEditName(e.target.value)}
                 aria-label="Organization Name"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
@@ -486,7 +486,7 @@ export const TenantsPage: React.FC = () => {
                 value={editEmail}
                 onChange={e => setEditEmail(e.target.value)}
                 aria-label="Admin Email"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
@@ -500,7 +500,7 @@ export const TenantsPage: React.FC = () => {
                 value={editTier}
                 onChange={e => setEditTier(e.target.value)}
                 aria-label="Licence Subscription Tier"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success"
+                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success"
               >
                 <option value="enterprise">Enterprise Plan</option>
                 <option value="professional">Professional Plan</option>

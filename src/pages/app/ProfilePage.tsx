@@ -623,7 +623,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                                  checked={isSelected} 
                                  onChange={() => toggleLayerPreference(source.sourceId)}
                                  aria-label={source.name}
-                                 className="rounded border-surface-300 text-primary-600 focus:ring-primary-500"
+                                 className="rounded border-border-control text-primary-600 focus:ring-primary-500"
                                  disabled={isDisabled}
                               />
                               <span className="text-sm font-medium text-surface-900">{source.name}</span>
@@ -639,7 +639,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                                checked
                                onChange={() => toggleLayerPreference(layerId)}
                                aria-label={layerId}
-                               className="rounded border-surface-300 text-primary-600 focus:ring-primary-500"
+                               className="rounded border-border-control text-primary-600 focus:ring-primary-500"
                                disabled={isSaving}
                             />
                             <span className="text-sm font-medium text-surface-900">{layerId}</span>

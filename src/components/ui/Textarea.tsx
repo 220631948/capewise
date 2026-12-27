@@ -41,7 +41,7 @@ const Textarea = ({ className, ref, ...props }: TextareaProps) => {
   return (
     <textarea
       className={cn(
-        "flex min-h-[80px] w-full rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 px-3 py-2 text-sm shadow-sm text-surface-900 dark:text-surface-50 placeholder:text-surface-500 dark:placeholder:text-surface-400 disabled:cursor-not-allowed disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 focus-visible:border-primary-500",
+        "flex min-h-[80px] w-full rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-sm shadow-sm text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 disabled:cursor-not-allowed disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 focus-visible:border-primary-500",
         className
       )}
       ref={ref}

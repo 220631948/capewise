@@ -537,7 +537,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 setSelectedProjectId(e.target.value);
                 setSavedDossierId(null);
               }}
-              className="rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 px-2.5 py-2 text-xs text-surface-800 dark:text-surface-200 min-h-[44px]"
+              className="rounded-lg border border-border-control bg-surface-50 dark:bg-surface-900 px-2.5 py-2 text-xs text-surface-800 dark:text-surface-200 min-h-[44px]"
             >
               {projects.length === 0 && (
                 <option value={selectedProjectId}>Default Workspace</option>
@@ -559,7 +559,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 id={savedDraftSelectId}
                 value={savedDossierId || ''}
                 onChange={(e) => handleResumeDraft(e.target.value)}
-                className="rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 px-2.5 py-2 text-xs text-surface-800 dark:text-surface-200 min-h-[44px]"
+                className="rounded-lg border border-border-control bg-surface-50 dark:bg-surface-900 px-2.5 py-2 text-xs text-surface-800 dark:text-surface-200 min-h-[44px]"
               >
                 <option value="">Resume Saved Draft ({savedDrafts.length})</option>
                 {savedDrafts.map((d) => (
@@ -661,7 +661,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                   type="text"
                   value={state.erfNumber}
                   onChange={(e) => setState({ ...state, erfNumber: e.target.value })}
-                  className="flex-1 px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                  className="flex-1 px-3 py-2 text-sm rounded-lg border border-border-control bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
                 />
                 <Button
                   type="button"
@@ -685,7 +685,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 type="text"
                 value={state.suburb}
                 onChange={(e) => setState({ ...state, suburb: e.target.value })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border-control bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
               />
             </div>
 
@@ -698,7 +698,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 type="number"
                 value={state.extentM2}
                 onChange={(e) => setState({ ...state, extentM2: parseFloat(e.target.value) || 0 })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border-control bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
               />
             </div>
 
@@ -710,7 +710,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 id="zoning-select"
                 value={state.currentZoning}
                 onChange={(e) => setState({ ...state, currentZoning: e.target.value })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border-control bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
               >
                 <option value="SR1">Single Residential 1 (SR1)</option>
                 <option value="SR2">Single Residential 2 (SR2)</option>
@@ -748,7 +748,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 id="proposed-zoning-select"
                 value={state.proposedZoning}
                 onChange={(e) => setState({ ...state, proposedZoning: e.target.value })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border-control bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
               >
                 <option value="GR2">General Residential 2 (GR2)</option>
                 <option value="GR4">General Residential 4 (GR4)</option>
@@ -768,7 +768,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 step="0.5"
                 value={state.proposedHeightMeters}
                 onChange={(e) => setState({ ...state, proposedHeightMeters: parseFloat(e.target.value) || 0 })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border-control bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
               />
             </div>
 
@@ -781,7 +781,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 type="number"
                 value={state.proposedCoveragePercent}
                 onChange={(e) => setState({ ...state, proposedCoveragePercent: parseFloat(e.target.value) || 0 })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border-control bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
               />
             </div>
 
@@ -795,7 +795,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 step="0.1"
                 value={state.commonBoundarySetbackMeters}
                 onChange={(e) => setState({ ...state, commonBoundarySetbackMeters: parseFloat(e.target.value) || 0 })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border-control bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
               />
             </div>
           </div>
@@ -891,7 +891,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                       splumaAlignment: { ...state.splumaAlignment, [key]: e.target.value },
                     })
                   }
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-border-control bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
                 />
               </div>
             ))}

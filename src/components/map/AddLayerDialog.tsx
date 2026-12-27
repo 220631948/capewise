@@ -266,7 +266,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                     type="checkbox"
                     checked={enrichWithCoct}
                     onChange={(e) => setEnrichWithCoct(e.target.checked)}
-                    className="mt-0.5 rounded border-surface-300 text-primary-500 focus:ring-focus-ring"
+                    className="mt-0.5 rounded border-border-control text-primary-500 focus:ring-focus-ring"
                   />
                   <span className="text-[11px] text-surface-700 dark:text-surface-300 leading-snug">
                     <strong className="font-semibold">Enrich with CoCT cadastre &amp; zoning</strong>

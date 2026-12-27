@@ -133,7 +133,7 @@ export const MunicipalitySelector: React.FC = () => {
               type="text"
               aria-label="Search municipality"
               placeholder="Search municipality"
-              className="w-full py-2 bg-transparent outline-none text-surface-700 text-sm placeholder:text-surface-400"
+              className="w-full py-2 bg-transparent outline-none text-surface-700 text-sm placeholder:text-fg-placeholder placeholder:opacity-100"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               autoFocus

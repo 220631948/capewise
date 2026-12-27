@@ -311,7 +311,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search units…"
-              className="w-full min-h-[44px] pl-9 pr-3 text-xs bg-surface-100 dark:bg-surface-800 border border-surface-200/80 dark:border-surface-700 rounded-lg text-surface-900 dark:text-surface-100 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="w-full min-h-[44px] pl-9 pr-3 text-xs bg-surface-100 dark:bg-surface-800 border border-border-control rounded-lg text-surface-900 dark:text-surface-100 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
           {filteredSections.length !== sections.length && (
