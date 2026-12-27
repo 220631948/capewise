@@ -35,6 +35,8 @@
  * CHANGE NOTES:
  *   - 2026-12-24: Initial creation to wire "Link to Project" and "Create Project from ERF"
  *     actions across ParcelDetailPage and AreaDetailPage.
+ *   - 2026-12-27: Migrated project linking mode switcher to shared Radix Tabs
+ *     (variant="segmented") with TabsContent panels for WCAG 2.2 SC 4.1.2/2.1.1 compliance.
  *
  * AI AGENT NOTES:
  *   - Uses existing Firestore collections (`saved_projects` and `bookmarks`) only.
@@ -47,11 +49,11 @@ import { useNavigate } from 'react-router';
 import { FolderPlus, FolderKanban, X, Check, Loader2, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent } from '@/components/ui/Dialog';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
 import { useProjects } from '@/hooks/useProjects';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { ALL_SOURCES } from '@/sources';
-import { cn } from '@/lib/utils';
 
 export type LinkProjectMode = 'existing' | 'create';
 
@@ -239,50 +241,32 @@ export const LinkToProjectDialog: React.FC<LinkToProjectDialogProps> = ({
 
         <form onSubmit={handleSubmit} className="p-6 space-y-5">
           {/* Mode switcher */}
-          <div
-            role="tablist"
-            aria-label="Project linking mode"
-            className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-100 border border-surface-200"
+          <Tabs
+            value={mode}
+            onValueChange={(value) => setMode(value as LinkProjectMode)}
+            className="space-y-5"
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'existing'}
-              onClick={() => setMode('existing')}
-              className={cn(
-                'min-h-[44px] px-3 py-2 rounded-md text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                mode === 'existing'
-                  ? 'bg-surface-50 text-surface-900 shadow-sm border border-surface-200'
-                  : 'text-surface-600 hover:text-surface-900'
-              )}
+            <TabsList
+              variant="segmented"
+              aria-label="Project linking mode"
+              className="grid grid-cols-2"
             >
-              <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
-              Existing Project
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'create'}
-              onClick={() => setMode('create')}
-              className={cn(
-                'min-h-[44px] px-3 py-2 rounded-md text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                mode === 'create'
-                  ? 'bg-surface-50 text-surface-900 shadow-sm border border-surface-200'
-                  : 'text-surface-600 hover:text-surface-900'
-              )}
-            >
-              <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
-              New Project
-            </button>
-          </div>
+              <TabsTrigger value="existing" variant="segmented">
+                <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
+                Existing Project
+              </TabsTrigger>
+              <TabsTrigger value="create" variant="segmented">
+                <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                New Project
+              </TabsTrigger>
+            </TabsList>
 
-          <div className="rounded-lg bg-surface-100 border border-surface-200 px-3 py-2.5 text-xs text-surface-700">
-            <span className="font-semibold text-surface-900">{entityLabel}</span>
-            {entitySuburb && <span className="text-surface-600"> — {entitySuburb}</span>}
-          </div>
+            <div className="rounded-lg bg-surface-100 border border-surface-200 px-3 py-2.5 text-xs text-surface-700">
+              <span className="font-semibold text-surface-900">{entityLabel}</span>
+              {entitySuburb && <span className="text-surface-600"> — {entitySuburb}</span>}
+            </div>
 
-          {mode === 'existing' ? (
-            <div className="space-y-2">
+            <TabsContent value="existing" className="mt-0 space-y-2">
               <label htmlFor={projectSelectId} className="text-sm font-medium text-surface-900 block">
                 Select Project <span className="text-state-error">*</span>
               </label>
@@ -334,9 +318,9 @@ export const LinkToProjectDialog: React.FC<LinkToProjectDialogProps> = ({
                   )}
                 </>
               )}
-            </div>
-          ) : (
-            <div className="space-y-1.5">
+            </TabsContent>
+
+            <TabsContent value="create" className="mt-0 space-y-1.5">
               <label htmlFor={newProjectInputId} className="text-sm font-medium text-surface-900 block">
                 New Project Name <span className="text-state-error">*</span>
               </label>
@@ -349,8 +333,8 @@ export const LinkToProjectDialog: React.FC<LinkToProjectDialogProps> = ({
                 placeholder="e.g. ERF 1029 Feasibility Study"
                 className="w-full min-h-[44px] px-3 py-2 border border-surface-200 rounded-md text-sm bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
               />
-            </div>
-          )}
+            </TabsContent>
+          </Tabs>
 
           <div className="space-y-1.5">
             <label htmlFor={notesInputId} className="text-sm font-medium text-surface-900 block">

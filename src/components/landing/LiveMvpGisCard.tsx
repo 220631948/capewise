@@ -75,6 +75,8 @@
  *     15-Min City cards, and `bg-accent-emerald-500` in LandingMiniMap's HUD. Landing scope as a whole carries 52
  *     `text-white` and 22 emerald/amber/rose/bg-white usages across 9 files, so the remap was never complete.
  *     Sweeping them is an owner decision (LPD-005 class), not something to do inside an unrelated fix.
+ *   - 2026-12-27: Wired both fixture selector and property intelligence view tablists to
+ *     useTablistNavigation and added role="tabpanel" to the fixture parcel showcase container.
  *
  * AI AGENT NOTES:
  *   - Truthfulness invariant: this card makes NO network data connection. Never restore live-feed claims and
@@ -109,6 +111,7 @@ import { ServiceHotspotService } from "@/services/planning/ServiceHotspotService
 import { coctFY2025 } from "@/services/SpatialComputationService";
 import { LandingMiniMap } from "./LandingMiniMap";
 import { buildParcelFocusHandoff } from "@/lib/mapNavigationState";
+import { useTablistNavigation } from "@/hooks/useTablistNavigation";
 
 interface FixtureData {
   id: string;
@@ -170,6 +173,10 @@ const FIXTURES: FixtureData[] = [
   },
 ];
 
+const FIXTURE_IDS = FIXTURES.map((f) => f.id);
+const VIEW_TABS = ["rates", "buffer", "zoning", "hotspots", "seal"] as const;
+type ViewTab = (typeof VIEW_TABS)[number];
+
 async function sha256Hex(input: string): Promise<string> {
   const enc = new TextEncoder();
   const buf = await crypto.subtle.digest("SHA-256", enc.encode(input));
@@ -179,20 +186,41 @@ async function sha256Hex(input: string): Promise<string> {
 
 export const LiveMvpGisCard: React.FC = () => {
   const [activeFixtureIndex, setActiveFixtureIndex] = useState(0);
-  const [activeTab, setActiveTab] = useState<"rates" | "buffer" | "zoning" | "hotspots" | "seal">("rates");
+  const [activeTab, setActiveTab] = useState<ViewTab>("rates");
   const [liveDigest, setLiveDigest] = useState<string>(FIXTURES[0].sha256Digest);
   const [digestInput, setDigestInput] = useState<string>("");
   const [bufferLatencyMs, setBufferLatencyMs] = useState<number | null>(null);
   const [bufferFeature, setBufferFeature] = useState<GeoJSON.Feature<GeoJSON.Polygon> | null>(null);
   const [hotspotsData, setHotspotsData] = useState<GeoJSON.FeatureCollection | null>(null);
 
+  const handleSelectFixture = useCallback((fixtureId: string) => {
+    const idx = FIXTURES.findIndex((f) => f.id === fixtureId);
+    if (idx !== -1) setActiveFixtureIndex(idx);
+  }, []);
+
+  const current = FIXTURES[activeFixtureIndex];
+
+  const fixtureNav = useTablistNavigation({
+    tabs: FIXTURE_IDS,
+    activeTab: current.id,
+    onSelect: handleSelectFixture,
+    idPrefix: "live-mvp-fixture",
+    sharedPanel: true,
+  });
+
+  const viewNav = useTablistNavigation<ViewTab>({
+    tabs: VIEW_TABS,
+    activeTab,
+    onSelect: setActiveTab,
+    idPrefix: "live-mvp-view",
+    sharedPanel: true,
+  });
+
   // P1 stabilize: stable callback so LandingMiniMap metrics effect fires once per compute, not per render.
   const handleMiniMapMetrics = useCallback(({ latencyMs, bufferFeature: feature }: { latencyMs: number; bufferFeature: GeoJSON.Feature<GeoJSON.Polygon> | null }) => {
     setBufferLatencyMs(latencyMs);
     setBufferFeature(feature);
   }, []);
-
-  const current = FIXTURES[activeFixtureIndex];
 
   // Load sample hotspot fixture clusters for current fixture suburb (ServiceHotspotService returns literal clusters)
   useEffect(() => {
@@ -258,9 +286,7 @@ export const LiveMvpGisCard: React.FC = () => {
           {FIXTURES.map((f, idx) => (
             <button
               key={f.id}
-              role="tab"
-              aria-selected={activeFixtureIndex === idx}
-              onClick={() => setActiveFixtureIndex(idx)}
+              {...fixtureNav.getTabProps(f.id)}
               aria-label={`Select ${f.address}, ${f.suburb}`}
               className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                 activeFixtureIndex === idx
@@ -274,6 +300,8 @@ export const LiveMvpGisCard: React.FC = () => {
         </div>
       </div>
 
+      {/* Parcel showcase controlled by fixture tablist */}
+      <div {...fixtureNav.getPanelProps()}>
       {/* Active Parcel Headline Banner */}
       <div className="py-4 flex flex-wrap items-center justify-between gap-3 text-xs border-b border-surface-800/60 relative z-10">
         <div className="flex items-center gap-2 text-white">
@@ -360,10 +388,7 @@ export const LiveMvpGisCard: React.FC = () => {
       {/* Interactive Feature Tabs */}
       <div className="flex items-center gap-2 pt-4 pb-6 overflow-x-auto relative z-10" role="tablist" aria-label="Property intelligence views">
         <button
-          role="tab"
-          aria-selected={activeTab === "rates"}
-          id="live-mvp-tab-rates"
-          onClick={() => setActiveTab("rates")}
+          {...viewNav.getTabProps("rates")}
           className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             activeTab === "rates"
               ? "bg-primary-600 text-white shadow-md shadow-primary-600/20"
@@ -373,10 +398,7 @@ export const LiveMvpGisCard: React.FC = () => {
           <Calculator className="w-3.5 h-3.5" aria-hidden="true" /> Municipal Rates (FY2025 model)
         </button>
         <button
-          role="tab"
-          aria-selected={activeTab === "buffer"}
-          id="live-mvp-tab-buffer"
-          onClick={() => setActiveTab("buffer")}
+          {...viewNav.getTabProps("buffer")}
           className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             activeTab === "buffer"
               ? "bg-state-info-bg border border-state-info-border text-state-info shadow-md shadow-state-info/10"
@@ -386,10 +408,7 @@ export const LiveMvpGisCard: React.FC = () => {
           <Layers className="w-3.5 h-3.5" aria-hidden="true" /> 500m Buffer and Amenities
         </button>
         <button
-          role="tab"
-          aria-selected={activeTab === "zoning"}
-          id="live-mvp-tab-zoning"
-          onClick={() => setActiveTab("zoning")}
+          {...viewNav.getTabProps("zoning")}
           className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             activeTab === "zoning"
               ? "bg-state-warning-bg border border-state-warning-border text-state-warning shadow-md shadow-state-warning/10"
@@ -399,10 +418,7 @@ export const LiveMvpGisCard: React.FC = () => {
           <Building2 className="w-3.5 h-3.5" aria-hidden="true" /> Zoning Feasibility ({current.zoningCode})
         </button>
         <button
-          role="tab"
-          aria-selected={activeTab === "hotspots"}
-          id="live-mvp-tab-hotspots"
-          onClick={() => setActiveTab("hotspots")}
+          {...viewNav.getTabProps("hotspots")}
           className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             activeTab === "hotspots"
               ? "bg-accent-rose-600 text-white shadow-md shadow-accent-rose-600/20"
@@ -412,10 +428,7 @@ export const LiveMvpGisCard: React.FC = () => {
           <AlertOctagon className="w-3.5 h-3.5" aria-hidden="true" /> Service Hotspots (sample)
         </button>
         <button
-          role="tab"
-          aria-selected={activeTab === "seal"}
-          id="live-mvp-tab-seal"
-          onClick={() => setActiveTab("seal")}
+          {...viewNav.getTabProps("seal")}
           className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             activeTab === "seal"
               ? "bg-state-success-bg border border-state-success-border text-state-success shadow-md shadow-state-success/10"
@@ -427,7 +440,7 @@ export const LiveMvpGisCard: React.FC = () => {
       </div>
 
       {/* Tab Contents */}
-      <div className="relative z-10 min-h-[220px]" role="tabpanel" aria-labelledby={activeTab === "rates" ? "live-mvp-tab-rates" : activeTab === "buffer" ? "live-mvp-tab-buffer" : activeTab === "zoning" ? "live-mvp-tab-zoning" : activeTab === "hotspots" ? "live-mvp-tab-hotspots" : "live-mvp-tab-seal"}>
+      <div className="relative z-10 min-h-[220px]" {...viewNav.getPanelProps()}>
         <AnimatePresence mode="wait">
           {activeTab === "rates" && (
             <motion.div
@@ -684,6 +697,7 @@ export const LiveMvpGisCard: React.FC = () => {
             </motion.div>
           )}
         </AnimatePresence>
+      </div>
       </div>
 
       <div className="mt-6 pt-6 border-t border-surface-800 flex flex-col sm:flex-row items-center justify-between gap-4 relative z-10">

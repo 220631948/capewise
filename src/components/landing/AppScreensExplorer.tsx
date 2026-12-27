@@ -39,6 +39,8 @@
  *   - 2026-10-17: Created as part of the landing page comprehensive product overhaul.
  *   - Adheres strictly to design tokens (surface-950/surface-900, primary-500, state tokens).
  *   - Links to authenticated routes are explicitly labeled with sign-in requirements.
+ *   - 2026-12-27: Wired workstation tablist and panel to useTablistNavigation for roving
+ *     tabIndex and Arrow/Home/End keyboard focus navigation.
  *
  * AI AGENT NOTES:
  *   - Never hardcode statutory municipal rate factors outside SpatialComputationService.
@@ -70,6 +72,7 @@ import {
   SpatialSectionHeader,
 } from "@/components/landing/spatial/SpatialPrimitives";
 import { SpatialCard } from "@/components/landing/spatial/SpatialCard";
+import { useTablistNavigation } from "@/hooks/useTablistNavigation";
 
 export interface AppWorkstation {
   id: string;
@@ -355,9 +358,18 @@ export const APP_WORKSTATIONS: AppWorkstation[] = [
   },
 ];
 
+const WORKSTATION_IDS = APP_WORKSTATIONS.map((w) => w.id);
+
 export const AppScreensExplorer: React.FC = () => {
   const [activeTab, setActiveTab] = useState<string>("webgis-map");
   const reduceMotion = useReducedMotion();
+  const { getTabProps, getPanelProps } = useTablistNavigation({
+    tabs: WORKSTATION_IDS,
+    activeTab,
+    onSelect: setActiveTab,
+    idPrefix: "workstation",
+    sharedPanel: true,
+  });
 
   const selectedWorkstation =
     APP_WORKSTATIONS.find((w) => w.id === activeTab) || APP_WORKSTATIONS[0];
@@ -389,11 +401,7 @@ export const AppScreensExplorer: React.FC = () => {
             return (
               <button
                 key={workstation.id}
-                role="tab"
-                aria-selected={isActive}
-                aria-controls={`workstation-panel-${workstation.id}`}
-                id={`workstation-tab-${workstation.id}`}
-                onClick={() => setActiveTab(workstation.id)}
+                {...getTabProps(workstation.id)}
                 className={`inline-flex min-h-[44px] items-center gap-2.5 rounded-xl px-4 py-2.5 text-xs font-semibold tracking-wide transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                   isActive
                     ? "bg-primary-600 text-white shadow-lg shadow-primary-600/30 font-bold"
@@ -416,9 +424,7 @@ export const AppScreensExplorer: React.FC = () => {
         <AnimatePresence mode="wait">
           <motion.div
             key={selectedWorkstation.id}
-            id={`workstation-panel-${selectedWorkstation.id}`}
-            role="tabpanel"
-            aria-labelledby={`workstation-tab-${selectedWorkstation.id}`}
+            {...getPanelProps(selectedWorkstation.id)}
             initial={reduceMotion ? false : { opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={reduceMotion ? undefined : { opacity: 0, y: -16 }}

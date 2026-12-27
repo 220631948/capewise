@@ -40,6 +40,8 @@
  *   - 2026-11-08: Replaced both `<Suspense fallback={null}>` boundaries with a dimension-matched
  *     `RailPanelSkeleton` (role="status" + aria-busy) so a lazy panel load reports a Loading state
  *     and holds the rail height instead of collapsing and shifting content on resolve.
+ *   - 2026-12-27: Migrated tab bar and panel containers to shared Radix Tabs (@/components/ui/Tabs)
+ *     and moved the close button outside role="tablist" for WCAG 2.2 SC 4.1.2/2.1.1 compliance.
  *
  * AI AGENT NOTES:
  *   - Design tokens only (primary-*, surface-*).
@@ -50,6 +52,7 @@ import React, { lazy, Suspense } from 'react';
 import { Bot, MessageSquare, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useHudExclusiveExpandSubscription } from '@/store/overlayRegistryStore';
 
 export type RightRailTab = 'agent' | 'chat';
@@ -134,16 +137,6 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
 
   const showTabs = true;
 
-  const TABS: RightRailTab[] = ['agent', 'chat'];
-  const onTabKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-    event.preventDefault();
-    const step = event.key === 'ArrowRight' ? 1 : -1;
-    const next = TABS[(TABS.indexOf(activeTab) + step + TABS.length) % TABS.length];
-    onTabChange(next);
-    document.getElementById(`right-rail-tab-${next}`)?.focus();
-  };
-
   return (
     <div
       data-overlay-id="map-right-rail"
@@ -164,97 +157,100 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
         <span className="block w-12 h-1.5 bg-surface-300 dark:bg-surface-600 rounded-full" />
       </button>
 
-      {/* Tab bar — only shown when both panels toggled active */}
-      {showTabs && (
-        <div
-          role="tablist"
-          aria-label="Right panel tabs"
-          className="flex shrink-0 p-1.5 gap-1 border-b border-surface-200/80 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md"
+      {showTabs ? (
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => onTabChange(value as RightRailTab)}
+          className="flex-1 flex flex-col min-h-0 overflow-hidden"
         >
-          <button
-            role="tab"
-            id="right-rail-tab-agent"
-            aria-controls="right-rail-panel-agent"
-            aria-selected={activeTab === 'agent'}
-            tabIndex={activeTab === 'agent' ? 0 : -1}
-            onKeyDown={onTabKeyDown}
-            onClick={() => onTabChange('agent')}
-            className={cn(
-              'flex-1 flex items-center justify-center gap-1.5 min-h-[44px] px-3 text-xs font-semibold rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none',
-              activeTab === 'agent'
-                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20 shadow-2xs'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100/80 dark:hover:bg-surface-800/80 border border-transparent'
-            )}
-          >
-            <Bot className="w-3.5 h-3.5 shrink-0" />
-            <span>GIS Agent</span>
-          </button>
-          <button
-            role="tab"
-            id="right-rail-tab-chat"
-            aria-controls="right-rail-panel-chat"
-            aria-selected={activeTab === 'chat'}
-            tabIndex={activeTab === 'chat' ? 0 : -1}
-            onKeyDown={onTabKeyDown}
-            onClick={() => onTabChange('chat')}
-            className={cn(
-              'flex-1 flex items-center justify-center gap-1.5 min-h-[44px] px-3 text-xs font-semibold rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none',
-              activeTab === 'chat'
-                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20 shadow-2xs'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100/80 dark:hover:bg-surface-800/80 border border-transparent'
-            )}
-          >
-            <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-            <span>Market Chat</span>
-          </button>
-          <button
-            onClick={onClose}
-            aria-label="Close panel"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {/* Tab bar header — close button sits outside role="tablist" */}
+          <div className="flex items-center shrink-0 p-1.5 gap-1 border-b border-surface-200/80 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md">
+            <TabsList
+              variant="drawer"
+              aria-label="Right panel tabs"
+              className="flex-1 border-b-0 bg-transparent p-0 gap-1"
+            >
+              <TabsTrigger
+                value="agent"
+                variant="drawer"
+                className="flex-row gap-1.5 px-3"
+              >
+                <Bot className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>GIS Agent</span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="chat"
+                variant="drawer"
+                className="flex-row gap-1.5 px-3"
+              >
+                <MessageSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Market Chat</span>
+              </TabsTrigger>
+            </TabsList>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close panel"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Content area */}
+          <div className="flex-1 relative overflow-hidden">
+            <TabsContent value="agent" className="mt-0 h-full">
+              {showGisAgent && (
+                <Suspense fallback={<RailPanelSkeleton />}>
+                  <UnifiedIntelligenceRail
+                    isOpen={showGisAgent}
+                    onClose={onClose}
+                    initialQuery={initialQuery}
+                    viewportCenter={viewportCenter}
+                  />
+                </Suspense>
+              )}
+            </TabsContent>
+            <TabsContent value="chat" className="mt-0 h-full">
+              {showMarketChat && (
+                <Suspense fallback={<RailPanelSkeleton />}>
+                  <MarketChatPanel
+                    onClose={onClose}
+                    viewportStats={viewportStats}
+                    getVisibleFeatures={getVisibleFeatures}
+                  />
+                </Suspense>
+              )}
+            </TabsContent>
+          </div>
+        </Tabs>
+      ) : (
+        <div className="flex-1 relative overflow-hidden">
+          {showGisAgent && (
+            <div className="h-full">
+              <Suspense fallback={<RailPanelSkeleton />}>
+                <UnifiedIntelligenceRail
+                  isOpen={showGisAgent}
+                  onClose={onClose}
+                  initialQuery={initialQuery}
+                  viewportCenter={viewportCenter}
+                />
+              </Suspense>
+            </div>
+          )}
+          {showMarketChat && (
+            <div className="h-full">
+              <Suspense fallback={<RailPanelSkeleton />}>
+                <MarketChatPanel
+                  onClose={onClose}
+                  viewportStats={viewportStats}
+                  getVisibleFeatures={getVisibleFeatures}
+                />
+              </Suspense>
+            </div>
+          )}
         </div>
       )}
-
-      {/* Content area */}
-      <div className="flex-1 relative overflow-hidden">
-        {/* GIS Agent */}
-        {showGisAgent && (!showTabs || activeTab === 'agent') && (
-          <div
-            role={showTabs ? "tabpanel" : undefined}
-            id={showTabs ? "right-rail-panel-agent" : undefined}
-            aria-labelledby={showTabs ? 'right-rail-tab-agent' : undefined}
-            className="h-full"
-          >
-            <Suspense fallback={<RailPanelSkeleton />}>
-              <UnifiedIntelligenceRail
-                isOpen={showGisAgent}
-                onClose={onClose}
-                initialQuery={initialQuery}
-                viewportCenter={viewportCenter}
-              />
-            </Suspense>
-          </div>
-        )}
-        {/* Market Chat */}
-        {showMarketChat && (!showTabs || activeTab === 'chat') && (
-          <div
-            role={showTabs ? "tabpanel" : undefined}
-            id={showTabs ? "right-rail-panel-chat" : undefined}
-            aria-labelledby={showTabs ? 'right-rail-tab-chat' : undefined}
-            className="h-full"
-          >
-            <Suspense fallback={<RailPanelSkeleton />}>
-              <MarketChatPanel
-                onClose={onClose}
-                viewportStats={viewportStats}
-                getVisibleFeatures={getVisibleFeatures}
-              />
-            </Suspense>
-          </div>
-        )}
-      </div>
     </div>
   );
 });

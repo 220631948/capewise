@@ -78,6 +78,8 @@
  *   - 2026-10-09: statutory-authority wording dropped from rate copy (VAL-001:
  *     the repo band table is a model, not an enacted tariff) and the hardcoded
  *     residential-exemption rand figure removed per AGENTS.md §5.
+ *   - 2026-12-27: Wired persona selector tablist and showcase panel to useTablistNavigation
+ *     for roving tabIndex and Arrow/Home/End keyboard focus navigation.
  *   - 2026-10-09: mini-map strip relabelled as a sample parcel (LandingMiniMap
  *     buffers a fixture centre, not a live query; the Turf.js buffer math is
  *     genuinely computed) and its "Open" link now targets /app/map, which is
@@ -124,6 +126,7 @@ import {
 } from "lucide-react";
 import { DataSourceChip } from "@/components/landing/DataSourceChip";
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
+import { useTablistNavigation } from "@/hooks/useTablistNavigation";
 import {
   SpatialSectionHeader,
   SpatialMetric,
@@ -279,8 +282,17 @@ const PERSONAS: PersonaSolution[] = [
   },
 ];
 
+const PERSONA_IDS = PERSONAS.map((p) => p.id);
+
 export const CustomerSolutionsSection: React.FC = () => {
   const [activePersona, setActivePersona] = useState(PERSONAS[0].id);
+  const { getTabProps, getPanelProps } = useTablistNavigation({
+    tabs: PERSONA_IDS,
+    activeTab: activePersona,
+    onSelect: setActivePersona,
+    idPrefix: "persona",
+    sharedPanel: true,
+  });
   const current = PERSONAS.find((p) => p.id === activePersona) ?? PERSONAS[0];
   const Icon = current.icon;
 
@@ -318,11 +330,7 @@ export const CustomerSolutionsSection: React.FC = () => {
             return (
               <button
                 key={p.id}
-                id={`persona-tab-${p.id}`}
-                role="tab"
-                aria-selected={isSelected}
-                aria-controls="persona-showcase"
-                onClick={() => setActivePersona(p.id)}
+                {...getTabProps(p.id)}
                 className={`flex min-h-[44px] items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:px-5 sm:text-sm ${
                   isSelected
                     ? "scale-105 border-primary-500/60 bg-primary-600 text-white shadow-xl shadow-primary-600/25"
@@ -340,9 +348,7 @@ export const CustomerSolutionsSection: React.FC = () => {
         <AnimatePresence mode="wait">
           <motion.div
             key={current.id}
-            id="persona-showcase"
-            role="tabpanel"
-            aria-labelledby={`persona-tab-${activePersona}`}
+            {...getPanelProps(current.id)}
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}

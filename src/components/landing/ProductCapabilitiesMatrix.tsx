@@ -35,6 +35,8 @@
  *   - 2026-10-17: Created as part of the landing page comprehensive product overhaul.
  *   - Design tokens only (surface-950, primary-500, state tokens).
  *   - Strictly obeys AGENTS.md §5 and §18.10 governance rules.
+ *   - 2026-12-27: Wired domain filter tablist and feature grid panel to useTablistNavigation
+ *     for roving tabIndex, Arrow/Home/End focus navigation, and role="tabpanel" linkage.
  *
  * AI AGENT NOTES:
  *   - No hardcoded municipal rate percentages outside SpatialComputationService.
@@ -62,6 +64,7 @@ import {
   SpatialSectionHeader,
 } from "@/components/landing/spatial/SpatialPrimitives";
 import { SpatialCard } from "@/components/landing/spatial/SpatialCard";
+import { useTablistNavigation } from "@/hooks/useTablistNavigation";
 
 export interface FeatureSpec {
   code: string;
@@ -388,9 +391,18 @@ export const FEATURE_SPECS: FeatureSpec[] = [
   },
 ];
 
+const CAPABILITY_DOMAIN_IDS = CAPABILITY_DOMAINS.map((d) => d.id);
+
 export const ProductCapabilitiesMatrix: React.FC = () => {
   const [selectedDomain, setSelectedDomain] = useState<string>("all");
   const reduceMotion = useReducedMotion();
+  const { getTabProps, getPanelProps } = useTablistNavigation({
+    tabs: CAPABILITY_DOMAIN_IDS,
+    activeTab: selectedDomain,
+    onSelect: setSelectedDomain,
+    idPrefix: "capabilities-domain",
+    sharedPanel: true,
+  });
 
   const filteredFeatures =
     selectedDomain === "all"
@@ -423,9 +435,7 @@ export const ProductCapabilitiesMatrix: React.FC = () => {
             return (
               <button
                 key={domain.id}
-                role="tab"
-                aria-selected={isSelected}
-                onClick={() => setSelectedDomain(domain.id)}
+                {...getTabProps(domain.id)}
                 className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold tracking-wide transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                   isSelected
                     ? "bg-primary-600 text-white shadow-md shadow-primary-600/30 font-bold"
@@ -442,6 +452,7 @@ export const ProductCapabilitiesMatrix: React.FC = () => {
         {/* Feature Grid */}
         <motion.div
           layout
+          {...getPanelProps()}
           className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
         >
           <AnimatePresence>
