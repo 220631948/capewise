@@ -14,11 +14,12 @@ import assert from 'node:assert/strict';
 import { MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import {
   parseCompareErfsParam,
+  parseCompareAreasParam,
   parseCompareWeightsParam,
   buildCompareShareUrl,
 } from '../ComparePage';
 
-describe('ComparePage ?erfs URL helpers', () => {
+describe('ComparePage ?erfs and ?areas URL helpers', () => {
   it('parses comma-separated parcel IDs, trims whitespace, deduplicates, and enforces MAX_COMPARE_ITEMS', () => {
     assert.deepStrictEqual(parseCompareErfsParam(null), []);
     assert.deepStrictEqual(parseCompareErfsParam(''), []);
@@ -26,6 +27,15 @@ describe('ComparePage ?erfs URL helpers', () => {
     assert.deepStrictEqual(
       parseCompareErfsParam(' 101 , 102, 101 , cct-103, 104, 105 '),
       ['101', '102', 'cct-103', '104'].slice(0, MAX_COMPARE_ITEMS)
+    );
+  });
+
+  it('parses comma-separated area slugs, deduplicates case-insensitively, and enforces MAX_COMPARE_ITEMS', () => {
+    assert.deepStrictEqual(parseCompareAreasParam(null), []);
+    assert.deepStrictEqual(parseCompareAreasParam(''), []);
+    assert.deepStrictEqual(
+      parseCompareAreasParam(' camps-bay-ext-2 , bo-kaap, CAMPS-BAY-EXT-2, sea-point, gardens, claremont '),
+      ['camps-bay-ext-2', 'bo-kaap', 'sea-point', 'gardens'].slice(0, MAX_COMPARE_ITEMS)
     );
   });
 
@@ -41,6 +51,44 @@ describe('ComparePage ?erfs URL helpers', () => {
 
     const cleared = buildCompareShareUrl('https://capewise.app', '/app/compare', existing, []);
     assert.strictEqual(cleared, 'https://capewise.app/app/compare?ref=email');
+  });
+
+  it('encodes ?areas= alongside ?erfs= and enforces MAX_COMPARE_ITEMS jointly across parcels and areas', () => {
+    const baseParams = new URLSearchParams('ref=team');
+    const areasOnlyUrl = buildCompareShareUrl(
+      'https://capewise.app',
+      '/app/compare',
+      baseParams,
+      [],
+      { extent: 4, affordability: 2, evidence: 3 },
+      ['camps-bay-ext-2', 'bo-kaap']
+    );
+    const parsedAreasOnly = new URL(areasOnlyUrl);
+    assert.strictEqual(parsedAreasOnly.searchParams.get('erfs'), null);
+    assert.deepStrictEqual(parseCompareAreasParam(parsedAreasOnly.searchParams.get('areas')), [
+      'camps-bay-ext-2',
+      'bo-kaap',
+    ]);
+    assert.strictEqual(parsedAreasOnly.searchParams.get('w_affordability'), '2');
+
+    // Combined parcels + areas are capped at MAX_COMPARE_ITEMS (4)
+    const combinedUrl = buildCompareShareUrl(
+      'https://capewise.app',
+      '/app/compare',
+      baseParams,
+      ['101', '202', '303'],
+      undefined,
+      ['camps-bay-ext-2', 'bo-kaap']
+    );
+    const parsedCombined = new URL(combinedUrl);
+    assert.deepStrictEqual(parseCompareErfsParam(parsedCombined.searchParams.get('erfs')), [
+      '101',
+      '202',
+      '303',
+    ]);
+    assert.deepStrictEqual(parseCompareAreasParam(parsedCombined.searchParams.get('areas')), [
+      'camps-bay-ext-2',
+    ]);
   });
 
   it('encodes and restores scenario weights alongside ?erfs= with clamping and defaults', () => {
