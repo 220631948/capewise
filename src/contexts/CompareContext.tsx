@@ -33,6 +33,9 @@
  *     CompareContext value consumed via useCompareState(); persisted to localStorage
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Extended auto-hydration to `type: 'area'` items via
+ *     `hydrateComparisonDossierItem` and optional `suburbFetcher` prop while
+ *     keeping polygon geometry stripped from localStorage persistence.
  *   - Compare list is capped at 4 items.
  *   - Persisted under versioned key `capewise_compare_items_v1` with schema validation
  *     and logout cleanup via `clearPersistedCompareItems()`.
@@ -51,6 +54,7 @@ import type {
   ComparisonDossierEntry,
   DossierHydrationStatus,
   LiveErfFetcher,
+  LiveSuburbFetcher,
 } from '@/services/comparisonDossierService';
 
 const BULKY_GEOMETRY_KEYS = new Set([
@@ -317,13 +321,16 @@ export interface CompareProviderProps {
   children?: ReactNode;
   /** Optional custom parcel fetcher (primarily for unit tests). */
   fetcher?: LiveErfFetcher;
-  /** Whether to automatically hydrate parcel stubs via ComparisonDossier pipeline (default true). */
+  /** Optional custom suburb fetcher (primarily for unit tests). */
+  suburbFetcher?: LiveSuburbFetcher;
+  /** Whether to automatically hydrate parcel and area stubs via ComparisonDossier pipeline (default true). */
   autoHydrate?: boolean;
 }
 
 export const CompareProvider: React.FC<CompareProviderProps> = ({
   children,
   fetcher,
+  suburbFetcher,
   autoHydrate = true,
 }) => {
   const [compareItems, setCompareItems] = useState<CompareItem[]>(loadPersistedCompareItems);
@@ -524,6 +531,7 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
 
           const entry = await hydrateComparisonDossierItem(target, {
             fetcher,
+            suburbFetcher,
             signal: controller.signal,
           });
           if (!mountedRef.current || controller.signal.aborted) {
@@ -564,7 +572,7 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
       inFlightRef.current.set(id, task);
       return task;
     },
-    [abortItemController, fetcher]
+    [abortItemController, fetcher, suburbFetcher]
   );
 
   const hydrateAllItems = useCallback(
@@ -577,13 +585,13 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
     [hydrateItem]
   );
 
-  // Automatically hydrate parcel stubs that lack a hydrated dossier entry.
-  // Per-item controllers are managed in `controllersRef`, so adding a new parcel
+  // Automatically hydrate parcel and area stubs that lack a hydrated dossier entry.
+  // Per-item controllers are managed in `controllersRef`, so adding a new item
   // never aborts unrelated in-flight hydrations.
   useEffect(() => {
     if (!autoHydrate) return;
     const unhydrated = compareItems.filter((item) => {
-      if (item.type !== 'parcel') return false;
+      if (item.type !== 'parcel' && item.type !== 'area') return false;
       const existing = dossierEntriesRef.current[item.id];
       const inFlight = inFlightRef.current.has(item.id);
       return !existing && !inFlight;
