@@ -1834,7 +1834,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                                       variant: "info"
                                     });
                                   }}
-                                  className="text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
+                                  className="inline-flex items-center min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
                                 >
                                   Locate on Map
                                 </button>
