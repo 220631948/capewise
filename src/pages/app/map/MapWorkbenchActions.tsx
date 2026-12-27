@@ -59,6 +59,7 @@ import {
   FileSpreadsheet,
   MessageSquare,
   MoreHorizontal,
+  Printer,
   Video,
 } from "lucide-react";
 import {
@@ -76,6 +77,7 @@ import { cn } from "@/lib/utils";
 export interface MapWorkbenchActionsProps {
   onOpenExportData: () => void;
   onCaptureView: () => void;
+  onOpenPrintMapSheet?: () => void;
   onOpenParcelTableExport: () => void;
   showGisAgent: boolean;
   onToggleGisAgent: () => void;
@@ -90,6 +92,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
   ({
     onOpenExportData,
     onCaptureView,
+    onOpenPrintMapSheet,
     onOpenParcelTableExport,
     showGisAgent,
     onToggleGisAgent,
@@ -165,6 +168,20 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
                 </span>
               </div>
             </DropdownMenuItem>
+            {onOpenPrintMapSheet && (
+              <DropdownMenuItem
+                onClick={onOpenPrintMapSheet}
+                className="cursor-pointer gap-2.5 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200"
+              >
+                <Printer className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
+                <div className="flex flex-col">
+                  <span className="text-xs font-semibold">Print Map Sheet</span>
+                  <span className="text-[11px] text-surface-500">
+                    A4 / A3 cartographic PDF with legend &amp; scale
+                  </span>
+                </div>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem
               onClick={onOpenParcelTableExport}
               className="cursor-pointer gap-2.5 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200"

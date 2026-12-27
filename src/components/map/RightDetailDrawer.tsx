@@ -27,6 +27,10 @@
  *   into WorkspacePanelLayout.
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added dedicated onLaunchSiteAssembly prop for multi-parcel mode
+ *     (decoupled from single-parcel onAddCurrentFeatureToAssembly) and preserved
+ *     valid subtab identifiers (e.g. 'assembly') in tabContext so DealsTab opens
+ *     SiteAssemblyStudio directly on handoff.
  *   - 2026-12-25: Keyed RightDetailDrawerContent by singleParcelKey to reset local
  *     drawer/modal/tab state atomically on parcel switch; validated activeTab
  *     synchronously against rendered tabs with overview fallback + MapPage sync;
@@ -179,6 +183,7 @@ export interface RightDetailDrawerProps {
   onRemoveAssembledParcel?: (id: string) => void;
   onClearAssembly?: () => void;
   onAddCurrentFeatureToAssembly?: () => void;
+  onLaunchSiteAssembly?: () => void;
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
   is3dEnvelopeActive?: boolean;
   activeTab?: RightDetailDrawerTab;
@@ -674,7 +679,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   // Shared Tab Component Props Bundle
   const tabContext: DrawerTabComponentProps = {
     feature,
-    activeTab: resolvedActiveTab,
+    activeTab:
+      resolvedActiveTab === candidateActiveTab
+        ? (activeTab as CanonicalDrawerTab)
+        : resolvedActiveTab,
     setActiveTab,
     elevation,
     isElevationLoading,
@@ -1206,7 +1214,7 @@ export const RightDetailDrawer = React.memo<RightDetailDrawerProps>((props) => {
                 onClearAll={props.onClearSelection}
                 onBulkExport={props.onBulkExport}
                 onBulkAddDeal={props.onBulkAddDeal}
-                onLaunchSiteAssembly={props.onAddCurrentFeatureToAssembly}
+                onLaunchSiteAssembly={props.onLaunchSiteAssembly}
               />
             </Suspense>
           </div>

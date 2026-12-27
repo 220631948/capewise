@@ -35,18 +35,22 @@
  *   - 2026-12-26: Driven from canonical `ComparisonDossier` snapshot; removed
  *     duplicate `getLiveErfRecordById` fetches, added `scrubParcelData`, and
  *     removed non-token `prose-indigo` class.
+ *   - 2026-12-26: Added deterministic dossier fingerprint staleness detection,
+ *     persistent Regenerate action, and AbortController + request sequence guard.
  *
  * AI AGENT NOTES:
  *   - Always pass parcel data through `geminiService.scrubParcelData` before
  *     including it in a prompt.
  * ============================================================
  */
-import React, { useState } from 'react';
-import { Sparkles, Loader2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Sparkles, Loader2, RefreshCw } from 'lucide-react';
 import type { CompareItem } from '@/contexts/CompareContext';
 import {
   normalizeParcelToDossierEntry,
   type ComparisonDossier,
+  type ComparisonDossierEntry,
+  type ScenarioWeights,
 } from '@/services/comparisonDossierService';
 import type { ParcelRecord } from '@/types/domain';
 import { Button } from '../ui/Button';
@@ -58,15 +62,91 @@ export interface AIComparisonSummaryProps {
   dossier?: ComparisonDossier;
 }
 
+/**
+ * Computes a deterministic fingerprint over parcel IDs, hydration statuses,
+ * key observed parcel attributes, and scenario weights so stale AI summaries
+ * are detected immediately when comparison inputs change.
+ */
+export function buildDossierFingerprint(
+  entries: ComparisonDossierEntry[],
+  weights?: ScenarioWeights
+): string {
+  return JSON.stringify({
+    weights: weights
+      ? {
+          extent: weights.extent,
+          affordability: weights.affordability,
+          evidence: weights.evidence,
+        }
+      : null,
+    entries: entries.map((entry) => ({
+      id: entry.id,
+      hydrationStatus: entry.hydrationStatus,
+      hydrationError: entry.hydrationError,
+      title: entry.title,
+      erfNumber: entry.erfNumber,
+      suburb: entry.suburb,
+      extentM2: entry.extentM2,
+      valuationZar: entry.valuationZar,
+      monthlyRatesZar: entry.monthlyRatesZar,
+      zoningCode: entry.zoningCode,
+      zoningName: entry.zoningName,
+      zoningCategory: entry.zoningCategory,
+    })),
+  });
+}
+
 export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items, dossier }) => {
   const [insight, setInsight] = useState<string | null>(null);
+  const [insightFingerprint, setInsightFingerprint] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const entries = dossier?.entries ?? items.map((item) => normalizeParcelToDossierEntry(item));
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  const entries = useMemo(
+    () => dossier?.entries ?? items.map((item) => normalizeParcelToDossierEntry(item)),
+    [dossier?.entries, items]
+  );
+
+  const currentFingerprint = useMemo(
+    () => buildDossierFingerprint(entries, dossier?.weights),
+    [entries, dossier?.weights]
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (entries.length < 2 && abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+      requestSeqRef.current += 1;
+      setLoading(false);
+    }
+  }, [entries.length]);
+
+  const isStale = Boolean(
+    insight && insightFingerprint !== null && insightFingerprint !== currentFingerprint
+  );
 
   const fetchInsights = async () => {
     if (entries.length < 2) return;
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const requestId = ++requestSeqRef.current;
+    const requestFingerprint = currentFingerprint;
+
     setLoading(true);
     setError(null);
     try {
@@ -112,14 +192,35 @@ export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items,
 
       const text = await geminiService.generateText(
         prompt,
-        'You are an expert Cape Town real estate spatial analyst.'
+        'You are an expert Cape Town real estate spatial analyst.',
+        controller.signal
       );
+      if (
+        !mountedRef.current ||
+        controller.signal.aborted ||
+        requestSeqRef.current !== requestId
+      ) {
+        return;
+      }
       if (!text) throw new Error('Failed to generate insight from Gemini');
       setInsight(text);
+      setInsightFingerprint(requestFingerprint);
     } catch (e: unknown) {
+      if (
+        !mountedRef.current ||
+        controller.signal.aborted ||
+        requestSeqRef.current !== requestId
+      ) {
+        return;
+      }
       setError(e instanceof Error ? e.message : 'Unable to generate comparison insight.');
     } finally {
-      setLoading(false);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      if (mountedRef.current && requestSeqRef.current === requestId) {
+        setLoading(false);
+      }
     }
   };
 
@@ -129,17 +230,29 @@ export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items,
 
   return (
     <div className="bg-primary-50 border border-primary-200 rounded-lg p-5 mb-6 shadow-sm">
-      <div className="flex items-center justify-between mb-2">
+      <div className="flex items-center justify-between gap-3 mb-2">
         <h3 className="text-sm font-semibold text-primary-900 flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-primary-500" aria-hidden="true" />
           AI Comparison Insights
         </h3>
-        {!insight && !loading && (
-          <Button size="sm" onClick={fetchInsights} className="bg-primary-600 hover:bg-primary-700">
-            Generate Insight
-          </Button>
-        )}
+        <Button
+          type="button"
+          size="sm"
+          onClick={fetchInsights}
+          className="bg-primary-600 hover:bg-primary-700"
+        >
+          {(insight || loading) && (
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+          )}
+          {insight || loading ? 'Regenerate' : 'Generate Insight'}
+        </Button>
       </div>
+
+      {isStale && (
+        <InlineAlert variant="warning" className="my-2 text-xs">
+          This summary may be out of date because the compared parcels, municipal data, or scenario weights changed. Click Regenerate to refresh.
+        </InlineAlert>
+      )}
 
       {loading && (
         <div className="flex items-center gap-2 text-primary-600 text-sm py-4">
@@ -153,8 +266,12 @@ export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items,
         </InlineAlert>
       )}
 
-      {insight && !loading && (
-        <div className="prose prose-sm max-w-none text-surface-800 bg-surface-50 p-4 rounded border border-primary-100 shadow-sm mt-3">
+      {insight && (
+        <div
+          className={`prose prose-sm max-w-none text-surface-800 bg-surface-50 p-4 rounded border border-primary-100 shadow-sm mt-3 ${
+            loading ? 'opacity-60' : ''
+          }`}
+        >
           {insight}
         </div>
       )}

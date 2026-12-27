@@ -51,7 +51,7 @@ import App from './App.tsx';
 import './index.css';
 import { installApiFetchInterceptor } from './utils/apiConfig';
 import { initAnalytics } from './services/analytics/ga4AnalyticsHelper';
-import { initSentry } from './lib/sentry';
+import { initSentry, reactErrorHandler } from './lib/sentry';
 import { installChunkErrorRecovery } from './lib/chunkErrorRecovery';
 import { RootErrorBoundary } from './components/layout/RootErrorBoundary';
 
@@ -100,7 +100,10 @@ if ('serviceWorker' in navigator) {
 }
 
 const container = document.getElementById('root')!;
-const rootInstance = createRoot(container);
+const rootInstance = createRoot(container, {
+  onUncaughtError: reactErrorHandler(),
+  onRecoverableError: reactErrorHandler(),
+});
 
 document.getElementById('debug-initial-load')?.remove();
 rootInstance.render(
