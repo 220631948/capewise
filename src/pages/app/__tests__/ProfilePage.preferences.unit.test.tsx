@@ -74,6 +74,7 @@ async function withProfilePageDom(
     Node: (globalThis as Record<string, unknown>).Node,
     NodeFilter: (globalThis as Record<string, unknown>).NodeFilter,
     MutationObserver: (globalThis as Record<string, unknown>).MutationObserver,
+    ResizeObserver: (globalThis as Record<string, unknown>).ResizeObserver,
     Event: (globalThis as Record<string, unknown>).Event,
     EventTarget: (globalThis as Record<string, unknown>).EventTarget,
     CustomEvent: (globalThis as Record<string, unknown>).CustomEvent,
@@ -103,6 +104,17 @@ async function withProfilePageDom(
     }),
   });
 
+  class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  const raf = (cb: FrameRequestCallback) => setTimeout(cb, 0);
+  const caf = (id: number) => clearTimeout(id);
+  (dom.window as unknown as Record<string, unknown>).ResizeObserver = ResizeObserverStub;
+  (dom.window as unknown as Record<string, unknown>).requestAnimationFrame = raf;
+  (dom.window as unknown as Record<string, unknown>).cancelAnimationFrame = caf;
+
   Object.assign(globalThis as Record<string, unknown>, {
     window: dom.window,
     document: dom.window.document,
@@ -113,6 +125,7 @@ async function withProfilePageDom(
     Node: dom.window.Node,
     NodeFilter: dom.window.NodeFilter,
     MutationObserver: dom.window.MutationObserver,
+    ResizeObserver: ResizeObserverStub,
     Event: dom.window.Event,
     EventTarget: dom.window.EventTarget,
     CustomEvent: dom.window.CustomEvent,
@@ -122,8 +135,8 @@ async function withProfilePageDom(
     HTMLButtonElement: dom.window.HTMLButtonElement,
     HTMLFormElement: dom.window.HTMLFormElement,
     SVGElement: dom.window.SVGElement,
-    requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(cb, 0),
-    cancelAnimationFrame: (id: number) => clearTimeout(id),
+    requestAnimationFrame: raf,
+    cancelAnimationFrame: caf,
     IS_REACT_ACT_ENVIRONMENT: true,
   });
 
@@ -318,16 +331,16 @@ describe('ProfilePage notifications and map preferences', () => {
         assert.ok((container.textContent ?? '').includes('5 / 5 selected'));
 
         const sixthSource = VERIFIED_SOURCES[5];
-        const sixthCheckbox = container.querySelector<HTMLInputElement>(
+        const sixthCheckbox = container.querySelector<HTMLButtonElement>(
           `#layer-pref-${sixthSource.sourceId}`,
         )!;
-        assert.equal(sixthCheckbox.checked, false);
+        assert.equal(sixthCheckbox.getAttribute('aria-checked'), 'false');
         assert.equal(sixthCheckbox.disabled, true, 'unchecked layer should be disabled at 5');
 
-        const firstCheckbox = container.querySelector<HTMLInputElement>(
+        const firstCheckbox = container.querySelector<HTMLButtonElement>(
           `#layer-pref-${fiveLayerIds[0]}`,
         )!;
-        assert.equal(firstCheckbox.checked, true);
+        assert.equal(firstCheckbox.getAttribute('aria-checked'), 'true');
         assert.equal(firstCheckbox.disabled, false, 'checked layer remains clickable to uncheck');
       },
       {
@@ -367,7 +380,7 @@ describe('ProfilePage notifications and map preferences', () => {
         assert.equal(saveBtn.disabled, true, 'Save Preferences should be disabled when > 5 layers');
 
         // Uncheck one layer to drop to 5
-        const firstCheckbox = container.querySelector<HTMLInputElement>(
+        const firstCheckbox = container.querySelector<HTMLButtonElement>(
           `#layer-pref-${sixLayerIds[0]}`,
         )!;
         await act(async () => {

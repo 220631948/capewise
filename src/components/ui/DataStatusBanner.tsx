@@ -111,7 +111,7 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
             {isValid ? 'Schema Valid' : isCompletelyInvalid ? 'Schema Invalid' : 'Schema Missing Fields'}
           </strong>
           {!isValid && (
-            <span className="block mt-0.5 opacity-90 text-surface-700 dark:text-surface-300">
+            <span className="block mt-0.5 opacity-90 text-fg-secondary">
               Missing required fields: {missingFields.join(', ')}
             </span>
           )}
@@ -138,7 +138,7 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
         {msg.type === 'error' ? <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-state-error" /> : <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-state-warning" />}
         <div>
           <strong className="block mb-0.5 font-semibold text-surface-900 dark:text-white">{source.label}</strong>
-          <span className="text-surface-700 dark:text-surface-200">{msg.text}</span>
+          <span className="text-fg-secondary">{msg.text}</span>
         </div>
       </div>
     );
@@ -177,7 +177,7 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
               <strong className="block mb-0.5 text-state-warning font-semibold">
                 {wcTitle}
               </strong>
-              <span className="block mb-1 text-surface-700 dark:text-surface-200">Some sources are currently unavailable or pending integration.</span>
+              <span className="block mb-1 text-fg-secondary">Some sources are currently unavailable or pending integration.</span>
               <ul className="list-disc pl-4 space-y-0.5 text-state-warning dark:text-state-warning/80 font-medium">
                 {failedSources.map(s => (
                   <li key={s.id}>{s.label}: {s.userMessages[0]?.text || "Unavailable"}</li>
@@ -202,7 +202,7 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
             <strong className="block mb-0.5 text-primary-800 dark:text-primary-300 font-semibold">
               {wcTitle}
             </strong>
-             <span className="block italic leading-tight text-surface-700 dark:text-surface-200">
+             <span className="block italic leading-tight text-fg-secondary">
                Verified sources are live. Application is performing normally.
             </span>
           </div>
