@@ -518,28 +518,28 @@ describe('Collection action accessibility (WCAG 2.2 SC 2.4.4, 2.4.6, 2.5.3)', ()
     );
 
     const projectDetailSrc = readSource('src/pages/app/ProjectDetailPage.tsx');
-    assert.match(projectDetailSrc, /itemContext=\{bk\.label\}>View<\/Button>/, 'ProjectDetailPage bookmark View button must use bk.label');
-    assert.match(projectDetailSrc, /itemContext=\{d\.title\}>View<\/Button>/, 'ProjectDetailPage drawing View button must use d.title');
-    assert.match(projectDetailSrc, /itemContext=\{note\.title\}>View<\/Button>/, 'ProjectDetailPage annotation View button must use note.title');
+    assert.match(projectDetailSrc, /itemContext=\{bk\.label\}>(?:<span[^>]*>)?View(?:<\/span>)?<\/Button>/, 'ProjectDetailPage bookmark View button must use bk.label');
+    assert.match(projectDetailSrc, /itemContext=\{d\.title\}>(?:<span[^>]*>)?View(?:<\/span>)?<\/Button>/, 'ProjectDetailPage drawing View button must use d.title');
+    assert.match(projectDetailSrc, /itemContext=\{note\.title\}>(?:<span[^>]*>)?View(?:<\/span>)?<\/Button>/, 'ProjectDetailPage annotation View button must use note.title');
 
     const rolesSrc = readSource('src/pages/app/TenantRolesPage.tsx');
-    assert.match(rolesSrc, /<span>Edit<\/span>\s*<ActionItemContext itemName=\{role\.name\} \/>/, 'TenantRolesPage Edit button must use role.name');
-    assert.match(rolesSrc, /<span>Delete<\/span>\s*<ActionItemContext itemName=\{role\.name\} \/>/, 'TenantRolesPage Delete button must use role.name');
+    assert.match(rolesSrc, /<span[^>]*>Edit<\/span>\s*<ActionItemContext itemName=\{role\.name\} \/>/, 'TenantRolesPage Edit button must use role.name');
+    assert.match(rolesSrc, /<span[^>]*>Delete<\/span>\s*<ActionItemContext itemName=\{role\.name\} \/>/, 'TenantRolesPage Delete button must use role.name');
 
     const usersSrc = readSource('src/pages/app/TenantUsersPage.tsx');
     assert.match(usersSrc, /const userLabel = u\.fullName \|\| u\.email \|\| u\.uid;/, 'TenantUsersPage must derive userLabel from fullName || email || uid');
-    assert.match(usersSrc, /<Key className="h-3 w-3" aria-hidden="true" \/>\s*<span>Login As<\/span>\s*<ActionItemContext itemName=\{userLabel\} \/>/);
-    assert.match(usersSrc, /<Edit2 className="h-3 w-3" aria-hidden="true" \/>\s*<span>Edit<\/span>\s*<ActionItemContext itemName=\{userLabel\} \/>/);
-    assert.match(usersSrc, /<Trash2 className="h-3\.5 w-3\.5" aria-hidden="true" \/>\s*<span>Delete<\/span>\s*<ActionItemContext itemName=\{userLabel\} \/>/);
+    assert.match(usersSrc, /<Key className="h-3 w-3" aria-hidden="true" \/>\s*<span[^>]*>Login As<\/span>\s*<ActionItemContext itemName=\{userLabel\} \/>/);
+    assert.match(usersSrc, /<Edit2 className="h-3 w-3" aria-hidden="true" \/>\s*<span[^>]*>Edit<\/span>\s*<ActionItemContext itemName=\{userLabel\} \/>/);
+    assert.match(usersSrc, /<Trash2 className="h-3\.5 w-3\.5" aria-hidden="true" \/>\s*<span[^>]*>Delete<\/span>\s*<ActionItemContext itemName=\{userLabel\} \/>/);
 
     const tenantsSrc = readSource('src/pages/app/TenantsPage.tsx');
-    assert.match(tenantsSrc, /<Edit2 className="w-3 h-3" aria-hidden="true" \/>\s*<span>Edit<\/span>\s*<ActionItemContext itemName=\{tenant\.name\} \/>/);
-    assert.match(tenantsSrc, /<Trash2 className="w-3 h-3" aria-hidden="true" \/>\s*<span>Delete<\/span>\s*<ActionItemContext itemName=\{tenant\.name\} \/>/);
+    assert.match(tenantsSrc, /<Edit2 className="w-3 h-3" aria-hidden="true" \/>\s*<span[^>]*>Edit<\/span>\s*<ActionItemContext itemName=\{tenant\.name\} \/>/);
+    assert.match(tenantsSrc, /<Trash2 className="w-3 h-3" aria-hidden="true" \/>\s*<span[^>]*>Delete<\/span>\s*<ActionItemContext itemName=\{tenant\.name\} \/>/);
 
     const dealsSrc = readSource('src/pages/app/DealsPage.tsx');
-    assert.match(dealsSrc, /Retry Sync\s*<ActionItemContext itemName=\{deal\.projectName\} \/>/);
-    assert.match(dealsSrc, /<MapIcon className="h-3 w-3" aria-hidden="true" \/> Map\s*<ActionItemContext itemName=\{deal\.projectName\} \/>/);
-    assert.match(dealsSrc, /<FileText className="h-3 w-3" aria-hidden="true" \/> Dossier\s*<ActionItemContext itemName=\{deal\.projectName\} \/>/);
-    assert.match(dealsSrc, /\{busyStageDealIds\.has\(deal\.id\) \? 'Updating…' : 'Advance →'\}\s*<ActionItemContext itemName=\{deal\.projectName\} \/>/);
+    assert.match(dealsSrc, /(?:<span[^>]*>)?Retry Sync(?:<\/span>)?\s*<ActionItemContext itemName=\{deal\.projectName\} \/>/);
+    assert.match(dealsSrc, /<MapIcon className="h-3 w-3" aria-hidden="true" \/> (?:<span[^>]*>)?Map(?:<\/span>)?\s*<ActionItemContext itemName=\{deal\.projectName\} \/>/);
+    assert.match(dealsSrc, /<FileText className="h-3 w-3" aria-hidden="true" \/> (?:<span[^>]*>)?Dossier(?:<\/span>)?\s*<ActionItemContext itemName=\{deal\.projectName\} \/>/);
+    assert.match(dealsSrc, /(?:<span[^>]*>)?\{busyStageDealIds\.has\(deal\.id\) \? 'Updating…' : 'Advance →'\}(?:<\/span>)?\s*<ActionItemContext itemName=\{deal\.projectName\} \/>/);
   });
 });

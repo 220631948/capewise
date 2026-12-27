@@ -57,6 +57,7 @@
  *     (zero call-site changes via `turf` shim).
  *   - 2026-09-21 (P0-2): formatSg26Code(erf) without suburb-as-allotment misuse.
  *   - 2026-09-22 (swarm P0): corrected stale (0,0)-default agent note; toValidGeoPoint() returns null per guards.
+ *   - 2026-12-26: Added monotonic request sequence guard and optional AbortSignal support to searchSuggestions; clearResults invalidates in-flight suggestion requests.
  *
  * AI AGENT NOTES:
  *   - Parsing is defensive; toValidGeoPoint() returns null for Null Island / out-of-range / NaN (never defaults to (0,0)).
@@ -104,6 +105,7 @@ export function useErfSearch() {
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const { user } = useAuth();
   const lastMapCenterRef = useRef<{ lat: number; lng: number } | null>(null);
+  const suggestionsRequestSeqRef = useRef<number>(0);
 
   useEffect(() => {
     startProgressiveHydration();
@@ -336,11 +338,28 @@ export function useErfSearch() {
   };
 
   // Live prefix search for suggestions
-  const searchSuggestions = useCallback(async (searchTerm: string, mapCenter?: { lat: number; lng: number }) => {
+  const searchSuggestions = useCallback(async (
+    searchTerm: string,
+    mapCenter?: { lat: number; lng: number },
+    options?: { signal?: AbortSignal } | AbortSignal,
+  ) => {
+    const signal: AbortSignal | undefined =
+      options && typeof options === 'object' && 'aborted' in options
+        ? (options as AbortSignal)
+        : (options as { signal?: AbortSignal } | undefined)?.signal;
+    const requestSeq = ++suggestionsRequestSeqRef.current;
+    const isStale = () => Boolean(signal?.aborted) || requestSeq !== suggestionsRequestSeqRef.current;
+
     if (searchTerm.length < 2) {
-      setResults([]);
+      if (!isStale()) {
+        setResults([]);
+        setAuthNotice(null);
+        setIsSearching(false);
+      }
       return;
     }
+
+    if (isStale()) return;
 
     setIsSearching(true);
     setError(null);
@@ -351,6 +370,7 @@ export function useErfSearch() {
       // 0. Instant Offline Cadastre Layer lookup (0ms latency, IndexedDB / memory)
       try {
         const offlineHits = await searchOfflineCadastre(searchTerm, { mapCenter, limit: 6 });
+        if (isStale()) return;
         if (offlineHits && offlineHits.length > 0) {
           const offlineRecords: ParcelRecord[] = offlineHits.map(m => {
             const valid = toValidGeoPoint(m.center.lng, m.center.lat);
@@ -384,8 +404,11 @@ export function useErfSearch() {
           parsed = [...offlineRecords, ...parsed];
         }
       } catch (offlineErr) {
+        if (isStale()) return;
         console.warn('[useErfSearch] Offline cadastre search fallback error:', offlineErr);
       }
+
+      if (isStale()) return;
 
       // 1. Direct ERF pattern check (e.g., "Erf 1234", "ERF 5432 Sea Point", "99401")
       const erfQueryMatch = parseErfQuery(searchTerm);
@@ -469,6 +492,7 @@ export function useErfSearch() {
       // 3. Query CCT live open data parcel endpoint
       try {
         const liveData = await searchCCTParcels(searchTerm);
+        if (isStale()) return;
         if (liveData && liveData.features) {
           const cctParsed = (liveData.features.map((f: any) => {
             const props = f.properties;
@@ -534,8 +558,11 @@ export function useErfSearch() {
           parsed = [...parsed, ...cctParsed];
         }
       } catch (cctErr) {
+        if (isStale()) return;
         console.warn("CCT live search fallback", cctErr);
       }
+
+      if (isStale()) return;
 
       // If no local parcel results or few results, try geocoding (EPSG:4326 guarded)
       if (parsed.length < 3) {
@@ -546,7 +573,9 @@ export function useErfSearch() {
         }
         try {
           const { geocodeAddress } = await import('@/services/geocodingService');
+          if (isStale()) return;
           const geocodeResults = await geocodeAddress(searchTerm);
+          if (isStale()) return;
           
           if (geocodeResults && geocodeResults.length > 0) {
             const geocodeErfRecords = (geocodeResults.map((r, i) => {
@@ -566,6 +595,7 @@ export function useErfSearch() {
             parsed = [...parsed, ...geocodeErfRecords];
           }
         } catch (geocodeErr) {
+          if (isStale()) return;
           console.warn("Geocoding failed during search suggestions", geocodeErr);
         }
       }
@@ -614,15 +644,24 @@ export function useErfSearch() {
         });
       }
 
+      if (isStale()) return;
       setResults(parsed);
     } catch (err: any) {
+      if (err?.name === 'AbortError' || isStale()) return;
       console.error("Suggestions failed:", err);
     } finally {
-      setIsSearching(false);
+      if (!isStale()) {
+        setIsSearching(false);
+      }
     }
   }, [user]);
 
-  const clearResults = useCallback(() => { setResults([]); setAuthNotice(null); }, []);
+  const clearResults = useCallback(() => {
+    suggestionsRequestSeqRef.current += 1;
+    setResults(prev => (prev.length === 0 ? prev : []));
+    setAuthNotice(prev => (prev === null ? prev : null));
+    setIsSearching(prev => (prev === false ? prev : false));
+  }, []);
 
   return { results, isSearching, error, authNotice, searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails };
 }
