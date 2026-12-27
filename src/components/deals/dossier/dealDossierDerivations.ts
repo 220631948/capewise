@@ -4,13 +4,13 @@
  * PURPOSE:
  *   Shared deal dossier types, ZAR currency formatting options, and
  *   pure derivation helpers for statutory underwriting (coctFY2025),
- *   DMS 2015 zoning defaults, and due-diligence verification counts.
+ *   fail-closed DMS 2015 zoning resolution, and due-diligence verification counts.
  *
  * RESPONSIBILITIES:
  *   - Define the extended DossierDealRecord type shared by drawer and memo
  *   - Export canonical DEAL_DOSSIER_ZAR_OPTIONS for ZAR currency display
  *   - Derive statutory underwriting rates from frozen snapshots or coctFY2025()
- *   - Derive DMS 2015 zoning envelope with GR4 and permitted-use fallbacks
+ *   - Derive fail-closed DMS 2015 zoning info via resolveDossierZoningInfo()
  *   - Summarize spatial findings and due-diligence checklist verification state
  *
  * ARCHITECTURE ROLE:
@@ -23,22 +23,25 @@
  *   - deriveDealRatesData, deriveDealZoningInfo, deriveDueDiligenceSummary
  *
  * DEPENDENCIES:
- *   - @/types/domain (DealRecord, DealEvidenceDossier, SpatialFindingSnapshot, UnderwritingChecklistItem, ZoningEnvelopeSnapshot)
+ *   - @/types/domain (DealRecord, DealEvidenceDossier, SpatialFindingSnapshot, UnderwritingChecklistItem)
  *   - @/services/SpatialComputationService (coctFY2025)
+ *   - ../dealZoningUtils (resolveDossierZoningInfo, ResolvedDossierZoningInfo, UNVERIFIED_ZONING_CODE)
  *
  * DATA FLOW:
  *   Input:
  *     DossierDealRecord or DealEvidenceDossier
  *   Output:
- *     Normalized underwriting rates, zoning envelope, and checklist summary
+ *     Normalized underwriting rates, fail-closed zoning envelope, and checklist summary
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Extracted shared derivations from DealDossierDrawer.tsx and
  *     DealMemoPDFReport.tsx to eliminate duplicate underwriting and zoning logic.
+ *   - 2026-12-27: Aligned with master's fail-closed dealZoningUtils (removed GR4
+ *     fabrication; uses UNVERIFIED_ZONING_CODE and resolveDossierZoningInfo).
  *
  * AI AGENT NOTES:
  *   - Zero hardcoded CoCT rate factors — delegate fallback math to coctFY2025()
- *   - Preserve exact GR4 defaults and empty-checklist semantics (isAllVerified === false)
+ *   - Fail-closed zoning: never fabricate GR4 defaults; preserve empty-checklist semantics (isAllVerified === false)
  * ============================================================
  */
 
@@ -47,9 +50,13 @@ import type {
   DealRecord,
   SpatialFindingSnapshot,
   UnderwritingChecklistItem,
-  ZoningEnvelopeSnapshot,
 } from '@/types/domain';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import {
+  resolveDossierZoningInfo,
+  UNVERIFIED_ZONING_CODE,
+  type ResolvedDossierZoningInfo,
+} from '../dealZoningUtils';
 
 export type DossierDealRecord = DealRecord & {
   zoning?: string;
@@ -60,13 +67,6 @@ export type DossierDealRecord = DealRecord & {
 };
 
 export const DEAL_DOSSIER_ZAR_OPTIONS = { fallback: 'R 0' } as const;
-
-const DEFAULT_PRIMARY_PERMITTED_USES = [
-  'Dwelling house',
-  'Second dwelling',
-  'Boarding house',
-  'Flats',
-] as const;
 
 export interface DealRatesData {
   valuationZar: number;
@@ -82,9 +82,7 @@ export interface DealRatesData {
   fiscalYear: string;
 }
 
-export interface DealZoningInfo extends Omit<ZoningEnvelopeSnapshot, 'primaryPermittedUses'> {
-  primaryPermittedUses: string[];
-}
+export type DealZoningInfo = ResolvedDossierZoningInfo;
 
 export interface DealDueDiligenceSummary {
   spatialFindings: SpatialFindingSnapshot[];
@@ -116,7 +114,12 @@ export function deriveDealRatesData(deal: DossierDealRecord): DealRatesData {
   }
 
   const valuationZar = deal.value || 0;
-  const matrix = coctFY2025(valuationZar, deal.zoning || 'Single Residential 1');
+  const structuredZoning =
+    deal.evidenceDossier?.zoningEnvelope?.zoningCode ||
+    deal.zoningCode ||
+    deal.zoning ||
+    UNVERIFIED_ZONING_CODE;
+  const matrix = coctFY2025(valuationZar, structuredZoning);
   const factor = matrix.isCommercial
     ? matrix.band.commercialRateFactor
     : matrix.band.residentialRateFactor;
@@ -137,26 +140,11 @@ export function deriveDealRatesData(deal: DossierDealRecord): DealRatesData {
 }
 
 /**
- * Resolve DMS 2015 zoning development envelope from the frozen dossier or
- * standard GR4 residential defaults.
+ * Resolve fail-closed DMS 2015 zoning development envelope from the frozen
+ * dossier via resolveDossierZoningInfo() without fabricating GR4 defaults.
  */
 export function deriveDealZoningInfo(deal: DossierDealRecord): DealZoningInfo {
-  const zoningEnvelope = deal.evidenceDossier?.zoningEnvelope;
-  if (zoningEnvelope) {
-    return {
-      ...zoningEnvelope,
-      primaryPermittedUses: zoningEnvelope.primaryPermittedUses ?? [...DEFAULT_PRIMARY_PERMITTED_USES],
-    };
-  }
-
-  return {
-    zoningCode: deal.zoning || 'GR4',
-    category: 'General Residential 4',
-    floorFactor: deal.floorFactor ?? 1.5,
-    maxHeightMeters: 15,
-    maxCoveragePercent: 60,
-    primaryPermittedUses: [...DEFAULT_PRIMARY_PERMITTED_USES],
-  };
+  return resolveDossierZoningInfo(deal);
 }
 
 /**

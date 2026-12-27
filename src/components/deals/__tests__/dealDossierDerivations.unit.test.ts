@@ -7,8 +7,8 @@
  *
  * RESPONSIBILITIES:
  *   - Verify frozen evidenceDossier.statutoryUnderwriting mapping
- *   - Verify coctFY2025 fallback math for residential, commercial, and zero values
- *   - Verify DMS 2015 zoning envelope preservation and GR4 / permitted-use defaults
+ *   - Verify coctFY2025 fallback math for unverified, residential, commercial, and zero values
+ *   - Verify fail-closed DMS 2015 zoning resolution (no fabricated GR4 defaults)
  *   - Verify due-diligence checklist counts and isAllVerified edge cases
  *
  * ARCHITECTURE ROLE:
@@ -31,7 +31,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Created unit tests covering frozen dossiers, coctFY2025 fallbacks,
- *     GR4 zoning defaults, and empty/partial/complete checklists.
+ *     zoning resolution, and empty/partial/complete checklists.
+ *   - 2026-12-27: Updated zoning and rates fallback assertions for fail-closed
+ *     dealZoningUtils (UNVERIFIED_ZONING_CODE, no fabricated GR4 defaults).
  *
  * AI AGENT NOTES:
  *   - Run with `npx tsx --test src/components/deals/__tests__/dealDossierDerivations.unit.test.ts`.
@@ -48,6 +50,7 @@ import {
   type DossierDealRecord,
 } from '../dossier/dealDossierDerivations';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import { UNVERIFIED_ZONING_CODE } from '../dealZoningUtils';
 import { formatZar } from '@/utils/formatters';
 import { DataConfidenceTier } from '@/types/confidence';
 import type { DealEvidenceDossier } from '@/types/domain';
@@ -152,24 +155,24 @@ test('deriveDealRatesData maps frozen statutoryUnderwriting snapshot verbatim', 
   });
 });
 
-test('deriveDealRatesData falls back to coctFY2025 for residential and commercial zoning', () => {
-  const residentialDeal = makeBaseDeal({ value: 4_200_000 });
-  const residentialMatrix = coctFY2025(4_200_000, 'Single Residential 1');
-  const residentialRates = deriveDealRatesData(residentialDeal);
+test('deriveDealRatesData falls back to coctFY2025 using structured zoning or UNVERIFIED', () => {
+  const unverifiedDeal = makeBaseDeal({ value: 4_200_000 });
+  const unverifiedMatrix = coctFY2025(4_200_000, UNVERIFIED_ZONING_CODE);
+  const unverifiedRates = deriveDealRatesData(unverifiedDeal);
 
-  assert.equal(residentialRates.valuationZar, 4_200_000);
-  assert.equal(residentialRates.taxableValuationZar, residentialMatrix.taxableValueZar);
-  assert.equal(residentialRates.rebateDeductionZar, residentialMatrix.exemptValueZar);
-  assert.equal(residentialRates.rateFactor, residentialMatrix.band.residentialRateFactor);
-  assert.equal(residentialRates.monthlyRatesZar, residentialMatrix.monthlyPropertyRatesZar);
-  assert.equal(residentialRates.waterCharge, residentialMatrix.monthlyWaterBaseZar);
-  assert.equal(residentialRates.electricityCharge, residentialMatrix.monthlyElectricityBaseZar);
-  assert.equal(residentialRates.refuseCharge, residentialMatrix.monthlyRefuseBaseZar);
-  assert.equal(residentialRates.totalMonthlyOverhead, residentialMatrix.totalMonthlyUtilityEstimateZar);
-  assert.equal(residentialRates.formulaRef, `CoCT MPRA FY2025 (${residentialMatrix.band.tier})`);
-  assert.equal(residentialRates.fiscalYear, 'FY2025');
+  assert.equal(unverifiedRates.valuationZar, 4_200_000);
+  assert.equal(unverifiedRates.taxableValuationZar, unverifiedMatrix.taxableValueZar);
+  assert.equal(unverifiedRates.rebateDeductionZar, unverifiedMatrix.exemptValueZar);
+  assert.equal(unverifiedRates.rateFactor, unverifiedMatrix.band.residentialRateFactor);
+  assert.equal(unverifiedRates.monthlyRatesZar, unverifiedMatrix.monthlyPropertyRatesZar);
+  assert.equal(unverifiedRates.waterCharge, unverifiedMatrix.monthlyWaterBaseZar);
+  assert.equal(unverifiedRates.electricityCharge, unverifiedMatrix.monthlyElectricityBaseZar);
+  assert.equal(unverifiedRates.refuseCharge, unverifiedMatrix.monthlyRefuseBaseZar);
+  assert.equal(unverifiedRates.totalMonthlyOverhead, unverifiedMatrix.totalMonthlyUtilityEstimateZar);
+  assert.equal(unverifiedRates.formulaRef, `CoCT MPRA FY2025 (${unverifiedMatrix.band.tier})`);
+  assert.equal(unverifiedRates.fiscalYear, 'FY2025');
 
-  const commercialDeal = makeBaseDeal({ value: 14_500_000, zoning: 'GB1' });
+  const commercialDeal = makeBaseDeal({ value: 14_500_000, zoningCode: 'GB1' });
   const commercialMatrix = coctFY2025(14_500_000, 'GB1');
   const commercialRates = deriveDealRatesData(commercialDeal);
 
@@ -182,7 +185,7 @@ test('deriveDealRatesData falls back to coctFY2025 for residential and commercia
 test('deriveDealRatesData preserves 0 fallback when deal.value is missing or 0', () => {
   const zeroDeal = makeBaseDeal({ value: 0 });
   const missingValueDeal = makeBaseDeal({ value: undefined as unknown as number });
-  const zeroMatrix = coctFY2025(0, 'Single Residential 1');
+  const zeroMatrix = coctFY2025(0, UNVERIFIED_ZONING_CODE);
 
   for (const deal of [zeroDeal, missingValueDeal]) {
     const rates = deriveDealRatesData(deal);
@@ -193,9 +196,10 @@ test('deriveDealRatesData preserves 0 fallback when deal.value is missing or 0',
   }
 });
 
-test('deriveDealZoningInfo preserves frozen zoningEnvelope and defaults omitted primaryPermittedUses', () => {
+test('deriveDealZoningInfo preserves frozen zoningEnvelope and keeps omitted primaryPermittedUses empty', () => {
   const fullDossier = makeFrozenDossier();
   const withUses = deriveDealZoningInfo(makeBaseDeal({ evidenceDossier: fullDossier }));
+  assert.equal(withUses.isVerified, true);
   assert.equal(withUses.zoningCode, 'MU2');
   assert.equal(withUses.category, 'Mixed Use 2');
   assert.equal(withUses.floorFactor, 4.0);
@@ -212,30 +216,34 @@ test('deriveDealZoningInfo preserves frozen zoningEnvelope and defaults omitted 
       maxCoveragePercent: 60,
     },
   });
-  const withFallbackUses = deriveDealZoningInfo(makeBaseDeal({ evidenceDossier: dossierWithoutUses }));
-  assert.equal(withFallbackUses.zoningCode, 'GR2');
-  assert.deepEqual(withFallbackUses.primaryPermittedUses, [
-    'Dwelling house',
-    'Second dwelling',
-    'Boarding house',
-    'Flats',
-  ]);
+  const withoutFallbackUses = deriveDealZoningInfo(makeBaseDeal({ evidenceDossier: dossierWithoutUses }));
+  assert.equal(withoutFallbackUses.isVerified, true);
+  assert.equal(withoutFallbackUses.zoningCode, 'GR2');
+  assert.deepEqual(withoutFallbackUses.primaryPermittedUses, []);
 });
 
-test('deriveDealZoningInfo applies GR4 defaults and respects deal.zoning and floorFactor', () => {
-  const defaultZoning = deriveDealZoningInfo(makeBaseDeal());
-  assert.deepEqual(defaultZoning, {
-    zoningCode: 'GR4',
-    category: 'General Residential 4',
-    floorFactor: 1.5,
-    maxHeightMeters: 15,
-    maxCoveragePercent: 60,
-    primaryPermittedUses: ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
+test('deriveDealZoningInfo fails closed without fabricating GR4 defaults when zoningEnvelope is absent', () => {
+  const unverifiedZoning = deriveDealZoningInfo(makeBaseDeal());
+  assert.deepEqual(unverifiedZoning, {
+    isVerified: false,
+    zoningCode: UNVERIFIED_ZONING_CODE,
+    category: null,
+    floorFactor: null,
+    maxHeightMeters: null,
+    maxCoveragePercent: null,
+    primaryPermittedUses: [],
   });
 
-  const customZoning = deriveDealZoningInfo(makeBaseDeal({ zoning: 'GB7', floorFactor: 0 }));
-  assert.equal(customZoning.zoningCode, 'GB7');
-  assert.equal(customZoning.floorFactor, 0);
+  const structuredCodeOnly = deriveDealZoningInfo(makeBaseDeal({ zoningCode: 'GB7', floorFactor: 2.5 }));
+  assert.deepEqual(structuredCodeOnly, {
+    isVerified: false,
+    zoningCode: 'GB7',
+    category: null,
+    floorFactor: null,
+    maxHeightMeters: null,
+    maxCoveragePercent: null,
+    primaryPermittedUses: [],
+  });
 });
 
 test('deriveDueDiligenceSummary handles missing dossiers, empty checklists, partial, and fully verified states', () => {

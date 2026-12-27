@@ -53,6 +53,7 @@ import type {
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
 import type { FeatureCollection, Feature, Geometry } from 'geojson';
+import { filterDiscoveredLayers } from './providerLayerHelpers';
 
 export interface GeoJsonValidationResult {
   valid: boolean;
@@ -254,16 +255,7 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
 
   async discoverLayers(query?: string, category?: string): Promise<DiscoveredGeospatialLayer[]> {
     const layers = Array.from(this.registeredLayers.values());
-    const cleanQuery = (query || '').toLowerCase().trim();
-
-    return layers.filter(l => {
-      const matchesCat = !category || category === 'all' || l.category === category;
-      const matchesQ =
-        !cleanQuery ||
-        l.title.toLowerCase().includes(cleanQuery) ||
-        l.description.toLowerCase().includes(cleanQuery);
-      return matchesCat && matchesQ;
-    });
+    return filterDiscoveredLayers(layers, query, category, { matchTags: false });
   }
 
   async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
