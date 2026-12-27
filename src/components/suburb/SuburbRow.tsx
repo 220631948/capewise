@@ -121,7 +121,7 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
           <span
             className={cn(
               "inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold uppercase",
-              "bg-state-success/10 text-state-success"
+              "bg-state-success-bg text-state-success"
             )}
             title="Factual parcel count from CCT Open Data Portal — municipal valuation roll GV2025"
           >

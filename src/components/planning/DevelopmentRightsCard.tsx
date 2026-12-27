@@ -254,7 +254,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
         <div className="flex items-center gap-1.5">
           {heritage?.verdict === 'INSIDE_MAPPED_HPOZ' || heritage?.status === 'inside' ? (
             <div
-              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-state-warning/30 bg-state-warning/10 text-state-warning text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-state-warning-border bg-state-warning-bg text-state-warning text-xs font-semibold"
               title={heritage.provenanceNote}
               data-testid="hpoz-badge-inside"
             >
@@ -356,7 +356,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
           <div
             className={`p-2.5 rounded-md text-xs leading-relaxed ${
               heritage.section34.section34Triggered
-                ? 'bg-state-warning/10 border border-state-warning/30 text-state-warning'
+                ? 'bg-state-warning-bg border border-state-warning-border text-state-warning'
                 : heritage.section34.source === 'user-entered'
                 ? 'bg-surface-200/50 dark:bg-surface-800/50 border border-surface-300 dark:border-surface-700 text-surface-700 dark:text-surface-300'
                 : 'bg-primary-500/10 border border-primary-500/20 text-primary-900 dark:text-primary-200'
@@ -393,14 +393,14 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
         <div className="space-y-3">
           {/* Secondary Dwelling Feasibility Banner */}
           {devRights.secondaryDwelling.permitted ? (
-            <div className="flex items-center gap-2 rounded-lg border border-state-success/30 bg-state-success/10 px-3 py-2 text-state-success">
+            <div className="flex items-center gap-2 rounded-lg border border-state-success-border bg-state-success-bg px-3 py-2 text-state-success">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-state-success" />
               <div className="text-xs font-semibold">
                 <span className="font-bold">Second Dwelling: Permitted</span> (MPBL §35 Primary Right)
               </div>
             </div>
           ) : (
-            <div className="flex items-center gap-2 rounded-lg border border-state-warning/30 bg-state-warning/10 px-3 py-2 text-state-warning">
+            <div className="flex items-center gap-2 rounded-lg border border-state-warning-border bg-state-warning-bg px-3 py-2 text-state-warning">
               <AlertTriangle className="w-4 h-4 shrink-0 text-state-warning" />
               <div className="text-xs font-semibold">
                 <span className="font-bold">Second Dwelling: Consent Required</span> (Zoning Scheme Consent)

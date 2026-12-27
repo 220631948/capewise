@@ -466,7 +466,7 @@ export const HeritagePage: React.FC = () => {
       {(parcelError || persistenceError) && (
         <div
           role="alert"
-          className="p-4 rounded-xl border border-state-error/30 bg-state-error/10 text-xs text-state-error space-y-1"
+          className="p-4 rounded-xl border border-state-error-border bg-state-error-bg text-xs text-state-error space-y-1"
         >
           <span className="font-bold block">Action Required</span>
           {parcelError && <p>{parcelError}</p>}
@@ -480,7 +480,7 @@ export const HeritagePage: React.FC = () => {
           <span
             className={`inline-flex items-center rounded-full px-2.5 py-1 font-semibold ${
               result.parcelProvenance === 'DEMO_FIXTURE_CADASTRE'
-                ? 'bg-state-warning/15 text-state-warning'
+                ? 'bg-state-warning-bg text-state-warning'
                 : 'bg-primary-500/15 text-primary-700 dark:text-primary-300'
             }`}
           >
@@ -493,7 +493,7 @@ export const HeritagePage: React.FC = () => {
             EPSG:4326 [{result.coordinates[0].toFixed(5)}, {result.coordinates[1].toFixed(5)}]
           </span>
           {savedDossierId && (
-            <span className="inline-flex items-center rounded-full px-2.5 py-1 font-semibold bg-state-success/15 text-state-success">
+            <span className="inline-flex items-center rounded-full px-2.5 py-1 font-semibold bg-state-success-bg text-state-success">
               Saved Dossier v{savedVersion}
             </span>
           )}
@@ -512,9 +512,9 @@ export const HeritagePage: React.FC = () => {
           <div
             className={`p-5 rounded-2xl border flex items-start gap-4 ${
               verdict === 'INSIDE_MAPPED_HPOZ'
-                ? 'bg-state-warning/10 border-state-warning/30 text-state-warning'
+                ? 'bg-state-warning-bg border-state-warning-border text-state-warning'
                 : verdict === 'WITHIN_50M_BUFFER'
-                  ? 'bg-state-warning/10 border-state-warning/30 text-state-warning'
+                  ? 'bg-state-warning-bg border-state-warning-border text-state-warning'
                   : 'bg-primary-500/10 border-primary-500/30 text-primary-700 dark:text-primary-300'
             }`}
           >

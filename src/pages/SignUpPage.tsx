@@ -335,7 +335,7 @@ export const SignUpPage = () => {
                     </button>
                   </div>
                 </div>
-                {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
+                {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error-bg p-3 rounded-xl border border-state-error-border uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
               </div>
               {provisioningFailed && (auth.currentUser || user) ? (
                 <Button

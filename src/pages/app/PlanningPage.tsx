@@ -360,7 +360,7 @@ export const PlanningPage: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-lg font-extrabold tracking-tight">Urban Planning Intelligence</h1>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-state-success/10 text-state-success border border-state-success/20 uppercase font-mono">
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-state-success-bg text-state-success border border-state-success-border uppercase font-mono">
                 BOUNDED ADVISORY AGENT
               </span>
             </div>
@@ -519,7 +519,7 @@ export const PlanningPage: React.FC = () => {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-surface-600 dark:text-surface-400 font-mono">
                         {m.category}
                       </span>
-                      <span title={m.confidenceRating === 'Authoritative' ? 'Authoritative municipal source' : 'Derived model or community sample — advisory only, not authoritative'} className="text-[10px] font-bold text-state-success bg-state-success/15 px-1.5 py-0.5 rounded">
+                      <span title={m.confidenceRating === 'Authoritative' ? 'Authoritative municipal source' : 'Derived model or community sample — advisory only, not authoritative'} className="text-[10px] font-bold text-state-success bg-state-success-bg px-1.5 py-0.5 rounded">
                         {m.confidenceRating}
                       </span>
                     </div>
@@ -638,7 +638,7 @@ export const PlanningPage: React.FC = () => {
                       <td className="px-4 py-3">
                         <span className={cn(
                           "text-[10px] font-bold px-2 py-0.5 rounded",
-                          score.tier === 'High Priority' ? "bg-state-success/10 text-state-success" : "bg-state-warning/10 text-state-warning"
+                          score.tier === 'High Priority' ? "bg-state-success-bg text-state-success" : "bg-state-warning-bg text-state-warning"
                         )}>
                           {score.tier}
                         </span>
@@ -771,7 +771,7 @@ export const PlanningPage: React.FC = () => {
                       </span>
                       <span className={cn(
                         "text-[10px] font-bold px-2 py-0.5 rounded",
-                        b.severity === 'critical' ? "bg-state-error/10 text-state-error" : "bg-state-warning/10 text-state-warning"
+                        b.severity === 'critical' ? "bg-state-error-bg text-state-error" : "bg-state-warning-bg text-state-warning"
                       )}>
                         {b.severity.toUpperCase()} BOTTLENECK
                       </span>
@@ -891,7 +891,7 @@ export const PlanningPage: React.FC = () => {
                       </span>
                       <span className={cn(
                         "text-[10px] font-bold px-2 py-0.5 rounded",
-                        c.verificationStatus === 'confirmed_by_planner' ? "bg-state-success/10 text-state-success" : "bg-state-warning/10 text-state-warning"
+                        c.verificationStatus === 'confirmed_by_planner' ? "bg-state-success-bg text-state-success" : "bg-state-warning-bg text-state-warning"
                       )}>
                         {c.verificationStatus.replace(/_/g, ' ').toUpperCase()}
                       </span>
@@ -959,7 +959,7 @@ export const PlanningPage: React.FC = () => {
                     </span>
                     <span className={cn(
                       "text-[10px] font-bold px-2 py-0.5 rounded",
-                      h.maintenancePriority.includes('Emergency') ? "bg-state-error/10 text-state-error" : "bg-state-warning/10 text-state-warning"
+                      h.maintenancePriority.includes('Emergency') ? "bg-state-error-bg text-state-error" : "bg-state-warning-bg text-state-warning"
                     )}>
                       {h.maintenancePriority.toUpperCase()}
                     </span>
@@ -1019,7 +1019,7 @@ export const PlanningPage: React.FC = () => {
                     </span>
                     <span className={cn(
                       "text-[10px] font-bold px-2 py-0.5 rounded",
-                      hazard.exposureRating === 'Severe' || hazard.exposureRating === 'Critical' ? "bg-state-error/10 text-state-error" : "bg-state-success/10 text-state-success"
+                      hazard.exposureRating === 'Severe' || hazard.exposureRating === 'Critical' ? "bg-state-error-bg text-state-error" : "bg-state-success-bg text-state-success"
                     )}>
                       {hazard.exposureRating} Exposure
                     </span>
@@ -1127,7 +1127,7 @@ export const PlanningPage: React.FC = () => {
                     <span className="font-bold text-surface-900 dark:text-surface-100">{rule.ruleName}</span>
                     <span className={cn(
                       "text-[10px] font-bold px-2 py-0.5 rounded",
-                      rule.status === 'clear' ? "bg-state-success/10 text-state-success" : "bg-state-warning/10 text-state-warning"
+                      rule.status === 'clear' ? "bg-state-success-bg text-state-success" : "bg-state-warning-bg text-state-warning"
                     )}>
                       {rule.status.replace(/_/g, ' ').toUpperCase()}
                     </span>

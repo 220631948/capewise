@@ -195,7 +195,7 @@ class RouteErrorBoundaryInner extends Component<
       >
         <div className={cardClass}>
           <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-state-error/30 bg-state-error/10 text-state-error">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-state-error-border bg-state-error-bg text-state-error">
               {chunkError ? (
                 <WifiOff className="h-6 w-6" aria-hidden="true" />
               ) : (

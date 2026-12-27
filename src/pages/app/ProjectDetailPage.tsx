@@ -521,7 +521,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
               variant="outline"
               aria-label="Delete project"
               ref={deleteTriggerRef}
-              className="min-h-[44px] text-xs text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg"
+              className="min-h-[44px] text-xs text-state-error hover:bg-state-error-bg"
               onClick={() => setIsDeleteOpen(true)}
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -625,7 +625,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="min-h-[44px] text-xs text-state-error hover:bg-state-error/15"
+                        className="min-h-[44px] text-xs text-state-error hover:bg-state-error-bg"
                         disabled={isSavingParcel}
                         onClick={() => { void handleUnlinkParcel(); }}
                       >

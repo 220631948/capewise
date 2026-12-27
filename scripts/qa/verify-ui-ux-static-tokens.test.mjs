@@ -91,7 +91,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
 
       fs.writeFileSync(
         path.join(srcDir, 'SemanticCard.tsx'),
-        `export const SemanticCard = () => <div className="bg-surface-50 text-surface-900 border-primary-500/25 text-state-success bg-state-warning/10">Ok</div>;\n`
+        `export const SemanticCard = () => <div className="bg-surface-50 text-surface-900 border-primary-500/25 text-state-success bg-state-warning-bg">Ok</div>;\n`
       );
 
       const res = runGate(srcDir);
@@ -116,7 +116,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
     });
   });
 
-  test('verifies .public-editorial and .dark status contrast pairs and blocks text-bearing solid or high-opacity bg-state-* surfaces', () => {
+  test('verifies .public-editorial and .dark (including --bg-muted) status contrast pairs and blocks translucent (>= /10) or solid bg-state-* surfaces in JSX and object-literal style maps', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');
       fs.mkdirSync(srcDir, { recursive: true });
@@ -130,19 +130,28 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
           'export const BadSolidInherited = () => <button className="bg-state-error-solid hover:bg-state-error-solid/90">Save</button>;',
           'export const BadBare = () => <button className="bg-state-warning text-surface-900">Pause</button>;',
           'export const BadHover25 = () => <button className="hover:bg-state-warning/25 text-state-warning">Retry</button>;',
+          'export const BadLowOpacity10 = () => <span className="bg-state-success/10 text-state-success">Live</span>;',
+          'export const BadLowOpacity20 = () => <span className="bg-state-warning/20 text-state-warning">Pending</span>;',
+          'export const STATUS_MAP = {',
+          '  warning: { bg: "bg-state-warning/15 text-state-warning border-state-warning/30" },',
+          '  info: { bg: `bg-state-info/10 text-state-info ${"font-bold"}` },',
+          '};',
         ].join('\n')
       );
 
       const failRes = runGate(srcDir);
-      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for solid/bare/high-opacity bg-state-* on text-bearing elements');
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for solid/bare/translucent bg-state-* on text-bearing elements and style maps');
       assert.match(failRes.stdout, /PASS Public Editorial: Success text on subtle bg/);
-      assert.match(failRes.stdout, /Solid or high-opacity bg-state-\* on text-bearing element .*:\s*6/);
+      assert.match(failRes.stdout, /PASS Dark Mode: Error text on subtle bg \(state-error on state-error-bg over bg-muted\)/);
+      assert.match(failRes.stdout, /Solid or translucent bg-state-\* .*:\s*10/);
+      assert.match(failRes.stdout, /bg-state-success\/10 \+ text-state-success/);
+      assert.match(failRes.stdout, /bg-state-warning\/15 \+ text-state-warning/);
 
       fs.writeFileSync(
         path.join(srcDir, 'BadBadge.tsx'),
         [
           'export const GoodBadge = () => <span className="bg-state-success-bg border border-state-success-border text-state-success">Verified</span>;',
-          'export const GoodLowOpacity = () => <span className="bg-state-warning/20 text-state-warning">Pending</span>;',
+          'export const GoodMap = { warning: { bg: "bg-state-warning-bg border-state-warning-border text-state-warning" } };',
           'export const GoodSelection = () => <div className="bg-surface-950 text-surface-50 selection:bg-state-error/30">Copy</div>;',
           'export const GoodDot = () => <span className="w-2 h-2 rounded-full bg-state-success" aria-hidden="true" />;',
         ].join('\n')
@@ -150,7 +159,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
 
       const passRes = runGate(srcDir);
       assert.strictEqual(passRes.status, 0, `Expected semantic subtle status and decorative dot usages to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
-      assert.match(passRes.stdout, /Solid or high-opacity bg-state-\* on text-bearing element .*:\s*0/);
+      assert.match(passRes.stdout, /Solid or translucent bg-state-\* .*:\s*0/);
     });
   });
 

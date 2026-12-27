@@ -298,7 +298,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                   CRM Acquisition Pipeline
                 </h4>
               </div>
-              <span className="text-[11px] font-mono bg-state-success/15 text-state-success px-2 py-0.5 rounded-full font-semibold border border-state-success/30">
+              <span className="text-[11px] font-mono bg-state-success-bg text-state-success px-2 py-0.5 rounded-full font-semibold border border-state-success-border">
                 10-stage pipeline
               </span>
             </div>

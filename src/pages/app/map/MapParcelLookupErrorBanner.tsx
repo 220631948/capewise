@@ -151,7 +151,7 @@ export const MapParcelLookupErrorBanner: React.FC<MapParcelLookupErrorBannerProp
           variant="outline"
           disabled={isRetrying}
           onClick={onRetry}
-          className="min-h-[44px] min-w-[44px] gap-1.5 text-xs text-state-error border-state-error/40 hover:bg-state-error/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="min-h-[44px] min-w-[44px] gap-1.5 text-xs text-state-error border-state-error-border hover:bg-state-error-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${isRetrying ? 'animate-spin' : ''}`} aria-hidden="true" />
           Retry

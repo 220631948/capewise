@@ -83,7 +83,7 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
     const addressData = result.address;
 
     return (
-        <Card className="border-state-success-border bg-state-success/20">
+        <Card className="border-state-success-border bg-state-success-bg">
             <CardHeader className="pb-2">
                 <CardTitle className="text-xs font-bold uppercase tracking-widest text-state-success flex items-center justify-between">
                     <span className="flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-state-success" /> Authority Validation</span>

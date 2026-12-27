@@ -1125,15 +1125,15 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     const upper = z.toUpperCase();
     let style = "bg-primary-500/10 text-primary-700 dark:text-primary-300 border-primary-500/20";
     if (upper.startsWith('SR')) {
-      style = "bg-state-success/10 text-state-success border-state-success/20";
+      style = "bg-state-success-bg text-state-success border-state-success-border";
     } else if (upper.startsWith('GR')) {
       style = "bg-primary-500/10 text-primary-700 dark:text-primary-300 border-primary-500/20";
     } else if (upper.startsWith('GB') || upper.startsWith('MU')) {
       style = "bg-primary-500/10 text-primary-700 dark:text-primary-300 border-primary-500/20";
     } else if (upper.startsWith('GI') || upper.startsWith('IND')) {
-      style = "bg-state-warning/10 text-state-warning border-state-warning/20";
+      style = "bg-state-warning-bg text-state-warning border-state-warning-border";
     } else if (upper.startsWith('OS')) {
-      style = "bg-state-success/10 text-state-success border-state-success/20";
+      style = "bg-state-success-bg text-state-success border-state-success-border";
     }
     return { code: z, style };
   };
@@ -1677,7 +1677,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           className={cn(
                             "flex w-full items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                             isActive
-                              ? "bg-state-success/15 border-state-success/30"
+                              ? "bg-state-success-bg border-state-success-border"
                               : "bg-surface-100/50 border-surface-200 hover:bg-surface-200/60"
                           )}
                           title={isActive ? `Disable ${layer.name} layer` : `Enable ${layer.name} layer`}
@@ -1848,12 +1848,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 </span>
                               )}
                               {(hit._isInstantCadastre || hit.isOffline || hit.provenance === 'offline_cadastre' || hit.properties?.isOfflineCadastre) && (
-                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/20 font-semibold flex items-center gap-0.5 shrink-0">
+                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-warning-bg text-state-warning border border-state-warning-border font-semibold flex items-center gap-0.5 shrink-0">
                                   ⚡ Instant
                                 </span>
                               )}
                               {hit._isGooglePlace && (
-                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-info/10 text-state-info border border-state-info/20 shrink-0">
+                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-info-bg text-state-info border border-state-info-border shrink-0">
                                   Google
                                 </span>
                               )}

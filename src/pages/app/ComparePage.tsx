@@ -472,7 +472,7 @@ export const ComparePage = () => {
                   variant="outline"
                   size="sm"
                   onClick={clearCompare}
-                  className="text-state-error hover:text-state-error hover:bg-state-error/15"
+                  className="text-state-error hover:text-state-error hover:bg-state-error-bg"
                 >
                   <Trash2 className="w-4 h-4 mr-2" /> Clear All
                 </Button>

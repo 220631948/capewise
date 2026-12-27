@@ -322,7 +322,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
 
       {/* Statutory Capping Alert (e.g. SR1 1500m² cap) */}
       {bulkEnvelope.isFloorSpaceCapped && (
-        <div className="p-3 bg-state-warning/10 border border-state-warning/30 rounded-xl flex items-start gap-2.5 text-xs text-state-warning dark:text-state-warning">
+        <div className="p-3 bg-state-warning-bg border border-state-warning-border rounded-xl flex items-start gap-2.5 text-xs text-state-warning dark:text-state-warning">
           <AlertTriangle className="h-4 w-4 shrink-0 text-state-warning dark:text-state-warning mt-0.5" />
           <div>
             <span className="font-bold">Statutory DMS Ceiling Enforced:</span> Gross Floor Area is capped at{' '}
@@ -422,7 +422,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             </div>
 
             {buildableFootprint.isConstrained && (
-              <div className="p-2.5 bg-state-error/10 border border-state-error/30 rounded-xl flex items-start gap-2 text-xs text-state-error dark:text-state-error">
+              <div className="p-2.5 bg-state-error-bg border border-state-error-border rounded-xl flex items-start gap-2 text-xs text-state-error dark:text-state-error">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-state-error dark:text-state-error mt-0.5" />
                 <div>
                   <span className="font-bold">Severe Setback Constraint:</span> Statutory boundary clearances sterilize{' '}
@@ -456,7 +456,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
               {baseZoneParams.primaryUses.map((use, idx) => (
                 <span
                   key={idx}
-                  className="px-2 py-0.5 rounded text-[11px] bg-state-success/10 dark:bg-state-success/10 text-state-success dark:text-state-success border border-state-success/30 dark:border-state-success/30"
+                  className="px-2 py-0.5 rounded text-[11px] bg-state-success-bg text-state-success dark:text-state-success border border-state-success/30 dark:border-state-success/30"
                 >
                   {use}
                 </span>
@@ -471,7 +471,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
               {baseZoneParams.consentUses.map((use, idx) => (
                 <span
                   key={idx}
-                  className="px-2 py-0.5 rounded text-[11px] bg-state-warning/10 dark:bg-state-warning/20/40 text-state-warning dark:text-state-warning border border-state-warning/30 dark:border-state-warning/30"
+                  className="px-2 py-0.5 rounded text-[11px] bg-state-warning-bg/40 text-state-warning dark:text-state-warning border border-state-warning/30 dark:border-state-warning/30"
                 >
                   {use}
                 </span>

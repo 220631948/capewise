@@ -198,7 +198,7 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
                 <Building className="w-3.5 h-3.5" />
                 <span className="tabular-nums font-mono text-xs font-semibold">Erf {metrics.erfNum}</span>
               </div>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-state-success/20 text-state-success border border-state-success/30">
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-state-success-bg text-state-success border border-state-success-border">
                 GV2025 Roll
               </span>
             </div>

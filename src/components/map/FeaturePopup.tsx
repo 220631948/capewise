@@ -342,14 +342,14 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
       return { 
         category: 'State / Government Domain', 
         description: 'Provincial / National Government Institution', 
-        badgeColor: 'bg-state-info/10 text-state-info border-state-info/30' 
+        badgeColor: 'bg-state-info-bg text-state-info border-state-info-border' 
       };
     }
     if (rawLower.includes('company') || rawLower.includes('pty') || rawLower.includes('corporate') || rawLower.includes('trust') || zUpper.includes('GB') || zUpper.includes('MU') || zUpper.includes('GI') || zUpper.includes('BUSINESS')) {
       return { 
         category: 'Corporate / Commercial Entity', 
         description: 'Registered Business / Commercial Enterprise', 
-        badgeColor: 'bg-state-warning/10 text-state-warning border-state-warning/30' 
+        badgeColor: 'bg-state-warning-bg text-state-warning border-state-warning-border' 
       };
     }
     if (rawLower.includes('sectional') || rawLower.includes('body corporate')) {
@@ -362,7 +362,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
     return { 
       category: 'Private Freehold Ownership', 
       description: 'Individual Title Deed Holding', 
-      badgeColor: 'bg-state-success/10 text-state-success border-state-success/30' 
+      badgeColor: 'bg-state-success-bg text-state-success border-state-success-border' 
     };
   };
 
@@ -477,7 +477,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                           lngLat: popupInfo.lngLat,
                         });
                       }}
-                      className="min-h-[44px] px-3 bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 rounded-xl text-xs font-semibold tracking-wider transition-[color,background-color,border-color,opacity,transform] flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="min-h-[44px] px-3 bg-state-warning-bg hover:bg-state-warning-bg text-state-warning border border-state-warning-border rounded-xl text-xs font-semibold tracking-wider transition-[color,background-color,border-color,opacity,transform] flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       title="Find & highlight other parcels with similar zoning or land use"
                     >
                       <Search className="w-3.5 h-3.5" />
@@ -492,12 +492,12 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 
               {/* Environmental Hazard Alert Badge */}
               {isLowLyingCatchment && (
-                <div className="bg-state-info/10 border border-state-info/30 p-2.5 rounded-lg space-y-1">
+                <div className="bg-state-info-bg border border-state-info-border p-2.5 rounded-lg space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] uppercase font-bold text-state-info tracking-wider flex items-center gap-1">
                       <Waves className="w-3 h-3 text-state-info" /> Stormwater Catchment
                     </span>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-state-info/15 text-state-info border border-state-info/30">
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-state-info-bg text-state-info border border-state-info-border">
                       Shallow Water Table
                     </span>
                   </div>
@@ -532,7 +532,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     {valuationState.status === 'official' && (
                       <span
                         data-testid="popup-valuation-source-badge"
-                        className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-state-success/10 text-state-success border border-state-success/30 shrink-0"
+                        className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-state-success-bg text-state-success border border-state-success-border shrink-0"
                       >
                         Official Roll
                       </span>
@@ -826,7 +826,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               href={`https://www.google.com/maps/search/?api=1&query=${popupInfo.lngLat[1]},${popupInfo.lngLat[0]}`}
               target="_blank" 
               rel="noreferrer"
-              className="min-h-[44px] px-3 text-xs text-state-success hover:bg-state-success/20 bg-state-success/10 border border-state-success/30 rounded-xl flex items-center gap-1.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] px-3 text-xs text-state-success hover:bg-state-success-bg bg-state-success-bg border border-state-success-border rounded-xl flex items-center gap-1.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Google Maps <ExternalLink className="w-3 h-3 ml-0.5" />
             </a>
@@ -834,7 +834,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               href={`https://www.openstreetmap.org/?mlat=${popupInfo.lngLat[1]}&mlon=${popupInfo.lngLat[0]}#map=18/${popupInfo.lngLat[1]}/${popupInfo.lngLat[0]}`}
               target="_blank" 
               rel="noreferrer"
-              className="min-h-[44px] px-3 text-xs text-state-success hover:bg-state-success/20 bg-state-success/10 border border-state-success/30 rounded-xl flex items-center gap-1.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] px-3 text-xs text-state-success hover:bg-state-success-bg bg-state-success-bg border border-state-success-border rounded-xl flex items-center gap-1.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               OpenStreetMap <ExternalLink className="w-3 h-3 ml-0.5" />
             </a>
@@ -910,7 +910,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     lngLat: popupInfo.lngLat,
                   });
                 }}
-                className="w-full min-h-[44px] bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/40 font-semibold text-xs py-2 px-3 rounded-xl shadow-sm transition-[color,background-color,border-color,opacity,transform] flex items-center justify-center gap-1.5 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] bg-state-warning-bg hover:bg-state-warning-bg text-state-warning border border-state-warning-border font-semibold text-xs py-2 px-3 rounded-xl shadow-sm transition-[color,background-color,border-color,opacity,transform] flex items-center justify-center gap-1.5 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <Search className="w-3.5 h-3.5" />
                 Find Similar Parcels ({zoningDetails?.code || zoningRaw || 'Zoning'})
@@ -954,7 +954,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               <button 
                 onClick={handleDownloadPdf}
                 disabled={isGeneratingPdf}
-                className="flex-1 min-h-[44px] bg-state-success/10 border border-state-success/30 text-state-success text-xs px-2.5 py-2 rounded-xl hover:bg-state-success/20 font-semibold transition-colors flex items-center justify-center gap-1 disabled:opacity-50 min-w-[110px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="flex-1 min-h-[44px] bg-state-success-bg border border-state-success-border text-state-success text-xs px-2.5 py-2 rounded-xl hover:bg-state-success-bg font-semibold transition-colors flex items-center justify-center gap-1 disabled:opacity-50 min-w-[110px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 title="Generate & Download PDF Summary Report"
               >
                 {isGeneratingPdf ? (

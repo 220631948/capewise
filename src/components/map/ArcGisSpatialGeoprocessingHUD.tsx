@@ -665,7 +665,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                 <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-2xl p-3.5 space-y-3">
                   <div className="flex items-center justify-between text-xs border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Intersected Parcels</span>
-                    <span className="tabular-nums font-mono text-xs font-semibold text-state-success dark:text-state-success bg-state-success/10 px-2 py-0.5 rounded border border-state-success/30">
+                    <span className="tabular-nums font-mono text-xs font-semibold text-state-success dark:text-state-success bg-state-success-bg px-2 py-0.5 rounded border border-state-success-border">
                       {intersectedParcels.length} Cadastral Erven
                     </span>
                   </div>
@@ -723,9 +723,9 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                       <span className="text-xs font-mono text-surface-500">/ 100</span>
                       <span className={cn(
                         "tabular-nums font-mono text-xs font-semibold px-2 py-0.5 rounded-full ml-2",
-                        amenityMatrix.overallScore >= 80 ? "bg-state-success/15 text-state-success dark:text-state-success border border-state-success/30" :
-                        amenityMatrix.overallScore >= 60 ? "bg-state-warning/15 text-state-warning dark:text-state-warning border border-state-warning/30" :
-                        "bg-state-error/15 text-state-error dark:text-state-error border border-state-error/30"
+                        amenityMatrix.overallScore >= 80 ? "bg-state-success-bg text-state-success dark:text-state-success border border-state-success-border" :
+                        amenityMatrix.overallScore >= 60 ? "bg-state-warning-bg text-state-warning dark:text-state-warning border border-state-warning-border" :
+                        "bg-state-error-bg text-state-error dark:text-state-error border border-state-error-border"
                       )}>
                         {amenityMatrix.overallScore >= 80 ? 'Highly Accessible' : amenityMatrix.overallScore >= 60 ? 'Moderate Proximity' : 'Transit Deficient'}
                       </span>
@@ -763,10 +763,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                           <div className={cn(
                             "p-2 rounded-xl border",
                             cat.category === 'school' ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/30" :
-                            cat.category === 'hospital' ? "bg-state-error/10 text-state-error dark:text-state-error border-state-error/30" :
-                            cat.category === 'police' ? "bg-state-warning/10 text-state-warning dark:text-state-warning border-state-warning/30" :
-                            cat.category === 'transit' ? "bg-state-info/10 text-state-info dark:text-state-info border-state-info/30" :
-                            "bg-state-success/10 text-state-success dark:text-state-success border-state-success/30"
+                            cat.category === 'hospital' ? "bg-state-error-bg text-state-error dark:text-state-error border-state-error-border" :
+                            cat.category === 'police' ? "bg-state-warning-bg text-state-warning dark:text-state-warning border-state-warning-border" :
+                            cat.category === 'transit' ? "bg-state-info-bg text-state-info dark:text-state-info border-state-info-border" :
+                            "bg-state-success-bg text-state-success dark:text-state-success border-state-success-border"
                           )}>
                             <IconComponent className="w-4 h-4" />
                           </div>

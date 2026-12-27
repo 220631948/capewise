@@ -150,7 +150,7 @@ const SortableTaskItem = ({
       case 'in_progress':
         return <Badge variant="default" className="bg-primary-100 text-primary-700 hover:bg-primary-100 border-none px-2 py-0">In Progress</Badge>;
       case 'done':
-        return <Badge variant="success" className="bg-state-success-bg text-state-success hover:bg-state-success/15 border-none px-2 py-0">Done</Badge>;
+        return <Badge variant="success" className="bg-state-success-bg text-state-success hover:bg-state-success-bg border-none px-2 py-0">Done</Badge>;
       default:
         return null;
     }
@@ -354,7 +354,7 @@ const SortableTaskItem = ({
             <Button variant="ghost" size="icon" aria-label="Edit task" className="h-8 w-8 text-surface-400 hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={() => setIsEditing(true)}>
               <Edit2 className="h-3.5 w-3.5" />
             </Button>
-            <Button variant="ghost" size="icon" aria-label="Delete task" className="h-8 w-8 text-surface-400 hover:text-state-error hover:bg-state-error/15 shrink-0" onClick={() => onDeleteRequest(task.id)}>
+            <Button variant="ghost" size="icon" aria-label="Delete task" className="h-8 w-8 text-surface-400 hover:text-state-error hover:bg-state-error-bg shrink-0" onClick={() => onDeleteRequest(task.id)}>
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
           </div>

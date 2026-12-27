@@ -543,7 +543,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       <div className="flex items-center gap-1.5">
                         <span className="text-xs font-bold">Feasibility Index</span>
                         {aiReport.isOfflineFallback && (
-                          <span className="text-[10px] px-1.5 py-0.2 bg-state-warning/15 dark:bg-state-warning/20 text-state-warning rounded">
+                          <span className="text-[10px] px-1.5 py-0.2 bg-state-warning-bg text-state-warning rounded">
                             CoCT Heuristic Model
                           </span>
                         )}
@@ -610,8 +610,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                           hurdle.severity === 'HIGH'
                             ? 'bg-state-error-bg text-state-error'
                             : hurdle.severity === 'MEDIUM'
-                            ? 'bg-state-warning/15 dark:bg-state-warning/20 text-state-warning'
-                            : 'bg-state-success/15 dark:bg-state-success/20 text-state-success'
+                            ? 'bg-state-warning-bg text-state-warning'
+                            : 'bg-state-success-bg text-state-success'
                         }`}>
                           {hurdle.severity}
                         </span>

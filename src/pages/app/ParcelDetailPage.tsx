@@ -577,7 +577,7 @@ export const ParcelDetailPage = ({
                   size="sm" 
                   onClick={handleExportPdfDossier}
                   disabled={isPreparingPrint}
-                  className="border-state-success-border bg-state-success-bg text-state-success hover:bg-state-success/15 font-semibold"
+                  className="border-state-success-border bg-state-success-bg text-state-success hover:bg-state-success-bg font-semibold"
                 >
                   {isPreparingPrint ? (
                     <Loader2 className="w-4 h-4 mr-2 text-state-success animate-spin" aria-hidden="true" />

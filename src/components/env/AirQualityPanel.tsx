@@ -116,7 +116,7 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center }) => {
           <Wind className="h-4 w-4" />
           <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Air Quality</h4>
         </div>
-        <span className="text-[9px] uppercase font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded border border-state-info/20">Tier-1 · open-data</span>
+        <span className="text-[9px] uppercase font-bold text-state-info bg-state-info-bg px-1.5 py-0.5 rounded border border-state-info-border">Tier-1 · open-data</span>
       </div>
       <div className="flex items-baseline gap-2 mb-2">
         <span className="text-2xl font-bold text-surface-900 dark:text-surface-100 font-mono">{c.usAqi ?? '—'}</span>

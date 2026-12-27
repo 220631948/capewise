@@ -262,10 +262,10 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
       {/* Live Workspace Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Total Workspace Team', value: stats.memberCount, icon: Users, desc: 'Registered active analysts', color: 'text-state-success bg-state-success-bg dark:bg-state-success/10 border-state-success-border dark:border-state-success/20' },
+          { label: 'Total Workspace Team', value: stats.memberCount, icon: Users, desc: 'Registered active analysts', color: 'text-state-success bg-state-success-bg border-state-success-border' },
           { label: 'Active Projects', value: stats.projectCount, icon: FolderKanban, desc: 'Saved tenant workspaces', color: 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-500/10 border-primary-100 dark:border-primary-500/20' },
-          { label: 'Drawings & Parcels', value: stats.drawingsCount, icon: Activity, desc: 'Layer annotations created', color: 'text-state-warning bg-state-warning-bg dark:bg-state-warning/10 border-state-warning-border dark:border-state-warning/20' },
-          { label: 'Active Tasks & Checklists', value: stats.activeTasks, icon: Key, desc: 'Your open checklist items', color: 'text-state-error bg-state-error-bg dark:bg-state-error/10 border-state-error-border dark:border-state-error/20' },
+          { label: 'Drawings & Parcels', value: stats.drawingsCount, icon: Activity, desc: 'Layer annotations created', color: 'text-state-warning bg-state-warning-bg border-state-warning-border' },
+          { label: 'Active Tasks & Checklists', value: stats.activeTasks, icon: Key, desc: 'Your open checklist items', color: 'text-state-error bg-state-error-bg border-state-error-border' },
         ].map((item) => (
           <div
             key={item.label}
@@ -353,7 +353,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
                       <td className="py-3 px-3">
                         <span className={`px-2 py-0.5 rounded text-[11px] font-bold tracking-wide border ${
                           user.role === 'tenant_admin'
-                            ? "bg-state-success-bg dark:bg-state-success/10 text-state-success border-state-success-border dark:border-state-success/20"
+                            ? "bg-state-success-bg text-state-success border-state-success-border"
                             : "bg-primary-50 dark:bg-primary-500/10 text-primary-700 dark:text-primary-400 border-primary-100 dark:border-primary-500/20"
                         }`}>
                           {formatRoleLabel(user.role)}
@@ -366,7 +366,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
                           <button
                             onClick={() => handleImpersonateUser(user.id, user.email)}
                             disabled={impingUid === user.id}
-                            className="inline-flex items-center gap-1 px-3 py-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[10px] font-bold text-surface-700 dark:text-surface-300 rounded-md cursor-pointer transition-all disabled:opacity-45 shadow-xs"
+                            className="inline-flex items-center gap-1 px-3 py-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[10px] font-bold text-surface-700 dark:text-surface-300 rounded-md cursor-pointer transition-all disabled:opacity-45 shadow-xs"
                           >
                             <LogIn className="w-3 h-3 shrink-0" />
                             <span>{impingUid === user.id ? 'Starting...' : 'Impersonate Profile'}</span>

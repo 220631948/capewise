@@ -589,14 +589,14 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
         <span
           className={`inline-flex items-center rounded-full px-2.5 py-1 font-semibold ${
             state.parcelProvenance === 'DEMO_FIXTURE_CADASTRE'
-              ? 'bg-state-warning/15 text-state-warning'
+              ? 'bg-state-warning-bg text-state-warning'
               : 'bg-primary-500/15 text-primary-700 dark:text-primary-300'
           }`}
         >
           Parcel Source: {state.parcelProvenance}
         </span>
         {savedDossierId && (
-          <span className="inline-flex items-center rounded-full px-2.5 py-1 font-semibold bg-state-success/15 text-state-success">
+          <span className="inline-flex items-center rounded-full px-2.5 py-1 font-semibold bg-state-success-bg text-state-success">
             Persisted Dossier v{savedVersion}
           </span>
         )}
@@ -605,7 +605,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
       {(parcelError || persistenceError) && (
         <div
           role="alert"
-          className="p-4 rounded-xl border border-state-error/30 bg-state-error/10 text-xs text-state-error space-y-1"
+          className="p-4 rounded-xl border border-state-error-border bg-state-error-bg text-xs text-state-error space-y-1"
         >
           <span className="font-bold block">Error</span>
           {parcelError && <p>{parcelError}</p>}

@@ -393,7 +393,7 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
           role="alert"
           className="pointer-events-auto absolute top-3 left-1/2 z-[var(--z-tool-strip,30)] flex max-w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-state-error/30 bg-surface-50 dark:bg-surface-900 px-3.5 py-2.5 shadow-xl"
         >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-state-error/10">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-state-error-bg">
             <AlertTriangle className="h-4 w-4 text-state-error" />
           </span>
           <div className="min-w-0 flex-1">

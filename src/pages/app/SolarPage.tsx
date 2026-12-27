@@ -42,7 +42,7 @@ export function SolarPage() {
         <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 border-b border-surface-200">
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <span className="p-1.5 rounded-lg bg-state-warning/10 text-state-warning">
+              <span className="p-1.5 rounded-lg bg-state-warning-bg text-state-warning">
                 <Sun className="h-5 w-5" aria-hidden="true" />
               </span>
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900">

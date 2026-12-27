@@ -130,7 +130,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-state-success/10 dark:bg-state-success/15 rounded-full border border-state-success/30">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-state-success-bg rounded-full border border-state-success/30">
             <ShieldCheck className="w-3.5 h-3.5 text-state-success" />
             <span className="text-[9px] font-bold text-state-success uppercase">Static Proxy Secure</span>
           </div>

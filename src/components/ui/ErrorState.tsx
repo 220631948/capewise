@@ -67,12 +67,12 @@ export function ErrorState({
       role="alert"
       aria-live="assertive"
       className={cn(
-        "flex flex-col items-center justify-center p-6 sm:p-8 text-center rounded-xl bg-state-error/10 border border-state-error/20",
+        "flex flex-col items-center justify-center p-6 sm:p-8 text-center rounded-xl bg-state-error-bg border border-state-error-border",
         className
       )}
       {...props}
     >
-      <div className="h-10 w-10 rounded-full bg-state-error/15 flex items-center justify-center mb-3">
+      <div className="h-10 w-10 rounded-full bg-state-error-bg flex items-center justify-center mb-3">
         <AlertCircle className="h-5 w-5 text-state-error" />
       </div>
       <h3 className="text-base font-semibold text-state-error mb-1">{title}</h3>

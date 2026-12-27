@@ -403,7 +403,7 @@ export const FeatureVerificationPage: React.FC = () => {
               Admin diagnostics for Multi-Tenant Workspace isolation, RBAC shields, impersonation audit, AI OSINT checks, and predictive models.
             </p>
             {/* TRACK R7 copy-only: lab-gated admin diagnostics; interactive checks run live, audit/predictive fixtures are DEMO samples. */}
-            <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-state-warning/60 bg-state-warning/10 px-3 py-2 text-[11px] font-semibold text-state-warning">
+            <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-state-warning/60 bg-state-warning-bg px-3 py-2 text-[11px] font-semibold text-state-warning">
               ADMIN LAB — DEMO fixtures inside. Interactive isolation checks run live; audit ledger and forecast charts are simulated samples.
             </p>
           </div>
@@ -760,7 +760,7 @@ export const FeatureVerificationPage: React.FC = () => {
                       <span className="text-[10px] text-primary-400 font-extrabold tracking-widest uppercase">
                         AI GEOGRAPHIC PARSER OUTCOME
                       </span>
-                      <span className="text-[10px] text-state-success font-bold bg-state-success/10 px-2 py-0.5 rounded border border-state-success/20">
+                      <span className="text-[10px] text-state-success font-bold bg-state-success-bg px-2 py-0.5 rounded border border-state-success-border">
                         CONFIDENCE: {(osintResponse.confidenceScore * 100)}%
                       </span>
                     </div>

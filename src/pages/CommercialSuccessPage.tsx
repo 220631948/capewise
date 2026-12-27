@@ -353,7 +353,7 @@ export const CommercialSuccessPage: React.FC = () => {
         {status === 'error' && (
           <div
             role="alert"
-            className="rounded-xl border border-state-error/40 bg-state-error/10 p-6 space-y-4"
+            className="rounded-xl border border-state-error-border bg-state-error-bg p-6 space-y-4"
           >
             <div className="flex items-start gap-3">
               <AlertCircle className="w-5 h-5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />

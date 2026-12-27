@@ -220,7 +220,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           </div>
         )}
         {isBufferPicking && (
-          <div className="rounded-full border border-state-warning/30 bg-state-warning/10 px-3 py-1 text-xs font-bold text-state-warning shadow-sm backdrop-blur-md dark:text-state-warning max-w-full text-center">
+          <div className="rounded-full border border-state-warning-border bg-state-warning-bg px-3 py-1 text-xs font-bold text-state-warning shadow-sm backdrop-blur-md dark:text-state-warning max-w-full text-center">
             Buffer picking: click map to set center • EPSG:4326 [lng, lat]
           </div>
         )}
@@ -429,7 +429,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
         <div className="absolute bottom-[calc(var(--hud-bottom-inset)+4.25rem)] left-1/2 -translate-x-1/2 pointer-events-auto bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-state-warning/50 rounded-xl shadow-xl p-3 text-surface-900 dark:text-surface-100 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
           <div className="flex items-center justify-between gap-4 border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
             <div className="flex items-center gap-2">
-              <div className="p-1.5 bg-state-warning/20 text-state-warning dark:text-state-warning rounded-xl border border-state-warning/40">
+              <div className="p-1.5 bg-state-warning-bg text-state-warning dark:text-state-warning rounded-xl border border-state-warning-border">
                 <Layers className="w-4 h-4" />
               </div>
               <div>
@@ -472,7 +472,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                   <span className="font-mono tabular-nums font-bold text-xs text-surface-900 dark:text-surface-100">
                     ERF {m.erfNo}
                   </span>
-                  <span className="text-[11px] bg-state-warning/20 text-state-warning dark:text-state-warning px-1.5 py-0.5 rounded font-bold font-mono tabular-nums">
+                  <span className="text-[11px] bg-state-warning-bg text-state-warning dark:text-state-warning px-1.5 py-0.5 rounded font-bold font-mono tabular-nums">
                     {m.similarityScore}%
                   </span>
                 </div>

@@ -189,7 +189,7 @@ export const SourceDetailPage = () => {
             </section>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-               <section className="p-8 bg-state-success/20 border border-state-success/20 rounded-2xl space-y-4">
+               <section className="p-8 bg-state-success-bg border border-state-success-border rounded-2xl space-y-4">
                   <h3 className="font-semibold text-state-success flex items-center gap-2">
                      <div className="w-1.5 h-1.5 rounded-full bg-state-success" />
                      What this source powers
@@ -205,7 +205,7 @@ export const SourceDetailPage = () => {
                   </ul>
                </section>
 
-               <section className="p-8 bg-state-warning/20 border border-state-warning/20 rounded-2xl space-y-4">
+               <section className="p-8 bg-state-warning-bg border border-state-warning-border rounded-2xl space-y-4">
                   <h3 className="font-semibold text-state-warning flex items-center gap-2">
                      <div className="w-1.5 h-1.5 rounded-full bg-state-warning" />
                      What it does NOT provide

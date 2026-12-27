@@ -201,7 +201,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               {createError && (
                 <div
                   role="alert"
-                  className="p-2.5 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-xs"
+                  className="p-2.5 rounded-lg bg-state-error-bg border border-state-error-border text-state-error text-xs"
                 >
                   {createError.message}
                 </div>

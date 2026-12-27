@@ -224,7 +224,7 @@ export const TenantRolesPage: React.FC = () => {
                         type="button"
                         onClick={() => handleDeleteRole(role)}
                         aria-labelledby={deleteAction.labelledBy}
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error font-bold text-xs cursor-pointer border border-state-error-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-state-error-bg hover:bg-state-error-bg text-state-error hover:text-state-error font-bold text-xs cursor-pointer border border-state-error-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span id={deleteAction.labelId}>Delete</span>

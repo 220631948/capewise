@@ -896,7 +896,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
             onClick={() => { void handleRetryProfileSync(); }}
             disabled={retryingProfileSync}
             data-testid="retry-profile-sync-btn"
-            className="shrink-0 min-h-[36px] text-xs font-semibold border-state-warning-border text-state-warning hover:bg-state-warning/10"
+            className="shrink-0 min-h-[36px] text-xs font-semibold border-state-warning-border text-state-warning hover:bg-state-warning-bg"
           >
             {retryingProfileSync ? 'Retrying...' : 'Retry Profile Sync'}
           </Button>
@@ -1089,7 +1089,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       placeholder="e.g. Cape Town Property Analysts"
                       aria-label="Organization Name"
                       className={`w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors
-                        ${!orgName.trim() ? 'border-state-error bg-state-error/10' : ''}
+                        ${!orgName.trim() ? 'border-state-error bg-state-error-bg' : ''}
                       `}
                     />
                     {!orgName.trim() && (
@@ -1220,7 +1220,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   
                   {/* Dynamic security cards */}
                   <div className="flex items-start gap-4 p-4 bg-state-success-bg border border-state-success-border rounded-xl shadow-xs">
-                    <div className="p-1.5 bg-state-success/10 border border-state-success/20 rounded-lg">
+                    <div className="p-1.5 bg-state-success-bg border border-state-success-border rounded-lg">
                       <Lock className="w-4 h-4 text-state-success" />
                     </div>
                     <div>
@@ -1339,7 +1339,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       </button>
                       <button 
                         onClick={() => { MapsDiagnostics.clearEvents(); setMapsEvents([]); }}
-                        className="p-1 px-2.5 bg-state-error-bg text-state-error hover:bg-state-error/15 rounded text-[10px] font-bold transition flex items-center gap-1.5"
+                        className="p-1 px-2.5 bg-state-error-bg text-state-error hover:bg-state-error-bg rounded text-[10px] font-bold transition flex items-center gap-1.5"
                       >
                         <Trash2 className="w-3" /> Clear
                       </button>
@@ -1388,10 +1388,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       <span
                         className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${
                           analyticsStatus.tone === 'success'
-                            ? 'border-state-success/30 bg-state-success/20 text-state-success'
+                            ? 'border-state-success-border bg-state-success-bg text-state-success'
                             : analyticsStatus.tone === 'warning'
-                              ? 'border-state-warning/30 bg-state-warning/20 text-state-warning'
-                              : 'border-state-info/30 bg-state-info/20 text-state-info'
+                              ? 'border-state-warning-border bg-state-warning-bg text-state-warning'
+                              : 'border-state-info-border bg-state-info-bg text-state-info'
                         }`}
                       >
                         {analyticsStatus.label}
@@ -1416,7 +1416,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   />
                 </div>
 
-                <div className="border border-state-info/20 bg-state-info/10 rounded-xl p-4 flex gap-3">
+                <div className="border border-state-info-border bg-state-info-bg rounded-xl p-4 flex gap-3">
                   <AlertTriangle className="w-4 h-4 text-state-info shrink-0 mt-0.5" />
                   <div className="flex flex-col gap-1">
                     <span className="text-xs font-semibold text-surface-900">POPIA — consent denied by default</span>
@@ -1547,7 +1547,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                           disabled={revokingKey}
                           onClick={() => handleRevokeApiKey(key)}
                           aria-label={`Revoke API token ${key.name}`}
-                          className="flex items-center gap-1.5 text-[10px] font-bold text-state-error px-3 py-1.5 hover:bg-state-error/15 border border-transparent hover:border-state-error-border rounded-xl transition cursor-pointer disabled:opacity-50"
+                          className="flex items-center gap-1.5 text-[10px] font-bold text-state-error px-3 py-1.5 hover:bg-state-error-bg border border-transparent hover:border-state-error-border rounded-xl transition cursor-pointer disabled:opacity-50"
                         >
                           <Trash2 className="w-3" />
                           Revoke
@@ -1634,7 +1634,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                             <button
                               type="button"
                               onClick={handleRemoveLogo}
-                              className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-state-error bg-state-error-bg rounded-lg cursor-pointer hover:bg-state-error/15 transition border border-state-error-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                              className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-state-error bg-state-error-bg rounded-lg cursor-pointer hover:bg-state-error-bg transition border border-state-error-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                             >
                               <Trash2 aria-hidden="true" className="w-3 h-3 mr-1.5" />
                               Remove logo

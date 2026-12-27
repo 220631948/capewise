@@ -424,7 +424,7 @@ export const AppLayout = () => {
             <button 
               type="button"
               onClick={() => window.location.reload()} 
-              className="min-h-[44px] shrink-0 text-xs bg-state-warning/10 hover:bg-state-warning/20 border border-state-warning-border rounded px-3 uppercase tracking-wider font-bold text-state-warning transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] shrink-0 text-xs bg-state-warning-bg hover:bg-state-warning-bg border border-state-warning-border rounded px-3 uppercase tracking-wider font-bold text-state-warning transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Refresh Session
             </button>
@@ -502,10 +502,10 @@ export const AppLayout = () => {
               className={cn(
                 "hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 py-1 text-meta font-semibold border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
                 !isOnline
-                  ? "bg-state-error-bg text-state-error border-state-error-border hover:bg-state-error/15"
+                  ? "bg-state-error-bg text-state-error border-state-error-border hover:bg-state-error-bg"
                   : isCachedSync
-                    ? "bg-state-warning-bg text-state-warning border-state-warning-border hover:bg-state-warning/15"
-                    : "bg-state-success-bg text-state-success border-state-success-border hover:bg-state-success/15"
+                    ? "bg-state-warning-bg text-state-warning border-state-warning-border hover:bg-state-warning-bg"
+                    : "bg-state-success-bg text-state-success border-state-success-border hover:bg-state-success-bg"
               )}
               onClick={handleConnectivityCheck}
               title="Click to re-check geospatial gateways"

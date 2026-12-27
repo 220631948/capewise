@@ -231,7 +231,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
               <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
                 <span className="text-surface-500">Time Filter:</span>
                 <span className="font-bold text-primary-600 dark:text-primary-400 text-sm">{activeYear}</span>
-                {selectedYear === null && <span className="text-[10px] text-state-success bg-state-success/10 px-1.5 py-0.5 rounded font-sans font-medium">Full History</span>}
+                {selectedYear === null && <span className="text-[10px] text-state-success bg-state-success-bg px-1.5 py-0.5 rounded font-sans font-medium">Full History</span>}
               </div>
             </div>
 
@@ -379,7 +379,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   <span className="text-xs text-surface-500 font-mono">Selected Era:</span>
                   <span className="tabular-nums font-mono text-2xl font-black text-primary-600 dark:text-primary-400 tracking-tight">{activeYear}</span>
                   {selectedYear === null ? (
-                    <span className="text-[10px] tabular-nums font-mono text-state-success bg-state-success/10 border border-state-success/20 px-2 py-0.5 rounded-md">
+                    <span className="text-[10px] tabular-nums font-mono text-state-success bg-state-success-bg border border-state-success-border px-2 py-0.5 rounded-md">
                       Showing All History
                     </span>
                   ) : (

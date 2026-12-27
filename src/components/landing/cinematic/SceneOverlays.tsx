@@ -100,7 +100,7 @@ const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
   }
   if (state.kind === 'error') {
     return (
-      <div className="mt-3 flex items-start gap-2 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3 text-sm text-surface-200">
+      <div className="mt-3 flex items-start gap-2 rounded-xl border border-state-warning-border bg-state-warning-bg px-4 py-3 text-sm text-surface-200">
         <AlertTriangle
           className="mt-0.5 h-4 w-4 shrink-0 text-state-warning"
           aria-hidden="true"
@@ -113,7 +113,7 @@ const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
     );
   }
   return (
-    <div className="mt-3 rounded-xl border border-state-success/40 bg-state-success/10 px-4 py-3 text-sm text-surface-200">
+    <div className="mt-3 rounded-xl border border-state-success-border bg-state-success-bg px-4 py-3 text-sm text-surface-200">
       <span className="font-semibold text-state-success">Live check OK.</span>{' '}
       CoCT ArcGIS catalog reachable: {state.layerCount} FeatureServers discoverable (
       {state.ms} ms via /api/proxy).

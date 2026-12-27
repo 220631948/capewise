@@ -210,7 +210,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
           <p className="text-xs font-bold uppercase tracking-wider text-primary-700 dark:text-primary-300 flex items-center gap-1.5">
             <Info className="h-4 w-4 shrink-0" aria-hidden /> Valuation & Statutory Rates
           </p>
-          <span className="rounded-full border border-state-success/30 bg-state-success/10 px-2.5 py-0.5 text-[11px] font-bold uppercase text-state-success">
+          <span className="rounded-full border border-state-success-border bg-state-success-bg px-2.5 py-0.5 text-[11px] font-bold uppercase text-state-success">
             {postSapoaRates ? 'FY2026/27 Post-SAPOA' : 'GV2025 Roll'}
           </span>
         </div>

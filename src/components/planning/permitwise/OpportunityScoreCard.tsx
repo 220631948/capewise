@@ -156,21 +156,21 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
   const getScoreTheme = () => {
     if (evaluation.hasPotentialBlocker) {
       return {
-        badgeBg: 'bg-state-error/10 text-state-error border-state-error/30',
+        badgeBg: 'bg-state-error-bg text-state-error border-state-error-border',
         barBg: 'bg-state-error',
         label: 'Potential constraint — review needed',
       };
     }
     if (evaluation.opportunityScore >= 75) {
       return {
-        badgeBg: 'bg-state-success/10 text-state-success border-state-success/30',
+        badgeBg: 'bg-state-success-bg text-state-success border-state-success-border',
         barBg: 'bg-state-success',
         label: 'High Development Opportunity',
       };
     }
     if (evaluation.opportunityScore >= 50) {
       return {
-        badgeBg: 'bg-state-warning/10 text-state-warning border-state-warning/30',
+        badgeBg: 'bg-state-warning-bg text-state-warning border-state-warning-border',
         barBg: 'bg-state-warning',
         label: 'Moderate Opportunity',
       };
@@ -195,7 +195,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                 <Sparkles className="w-3.5 h-3.5" />
                 Development Opportunity Score
               </span>
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-warning/10 text-state-warning border border-state-warning/20">
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-warning-bg text-state-warning border border-state-warning-border">
                 Unverified Scenario Analysis
               </span>
             </div>
@@ -239,7 +239,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
 
       {/* 2. Fatal Blocker Alert Banner (ADR-0025) */}
       {evaluation.hasPotentialBlocker && (
-        <div className="p-3.5 rounded-xl border border-state-error/40 bg-state-error/10 dark:bg-state-error-bg space-y-2">
+        <div className="p-3.5 rounded-xl border border-state-error-border bg-state-error-bg space-y-2">
           <div className="flex items-center gap-2 text-state-error font-bold text-xs">
             <ShieldAlert className="w-4 h-4 shrink-0" />
             <span>Potential constraint reported — score capped at 25</span>

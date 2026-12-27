@@ -182,12 +182,12 @@ export const PIPELINE_STAGES: PipelineStageConfig[] = [
   { id: 'qualified', label: 'Qualified Acquisition', badge: 'Qualified', color: 'text-primary-400', border: 'border-primary-500/30', bg: 'bg-primary-500/10', text: 'text-primary-300' },
   { id: 'site_analysis', label: 'Site & Zoning Rights', badge: 'DMS Rights', color: 'text-primary-400', border: 'border-primary-500/30', bg: 'bg-primary-500/10', text: 'text-primary-300' },
   { id: 'due_diligence', label: 'Due Diligence & Audit', badge: 'Audit / OSINT', color: 'text-primary-400', border: 'border-primary-500/30', bg: 'bg-primary-500/10', text: 'text-primary-300' },
-  { id: 'valuation', label: 'Valuation & Fiscal Review', badge: 'GV2025 Roll', color: 'text-state-warning', border: 'border-state-warning/30', bg: 'bg-state-warning/10', text: 'text-state-warning' },
-  { id: 'negotiation', label: 'Commercial Negotiation', badge: 'Negotiating', color: 'text-state-warning', border: 'border-state-warning/30', bg: 'bg-state-warning/10', text: 'text-state-warning' },
-  { id: 'offer', label: 'Offer / LOI Execution', badge: 'Offer / LOI', color: 'text-state-error', border: 'border-state-error/30', bg: 'bg-state-error/10', text: 'text-state-error' },
-  { id: 'under_contract', label: 'Under Contract / Escrow', badge: 'In Escrow', color: 'text-state-success', border: 'border-state-success/30', bg: 'bg-state-success/10', text: 'text-state-success' },
-  { id: 'closed', label: 'Closed Won / Registered', badge: 'Closed Won', color: 'text-state-success', border: 'border-state-success/30', bg: 'bg-state-success/15', text: 'text-state-success' },
-  { id: 'lost', label: 'Closed Lost / Archived', badge: 'Closed Lost', color: 'text-state-error', border: 'border-state-error/30', bg: 'bg-state-error/10', text: 'text-state-error' },
+  { id: 'valuation', label: 'Valuation & Fiscal Review', badge: 'GV2025 Roll', color: 'text-state-warning', border: 'border-state-warning-border', bg: 'bg-state-warning-bg', text: 'text-state-warning' },
+  { id: 'negotiation', label: 'Commercial Negotiation', badge: 'Negotiating', color: 'text-state-warning', border: 'border-state-warning-border', bg: 'bg-state-warning-bg', text: 'text-state-warning' },
+  { id: 'offer', label: 'Offer / LOI Execution', badge: 'Offer / LOI', color: 'text-state-error', border: 'border-state-error-border', bg: 'bg-state-error-bg', text: 'text-state-error' },
+  { id: 'under_contract', label: 'Under Contract / Escrow', badge: 'In Escrow', color: 'text-state-success', border: 'border-state-success-border', bg: 'bg-state-success-bg', text: 'text-state-success' },
+  { id: 'closed', label: 'Closed Won / Registered', badge: 'Closed Won', color: 'text-state-success', border: 'border-state-success-border', bg: 'bg-state-success-bg', text: 'text-state-success' },
+  { id: 'lost', label: 'Closed Lost / Archived', badge: 'Closed Lost', color: 'text-state-error', border: 'border-state-error-border', bg: 'bg-state-error-bg', text: 'text-state-error' },
 ];
 
 const FALLBACK_FIXTURE_DEALS: DealRecord[] = [
@@ -752,7 +752,7 @@ export default function DealsPage() {
           <div
             role="status"
             aria-label="Unsynced local deals pending sync"
-            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-state-warning/40 bg-state-warning/10 p-4 text-xs text-state-warning"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-state-warning-border bg-state-warning-bg p-4 text-xs text-state-warning"
           >
             <div className="flex items-start gap-2.5">
               <CloudOff className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
@@ -771,7 +771,7 @@ export default function DealsPage() {
               disabled={isSyncingPending}
               aria-busy={isSyncingPending}
               onClick={() => handleRetrySync()}
-              className="shrink-0 min-h-[44px] border-state-warning-border bg-state-warning-bg hover:bg-state-warning/20 text-state-warning font-bold text-xs px-3.5 rounded-xl cursor-pointer inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="shrink-0 min-h-[44px] border-state-warning-border bg-state-warning-bg hover:bg-state-warning-bg text-state-warning font-bold text-xs px-3.5 rounded-xl cursor-pointer inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <RefreshCw className={cn('h-3.5 w-3.5', isSyncingPending && 'animate-spin')} aria-hidden="true" />
               {isSyncingPending ? 'Syncing…' : 'Retry Sync'}
@@ -780,8 +780,8 @@ export default function DealsPage() {
         )}
 
         {isUsingFixtures && (
-          <div role="status" aria-label="Demo fixtures active" className="flex items-start gap-2 rounded-2xl border border-state-warning/30 bg-state-warning/10 p-4 text-xs leading-relaxed text-state-warning">
-            <span className="inline-flex shrink-0 items-center rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-state-warning">Demo</span>
+          <div role="status" aria-label="Demo fixtures active" className="flex items-start gap-2 rounded-2xl border border-state-warning-border bg-state-warning-bg p-4 text-xs leading-relaxed text-state-warning">
+            <span className="inline-flex shrink-0 items-center rounded-full border border-state-warning-border bg-state-warning-bg px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-state-warning">Demo</span>
             <p className="font-mono">
               Showing {enrichedDeals.length} synthetic DEMO fixtures totaling {formatZar(demoPipelineValue)} DEMO — production pipeline {formatZar(totalPipelineValue)}. Fixtures excluded from production totals; create a deal to replace demo.
             </p>
@@ -1187,7 +1187,7 @@ export default function DealsPage() {
                               </button>
                               {pendingDealIds.has(deal.id) && (
                                 <span
-                                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase border bg-state-warning/15 text-state-warning border-state-warning/40"
+                                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase border bg-state-warning-bg text-state-warning border-state-warning-border"
                                   title="Saved locally — pending cloud sync"
                                 >
                                   <CloudOff className="h-2.5 w-2.5" aria-hidden="true" />
@@ -1220,7 +1220,7 @@ export default function DealsPage() {
                           )}
                           {visibleColumns.priority && (
                             <td className={rowPadding}>
-                              <span className={cn('text-[10px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border', deal.priority === 'High' ? 'bg-state-error/20 text-state-error border-state-error/30' : deal.priority === 'Medium' ? 'bg-state-warning/20 text-state-warning border-state-warning/30' : 'bg-surface-200 text-surface-700 border-surface-400')}>{deal.priority}</span>
+                              <span className={cn('text-[10px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border', deal.priority === 'High' ? 'bg-state-error-bg text-state-error border-state-error-border' : deal.priority === 'Medium' ? 'bg-state-warning-bg text-state-warning border-state-warning-border' : 'bg-surface-200 text-surface-700 border-surface-400')}>{deal.priority}</span>
                             </td>
                           )}
                           {visibleColumns.valuation && (
@@ -1256,7 +1256,7 @@ export default function DealsPage() {
                                   disabled={isSyncingPending}
                                   onClick={() => handleRetrySync(deal.id)}
                                   aria-labelledby={retrySyncAction.labelledBy}
-                                  className="text-[11px] text-state-warning hover:text-state-warning inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1.5 rounded border border-state-warning/30 bg-state-warning/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
+                                  className="text-[11px] text-state-warning hover:text-state-warning inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1.5 rounded border border-state-warning-border bg-state-warning-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                   <RefreshCw className={cn('h-3 w-3', isSyncingPending && 'animate-spin')} aria-hidden="true" />
                                   <span id={retrySyncAction.labelId}>Retry Sync</span>

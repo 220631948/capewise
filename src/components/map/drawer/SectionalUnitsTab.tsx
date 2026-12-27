@@ -255,7 +255,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             </div>
           </div>
           {ratesUnavailable && (
-            <div className="flex items-center gap-2 px-2 py-1.5 bg-state-warning/10 border border-state-warning/30 rounded-lg text-[11px] font-semibold text-state-warning">
+            <div className="flex items-center gap-2 px-2 py-1.5 bg-state-warning-bg border border-state-warning-border rounded-lg text-[11px] font-semibold text-state-warning">
               <span aria-label="Advisory">Rates unavailable (no municipal roll value)</span>
             </div>
           )}
@@ -438,7 +438,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         </div>
 
         {ratesUnavailable && (
-          <div className="flex items-center gap-2 px-2 py-1.5 bg-state-warning/10 border border-state-warning/30 rounded-lg text-[11px] font-semibold text-state-warning">
+          <div className="flex items-center gap-2 px-2 py-1.5 bg-state-warning-bg border border-state-warning-border rounded-lg text-[11px] font-semibold text-state-warning">
             <span aria-label="Advisory">Rates unavailable (no municipal roll value)</span>
           </div>
         )}

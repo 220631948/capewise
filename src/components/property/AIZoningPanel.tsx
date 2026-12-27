@@ -194,7 +194,7 @@ isGR ? `- **Institution / Care facility / Retirement village**
   };
 
   return (
-    <Card className="shadow-none border border-state-success/20 bg-state-success/10 overflow-hidden relative">
+    <Card className="shadow-none border border-state-success-border bg-state-success-bg overflow-hidden relative">
       <div className="absolute top-0 right-0 p-4">
         <div className="w-16 h-16 bg-state-success/5 rounded-full blur-2xl pointer-events-none" />
       </div>
@@ -228,7 +228,7 @@ isGR ? `- **Institution / Care facility / Retirement village**
               variant="outline"
               size="sm"
               onClick={fetchAIZoningExplanation}
-              className="text-xs border-state-success/20 text-state-success hover:bg-state-success/10 h-8 px-3"
+              className="text-xs border-state-success-border text-state-success hover:bg-state-success-bg h-8 px-3"
             >
               Re-analyse
             </Button>

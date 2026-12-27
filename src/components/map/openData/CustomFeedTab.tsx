@@ -138,7 +138,7 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
       <motion.div
         initial={{ opacity: 0, y: 5 }}
         animate={{ opacity: 1, y: 0 }}
-        className="p-4 rounded-xl border border-state-success/40 bg-state-success/20 space-y-3 pt-4"
+        className="p-4 rounded-xl border border-state-success-border bg-state-success-bg space-y-3 pt-4"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 text-state-success">

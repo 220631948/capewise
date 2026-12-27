@@ -628,7 +628,7 @@ export const ValuationAppealsPage: React.FC = () => {
           <span
             className={`inline-flex items-center rounded-full px-2.5 py-1 font-semibold ${
               activeParcel.isDemoFixture
-                ? 'bg-state-warning/15 text-state-warning'
+                ? 'bg-state-warning-bg text-state-warning'
                 : 'bg-primary-500/15 text-primary-700 dark:text-primary-300'
             }`}
           >
@@ -638,7 +638,7 @@ export const ValuationAppealsPage: React.FC = () => {
             EPSG:4326 [{activeParcel.coordinates[0].toFixed(5)}, {activeParcel.coordinates[1].toFixed(5)}]
           </span>
           {savedDossierId && (
-            <span className="inline-flex items-center rounded-full bg-state-success/15 px-2.5 py-1 font-semibold text-state-success">
+            <span className="inline-flex items-center rounded-full bg-state-success-bg px-2.5 py-1 font-semibold text-state-success">
               Saved Appeal v{savedVersion}
             </span>
           )}
@@ -647,7 +647,7 @@ export const ValuationAppealsPage: React.FC = () => {
         {(parcelError || persistenceError) && (
           <div
             role="alert"
-            className="mb-6 rounded-xl border border-state-error/30 bg-state-error/10 p-4 text-xs text-state-error space-y-1"
+            className="mb-6 rounded-xl border border-state-error-border bg-state-error-bg p-4 text-xs text-state-error space-y-1"
           >
             <span className="font-bold block">Error</span>
             {parcelError && <p>{parcelError}</p>}
@@ -659,7 +659,7 @@ export const ValuationAppealsPage: React.FC = () => {
         {activeParcel.municipalValuationZar === null && (
           <section
             aria-label="Certified GV2025 Roll Valuation Entry"
-            className="mb-6 rounded-2xl border border-state-warning/40 bg-state-warning/10 p-5 space-y-3"
+            className="mb-6 rounded-2xl border border-state-warning-border bg-state-warning-bg p-5 space-y-3"
           >
             <div className="flex items-start gap-3">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-state-warning" aria-hidden="true" />
@@ -707,8 +707,8 @@ export const ValuationAppealsPage: React.FC = () => {
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                   analysis.appealViability === 'HIGH'
-                    ? 'bg-state-error/15 text-state-error'
-                    : 'bg-state-warning/15 text-state-warning'
+                    ? 'bg-state-error-bg text-state-error'
+                    : 'bg-state-warning-bg text-state-warning'
                 }`}
               >
                 {analysis.appealViability} VIABILITY

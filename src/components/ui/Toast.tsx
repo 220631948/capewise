@@ -107,7 +107,7 @@ const ToastAction = ({
   <ToastPrimitives.Action
     ref={ref}
     className={cn(
-      "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-border-default bg-transparent px-3 text-sm font-medium text-fg-primary transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:pointer-events-none disabled:opacity-50 group-[.destructive]:border-state-error/20 group-[.destructive]:hover:bg-state-error/10 group-[.destructive]:hover:text-state-error group-[.destructive]:focus:ring-state-error",
+      "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-border-default bg-transparent px-3 text-sm font-medium text-fg-primary transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:pointer-events-none disabled:opacity-50 group-[.destructive]:border-state-error-border group-[.destructive]:hover:bg-state-error-bg group-[.destructive]:hover:text-state-error group-[.destructive]:focus:ring-state-error",
       className
     )}
     {...props}

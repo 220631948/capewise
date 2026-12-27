@@ -87,7 +87,7 @@ export const AuditTrail = () => {
     <Card className="bg-surface-900 border-surface-800 text-surface-200">
       <CardHeader className="border-b border-surface-800 bg-surface-900 px-6 py-4">
         <div className="flex items-center gap-3">
-           <div className="w-10 h-10 rounded-xl bg-state-success/10 border border-state-success/20 flex items-center justify-center">
+           <div className="w-10 h-10 rounded-xl bg-state-success-bg border border-state-success-border flex items-center justify-center">
               <ShieldCheck className="w-5 h-5 text-state-success" />
            </div>
            <div>

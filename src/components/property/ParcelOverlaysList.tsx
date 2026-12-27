@@ -194,8 +194,8 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
                 className={cn(
                   'ml-1 inline-flex items-center gap-1 rounded-full border px-1.5 py-0 text-[9px] font-bold',
                   o.isLive
-                    ? 'border-state-success/20 bg-state-success/10 text-state-success'
-                    : 'border-state-warning/30 bg-state-warning/10 text-state-warning'
+                    ? 'border-state-success-border bg-state-success-bg text-state-success'
+                    : 'border-state-warning-border bg-state-warning-bg text-state-warning'
                 )}
               >
                 {o.isLive ? <ShieldCheck className="h-3 w-3" aria-hidden /> : <AlertTriangle className="h-3 w-3" aria-hidden />}

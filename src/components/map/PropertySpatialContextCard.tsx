@@ -301,7 +301,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
 
       {/* Error State */}
       {error ? (
-        <Card className="p-3 bg-state-warning/10 border border-state-warning/30 text-state-warning text-xs flex items-center gap-2">
+        <Card className="p-3 bg-state-warning-bg border border-state-warning-border text-state-warning text-xs flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
           <span className="flex-1">{error}</span>
           <Button variant="ghost" size="sm" onClick={() => setReloadTrigger(prev => prev + 1)} className="text-xs font-semibold underline p-0 h-auto">
@@ -335,15 +335,17 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         <div className="flex flex-col items-end gap-1">
           <div className="flex items-center gap-1 text-[10px] text-surface-500 font-mono">
             <span>Flood Index:</span>
-            <span className={cn(
-              'font-bold px-1.5 py-0.5 rounded text-[9px]',
-              floodIndex === 'HIGH' ? 'bg-state-error/15 text-state-error' :
-              floodIndex === 'ELEVATED' ? 'bg-state-warning/15 text-state-warning' :
-              floodIndex === 'MODERATE' ? 'bg-state-info/15 text-state-info' :
-              'bg-state-success/15 text-state-success'
-            )}>
+            <Badge
+              variant={
+                floodIndex === 'HIGH' ? 'destructive' :
+                floodIndex === 'ELEVATED' ? 'warning' :
+                floodIndex === 'MODERATE' ? 'info' :
+                'success'
+              }
+              className="font-bold px-1.5 py-0.5 rounded text-[9px]"
+            >
               {floodIndex}
-            </span>
+            </Badge>
           </div>
           <span className="text-[9px] text-surface-400">
             {centerLat.toFixed(4)}°, {centerLon.toFixed(4)}°
@@ -362,23 +364,27 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           </div>
           {eo && (
             <div className="flex items-center gap-1.5">
-              <span className={cn(
-                'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
-                eo.lifecycleStatus === 'LIVE' ? 'bg-state-success/15 text-state-success' :
-                eo.lifecycleStatus === 'RECENT' ? 'bg-state-info/15 text-state-info' :
-                'bg-state-warning/15 text-state-warning'
-              )}>
+              <Badge
+                variant={
+                  eo.lifecycleStatus === 'LIVE' ? 'success' :
+                  eo.lifecycleStatus === 'RECENT' ? 'info' :
+                  'warning'
+                }
+                className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase"
+              >
                 {eo.lifecycleStatus}
-              </span>
-              <span className={cn(
-                'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
-                eo.canopyHealthRating === 'EXCELLENT' ? 'bg-state-success/15 text-state-success' :
-                eo.canopyHealthRating === 'MODERATE' ? 'bg-state-info/15 text-state-info' :
-                eo.canopyHealthRating === 'SPARSE' ? 'bg-state-warning/15 text-state-warning' :
-                'bg-state-error/15 text-state-error'
-              )}>
+              </Badge>
+              <Badge
+                variant={
+                  eo.canopyHealthRating === 'EXCELLENT' ? 'success' :
+                  eo.canopyHealthRating === 'MODERATE' ? 'info' :
+                  eo.canopyHealthRating === 'SPARSE' ? 'warning' :
+                  'destructive'
+                }
+                className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase"
+              >
                 {eo.canopyHealthRating} CANOPY
-              </span>
+              </Badge>
             </div>
           )}
         </div>
@@ -427,7 +433,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             </div>
 
             {eo.fallbackApplied && (
-              <div className="text-[10px] p-1.5 rounded bg-state-info/10 border border-state-info/25 text-state-info flex items-center gap-1.5">
+              <div className="text-[10px] p-1.5 rounded bg-state-info-bg border border-state-info-border text-state-info flex items-center gap-1.5">
                 <Info className="w-3.5 h-3.5 text-state-info shrink-0" />
                 <span>
                   Recent scene exceeded 15% cloud cover ({eo.originalScene?.cloudCoverPercent.toFixed(1)}%).
@@ -496,10 +502,10 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             {fireRisk && (
               <span className={cn(
                 'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
-                fireRisk.wuiRiskTier === 'EXTREME' ? 'bg-state-error/15 text-state-error' :
+                fireRisk.wuiRiskTier === 'EXTREME' ? 'bg-state-error-bg text-state-error' :
                 fireRisk.wuiRiskTier === 'HIGH' ? 'bg-layer-risk/15 text-layer-risk' :
-                fireRisk.wuiRiskTier === 'MODERATE' ? 'bg-state-warning/15 text-state-warning' :
-                'bg-state-success/15 text-state-success'
+                fireRisk.wuiRiskTier === 'MODERATE' ? 'bg-state-warning-bg text-state-warning' :
+                'bg-state-success-bg text-state-success'
               )}>
                 {fireRisk.wuiRiskTier} WUI
               </span>
@@ -601,10 +607,10 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               <div className="flex items-center gap-1.5">
                 <span className={cn(
                   'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase font-mono',
-                  eo.ndvi >= 0.4 ? 'bg-state-success/15 text-state-success' :
-                  eo.ndvi >= 0.2 ? 'bg-state-info/15 text-state-info' :
-                  eo.ndvi >= 0.1 ? 'bg-state-warning/15 text-state-warning' :
-                  'bg-state-error/15 text-state-error'
+                  eo.ndvi >= 0.4 ? 'bg-state-success-bg text-state-success' :
+                  eo.ndvi >= 0.2 ? 'bg-state-info-bg text-state-info' :
+                  eo.ndvi >= 0.1 ? 'bg-state-warning-bg text-state-warning' :
+                  'bg-state-error-bg text-state-error'
                 )}>
                   NDVI {eo.ndvi.toFixed(2)}
                 </span>

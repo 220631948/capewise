@@ -352,7 +352,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                       key={`${user.id || user.uid || 'user'}-${index}`} 
                       className={`transition-colors ${
                         hasInconsistency 
-                          ? 'bg-state-warning/5 dark:bg-state-warning/10 hover:bg-state-warning/10 border-l-4 border-l-state-warning' 
+                          ? 'bg-state-warning-bg hover:bg-state-warning-bg border-l-4 border-l-state-warning' 
                           : 'hover:bg-surface-50 dark:hover:bg-surface-900/10'
                       }`}
                     >
@@ -393,9 +393,9 @@ export const SuperAdminUsersPage: React.FC = () => {
                         <div className="flex flex-col gap-1 items-start">
                           <span className={`px-2 py-0.5 rounded text-[11px] font-mono tracking-wide font-bold inline-block border ${
                             user.role === 'super_admin'
-                              ? "bg-state-error-bg dark:bg-state-error/10 text-state-error border-state-error-border dark:border-state-error/20"
+                              ? "bg-state-error-bg text-state-error border-state-error-border"
                               : user.role === 'tenant_admin'
-                              ? "bg-state-warning-bg dark:bg-state-warning/10 text-state-warning border-state-warning-border dark:border-state-warning/20"
+                              ? "bg-state-warning-bg text-state-warning border-state-warning-border"
                               : "bg-primary-50 dark:bg-primary-500/10 text-primary-700 dark:text-primary-400 border-primary-100 dark:border-primary-500/20"
                           }`}>
                             {user.role?.toUpperCase()}
@@ -439,7 +439,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                             disabled={syncingUid === user.id}
                             className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold rounded-md cursor-pointer transition-all border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
                               hasInconsistency
-                                ? 'bg-state-warning-bg hover:bg-state-warning/20 text-state-warning border-state-warning-border shadow-xs'
+                                ? 'bg-state-warning-bg hover:bg-state-warning-bg text-state-warning border-state-warning-border shadow-xs'
                                 : 'bg-surface-50 dark:bg-surface-900 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-800'
                             }`}
                             title={`Sync roles for ${user.email}: reconcile Auth custom claims, SQL users, and Firestore`}
@@ -456,7 +456,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                             <button
                               onClick={() => startImpersonating(user.id, user.email)}
                               disabled={impingUid === user.id}
-                              className="inline-flex items-center gap-1.5 px-3 py-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[11px] font-semibold text-surface-700 dark:text-surface-300 rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                              className="inline-flex items-center gap-1.5 px-3 py-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[11px] font-semibold text-surface-700 dark:text-surface-300 rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                               title={`Impersonate user ${user.email}`}
                               aria-label={impingUid === user.id ? `Loading... impersonate ${user.email}` : `Impersonate user ${user.email}`}
                             >

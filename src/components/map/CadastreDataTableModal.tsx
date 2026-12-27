@@ -828,7 +828,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               <h2 id="cadastre-spreadsheet-title" className="text-base sm:text-lg font-bold text-white font-display flex flex-wrap items-center gap-2">
                 Cadastral Parcel & Valuation Spreadsheet
                 <span className="text-xs font-mono font-normal text-surface-400 bg-surface-800 px-2 py-0.5 rounded-full border border-surface-700">{filteredData.length} of {rawData.length} parcels</span>
-                {sortedData.length > 500 && <span className="text-[11px] font-mono font-normal text-state-warning bg-state-warning/10 border border-state-warning/20 px-2 py-0.5 rounded-full">Scroll windowing active (no virtualization under 500)</span>}
+                {sortedData.length > 500 && <span className="text-[11px] font-mono font-normal text-state-warning bg-state-warning-bg border border-state-warning-border px-2 py-0.5 rounded-full">Scroll windowing active (no virtualization under 500)</span>}
               </h2>
               <p className="text-xs text-surface-400 font-sans">Official City of Cape Town Cadastre (GV2025 Roll) · Hartebeesthoek94 / EPSG:4326 · MAP → TABLE → DETAIL → DEAL → EXPORT</p>
             </div>

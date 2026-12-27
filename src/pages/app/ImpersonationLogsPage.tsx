@@ -182,8 +182,8 @@ export const ImpersonationLogsPage: React.FC = () => {
                     <td className="py-4 px-4">
                       <span className={`px-2 py-0.5 rounded text-[9px] font-mono tracking-wide font-bold inline-block border ${
                         log.extra?.mode === 'read-only'
-                          ? "bg-state-warning-bg dark:bg-state-warning/10 text-state-warning border-state-warning-border dark:border-state-warning/20"
-                          : "bg-state-success-bg dark:bg-state-success/10 text-state-success border-state-success-border dark:border-state-success/20"
+                          ? "bg-state-warning-bg text-state-warning border-state-warning-border"
+                          : "bg-state-success-bg text-state-success border-state-success-border"
                       }`}>
                         {log.extra?.mode?.toUpperCase() || 'IMPERSONATE'}
                       </span>

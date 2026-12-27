@@ -308,9 +308,9 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               <span className={cn(
                 'text-[9px] font-mono font-bold px-2 py-0.5 rounded uppercase border',
                 deal.priority === 'High'
-                  ? 'bg-state-error/20 text-state-error border-state-error/30'
+                  ? 'bg-state-error-bg text-state-error border-state-error-border'
                   : deal.priority === 'Medium'
-                  ? 'bg-state-warning/20 text-state-warning border-state-warning/30'
+                  ? 'bg-state-warning-bg text-state-warning border-state-warning-border'
                   : 'bg-surface-800 text-surface-300 border-surface-700'
               )}>
                 {deal.priority}
@@ -420,7 +420,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               {dueDiligenceList.length > 0 && (
                 <span className={cn(
                   'text-[10px] px-1.5 py-0.2 rounded-full',
-                  isAllVerified ? 'bg-state-success/20 text-state-success' : 'bg-state-warning/20 text-state-warning'
+                  isAllVerified ? 'bg-state-success-bg text-state-success' : 'bg-state-warning-bg text-state-warning'
                 )}>
                   {dueDiligenceList.length - verifiedCount} open
                 </span>

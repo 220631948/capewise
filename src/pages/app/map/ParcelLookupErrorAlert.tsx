@@ -75,7 +75,7 @@ export const ParcelLookupErrorAlert: React.FC<ParcelLookupErrorAlertProps> = ({
           variant="outline"
           disabled={isRetrying}
           onClick={onRetry}
-          className="h-7 px-2.5 text-xs text-state-error border-state-error/40 hover:bg-state-error/10 focus-visible:ring-2 focus-visible:ring-focus-ring gap-1"
+          className="h-7 px-2.5 text-xs text-state-error border-state-error-border hover:bg-state-error-bg focus-visible:ring-2 focus-visible:ring-focus-ring gap-1"
         >
           <RefreshCw className={`h-3 w-3 ${isRetrying ? 'animate-spin' : ''}`} aria-hidden="true" />
           Retry

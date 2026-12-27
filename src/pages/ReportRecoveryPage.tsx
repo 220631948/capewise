@@ -154,7 +154,7 @@ export const ReportRecoveryPage: React.FC = () => {
         {expiredReason && (
           <div
             role="status"
-            className="rounded-xl border border-state-warning/40 bg-state-warning/10 p-4 flex items-start gap-3 text-sm text-surface-100"
+            className="rounded-xl border border-state-warning-border bg-state-warning-bg p-4 flex items-start gap-3 text-sm text-surface-100"
           >
             <Clock className="w-5 h-5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
             <p>
@@ -180,7 +180,7 @@ export const ReportRecoveryPage: React.FC = () => {
         {status === 'error' && (
           <div
             role="alert"
-            className="rounded-xl border border-state-error/40 bg-state-error/10 p-4 flex items-start gap-3 text-sm text-surface-100"
+            className="rounded-xl border border-state-error-border bg-state-error-bg p-4 flex items-start gap-3 text-sm text-surface-100"
           >
             <AlertCircle className="w-5 h-5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
             <p>{message}</p>

@@ -175,7 +175,7 @@ export const PrivacyPage: React.FC = () => {
         {/* Deletion */}
         <section className="bg-surface-900 border border-surface-800 rounded-xl p-6">
           <div className="flex items-start gap-3">
-            <div className="w-8 h-8 rounded bg-state-error/20 flex items-center justify-center shrink-0 text-state-error">
+            <div className="w-8 h-8 rounded bg-state-error-bg flex items-center justify-center shrink-0 text-state-error">
               <Trash2 className="w-4 h-4" />
             </div>
             <div>

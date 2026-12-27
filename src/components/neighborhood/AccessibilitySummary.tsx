@@ -142,7 +142,7 @@ export const AccessibilitySummary: React.FC<AccessibilitySummaryProps> = ({
 
       {/* Cape Town Transit Reality Caveat */}
       {transitSummary?.caveat && (
-        <div className="flex items-start gap-2.5 p-3 rounded-lg bg-state-warning/10 border border-state-warning/20 text-state-warning">
+        <div className="flex items-start gap-2.5 p-3 rounded-lg bg-state-warning-bg border border-state-warning-border text-state-warning">
           <Info className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
           <div className="text-xs leading-relaxed">
             <span className="font-semibold">Cape Town Transit Coverage Note:</span>{' '}

@@ -577,7 +577,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                 onClick={() => setShowCancelConfirm(true)}
                 disabled={canceling}
                 data-testid="cancel-auto-renewal-btn"
-                className="text-xs text-state-error border-state-error-border hover:bg-state-error/15"
+                className="text-xs text-state-error border-state-error-border hover:bg-state-error-bg"
               >
                 <XCircle className="w-3.5 h-3.5 mr-1.5" />
                 Cancel Auto-Renewal

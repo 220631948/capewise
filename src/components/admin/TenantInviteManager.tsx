@@ -509,7 +509,7 @@ export const TenantInviteManager: React.FC = () => {
                               title="Revoke invitation"
                               onClick={() => handleRevoke(inv.code)}
                               disabled={revokingCode === inv.code}
-                              className="hover:bg-state-error/15 text-state-error"
+                              className="hover:bg-state-error-bg text-state-error"
                             />
                           )}
                         </div>
