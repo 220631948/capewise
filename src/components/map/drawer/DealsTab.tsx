@@ -235,7 +235,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-              <h3 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
+              <h3 className="text-xs font-semibold text-fg-primary">
                 Analyst Notebook
               </h3>
             </div>
@@ -254,9 +254,9 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
 
           {/* Annotations List */}
           {featureAnnotations.length === 0 ? (
-            <div className="p-8 text-center border-2 border-dashed border-surface-200 dark:border-surface-800 rounded-xl flex flex-col items-center justify-center">
+            <div className="p-8 text-center border-2 border-dashed border-border-default rounded-xl flex flex-col items-center justify-center">
               <MessageSquare className="h-6 w-6 text-surface-400 mb-2" />
-              <p className="text-xs text-surface-600 dark:text-surface-400">
+              <p className="text-xs text-fg-secondary">
                 No pinned annotations attached to ERF {feature.erfNumber || feature.id}.
               </p>
               <p className="text-[11px] text-surface-500 mt-0.5">
@@ -290,11 +290,11 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
 
         {/* 2. CRM Acquisition Deals Sub-module */}
         <TabsContent value="crm" className="mt-0 space-y-4">
-          <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
+          <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-                <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
+                <h4 className="text-xs font-semibold text-fg-primary">
                   CRM Acquisition Pipeline
                 </h4>
               </div>
@@ -303,7 +303,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               </span>
             </div>
 
-            <p className="text-xs text-surface-600 dark:text-surface-400 leading-relaxed">
+            <p className="text-xs text-fg-secondary leading-relaxed">
               Convert ERF {feature.erfNumber || feature.id} into a tracked investment acquisition opportunity.
               Track due diligence checklists, statutory underwriting snapshots, and expected closing milestones.
             </p>
@@ -328,11 +328,11 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
 
         {/* 3. Site Assembly Studio Sub-module */}
         <TabsContent value="assembly" className="mt-0 space-y-4">
-          <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
+          <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-                <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
+                <h4 className="text-xs font-semibold text-fg-primary">
                   Site Assembly & Cadastral Union
                 </h4>
               </div>
@@ -341,7 +341,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               </span>
             </div>
 
-            <p className="text-xs text-surface-600 dark:text-surface-400 leading-relaxed">
+            <p className="text-xs text-fg-secondary leading-relaxed">
               Consolidate adjacent cadastral parcels to model boundary dissolution, aggregate site footprint,
               and unutilized bulk development headroom under DMS 2015.
             </p>
@@ -371,9 +371,9 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               />
             </Suspense>
           ) : (
-            <div className="p-8 text-center border-2 border-dashed border-surface-200 dark:border-surface-800 rounded-xl space-y-2">
+            <div className="p-8 text-center border-2 border-dashed border-border-default rounded-xl space-y-2">
               <Layers className="h-6 w-6 text-surface-400 mx-auto" />
-              <p className="text-xs font-medium text-surface-700 dark:text-surface-300">
+              <p className="text-xs font-medium text-fg-secondary">
                 No parcels assembled yet
               </p>
               <p className="text-[11px] text-surface-500 max-w-xs mx-auto">
@@ -385,11 +385,11 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
 
         {/* 4. SARS Section 13quat UDZ Tax Studio Sub-module */}
         <TabsContent value="tax" className="mt-0 space-y-4">
-          <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-2 shadow-xs">
+          <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-2 shadow-xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Calculator className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-                <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
+                <h4 className="text-xs font-semibold text-fg-primary">
                   SARS Section 13quat UDZ Tax Incentive
                 </h4>
               </div>
@@ -399,8 +399,8 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             </div>
 
             {/* Statutory Precision Advisory */}
-            <div className="rounded-lg bg-surface-100/70 dark:bg-surface-800/80 p-3 text-[11px] text-surface-600 dark:text-surface-300 space-y-1.5 border border-surface-200/60 dark:border-surface-700/50">
-              <div className="flex items-center gap-1.5 font-semibold text-surface-800 dark:text-surface-200">
+            <div className="rounded-lg bg-muted/70 p-3 text-[11px] text-fg-secondary space-y-1.5 border border-border-default/60">
+              <div className="flex items-center gap-1.5 font-semibold text-fg-primary">
                 <Info className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" />
                 <span>Statutory Allowances & Deemed Capex Limits:</span>
               </div>
@@ -445,13 +445,13 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
 
         {/* 5. Side-by-Side Comparison Sub-module */}
         <TabsContent value="compare" className="mt-0 space-y-4">
-          <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 flex flex-col gap-3 shadow-xs">
+          <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 flex flex-col gap-3 shadow-xs">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5 uppercase font-mono">
+              <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5 uppercase font-mono">
                 <Scale className="w-4 h-4 text-primary-500" />
                 Compare Session
               </span>
-              <span className="text-[10px] text-surface-500 bg-surface-200/60 dark:bg-surface-800 px-2 py-0.5 rounded-full font-semibold tabular-nums font-mono">
+              <span className="text-[10px] text-surface-500 bg-muted/60 px-2 py-0.5 rounded-full font-semibold tabular-nums font-mono">
                 {compareItems.length} Saved in List
               </span>
             </div>
@@ -466,7 +466,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
 
           {/* Secondary compare target selector when multiple parcels are compared */}
           {otherCompareParcels.length > 1 && (
-            <div className="flex items-center justify-between p-3 rounded-xl bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/60 dark:border-surface-700 text-xs">
+            <div className="flex items-center justify-between p-3 rounded-xl bg-muted/70 border border-border-default/60 text-xs">
               <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">
                 Compare Target:
               </span>
@@ -474,7 +474,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                 value={selectedCompIndex}
                 onChange={(e) => setSelectedCompIndex(Number(e.target.value))}
                 aria-label="Select property to compare against"
-                className="text-xs bg-surface-50 dark:bg-surface-900 border border-border-control rounded-lg px-2.5 py-1.5 font-mono font-medium min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                className="text-xs bg-elevated border border-border-control rounded-lg px-2.5 py-1.5 font-mono font-medium min-h-[44px] text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
                 {otherCompareParcels.map((p, idx) => (
                   <option key={p.id || idx} value={idx}>
@@ -487,12 +487,12 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
 
           {!hasRealCompTarget ? (
             /* Empty state: no sourced second parcel, so no audit table or variance chart. */
-            <div className="p-4 rounded-xl border border-dashed border-surface-300 dark:border-surface-700 bg-surface-50/60 dark:bg-surface-900/60 text-center space-y-2">
+            <div className="p-4 rounded-xl border border-dashed border-border-default bg-elevated/60 text-center space-y-2">
               <Scale className="w-5 h-5 mx-auto text-surface-400" aria-hidden="true" />
-              <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
+              <h4 className="text-xs font-bold text-fg-primary tracking-wider uppercase font-mono">
                 Side-By-Side Property Audit
               </h4>
-              <p className="text-xs text-surface-600 dark:text-surface-400">
+              <p className="text-xs text-fg-secondary">
                 Add a second parcel to Compare to see sourced valuation, extent and zoning variance.
               </p>
               <p className="text-[10px] text-surface-500">
@@ -502,28 +502,28 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           ) : (
             <div className="space-y-4">
             <div className="space-y-2">
-            <h4 id="side-by-side-property-audit-heading" className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
+            <h4 id="side-by-side-property-audit-heading" className="text-xs font-bold text-fg-primary tracking-wider uppercase font-mono">
               Side-By-Side Property Audit
             </h4>
-            <div className="border border-surface-200/80 dark:border-surface-800 rounded-xl overflow-hidden shadow-xs bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs">
+            <div className="border border-border-default/80 rounded-xl overflow-hidden shadow-xs bg-elevated/80 backdrop-blur-xs">
               <Table disableWrapper aria-labelledby="side-by-side-property-audit-heading" className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-surface-100/60 dark:bg-surface-800/60 border-b border-surface-200/80 dark:border-surface-800 text-surface-500 font-semibold uppercase tracking-wider text-[10px] font-mono">
+                  <tr className="bg-muted/60 border-b border-border-default/80 text-surface-500 font-semibold uppercase tracking-wider text-[10px] font-mono">
                     <TableHead className="h-auto p-2.5 font-semibold text-inherit">Attribute</TableHead>
                     <TableHead className="h-auto p-2.5 font-semibold text-primary-600 dark:text-primary-400 bg-primary-500/10">
                       {currentKey}
                     </TableHead>
-                    <TableHead className="h-auto p-2.5 font-semibold text-surface-700 dark:text-surface-300">{compKey}</TableHead>
+                    <TableHead className="h-auto p-2.5 font-semibold text-fg-secondary">{compKey}</TableHead>
                     <TableHead className="h-auto p-2.5 font-semibold text-inherit text-right">Variance</TableHead>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-surface-100 dark:divide-surface-800 font-medium text-surface-700 dark:text-surface-300">
+                <tbody className="divide-y divide-border-default font-medium text-fg-secondary">
                   <tr>
                     <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">Valuation</td>
-                    <td className="p-2.5 bg-primary-500/5 text-surface-900 dark:text-surface-100 font-bold tabular-nums font-mono">
+                    <td className="p-2.5 bg-primary-500/5 text-fg-primary font-bold tabular-nums font-mono">
                       R {(currentVal / 1000000).toFixed(2)}M
                     </td>
-                    <td className="p-2.5 text-surface-900 dark:text-surface-100 font-bold tabular-nums font-mono">
+                    <td className="p-2.5 text-fg-primary font-bold tabular-nums font-mono">
                       R {(compVal / 1000000).toFixed(2)}M
                     </td>
                     <td
@@ -560,7 +560,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                       </span>
                     </td>
                     <td className="p-2.5">
-                      <span className="bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 px-1.5 py-0.5 rounded font-mono text-[11px] font-bold border border-surface-300/40 dark:border-surface-700">
+                      <span className="bg-muted/80 text-fg-secondary px-1.5 py-0.5 rounded font-mono text-[11px] font-bold border border-border-default/40">
                         {compItem.zoning || 'SR1'}
                       </span>
                     </td>
@@ -573,7 +573,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                     <td className="p-2.5 bg-primary-500/5 font-bold text-primary-700 dark:text-primary-300 tabular-nums font-mono">
                       R {currentPsm.toLocaleString()}
                     </td>
-                    <td className="p-2.5 font-bold text-surface-900 dark:text-surface-100 tabular-nums font-mono">
+                    <td className="p-2.5 font-bold text-fg-primary tabular-nums font-mono">
                       R {compPsm.toLocaleString()}
                     </td>
                     <td
@@ -593,10 +593,10 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
 
           {/* Visual Recharts BarChart Variance */}
           <div className="space-y-2">
-            <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
+            <h4 className="text-xs font-bold text-fg-primary tracking-wider uppercase font-mono">
               Visual Variance Analysis
             </h4>
-            <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs border border-surface-200/80 dark:border-surface-800 rounded-xl p-3 relative h-[220px] w-full shadow-xs">
+            <div className="bg-elevated/80 backdrop-blur-xs border border-border-default/80 rounded-xl p-3 relative h-[220px] w-full shadow-xs">
               <AccessibleChartContainer
                 label="Visual variance analysis bar chart"
                 summary={`Compares ${currentKey} (R ${Math.round(currentVal / 1000).toLocaleString()}k valuation, ${Math.round(currentArea).toLocaleString()} m²) against ${compKey} (R ${Math.round(compVal / 1000).toLocaleString()}k valuation, ${Math.round(compArea).toLocaleString()} m²).`}

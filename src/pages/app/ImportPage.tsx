@@ -59,6 +59,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { Table, TableHead } from '@/components/ui/Table';
 import { Link, useSearchParams } from 'react-router';
 import {
@@ -1965,15 +1966,16 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="inline-flex items-center gap-2 text-xs text-surface-700">
-                        <input
-                          type="checkbox"
+                      <div className="inline-flex min-h-6 items-center gap-2 text-xs text-surface-700">
+                        <Checkbox
+                          id="import-watchlist-alerts"
                           checked={watchlistAlertsEnabled}
-                          onChange={(e) => setWatchlistAlertsEnabled(e.target.checked)}
-                          className="rounded border-border-control text-primary-600 focus:ring-focus-ring"
+                          onCheckedChange={(checked) => setWatchlistAlertsEnabled(checked === true)}
                         />
-                        Enable match alerts for this watchlist
-                      </label>
+                        <label htmlFor="import-watchlist-alerts" className="min-h-6 inline-flex items-center cursor-pointer">
+                          Enable match alerts for this watchlist
+                        </label>
+                      </div>
                       <div className="flex items-center gap-2">
                         <Button
                           type="button"
@@ -2028,12 +2030,10 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                             <td className="px-2.5 py-2 font-mono text-surface-600">
                               <div className="flex items-center gap-1.5">
                                 {isRetryable && (
-                                  <input
-                                    type="checkbox"
+                                  <Checkbox
                                     checked={isChecked}
-                                    onChange={() => handleToggleRetryRow(item.row)}
+                                    onCheckedChange={() => handleToggleRetryRow(item.row)}
                                     aria-label={`Select row ${item.row} for retry`}
-                                    className="rounded border-border-control text-primary-600 focus:ring-focus-ring"
                                   />
                                 )}
                                 <span>#{item.row}</span>

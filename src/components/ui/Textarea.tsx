@@ -24,8 +24,10 @@
  *     Themed <textarea> element
  *
  * CHANGE NOTES:
- *   - Min-height 80px; dark-mode styling via surface tokens
- *   - Added focus-visible:ring-2 focus:ring-focus-ring; placeholder AA (surface-500/400) (2026-09)
+ *   - 2026-12-27: Migrated from double-inverted dark:bg-surface-900 / dark:text-surface-50
+ *     to canonical semantic tokens (bg-elevated, text-fg-primary, border-border-default).
+ *   - Min-height 80px; dark-mode styling via semantic tokens
+ *   - Added focus-visible:ring-2 focus:ring-focus-ring; placeholder AA (2026-09)
  *
  * AI AGENT NOTES:
  *   - Keep consistent with Input.tsx styling conventions
@@ -41,7 +43,7 @@ const Textarea = ({ className, ref, ...props }: TextareaProps) => {
   return (
     <textarea
       className={cn(
-        "flex min-h-[80px] w-full rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-sm shadow-sm text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 disabled:cursor-not-allowed disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 focus-visible:border-primary-500",
+        "flex min-h-[80px] w-full rounded-lg border border-border-control bg-elevated px-3 py-2 text-sm shadow-sm text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 disabled:cursor-not-allowed disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 focus-visible:border-primary-500",
         className
       )}
       ref={ref}

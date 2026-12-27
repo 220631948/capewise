@@ -57,6 +57,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { Input } from '@/components/ui/Input';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
@@ -612,38 +613,44 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                          const isSelected = preferredLayers.includes(source.sourceId);
                          const isDisabled = isSaving || (!isSelected && preferredLayers.length >= CRITICAL_LAYER_COUNT);
                          return (
-                           <label
+                           <div
                              key={source.sourceId}
-                             className={`flex items-center gap-3 ${isDisabled && !isSelected ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+                             className={`flex min-h-6 items-center gap-3 ${isDisabled && !isSelected ? 'cursor-not-allowed opacity-60' : ''}`}
                            >
-                              <input 
+                              <Checkbox
                                  id={`layer-pref-${source.sourceId}`}
                                  name={`layerPref_${source.sourceId}`}
-                                 type="checkbox" 
-                                 checked={isSelected} 
-                                 onChange={() => toggleLayerPreference(source.sourceId)}
+                                 checked={isSelected}
+                                 onCheckedChange={() => toggleLayerPreference(source.sourceId)}
                                  aria-label={source.name}
-                                 className="rounded border-border-control text-primary-600 focus:ring-primary-500"
                                  disabled={isDisabled}
                               />
-                              <span className="text-sm font-medium text-surface-900">{source.name}</span>
-                           </label>
+                              <label
+                                htmlFor={`layer-pref-${source.sourceId}`}
+                                className={`min-h-6 inline-flex items-center text-sm font-medium text-surface-900 ${isDisabled && !isSelected ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                              >
+                                {source.name}
+                              </label>
+                           </div>
                          );
                       })}
                       {legacyExtraLayers.map(layerId => (
-                         <label key={layerId} className="flex items-center gap-3 cursor-pointer">
-                            <input
+                         <div key={layerId} className="flex min-h-6 items-center gap-3">
+                            <Checkbox
                                id={`layer-pref-${layerId}`}
                                name={`layerPref_${layerId}`}
-                               type="checkbox"
                                checked
-                               onChange={() => toggleLayerPreference(layerId)}
+                               onCheckedChange={() => toggleLayerPreference(layerId)}
                                aria-label={layerId}
-                               className="rounded border-border-control text-primary-600 focus:ring-primary-500"
                                disabled={isSaving}
                             />
-                            <span className="text-sm font-medium text-surface-900">{layerId}</span>
-                         </label>
+                            <label
+                              htmlFor={`layer-pref-${layerId}`}
+                              className="min-h-6 inline-flex items-center text-sm font-medium text-surface-900 cursor-pointer"
+                            >
+                              {layerId}
+                            </label>
+                         </div>
                       ))}
                    </div>
                 </div>

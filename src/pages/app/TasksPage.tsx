@@ -44,7 +44,7 @@
 import React, { useState, useEffect } from 'react';
 import { useTasks, Task } from '@/hooks/useTasks';
 import { CheckSquare, GripVertical, Plus, Trash2, Edit2, Check, AlertTriangle, Calendar, Flag, Search, ChevronDown, ChevronRight, ListChecks } from 'lucide-react';
-import { Button, Card, Input, Textarea, Badge } from '@/components/ui';
+import { Button, Card, IconButton, Input, Textarea, Badge } from '@/components/ui';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
@@ -263,13 +263,14 @@ const SortableTaskItem = ({
     >
       <div className="flex items-start gap-3 w-full">
         {!isSubtask && subtaskCount > 0 && (
-          <button 
+          <IconButton
+            type="button"
+            size="compact"
+            icon={isExpanded ? ChevronDown : ChevronRight}
+            label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
             onClick={onToggleExpand}
-            aria-label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
-            className="mt-1 p-1 hover:bg-surface-100 rounded text-surface-400 hover:text-primary-600 transition-colors"
-          >
-            {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-          </button>
+            className="mt-1 hover:bg-surface-100 rounded text-surface-400 hover:text-primary-600"
+          />
         )}
         
         <div

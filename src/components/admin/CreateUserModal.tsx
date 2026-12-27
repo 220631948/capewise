@@ -56,6 +56,7 @@
 import React, { useState } from 'react';
 import { UserPlus, X, Loader2, Key } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 
@@ -129,9 +130,15 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
               Create a new user account and assign a workspace role.
             </DialogDescription>
           </div>
-          <button onClick={onClose} aria-label="Close dialog" className="text-surface-400 hover:text-surface-600">
-            <X className="w-5 h-5" />
-          </button>
+          <IconButton
+            type="button"
+            size="compact"
+            icon={X}
+            label="Close dialog"
+            onClick={onClose}
+            iconClassName="w-5 h-5"
+            className="text-surface-400 hover:text-surface-600"
+          />
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">

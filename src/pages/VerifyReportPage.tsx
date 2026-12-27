@@ -43,6 +43,7 @@ import {
 import { Badge } from '@/components/ui/Badge';
 import type { SanitizedPublicVerification } from '@/services/reports/ReportVerificationService';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 
 export function formatVerificationTimestamp(verifiedAt?: string | null): string | null {
   if (!verifiedAt || !Number.isFinite(Date.parse(verifiedAt))) {
@@ -264,21 +265,26 @@ export const VerifyReportPage: React.FC = () => {
 
         {/* Error Alert */}
         {error && (
-          <InlineAlert
-            variant="error"
-            title={<h3 className="font-semibold text-state-error">Seal Not Registered</h3>}
-            icon={<ShieldAlert className="w-6 h-6 text-state-error shrink-0 mt-0.5" aria-hidden="true" />}
-            className="rounded-xl p-5 gap-4"
-          >
-            <p className="text-sm">{error}</p>
-            <p className="text-xs text-state-error pt-1">
-              Please double-check the 8-character code printed in your PDF footer or scan the QR code again.
-            </p>
-          </InlineAlert>
+          <HeadingSection>
+            <InlineAlert
+              variant="error"
+              title="Seal Not Registered"
+              titleAsHeading
+              titleClassName="font-semibold text-state-error"
+              icon={<ShieldAlert className="w-6 h-6 text-state-error shrink-0 mt-0.5" aria-hidden="true" />}
+              className="rounded-xl p-5 gap-4"
+            >
+              <p className="text-sm">{error}</p>
+              <p className="text-xs text-state-error pt-1">
+                Please double-check the 8-character code printed in your PDF footer or scan the QR code again.
+              </p>
+            </InlineAlert>
+          </HeadingSection>
         )}
 
         {/* Verification Result Card */}
         {verification && (
+          <HeadingSection>
           <div className="bg-surface-900 border border-surface-800 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
             
             {/* Top Status Banner */}
@@ -306,12 +312,12 @@ export const VerifyReportPage: React.FC = () => {
                 )}
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-xl font-bold text-surface-50">
+                    <SectionHeading className="text-xl font-bold text-surface-50">
                       {verification.status === 'verified' && verification.artifactVerified === true && 'Cryptographically Verified'}
                       {verification.status === 'verified' && verification.artifactVerified !== true && 'Registered — Artifact Bytes Not Checked'}
                       {verification.status === 'tampered' && 'Integrity Mismatch Detected'}
                       {verification.status === 'unregistered' && 'Unregistered Digest'}
-                    </h2>
+                    </SectionHeading>
                     <Badge
                       variant={
                         verification.status === 'verified' && verification.artifactVerified === true
@@ -389,11 +395,12 @@ export const VerifyReportPage: React.FC = () => {
             </div>
 
             {/* Decoupled Statutory Claims */}
+            <HeadingSection>
             <div className="space-y-3">
-              <h3 className="text-sm font-semibold text-surface-300 uppercase tracking-wider flex items-center gap-2">
+              <SectionHeading className="text-sm font-semibold text-surface-300 uppercase tracking-wider flex items-center gap-2">
                 <Scale className="w-4 h-4 text-state-success" />
                 Decoupled Statutory & Authenticity Claims
-              </h3>
+              </SectionHeading>
               
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3.5 rounded-xl bg-surface-950 border border-surface-800 space-y-1">
@@ -437,14 +444,16 @@ export const VerifyReportPage: React.FC = () => {
                 </div>
               </div>
             </div>
+            </HeadingSection>
 
             {/* Artifact Byte Verification Dropzone */}
+            <HeadingSection>
             <div className="pt-4 border-t border-surface-800 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="text-sm font-semibold text-surface-200">
+                  <SectionHeading className="text-sm font-semibold text-surface-200">
                     Verify Physical PDF Document
-                  </h3>
+                  </SectionHeading>
                   <p className="text-xs text-surface-400">
                     Drag and drop your PDF to compute its SHA-256 fingerprint client-side via WebCrypto.
                   </p>
@@ -495,6 +504,7 @@ export const VerifyReportPage: React.FC = () => {
                 </div>
               )}
             </div>
+            </HeadingSection>
 
             {/* Technical Identifiers Footer */}
             <div className="pt-4 border-t border-surface-800 text-xs text-surface-500 flex flex-col sm:flex-row justify-between gap-2 font-mono">
@@ -503,6 +513,7 @@ export const VerifyReportPage: React.FC = () => {
             </div>
 
           </div>
+          </HeadingSection>
         )}
 
       </div>
