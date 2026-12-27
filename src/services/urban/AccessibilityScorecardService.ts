@@ -200,7 +200,7 @@ function isAmenityPoint(amenity: AccessibilityAmenity): boolean {
   return Boolean(
     amenity &&
       typeof amenity.id === 'string' &&
-      Object.prototype.hasOwnProperty.call(emptyAmenityCounts(), amenity.category) &&
+      Object.hasOwn(emptyAmenityCounts(), amenity.category) &&
       amenity.geometry?.type === 'Feature' &&
       amenity.geometry.geometry?.type === 'Point'
   );

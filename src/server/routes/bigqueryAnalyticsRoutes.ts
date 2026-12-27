@@ -156,7 +156,7 @@ export function validateBigQueryTemplateRequest(body: unknown): BigQueryValidati
     return { ok: false, error: 'Request body must be a JSON object with a valid templateId.' };
   }
 
-  if (Object.prototype.hasOwnProperty.call(body, 'query')) {
+  if (Object.hasOwn(body, 'query')) {
     return {
       ok: false,
       error: 'Raw SQL queries are not permitted. Provide an allowlisted templateId instead.',
@@ -166,7 +166,7 @@ export function validateBigQueryTemplateRequest(body: unknown): BigQueryValidati
   const rawTemplateId = body.templateId;
   if (
     typeof rawTemplateId !== 'string' ||
-    !Object.prototype.hasOwnProperty.call(BIGQUERY_ANALYTICS_TEMPLATES, rawTemplateId)
+    !Object.hasOwn(BIGQUERY_ANALYTICS_TEMPLATES, rawTemplateId)
   ) {
     return {
       ok: false,
@@ -195,7 +195,7 @@ export function validateBigQueryTemplateRequest(body: unknown): BigQueryValidati
   }
 
   let limit = template.defaultLimit;
-  if (Object.prototype.hasOwnProperty.call(paramsObj, 'limit') && paramsObj.limit !== undefined) {
+  if (Object.hasOwn(paramsObj, 'limit') && paramsObj.limit !== undefined) {
     const candidate = paramsObj.limit;
     if (
       typeof candidate !== 'number' ||

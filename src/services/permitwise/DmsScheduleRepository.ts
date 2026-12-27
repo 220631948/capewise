@@ -57,7 +57,7 @@ export class InMemoryDmsScheduleRepository implements DmsScheduleRepository {
     }
 
     // Fail-closed: only return rules if normalized code is in the 12 covered zones
-    if (Object.prototype.hasOwnProperty.call(DMS_2015_RULES_MATRIX, normalized)) {
+    if (Object.hasOwn(DMS_2015_RULES_MATRIX, normalized)) {
       return DMS_2015_RULES_MATRIX[normalized];
     }
 
