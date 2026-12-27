@@ -257,7 +257,7 @@ export const SignInPage = () => {
                     <button 
                       type="button" 
                       onClick={openPasswordRecovery}
-                      className="text-xs text-primary-400 hover:text-primary-300 font-bold transition-colors uppercase tracking-widest"
+                      className="inline-flex min-h-6 items-center target-min-24 text-xs text-primary-400 hover:text-primary-300 font-bold transition-colors uppercase tracking-widest"
                     >
                       {AUTH_COPY.credentialAlertResetLink} &rarr;
                     </button>
@@ -411,7 +411,7 @@ export const SignInPage = () => {
           <CardFooter className="flex flex-col gap-5 bg-surface-50/[0.02] p-8 pt-6 border-t border-surface-700/40">
              <div className="text-center w-full">
               <p className="text-xs text-surface-200 font-light">
-                New to CapeWise? <Link to="/sign-up" state={location.state} className="text-primary-400 hover:text-primary-300 font-medium transition-colors">Create an account</Link>
+                New to CapeWise? <Link to="/sign-up" state={location.state} className="inline-prose-link">Create an account</Link>
               </p>
             </div>
             <div className="flex w-full items-center justify-center gap-4">

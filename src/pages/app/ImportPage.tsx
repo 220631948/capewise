@@ -2166,7 +2166,7 @@ export const ImportPage = ({
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="inline-flex items-center gap-2 text-xs text-surface-700">
+                      <label className="inline-flex min-h-6 min-w-6 items-center gap-2 text-xs text-surface-700 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={watchlistAlertsEnabled}
@@ -2229,13 +2229,15 @@ export const ImportPage = ({
                             <td className="px-2.5 py-2 font-mono text-surface-600">
                               <div className="flex items-center gap-1.5">
                                 {isRetryable && (
-                                  <input
-                                    type="checkbox"
-                                    checked={isChecked}
-                                    onChange={() => handleToggleRetryRow(item.row)}
-                                    aria-label={`Select row ${item.row} for retry`}
-                                    className="rounded border-surface-300 text-primary-600 focus:ring-focus-ring"
-                                  />
+                                  <label className="inline-flex min-h-6 min-w-6 items-center justify-center cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={isChecked}
+                                      onChange={() => handleToggleRetryRow(item.row)}
+                                      aria-label={`Select row ${item.row} for retry`}
+                                      className="rounded border-surface-300 text-primary-600 focus:ring-focus-ring"
+                                    />
+                                  </label>
                                 )}
                                 <span>#{item.row}</span>
                               </div>

@@ -130,3 +130,55 @@ test('Audited checkboxes use the shared Checkbox primitive (24x24px)', () => {
   const permitwiseMatches = permitwise.match(/<Checkbox\b[\s\S]*?id="opp-sim-/g) || [];
   assert.equal(permitwiseMatches.length, 4, 'Expected all 4 OpportunityScoreCard constraints to use shared <Checkbox>');
 });
+
+test('Confirmed SC 2.5.8 map controls enforce 24px minimum dimensions via Technique C42', () => {
+  const municipalitySrc = readSource('src/components/map/MunicipalitySelector.tsx');
+  const clearIdx = municipalitySrc.indexOf('aria-label="Clear municipality filter"');
+  assert.ok(clearIdx !== -1, 'Expected Clear municipality filter button in MunicipalitySelector.tsx');
+  const clearSnippet = municipalitySrc.slice(Math.max(0, clearIdx - 320), clearIdx + 120);
+  assert.match(clearSnippet, /\bmin-h-6\b/, 'Expected min-h-6 on MunicipalitySelector clear button');
+  assert.match(clearSnippet, /\bmin-w-6\b/, 'Expected min-w-6 on MunicipalitySelector clear button');
+  const containerSnippet = municipalitySrc.slice(Math.max(0, clearIdx - 1700), clearIdx);
+  assert.match(containerSnippet, /\bgap-1\b/, 'Expected explicit gap spacing between dropdown and clear buttons');
+
+  const mapSrc = readSource('src/pages/app/MapPage.tsx');
+  const markerIdx = mapSrc.indexOf('key={`similar-marker-${m.id}`}');
+  assert.ok(markerIdx !== -1, 'Expected similar-marker button in MapPage.tsx');
+  const markerSnippet = mapSrc.slice(markerIdx, markerIdx + 600);
+  assert.match(markerSnippet, /\bmin-h-6\b/, 'Expected min-h-6 on clustered similar parcel marker button');
+
+  const dismissIdx = mapSrc.indexOf('aria-label="Dismiss offline warning"');
+  assert.ok(dismissIdx !== -1, 'Expected Dismiss offline warning button in MapPage.tsx');
+  const dismissSnippet = mapSrc.slice(Math.max(0, dismissIdx - 260), dismissIdx + 120);
+  assert.match(dismissSnippet, /\bmin-h-6\b/, 'Expected min-h-6 on offline warning dismiss button');
+  assert.match(dismissSnippet, /\bmin-w-6\b/, 'Expected min-w-6 on offline warning dismiss button');
+});
+
+test('Native checkboxes in ImportPage, DepartureDeltaSimulator, and ProfilePage sit inside >=24px label wrappers', () => {
+  const importSrc = readSource('src/pages/app/ImportPage.tsx');
+  const alertsIdx = importSrc.indexOf('Enable match alerts for this watchlist');
+  assert.ok(alertsIdx !== -1, 'Expected watchlist alerts checkbox in ImportPage.tsx');
+  const alertsSnippet = importSrc.slice(Math.max(0, alertsIdx - 560), alertsIdx + 80);
+  assert.match(alertsSnippet, /<label[^>]*min-h-6[^>]*min-w-6/, 'Expected min-h-6 min-w-6 label wrapper on watchlist alerts checkbox');
+
+  const retryIdx = importSrc.indexOf('Select row ${item.row} for retry');
+  assert.ok(retryIdx !== -1, 'Expected retry row checkbox in ImportPage.tsx');
+  const retrySnippet = importSrc.slice(Math.max(0, retryIdx - 480), retryIdx + 160);
+  assert.match(retrySnippet, /<label[^>]*min-h-6[^>]*min-w-6/, 'Expected min-h-6 min-w-6 label wrapper on standalone table retry checkbox');
+
+  const departureSrc = readSource('src/components/planning/permitwise/DepartureDeltaSimulator.tsx');
+  for (const stateName of ['simHeritage', 'simCoastal', 'simFlood', 'simRoad']) {
+    const idx = departureSrc.indexOf(`checked={${stateName}}`);
+    assert.ok(idx !== -1, `Expected ${stateName} checkbox in DepartureDeltaSimulator.tsx`);
+    const snippet = departureSrc.slice(Math.max(0, idx - 220), idx + 80);
+    assert.match(snippet, /<label[^>]*min-h-6[^>]*min-w-6/, `Expected min-h-6 min-w-6 label wrapper for ${stateName}`);
+  }
+
+  const profileSrc = readSource('src/pages/app/ProfilePage.tsx');
+  for (const anchor of ['id={`layer-pref-${source.sourceId}`}', 'id={`layer-pref-${layerId}`}']) {
+    const idx = profileSrc.indexOf(anchor);
+    assert.ok(idx !== -1, `Expected ${anchor} checkbox in ProfilePage.tsx`);
+    const snippet = profileSrc.slice(Math.max(0, idx - 420), idx + 80);
+    assert.match(snippet, /<label[\s\S]*?min-h-6[\s\S]*?min-w-6/, `Expected min-h-6 min-w-6 label wrapper for ${anchor}`);
+  }
+});
