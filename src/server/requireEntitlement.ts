@@ -110,7 +110,16 @@ export function createRequireEntitlement(
   featureKey: string,
   options: EntitlementOptions = {}
 ) {
-  return async (req: Request & { auth?: any }, res: Response, next: NextFunction): Promise<void> => {
+  return async (
+    req: Request & {
+      auth?: {
+        identity?: { tenantId?: string; role?: string; isSuperAdmin?: boolean };
+        token?: { plan?: string };
+      };
+    },
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
     // 1. If unauthenticated, pass through to let requireAuth reject with 401
     if (!req.auth || !req.auth.identity) {
       return next();
@@ -192,7 +201,7 @@ export function createRequireEntitlement(
       }
 
       return next();
-    } catch (err: any) {
+    } catch {
       res.status(500).json({
         error: 'Failed to verify commercial entitlement',
         code: 'ENTITLEMENT_CHECK_FAILED',

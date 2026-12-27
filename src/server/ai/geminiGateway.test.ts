@@ -43,6 +43,7 @@ import {
   enforceTenantQuotaGate,
   generateContentViaGateway,
 } from './geminiGateway.ts';
+import type { SubscriptionRecord } from '../../services/billing/types.ts';
 import { checkAdvancedAiEntitlement } from '../requireEntitlement.ts';
 
 test('validateClientModel defaults omitted model and rejects unallowlisted or non-string models', () => {
@@ -124,7 +125,7 @@ test('enforceTenantQuotaGate fails closed with 503 when db is null or throws, an
         },
       }),
     }),
-  } as any;
+  } as unknown as Parameters<typeof enforceTenantQuotaGate>[0];
   const errDecision = await enforceTenantQuotaGate(failingDb, 'tenant-a');
   assert.equal(errDecision.allowed, false);
   if (!errDecision.allowed) {
@@ -138,7 +139,7 @@ test('enforceTenantQuotaGate fails closed with 503 when db is null or throws, an
         get: async () => ({ exists: true, data: () => ({ geminiCalls: 50 }) }),
       }),
     }),
-  } as any;
+  } as unknown as Parameters<typeof enforceTenantQuotaGate>[0];
   const limitDecision = await enforceTenantQuotaGate(exceededDb, 'tenant-a');
   assert.equal(limitDecision.allowed, false);
   if (!limitDecision.allowed) {
@@ -150,7 +151,7 @@ test('enforceTenantQuotaGate fails closed with 503 when db is null or throws, an
 test('checkAdvancedAiEntitlement rejects unentitled standard_user with 403 and allows pro/admin callers', async () => {
   const denied = await checkAdvancedAiEntitlement({
     decodedToken: { uid: 'u1', role: 'standard_user', plan: 'free', tenantId: 't1' },
-    getSubscription: async () => ({ planId: 'free', status: 'active' } as any),
+    getSubscription: async () => ({ planId: 'free', status: 'active' } as SubscriptionRecord),
   });
   assert.equal(denied.allowed, false);
   if (!denied.allowed) {
@@ -165,7 +166,7 @@ test('checkAdvancedAiEntitlement rejects unentitled standard_user with 403 and a
 
   const proSub = await checkAdvancedAiEntitlement({
     decodedToken: { uid: 'u3', role: 'standard_user', tenantId: 't1' },
-    getSubscription: async () => ({ planId: 'enterprise', status: 'active' } as any),
+    getSubscription: async () => ({ planId: 'enterprise', status: 'active' } as SubscriptionRecord),
   });
   assert.equal(proSub.allowed, true);
 

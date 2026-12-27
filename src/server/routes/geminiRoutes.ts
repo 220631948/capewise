@@ -335,7 +335,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const quotaDb = resolveDb();
         const cacheDb = quotaDb ?? (deps.adminApp ? getFirestore(deps.adminApp) : null);
         let cacheHit = false;
-        let cachedSummary: any = null;
+        let cachedSummary: Record<string, unknown> | null = null;
         if (cacheDb) {
           try {
             const cacheDoc = await cacheDb.collection('areaSummaries').doc(cacheKey).get();
@@ -450,6 +450,13 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           return {};
         };
 
+        interface OsmElement {
+          tags?: Record<string, string>;
+          lat?: number;
+          lon?: number;
+          center?: { lat?: number; lon?: number };
+        }
+
         const fetchOsmAmenities = async (): Promise<unknown[]> => {
           const overpassQuery = `[out:json][timeout:15];(node["amenity"](around:500,${lat},${lon});way["amenity"](around:500,${lat},${lon}););out:body 200;`;
           const osmRes = await fetch('https://overpass-api.de/api/interpreter', {
@@ -460,11 +467,11 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           });
           if (osmRes.ok) {
             const osmJson = await osmRes.json();
-            return (osmJson?.elements ?? [])
-              .filter((e: any) => e.tags?.amenity)
-              .map((e: any) => ({
-                amenity: e.tags.amenity,
-                name: e.tags.name,
+            return ((osmJson?.elements ?? []) as OsmElement[])
+              .filter((e) => Boolean(e.tags?.amenity))
+              .map((e) => ({
+                amenity: e.tags?.amenity,
+                name: e.tags?.name,
                 lat: e.lat ?? e.center?.lat,
                 lon: e.lon ?? e.center?.lon,
                 tags: e.tags,
@@ -474,7 +481,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           return [];
         };
 
-        const fetchGoogleSolar = async (): Promise<any> => {
+        const fetchGoogleSolar = async (): Promise<Record<string, unknown>> => {
           // Solar: resolved through the shared provider key (PBI-045)
           const solarKeyResolution = resolveSolarProviderKey(process.env);
           const solarKey = solarKeyResolution.key;
@@ -507,7 +514,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           return { status: 'unavailable', reason: `solar-api-${solarRes.status}`, tier: 1, retrievedAt: new Date().toISOString() };
         };
 
-        const fetchAirQuality = async (): Promise<any> => {
+        const fetchAirQuality = async (): Promise<{ current?: { us_aqi?: number; pm2_5?: number; pm10?: number } } | null> => {
           // AQ: inline Open-Meteo CAMS (same logic as GET /api/context/air-quality)
           const aqUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
           const aqRes = await fetch(aqUrl, {
@@ -532,10 +539,10 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const parcelSuburb = parcelResult.status === 'fulfilled' ? parcelResult.value.parcelSuburb : 'unknown';
         const zoningData: Record<string, unknown> = zoningResult.status === 'fulfilled' ? zoningResult.value : {};
         const osmAmenities: unknown[] = osmResult.status === 'fulfilled' ? osmResult.value : [];
-        const solarData: any = solarResult.status === 'fulfilled'
+        const solarData: Record<string, unknown> = solarResult.status === 'fulfilled'
           ? solarResult.value
           : { status: 'unavailable', reason: 'proxy-error', tier: 1 };
-        const aqData: any = aqResult.status === 'fulfilled' ? aqResult.value : null;
+        const aqData = aqResult.status === 'fulfilled' ? aqResult.value : null;
 
         // 4. Valuation note: coctFY2025() is a client-side module with browser imports
         //    and cannot be dynamically imported in the Express runtime. The valuation
@@ -554,7 +561,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const demographicsData = resolveWardDemographics(wardName, [lon, lat]);
 
         // 6. Build canonical evidence pack (aqData + demographics wired in — Phase 3)
-        const evidencePack: any = {
+        const evidencePack = {
           parcel: { ...parcelData, erfNumber: parcelErf, suburb: parcelSuburb },
           zoning: zoningData,
           spatialAnalysis: { center: [lon, lat], osmAmenityCount: osmAmenities.length },
@@ -631,7 +638,16 @@ ${JSON.stringify(scrubbed)}
 Return JSON only.`;
 
         // Citation validator with one retry
-        let validated: any = null;
+        interface AreaSummaryEvidenceRow {
+          claim?: string;
+          tier: number;
+          sourceId: string | null;
+          tag?: string;
+        }
+        interface ParsedAreaSummary extends Record<string, unknown> {
+          evidenceTable?: AreaSummaryEvidenceRow[];
+        }
+        let validated: ParsedAreaSummary | null = null;
         for (let attempt = 0; attempt < 2; attempt++) {
           const summary = await generateContentViaGateway({
             apiKey,
@@ -640,11 +656,11 @@ Return JSON only.`;
             config: { responseMimeType: "application/json", temperature: 0.2 },
           });
 
-          let parsed: any = {};
-          try { parsed = JSON.parse(summary.text ?? '{}'); } catch { parsed = { facts: summary.text ?? '', interpretation: '', unavailable: ['structured-parse'], evidenceTable: [] }; }
+          let parsed: ParsedAreaSummary = {};
+          try { parsed = JSON.parse(summary.text ?? '{}') as ParsedAreaSummary; } catch { parsed = { facts: summary.text ?? '', interpretation: '', unavailable: ['structured-parse'], evidenceTable: [] }; }
 
           // Citation validation
-          const validIds = new Set(evidencePack.evidence.map((e: any) => e.id));
+          const validIds = new Set(evidencePack.evidence.map((e) => e.id));
           let valid = true;
           for (const row of parsed.evidenceTable ?? []) {
             if (row.sourceId !== null && !validIds.has(row.sourceId)) { valid = false; break; }
@@ -662,7 +678,7 @@ Return JSON only.`;
             facts: `Parcel ${parcelErf ?? 'UNKNOWN'} in ${parcelSuburb ?? 'unknown suburb'}. Zoning ${zoningData?.INT_ZONE_CODE ?? 'unknown'}. Evidence hash ${finalHash.slice(0,12)}.`,
             interpretation: 'AI synthesis quarantined due to citation discrepancies. Verified values derived from packet evidence only.',
             unavailable: ['verified-ai-synthesis'],
-            evidenceTable: evidencePack.evidence.map((e: any) => ({ claim: `Authoritative ${e.id} record verified.`, tier: e.tier, sourceId: e.id, tag: 'verified-evidence' })),
+            evidenceTable: evidencePack.evidence.map((e) => ({ claim: `Authoritative ${e.id} record verified.`, tier: e.tier, sourceId: e.id, tag: 'verified-evidence' })),
             evidenceHash: finalHash,
             model: 'quarantined-template-fallback',
             generatedAt: new Date().toISOString(),
@@ -729,9 +745,18 @@ Return JSON only.`;
       }
       
       res.status(400).json({ error: "Invalid action" });
-    } catch (err: any) {
-      const isQuotaError = err.message?.includes("429") || err.status === 429 || JSON.stringify(err).includes("RESOURCE_EXHAUSTED");
-      const isUnavailableError = err.message?.includes("503") || err.status === 503 || JSON.stringify(err).includes("UNAVAILABLE");
+    } catch (err: unknown) {
+      const errObj = typeof err === 'object' && err !== null ? (err as { message?: unknown; status?: unknown }) : null;
+      const errMessage = typeof errObj?.message === 'string' ? errObj.message : undefined;
+      const errStatus = errObj?.status;
+      let errSerialized = '';
+      try {
+        errSerialized = JSON.stringify(err) ?? '';
+      } catch {
+        errSerialized = '';
+      }
+      const isQuotaError = Boolean(errMessage?.includes("429") || errStatus === 429 || errSerialized.includes("RESOURCE_EXHAUSTED"));
+      const isUnavailableError = Boolean(errMessage?.includes("503") || errStatus === 503 || errSerialized.includes("UNAVAILABLE"));
       
       if (isQuotaError) {
         console.warn("GEMINI_QUOTA_EXCEEDED (429)");
@@ -744,7 +769,7 @@ Return JSON only.`;
       const statusCode = isQuotaError ? 429 : (isUnavailableError ? 503 : 200);
       const errorMessage = isQuotaError 
         ? "AI Quota Exceeded. The free tier of the Gemini API has a limit of 20 requests per minute. Please try again in 1 minute."
-        : (isUnavailableError ? "The AI model is currently experiencing high demand. Please try again later." : err.message);
+        : (isUnavailableError ? "The AI model is currently experiencing high demand. Please try again later." : errMessage);
         
       // No raw err.message in the response: on a provider failure it carries
       // the upstream error JSON verbatim, in `error` as well as `details`.
@@ -892,7 +917,7 @@ Your answers MUST adhere to the following rules:
 
       const text = response.text || "Failed to generate spatial analysis text.";
       res.json({ analysis: text, timestamp: new Date().toISOString() });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Spatial Analyze error:', err instanceof Error ? err.message : 'unknown error');
       sendSafeError(res, err, { message: "Failed to synthesize geospatial text analysis" });
     }

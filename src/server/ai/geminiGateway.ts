@@ -292,7 +292,7 @@ export async function generateContentViaGateway(
 
   return ai.models.generateContent({
     model: params.model,
-    contents: params.contents as any,
-    config: boundedConfig as any,
+    contents: params.contents as Parameters<typeof ai.models.generateContent>[0]['contents'],
+    config: boundedConfig as Parameters<typeof ai.models.generateContent>[0]['config'],
   });
 }
