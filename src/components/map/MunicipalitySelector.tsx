@@ -40,6 +40,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Search, X, Check, ChevronDown, MapPin, Loader2 } from "lucide-react";
 import { useMunicipalityFilter } from "../../hooks/useMunicipalityFilter";
+import { IconButton } from "@/components/ui/IconButton";
 import { cn } from "../../lib/utils";
 
 export const MunicipalitySelector: React.FC = () => {
@@ -108,17 +109,17 @@ export const MunicipalitySelector: React.FC = () => {
           />
         </button>
         {selectedMunicipality && (
-          <button
+          <IconButton
             type="button"
+            size="compact"
+            icon={X}
+            label="Clear municipality filter"
+            title="Clear Filter"
             onClick={() => {
               clearMunicipality();
             }}
-            className="mr-2 p-1 hover:bg-surface-200 rounded-full transition-colors text-surface-400 hover:text-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            title="Clear Filter"
-            aria-label="Clear municipality filter"
-          >
-            <X aria-hidden="true" className="w-3.5 h-3.5" />
-          </button>
+            className="ml-1 mr-2 rounded-full text-surface-400 hover:text-surface-700 hover:bg-surface-200"
+          />
         )}
       </div>
 
