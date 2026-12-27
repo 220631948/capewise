@@ -1720,7 +1720,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   type="date" 
                   value={inspectionDate}
                   onChange={(e) => setInspectionDate(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500" 
+                  className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 focus:outline-primary-500" 
                 />
               </div>
               <div className="space-y-1">
@@ -1729,7 +1729,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   type="time" 
                   value={inspectionTime}
                   onChange={(e) => setInspectionTime(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500" 
+                  className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 focus:outline-primary-500" 
                 />
               </div>
             </div>
@@ -1876,7 +1876,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   <select 
                     value={selectedContactEmail}
                     onChange={(e) => setSelectedContactEmail(e.target.value)}
-                    className="w-full text-xs p-1.5 bg-surface-50 border border-surface-200 rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
+                    className="w-full text-xs p-1.5 bg-surface-50 border border-border-control rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
                   >
                     {contacts.map((c, idx) => (
                       <option key={idx} value={c.email}>{c.name} ({c.email})</option>
@@ -1890,7 +1890,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   placeholder="Enter custom email address..." 
                   value={selectedContactEmail}
                   onChange={(e) => setSelectedContactEmail(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500"
+                  className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 focus:outline-primary-500"
                 />
               )}
             </div>
@@ -2132,7 +2132,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   <select 
                     value={selectedChatSpaceId}
                     onChange={(e) => setSelectedChatSpaceId(e.target.value)}
-                    className="w-full text-xs p-1.5 bg-surface-50 border border-surface-200 rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
+                    className="w-full text-xs p-1.5 bg-surface-50 border border-border-control rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
                   >
                     {chatSpaces.map((s, idx) => (
                       <option key={idx} value={s.id}>{s.name}</option>
@@ -2146,7 +2146,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   placeholder="Enter Space ID (e.g., spaces/AAAAa12...)" 
                   value={selectedChatSpaceId}
                   onChange={(e) => setSelectedChatSpaceId(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500"
+                  className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 focus:outline-primary-500"
                 />
               )}
             </div>
@@ -2159,7 +2159,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 placeholder="Compose a custom notification (or leave empty to dispatch automatic status ledger)..."
                 value={chatMessageText}
                 onChange={(e) => setChatMessageText(e.target.value)}
-                className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500 resize-none"
+                className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 focus:outline-primary-500 resize-none"
               />
             </div>
           </div>
@@ -2248,7 +2248,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       placeholder="Note Title" 
                       value={newNoteTitle}
                       onChange={(e) => setNewNoteTitle(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500"
+                      className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500"
                     />
                   </div>
                   
@@ -2258,7 +2258,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       rows={3}
                       value={newNoteContent}
                       onChange={(e) => setNewNoteContent(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500 resize-none"
+                      className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500 resize-none"
                     />
                   </div>
 
@@ -2415,7 +2415,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       rows={3}
                       value={newObservationText}
                       onChange={(e) => setNewObservationText(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500 resize-none"
+                      className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500 resize-none"
                     />
                   </div>
 
@@ -2424,7 +2424,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     <select
                       value={newObservationRisk}
                       onChange={(e) => setNewObservationRisk(e.target.value)}
-                      className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 bg-surface-50"
+                      className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50"
                     >
                       <option value="low">Low Risk - Compliant State</option>
                       <option value="medium">Medium Risk - Requires Verification</option>
@@ -2514,7 +2514,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       placeholder="e.g. Redefine Properties Ltd" 
                       value={newLeadName}
                       onChange={(e) => setNewLeadName(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500"
+                      className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500"
                     />
                   </div>
 
@@ -2525,7 +2525,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       placeholder="e.g. projects@redefine.co.za / +27..." 
                       value={newLeadContact}
                       onChange={(e) => setNewLeadContact(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500"
+                      className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500"
                     />
                   </div>
 
@@ -2537,7 +2537,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                         placeholder="ZAR Budget" 
                         value={newLeadBudget}
                         onChange={(e) => setNewLeadBudget(e.target.value)}
-                        className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500"
+                        className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500"
                       />
                     </div>
                     
@@ -2546,7 +2546,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       <select
                         value={newLeadInterest}
                         onChange={(e) => setNewLeadInterest(e.target.value)}
-                        className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 bg-surface-50"
+                        className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50"
                       >
                         <option value="cold">Cold Inquiry</option>
                         <option value="warm">Warm Prospect</option>
@@ -2562,7 +2562,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       rows={2}
                       value={newLeadNotes}
                       onChange={(e) => setNewLeadNotes(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500 resize-none"
+                      className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500 resize-none"
                     />
                   </div>
 
