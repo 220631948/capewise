@@ -360,7 +360,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               onChange={(e) => setAiQuery(e.target.value)}
               placeholder="e.g. commercial in Cape Town"
               aria-label="Natural language filter query"
-              className="flex-1 min-w-0 text-xs min-h-[44px] bg-elevated border border-border-default/80 rounded-xl px-2.5 py-2 text-fg-primary placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+              className="flex-1 min-w-0 text-xs min-h-[44px] bg-elevated border border-border-control/80 rounded-xl px-2.5 py-2 text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-focus-ring"
               onKeyDown={(e) => e.key === 'Enter' && handleAiQuery()}
             />
             <Button
@@ -505,7 +505,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                   onChange={() =>
                     toggleArrayItem(filters.propertyTypes, t, 'propertyTypes')
                   }
-                  className="w-4 h-4 text-primary-600 border-surface-300 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer accent-primary-500"
+                  className="w-4 h-4 text-primary-600 border-border-control rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer accent-primary-500"
                 />
                 <span className="text-xs font-medium text-fg-secondary group-hover:text-fg-primary">
                   {t}
@@ -546,7 +546,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                 onChange={(e) =>
                   setFilters({ areaMin: parseNumericInput(e.target.value) })
                 }
-                className="w-full min-h-[44px] rounded-xl border border-border-default/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] rounded-xl border border-border-control/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div className="space-y-1">
@@ -566,7 +566,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                 onChange={(e) =>
                   setFilters({ areaMax: parseNumericInput(e.target.value) })
                 }
-                className="w-full min-h-[44px] rounded-xl border border-border-default/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] rounded-xl border border-border-control/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
@@ -620,7 +620,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                 onChange={(e) =>
                   setFilters({ priceMin: parseNumericInput(e.target.value) })
                 }
-                className="w-full min-h-[44px] rounded-xl border border-border-default/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] rounded-xl border border-border-control/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div className="space-y-1">
@@ -640,7 +640,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                 onChange={(e) =>
                   setFilters({ priceMax: parseNumericInput(e.target.value) })
                 }
-                className="w-full min-h-[44px] rounded-xl border border-border-default/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] rounded-xl border border-border-control/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
