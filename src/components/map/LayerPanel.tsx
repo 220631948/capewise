@@ -613,7 +613,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
             onClick={handleToggleGroup}
             aria-expanded={groupIsOpen}
             title={helperText}
-            className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer select-none hover:text-surface-700 dark:hover:text-surface-300 transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded py-0.5"
+            className="min-h-6 flex items-center gap-2 flex-1 min-w-0 cursor-pointer select-none hover:text-surface-700 dark:hover:text-surface-300 transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded py-0.5"
           >
             {icon}
             <span className="flex-1 min-w-0 line-clamp-3 leading-tight">{groupName}</span>
@@ -625,15 +625,15 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
             </span>
             <ChevronRight className={cn("h-4 w-4 transition-transform shrink-0 text-surface-400 ml-auto", groupIsOpen && "rotate-90")} />
           </button>
-          <button
+          <IconButton
             type="button"
-            onClick={handleBatchToggleGroup}
+            size="compact"
+            icon={isAllActive ? EyeOff : Eye}
+            label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
             title={isAllActive ? `Disable All layers in ${groupName}` : `Enable All layers in ${groupName}`}
-            aria-label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
-            className="p-1 rounded border border-surface-200 hover:border-primary-300 text-surface-600 hover:text-primary-600 bg-surface-50 shadow-2xs transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-          >
-            {isAllActive ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
-          </button>
+            onClick={handleBatchToggleGroup}
+            className="rounded border border-surface-200 hover:border-primary-300 text-surface-600 hover:text-primary-600 bg-surface-50 shadow-2xs"
+          />
         </div>
         {!searchTerm && (
           <p className="text-[10px] text-surface-700 mb-2 leading-tight px-1 ml-5 font-medium">
@@ -875,7 +875,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                onClick={() => toggleSection('activeLayers')}
                aria-expanded={!collapsedSections.activeLayers}
                aria-controls="layer-panel-section-active-layers"
-               className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
+               className="min-h-6 w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
              >
                <span className="flex items-center gap-2">
                  <Layers className="h-3.5 w-3.5" />
@@ -969,7 +969,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                onClick={() => toggleSection('municipalityFilter')}
                aria-expanded={!collapsedSections.municipalityFilter}
                aria-controls="layer-panel-section-municipality-filter"
-               className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
+               className="min-h-6 w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
              >
                <span className="flex items-center gap-2">
                  <MapPin className="h-3.5 w-3.5" />
@@ -996,7 +996,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                onClick={() => toggleSection('basemaps')}
                aria-expanded={!collapsedSections.basemaps}
                aria-controls="layer-panel-section-basemaps"
-               className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
+               className="min-h-6 w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
              >
                <span className="flex items-center gap-2">
                  <LayoutTemplate className="h-3.5 w-3.5" />
@@ -1104,7 +1104,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                              onClick={() => setMapTheme(t.id)}
                              aria-pressed={mapTheme === t.id}
                              className={cn(
-                                "flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-all border",
+                                "min-h-6 flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-all border",
                                 mapTheme === t.id ? "bg-surface-800 text-surface-100 border-surface-800 shadow-sm" : "bg-surface-50 text-surface-600 border-surface-200 hover:bg-surface-100"
                              )}
                           >

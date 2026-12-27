@@ -179,7 +179,7 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
             type="button"
             onClick={() => setShowAllHazards(!showAllHazards)}
             aria-expanded={showAllHazards}
-            className="flex items-center gap-1.5 text-xs font-medium text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100"
+            className="min-h-6 flex items-center gap-1.5 text-xs font-medium text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100"
           >
             {showAllHazards ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             {showAllHazards
@@ -223,7 +223,7 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
             type="button"
             onClick={() => setShowCitations(!showCitations)}
             aria-expanded={showCitations}
-            className="flex w-full items-center justify-between text-xs font-medium text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100"
+            className="min-h-6 flex w-full items-center justify-between text-xs font-medium text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100"
           >
             <span>Statutory Authorities & Proclamations ({citations.length})</span>
             {showCitations ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}

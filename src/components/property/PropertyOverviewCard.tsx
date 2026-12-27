@@ -436,7 +436,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               type="button"
               onClick={handleCopySg26}
               aria-describedby={`${idPrefix}-sg26-desc`}
-              className="inline-flex items-center gap-1 font-mono text-[10px] px-2 py-1 rounded bg-surface-100 dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
+              className="min-h-6 inline-flex items-center gap-1 font-mono text-[10px] px-2 py-1 rounded bg-surface-100 dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
               title={`Surveyor-General Key: ${sg26Code} (Click to copy)`}
             >
               <span className="text-surface-400 font-sans">SG:</span>

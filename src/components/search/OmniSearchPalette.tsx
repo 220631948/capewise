@@ -136,6 +136,7 @@ import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { useErfSearch } from '@/hooks/useErfSearch';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
+import { IconButton } from '@/components/ui/IconButton';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { isValidLngLat, assertValidLngLat, formatSg26Code } from '@/types/domain';
@@ -1395,31 +1396,31 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               {totalSearching || isAiProcessing ? (
                 <Loader2 className="w-4 h-4 text-primary-500 animate-spin shrink-0" aria-hidden="true" />
               ) : query ? (
-                <button
+                <IconButton
                   type="button"
+                  size="compact"
+                  icon={X}
+                  label="Clear query"
                   onClick={() => setQuery('')}
-                  className="p-1 text-surface-400 hover:text-surface-600 rounded-md transition-colors"
-                  aria-label="Clear query"
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
+                  className="text-surface-400 hover:text-surface-600 rounded-md"
+                />
               ) : null}
               {speechRecognitionCtor && (
-                <button
+                <IconButton
                   type="button"
-                  onClick={toggleVoiceListening}
+                  size="compact"
+                  icon={isListening ? Mic : MicOff}
+                  label="Voice search"
+                  title={isListening ? "Stop voice search" : "Voice search (en-ZA)"}
                   aria-pressed={isListening}
+                  onClick={toggleVoiceListening}
                   className={cn(
-                    "p-1.5 rounded-lg border transition-all cursor-pointer",
+                    "rounded-lg border",
                     isListening
                       ? "bg-state-error-bg border-state-error-border text-state-error animate-pulse"
                       : "border-surface-200 text-surface-400 hover:text-surface-600 hover:bg-surface-100"
                   )}
-                  title={isListening ? "Stop voice search" : "Voice search (en-ZA)"}
-                  aria-label="Voice search"
-                >
-                  {isListening ? <Mic className="w-4 h-4" aria-hidden="true" /> : <MicOff className="w-4 h-4" aria-hidden="true" />}
-                </button>
+                />
               )}
               <button
                 type="button"
@@ -1963,16 +1964,17 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           <Clock className="w-3 h-3 text-surface-400 shrink-0" aria-hidden="true" />
                           <span className="truncate max-w-[200px]">{item}</span>
                         </button>
-                        <button
+                        <IconButton
                           type="button"
+                          size="compact"
+                          icon={X}
+                          label={`Remove ${item} from recent searches`}
                           onClick={() => {
                             removeRecentSearch(item);
                           }}
-                          className="px-1.5 py-1.5 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
-                          aria-label={`Remove ${item} from recent searches`}
-                        >
-                          <X className="w-3 h-3" aria-hidden="true" />
-                        </button>
+                          iconClassName="w-3 h-3"
+                          className="rounded-none text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700"
+                        />
                       </span>
                     ))}
                   </div>
@@ -1993,7 +1995,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     <button
                       type="button"
                       onClick={() => navigate('/sign-in')}
-                      className="mt-1 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
+                      className="mt-1 min-h-6 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
                     >
                       {erfAuthNotice}
                     </button>

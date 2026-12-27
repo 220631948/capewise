@@ -366,7 +366,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
                           <button
                             onClick={() => handleImpersonateUser(user.id, user.email)}
                             disabled={impingUid === user.id}
-                            className="inline-flex items-center gap-1 px-3 py-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[10px] font-bold text-surface-700 dark:text-surface-300 rounded-md cursor-pointer transition-all disabled:opacity-45 shadow-xs"
+                            className="inline-flex items-center gap-1 min-h-6 px-3 py-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[10px] font-bold text-surface-700 dark:text-surface-300 rounded-md cursor-pointer transition-all disabled:opacity-45 shadow-xs"
                           >
                             <LogIn className="w-3 h-3 shrink-0" />
                             <span>{impingUid === user.id ? 'Starting...' : 'Impersonate Profile'}</span>

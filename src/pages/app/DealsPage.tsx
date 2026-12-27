@@ -939,7 +939,7 @@ export default function DealsPage() {
                             assignee: true,
                             targetDate: true,
                           })}
-                          className="text-[10px] text-primary-400 hover:text-primary-300 font-mono"
+                          className="inline-flex items-center min-h-6 text-[10px] text-primary-400 hover:text-primary-300 font-mono"
                         >
                           Reset
                         </button>

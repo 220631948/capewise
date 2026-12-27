@@ -84,6 +84,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Badge } from '@/components/ui/Badge';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { cn } from '@/lib/utils';
@@ -566,14 +567,15 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           </div>
         </div>
         <div className="flex items-center gap-1">
-          <button
-            onClick={onClose}
-            className="p-1.5 text-surface-400 hover:text-surface-700 rounded-lg hover:bg-surface-200/60 transition-colors"
+          <IconButton
+            type="button"
+            size="compact"
+            icon={X}
+            label="Close Intelligence Rail"
             title="Close Intelligence Rail"
-            aria-label="Close Intelligence Rail"
-          >
-            <X className="w-4 h-4" />
-          </button>
+            onClick={onClose}
+            className="text-surface-400 hover:text-surface-700 rounded-lg hover:bg-surface-200/60"
+          />
         </div>
       </div>
 
@@ -645,7 +647,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 executeQuery(preset);
               }}
               disabled={isRunning}
-              className="text-[11px] whitespace-nowrap px-2.5 py-1 rounded-full bg-surface-200/60 hover:bg-primary-50 dark:hover:bg-primary-950/40 text-surface-700 hover:text-primary-600 dark:hover:text-primary-400 border border-surface-300/40 transition-colors"
+              className="min-h-6 text-[11px] whitespace-nowrap px-2.5 py-1 rounded-full bg-surface-200/60 hover:bg-primary-50 dark:hover:bg-primary-950/40 text-surface-700 hover:text-primary-600 dark:hover:text-primary-400 border border-surface-300/40 transition-colors"
             >
               {preset.split(' ').slice(0, 4).join(' ')}...
             </button>

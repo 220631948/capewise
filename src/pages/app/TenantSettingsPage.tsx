@@ -1330,16 +1330,18 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       <p className="text-[10px] text-surface-400">Live monitoring of municipal geocoding layer activities.</p>
                     </div>
                     <div className="flex gap-2 shrink-0">
-                      <button 
+                      <IconButton
+                        type="button"
+                        size="compact"
+                        icon={RefreshCw}
+                        label="Refresh maps diagnostic logs"
                         onClick={() => setMapsEvents(MapsDiagnostics.getEvents())}
-                        aria-label="Refresh maps diagnostic logs"
-                        className="p-1 hover:bg-surface-100 rounded text-surface-500 hover:text-surface-600 transition cursor-pointer"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                      </button>
-                      <button 
+                        className="hover:bg-surface-100 rounded text-surface-500 hover:text-surface-600"
+                      />
+                      <button
+                        type="button"
                         onClick={() => { MapsDiagnostics.clearEvents(); setMapsEvents([]); }}
-                        className="p-1 px-2.5 bg-state-error-bg text-state-error hover:bg-state-error/15 rounded text-[10px] font-bold transition flex items-center gap-1.5"
+                        className="min-h-6 p-1 px-2.5 bg-state-error-bg text-state-error hover:bg-state-error/15 rounded text-[10px] font-bold transition flex items-center gap-1.5"
                       >
                         <Trash2 className="w-3" /> Clear
                       </button>

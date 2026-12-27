@@ -371,7 +371,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                         aria-pressed={isSelected}
                         aria-label={`Select section ${unit.sectionNumber}`}
                         onClick={() => setSelectedUnitId(unit.id)}
-                        className="text-left font-mono font-semibold text-surface-900 dark:text-surface-100 hover:text-primary-500 cursor-pointer rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="min-h-6 text-left font-mono font-semibold text-surface-900 dark:text-surface-100 hover:text-primary-500 cursor-pointer rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         {unit.sectionNumber}
                       </button>

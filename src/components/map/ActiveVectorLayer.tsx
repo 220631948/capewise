@@ -697,7 +697,7 @@ export const ActiveVectorLayer: React.FC<{
         {onRetry && (
           <button
             onClick={onRetry}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 px-2 py-1 text-[11px] font-semibold text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800"
+            className="min-h-6 inline-flex shrink-0 items-center gap-1 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 px-2 py-1 text-[11px] font-semibold text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800"
           >
             <RefreshCw className="h-3 w-3" /> Retry
           </button>

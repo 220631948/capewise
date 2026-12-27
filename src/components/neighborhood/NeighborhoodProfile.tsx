@@ -329,7 +329,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 setIsFixtureMode(true);
                 setErrorMessage(null);
               }}
-              className="text-xs font-semibold underline hover:no-underline"
+              className="min-h-6 text-xs font-semibold underline hover:no-underline"
             >
               Switch to Cape Town Fixture Mode and try again
             </button>
@@ -378,7 +378,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 type="button"
                 aria-pressed={selectedCategoryFilter === 'all'}
                 onClick={() => setSelectedCategoryFilter('all')}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                className={`min-h-6 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                   selectedCategoryFilter === 'all'
                     ? 'bg-primary-500 text-white border-primary-500'
                     : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:border-surface-300'
@@ -392,7 +392,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                   type="button"
                   aria-pressed={selectedCategoryFilter === cat.category}
                   onClick={() => setSelectedCategoryFilter(cat.category)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                  className={`min-h-6 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                     selectedCategoryFilter === cat.category
                       ? 'bg-primary-500 text-white border-primary-500'
                       : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:border-surface-300'

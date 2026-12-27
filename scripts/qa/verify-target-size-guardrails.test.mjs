@@ -7,12 +7,14 @@
  *   contracts (`Switch`, `Checkbox`, `IconButton`).
  *
  * RESPONSIBILITIES:
- *   - Verify `no-undersized-custom-controls` flags author-sized raw
- *     checkboxes below 24px (bare or in unpadded labels) and hand-rolled
- *     switch pills (with or without `role="switch"`).
+ *   - Verify `no-undersized-custom-controls` flags raw checkboxes (both
+ *     author-sized below 24px and un-dimensioned) without a >=24px label
+ *     or explicit >=24px min-w/min-h, hand-rolled switch pills, compact
+ *     icon-only `<button>` elements, and sub-24px compact `<button>` elements.
  *   - Verify `no-undersized-custom-controls` allows shared `Checkbox`,
- *     `Switch`, `IconButton`, and raw checkboxes inside >=24px wrapping
- *     `<label>` elements.
+ *     `Switch`, `IconButton`, raw checkboxes inside >=24px wrapping
+ *     `<label>` elements, `min-h-6` / `target-min-24` compact buttons,
+ *     and true inline-sentence triggers (WCAG 2.2 SC 2.5.8 Inline exception).
  *   - Verify `Switch.tsx`, `Checkbox.tsx`, and `IconButton.tsx` preserve
  *     their WCAG 2.2 SC 2.5.8 target-size contracts.
  *   - Verify `LayerPanel.tsx` uses the shared `Switch` primitive for all
@@ -64,7 +66,7 @@ function lintTsx(code, filename = 'src/components/TestComponent.tsx') {
   );
 }
 
-test('no-undersized-custom-controls flags sub-24px raw checkboxes and hand-rolled switch pills', () => {
+test('no-undersized-custom-controls flags sub-24px raw checkboxes, un-dimensioned checkboxes, hand-rolled switch pills, compact icon-only buttons, and sub-24px compact buttons', () => {
   const invalidCases = [
     'const A = () => <input type="checkbox" className="h-3 w-3" />;',
     'const B = () => <input type="checkbox" className="h-3.5 w-3.5 rounded" />;',
@@ -72,6 +74,15 @@ test('no-undersized-custom-controls flags sub-24px raw checkboxes and hand-rolle
     'const D = () => <label className="flex items-center gap-1 py-0.5 text-xs"><input type="checkbox" className="w-3.5 h-3.5" /><span>Toggle</span></label>;',
     'const E = () => <button role="switch" aria-checked={true} onClick={() => {}} className="w-9 h-5 rounded-full" />;',
     'const F = () => <button onClick={() => {}} className={cn("w-8 h-4 rounded-full flex items-center", true ? "bg-primary-500" : "bg-surface-300")} />;',
+    // Un-dimensioned raw checkboxes (bare or inside unpadded label)
+    'const G = () => <input type="checkbox" className="rounded" />;',
+    'const H = () => <label className="flex items-center gap-2 text-xs"><input type="checkbox" /><span>Enable</span></label>;',
+    // Compact icon-only buttons lacking >=24x24px sizing
+    'const I = () => <button type="button" onClick={() => {}} className="p-1 text-surface-400" aria-label="Close"><X className="w-3.5 h-3.5" /></button>;',
+    'const J = () => <button type="button" onClick={() => {}} className="text-surface-400" aria-label="Clear"><X className="w-3 h-3" /></button>;',
+    // Sub-24px compact pill/text buttons
+    'const K = () => <button type="button" onClick={() => {}} className="px-2 py-0.5 text-[10px] rounded-full">ERF 123</button>;',
+    'const L = () => <button type="button" onClick={() => {}} className="text-xs text-primary-500">Reset</button>;',
   ];
 
   for (const code of invalidCases) {
@@ -85,7 +96,7 @@ test('no-undersized-custom-controls flags sub-24px raw checkboxes and hand-rolle
   }
 });
 
-test('no-undersized-custom-controls allows shared primitives and >=24px label-wrapped checkboxes', () => {
+test('no-undersized-custom-controls allows shared primitives, >=24px controls, and inline-sentence triggers', () => {
   const validCases = [
     'const A = () => <Checkbox checked={true} onCheckedChange={() => {}} />;',
     'const B = () => <Switch checked={true} onCheckedChange={() => {}} />;',
@@ -94,6 +105,11 @@ test('no-undersized-custom-controls allows shared primitives and >=24px label-wr
     'const E = () => <label className="flex items-center justify-between p-4"><input type="checkbox" className="w-5 h-5" /></label>;',
     'const F = () => <input type="checkbox" className="min-h-[44px] min-w-[44px]" />;',
     'const G = () => <button type="button" className="h-6 w-6 rounded-full" aria-label="Color" />;',
+    // Compact pill/text buttons meeting >=24px height via min-h-6 or target-min-24
+    'const H = () => <button type="button" onClick={() => {}} className="px-2 py-0.5 text-[11px] min-h-6 rounded-full">ERF 123</button>;',
+    'const I = () => <button type="button" onClick={() => {}} className="px-2 py-0.5 text-[10px] target-min-24 rounded">FY2025</button>;',
+    // True inline-sentence trigger allowed under WCAG 2.2 SC 2.5.8 Inline exception
+    'const J = () => <p className="text-xs">Need help? <button type="button" onClick={() => {}} className="text-xs underline">Reset password</button> now.</p>;',
   ];
 
   for (const code of validCases) {

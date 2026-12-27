@@ -50,6 +50,8 @@ import React, { useState, useRef } from 'react';
 import { Link } from 'react-router';
 import { useOGCAutoDetection } from '../../hooks/useOGCAutoDetection';
 import { Button } from '../ui/Button';
+import { Checkbox } from '../ui/Checkbox';
+import { IconButton } from '../ui/IconButton';
 import { Input } from '../ui/Input';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -235,13 +237,14 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               </button>
             ) : (
               <div className="bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 p-4 rounded-xl relative">
-                <button 
+                <IconButton
+                  type="button"
+                  size="compact"
+                  icon={X}
+                  label="Remove selected file"
                   onClick={() => setUploadFile(null)}
-                  aria-label="Remove selected file"
-                  className="absolute top-2 right-2 p-1 bg-surface-50 dark:bg-surface-700 rounded-full text-surface-400 hover:text-state-error shadow-sm border border-surface-100 dark:border-surface-600"
-                >
-                  <X className="w-3 h-3" />
-                </button>
+                  className="absolute top-2 right-2 bg-surface-50 dark:bg-surface-700 rounded-full text-surface-400 hover:text-state-error shadow-sm border border-surface-100 dark:border-surface-600"
+                />
                 <div className="flex items-center gap-3 mb-4">
                   <div className="w-10 h-10 bg-primary-500/10 text-primary-500 rounded-lg flex items-center justify-center shrink-0">
                     <FolderUp className="w-5 h-5" />
@@ -261,20 +264,20 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                    />
                 </div>
 
-                <label className="mt-3 flex items-start gap-2.5 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
+                <div className="mt-3 flex min-h-6 items-start gap-2.5 select-none">
+                  <Checkbox
+                    id="add-layer-enrich-coct"
                     checked={enrichWithCoct}
-                    onChange={(e) => setEnrichWithCoct(e.target.checked)}
-                    className="mt-0.5 rounded border-surface-300 text-primary-500 focus:ring-focus-ring"
+                    onCheckedChange={(checked) => setEnrichWithCoct(checked === true)}
+                    className="mt-0.5"
                   />
-                  <span className="text-[11px] text-surface-700 dark:text-surface-300 leading-snug">
+                  <label htmlFor="add-layer-enrich-coct" className="min-h-6 text-[11px] text-surface-700 dark:text-surface-300 leading-snug cursor-pointer">
                     <strong className="font-semibold">Enrich with CoCT cadastre &amp; zoning</strong>
                     <span className="block text-[10px] text-surface-500">
                       Runs an async spatial lookup in the background to attach erf numbers, zoning, and official addresses.
                     </span>
-                  </span>
-                </label>
+                  </label>
+                </div>
               </div>
             )}
             

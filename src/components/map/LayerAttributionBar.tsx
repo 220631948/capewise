@@ -157,7 +157,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => setShowProvenanceModal(true)}
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-800 hover:bg-surface-700 text-[10px] text-surface-200 hover:text-white transition-colors border border-surface-700/80"
+              className="min-h-6 flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-800 hover:bg-surface-700 text-[10px] text-surface-200 hover:text-white transition-colors border border-surface-700/80"
               title="View statutory data provenance and legal licenses"
             >
               <ShieldCheck className="w-3 h-3 text-state-success" />
@@ -200,7 +200,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     setSelectedLayerId(layer.id);
                     if (!isExpanded) setIsExpanded(true);
                   }}
-                  className="flex items-center gap-1.5 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-6 flex items-center gap-1.5 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <span
                     className="w-2 h-2 rounded-full shrink-0"

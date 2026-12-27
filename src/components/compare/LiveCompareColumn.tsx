@@ -58,7 +58,7 @@ import {
   type ComparisonDossierEntry,
   type ScenarioScore,
 } from '@/services/comparisonDossierService';
-import { Button, ProvenanceCard, Skeleton } from '@/components/ui';
+import { Button, IconButton, ProvenanceCard, Skeleton } from '@/components/ui';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import type { NormalizedCompareParcelData } from '@/utils/compareParcelData';
 
@@ -142,14 +142,14 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
           isHydratedLive ? 'border-state-success-border bg-state-success/10' : ''
         }`}
       >
-        <button
+        <IconButton
           type="button"
+          size="compact"
+          icon={X}
+          label="Remove from comparison"
           onClick={() => onRemove(item.id)}
-          aria-label="Remove from comparison"
-          className="absolute -top-2 -right-2 bg-surface-50 border border-surface-200 rounded-full p-1 text-surface-400 hover:text-state-error shadow-sm reveal-on-hover-or-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-        >
-          <X className="w-4 h-4" aria-hidden="true" />
-        </button>
+          className="absolute -top-2 -right-2 bg-surface-50 border border-surface-200 rounded-full text-surface-400 hover:text-state-error shadow-sm reveal-on-hover-or-focus"
+        />
         <div className="flex items-center justify-center gap-2 mb-1">
           {getIcon(item.type)}
           <span
