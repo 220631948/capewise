@@ -411,6 +411,7 @@ import { sectionalTitleStore } from "@/services/property/SectionalTitleStore";
 import { useEntitlement } from "@/hooks/useEntitlement";
 import { useBookmarks, type Bookmark as BookmarkItem } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
+import { HeadingSection, SectionHeading } from "@/components/ui/SectionHeading";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityUtils";
 
@@ -5423,12 +5424,13 @@ export const MapPage = () => {
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
             <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
               {!webglAvailable ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-elevated p-6 z-[var(--z-status,10)] text-fg-primary">
-                  <div className="text-center max-w-md bg-elevated border border-border-default p-8 rounded-2xl shadow-2xl">
-                    <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
-                      <AlertTriangle className="h-5 w-5" />
-                    </div>
-                    <h3 className="text-sm font-bold text-fg-primary mb-2">WebGL Graphics Acceleration Required</h3>
+                <HeadingSection>
+                  <div className="absolute inset-0 flex items-center justify-center bg-elevated p-6 z-[var(--z-status,10)] text-fg-primary">
+                    <div className="text-center max-w-md bg-elevated border border-border-default p-8 rounded-2xl shadow-2xl">
+                      <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
+                        <AlertTriangle className="h-5 w-5" />
+                      </div>
+                      <SectionHeading className="text-sm font-bold text-fg-primary mb-2">WebGL Graphics Acceleration Required</SectionHeading>
                     <p className="text-[11px] text-fg-secondary mb-4 leading-relaxed">
                       CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
                     </p>
@@ -5471,16 +5473,19 @@ export const MapPage = () => {
                       Static preview of Cape Town cadastral area (Erf grid, EPSG:4326). Enable WebGL2
                       hardware acceleration to restore the interactive MapLibre canvas.
                     </p>
-                    <div className="bg-elevated p-4 border border-border-default rounded-xl text-left space-y-2">
-                      <h4 className="text-[10px] uppercase font-bold tracking-wider text-fg-secondary">Recommended Steps</h4>
-                      <ul className="text-[11px] text-fg-secondary space-y-1.5 pl-4 list-disc">
-                        <li>Ensure hardware acceleration is enabled in your browser settings.</li>
-                        <li>Use a modern desktop browser (Google Chrome, Apple Safari, Mozilla Firefox, Microsoft Edge).</li>
-                        <li>Open this application in a new tab outside of an iframe view.</li>
-                      </ul>
+                      <HeadingSection>
+                        <div className="bg-elevated p-4 border border-border-default rounded-xl text-left space-y-2">
+                          <SectionHeading className="text-[10px] uppercase font-bold tracking-wider text-fg-secondary">Recommended Steps</SectionHeading>
+                          <ul className="text-[11px] text-fg-secondary space-y-1.5 pl-4 list-disc">
+                            <li>Ensure hardware acceleration is enabled in your browser settings.</li>
+                            <li>Use a modern desktop browser (Google Chrome, Apple Safari, Mozilla Firefox, Microsoft Edge).</li>
+                            <li>Open this application in a new tab outside of an iframe view.</li>
+                          </ul>
+                        </div>
+                      </HeadingSection>
                     </div>
                   </div>
-                </div>
+                </HeadingSection>
               ) : (
                 <MapErrorBoundary fallbackTitle="Map canvas unavailable">
                   <UnifiedMapContainer
@@ -7270,34 +7275,38 @@ export const MapPage = () => {
             )}
 
              {mapsAuthError && (
-               <InlineAlert
-                 variant="error"
-                 title={<h4 className="text-xs font-bold text-state-error">Google Maps Authorization Issue</h4>}
-                 className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto gap-3"
-               >
-                 <p className="text-[10px] text-state-error mt-1 leading-relaxed">
-                   The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
-                   Street view sessions, geocoding address autocomplete, or 3D elevation rendering might be restricted.
-                 </p>
-                 <p className="text-[11px] text-state-error mt-1.5 font-mono">
-                   Sandbox Origin: {window.location.origin}
-                 </p>
-                 <div className="flex gap-2 mt-3">
-                   <button 
-                     onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
-                     className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                   >
-                     Manage Credentials Referrer
-                   </button>
-                   <button 
-                     onClick={() => setMapsAuthError(false)}
-                     aria-label="Dismiss Google Maps authorization warning"
-                     className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-state-error hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                   >
-                     Dismiss
-                   </button>
-                 </div>
-               </InlineAlert>
+               <HeadingSection>
+                 <InlineAlert
+                   variant="error"
+                   title="Google Maps Authorization Issue"
+                   titleAsHeading
+                   titleClassName="text-xs font-bold text-state-error"
+                   className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto gap-3"
+                 >
+                   <p className="text-[10px] text-state-error mt-1 leading-relaxed">
+                     The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
+                     Street view sessions, geocoding address autocomplete, or 3D elevation rendering might be restricted.
+                   </p>
+                   <p className="text-[11px] text-state-error mt-1.5 font-mono">
+                     Sandbox Origin: {window.location.origin}
+                   </p>
+                   <div className="flex gap-2 mt-3">
+                     <button 
+                       onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
+                       className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                     >
+                       Manage Credentials Referrer
+                     </button>
+                     <button 
+                       onClick={() => setMapsAuthError(false)}
+                       aria-label="Dismiss Google Maps authorization warning"
+                       className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-state-error hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                     >
+                       Dismiss
+                     </button>
+                   </div>
+                 </InlineAlert>
+               </HeadingSection>
              )}
 
               {/* === Unified Right Context Rail (GIS Agent + Market Chat) === */}

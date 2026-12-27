@@ -268,7 +268,7 @@ export const LibraryPage: React.FC = () => {
               }
               emptyFallback={
                 <p className="rounded-xl border border-dashed border-border-default bg-elevated p-8 text-center text-sm text-fg-secondary">
-                  No drawings match. <Link to="/app/drawings" className="font-semibold text-primary-600 hover:underline">Manage drawings</Link>
+                  No drawings match. <Link to="/app/drawings" className="inline-prose-link">Manage drawings</Link>
                 </p>
               }
             >
@@ -297,7 +297,7 @@ export const LibraryPage: React.FC = () => {
               }
               emptyFallback={
                 <p className="rounded-xl border border-dashed border-border-default bg-elevated p-8 text-center text-sm text-fg-secondary">
-                  No notes match. <Link to="/app/annotations" className="font-semibold text-primary-600 hover:underline">Manage notes</Link>
+                  No notes match. <Link to="/app/annotations" className="inline-prose-link">Manage notes</Link>
                 </p>
               }
             >
@@ -326,7 +326,7 @@ export const LibraryPage: React.FC = () => {
               }
               emptyFallback={
                 <p className="rounded-xl border border-dashed border-border-default bg-elevated p-8 text-center text-sm text-fg-secondary">
-                  No bookmarks match. <Link to="/app/bookmarks" className="font-semibold text-primary-600 hover:underline">Manage bookmarks</Link>
+                  No bookmarks match. <Link to="/app/bookmarks" className="inline-prose-link">Manage bookmarks</Link>
                 </p>
               }
             >
@@ -355,7 +355,7 @@ export const LibraryPage: React.FC = () => {
               }
               emptyFallback={
                 <p className="rounded-xl border border-dashed border-border-default bg-elevated p-8 text-center text-sm text-fg-secondary">
-                  No saved maps match. <Link to="/app/saved-maps" className="font-semibold text-primary-600 hover:underline">Manage saved maps</Link>
+                  No saved maps match. <Link to="/app/saved-maps" className="inline-prose-link">Manage saved maps</Link>
                 </p>
               }
             >
@@ -384,7 +384,7 @@ export const LibraryPage: React.FC = () => {
               }
               emptyFallback={
                 <p className="rounded-xl border border-dashed border-border-default bg-elevated p-8 text-center text-sm text-fg-secondary">
-                  No watchlists match. <Link to="/app/watchlists" className="font-semibold text-primary-600 hover:underline">Manage watchlists</Link>
+                  No watchlists match. <Link to="/app/watchlists" className="inline-prose-link">Manage watchlists</Link>
                 </p>
               }
             >
