@@ -21,7 +21,7 @@
  *
  * KEY ELEMENTS:
  *   - ValuationBand interface
- *   - RatesScorecard component (props: className, onOpenRatesCalculator)
+ *   - RatesScorecard component (props: className, onOpenRatesCalculator, parcel, isLoading, error)
  *   - scorecardReport useMemo: CoCT FY2026/27 rates + gated utility math
  *
  * DEPENDENCIES:
@@ -32,11 +32,14 @@
  *
  * DATA FLOW:
  *   Input:
- *     parcel from useSiteReport (OFC_VAL / OFFICIAL_VALUE / OFFICIAL_VAL, zoning)
+ *     hydrated parcel/isLoading/error props or standalone useSiteReport (OFC_VAL / OFFICIAL_VALUE / OFFICIAL_VAL, zoning)
  *   Output:
  *     breakdown items, activeBand, postSapoa result, Rates Calculator link/trigger
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Aligned with RatesServicesScorecard fail-closed parcel/isLoading/error
+ *     props, disabled duplicate useSiteReport fetches when parent props are supplied,
+ *     and rejected synthetic demo-unverified records.
  *   - 2026-11-11 (Slice 1A): Migrated property rates to computeCoctRates()
  *     FY2026/27 post-SAPOA factors and gated Annexure 6 fixed utilities behind
  *     ANNEXURE6_FIXED_UTILITIES_VERIFIED; collapsed duplicate FILE: header blocks.
@@ -57,10 +60,11 @@ import {
   Receipt,
   ExternalLink,
   ShieldAlert,
+  AlertCircle,
   Calculator
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useSiteReport } from '@/hooks/useSiteReport';
+import { useSiteReport, type SiteReportParcel } from '@/hooks/useSiteReport';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
 import {
   SpatialComputationService,
@@ -68,9 +72,12 @@ import {
 } from '@/services/SpatialComputationService';
 import { formatZar as formatZarCached } from '@/utils/formatters';
 
-interface RatesScorecardProps {
+export interface RatesScorecardProps {
   className?: string;
   onOpenRatesCalculator?: () => void;
+  parcel?: SiteReportParcel | null;
+  isLoading?: boolean;
+  error?: string | null;
 }
 
 export interface ValuationBand {
@@ -85,12 +92,26 @@ export interface ValuationBand {
 export const RatesScorecard: React.FC<RatesScorecardProps> = ({
   className,
   onOpenRatesCalculator,
+  parcel: propParcel,
+  isLoading: propIsLoading,
+  error: propError,
 }) => {
-  const { parcel, isLoading } = useSiteReport();
+  const hasParentParcelProp =
+    propParcel !== undefined || propIsLoading !== undefined || propError !== undefined;
+  const siteReport = useSiteReport({ enabled: !hasParentParcelProp });
+  const parcel = hasParentParcelProp ? (propParcel ?? null) : siteReport.parcel;
+  const isLoading = hasParentParcelProp ? Boolean(propIsLoading) : siteReport.isLoading;
+  const error = hasParentParcelProp ? (propError ?? null) : siteReport.error;
 
-  // 1. Consume verified OFC_VAL / OFFICIAL_VALUE without fabricating defaults
+  // 1. Consume verified OFC_VAL / OFFICIAL_VALUE without fabricating defaults or accepting demo fixtures
   const scorecardReport = useMemo(() => {
-    if (!parcel) return null;
+    if (
+      !parcel ||
+      parcel.provenance?.verificationStatus === 'demo-unverified' ||
+      parcel.provenance?.displayMode === 'demo-geometry'
+    ) {
+      return null;
+    }
 
     const rawVal =
       parcel.properties?.OFC_VAL ??
@@ -194,6 +215,40 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
         {[1, 2, 3, 4].map((i) => (
           <div key={i} className="bg-surface-900 border border-surface-800 rounded-xl p-4 h-32"></div>
         ))}
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div
+        role="alert"
+        className={cn(
+          "bg-surface-900 border border-state-error/40 rounded-xl p-5 text-center text-surface-300 space-y-3",
+          className
+        )}
+      >
+        <AlertCircle className="w-5 h-5 text-state-error mx-auto" aria-hidden />
+        <p className="text-xs font-semibold text-surface-100">Unable to Load Verified Rates Scorecard</p>
+        <p className="text-[11px] text-surface-400">{error}</p>
+        {onOpenRatesCalculator ? (
+          <button
+            type="button"
+            onClick={onOpenRatesCalculator}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <Calculator className="w-3.5 h-3.5" aria-hidden />
+            <span>Open Rates Calculator</span>
+          </button>
+        ) : (
+          <Link
+            to="/rates"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <Calculator className="w-3.5 h-3.5" aria-hidden />
+            <span>Open Rates Calculator</span>
+          </Link>
+        )}
       </div>
     );
   }

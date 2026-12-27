@@ -217,12 +217,75 @@ describe('ComparableSalesPanel & ValuationTab CMA surfaces', () => {
         });
 
         const text = container.textContent || '';
-        assert.ok(
-          text.includes('Valid Cape Town parcel coordinates are required'),
-          'must display coordinate validation empty state'
-        );
+        assert.strictEqual(text.includes('Valid Cape Town parcel coordinates are required'), true, 'must display coordinate validation empty state');
         assert.ok(!text.includes('Retreat'), 'must never fall back to Retreat fixtures');
         assert.ok(!text.includes('3,100,000') && !text.includes('3 100 000'), 'must never default to R 3,100,000');
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  });
+
+  it('ComparableSalesPanel does not substitute useSiteReport parcel attributes when parcelId is passed by ParcelDetailPage', async () => {
+    await withDom(async (dom, container) => {
+      const { createRoot } = await import('react-dom/client');
+      const root = createRoot(container);
+
+      // Seed localStorage with another parcel that must NOT leak into ComparableSalesPanel
+      dom.window.localStorage.setItem('capewise_active_parcel_id', 'wcgp-105234');
+      dom.window.localStorage.setItem(
+        'capewise_active_parcel',
+        JSON.stringify({
+          id: 'wcgp-105234',
+          erfNumber: '1554',
+          allotmentArea: 'Green Point',
+          zoning: 'Mixed Use 2 (MU2)',
+          center: { lng: 18.4116, lat: -33.9114 },
+          properties: { SHAPE_Area: 840, OFFICIAL_VALUE: 4_850_000 },
+        })
+      );
+
+      let cadastreFetchCalled = false;
+      (globalThis as Record<string, unknown>).fetch = async (input: unknown) => {
+        const url = String(input);
+        if (url.includes('OBJECTID') || url.includes('capetown')) {
+          cadastreFetchCalled = true;
+        }
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          json: async () => ({ type: 'FeatureCollection', features: [] }),
+        } as Response;
+      };
+
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(
+              MemoryRouter,
+              { initialEntries: ['/app/parcel/cct-700'] },
+              React.createElement(ComparableSalesPanel, {
+                parcelId: 'cct-700',
+                // Deliberately omit coordinates, area, zoning, suburb, valuation
+              })
+            )
+          );
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        const text = container.textContent || '';
+        assert.strictEqual(cadastreFetchCalled, false, 'must skip useSiteReport lookup when parcelId prop is provided');
+        assert.ok(
+          text.includes('Valid Cape Town parcel coordinates are required'),
+          'must fail closed on missing coordinates instead of substituting useSiteReport parcel'
+        );
+        assert.ok(!text.includes('Green Point'), 'must not substitute Green Point suburb from useSiteReport');
+        assert.ok(!text.includes('1554'), 'must not substitute ERF 1554 from useSiteReport');
       } finally {
         await act(async () => {
           root.unmount();

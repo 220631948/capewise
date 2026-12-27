@@ -46,6 +46,8 @@
  *     comparable parcel rows, empty states, and map:center-on-feature dispatch.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Disable useSiteReport fetch and ignore fallback parcel context
+ *     whenever parent props supply parcel context (e.g. parcelId on ParcelDetailPage).
  *   - 2026-12-24: Removed MOCK_CBD_SOUTHERN_SUBURBS_SALES, hardcoded Retreat
  *     coordinates [18.4735, -34.0510], R 3,100,000 default valuation, and static
  *     Demo badge. Wired shared useCadastreComparables engine and added explicit
@@ -133,7 +135,16 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   onSelectCandidate,
   onClose,
 }) => {
-  const { parcel } = useSiteReport();
+  const hasParentParcelContext =
+    propParcelId !== undefined ||
+    propErfNumber !== undefined ||
+    propCoords !== undefined ||
+    propArea !== undefined ||
+    propZoning !== undefined ||
+    propSuburb !== undefined ||
+    propValuation !== undefined;
+  const { parcel: siteReportParcel } = useSiteReport({ enabled: !hasParentParcelContext });
+  const parcel = hasParentParcelContext ? null : siteReportParcel;
 
   const resolvedCoords = useMemo<[number, number] | null>(() => {
     if (propCoords !== undefined) {

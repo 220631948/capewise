@@ -1005,7 +1005,11 @@ export const ParcelDetailPage = ({
                 <h4 className="text-sm font-bold text-surface-900 uppercase">CoCT Rates & Basic Service Charges</h4>
                 <div className="p-6 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
                   <Suspense fallback={<Skeleton className="h-48 w-full" />}>
-                    <RatesServicesScorecard />
+                    <RatesServicesScorecard
+                      parcel={parcelData}
+                      isLoading={isLoading}
+                      error={error}
+                    />
                   </Suspense>
                 </div>
               </div>

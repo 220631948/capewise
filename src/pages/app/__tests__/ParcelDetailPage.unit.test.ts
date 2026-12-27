@@ -359,7 +359,15 @@ async function runTests() {
       'ParcelDetailPage.tsx must not mount PropertyPDFReport directly'
     );
 
-    console.log('PASS: Static contract — 14 deferred modules excluded from ParcelDetailPage static imports');
+    // RatesServicesScorecard must receive hydrated parcel, isLoading, and error props
+    assert.ok(
+      /<RatesServicesScorecard[\s\S]*?parcel=\{parcelData\}[\s\S]*?isLoading=\{isLoading\}[\s\S]*?error=\{error\}[\s\S]*?\/>/.test(
+        source
+      ),
+      'ParcelDetailPage.tsx must pass parcel={parcelData}, isLoading={isLoading}, and error={error} to RatesServicesScorecard'
+    );
+
+    console.log('PASS: Static contract — 14 deferred modules excluded from ParcelDetailPage static imports & RatesServicesScorecard hydrated');
   }
 
   console.log('All ParcelDetailPage unit tests passed successfully.');

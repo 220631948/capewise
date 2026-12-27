@@ -20,7 +20,7 @@
  *   the service layer and presentation in the scorecard.
  *
  * KEY ELEMENTS:
- *   - RatesServicesScorecard component (props: className, onOpenRatesCalculator)
+ *   - RatesServicesScorecard component (props: className, onOpenRatesCalculator, parcel, isLoading, error)
  *   - computation useMemo: computeValuationMatrix + computeCoctRates
  *
  * DEPENDENCIES:
@@ -30,11 +30,14 @@
  *
  * DATA FLOW:
  *   Input:
- *     parcel from useSiteReport; selectedYear state
+ *     hydrated parcel/isLoading/error props (or standalone useSiteReport); selectedYear state
  *   Output:
  *     FY2026/27 monthly rates and gated fixed-utility tiles (ZAR/month)
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Accept optional parcel, isLoading, and error props; disable
+ *     useSiteReport when parent props are supplied; render explicit error state
+ *     and display active parcel ERF number and suburb in the scorecard header.
  *   - 2026-11-11 (Slice 1A): Integrated computeCoctRates() FY2026/27 post-SAPOA
  *     rates and ANNEXURE6_FIXED_UTILITIES_VERIFIED gating; collapsed duplicate
  *     FILE: header blocks.
@@ -54,34 +57,52 @@ import {
   Receipt,
   ExternalLink,
   ShieldAlert,
+  AlertCircle,
   Loader2,
   CalendarCheck,
   Calculator
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
-import { useSiteReport } from '@/hooks/useSiteReport';
+import { useSiteReport, type SiteReportParcel } from '@/hooks/useSiteReport';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
 import {
   SpatialComputationService,
   computeCoctRates,
 } from '../../services/SpatialComputationService';
 
-interface RatesServicesScorecardProps {
+export interface RatesServicesScorecardProps {
   className?: string;
   onOpenRatesCalculator?: () => void;
+  parcel?: SiteReportParcel | null;
+  isLoading?: boolean;
+  error?: string | null;
 }
 
 export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
   className,
   onOpenRatesCalculator,
+  parcel: propParcel,
+  isLoading: propIsLoading,
+  error: propError,
 }) => {
-  const { parcel, isLoading } = useSiteReport();
+  const hasParentParcelProp =
+    propParcel !== undefined || propIsLoading !== undefined || propError !== undefined;
+  const siteReport = useSiteReport({ enabled: !hasParentParcelProp });
+  const parcel = hasParentParcelProp ? (propParcel ?? null) : siteReport.parcel;
+  const isLoading = hasParentParcelProp ? Boolean(propIsLoading) : siteReport.isLoading;
+  const error = hasParentParcelProp ? (propError ?? null) : siteReport.error;
   const [selectedYear, setSelectedYear] = useState<string>('2026');
 
-  // Compute statutory CoCT rates without synthetic valuation fallbacks
+  // Compute statutory CoCT rates without synthetic valuation or demo-parcel fallbacks
   const computation = useMemo(() => {
-    if (!parcel) return null;
+    if (
+      !parcel ||
+      parcel.provenance?.verificationStatus === 'demo-unverified' ||
+      parcel.provenance?.displayMode === 'demo-geometry'
+    ) {
+      return null;
+    }
 
     const rawVal =
       parcel.properties?.OFC_VAL ??
@@ -112,6 +133,36 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
     };
   }, [parcel, selectedYear]);
 
+  const parcelIdentityLabel = useMemo(() => {
+    if (!parcel) return null;
+    const rawErf =
+      parcel.erfNumber ??
+      parcel.properties?.TAG_VALUE ??
+      parcel.properties?.ERF_NMBR ??
+      parcel.properties?.PRTY_NMBR ??
+      null;
+    const erfStr = rawErf !== null && rawErf !== undefined ? String(rawErf).trim() : '';
+    const erfLabel =
+      erfStr && erfStr.toLowerCase() !== 'unknown erf'
+        ? erfStr.toUpperCase().startsWith('ERF')
+          ? erfStr
+          : `ERF ${erfStr}`
+        : null;
+
+    const rawSuburb =
+      parcel.allotmentArea ??
+      parcel.suburb ??
+      parcel.properties?.Town_name ??
+      parcel.properties?.OFC_SBRB_NAME ??
+      parcel.properties?.ALLOTMENT_AREA ??
+      null;
+    const suburbLabel =
+      rawSuburb !== null && rawSuburb !== undefined ? String(rawSuburb).trim() : '';
+
+    const parts = [erfLabel, suburbLabel || null].filter(Boolean);
+    return parts.length > 0 ? parts.join(' · ') : null;
+  }, [parcel]);
+
   const pendingPdfOptions = { fallback: 'Pending PDF' } as const;
 
   if (isLoading) {
@@ -138,9 +189,43 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
     );
   }
 
+  if (error) {
+    return (
+      <div
+        role="alert"
+        className={cn(
+          "p-6 border border-state-error/40 bg-surface-900/60 rounded-2xl text-center text-surface-300 max-w-lg mx-auto space-y-3",
+          className
+        )}
+      >
+        <AlertCircle className="w-6 h-6 text-state-error mx-auto" aria-hidden />
+        <p className="text-xs font-semibold text-surface-100">Unable to Load Verified Rates Scorecard</p>
+        <p className="text-[11px] text-surface-400">{error}</p>
+        {onOpenRatesCalculator ? (
+          <button
+            type="button"
+            onClick={onOpenRatesCalculator}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <Calculator className="w-3.5 h-3.5" aria-hidden />
+            <span>Open Rates Calculator</span>
+          </button>
+        ) : (
+          <Link
+            to="/rates"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <Calculator className="w-3.5 h-3.5" aria-hidden />
+            <span>Open Rates Calculator</span>
+          </Link>
+        )}
+      </div>
+    );
+  }
+
   if (!parcel || !computation) {
     return (
-      <div className="p-6 border border-surface-800 bg-surface-900/60 rounded-2xl text-center text-surface-300 max-w-lg mx-auto space-y-3">
+      <div className={cn("p-6 border border-surface-800 bg-surface-900/60 rounded-2xl text-center text-surface-300 max-w-lg mx-auto space-y-3", className)}>
         <Receipt className="w-6 h-6 text-surface-400 mx-auto" />
         <p className="text-xs font-semibold">Insufficient Verified Valuation for Rates Scorecard</p>
         <p className="text-[11px] text-surface-400">
@@ -236,7 +321,14 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             <CalendarCheck className="w-3.5 h-3.5" />
           </div>
           <div className="text-left">
-            <h4 className="text-[11px] font-bold uppercase text-surface-300 tracking-wide">CoCT Statutory Tariffs</h4>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h4 className="text-[11px] font-bold uppercase text-surface-300 tracking-wide">CoCT Statutory Tariffs</h4>
+              {parcelIdentityLabel && (
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-surface-800 border border-surface-700 text-surface-200">
+                  {parcelIdentityLabel}
+                </span>
+              )}
+            </div>
             <p className="text-[9px] text-surface-500">Tariffs shift dynamically on July 1st annually</p>
           </div>
         </div>
