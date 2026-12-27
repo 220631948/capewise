@@ -168,6 +168,11 @@ function makeMockProjectsHook(overrides: Partial<ReturnType<typeof useProjects>>
     deleteProject: async () => {},
     linkSavedMap: async () => {},
     unlinkSavedMap: async () => {},
+    linkProjectParcel: async (_projectId, parcel) => ({
+      ...parcel,
+      linkedAt: parcel.linkedAt ?? '2026-12-26T00:00:00.000Z',
+    }),
+    unlinkProjectParcel: async () => {},
     ...overrides,
   });
 }

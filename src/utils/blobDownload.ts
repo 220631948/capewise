@@ -19,17 +19,20 @@
  *
  * KEY ELEMENTS:
  *   - downloadBlob(blob, filename)
+ *   - downloadPdfBytes(bytes, filename)
  *
  * DEPENDENCIES:
  *   - None (browser/standard Web APIs only: URL, document, setTimeout)
  *
  * DATA FLOW:
  *   Input:
- *     Blob payload and target download filename string
+ *     Blob payload or PDF Uint8Array bytes and target download filename string
  *   Output:
  *     Triggers a browser file download and schedules URL revocation after 1000ms
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added downloadPdfBytes(bytes, filename) backed by downloadBlob
+ *     so all statutory PDF export surfaces share 1000ms deferred URL revocation.
  *   - 1000ms deferred revocation prevents interrupted downloads across browsers
  *     and preserves synchronous resolveObjectURL inspection in regression tests.
  *   - Uses global URL (not window.URL) and tracks append state before removal
@@ -59,4 +62,11 @@ export function downloadBlob(blob: Blob, filename: string): void {
     }
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+}
+
+export function downloadPdfBytes(bytes: Uint8Array, filename: string): void {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy.buffer], { type: 'application/pdf' });
+  downloadBlob(blob, filename);
 }
