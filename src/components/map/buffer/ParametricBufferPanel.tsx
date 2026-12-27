@@ -132,17 +132,17 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
       role="region"
       aria-label="Parametric buffer controls"
       className={cn(
-        'flex w-[360px] max-w-[92vw] flex-col rounded-2xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/90 dark:bg-surface-900/90 shadow-2xl backdrop-blur-md text-surface-900 dark:text-surface-100',
+        'flex w-[360px] max-w-[92vw] flex-col rounded-2xl border border-border-default/70 bg-elevated/90 shadow-2xl backdrop-blur-md text-fg-primary',
         className
       )}
     >
-      <div className="flex items-center justify-between border-b border-surface-200/70 dark:border-surface-700/60 px-4 py-3">
+      <div className="flex items-center justify-between border-b border-border-default/70 px-4 py-3">
         <div className="flex items-center gap-2">
           <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary-500/10 text-primary-600 dark:text-primary-400">
             <Ruler className="h-4 w-4" aria-hidden />
           </span>
           <div>
-            <h3 className="text-sm font-bold leading-none text-surface-900 dark:text-surface-50">Parametric Buffer</h3>
+            <h3 className="text-sm font-bold leading-none text-fg-primary">Parametric Buffer</h3>
             <p className="mt-1 text-[10px] font-bold uppercase tracking-wider text-surface-500">Turf.js • steps 64 • EPSG:4326</p>
           </div>
         </div>
@@ -151,7 +151,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close buffer panel"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-700 dark:hover:text-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-400 hover:bg-muted hover:text-fg-secondary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>
@@ -164,7 +164,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
           <div
             className={cn(
               'flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs',
-              center ? 'border-primary-500/30 bg-primary-500/5 text-surface-700 dark:text-surface-200' : 'border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-500'
+              center ? 'border-primary-500/30 bg-primary-500/5 text-fg-secondary' : 'border-border-default bg-muted text-surface-500'
             )}
           >
             <span className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
@@ -181,7 +181,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
                 'flex-1 min-h-[44px] px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed',
                 selectedCenter
                   ? 'border-primary-500/30 bg-primary-500/10 text-primary-700 hover:bg-primary-500/15 dark:text-primary-300'
-                  : 'border-surface-200 bg-surface-100 text-surface-400 dark:border-surface-700 dark:bg-surface-800',
+                  : 'border-border-default bg-muted text-surface-400',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
               )}
             >
@@ -198,7 +198,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
                 'flex-1 min-h-[44px] px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer',
                 isPicking
                   ? 'border-state-warning/40 bg-state-warning/15 text-state-warning'
-                  : 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200',
+                  : 'border-border-default bg-elevated text-fg-secondary hover:bg-surface-100',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
               )}
             >
@@ -215,7 +215,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
             <label htmlFor="buffer-distance" className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
               Distance
             </label>
-            <span className="rounded-full border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-2.5 py-0.5 tabular-nums font-mono text-xs font-semibold text-surface-700 dark:text-surface-300">
+            <span className="rounded-full border border-border-default bg-muted px-2.5 py-0.5 tabular-nums font-mono text-xs font-semibold text-fg-secondary">
               {metersLabel}
             </span>
           </div>
@@ -234,8 +234,8 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
               aria-describedby={error ? 'buffer-error' : radiusTooLarge || radiusTooSmall ? 'buffer-range-hint' : undefined}
               aria-invalid={!!error || radiusTooLarge || radiusTooSmall}
               className={cn(
-                'flex-1 min-h-[44px] rounded-xl border bg-surface-50 dark:bg-surface-800 px-3 py-2.5 tabular-nums font-mono text-xs font-semibold text-surface-900 dark:text-surface-100 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                error || radiusTooLarge || radiusTooSmall ? 'border-state-error' : 'border-surface-200 dark:border-surface-700'
+                'flex-1 min-h-[44px] rounded-xl border bg-elevated px-3 py-2.5 tabular-nums font-mono text-xs font-semibold text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                error || radiusTooLarge || radiusTooSmall ?'border-state-error' :'border-border-control'
               )}
               placeholder="500"
             />
@@ -246,7 +246,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
               id="buffer-unit"
               value={unit}
               onChange={(e) => setUnit(e.target.value as BufferUnit)}
-              className="min-h-[44px] min-w-[132px] rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 px-2.5 py-2.5 text-xs font-semibold text-surface-700 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] min-w-[132px] rounded-xl border border-border-control bg-elevated px-2.5 py-2.5 text-xs font-semibold text-fg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               {UNIT_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -264,7 +264,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
               step={unit === 'meters' ? 10 : unit === 'kilometers' ? 0.1 : unit === 'feet' ? 25 : 0.1}
               value={Math.min(distance, sliderMax)}
               onChange={(e) => setDistance(Number(e.target.value))}
-              className="h-2 w-full cursor-pointer appearance-none rounded-full bg-surface-200 dark:bg-surface-700 accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="h-2 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
           <div className="flex justify-between tabular-nums font-mono text-xs font-semibold text-surface-500">
@@ -300,7 +300,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
               'inline-flex flex-1 min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               canGenerate
                 ? 'bg-primary-600 text-surface-50 hover:bg-primary-500 shadow-md cursor-pointer'
-                : 'bg-surface-200 text-surface-400 dark:bg-surface-800 dark:text-surface-500 cursor-not-allowed'
+                : 'bg-muted text-surface-400 dark:text-surface-500 cursor-not-allowed'
             )}
           >
             <CircleDashed className="h-4 w-4" aria-hidden />
@@ -313,8 +313,8 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
             className={cn(
               'inline-flex items-center justify-center rounded-xl border px-4 py-2.5 text-xs font-semibold transition-colors',
               canClear
-                ? 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 cursor-pointer'
-                : 'border-transparent bg-surface-100 text-surface-400 dark:bg-surface-800 cursor-not-allowed',
+                ? 'border-border-default bg-elevated text-fg-secondary hover:bg-surface-100 cursor-pointer'
+                : 'border-transparent bg-muted text-surface-400 cursor-not-allowed',
               'min-h-[44px] min-w-[88px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
             )}
           >
