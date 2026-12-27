@@ -17,6 +17,7 @@
  *
  * KEY ELEMENTS:
  *   - Bookmark, UseBookmarksOptions, NewBookmarkInput interfaces/types
+ *   - assertValidBookmarkId (non-empty string ID guard)
  *   - useBookmarks(projectId?, options?)
  *   - createBookmark / createBookmarksBatch / updateBookmark / deleteBookmark / fetchBookmarks
  *
@@ -34,6 +35,7 @@
  *     bookmarks list + CRUD operations writing to the `bookmarks` collection
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added assertValidBookmarkId guard to reject empty/invalid IDs in deleteBookmark before local state mutation or Firestore deleteDoc.
  *   - Subscriptions use useTenantFirestoreCollection (backed by useSafeFirestoreListener)
  *   - Keeps optimistic CRUD updates and rollback semantics local to this hook
  *   - Added createBookmarksBatch and optional enabled flag; removed post-mutation
@@ -50,6 +52,15 @@ import { useOptionalAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
 import { useTenantFirestoreCollection } from '@/hooks/useTenantFirestoreCollection';
 
+export interface BookmarkMapState {
+  zoom?: number;
+  lat?: number;
+  lng?: number;
+  latitude?: number;
+  longitude?: number;
+  activeLayers?: string[];
+}
+
 export interface Bookmark {
   id: string;
   ownerUid: string;
@@ -57,7 +68,7 @@ export interface Bookmark {
   label: string;
   type: 'map-state' | 'feature' | 'area' | 'placeholder';
   mapStateRef?: string;
-  mapState?: any;
+  mapState?: BookmarkMapState;
   projectId: string | null;
   featureRef?: any;
   sourceRefs: string[];
@@ -82,6 +93,14 @@ export interface UseBookmarksOptions {
   pageSize?: number;
   enabled?: boolean;
 }
+
+export function assertValidBookmarkId(id: unknown): asserts id is string {
+  if (typeof id !== 'string' || id.trim().length === 0) {
+    throw new Error('Invalid bookmark ID.');
+  }
+}
+
+
 export function useBookmarks(projectId?: string, options?: UseBookmarksOptions) {
   const { user = null } = useOptionalAuth() ?? {};
   const enabled = options?.enabled ?? true;
@@ -201,6 +220,7 @@ export function useBookmarks(projectId?: string, options?: UseBookmarksOptions) 
 
   const deleteBookmark = async (id: string): Promise<void> => {
     if (!user) throw new Error("Must be logged in.");
+    assertValidBookmarkId(id);
     const prev = bookmarks;
     const removed = prev.find(b => b.id === id);
 

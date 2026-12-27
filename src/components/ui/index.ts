@@ -51,6 +51,16 @@ export { Input } from './Input';
 export { Dialog, DialogTrigger, DialogPortal, DialogClose, DialogOverlay, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription } from './Dialog';
 export { ErrorState } from './ErrorState';
 export { InlineAlert, type InlineAlertProps, type InlineAlertVariant } from './InlineAlert';
+export {
+  HeadingLevelContext,
+  HeadingSection,
+  SectionHeading,
+  useHeadingLevel,
+  clampHeadingLevel,
+  type HeadingLevel,
+  type HeadingSectionProps,
+  type SectionHeadingProps,
+} from './SectionHeading';
 export { CollectionStateView } from './CollectionStateView';
 export { CollectionPaginationFooter, type CollectionPaginationFooterProps } from './CollectionPaginationFooter';
 export { Badge } from './Badge';

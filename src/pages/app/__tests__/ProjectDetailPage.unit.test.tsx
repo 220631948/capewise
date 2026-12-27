@@ -29,6 +29,8 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
@@ -707,5 +709,14 @@ describe('ProjectDetailPage', () => {
       await waitFor(() => navigatedPath === '/app/map');
       assert.deepEqual(navigatedState, { savedMapId: 'map-xyz' });
     });
+  });
+
+  it('propagates Firestore write failures from useProjects.updateProject', () => {
+    const src = fs.readFileSync(path.resolve('src/hooks/useProjects.ts'), 'utf8');
+    const updateStart = src.indexOf('const updateProject = useCallback');
+    const deleteStart = src.indexOf('const deleteProject = useCallback');
+    assert.ok(updateStart > 0 && deleteStart > updateStart);
+    const updateBody = src.slice(updateStart, deleteStart);
+    assert.match(updateBody, /throw\s+err\s*;/, 'updateProject must rethrow write failures instead of swallowing them');
   });
 });
