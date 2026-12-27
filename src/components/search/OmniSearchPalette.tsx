@@ -206,7 +206,6 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
   const tenantId = (claims?.tenantId as string) || (profile?.tenantId as string) || (user as any)?.tenantId || null;
   const { recentSearches, saveRecentSearch, removeRecentSearch, clearAllRecentSearches } = useRecentSearches(8);
-
   // Google Places session token + map center bias
   const [sessionToken, setSessionToken] = useState<string>('');
   const suburbTimerRef = useRef<number | null>(null);

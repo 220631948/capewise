@@ -492,8 +492,11 @@ export function useOmniSearchController({
           if (isStale()) return;
 
           const firstResult = Array.isArray(searchResults) ? searchResults[0] : undefined;
-          const rawHits = firstResult && Array.isArray(firstResult.hits) ? firstResult.hits : [];
-          hits = rawHits
+          const rawHits =
+            firstResult && 'hits' in firstResult && firstResult.hits != null
+              ? firstResult.hits
+              : [];
+          hits = (rawHits as unknown[])
             .map((h) => guard(h as OmniSearchHit))
             .filter((h): h is OmniSearchHit => Boolean(h));
         } catch (algoliaErr) {

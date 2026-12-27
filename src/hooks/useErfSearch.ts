@@ -352,8 +352,12 @@ export function useErfSearch() {
   const searchSuggestions = useCallback(async (
     searchTerm: string,
     mapCenter?: { lat: number; lng: number },
-    signal?: AbortSignal,
+    options?: { signal?: AbortSignal } | AbortSignal,
   ) => {
+    const signal: AbortSignal | undefined =
+      options && typeof options === 'object' && 'aborted' in options
+        ? (options as AbortSignal)
+        : (options as { signal?: AbortSignal } | undefined)?.signal;
     const seq = ++suggestionsSeqRef.current;
     const isStale = () => Boolean(signal?.aborted) || seq !== suggestionsSeqRef.current;
 
@@ -365,6 +369,8 @@ export function useErfSearch() {
       setIsSearching((prev) => (prev === false ? prev : false));
       return;
     }
+
+    if (isStale()) return;
 
     setIsSearching(true);
     setError(null);
