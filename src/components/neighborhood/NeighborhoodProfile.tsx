@@ -319,7 +319,8 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
       {errorMessage && (
         <InlineAlert
           variant="error"
-          title={<h5 className="text-xs font-bold uppercase tracking-wider">Provider Notice</h5>}
+          title="Provider Notice"
+          titleClassName="text-xs font-bold uppercase tracking-wider"
           className="p-4 rounded-xl"
         >
           <p className="text-xs leading-relaxed">{errorMessage}</p>

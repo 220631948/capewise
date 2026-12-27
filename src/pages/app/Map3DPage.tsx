@@ -74,6 +74,7 @@ import { SpatialDiagnosticsOverlay } from '@/components/map/SpatialDiagnosticsOv
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { ViewportHudShell, ViewportHudSlot, ViewportHudBottomSheet } from '@/components/ui/ViewportHudShell';
 import { ToggleButton } from '@/components/ui/ToggleButton';
+import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 
 export interface Viewpoint {
@@ -251,20 +252,21 @@ export const Map3DPage: React.FC = () => {
 
   if (isSuperAdmin && browseMode !== 'general') {
     return (
-      <div id="superadmin-map3d-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto w-full h-full">
-        <div className="max-w-xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
-          <div className="mx-auto w-16 h-16 bg-state-warning/10 border border-state-warning/20 rounded-full flex items-center justify-center">
-            <ShieldAlert className="w-8 h-8 text-state-warning animate-pulse" />
-          </div>
-          
-          <div className="space-y-2">
-            <h2 className="text-xl font-bold tracking-tight text-surface-900 font-display">
-              SuperAdmin 3D Map Barrier Mode
-            </h2>
-            <p className="text-xs text-surface-500 uppercase tracking-widest font-mono font-bold">
-              System Invariant Enforced
-            </p>
-          </div>
+      <HeadingSection level={1}>
+        <div id="superadmin-map3d-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto w-full h-full">
+          <div className="max-w-xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
+            <div className="mx-auto w-16 h-16 bg-state-warning/10 border border-state-warning/20 rounded-full flex items-center justify-center">
+              <ShieldAlert className="w-8 h-8 text-state-warning animate-pulse" />
+            </div>
+            
+            <div className="space-y-2">
+              <SectionHeading className="text-xl font-bold tracking-tight text-surface-900 font-display">
+                SuperAdmin 3D Map Barrier Mode
+              </SectionHeading>
+              <p className="text-xs text-surface-500 uppercase tracking-widest font-mono font-bold">
+                System Invariant Enforced
+              </p>
+            </div>
           
           <p className="text-sm text-surface-600 leading-relaxed">
             The Interactive GIS Photorealistic 3D Map Canvas is restricted for global platform administrators to safeguard spatial buffer calculations, protect multi-tenant organizational isolation, and enforce EPSG geographic boundaries.
@@ -299,9 +301,10 @@ export const Map3DPage: React.FC = () => {
                 Workspace Menu
               </button>
             </div>
+            </div>
           </div>
         </div>
-      </div>
+      </HeadingSection>
     );
   }
 
@@ -356,24 +359,27 @@ export const Map3DPage: React.FC = () => {
       <h1 className="sr-only">Cape Town 3D Explorer & Photorealistic Elevation</h1>
       <div className="flex-1 relative">
         {!webglAvailable ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-0">
-             <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
-                <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/20 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
-                  <AlertTriangle className="h-5 w-5 animate-pulse" />
-                </div>
-                <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL2 Not Supported</h3>
-                <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
-                  Photorealistic 3D rendering of Cape Town and the Western Cape requires WebGL2. 
-                  Your current browser or sandbox platform does not support WebGL2 graphics acceleration.
-                </p>
-                <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
-                  <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</h4>
-                  <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
-                    <li>Use major modern desktop browsers (Chrome, Safari, Firefox, Edge)</li>
-                    <li>Ensure hardware acceleration is enabled in browser settings</li>
-                    <li>Open this application outside sandboxed environments or iframe viewports</li>
-                  </ul>
-                </div>
+          <HeadingSection>
+            <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-0">
+               <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
+                  <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/20 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
+                    <AlertTriangle className="h-5 w-5 animate-pulse" />
+                  </div>
+                  <SectionHeading className="text-sm font-bold text-surface-900 mb-2">WebGL2 Not Supported</SectionHeading>
+                  <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
+                    Photorealistic 3D rendering of Cape Town and the Western Cape requires WebGL2. 
+                    Your current browser or sandbox platform does not support WebGL2 graphics acceleration.
+                  </p>
+                  <HeadingSection>
+                    <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
+                      <SectionHeading className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</SectionHeading>
+                      <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
+                        <li>Use major modern desktop browsers (Chrome, Safari, Firefox, Edge)</li>
+                        <li>Ensure hardware acceleration is enabled in browser settings</li>
+                        <li>Open this application outside sandboxed environments or iframe viewports</li>
+                      </ul>
+                    </div>
+                  </HeadingSection>
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
                   <Link
                     to="/app/map"
@@ -391,8 +397,9 @@ export const Map3DPage: React.FC = () => {
                     Workspace Menu
                   </button>
                 </div>
-             </div>
-          </div>
+              </div>
+            </div>
+          </HeadingSection>
         ) : (
           <Map
             ref={mapRef}
@@ -468,11 +475,12 @@ export const Map3DPage: React.FC = () => {
             </nav>
 
             {/* Main Context Card */}
-            <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300">
-              <div className="flex items-center gap-2 mb-2">
-                <Globe className="h-5 w-5 text-primary-500" aria-hidden="true" />
-                <h2 className="font-bold text-md tracking-tight">Cape Town 3D Explorer</h2>
-              </div>
+            <HeadingSection>
+              <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300">
+                <div className="flex items-center gap-2 mb-2">
+                  <Globe className="h-5 w-5 text-primary-500" aria-hidden="true" />
+                  <SectionHeading className="font-bold text-md tracking-tight">Cape Town 3D Explorer</SectionHeading>
+                </div>
               <p className="text-xs text-surface-500 leading-relaxed mb-3">
                 Photorealistic 3D representation of terrain, topography, and property structures in the Western Cape.
               </p>
@@ -499,6 +507,7 @@ export const Map3DPage: React.FC = () => {
                 </div>
               </div>
             </div>
+            </HeadingSection>
 
             {/* Quick Viewpoints List */}
             <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300 flex flex-col gap-2">
@@ -557,10 +566,12 @@ export const Map3DPage: React.FC = () => {
           <ViewportHudSlot zone="top-right" className="gap-3" dataOverlayId="map3d-controls">
             {/* Active Project/Context Banner */}
             {activeProject && (
-              <div className="hidden sm:block bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-3 border border-surface-200 dark:border-surface-300 max-w-xs text-right">
-                <div className="text-[10px] text-primary-600 dark:text-primary-400 font-bold uppercase tracking-wider">PROJECT INTEL</div>
-                <h3 className="font-bold text-xs text-surface-900 truncate mt-0.5">{activeProject.title}</h3>
-              </div>
+              <HeadingSection>
+                <div className="hidden sm:block bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-3 border border-surface-200 dark:border-surface-300 max-w-xs text-right">
+                  <div className="text-[10px] text-primary-600 dark:text-primary-400 font-bold uppercase tracking-wider">PROJECT INTEL</div>
+                  <SectionHeading className="font-bold text-xs text-surface-900 truncate mt-0.5">{activeProject.title}</SectionHeading>
+                </div>
+              </HeadingSection>
             )}
 
             {/* Custom Navigation HUD controls */}
