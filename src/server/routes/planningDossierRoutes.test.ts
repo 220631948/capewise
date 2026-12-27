@@ -29,6 +29,8 @@
  *   Output: status codes and JSON bodies asserted against the pre-move shape.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added direct unit tests for evaluatePlanningParcelInput covering
+ *     defaults, clamping, coordinate parsing, Null Island rejection, weights, and coctFY2025().
  *   - 2026-11-17: Created with the S3 extraction, following contextRoutes.test.ts.
  *   - The ledger is injected because the verify routes in server.ts share it.
  *
@@ -45,9 +47,11 @@ import type { Server } from 'node:http';
 import {
   createPlanningDossierHandler,
   createPermitwiseDossierCompileHandler,
+  evaluatePlanningParcelInput,
 } from './planningDossierRoutes.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import { DEFAULT_HOUSING_WEIGHTS } from '../../services/planning/HousingSuitabilityService.ts';
 
 const realFetch = globalThis.fetch;
 let server: Server | undefined;
@@ -332,4 +336,154 @@ test('dossier generate applies Enterprise white-label branding and falls back cl
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
+});
+
+const testClampInt = (v: unknown, def: number, min: number, max: number) => {
+  const n = v === undefined ? def : Number(v);
+  if (!Number.isFinite(n)) return def;
+  return Math.min(max, Math.max(min, Math.floor(n)));
+};
+
+const evalHelpers = {
+  sanitizeAgentText,
+  clampInt: testClampInt,
+};
+
+test('evaluatePlanningParcelInput applies default fallbacks and Cape Town CBD coordinates', () => {
+  const result = evaluatePlanningParcelInput({}, evalHelpers);
+  assert.equal(result.ok, true);
+  if ('body' in result) return;
+
+  assert.equal(result.erfNumber, '1042');
+  assert.equal(result.suburb, 'Cape Town Metro');
+  assert.equal(result.zoningCode, 'GB1');
+  assert.equal(result.extentM2, 750);
+  assert.equal(result.valuationZar, 3500000);
+  assert.equal(result.coordLng, 18.4241);
+  assert.equal(result.coordLat, -33.9249);
+  assert.equal(result.parcelRecord.id, 'erf-1042');
+  assert.equal(result.parcelRecord.address, '1042 Cape Town Metro');
+  assert.deepEqual(result.parcelRecord.center, { lng: 18.4241, lat: -33.9249 });
+
+  const expected = coctFY2025(3500000, 'GB1');
+  const { freshnessTimestamp: actualTs, ...actualMatrix } = result.valuationMatrix;
+  const { freshnessTimestamp: expectedTs, ...expectedMatrix } = expected;
+  assert.ok(actualTs && expectedTs);
+  assert.deepEqual(actualMatrix, expectedMatrix);
+  assert.equal(result.monthlyRatesZar, expected.monthlyPropertyRatesZar);
+  assert.equal(result.utilityEstimateZar, expected.totalMonthlyUtilityEstimateZar);
+  assert.equal(typeof result.score.compositeScore, 'number');
+});
+
+test('evaluatePlanningParcelInput normalizes erf prefix, zoning case, suburb length, and clamping bounds', () => {
+  const longSuburb = 'Claremont '.repeat(12);
+  const lowResult = evaluatePlanningParcelInput(
+    {
+      erfNumber: 'Erf 2048  ',
+      parcelId: 'parcel-custom-2048',
+      suburb: longSuburb,
+      zoningCode: 'sr1',
+      extentM2: 1,
+      valuationZar: 500,
+    },
+    evalHelpers
+  );
+  assert.equal(lowResult.ok, true);
+  if ('body' in lowResult) return;
+
+  assert.equal(lowResult.erfNumber, '2048');
+  assert.equal(lowResult.parcelRecord.id, 'parcel-custom-2048');
+  assert.equal(lowResult.zoningCode, 'SR1');
+  assert.ok(lowResult.suburb.length <= 80);
+  assert.equal(lowResult.extentM2, 10);
+  assert.equal(lowResult.valuationZar, 10000);
+  assert.equal(lowResult.monthlyRatesZar, coctFY2025(10000, 'SR1').monthlyPropertyRatesZar);
+
+  const highResult = evaluatePlanningParcelInput(
+    {
+      parcelId: 'ERF 9999',
+      extentM2: 99_999_999,
+      valuationZar: 99_999_999_999,
+    },
+    evalHelpers
+  );
+  assert.equal(highResult.ok, true);
+  if ('body' in highResult) return;
+
+  assert.equal(highResult.erfNumber, '9999');
+  assert.equal(highResult.extentM2, 5000000);
+  assert.equal(highResult.valuationZar, 1000000000);
+});
+
+test('evaluatePlanningParcelInput parses array and object coordinates including lon/lat fallbacks', () => {
+  const fromArray = evaluatePlanningParcelInput({ coordinates: [18.465, -33.985] }, evalHelpers);
+  assert.equal(fromArray.ok, true);
+  if (!('body' in fromArray)) {
+    assert.equal(fromArray.coordLng, 18.465);
+    assert.equal(fromArray.coordLat, -33.985);
+  }
+
+  const fromLngLat = evaluatePlanningParcelInput(
+    { coordinates: { lng: 18.41, lat: -33.92 } },
+    evalHelpers
+  );
+  assert.equal(fromLngLat.ok, true);
+  if (!('body' in fromLngLat)) {
+    assert.equal(fromLngLat.coordLng, 18.41);
+    assert.equal(fromLngLat.coordLat, -33.92);
+  }
+
+  const fromLonFallback = evaluatePlanningParcelInput(
+    { coordinates: { lon: 18.52 } },
+    evalHelpers
+  );
+  assert.equal(fromLonFallback.ok, true);
+  if (!('body' in fromLonFallback)) {
+    assert.equal(fromLonFallback.coordLng, 18.52);
+    assert.equal(fromLonFallback.coordLat, -33.9249);
+  }
+});
+
+test('evaluatePlanningParcelInput rejects Null Island [0,0] for array and object coordinates', () => {
+  const expectedError = {
+    ok: false,
+    status: 400,
+    body: {
+      success: false,
+      error: 'Spatial operations cannot be anchored on Null Island [0,0]',
+      code: 'NULL_ISLAND',
+    },
+  };
+
+  assert.deepEqual(evaluatePlanningParcelInput({ coordinates: [0, 0] }, evalHelpers), expectedError);
+  assert.deepEqual(
+    evaluatePlanningParcelInput({ coordinates: { lng: 0, lat: 0 } }, evalHelpers),
+    expectedError
+  );
+  assert.deepEqual(
+    evaluatePlanningParcelInput({ coordinates: { lon: 0, lat: 0 } }, evalHelpers),
+    expectedError
+  );
+});
+
+test('evaluatePlanningParcelInput merges custom weights onto DEFAULT_HOUSING_WEIGHTS', () => {
+  const result = evaluatePlanningParcelInput(
+    {
+      erfNumber: '3001',
+      extentM2: 2500,
+      zoningCode: 'MU1',
+      weights: { parcelExtent: 25, transportProximity: 2 },
+    },
+    evalHelpers
+  );
+  assert.equal(result.ok, true);
+  if ('body' in result) return;
+
+  const extentRow = result.score.breakdown.find((b) => b.criterion === 'parcelExtent');
+  const transportRow = result.score.breakdown.find((b) => b.criterion === 'transportProximity');
+  const publicRow = result.score.breakdown.find((b) => b.criterion === 'publicLandFeasibility');
+
+  assert.equal(extentRow?.weight, 25);
+  assert.equal(transportRow?.weight, 2);
+  assert.equal(publicRow?.weight, DEFAULT_HOUSING_WEIGHTS.publicLandFeasibility);
 });

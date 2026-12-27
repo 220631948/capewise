@@ -474,7 +474,6 @@ import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreSe
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
-import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
@@ -663,6 +662,7 @@ import {
 import {
   createPlanningDossierHandler,
   createPermitwiseDossierCompileHandler,
+  evaluatePlanningParcelInput,
   type PlanningDossierDependencies,
 } from './src/server/routes/planningDossierRoutes.ts';
 import {
@@ -6273,50 +6273,23 @@ async function startServer() {
   app.post('/api/planning/suitability/evaluate', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
-      const raw = req.body || {};
-      const erfNumber = String(raw.erfNumber || raw.parcelId || '1042').replace(/^erf\s*/i, '').trim();
-      const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
-      const zoningCode = String(raw.zoningCode || 'GB1').toUpperCase();
-      const extentM2 = clampInt(raw.extentM2, 750, 10, 5000000);
-      const valuationZar = clampInt(raw.valuationZar, 3500000, 10000, 1000000000);
-      
-      let coordLng = 18.4241;
-      let coordLat = -33.9249;
-      if (Array.isArray(raw.coordinates) && raw.coordinates.length === 2) {
-        coordLng = Number(raw.coordinates[0]);
-        coordLat = Number(raw.coordinates[1]);
-      } else if (raw.coordinates && typeof raw.coordinates === 'object') {
-        coordLng = Number(raw.coordinates.lng ?? raw.coordinates.lon ?? 18.4241);
-        coordLat = Number(raw.coordinates.lat ?? -33.9249);
+      const evaluated = evaluatePlanningParcelInput(req.body, { sanitizeAgentText, clampInt });
+      if ('body' in evaluated) {
+        return res.status(evaluated.status).json(evaluated.body);
       }
 
-      if (coordLng === 0 && coordLat === 0) {
-        return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
-      }
-
-      const mergedWeights = {
-        ...DEFAULT_HOUSING_WEIGHTS,
-        ...(raw.weights || {})
-      };
-
-      const parcelRecord = {
-        id: raw.parcelId || `erf-${erfNumber}`,
+      const {
         erfNumber,
         suburb,
-        allotmentArea: suburb,
-        address: `${erfNumber} ${suburb}`,
-        areaSqm: extentM2,
-        zoning: zoningCode,
-        zoningCategory: zoningCode,
-        valuation: valuationZar,
-        center: { lng: coordLng, lat: coordLat },
-        coordinates: []
-      };
-
-      const score = HousingSuitabilityService.evaluateParcelSuitability(parcelRecord, mergedWeights);
-
-      const valuationMatrix = coctFY2025(valuationZar, zoningCode);
-      const monthlyRatesZar = valuationMatrix.monthlyPropertyRatesZar;
+        zoningCode,
+        extentM2,
+        valuationZar,
+        coordLng,
+        coordLat,
+        parcelRecord,
+        score,
+        monthlyRatesZar,
+      } = evaluated;
 
       res.json({
         success: true,

@@ -22,7 +22,11 @@
  *
  * KEY ELEMENTS:
  *   - PlanningDossierDependencies
+ *   - PlanningParcelInputHelpers
+ *   - PlanningParcelEvaluationResult
+ *   - evaluatePlanningParcelInput
  *   - createPlanningDossierHandler
+ *   - createPermitwiseDossierCompileHandler
  *
  * DEPENDENCIES:
  *   - express (RequestHandler), node:crypto, pdf-lib (dynamic import)
@@ -39,6 +43,9 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Extracted evaluatePlanningParcelInput so POST /api/planning/suitability/evaluate
+ *     and POST /api/planning/dossier/generate share one normalization, Null-Island guard,
+ *     suitability scoring, and coctFY2025() valuation pipeline.
  *   - 2026-12-25: Added createPermitwiseDossierCompileHandler for
  *     POST /api/permitwise/parcels/:sg26/dossier/compile so feasibility dossier
  *     compilation and SHA-256 sealing run exclusively server-side under Node.js.
@@ -78,8 +85,130 @@ import {
   isWithinWgs84Bounds,
   NULL_ISLAND_EPSILON_EXACT,
 } from '../../utils/coordinateGuards.ts';
-import type { ErfRecord } from '../../types/spatial.ts';
+import type { ErfRecord, ValuationMatrixResult } from '../../types/spatial.ts';
+import type { HousingSuitabilityScore, HousingSuitabilityWeights } from '../../types/planning.ts';
 import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
+
+export interface PlanningParcelInputHelpers {
+  sanitizeAgentText: (value: string, max?: number) => string;
+  clampInt: (value: unknown, fallback: number, min: number, max: number) => number;
+}
+
+export interface EvaluatedPlanningParcel {
+  ok: true;
+  erfNumber: string;
+  suburb: string;
+  zoningCode: string;
+  extentM2: number;
+  valuationZar: number;
+  coordLng: number;
+  coordLat: number;
+  parcelRecord: ErfRecord & {
+    allotmentArea: string;
+    address: string;
+    areaSqm: number;
+    zoning: string;
+    zoningCategory: string;
+    valuation: number;
+    center: { lng: number; lat: number };
+    coordinates: never[];
+  };
+  score: HousingSuitabilityScore;
+  valuationMatrix: ValuationMatrixResult;
+  monthlyRatesZar: number;
+  utilityEstimateZar: number;
+}
+
+export interface PlanningParcelEvaluationError {
+  ok: false;
+  status: 400;
+  body: {
+    success: false;
+    error: string;
+    code: 'NULL_ISLAND';
+  };
+}
+
+export type PlanningParcelEvaluationResult =
+  | EvaluatedPlanningParcel
+  | PlanningParcelEvaluationError;
+
+export function evaluatePlanningParcelInput(
+  rawBody: unknown,
+  helpers: PlanningParcelInputHelpers
+): PlanningParcelEvaluationResult {
+  const { sanitizeAgentText, clampInt } = helpers;
+  const raw = (rawBody && typeof rawBody === 'object' ? rawBody : {}) as Record<string, unknown>;
+  const erfNumber = String(raw.erfNumber || raw.parcelId || '1042').replace(/^erf\s*/i, '').trim();
+  const suburb = sanitizeAgentText(String(raw.suburb || 'Cape Town Metro'), 80);
+  const zoningCode = String(raw.zoningCode || 'GB1').toUpperCase();
+  const extentM2 = clampInt(raw.extentM2, 750, 10, 5000000);
+  const valuationZar = clampInt(raw.valuationZar, 3500000, 10000, 1000000000);
+
+  let coordLng = 18.4241;
+  let coordLat = -33.9249;
+  if (Array.isArray(raw.coordinates) && raw.coordinates.length === 2) {
+    coordLng = Number(raw.coordinates[0]);
+    coordLat = Number(raw.coordinates[1]);
+  } else if (raw.coordinates && typeof raw.coordinates === 'object') {
+    const coords = raw.coordinates as { lng?: unknown; lon?: unknown; lat?: unknown };
+    coordLng = Number(coords.lng ?? coords.lon ?? 18.4241);
+    coordLat = Number(coords.lat ?? -33.9249);
+  }
+
+  if (coordLng === 0 && coordLat === 0) {
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        success: false,
+        error: 'Spatial operations cannot be anchored on Null Island [0,0]',
+        code: 'NULL_ISLAND',
+      },
+    };
+  }
+
+  const mergedWeights: HousingSuitabilityWeights = {
+    ...DEFAULT_HOUSING_WEIGHTS,
+    ...((raw.weights && typeof raw.weights === 'object' ? raw.weights : {}) as Partial<HousingSuitabilityWeights>),
+  };
+
+  const parcelRecord: EvaluatedPlanningParcel['parcelRecord'] = {
+    id: String(raw.parcelId || `erf-${erfNumber}`),
+    erfNumber,
+    suburb,
+    allotmentArea: suburb,
+    address: `${erfNumber} ${suburb}`,
+    areaSqm: extentM2,
+    zoning: zoningCode,
+    zoningCategory: zoningCode,
+    valuation: valuationZar,
+    center: { lng: coordLng, lat: coordLat },
+    coordinates: [],
+  };
+
+  const score = HousingSuitabilityService.evaluateParcelSuitability(parcelRecord, mergedWeights);
+
+  const valuationMatrix = coctFY2025(valuationZar, zoningCode);
+  const monthlyRatesZar = valuationMatrix.monthlyPropertyRatesZar;
+  const utilityEstimateZar = valuationMatrix.totalMonthlyUtilityEstimateZar;
+
+  return {
+    ok: true,
+    erfNumber,
+    suburb,
+    zoningCode,
+    extentM2,
+    valuationZar,
+    coordLng,
+    coordLat,
+    parcelRecord,
+    score,
+    valuationMatrix,
+    monthlyRatesZar,
+    utilityEstimateZar,
+  };
+}
 
 export interface PlanningDossierDependencies {
   getDb: () => any;
@@ -96,50 +225,23 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
-      const erfNumber = String(raw.erfNumber || raw.parcelId || '1042').replace(/^erf\s*/i, '').trim();
-      const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
-      const zoningCode = String(raw.zoningCode || 'GB1').toUpperCase();
-      const extentM2 = clampInt(raw.extentM2, 750, 10, 5000000);
-      const valuationZar = clampInt(raw.valuationZar, 3500000, 10000, 1000000000);
-      
-      let coordLng = 18.4241;
-      let coordLat = -33.9249;
-      if (Array.isArray(raw.coordinates) && raw.coordinates.length === 2) {
-        coordLng = Number(raw.coordinates[0]);
-        coordLat = Number(raw.coordinates[1]);
-      } else if (raw.coordinates && typeof raw.coordinates === 'object') {
-        coordLng = Number(raw.coordinates.lng ?? raw.coordinates.lon ?? 18.4241);
-        coordLat = Number(raw.coordinates.lat ?? -33.9249);
+      const evaluated = evaluatePlanningParcelInput(raw, { sanitizeAgentText, clampInt });
+      if ('body' in evaluated) {
+        return res.status(evaluated.status).json(evaluated.body);
       }
 
-      if (coordLng === 0 && coordLat === 0) {
-        return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
-      }
-
-      const mergedWeights = {
-        ...DEFAULT_HOUSING_WEIGHTS,
-        ...(raw.weights || {})
-      };
-
-      const parcelRecord: any = {
-        id: raw.parcelId || `erf-${erfNumber}`,
+      const {
         erfNumber,
         suburb,
-        allotmentArea: suburb,
-        address: `${erfNumber} ${suburb}`,
-        areaSqm: extentM2,
-        zoning: zoningCode,
-        zoningCategory: zoningCode,
-        valuation: valuationZar,
-        center: { lng: coordLng, lat: coordLat },
-        coordinates: []
-      };
-
-      const score = HousingSuitabilityService.evaluateParcelSuitability(parcelRecord, mergedWeights);
-
-      const valuationMatrix = coctFY2025(valuationZar, zoningCode);
-      const monthlyRatesZar = valuationMatrix.monthlyPropertyRatesZar;
-      const utilityEstimateZar = valuationMatrix.totalMonthlyUtilityEstimateZar;
+        zoningCode,
+        extentM2,
+        valuationZar,
+        coordLng,
+        coordLat,
+        score,
+        monthlyRatesZar,
+        utilityEstimateZar,
+      } = evaluated;
 
       const dossierId = `dossier-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
       const timestamp = new Date().toISOString().split('.')[0] + 'Z';
