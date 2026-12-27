@@ -882,7 +882,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                onClick={() => toggleSection('activeLayers')}
                aria-expanded={!collapsedSections.activeLayers}
                aria-controls="layer-panel-section-active-layers"
-               className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
+               className="w-full min-h-6 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
              >
                <span className="flex items-center gap-2">
                  <Layers className="h-3.5 w-3.5" />
@@ -976,7 +976,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                onClick={() => toggleSection('municipalityFilter')}
                aria-expanded={!collapsedSections.municipalityFilter}
                aria-controls="layer-panel-section-municipality-filter"
-               className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
+               className="w-full min-h-6 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
              >
                <span className="flex items-center gap-2">
                  <MapPin className="h-3.5 w-3.5" />
@@ -1003,7 +1003,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                onClick={() => toggleSection('basemaps')}
                aria-expanded={!collapsedSections.basemaps}
                aria-controls="layer-panel-section-basemaps"
-               className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
+               className="w-full min-h-6 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
              >
                <span className="flex items-center gap-2">
                  <LayoutTemplate className="h-3.5 w-3.5" />
