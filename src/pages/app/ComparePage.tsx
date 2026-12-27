@@ -456,7 +456,7 @@ export const ComparePage = () => {
                   variant="outline"
                   size="sm"
                   onClick={() => setExportDialogOpen(true)}
-                  aria-label="Export underwriting dossier"
+                  aria-label="Export Dossier — underwriting dossier"
                 >
                   <Download className="w-4 h-4 mr-2" /> Export Dossier
                 </Button>
@@ -464,7 +464,7 @@ export const ComparePage = () => {
                   variant="outline"
                   size="sm"
                   onClick={handleCopyCompareLink}
-                  aria-label="Copy comparison link"
+                  aria-label="Copy Link — comparison link"
                 >
                   <Link2 className="w-4 h-4 mr-2" /> Copy Link
                 </Button>

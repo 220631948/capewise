@@ -621,7 +621,7 @@ export const WatchlistsPage = ({
                          variant="outline"
                          size="sm"
                          onClick={() => handleViewOnMap(wl)}
-                         aria-label={`View ${wl.name} on map`}
+                         aria-label={`View on Map — ${wl.name}`}
                          className="w-full gap-1.5 text-xs"
                        >
                          <MapPin className="h-3.5 w-3.5" aria-hidden="true" /> View on Map

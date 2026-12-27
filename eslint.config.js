@@ -58,6 +58,8 @@
  *     their named imports via no-restricted-syntax for src/ TS/TSX files.
  *   - 2026-12-25: blocked deprecated React 19 forwardRef (React.forwardRef and
  *     named forwardRef imports from react) via no-restricted-syntax for src/ TS/TSX files.
+ *   - 2026-12-27: re-enabled custom-rules/no-nested-main-landmark and
+ *     custom-rules/require-label-in-name as errors for src/ TS/TSX files.
  *
  * AI AGENT NOTES:
  *   - Keep custom-rules registration intact; do not re-enable no-unused-vars.
@@ -173,6 +175,8 @@ export default defineConfig(
       'custom-rules/no-raw-fixed-overlay': 'error',
       'custom-rules/no-undersized-custom-controls': 'error',
       'custom-rules/require-accessible-table': 'error',
+      'custom-rules/no-nested-main-landmark': 'error',
+      'custom-rules/require-label-in-name': 'error',
     },
   },
   {
